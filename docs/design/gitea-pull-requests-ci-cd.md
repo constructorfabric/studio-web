@@ -189,3 +189,27 @@ Read jobs from the organization's Actions runs. Upsert elapsed execution
 seconds by repository, run, job and attempt. Sum before converting to CI
 minutes. Count parallel jobs separately and cancelled jobs until they stop.
 Exclude waiting time. Reconcile missing end times before closing the period.
+
+
+## Operating review environments
+
+Set `required_approvals` (1–100) on `project_create` to register a
+restricted project with repositories in the organization's Git space.
+Studio applies and reads back the default branch rule before registering
+the sources. In Pull requests → Settings an organization or platform
+administrator can reapply the protection. Use `pull_request_policy` with
+`project_id` and `source` to inspect it, or `pull_request_policy_set` with
+those fields and `required_approvals` to change it. These use the existing
+GET policy and POST policy-set routes. A protection update is separate
+from editing merge rules. Rotate older Git space service tokens to include
+`write:issue` for PR comments.
+
+The home source needs a recorded CI proposal, CI builds and a publication
+environment with a binding. For automatic previews use an unprotected
+environment with a preview domain, wildcard DNS and TLS. Signed PR events
+queue work by project, repository and PR. Each attempt reads the PR again.
+A changed head schedules removal before replacement. Closing the request
+stops preview deployment even if a build finishes later. Preview admission
+uses `studio.previews.running` independently from sessions. The sweep returns
+the allocation after removing the namespace. Without an active resolver
+the same operations run without a limit.

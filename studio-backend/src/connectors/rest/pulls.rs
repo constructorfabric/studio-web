@@ -23,6 +23,7 @@ pub struct StudioPullInput {
     pub agents_may_merge: Option<bool>,
     pub scope: Option<String>,
     pub rules: Option<Value>,
+    pub required_approvals: Option<u32>,
 }
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
@@ -86,7 +87,10 @@ async fn execute(
             serde_json::from_str(stored.as_deref().unwrap_or("[]")).map_err(|_| denied())?,
         )
         .map_err(|_| denied())?;
-        if op == "policy_set" && input.scope.as_deref().unwrap_or("project") == scope {
+        if op == "policy_set"
+            && input.required_approvals.is_none()
+            && input.scope.as_deref().unwrap_or("project") == scope
+        {
             let permitted = if scope == "platform" {
                 match hub.get_scoped::<dyn crate::user_profile::OrganizationReader>(
                     &ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
@@ -160,6 +164,49 @@ async fn execute(
         }))
     };
     if matches!(op, "policy" | "policy_set") {
+        if op == "policy_set" && input.required_approvals.is_some() {
+            if !can_manage {
+                return Err(denied());
+            }
+            if input.source.is_none()
+                || input.rules.is_some()
+                || input.merge_through_studio.is_some()
+                || input.agents_may_merge.is_some()
+                || input.scope.is_some()
+                || !input
+                    .required_approvals
+                    .is_some_and(|n| (1..=100).contains(&n))
+            {
+                return Err(invalid());
+            }
+        }
+        if let Some(source) = input
+            .source
+            .as_deref()
+            .filter(|_| op == "policy" || input.required_approvals.is_some())
+        {
+            let src = svc
+                .project_source(ctx, project, source)
+                .await
+                .map_err(|e| source_refusal(source, e))?;
+            let provider = hub
+                .get::<dyn studio_kit_ports::git_space::GitSpaceProvider>()
+                .map_err(|_| invalid())?;
+            let value = provider
+                .protection(
+                    org.tenant(),
+                    src.connection_id.ok_or_else(invalid)?,
+                    &src.full_path,
+                    if op == "policy_set" {
+                        input.required_approvals
+                    } else {
+                        None
+                    },
+                )
+                .await
+                .map_err(failure)?;
+            return answer(value, None);
+        }
         return answer(Value::Null, None);
     }
     if op == "list" {
@@ -177,8 +224,17 @@ async fn execute(
             let Some(host) = driver.review_host() else {
                 continue;
             };
-            repositories
-                .push(json!({"source":src.dir,"repo":src.full_path,"provider":driver.provider()}));
+            let protection = match (
+                src.connection_id,
+                hub.get::<dyn studio_kit_ports::git_space::GitSpaceProvider>(),
+            ) {
+                (Some(id), Ok(provider)) => provider
+                    .protection(org.tenant(), id, &src.full_path, None)
+                    .await
+                    .ok(),
+                _ => None,
+            };
+            repositories.push(json!({"source":src.dir,"repo":src.full_path,"provider":driver.provider(),"protection":protection}));
             let Ok(rows) = driver
                 .list_pull_requests(
                     &auth,
@@ -240,14 +296,45 @@ async fn execute(
             .await
             .map_err(failure)?;
         let account = driver.test(&auth).await.ok().map(|id| id.account);
-        let decision = policy::evaluate(
-            &policy,
-            "person",
-            &studio_kit_ports::merge_policy::MergeFacts {
-                pull: &detail,
-                merger: account.as_deref(),
-            },
-        );
+        let required = crate::organizations::project_settings::config(
+            svc.account_management(),
+            reached.caller(),
+            project,
+        )
+        .await
+        .map_err(failure)?
+        .is_some_and(|(v, _)| v["restricted"] == true);
+        let protection_ok = if required {
+            let provider = hub
+                .get::<dyn studio_kit_ports::git_space::GitSpaceProvider>()
+                .map_err(|_| denied())?;
+            let protection = provider
+                .protection(
+                    org.tenant(),
+                    src.connection_id.ok_or_else(denied)?,
+                    repo,
+                    None,
+                )
+                .await
+                .map_err(failure)?;
+            let active = protection["restricted"] == true;
+            detail["protection"] = protection;
+            active
+        } else {
+            true
+        };
+        let decision = if !protection_ok {
+            Err("Required branch protection is incomplete".to_owned())
+        } else {
+            policy::evaluate(
+                &policy,
+                "person",
+                &studio_kit_ports::merge_policy::MergeFacts {
+                    pull: &detail,
+                    merger: account.as_deref(),
+                },
+            )
+        };
         if op == "get" {
             return answer(detail, decision.err());
         }
@@ -516,6 +603,7 @@ pub(crate) fn register(
         .authenticated()
         .require_license_features::<License>([])
         .query_param("project_id", true, "project id")
+        .query_param("source", false, "source directory for branch protection")
         .handler(pull_request_policy)
         .json_response_with_schema::<StudioPullAnswer>(
             openapi,

@@ -275,7 +275,8 @@ async fn a_resource_the_kit_does_not_limit_is_admitted() {
 async fn the_state_lists_each_limited_resource() {
     let port = port(Some(FakeResolver::capped(3, 1)), true);
     let state = port.state(&ctx(), ORG).await.unwrap();
-    assert_eq!(state.len(), 1);
+    assert_eq!(state.len(), 2);
+    assert_eq!(state[1].resource, resources::PREVIEWS_RUNNING);
     assert_eq!(state[0].resource, resources::SESSIONS_RUNNING);
     assert_eq!((state[0].limit, state[0].used), (Some(3), 1));
 }
@@ -443,4 +444,25 @@ async fn an_unknown_denial_is_a_refusal() {
         panic!("an unknown denial admitted");
     };
     assert_eq!((refusal.limit, refusal.used), (None, None));
+}
+
+#[tokio::test]
+async fn a_preview_uses_its_own_metric_and_returns_the_same_charge() {
+    let resolver = FakeResolver::capped(1, 0);
+    let port = port(Some(resolver.clone()), true);
+    let a = Allocation {
+        org: ORG,
+        resource: resources::PREVIEWS_RUNNING.into(),
+        amount: 1,
+        key: "preview:test".into(),
+    };
+    let lease = port.reserve(&ctx(), a).await.into_lease().unwrap();
+    port.commit(&lease).await.unwrap();
+    port.give_back(&lease.allocation).await.unwrap();
+    assert_eq!(*resolver.held.lock().unwrap(), 0);
+    assert!(resolver.calls()[0].contains("cf.studio.preview.running.v1"));
+    assert_eq!(
+        resolver.calls()[2],
+        "return preview:test:commit 1 preview:test:return"
+    );
 }

@@ -15,6 +15,7 @@ kit pins too.
 
 ## [0.3.0] - not yet tagged
 
+- Shared `admission` with delivery for `studio.previews.running`. Added branch protection to `GitSpaceProvider` and PR status and link operations to `CiHost`.
 - Added `ci::CiHost`, runner operations on `GitSpaceProvider` and registration token storage on `SpaceCatalogue` (ADR-0097).
 - Added `merge_policy` inventory entries for principal kinds and independent merge conditions (ADR-0097).
 

@@ -98,6 +98,15 @@ impl GitSpaceProvider for GiteaSpaces {
                 .ok()?,
         )))
     }
+    async fn protection(
+        &self,
+        org: Uuid,
+        connection: Uuid,
+        repo: &str,
+        approvals: Option<u32>,
+    ) -> anyhow::Result<serde_json::Value> {
+        self.0.protection(org, connection, repo, approvals).await
+    }
     async fn ci_runner(
         &self,
         ctx: &SecurityContext,

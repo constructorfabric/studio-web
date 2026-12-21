@@ -258,6 +258,15 @@ async fn remove(
     }
 }
 
+pub fn allocation(org: Uuid, id: Uuid) -> studio_kit_ports::admission::Allocation {
+    studio_kit_ports::admission::Allocation {
+        org,
+        resource: studio_kit_ports::admission::resources::PREVIEWS_RUNNING.into(),
+        amount: 1,
+        key: format!("preview:{org}:{id}"),
+    }
+}
+
 pub struct SweepTask {
     hub: Arc<ClientHub>,
 }
@@ -325,7 +334,14 @@ impl TaskHandler for SweepTask {
         for d in &due {
             ctx.progress(format!("removing preview namespace {}", d.namespace))
                 .await;
-            let result = remove(&self.hub, &organization, d).await;
+            let result = match remove(&self.hub, &organization, d).await {
+                Ok(()) => {
+                    studio_kit_ports::admission::Admission::new(self.hub.clone())
+                        .give_back(&allocation(org, d.id))
+                        .await
+                }
+                Err(e) => Err(e),
+            };
             let at = OffsetDateTime::now_utc()
                 .format(&Rfc3339)
                 .unwrap_or_default();

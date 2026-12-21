@@ -6,7 +6,16 @@ import { outcome, safeLink } from '../../model/links';
 
 const { client, write } = vi.hoisted(() => {
   const write = vi.fn();
-  return { write, client: { get: vi.fn(), diff: vi.fn(), list: vi.fn(), change: () => ({ fetch: write }) } };
+  return {
+    write,
+    client: {
+      get: vi.fn(),
+      diff: vi.fn(),
+      list: vi.fn(),
+      policy: () => ({ fetch: write }),
+      change: () => ({ fetch: write }),
+    },
+  };
 });
 vi.mock('@gears-frontx/react', () => ({
   apiRegistry: { getService: () => client },
@@ -76,4 +85,29 @@ it('distinguishes failed and missing checks and ignores unsafe URLs', () => {
   expect(outcome(null)).toBe('unknown');
   expect(outcome([{ name: 'test', state: 'failure' }])).toBe('failed');
   expect(safeLink('javascript:void(0)')).toBeUndefined();
+});
+
+it.each([false, true])('shows host protection and gates approval changes (admin %s)', async (can_manage) => {
+  client.list.mockReturnValue({
+    fetch: async () => ({
+      can_manage,
+      result: {
+        items: [],
+        unavailable: [],
+        sources: [
+          { repo: 'org/app', source: 'app', protection: { branch: 'main', restricted: true, required_approvals: 2 } },
+        ],
+      },
+    }),
+  });
+  render(<PullScreen project="demo" />);
+  await screen.findByText('org/app · main');
+  expect(screen.getByText(/protectedBranch.*2/)).toBeTruthy();
+  if (!can_manage) {
+    expect(screen.queryByText('protect')).toBeNull();
+    return;
+  }
+  fireEvent.change(screen.getByLabelText('approvals'), { target: { value: '3' } });
+  fireEvent.click(screen.getByText('protect'));
+  await waitFor(() => expect(write).toHaveBeenCalledWith({ project_id: 'demo', source: 'app', required_approvals: 3 }));
 });

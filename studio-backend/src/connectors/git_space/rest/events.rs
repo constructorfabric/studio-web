@@ -148,6 +148,42 @@ pub(super) async fn receive(
             .await
             .map_err(unavailable)?;
         queued += 1;
+        if matches!(
+            header("x-gitea-event"),
+            "pull_request" | "pull_request_sync"
+        ) && let Some(number) = data["pull_request"]["number"]
+            .as_i64()
+            .or_else(|| data["number"].as_i64())
+            .filter(|n| *n > 0)
+            && studio_kit_ports::tasks::handler(studio_kit_ports::ci::PREVIEW_TASK).is_some()
+        {
+            queue
+                .enqueue(
+                    &reached,
+                    NewRun {
+                        tenant: org,
+                        task_type: studio_kit_ports::ci::PREVIEW_TASK,
+                        payload: serde_json::to_value(studio_kit_ports::ci::PreviewEvent {
+                            org,
+                            project: project.id,
+                            connection: connection.id,
+                            repo: source.full_path.clone(),
+                            number,
+                        })
+                        .map_err(unavailable)?,
+                        partition_key: Some(&format!(
+                            "review-preview:{}:{}:{number}",
+                            project.id, source.full_path
+                        )),
+                        idempotency_key: Some(&format!("preview:{}:{signature}", project.id)),
+                        coalesce_queued: true,
+                        notify_workspace_id: Some(project.id),
+                    },
+                )
+                .await
+                .map_err(unavailable)?;
+            queued += 1;
+        }
     }
     ack(queued)
 }

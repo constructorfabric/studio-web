@@ -20,7 +20,12 @@ use super::super::driver::instance_root;
 /// `write:organization` because Gitea checks that category on
 /// `POST /orgs/{org}/repos`; the user is a team member, not an owner, so it
 /// cannot change the organization's settings or teams with it.
-pub const SERVICE_TOKEN_SCOPES: [&str; 3] = ["write:repository", "write:organization", "read:user"];
+pub const SERVICE_TOKEN_SCOPES: [&str; 4] = [
+    "write:repository",
+    "write:organization",
+    "read:user",
+    "write:issue",
+];
 
 /// The scopes Studio's provisioning token is minted with at boot.
 pub const PROVISIONER_TOKEN_SCOPES: [&str; 4] = [
@@ -101,6 +106,56 @@ pub enum Created {
 }
 
 impl GiteaAdmin {
+    pub async fn protection(&self, repo: &str, approvals: Option<u32>) -> anyhow::Result<Value> {
+        let (org, name) = repo
+            .split_once('/')
+            .ok_or_else(|| anyhow::anyhow!("expected owner/repository"))?;
+        let path = format!("/repos/{}/{}", seg(org), seg(name));
+        let repository = self
+            .get::<Value>(&path)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("repository not found"))?;
+        let branch = repository["default_branch"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("missing default branch"))?;
+        let rules = format!("{path}/branch_protections");
+        let rule = format!("{rules}/{}", seg(branch));
+        let mut current = self.get::<Value>(&rule).await?;
+        if let Some(n) = approvals {
+            anyhow::ensure!((1..=100).contains(&n), "expected 1 to 100 approvals");
+            let mut checks = current
+                .as_ref()
+                .and_then(|v| v["status_check_contexts"].as_array())
+                .cloned()
+                .unwrap_or_default();
+            if !checks.iter().any(|s| s == "studio/build") {
+                checks.push(json!("studio/build"))
+            }
+            let mut body = json!({"enable_push":false,"enable_push_whitelist":false,"enable_force_push":false,"enable_force_push_allowlist":false,"required_approvals":n,"enable_status_check":true,"status_check_contexts":checks});
+            let req = if current.is_some() {
+                self.req(Method::PATCH, &rule)
+            } else {
+                body["rule_name"] = json!(branch);
+                body["branch_name"] = json!(branch);
+                self.req(Method::POST, &rules)
+            };
+            req.json(&body).send().await?.error_for_status()?;
+            current = self.get::<Value>(&rule).await?;
+        }
+        let v = current.unwrap_or(Value::Null);
+        let required = v["required_approvals"].as_u64().unwrap_or(0);
+        let restricted = protected(&v);
+        if let Some(n) = approvals {
+            anyhow::ensure!(
+                restricted && required == u64::from(n),
+                "the host did not apply branch protection"
+            )
+        }
+        Ok(
+            json!({"branch":branch,"restricted":restricted,"required_approvals":required,"checks":v["status_check_contexts"],"force_push":v["enable_force_push"]}),
+        )
+    }
     pub fn new(http: reqwest::Client, base_url: &str, token: &str) -> Self {
         Self {
             http,
@@ -398,4 +453,26 @@ mod team_body_tests {
         assert!(map.values().all(|v| v == "write"));
         assert_eq!(body["permission"], "write");
     }
+}
+
+fn protected(row: &Value) -> bool {
+    row["enable_push"] == false
+        && row["enable_push_whitelist"] != true
+        && row["enable_force_push"] == false
+        && row["enable_force_push_allowlist"] != true
+        && row["required_approvals"].as_u64().is_some_and(|n| n > 0)
+        && row["enable_status_check"] == true
+        && row["status_check_contexts"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|s| s == "studio/build"))
+}
+#[test]
+fn branch_protection_requires_the_exact_build_and_no_push() {
+    let mut row = json!({"enable_push":false,"enable_force_push":false,"required_approvals":2,"enable_status_check":true,"status_check_contexts":["studio/build"]});
+    assert!(protected(&row));
+    row["enable_force_push"] = json!(true);
+    assert!(!protected(&row));
+    row["enable_force_push"] = json!(false);
+    row["status_check_contexts"] = json!(["studio/preview"]);
+    assert!(!protected(&row));
 }

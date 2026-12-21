@@ -171,6 +171,15 @@ pub trait GitSpaceProvider: Send + Sync + 'static {
     fn ci_host(&self) -> Option<Box<dyn crate::ci::CiHost>> {
         None
     }
+    async fn protection(
+        &self,
+        _org: Uuid,
+        _connection: Uuid,
+        _repo: &str,
+        _approvals: Option<u32>,
+    ) -> anyhow::Result<serde_json::Value> {
+        anyhow::bail!("branch protection unavailable")
+    }
     async fn ci_runner(
         &self,
         _ctx: &SecurityContext,

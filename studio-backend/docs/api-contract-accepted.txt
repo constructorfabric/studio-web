@@ -436,6 +436,7 @@ request	POST /studio-connector/v1/pull-requests/comment	merge_through_studio	boo
 request	POST /studio-connector/v1/pull-requests/comment	number	i64	optional
 request	POST /studio-connector/v1/pull-requests/comment	page	u32	optional
 request	POST /studio-connector/v1/pull-requests/comment	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/comment	required_approvals	u32	optional
 request	POST /studio-connector/v1/pull-requests/comment	rules	Value	optional
 request	POST /studio-connector/v1/pull-requests/comment	scope	String	optional
 request	POST /studio-connector/v1/pull-requests/comment	sha	String	optional
@@ -448,6 +449,7 @@ request	POST /studio-connector/v1/pull-requests/merge	merge_through_studio	bool	
 request	POST /studio-connector/v1/pull-requests/merge	number	i64	optional
 request	POST /studio-connector/v1/pull-requests/merge	page	u32	optional
 request	POST /studio-connector/v1/pull-requests/merge	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/merge	required_approvals	u32	optional
 request	POST /studio-connector/v1/pull-requests/merge	rules	Value	optional
 request	POST /studio-connector/v1/pull-requests/merge	scope	String	optional
 request	POST /studio-connector/v1/pull-requests/merge	sha	String	optional
@@ -460,6 +462,7 @@ request	POST /studio-connector/v1/pull-requests/policy-set	merge_through_studio	
 request	POST /studio-connector/v1/pull-requests/policy-set	number	i64	optional
 request	POST /studio-connector/v1/pull-requests/policy-set	page	u32	optional
 request	POST /studio-connector/v1/pull-requests/policy-set	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/policy-set	required_approvals	u32	optional
 request	POST /studio-connector/v1/pull-requests/policy-set	rules	Value	optional
 request	POST /studio-connector/v1/pull-requests/policy-set	scope	String	optional
 request	POST /studio-connector/v1/pull-requests/policy-set	sha	String	optional
@@ -472,6 +475,7 @@ request	POST /studio-connector/v1/pull-requests/review	merge_through_studio	bool
 request	POST /studio-connector/v1/pull-requests/review	number	i64	optional
 request	POST /studio-connector/v1/pull-requests/review	page	u32	optional
 request	POST /studio-connector/v1/pull-requests/review	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/review	required_approvals	u32	optional
 request	POST /studio-connector/v1/pull-requests/review	rules	Value	optional
 request	POST /studio-connector/v1/pull-requests/review	scope	String	optional
 request	POST /studio-connector/v1/pull-requests/review	sha	String	optional
@@ -1029,6 +1033,7 @@ request	POST /studio-organizations/v1/project-creations	repository.mode	String	o
 request	POST /studio-organizations/v1/project-creations	repository.name	String	optional
 request	POST /studio-organizations/v1/project-creations	repository.owner	String	optional
 request	POST /studio-organizations/v1/project-creations	repository.private	bool	optional
+request	POST /studio-organizations/v1/project-creations	required_approvals	u32	optional
 request	POST /studio-organizations/v1/project-creations	sources	Vec<{}>	optional
 request	POST /studio-organizations/v1/project-creations	sources.clone_url	String	optional
 request	POST /studio-organizations/v1/project-creations	sources.connection_id	Uuid	optional

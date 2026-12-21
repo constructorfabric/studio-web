@@ -101,10 +101,10 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "pull_request_policy",
-            description: "Read the project merge policy and whether the caller may change it.",
+            description: "Read the merge policy and optionally a source's default branch protection.",
             input_schema: || {
                 object(
-                    json!({"project_id":{"type":"string","format":"uuid"}}),
+                    json!({"project_id":{"type":"string","format":"uuid"},"source":{"type":"string"}}),
                     &["project_id"],
                 )
             },
@@ -117,7 +117,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Replace scoped merge rules (principal, effect, conditions) or change a legacy preset.",
             input_schema: || {
                 object(
-                    json!({"project_id":{"type":"string","format":"uuid"},"merge_through_studio":{"type":"boolean"},"agents_may_merge":{"type":"boolean"},"scope":{"type":"string","enum":["platform","organization","project"]},"rules":{"type":"array","items":{"type":"object","required":["principal","effect"],"properties":{"principal":{"type":"string"},"effect":{"enum":["allow","deny"]},"conditions":{"type":"object"}}}}}),
+                    json!({"project_id":{"type":"string","format":"uuid"},"source":{"type":"string"},"required_approvals":{"type":"integer","minimum":1,"maximum":100},"merge_through_studio":{"type":"boolean"},"agents_may_merge":{"type":"boolean"},"scope":{"type":"string","enum":["platform","organization","project"]},"rules":{"type":"array","items":{"type":"object","required":["principal","effect"],"properties":{"principal":{"type":"string"},"effect":{"enum":["allow","deny"]},"conditions":{"type":"object"}}}}}),
                     &["project_id"],
                 )
             },

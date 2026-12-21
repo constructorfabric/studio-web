@@ -149,7 +149,11 @@ async fn at_the_limit_the_port_refuses_with_the_limit_and_the_use() {
     };
     assert_eq!((refusal.limit, refusal.used), (Some(3), Some(3)));
     let state = port.state(&ctx(), ORG).await.unwrap();
-    assert_eq!(state.len(), 1);
+    assert_eq!(state.len(), 2);
+    assert_eq!(
+        state[1].resource,
+        crate::admission::resources::PREVIEWS_RUNNING
+    );
     assert_eq!((state[0].limit, state[0].used), (Some(3), 3));
 }
 

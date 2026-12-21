@@ -221,6 +221,7 @@
 //! release changed.
 
 pub mod access;
+pub mod admission;
 pub mod artifacts;
 pub mod assembly;
 pub mod audit;

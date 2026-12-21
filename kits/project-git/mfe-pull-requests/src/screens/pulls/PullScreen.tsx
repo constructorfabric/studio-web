@@ -86,10 +86,14 @@ function Settings({ answer, project, reload }: { answer: Answer<Listing>; projec
       ?.rules.some(
         (rule) => rule.principal === 'person' && rule.effect === 'allow' && !Object.keys(rule.conditions).length,
       ) ?? false;
-  async function change() {
+  async function change(protection?: { source: string; required_approvals: number }) {
+    setError('');
     setBusy(true);
     try {
-      await apiRegistry.getService(PullApi).policy().fetch({ project_id: project, merge_through_studio: !granted });
+      await apiRegistry
+        .getService(PullApi)
+        .policy()
+        .fetch({ project_id: project, ...(protection ?? { merge_through_studio: !granted }) });
       reload();
     } catch (e) {
       setError(String(e));
@@ -105,6 +109,46 @@ function Settings({ answer, project, reload }: { answer: Answer<Listing>; projec
         {t('enable')}
       </label>
       <p>{t('policyHint')}</p>
+      {answer.result.sources.map(
+        ({ repo, source, protection }) =>
+          protection && (
+            <form
+              key={source}
+              onSubmit={(event) => {
+                event.preventDefault();
+                const n = Number(new FormData(event.currentTarget).get('approvals'));
+                void change({ source, required_approvals: n });
+              }}
+            >
+              <strong>
+                {repo} · {protection.branch}
+              </strong>
+              <p>
+                {protection.restricted ? t('protectedBranch') : t('unprotected')} · {t('approvals')}{' '}
+                {protection.required_approvals}
+              </p>
+              {answer.can_manage && (
+                <>
+                  <label>
+                    {t('approvals')}{' '}
+                    <input
+                      key={protection.required_approvals}
+                      name="approvals"
+                      type="number"
+                      required
+                      min={1}
+                      max={100}
+                      defaultValue={protection.required_approvals || 1}
+                    />
+                  </label>
+                  <Button type="submit" disabled={busy}>
+                    {t('protect')}
+                  </Button>
+                </>
+              )}
+            </form>
+          ),
+      )}
       {scopes.map(({ scope, rules }) => (
         <section key={scope}>
           <strong>{scope}</strong>

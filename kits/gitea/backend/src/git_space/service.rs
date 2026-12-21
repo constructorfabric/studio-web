@@ -625,6 +625,30 @@ impl GitSpaceService {
         .map_err(denied_error)
     }
 
+    pub async fn protection(
+        &self,
+        org: Uuid,
+        connection: Uuid,
+        repo: &str,
+        approvals: Option<u32>,
+    ) -> anyhow::Result<serde_json::Value> {
+        let (id, owner) = self.ready_space(org).await?.ok_or(Refusal::NotFound)?;
+        anyhow::ensure!(
+            id == connection
+                && repo
+                    .split_once('/')
+                    .is_some_and(|(o, name)| o.eq_ignore_ascii_case(&owner)
+                        && !name.is_empty()
+                        && !name.contains('/')
+                        && !matches!(name, "." | "..")),
+            "not a repository in this Git space"
+        );
+        let install = self.installation().await?.ok_or(Refusal::NoInstallation)?;
+        let access = self.backing.admin_access(&install).await?;
+        GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token)
+            .protection(repo, approvals)
+            .await
+    }
     pub async fn ci_runner(
         &self,
         ctx: &SecurityContext,

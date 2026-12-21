@@ -31,6 +31,8 @@ use crate::checkout::CheckoutOps as _;
 // A project's images and an organization's registries (ADR-0062 §4, §5).
 #[path = "service_images.rs"]
 mod images_service;
+#[path = "service_review_preview.rs"]
+pub(crate) mod review_preview;
 pub use images_service::{RetentionOf, RetentionScope, RunsIn};
 
 // A project's infra services and what a deploy does with them (ADR-0064).
@@ -3083,10 +3085,26 @@ impl EnvironmentService {
             self.check_infra(&env, &place.prefix, &config.infra)?;
         }
         d.warnings = config.warnings.clone();
-        let previewing = d.preview.is_some();
-        let d = self.submit(&organization, &env, d, chart, config).await?;
-        if previewing {
-            self.keep_sweeping(ctx, org).await;
+        let Some(_) = &d.preview else {
+            return self.submit(&organization, &env, d, chart, config).await;
+        };
+        let admission = studio_kit_ports::admission::Admission::new(self.hub.clone());
+        let lease = admission
+            .reserve(ctx, preview::allocation(org, d.id))
+            .await
+            .into_lease()
+            .map_err(|e| Refusal::Precondition("PREVIEW_ADMISSION_REFUSED", e.to_string()))?;
+        let d = match self.submit(&organization, &env, d, chart, config).await {
+            Ok(saved) => saved,
+            Err(e) => {
+                admission.release(&lease).await?;
+                return Err(e);
+            }
+        };
+        self.keep_sweeping(ctx, org).await;
+        if let Err(e) = admission.commit(&lease).await {
+            self.remove_preview(ctx, project, d.id).await?;
+            return Err(e.into());
         }
         Ok(d)
     }

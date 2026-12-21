@@ -37,6 +37,93 @@ fn proof(row: &Value, run: &Run) -> anyhow::Result<Option<bool>> {
 }
 #[async_trait]
 impl CiHost for GiteaDriver {
+    async fn pull(
+        &self,
+        a: &ConnectionAuth,
+        repo: &str,
+        number: i64,
+    ) -> anyhow::Result<studio_kit_ports::ci::PullHead> {
+        let row: Value = self
+            .get_json(a, &format!("/repos/{}/pulls/{number}", repo_path(repo)?))
+            .await?
+            .context("pull request missing")?;
+        let head = &row["head"];
+        Ok(studio_kit_ports::ci::PullHead {
+            open: row["state"] == "open" && row["merged"] != true,
+            local: head["repo"]["full_name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(repo)),
+            branch: head["ref"].as_str().unwrap_or_default().to_owned(),
+            sha: head["sha"].as_str().unwrap_or_default().to_owned(),
+        })
+    }
+    async fn status(
+        &self,
+        a: &ConnectionAuth,
+        repo: &str,
+        sha: &str,
+        state: &str,
+        preview_url: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let path = format!("/repos/{}/statuses/{}", repo_path(repo)?, encode(sha));
+        let context = if preview_url.is_some() {
+            "studio/preview"
+        } else {
+            "studio/build"
+        };
+        self.request(reqwest::Method::POST,a,&Self::api(a,&path)).json(&serde_json::json!({"state":state,"context":context,"target_url":preview_url.unwrap_or_default(),"description":format!("{context} {state}")})).send().await?.error_for_status()?;
+        Ok(())
+    }
+    async fn link(
+        &self,
+        a: &ConnectionAuth,
+        repo: &str,
+        number: i64,
+        url: &str,
+    ) -> anyhow::Result<()> {
+        let path = repo_path(repo)?;
+        let list = format!("/repos/{path}/issues/{number}/comments");
+        let me: Value = self
+            .get_json(a, "/user")
+            .await?
+            .context("account missing")?;
+        let actor = me["id"].as_i64().context("account id missing")?;
+        let marker = "<!-- studio-preview -->";
+        let body = format!("{marker}\n[Open preview]({url})");
+        for page in 1..=20 {
+            let comments: Vec<Value> = self
+                .get_json(a, &format!("{list}?limit=50&page={page}"))
+                .await?
+                .context("comments unavailable")?;
+            if let Some(comment) = comments.iter().find(|c| {
+                c["user"]["id"] == actor
+                    && c["body"].as_str().is_some_and(|s| s.starts_with(marker))
+            }) {
+                let id = comment["id"].as_i64().context("missing comment id")?;
+                if comment["body"] != body {
+                    self.request(
+                        reqwest::Method::PATCH,
+                        a,
+                        &Self::api(a, &format!("/repos/{path}/issues/comments/{id}")),
+                    )
+                    .json(&serde_json::json!({"body":body}))
+                    .send()
+                    .await?
+                    .error_for_status()?;
+                }
+                return Ok(());
+            }
+            if comments.len() < 50 {
+                self.request(reqwest::Method::POST, a, &Self::api(a, &list))
+                    .json(&serde_json::json!({"body":body}))
+                    .send()
+                    .await?
+                    .error_for_status()?;
+                return Ok(());
+            }
+        }
+        anyhow::bail!("preview comment listing incomplete")
+    }
     async fn file(
         &self,
         a: &ConnectionAuth,

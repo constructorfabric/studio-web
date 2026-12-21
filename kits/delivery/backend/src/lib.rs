@@ -275,6 +275,7 @@ impl Gear for StudioEnvironmentsGear {
         )))?;
         // Previews removed when they expire, or when somebody asks (ADR-0055).
         studio_kit_ports::tasks::register(Arc::new(preview::SweepTask::new(ctx.client_hub())))?;
+        studio_kit_ports::tasks::register(Arc::new(service::review_preview::ReviewPreview))?;
         info!("studio-environments: deploy runs registered");
         Ok(())
     }

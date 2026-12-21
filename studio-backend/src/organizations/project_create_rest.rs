@@ -106,6 +106,7 @@ pub struct ProjectKitInput {
 pub struct CreateProjectRequest {
     /// The workspace it goes under.
     pub workspace_id: Uuid,
+    pub required_approvals: Option<u32>,
     pub name: String,
     /// `greenfield` or `modernize`; the project type's (`mode` of
     /// `project-creation-types`), else `greenfield`, when absent.
@@ -713,6 +714,26 @@ async fn approve(
         .filter(|o| !o.trim().is_empty())
         .unwrap_or_else(|| ctx.subject_id().to_string());
     config.insert("owner_id".into(), json!(owner));
+    config.remove("required_approvals");
+    if let Some(n) = body.required_approvals {
+        let allowed =
+            match c
+                .hub
+                .get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(&ClientScope::gts_id(
+                    studio_kit_ports::org::IDENTITY_INSTANCE_ID,
+                )) {
+                Ok(auth) => auth.may_dispose(ctx, organization_id).await,
+                Err(_) => false,
+            };
+        if !allowed || !(1..=100).contains(&n) || (sources.is_empty() && repository.is_none()) {
+            return Err(invalid(
+                "required_approvals",
+                "An organization or platform administrator, a Git space repository and 1 to 100 approvals are required",
+            ));
+        }
+        config.insert("required_approvals".into(), json!(n));
+        config.insert("restricted".into(), json!(true));
+    }
 
     // The same key, the same project: a resend finds the tenant and the run.
     let project_id = match body.idempotency_key.as_deref().filter(|k| !k.is_empty()) {

@@ -28,6 +28,27 @@ pub fn robot_file(org: uuid::Uuid) -> Option<std::path::PathBuf> {
 pub static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
 #[async_trait::async_trait]
 pub trait CiHost: Send + Sync {
+    async fn pull(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        number: i64,
+    ) -> anyhow::Result<PullHead>;
+    async fn status(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        sha: &str,
+        state: &str,
+        preview_url: Option<&str>,
+    ) -> anyhow::Result<()>;
+    async fn link(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        number: i64,
+        url: &str,
+    ) -> anyhow::Result<()>;
     async fn file(
         &self,
         auth: &ConnectionAuth,
@@ -58,3 +79,20 @@ pub trait CiHost: Send + Sync {
         run: &Run,
     ) -> anyhow::Result<Vec<(RemoteWorkflowJob, String)>>;
 }
+
+#[derive(Clone, Debug)]
+pub struct PullHead {
+    pub sha: String,
+    pub branch: String,
+    pub local: bool,
+    pub open: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PreviewEvent {
+    pub org: uuid::Uuid,
+    pub project: uuid::Uuid,
+    pub connection: uuid::Uuid,
+    pub repo: String,
+    pub number: i64,
+}
+pub const PREVIEW_TASK: &str = "environments.review_preview";

@@ -55,6 +55,9 @@ pub fn metric_of(resource: &str) -> Option<&'static str> {
     match resource {
         // A gauge: how many run at once.
         resources::SESSIONS_RUNNING => Some(SESSIONS_RUNNING_METRIC),
+        resources::PREVIEWS_RUNNING => {
+            Some("gts.cf.core.quota.metric.v1~cf.studio.preview.running.v1~")
+        }
         _ => None,
     }
 }
@@ -65,7 +68,7 @@ pub const SESSIONS_RUNNING_METRIC: &str =
 
 /// Every resource the kit limits.
 #[cfg_attr(not(test), allow(dead_code))]
-const LIMITED: &[&str] = &[resources::SESSIONS_RUNNING];
+const LIMITED: &[&str] = &[resources::SESSIONS_RUNNING, resources::PREVIEWS_RUNNING];
 
 /// How the port behaves; the gear's configuration.
 #[derive(Clone, Debug)]

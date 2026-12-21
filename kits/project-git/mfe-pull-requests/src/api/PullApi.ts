@@ -39,7 +39,12 @@ export interface Diff {
 export interface Listing {
   items: Pull[];
   unavailable: string[];
-  sources: { source: string; repo: string; provider: string }[];
+  sources: {
+    source: string;
+    repo: string;
+    provider: string;
+    protection?: { branch: string; restricted: boolean; required_approvals: number } | null;
+  }[];
 }
 export interface Answer<T> {
   result: T;
@@ -75,7 +80,8 @@ export class PullApi extends BaseApiService {
     super({ baseURL: '/cf' }, protocol, new RestEndpointProtocol(protocol));
   }
   readonly list = this.protocol(RestEndpointProtocol).queryWith<Answer<Listing>, { project: string; page: number }>(
-    ({ project, page }) => `/studio-connector/v1/pull-requests/list?project_id=${encodeURIComponent(project)}&page=${page}`,
+    ({ project, page }) =>
+      `/studio-connector/v1/pull-requests/list?project_id=${encodeURIComponent(project)}&page=${page}`,
   );
   readonly get = this.protocol(RestEndpointProtocol).queryWith<Answer<Detail>, Target>(
     (q) => `/studio-connector/v1/pull-requests/get?${params(q)}`,
@@ -89,7 +95,7 @@ export class PullApi extends BaseApiService {
   policy() {
     return this.protocol(RestEndpointProtocol).mutation<
       Answer<null>,
-      { project_id: string; merge_through_studio: boolean }
+      { project_id: string; merge_through_studio?: boolean; source?: string; required_approvals?: number }
     >('POST', `/studio-connector/v1/pull-requests/policy-set`);
   }
   open(project: string, source: string) {

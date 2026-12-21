@@ -39,6 +39,7 @@ pub fn tools() -> Vec<Tool> {
                 object(
                     json!({
                         "workspace_id": { "type": "string", "format": "uuid" },
+                    "required_approvals":{"type":"integer","minimum":1,"maximum":100},
                         "name": { "type": "string", "maxLength": 200 },
                         "mode": { "type": "string", "enum": ["greenfield", "modernize"] },
                         "brief": { "type": "string",

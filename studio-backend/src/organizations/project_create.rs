@@ -298,7 +298,10 @@ pub fn add_sources(config: &mut Value, picks: &[SourcePick], repo: Option<&MadeR
         }));
     }
     let mut changed = false;
-    for w in wanted {
+    for mut w in wanted {
+        if map.get("restricted") == Some(&Value::Bool(true)) {
+            w["share_mode"] = json!("pull_request")
+        }
         let url = w["clone_url"].as_str().unwrap_or_default().to_string();
         let path = w["full_path"].as_str().unwrap_or_default().to_lowercase();
         let known = list.iter().any(|s| {
@@ -441,6 +444,35 @@ impl Steps for InProcess {
     }
 
     async fn sources(&self, plan: &Plan, repo: Option<&MadeRepo>) -> Result<String, StepError> {
+        if let Some(n) = plan
+            .config
+            .get("required_approvals")
+            .and_then(Value::as_u64)
+        {
+            let provider = self
+                .hub
+                .get::<dyn studio_kit_ports::git_space::GitSpaceProvider>()
+                .map_err(|_| StepError::Fail("Git space unavailable".into()))?;
+            for (connection, path) in plan
+                .sources
+                .iter()
+                .map(|s| (s.connection_id, &s.full_path))
+                .chain(repo.map(|r| (r.connection_id, &r.full_name)))
+            {
+                provider
+                    .protection(
+                        plan.organization_id,
+                        connection,
+                        path,
+                        Some(
+                            u32::try_from(n)
+                                .map_err(|_| StepError::Fail("invalid approvals".into()))?,
+                        ),
+                    )
+                    .await
+                    .map_err(|e| retry("branch protection", e))?;
+            }
+        }
         let picks = plan.sources.clone();
         let repo = repo.cloned();
         let changed = self
