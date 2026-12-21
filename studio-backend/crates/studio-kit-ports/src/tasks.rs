@@ -318,6 +318,11 @@ pub struct EndedByQueue<'a> {
     pub reason: &'a str,
     /// The worker's identity in the run's tenant.
     pub security: &'a SecurityContext,
+    /// The core's proof of the run's tenant as its worker reaches it: what
+    /// the handler records the ending on (`records::KitRecords` and the
+    /// like), as a run does on `RunReach::home`. `None` when the core could
+    /// not make one.
+    pub reach: Option<&'a crate::reach::Reached>,
 }
 
 /// One kind of background work.

@@ -263,6 +263,26 @@ pub trait TenantReach: Send + Sync + 'static {
         Err(NotReached::Refused(crate::connectors::PLATFORM_ROOT_TENANT))
     }
 
+    /// Kit gear `gear` acting as itself, on its own authority rather than
+    /// its caller's, in `tenant`: the tenant `within` proves, or one under it
+    /// (a project of the organization proven). What a kit's gear reads and
+    /// writes there once its own rules decided its caller may -- the shared
+    /// connection an environment deploys with, a secret it keeps for an
+    /// environment -- where a caller's own context would be refused. The core
+    /// makes it, for a kit's gear (`composition::KitGear`) only, as a service
+    /// subject of that gear's own (so an audit says which gear acted); a
+    /// kit's crate builds no context of its own. Its documents go through
+    /// [`crate::records::KitRecords`] instead. Provided as refused.
+    async fn as_gear(
+        &self,
+        within: &Reached,
+        gear: &str,
+        tenant: Uuid,
+    ) -> Result<SecurityContext, NotReached> {
+        let _ = (within, gear);
+        Err(NotReached::Refused(tenant))
+    }
+
     /// May `ctx`'s subject contribute to the platform's gear repositories?
     /// A platform administrator, or a person the core's own list names
     /// ([`Self::set_platform_contributors`]); never a list a kit keeps.
@@ -322,6 +342,16 @@ pub async fn reach_organization_of(
 /// [`TenantReach::reach_platform`] over `hub`.
 pub async fn reach_platform(hub: &ClientHub, ctx: &SecurityContext) -> Result<Reached, NotReached> {
     check(hub)?.reach_platform(ctx).await
+}
+
+/// [`TenantReach::as_gear`] over `hub`.
+pub async fn as_gear(
+    hub: &ClientHub,
+    within: &Reached,
+    gear: &str,
+    tenant: Uuid,
+) -> Result<SecurityContext, NotReached> {
+    check(hub)?.as_gear(within, gear, tenant).await
 }
 
 /// [`TenantReach::contribute_to_platform`] over `hub`.

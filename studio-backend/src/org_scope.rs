@@ -434,6 +434,27 @@ impl TenantReach for CoreReach {
         vouched(run.home().caller(), tenant)
     }
 
+    async fn as_gear(
+        &self,
+        within: &Reached,
+        gear: &str,
+        tenant: Uuid,
+    ) -> Result<SecurityContext, NotReached> {
+        // A kit's gear only, on its own subject, in the tenant the proof
+        // reached or one under it: never a tenant its caller does not reach.
+        use crate::organizations::kit_records;
+        if !kit_records::kit_gear(gear) {
+            return Err(NotReached::Refused(tenant));
+        }
+        match kit_records::at_or_under(self.am.as_ref(), tenant, within.tenant()).await {
+            Ok(true) => {}
+            Ok(false) => return Err(NotReached::Refused(tenant)),
+            Err(e) => return Err(NotReached::Unavailable(format!("{e:#}"))),
+        }
+        kit_records::gear_context(gear, tenant)
+            .map_err(|e| NotReached::Unavailable(format!("{e:#}")))
+    }
+
     async fn reach_platform(&self, ctx: &SecurityContext) -> Result<Reached, NotReached> {
         // The root's own records and connections, for a platform
         // administrator only: studio-user's answer, never a membership the

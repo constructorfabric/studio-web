@@ -101,3 +101,56 @@ impl<S: Send + Sync> FromRequestParts<S> for OrgCtx {
             .map_err(IntoResponse::into_response)
     }
 }
+
+/// The core's proof that the caller reaches the organization the request
+/// names (its home tenant when none is named): what a route that keeps a
+/// record on the organization hands the records port
+/// (`studio_kit_ports::records`). Its `acting` is the context [`OrgCtx`]
+/// would give.
+pub struct OrgProof(pub studio_kit_ports::reach::Reached);
+
+impl<S: Send + Sync> FromRequestParts<S> for OrgProof {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let ctx = parts
+            .extensions
+            .get::<SecurityContext>()
+            .cloned()
+            .ok_or_else(|| {
+                CanonicalError::internal("no security context on an authenticated route")
+                    .create()
+                    .into_response()
+            })?;
+        let Query(q) = Query::<OrganizationQuery>::from_request_parts(parts, state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        let access = parts
+            .extensions
+            .get::<OrgAccess>()
+            .cloned()
+            .ok_or_else(|| {
+                CanonicalError::internal("studio-product does not resolve organizations")
+                    .create()
+                    .into_response()
+            })?;
+        let org = q.organization_id.unwrap_or_else(|| ctx.subject_tenant_id());
+        match studio_kit_ports::reach::reach(&access.0, &ctx, org).await {
+            Ok(reached) => Ok(Self(reached)),
+            Err(studio_kit_ports::reach::NotReached::Refused(_)) => {
+                Err(StudioProductError::not_found(format!(
+                    "there is no organization {org} for this caller"
+                ))
+                .with_resource(org.to_string())
+                .create()
+                .into_response())
+            }
+            Err(studio_kit_ports::reach::NotReached::Unavailable(why)) => {
+                Err(CanonicalError::service_unavailable()
+                    .with_detail(why)
+                    .create()
+                    .into_response())
+            }
+        }
+    }
+}

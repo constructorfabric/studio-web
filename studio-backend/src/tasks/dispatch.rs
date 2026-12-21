@@ -383,6 +383,14 @@ impl TaskDispatcher {
         let Ok(security) = Self::worker_context(row.tenant_id) else {
             return;
         };
+        // The run's tenant as its worker reaches it, as the run's own proof
+        // (`RunReach::home`) says it.
+        let home = studio_kit_ports::reach::Reached::vouch(
+            crate::org_scope::voucher(),
+            &security,
+            row.tenant_id,
+        )
+        .ok();
         handler
             .ended_by_queue(&EndedByQueue {
                 tenant: row.tenant_id,
@@ -392,6 +400,7 @@ impl TaskDispatcher {
                 cancelled,
                 reason,
                 security: &security,
+                reach: home.as_ref(),
             })
             .await;
     }

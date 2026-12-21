@@ -289,8 +289,19 @@ impl Ports {
         }
     }
 
-    async fn ledger(&self, org: Uuid) -> Result<Ledger, Denied> {
-        store::ledger(self.records.as_ref(), org)
+    /// The core's proof that the caller reaches `org`: a tenant they do
+    /// not reach reads as not found.
+    async fn reached(&self, ctx: &SecurityContext, org: Uuid) -> Result<Reached, Denied> {
+        match self.reach.reach(ctx, org).await {
+            Ok(reached) => Ok(reached),
+            Err(NotReached::Refused(_)) => Err(Denied::NotFound(format!("{org} is not found"))),
+            Err(NotReached::Unavailable(why)) => Err(Denied::Unavailable(why)),
+        }
+    }
+
+    /// `org`'s ledger, read on `within`'s proof.
+    async fn ledger(&self, within: &Reached, org: Uuid) -> Result<Ledger, Denied> {
+        store::ledger(self.records.as_ref(), within, org)
             .await
             .map_err(|e| Denied::Unavailable(format!("{e:#}")))
     }
@@ -385,7 +396,7 @@ impl Ports {
         let vendor = vendor_at.tenant();
         let company_name = self.company(&vendor_at, company).await?;
         let repositories = self.project_repositories(ctx, project).await?;
-        let share = live_share(&self.ledger(vendor).await?, project, company);
+        let share = live_share(&self.ledger(&vendor_at, vendor).await?, project, company);
         let previous = share
             .as_ref()
             .map(|s| s.selection.clone())
@@ -433,7 +444,11 @@ impl Ports {
                 "the project has no repositories in its Sources to share",
             ));
         }
-        let live = live_share(&self.ledger(vendor).await?, req.project, req.company);
+        let live = live_share(
+            &self.ledger(&vendor_at, vendor).await?,
+            req.project,
+            req.company,
+        );
         let previous = live
             .as_ref()
             .map(|s| s.selection.clone())
@@ -468,7 +483,7 @@ impl Ports {
             }
         };
         let at = now();
-        store::update(self.records.as_ref(), vendor, |l| {
+        store::update(self.records.as_ref(), &vendor_at, vendor, |l| {
             let s = l.share_mut(id).ok_or(Refused::NoShare)?;
             s.select(selection.clone(), &at)?;
             s.whole_project = true;
@@ -483,7 +498,7 @@ impl Ports {
         .await?;
         let version = self.publish(ctx, id, Some(vendor)).await?;
         let share = self
-            .ledger(vendor)
+            .ledger(&vendor_at, vendor)
             .await?
             .share(id)
             .cloned()
@@ -526,7 +541,7 @@ impl Ports {
         .await
         {
             Ok(Some((project, run))) => {
-                if let Ok(ledger) = self.ledger(vendor).await
+                if let Ok(ledger) = self.ledger(reached, vendor).await
                     && let Some(share) = ledger.share(id)
                 {
                     // Taken by the vendor's publish, on its proof; the
@@ -624,7 +639,7 @@ impl Ports {
         let attempt = self
             .attempt(ctx, &vendor_at, "project_share.started", started.clone())
             .await?;
-        let made = self.record_start(&share, &at).await;
+        let made = self.record_start(&vendor_at, &share, &at).await;
         close(attempt, &made, |()| started).await;
         made?;
         Ok(share)
@@ -632,23 +647,39 @@ impl Ports {
 
     /// Record a started share: the company's pointer first, since a share
     /// the company cannot find would be an invitation nobody sees, and a
-    /// pointer to nothing is skipped; then the vendor's share.
-    async fn record_start(&self, share: &ProjectShare, at: &str) -> Result<(), Denied> {
+    /// pointer to nothing is skipped; then the vendor's share. Both on the
+    /// vendor's proof (`vendor_at`): a share lands in the company.
+    async fn record_start(
+        &self,
+        vendor_at: &Reached,
+        share: &ProjectShare,
+        at: &str,
+    ) -> Result<(), Denied> {
         let pointer = ReceivedShare {
             share_id: share.id,
             vendor_organization_id: share.vendor_organization_id,
             at: at.to_owned(),
         };
-        store::update(self.records.as_ref(), share.company_organization_id, |l| {
-            l.received.push(pointer.clone());
-            Ok::<_, Denied>(())
-        })
+        store::update(
+            self.records.as_ref(),
+            vendor_at,
+            share.company_organization_id,
+            |l| {
+                l.received.push(pointer.clone());
+                Ok::<_, Denied>(())
+            },
+        )
         .await?;
         let given = share.clone();
-        store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
-            l.given.push(given.clone());
-            Ok::<_, Denied>(())
-        })
+        store::update(
+            self.records.as_ref(),
+            vendor_at,
+            share.vendor_organization_id,
+            |l| {
+                l.given.push(given.clone());
+                Ok::<_, Denied>(())
+            },
+        )
         .await?;
         Ok(())
     }
@@ -669,7 +700,8 @@ impl Ports {
             },
             None => ctx.subject_tenant_id(),
         };
-        let mut shares = self.ledger(org).await?.given;
+        let within = self.reached(ctx, org).await?;
+        let mut shares = self.ledger(&within, org).await?.given;
         if let Some(p) = project {
             shares.retain(|s| s.project_id == p);
         }
@@ -700,7 +732,11 @@ impl Ports {
         org: Option<Uuid>,
     ) -> Result<(ProjectShare, Seen, Reached), Denied> {
         let home = org.unwrap_or_else(|| ctx.subject_tenant_id());
-        let ledger = self.ledger(home).await?;
+        let home_at = self.reached(ctx, home).await.map_err(|d| match d {
+            Denied::NotFound(_) => not_found(id),
+            d => d,
+        })?;
+        let ledger = self.ledger(&home_at, home).await?;
         if let Some(share) = ledger.share(id) {
             let vendor_at = self.vendor_side(ctx, share.project_id).await?;
             return Ok((share.clone(), Seen::Vendor, vendor_at));
@@ -709,7 +745,7 @@ impl Ports {
             let company_at = self.company_side(ctx, home).await?;
             let vendor = r.vendor_organization_id;
             let share = self
-                .ledger(vendor)
+                .ledger(&company_at, vendor)
                 .await?
                 .share(id)
                 .cloned()
@@ -746,11 +782,16 @@ impl Ports {
         let (share, vendor_at) = self.vendors_share(ctx, id, org).await?;
         let selection = self.selection(ctx, share.project_id, parts).await?;
         let at = now();
-        let changed = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
-            let s = l.share_mut(id).ok_or(Refused::NoShare)?;
-            s.select(selection.clone(), &at)?;
-            Ok::<_, Refused>(s.clone())
-        })
+        let changed = store::update(
+            self.records.as_ref(),
+            &vendor_at,
+            share.vendor_organization_id,
+            |l| {
+                let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+                s.select(selection.clone(), &at)?;
+                Ok::<_, Refused>(s.clone())
+            },
+        )
         .await?;
         self.note(
             ctx,
@@ -834,7 +875,7 @@ impl Ports {
             None
         };
         let at = now();
-        let (number, selection) = store::update(self.records.as_ref(), vendor, |l| {
+        let (number, selection) = store::update(self.records.as_ref(), vendor_at, vendor, |l| {
             let s = l.share_mut(id).ok_or(Refused::NoShare)?;
             if let Some(parts) = &refreshed {
                 s.select(parts.clone(), &at)?;
@@ -854,6 +895,7 @@ impl Ports {
                 Ok(frozen) => {
                     match store::keep_artifact(
                         self.records.as_ref(),
+                        vendor_at,
                         vendor,
                         part.kind,
                         &frozen.content,
@@ -872,7 +914,8 @@ impl Ports {
                 }
                 Err(why) => failed_part(why),
             };
-            self.record(vendor, id, number, &part.key(), copied).await?;
+            self.record(vendor_at, vendor, id, number, &part.key(), copied)
+                .await?;
         }
 
         // The repositories, each by a snapshot run.
@@ -922,8 +965,15 @@ impl Ports {
                 (None, None) => {
                     let why = "the company organization has no Git space yet, and the part \
                                names no repository to copy into";
-                    self.record(vendor, id, number, &key, failed_part(why.to_owned()))
-                        .await?;
+                    self.record(
+                        vendor_at,
+                        vendor,
+                        id,
+                        number,
+                        &key,
+                        failed_part(why.to_owned()),
+                    )
+                    .await?;
                     continue;
                 }
             };
@@ -960,15 +1010,16 @@ impl Ports {
                         run_id: Some(run_id),
                         ..CopiedPart::default()
                     };
-                    self.record(vendor, id, number, &key, pending).await?;
+                    self.record(vendor_at, vendor, id, number, &key, pending)
+                        .await?;
                 }
                 Err(why) => {
-                    self.record(vendor, id, number, &key, failed_part(why))
+                    self.record(vendor_at, vendor, id, number, &key, failed_part(why))
                         .await?;
                 }
             }
         }
-        let after = self.ledger(vendor).await?;
+        let after = self.ledger(vendor_at, vendor).await?;
         let shared = after.share(id).ok_or_else(|| not_found(id))?;
         let version = shared
             .version(number)
@@ -1007,16 +1058,27 @@ impl Ports {
             .map_err(|e| format!("the snapshot could not be queued: {e:#}"))
     }
 
-    /// Record what was copied of one part of a version.
+    /// Record what was copied of one part of a version, on the vendor's
+    /// proof.
     async fn record(
         &self,
+        vendor_at: &Reached,
         vendor: Uuid,
         id: Uuid,
         number: u32,
         key: &str,
         copied: CopiedPart,
     ) -> Result<(), Denied> {
-        record_part(self.records.as_ref(), vendor, id, number, key, copied).await
+        record_part(
+            self.records.as_ref(),
+            vendor_at,
+            vendor,
+            id,
+            number,
+            key,
+            copied,
+        )
+        .await
     }
 
     /// The share's versions, newest first. The company reads the published
@@ -1053,11 +1115,16 @@ impl Ports {
             )
             .await?;
         let at = now();
-        let made = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
-            let s = l.share_mut(id).ok_or(Refused::NoShare)?;
-            s.revoke(ctx.subject_id(), &at)?;
-            Ok::<_, Refused>(s.clone())
-        })
+        let made = store::update(
+            self.records.as_ref(),
+            &vendor_at,
+            share.vendor_organization_id,
+            |l| {
+                let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+                s.revoke(ctx.subject_id(), &at)?;
+                Ok::<_, Refused>(s.clone())
+            },
+        )
         .await
         .map_err(Denied::from);
         close(attempt, &made, |revoked| {
@@ -1075,11 +1142,11 @@ impl Ports {
         org: Option<Uuid>,
     ) -> Result<Vec<ProjectShare>, Denied> {
         let org = org.unwrap_or_else(|| ctx.subject_tenant_id());
-        self.company_side(ctx, org).await?;
-        let pointers = self.ledger(org).await?.received;
+        let company_at = self.company_side(ctx, org).await?;
+        let pointers = self.ledger(&company_at, org).await?.received;
         let mut out = Vec::new();
         for r in pointers {
-            let Ok(vendor) = self.ledger(r.vendor_organization_id).await else {
+            let Ok(vendor) = self.ledger(&company_at, r.vendor_organization_id).await else {
                 continue;
             };
             if let Some(s) = vendor
@@ -1110,11 +1177,16 @@ impl Ports {
         }
         let (share, company_at) = self.company_share(ctx, id, org).await?;
         let at = now();
-        let answered = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
-            let s = l.share_mut(id).ok_or(Refused::NoShare)?;
-            s.decline(ctx.subject_id(), &at)?;
-            Ok::<_, Refused>(s.clone())
-        })
+        let answered = store::update(
+            self.records.as_ref(),
+            &company_at,
+            share.vendor_organization_id,
+            |l| {
+                let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+                s.decline(ctx.subject_id(), &at)?;
+                Ok::<_, Refused>(s.clone())
+            },
+        )
         .await?;
         self.note(
             ctx,
@@ -1162,14 +1234,19 @@ impl Ports {
         };
         let at = now();
         let workspace = placed.as_ref().map(|p| p.id);
-        let made = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
-            let s = l.share_mut(id).ok_or(Refused::NoShare)?;
-            s.accept(ctx.subject_id(), &at)?;
-            if workspace.is_some() {
-                s.company_workspace_id = workspace;
-            }
-            Ok::<_, Refused>(s.clone())
-        })
+        let made = store::update(
+            self.records.as_ref(),
+            &company_at,
+            share.vendor_organization_id,
+            |l| {
+                let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+                s.accept(ctx.subject_id(), &at)?;
+                if workspace.is_some() {
+                    s.company_workspace_id = workspace;
+                }
+                Ok::<_, Refused>(s.clone())
+            },
+        )
         .await
         .map_err(Denied::from);
         close(attempt, &made, |answered| {
@@ -1182,7 +1259,7 @@ impl Ports {
         let vendor = answered.vendor_organization_id;
         let project_error = self.link(ctx, &company_at, vendor, id).await.err();
         // The share as the link left it: its project, once asked for.
-        let share = match self.ledger(vendor).await {
+        let share = match self.ledger(&company_at, vendor).await {
             Ok(ledger) => ledger.share(id).cloned().unwrap_or(answered),
             Err(_) => answered,
         };
@@ -1250,7 +1327,7 @@ impl Ports {
             marked.push(CompanyWorkspace {
                 id,
                 name,
-                marked_for: self.marked_for(id).await?,
+                marked_for: self.marked_for(company_at, id).await?,
             });
         }
         let default_name = default_name(&self.vendor_name(company_at, share).await);
@@ -1273,13 +1350,13 @@ impl Ports {
     /// mark. A mark that cannot be read or decoded refuses: taken for none,
     /// another vendor's workspace could be found by its name and its mark
     /// replaced.
-    async fn marked_for(&self, id: Uuid) -> Result<Option<Uuid>, Denied> {
+    async fn marked_for(&self, company_at: &Reached, id: Uuid) -> Result<Option<Uuid>, Denied> {
         let unreadable = |e: String| {
             Denied::Unavailable(format!("the mark of workspace {id} is unreadable: {e}"))
         };
         let row = self
             .records
-            .load(GEAR, id, ORIGIN_METADATA_TYPE)
+            .load(GEAR, company_at, id, ORIGIN_METADATA_TYPE)
             .await
             .map_err(|e| unreadable(format!("{e:#}")))?;
         let Some(row) = row else {
@@ -1295,7 +1372,7 @@ impl Ports {
     /// another vendor's refuses. A mark not kept refuses too, so the accept
     /// stops before the share changes and its next attempt finds the
     /// workspace again.
-    async fn mark(&self, id: Uuid, vendor: Uuid) -> Result<(), Denied> {
+    async fn mark(&self, company_at: &Reached, id: Uuid, vendor: Uuid) -> Result<(), Denied> {
         let unkept = |e: String| {
             Denied::Unavailable(format!("the mark of workspace {id} was not kept: {e}"))
         };
@@ -1305,7 +1382,7 @@ impl Ports {
         .map_err(|e| unkept(e.to_string()))?;
         // A save that raced another is read again: that one's mark decides.
         for _ in 0..2 {
-            match self.marked_for(id).await? {
+            match self.marked_for(company_at, id).await? {
                 Some(v) if v == vendor => return Ok(()),
                 Some(_) => {
                     return Err(Denied::Unavailable(format!(
@@ -1316,7 +1393,14 @@ impl Ports {
             }
             match self
                 .records
-                .save(GEAR, id, ORIGIN_METADATA_TYPE, value.clone(), None)
+                .save(
+                    GEAR,
+                    company_at,
+                    id,
+                    ORIGIN_METADATA_TYPE,
+                    value.clone(),
+                    None,
+                )
                 .await
             {
                 Ok(()) => return Ok(()),
@@ -1386,7 +1470,7 @@ impl Ports {
                 WorkspaceChoice::Vendors => {
                     if let Some(found) = plan.vendors {
                         if found.found_by == Some(FoundBy::Name) {
-                            self.mark(found.id, vendor).await?;
+                            self.mark(company_at, found.id, vendor).await?;
                         }
                         return Ok(Some(found));
                     }
@@ -1406,7 +1490,7 @@ impl Ports {
                         w.marked_for.is_none_or(|v| v == vendor) && same_name(&w.name, &name)
                     }) {
                         if w.marked_for.is_none() {
-                            self.mark(w.id, vendor).await?;
+                            self.mark(company_at, w.id, vendor).await?;
                         }
                         return Ok(Some(Placed {
                             id: w.id,
@@ -1436,7 +1520,7 @@ impl Ports {
                 Made::Created => {
                     // Not marked: refused, the workspace kept; the next
                     // attempt finds it by its id.
-                    self.mark(id, vendor).await?;
+                    self.mark(company_at, id, vendor).await?;
                     return Ok(Some(Placed {
                         id,
                         name,
@@ -1445,13 +1529,13 @@ impl Ports {
                     }));
                 }
                 Made::Exists(current) => {
-                    let marked = self.marked_for(id).await?;
+                    let marked = self.marked_for(company_at, id).await?;
                     // Another vendor's took it by its name: the next id.
                     if marked.is_some_and(|v| v != vendor) {
                         continue;
                     }
                     if marked.is_none() {
-                        self.mark(id, vendor).await?;
+                        self.mark(company_at, id, vendor).await?;
                     }
                     return Ok(Some(Placed {
                         id,
@@ -1580,7 +1664,7 @@ pub async fn ensure_linked(
     vendor: Uuid,
     id: Uuid,
 ) -> Result<Option<(Uuid, Uuid)>, Denied> {
-    let ledger = store::ledger(records, vendor)
+    let ledger = store::ledger(records, reached, vendor)
         .await
         .map_err(|e| Denied::Unavailable(format!("{e:#}")))?;
     let share = ledger.share(id).ok_or_else(|| not_found(id))?;
@@ -1599,7 +1683,7 @@ pub async fn ensure_linked(
     }
     .map_err(|e| Denied::Unavailable(format!("the company's project: {e:#}")))?;
     let at = now();
-    store::update(records, vendor, |l| {
+    store::update(records, reached, vendor, |l| {
         let s = l.share_mut(id).ok_or(Refused::NoShare)?;
         s.linked_project_id = Some(project_id);
         s.linked_run_id = Some(run);
@@ -1643,9 +1727,11 @@ fn failed_part(why: String) -> CopiedPart {
 }
 
 /// Record what was copied of part `key` of version `number` of share `id`,
-/// in the vendor's ledger: the publish step's and the snapshot run's.
+/// in the vendor's ledger: the publish step's and the snapshot run's, on the
+/// proof of the vendor's side (`within`: the vendor's member, or the run's).
 pub async fn record_part(
     records: &dyn KitRecords,
+    within: &Reached,
     vendor: Uuid,
     id: Uuid,
     number: u32,
@@ -1653,7 +1739,7 @@ pub async fn record_part(
     mut copied: CopiedPart,
 ) -> Result<(), Denied> {
     let at = now();
-    store::update(records, vendor, |l| {
+    store::update(records, within, vendor, |l| {
         let s = l.share_mut(id).ok_or(Refused::NoShare)?;
         // Keep what the publish step knew of a repository part (its target,
         // its run) under what the run reports.

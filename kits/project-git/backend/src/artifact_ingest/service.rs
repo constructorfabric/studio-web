@@ -4339,7 +4339,15 @@ impl IngestService {
                 warn!(error = ?e, run, "studio-artifact-ingest: a pipeline's build could not be recorded");
                 continue;
             }
-            // Its images become the project's image records too (ADR-0062 §4).
+            // Its images become the project's image records too (ADR-0062 §4),
+            // on the core's proof of the project's organization.
+            let within = match self.run_tenant(ctx, Some(project_id)).await {
+                Ok(within) => within,
+                Err(e) => {
+                    warn!(error = %format!("{e:#}"), run, "studio-artifact-ingest: a pipeline's images are not recorded");
+                    continue;
+                }
+            };
             studio_kit_ports::builds::record_published(studio_kit_ports::builds::Published {
                 project_id,
                 build_id: &report.build_id,
@@ -4350,6 +4358,7 @@ impl IngestService {
                 chart_ref: report.chart_ref.as_deref(),
                 chart_version: report.chart_version.as_deref(),
                 pushed_by: "ci",
+                within: &within,
             })
             .await;
         }

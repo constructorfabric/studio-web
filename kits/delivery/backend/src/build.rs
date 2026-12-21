@@ -506,26 +506,47 @@ pub fn development_profile(gdl: &str, profile: &str) -> String {
 // The core's product gear marks a profile the same way
 // (`product::gearbox::development_profile`); a kit names no core module.
 
-/// The context a run reads an environment's connections as, and the tenant
-/// it finds them from: the project's service for a project's own
-/// environment, else the run's own (ADR-0054 §5). Only the run's
-/// organization or its project: any other tenant is refused.
-pub(super) fn connection_reader(
-    run: &toolkit_security::SecurityContext,
+/// The tenant a run finds an environment's connections from: its project,
+/// for a project's own environment, else its organization (ADR-0054 §5).
+/// Any other tenant is refused.
+pub(super) fn connections_from(
     org: Uuid,
     project: Uuid,
     from: Option<Uuid>,
-) -> anyhow::Result<(toolkit_security::SecurityContext, Uuid)> {
+) -> anyhow::Result<Uuid> {
     match from {
-        Some(tenant) if tenant == project && tenant != org => {
-            Ok((super::store::service_context(tenant)?, tenant))
-        }
+        Some(tenant) if tenant == project && tenant != org => Ok(tenant),
         Some(tenant) if tenant != org => Err(anyhow!(
             "the run's connections are found from {tenant}, which is neither its organization \
              nor its project"
         )),
-        _ => Ok((run.clone(), org)),
+        _ => Ok(org),
     }
+}
+
+/// The context a run reads an environment's connections as, and the tenant
+/// it finds them from ([`connections_from`]): the run's own in its
+/// organization, and this gear as the core makes it in the project, on the
+/// run's proof of its tenant (`reach::as_gear`).
+pub(super) async fn connection_reader(
+    hub: &ClientHub,
+    ctx: &TaskContext,
+    org: Uuid,
+    project: Uuid,
+    from: Option<Uuid>,
+) -> anyhow::Result<(toolkit_security::SecurityContext, Uuid)> {
+    let tenant = connections_from(org, project, from)?;
+    if tenant == org {
+        return Ok((ctx.security.clone(), org));
+    }
+    let run = ctx
+        .reach
+        .as_ref()
+        .ok_or_else(|| anyhow!("this run carries no proof of its tenant"))?;
+    Ok((
+        super::store::gear_in(hub, run.home(), tenant).await?,
+        tenant,
+    ))
 }
 
 /// The environment variable the Job's `prepare` reads the description from.
@@ -1270,9 +1291,11 @@ pub(crate) async fn run_reached(
 }
 
 /// Keep what a build's lock says of its infra services on the project
-/// (ADR-0065 §3), where its deploys read them.
+/// (ADR-0065 §3), where its deploys read them: on the run's proof of the
+/// organization, the project under it.
 async fn keep_infra(
     hub: &Arc<ClientHub>,
+    ctx: &TaskContext,
     org: Uuid,
     project: Uuid,
     build: &str,
@@ -1281,10 +1304,10 @@ async fn keep_infra(
     let am = hub
         .get::<dyn account_management_sdk::AccountManagementClient>()
         .map_err(|_| anyhow!("account management is not available"))?;
-    let ctx = super::store::service_context(org)?;
-    match super::store::Store::new(am)
+    let organization = run_reached(hub, ctx, org).await?;
+    match super::store::Store::new(am, Arc::clone(hub))
         .update::<super::model::BindingList, (), std::convert::Infallible>(
-            &ctx,
+            &organization,
             project,
             super::BINDINGS_METADATA_TYPE,
             |row| {
@@ -1371,11 +1394,13 @@ impl BuildTask {
     async fn start(&self, ctx: &TaskContext, p: &BuildPayload) -> anyhow::Result<String> {
         ctx.progress("reading the cluster's access").await;
         let (reader, from) = connection_reader(
-            &ctx.security,
+            &self.hub,
+            ctx,
             p.organization_id,
             p.project_id,
             p.connections_from,
-        )?;
+        )
+        .await?;
         let access = cluster_access(&self.hub, &reader, from, p.connection_id).await?;
         let client = access.client().await?;
         let build_ns = p.job_namespace().to_owned();
@@ -1933,11 +1958,13 @@ impl TaskHandler for WatchTask {
 impl WatchTask {
     async fn watch(&self, ctx: &TaskContext, p: &WatchPayload) -> anyhow::Result<String> {
         let (reader, from) = connection_reader(
-            &ctx.security,
+            &self.hub,
+            ctx,
             p.organization_id,
             p.project_id,
             p.connections_from,
-        )?;
+        )
+        .await?;
         let access = cluster_access(&self.hub, &reader, from, p.connection_id).await?;
         let client = access.client().await?;
         let jobs: kube::Api<Job> = kube::Api::namespaced(client.clone(), &p.namespace);
@@ -2095,11 +2122,13 @@ impl WatchTask {
         let path = registry_path(prefix);
         let names = push_names(path, named)?;
         let (reader, from) = connection_reader(
-            &ctx.security,
+            &self.hub,
+            ctx,
             p.organization_id,
             p.project_id,
             p.connections_from,
-        )?;
+        )
+        .await?;
         let registry = registry_access(&self.hub, &reader, from, registry_id).await?;
         let http = reqwest::Client::builder()
             .user_agent("constructor-studio")
@@ -2217,6 +2246,7 @@ impl WatchTask {
         if record_of.status == "passed"
             && let Err(e) = keep_infra(
                 &self.hub,
+                ctx,
                 p.organization_id,
                 p.project_id,
                 &p.build_id,
@@ -3762,14 +3792,13 @@ mod tests {
         let org = Uuid::from_u128(1);
         let project = Uuid::from_u128(2);
         let elsewhere = Uuid::from_u128(3);
-        let run = crate::store::service_context(org).unwrap();
-        let (_, from) = connection_reader(&run, org, project, None).unwrap();
-        assert_eq!(from, org);
-        let (_, from) = connection_reader(&run, org, project, Some(org)).unwrap();
-        assert_eq!(from, org);
-        let (reader, from) = connection_reader(&run, org, project, Some(project)).unwrap();
-        assert_eq!((from, reader.subject_tenant_id()), (project, project));
-        let refused = connection_reader(&run, org, project, Some(elsewhere)).unwrap_err();
+        assert_eq!(connections_from(org, project, None).unwrap(), org);
+        assert_eq!(connections_from(org, project, Some(org)).unwrap(), org);
+        assert_eq!(
+            connections_from(org, project, Some(project)).unwrap(),
+            project
+        );
+        let refused = connections_from(org, project, Some(elsewhere)).unwrap_err();
         assert!(refused.to_string().contains("neither"), "{refused}");
     }
 

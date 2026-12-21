@@ -23,7 +23,7 @@ use super::readiness::{self, Role};
 use super::records::Records;
 use super::research;
 use super::research_envs;
-use super::store::{Store, service_context};
+use super::store::Store;
 use super::workflow;
 use super::{BINDINGS_METADATA_TYPE, DEPLOYMENTS_METADATA_TYPE, ENVIRONMENTS_METADATA_TYPE};
 use crate::checkout::CheckoutOps as _;
@@ -563,8 +563,26 @@ impl EnvironmentService {
         crate::connections::catalog(&self.hub)
     }
 
-    fn service(&self, tenant: Uuid) -> Result<SecurityContext> {
-        service_context(tenant).map_err(Refusal::from)
+    /// This gear in `tenant` -- the organization `within` proves, or a
+    /// project under it -- as the core makes it (`reach::as_gear`): what an
+    /// environment's shared connections and the secrets the gear keeps are
+    /// read with, once the gear's own rules decided the caller may.
+    pub(crate) async fn gear(&self, within: &Reached, tenant: Uuid) -> Result<SecurityContext> {
+        super::store::gear_in(&self.hub, within, tenant)
+            .await
+            .map_err(Refusal::from)
+    }
+
+    /// [`Self::gear`] in `tenant`, on the core's proof that `ctx` reaches
+    /// `org` ([`Self::reach_org`]).
+    async fn gear_for(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        tenant: Uuid,
+    ) -> Result<SecurityContext> {
+        let organization = self.reach_org(ctx, org).await?;
+        self.gear(&organization, tenant).await
     }
 
     /// May the caller administer `org`'s environments?
@@ -867,7 +885,7 @@ impl EnvironmentService {
             .await
             .map_err(Refusal::Unavailable)?
             .unwrap_or_default();
-        let reader = self.service(org)?;
+        let reader = self.gear_for(ctx, org, org).await?;
         let mut out: Vec<build::OwnSource> = Vec::new();
         for c in &mut own.components {
             let Some(path) = c.source.clone() else {
@@ -937,8 +955,13 @@ impl EnvironmentService {
         Ok(out)
     }
 
-    async fn check_source_readable(&self, org: Uuid, repo: &build::RepoRef) -> Result<String> {
-        let reader = self.service(org)?;
+    async fn check_source_readable(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        repo: &build::RepoRef,
+    ) -> Result<String> {
+        let reader = self.gear_for(ctx, org, org).await?;
         let (seen, _) = self
             .read_connection(&reader, repo.tenant, repo.connection_id)
             .await;
@@ -957,8 +980,10 @@ impl EnvironmentService {
     /// cluster asked whether the connection may do there what a build or a
     /// deploy does in `namespace` (ADR-0043): each refusal names its cause
     /// before anything is queued.
+    #[allow(clippy::too_many_arguments)]
     async fn check_cluster_ready(
         &self,
+        ctx: &SecurityContext,
         org: Uuid,
         project: Uuid,
         env: &Environment,
@@ -966,7 +991,7 @@ impl EnvironmentService {
         registry: Option<Uuid>,
         build: bool,
     ) -> Result<()> {
-        let (from, reader) = self.connection_reader(org, Some(project), env)?;
+        let (from, reader) = self.connection_reader(ctx, org, Some(project), env).await?;
         if let Some(id) = registry.filter(|id| !id.is_nil()) {
             let (seen, auth) = self.read_connection(&reader, from, id).await;
             if let Some((code, why)) =
@@ -1005,7 +1030,7 @@ impl EnvironmentService {
                 }
             }
         }
-        let client = self.cluster_client(org, Some(project), env).await?;
+        let client = self.cluster_client(ctx, org, Some(project), env).await?;
         let given = env.boundaries.namespaces.clone().unwrap_or_default();
         let mut wanted = vec![place.namespace.as_str()];
         if build && place.build_namespace != place.namespace {
@@ -1057,11 +1082,12 @@ impl EnvironmentService {
     /// reads it, for a request about `org` and, when it names one, `project`.
     async fn cluster_client(
         &self,
+        ctx: &SecurityContext,
         org: Uuid,
         project: Option<Uuid>,
         env: &Environment,
     ) -> Result<kube::Client> {
-        let (from, reader) = self.connection_reader(org, project, env)?;
+        let (from, reader) = self.connection_reader(ctx, org, project, env).await?;
         let (seen, auth) = self.read_connection(&reader, from, env.connection_id).await;
         if let Some((code, why)) = readiness::connection_refusal(
             Role::Cluster,
@@ -1115,7 +1141,7 @@ impl EnvironmentService {
                 format!("'{}' is not a Kubernetes environment", env.name),
             ));
         }
-        let client = self.cluster_client(org, project, &env).await?;
+        let client = self.cluster_client(ctx, org, project, &env).await?;
         let given = env.boundaries.namespaces.clone().unwrap_or_default();
         let report = tokio::time::timeout(
             std::time::Duration::from_secs(30),
@@ -1176,17 +1202,22 @@ impl EnvironmentService {
         project: Uuid,
         change: impl FnMut(&mut BindingList) -> Result<R>,
     ) -> Result<(BindingList, R)> {
-        // The platform's visibility rule, as the generic write applied it.
-        if let Err(e) = self.store.am().get_tenant(ctx, project).await {
-            tracing::debug!(%project, "studio-environments: the project is not reachable by this caller ({e})");
-            return Err(Refusal::NotFound(
-                project.to_string(),
-                format!("there is no project {project} for this caller"),
-            ));
-        }
-        let svc = self.service(project)?;
+        // The core's proof that the caller reaches the project, which the
+        // row is kept on (the platform's visibility rule, as the generic
+        // write applied it).
+        let within = match studio_kit_ports::reach::reach(&self.hub, ctx, project).await {
+            Ok(within) => within,
+            Err(NotReached::Unavailable(why)) => return Err(Refusal::Unavailable(why)),
+            Err(NotReached::Refused(_)) => {
+                tracing::debug!(%project, "studio-environments: the project is not reachable by this caller");
+                return Err(Refusal::NotFound(
+                    project.to_string(),
+                    format!("there is no project {project} for this caller"),
+                ));
+            }
+        };
         self.store
-            .update::<BindingList, R, Refusal>(&svc, project, BINDINGS_METADATA_TYPE, change)
+            .update::<BindingList, R, Refusal>(&within, project, BINDINGS_METADATA_TYPE, change)
             .await?
     }
 
@@ -1194,8 +1225,9 @@ impl EnvironmentService {
     /// they are found from, for a request about `org` and, when it names
     /// one, `project`: the organization's service, or the project's for its
     /// own environment. A tenant that is neither is refused.
-    fn connection_reader(
+    async fn connection_reader(
         &self,
+        ctx: &SecurityContext,
         org: Uuid,
         project: Option<Uuid>,
         env: &Environment,
@@ -1204,7 +1236,7 @@ impl EnvironmentService {
             tracing::warn!(%org, ?project, environment = %env.id, "studio-environments: {why}");
             Refusal::Forbidden("ENVIRONMENT_NOT_FOR_THIS_PROJECT")
         })?;
-        Ok((from, self.service(from)?))
+        Ok((from, self.gear_for(ctx, org, from).await?))
     }
 
     /// What `project` sees: the organization's environments that admit it,
@@ -1778,7 +1810,7 @@ impl EnvironmentService {
 
         let mut warnings: std::collections::HashMap<String, String> = Default::default();
         if fetch {
-            let reader = self.service(org)?;
+            let reader = self.gear_for(ctx, org, org).await?;
             let mut asked = vec![(target.repo.clone(), target.tenant, target.connection_id)];
             for s in &others {
                 let tenant = match s.connection_id {
@@ -1911,10 +1943,10 @@ impl EnvironmentService {
         for id in &clusters {
             self.check_connection(ctx, org, *id).await?;
         }
-        let svc = self.service(org)?;
+        let organization = self.reach_org(ctx, org).await?;
         self.store
             .update::<EnvironmentList, Vec<Uuid>, Refusal>(
-                &svc,
+                &organization,
                 org,
                 ENVIRONMENTS_METADATA_TYPE,
                 |list| {
@@ -1950,11 +1982,11 @@ impl EnvironmentService {
         }
         let by = self.person(ctx).await.id;
         let at = now();
-        let svc = self.service(org)?;
+        let organization = self.reach_org(ctx, org).await?;
         let written = self
             .store
             .update::<EnvironmentList, Environment, Refusal>(
-                &svc,
+                &organization,
                 org,
                 ENVIRONMENTS_METADATA_TYPE,
                 |list| {
@@ -1986,20 +2018,25 @@ impl EnvironmentService {
         id: Uuid,
     ) -> Result<()> {
         self.require_manage(ctx, org).await?;
-        let svc = self.service(org)?;
+        let organization = self.reach_org(ctx, org).await?;
         self.store
-            .update::<EnvironmentList, (), Refusal>(&svc, org, ENVIRONMENTS_METADATA_TYPE, |list| {
-                let before = list.items.len();
-                list.items.retain(|e| e.id != id);
-                if list.items.len() == before {
-                    Err(Refusal::NotFound(
-                        id.to_string(),
-                        format!("the organization has no environment {id}"),
-                    ))
-                } else {
-                    Ok(())
-                }
-            })
+            .update::<EnvironmentList, (), Refusal>(
+                &organization,
+                org,
+                ENVIRONMENTS_METADATA_TYPE,
+                |list| {
+                    let before = list.items.len();
+                    list.items.retain(|e| e.id != id);
+                    if list.items.len() == before {
+                        Err(Refusal::NotFound(
+                            id.to_string(),
+                            format!("the organization has no environment {id}"),
+                        ))
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
             .await?
             .map(|_| ())
     }
@@ -2023,7 +2060,7 @@ impl EnvironmentService {
                 self.environment(ctx, org, id).await?
             }
         };
-        let (from, svc) = self.connection_reader(org, project, &env)?;
+        let (from, svc) = self.connection_reader(ctx, org, project, &env).await?;
         if env.kind == EnvironmentKind::Research {
             let project_tenant = project;
             let project = env
@@ -2214,7 +2251,7 @@ impl EnvironmentService {
         let reference = model::config_secret_ref(project, env.id, &key);
         let sref = credstore_sdk::SecretRef::new(&reference)
             .map_err(|e| Refusal::Internal(format!("bad secret reference: {e}")))?;
-        let svc = self.service(org)?;
+        let svc = self.gear_for(ctx, org, org).await?;
         let entry = ConfigSecret {
             environment_id: env.id,
             key: key.clone(),
@@ -2355,7 +2392,6 @@ impl EnvironmentService {
         d: &mut Deployment,
         payload: DeployPayload,
     ) -> Result<Uuid> {
-        let org = organization.tenant();
         match self.enqueue(organization, &payload).await {
             Ok(run) => Ok(run),
             Err(refusal) => {
@@ -2364,7 +2400,7 @@ impl EnvironmentService {
                     Refusal::Unavailable(why) | Refusal::Internal(why) => why.clone(),
                     _ => "the deploy could not be queued".to_owned(),
                 });
-                if let Err(e) = self.record(org, d.clone()).await {
+                if let Err(e) = self.record(organization, d.clone()).await {
                     tracing::warn!(error = ?e, "studio-environments: an unqueued deploy could not be recorded as failed");
                 }
                 Err(refusal)
@@ -2553,7 +2589,7 @@ impl EnvironmentService {
         let reference = model::config_secret_ref(project, environment, key);
         let sref = credstore_sdk::SecretRef::new(&reference)
             .map_err(|e| Refusal::Internal(format!("bad secret reference: {e}")))?;
-        let svc = self.service(org)?;
+        let svc = self.gear_for(ctx, org, org).await?;
         let kept = credstore
             .get(&svc, &sref)
             .await
@@ -2760,13 +2796,20 @@ impl EnvironmentService {
         }
     }
 
-    async fn record(&self, org: Uuid, d: Deployment) -> Result<()> {
-        let svc = self.service(org)?;
+    /// Keep `d` in the organization's deployments, on the core's proof of
+    /// the organization.
+    async fn record(&self, organization: &Reached, d: Deployment) -> Result<()> {
+        let org = organization.tenant();
         self.store
-            .update::<DeploymentList, (), Refusal>(&svc, org, DEPLOYMENTS_METADATA_TYPE, |list| {
-                list.record(d.clone());
-                Ok(())
-            })
+            .update::<DeploymentList, (), Refusal>(
+                organization,
+                org,
+                DEPLOYMENTS_METADATA_TYPE,
+                |list| {
+                    list.record(d.clone());
+                    Ok(())
+                },
+            )
             .await?
             .map(|_| ())
     }
@@ -3029,7 +3072,7 @@ impl EnvironmentService {
         if d.action == DeploymentAction::Install {
             let mut at = place.clone();
             at.namespace = d.namespace.clone();
-            self.check_cluster_ready(org, project, &env, &at, env.pull_connection(), false)
+            self.check_cluster_ready(ctx, org, project, &env, &at, env.pull_connection(), false)
                 .await?;
         }
         let mut config = self
@@ -3043,7 +3086,7 @@ impl EnvironmentService {
         let previewing = d.preview.is_some();
         let d = self.submit(&organization, &env, d, chart, config).await?;
         if previewing {
-            self.keep_sweeping(org).await;
+            self.keep_sweeping(ctx, org).await;
         }
         Ok(d)
     }
@@ -3111,12 +3154,12 @@ impl EnvironmentService {
     /// in the platform tenant, naming it. Best effort: a preview whose sweep
     /// is not scheduled can still be removed by hand, and the next preview
     /// asks again.
-    async fn keep_sweeping(&self, org: Uuid) {
+    async fn keep_sweeping(&self, ctx: &SecurityContext, org: Uuid) {
         let Ok(schedules) = self.hub.get::<dyn studio_kit_ports::tasks::Schedules>() else {
             tracing::warn!("studio-environments: no scheduler here; previews expire only by hand");
             return;
         };
-        let ensured = match self.service(org) {
+        let ensured = match self.gear_for(ctx, org, org).await {
             Ok(svc) => {
                 schedules
                     .ensure(
@@ -3798,7 +3841,7 @@ impl EnvironmentService {
         };
         // Every connection the run reads, read now as it will read them, and
         // the cluster asked: a build that cannot start says why here.
-        let source_label = match self.check_source_readable(org, &repo).await {
+        let source_label = match self.check_source_readable(ctx, org, &repo).await {
             Ok(l) => l,
             Err(e) => {
                 refuse(e);
@@ -3809,6 +3852,7 @@ impl EnvironmentService {
             if let Some(connection_id) = s.connection_id
                 && let Err(e) = self
                     .check_source_readable(
+                        ctx,
                         org,
                         &build::RepoRef {
                             tenant: s.tenant,
@@ -3825,6 +3869,7 @@ impl EnvironmentService {
         if let Some(place) = &place
             && let Err(e) = self
                 .check_cluster_ready(
+                    ctx,
                     org,
                     project,
                     &env,
@@ -3838,7 +3883,7 @@ impl EnvironmentService {
         }
         let description_revision = description.as_ref().map(|d| d.revision);
         if dry_run {
-            let reader = self.service(org)?;
+            let reader = self.gear_for(ctx, org, org).await?;
             let home = self
                 .connections()
                 .find(&reader, repo.tenant, connection_id)
@@ -4648,7 +4693,9 @@ impl EnvironmentService {
         // Only under the project's own path (ADR-0062 §2).
         let place = self.place(ctx, org, project, &env).await?;
         let paths = model::push_paths(&place.prefix, &repositories)?;
-        let (from, svc) = self.connection_reader(org, Some(project), &env)?;
+        let (from, svc) = self
+            .connection_reader(ctx, org, Some(project), &env)
+            .await?;
         let access = deploy::registry_access(&self.hub, &svc, from, connection)
             .await
             .map_err(|e| Refusal::Invalid(format!("{e:#}")))?;
@@ -4711,10 +4758,9 @@ impl EnvironmentService {
             d.pending_chart = chart;
             // One request waits for a decision; a second of the same release
             // would be a second install once both are approved.
-            let svc = self.service(org)?;
             self.store
                 .update::<DeploymentList, (), Refusal>(
-                    &svc,
+                    organization,
                     org,
                     DEPLOYMENTS_METADATA_TYPE,
                     |list| {
@@ -4729,11 +4775,11 @@ impl EnvironmentService {
         } else {
             // Recorded before it is queued, so the run never finishes before
             // the record of it exists.
-            self.record(org, d.clone()).await?;
+            self.record(organization, d.clone()).await?;
             let payload = Self::payload(org, env, &d, chart, config);
             let run = self.queue_or_fail(organization, &mut d, payload).await?;
             d.run_id = Some(run);
-            self.record(org, d.clone()).await?;
+            self.record(organization, d.clone()).await?;
         }
         d.pending_chart = None;
         Ok(d)
@@ -4786,7 +4832,7 @@ impl EnvironmentService {
             // Read at the decision, so a value changed while the deploy waited
             // is the one installed. As the service, which reads the project's
             // row whoever the administrator is.
-            let svc = self.service(org)?;
+            let svc = self.gear_for(ctx, org, org).await?;
             let config = match self
                 .project_config(
                     &svc,
@@ -4817,14 +4863,15 @@ impl EnvironmentService {
             let organization = self.reach_org(ctx, org).await?;
             d.state = DeploymentState::Queued;
             d.warnings = config.warnings.clone();
-            self.record(org, d.clone()).await?;
+            self.record(&organization, d.clone()).await?;
             let payload = Self::payload(org, &env, &d, chart, config);
             let run = self.queue_or_fail(&organization, &mut d, payload).await?;
             d.run_id = Some(run);
         } else {
             d.state = DeploymentState::Declined;
         }
-        self.record(org, d.clone()).await?;
+        self.record(&self.reach_org(ctx, org).await?, d.clone())
+            .await?;
         Ok(d)
     }
 
@@ -4961,10 +5008,13 @@ impl EnvironmentService {
             d.pending_chart = None;
             items.push(d);
         }
-        for d in ended {
-            // Best effort: the answer above is right either way.
-            if let Err(e) = self.record(org, d).await {
-                tracing::warn!(error = ?e, "studio-environments: a finished deploy could not be written back");
+        // Ended runs were read on the proof, so there is one.
+        if let Some(organization) = &organization {
+            for d in ended {
+                // Best effort: the answer above is right either way.
+                if let Err(e) = self.record(organization, d).await {
+                    tracing::warn!(error = ?e, "studio-environments: a finished deploy could not be written back");
+                }
             }
         }
         Ok(items)
@@ -5000,7 +5050,9 @@ impl EnvironmentService {
         // The member asked through a deployment they can see; the cluster is
         // read as the service, which can read the connection: the
         // organization's, or the project's for its own environment.
-        let (from, svc) = self.connection_reader(org, Some(d.project_id), &env)?;
+        let (from, svc) = self
+            .connection_reader(ctx, org, Some(d.project_id), &env)
+            .await?;
         let access = deploy::cluster_access(&self.hub, &svc, from, env.connection_id)
             .await
             .map_err(|e| Refusal::Precondition("ENVIRONMENT_CLUSTER_UNUSABLE", format!("{e:#}")))?;
@@ -5040,7 +5092,9 @@ impl EnvironmentService {
                     Refusal::Precondition("ENVIRONMENT_RESEARCH_UNREACHABLE", format!("{e:#}"))
                 });
         }
-        let (from, svc) = self.connection_reader(org, Some(d.project_id), &env)?;
+        let (from, svc) = self
+            .connection_reader(ctx, org, Some(d.project_id), &env)
+            .await?;
         let access = deploy::cluster_access(&self.hub, &svc, from, env.connection_id)
             .await
             .map_err(|e| Refusal::Precondition("ENVIRONMENT_CLUSTER_UNUSABLE", format!("{e:#}")))?;
@@ -5093,7 +5147,9 @@ impl EnvironmentService {
             if ran_in.as_deref().is_some_and(|id| id != env.id.to_string()) {
                 continue;
             }
-            let (from, svc) = self.connection_reader(org, Some(project), &env)?;
+            let (from, svc) = self
+                .connection_reader(ctx, org, Some(project), &env)
+                .await?;
             // Where it ran, as its record says; else the project's build
             // namespace there, then its namespace (a build from before
             // builds had their own).

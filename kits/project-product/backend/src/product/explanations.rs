@@ -19,13 +19,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use account_management_sdk::{AccountManagementClient, UpsertMetadataRequest};
 use anyhow::anyhow;
-use gts::GtsTypeId;
 use serde::{Deserialize, Serialize};
-use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
+
+use studio_kit_ports::reach::Reached;
+use studio_kit_ports::records::{KitRecords, RecordConflict};
 
 use studio_kit_ports::models::CompletionRequest;
 
@@ -50,12 +50,8 @@ inventory::submit! {
     }
 }
 
-/// The account-management client the explanations are kept through, where
-/// the gear's `storage.metadata` setting says: made at init by the records
-/// port (`studio_kit_ports::records::client_for`).
-pub(crate) static CLIENT: std::sync::OnceLock<
-    std::sync::Arc<dyn account_management_sdk::AccountManagementClient>,
-> = std::sync::OnceLock::new();
+/// The gear that holds the explanations row.
+const GEAR: &str = "studio-product";
 
 /// The documents this gear keeps as domain objects, each record of their
 /// lists an object (ADR-0066 §8a, `storage.metadata`), declared through the
@@ -81,10 +77,6 @@ inventory::submit! {
         kinds: MODEL_KINDS,
     }
 }
-
-/// The subject this gear writes as. Fixed, so an audit of account-management
-/// says which gear changed the row.
-pub const SERVICE_SUBJECT_ID: Uuid = Uuid::from_u128(0x9d1e_57a2_0c4b_4e8f_a3d6_71b0_e2c5_8f14);
 
 /// The longest explanation kept, in characters: a few sentences, not a page.
 pub const MAX_TEXT_CHARS: usize = 1_200;
@@ -356,78 +348,73 @@ pub fn now() -> String {
         .unwrap_or_default()
 }
 
-fn service_context(tenant: Uuid) -> anyhow::Result<SecurityContext> {
-    SecurityContext::builder()
-        .subject_id(SERVICE_SUBJECT_ID)
-        .subject_type("service")
-        .subject_tenant_id(tenant)
-        .token_scopes(vec!["*".to_owned()])
-        .build()
-        .map_err(|e| anyhow!("studio-product: cannot build a service context: {e}"))
-}
-
-/// The organization's explanations row, in account-management.
+/// The organization's explanations row, kept by the core as Studio through
+/// the records port (`studio_kit_ports::records::KitRecords`), in the
+/// organization the caller's proof reaches (ADR-0079 Amendment 3). The
+/// gear's routes decide who may change it first.
 #[derive(Clone)]
 pub struct Store {
-    am: Arc<dyn AccountManagementClient>,
+    records: Arc<dyn KitRecords>,
 }
 
 impl Store {
-    pub fn new(am: Arc<dyn AccountManagementClient>) -> Self {
-        Self { am }
+    pub fn new(records: Arc<dyn KitRecords>) -> Self {
+        Self { records }
     }
 
-    /// Every explanation of `org` and the row's version; none and version 0
-    /// before the first is written. Any other failure is an error: treating
-    /// it as "empty" and writing would wipe the row.
-    pub async fn read(&self, org: Uuid) -> anyhow::Result<(Explanations, i64)> {
-        let ctx = service_context(org)?;
-        match self
-            .am
-            .get_metadata(&ctx, org, GtsTypeId::new(EXPLANATIONS_METADATA_TYPE))
+    /// Every explanation of the organization `within` proves, and the row's
+    /// version; none and version 0 before the first is written. Any other
+    /// failure is an error: treating it as "empty" and writing would wipe
+    /// the row.
+    pub async fn read(&self, within: &Reached) -> anyhow::Result<(Explanations, i64)> {
+        let row = self
+            .records
+            .load(GEAR, within, within.tenant(), EXPLANATIONS_METADATA_TYPE)
             .await
-        {
-            Ok(entry) => {
-                let value = serde_json::from_value(entry.value)
+            .map_err(|e| anyhow!("cannot read the gear explanations: {e:#}"))?;
+        match row {
+            Some(row) => {
+                let value = serde_json::from_value(row.value)
                     .map_err(|e| anyhow!("the stored gear explanations are unreadable: {e}"))?;
-                Ok((value, entry.version))
+                Ok((value, row.version))
             }
-            Err(CanonicalError::NotFound { .. }) => Ok((Explanations::default(), 0)),
-            Err(e) => Err(anyhow!("cannot read the gear explanations: {e}")),
+            None => Ok((Explanations::default(), 0)),
         }
     }
 
-    /// Read, change and write back `org`'s row, version-checked so two
-    /// writers do not lose each other's change. `change` may refuse; its
-    /// refusal is returned and nothing is written.
+    /// Read, change and write back the organization's row, version-checked
+    /// so two writers do not lose each other's change. `change` may refuse;
+    /// its refusal is returned and nothing is written.
     pub async fn update<R, E>(
         &self,
-        org: Uuid,
+        within: &Reached,
         mut change: impl FnMut(&mut Explanations) -> Result<R, E>,
     ) -> anyhow::Result<Result<R, E>> {
-        let ctx = service_context(org)?;
-        let mut last = None;
         for _ in 0..WRITE_ATTEMPTS {
-            let (mut value, version) = self.read(org).await?;
+            let (mut value, version) = self.read(within).await?;
             let answer = match change(&mut value) {
                 Ok(answer) => answer,
                 Err(refused) => return Ok(Err(refused)),
             };
-            let mut request = UpsertMetadataRequest::new(
-                GtsTypeId::new(EXPLANATIONS_METADATA_TYPE),
-                serde_json::to_value(&value)?,
-            );
-            if version > 0 {
-                request = request.with_expected_version(version);
-            }
-            match self.am.upsert_metadata(&ctx, org, request).await {
-                Ok(_) => return Ok(Ok(answer)),
-                Err(e) => last = Some(e),
+            match self
+                .records
+                .save(
+                    GEAR,
+                    within,
+                    within.tenant(),
+                    EXPLANATIONS_METADATA_TYPE,
+                    serde_json::to_value(&value)?,
+                    (version > 0).then_some(version),
+                )
+                .await
+            {
+                Ok(()) => return Ok(Ok(answer)),
+                Err(e) if e.downcast_ref::<RecordConflict>().is_some() => {}
+                Err(e) => return Err(anyhow!("cannot keep the gear explanations: {e:#}")),
             }
         }
         Err(anyhow!(
-            "cannot keep the gear explanations: {}",
-            last.map(|e| e.to_string()).unwrap_or_default()
+            "cannot keep the gear explanations: the row changed under every attempt"
         ))
     }
 }

@@ -690,6 +690,7 @@ async fn publishing_freezes_the_artifacts_and_queues_a_snapshot_into_the_company
     // The run reports: the version is published, with what was copied.
     record_part(
         w.records.as_ref(),
+        &vendor_proof(),
         VENDOR,
         share.id,
         1,
@@ -719,6 +720,7 @@ async fn publishing_freezes_the_artifacts_and_queues_a_snapshot_into_the_company
     assert!(
         record_part(
             w.records.as_ref(),
+            &vendor_proof(),
             VENDOR,
             share.id,
             1,
@@ -907,6 +909,7 @@ async fn copy_all(w: &World, share: Uuid, version: u32) {
         }
         record_part(
             w.records.as_ref(),
+            &vendor_proof(),
             VENDOR,
             share,
             version,
@@ -1413,7 +1416,14 @@ async fn an_unreadable_mark_refuses_rather_than_reads_as_no_mark() {
     // Taken for no mark, the workspace would be found by its name and the
     // mark replaced.
     w.records
-        .save(GEAR, named, ORIGIN_METADATA_TYPE, json!("unreadable"), None)
+        .save(
+            GEAR,
+            &proof(&owner(), COMPANY),
+            named,
+            ORIGIN_METADATA_TYPE,
+            json!("unreadable"),
+            None,
+        )
         .await
         .unwrap();
     assert!(matches!(
@@ -1488,7 +1498,14 @@ async fn the_next_id_follows_a_deleted_workspace_or_another_vendors() {
         .take(nth(1), Made::Exists("Acme — projects".to_owned()));
     let others = json!({ "shared_from_organization_id": OTHER.to_string() });
     w.records
-        .save(GEAR, nth(1), ORIGIN_METADATA_TYPE, others.clone(), None)
+        .save(
+            GEAR,
+            &proof(&owner(), COMPANY),
+            nth(1),
+            ORIGIN_METADATA_TYPE,
+            others.clone(),
+            None,
+        )
         .await
         .unwrap();
     let placed = w

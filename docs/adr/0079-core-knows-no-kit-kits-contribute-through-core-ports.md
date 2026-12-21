@@ -420,10 +420,18 @@ caller and ids").
   crate builds a `SecurityContext`, takes the voucher or vouches outside its tests;
   the Project Git kit's source detach and the audit kit's dropped-events record no
   longer build one.
+- **Closed: the kits' records.** `KitRecords` takes the proof besides the tenant a
+  document is kept on, and admits that tenant only where the proof sees it, by the
+  directory's rule (at or under the proven tenant, any organization for a vendor
+  organization's proof, a vendor organization's own for any: a share's ledger is kept
+  on both sides). The core writes the document as the gear's own subject, which it
+  makes, through the domain model where the type is kept there. The delivery, costs and
+  product kits keep their rows this way, and vendor-code threads the proofs of both
+  organizations through its share ledger. Where a kit reads as itself what its own
+  rules let the caller use (an environment's shared connections, the secrets it keeps),
+  the core makes the gear's identity in a tenant at or under a proven one
+  (`TenantReach::as_gear`), for a kit's gear only.
 - **Not yet.** Each is an entry of the check's allowlist, which names it:
-  - *The kits' records.* `records::KitRecords` still takes a tenant id, and the
-    delivery, costs and product kits keep their account-management rows as their own
-    service subject; they move together onto a proof-taking records port.
   - *The catalogue's own acting-in.* The Components kit's `registry::in_tenant`
     re-tenants its caller into a project or the platform at some twenty sites, several
     inside runs; each moves onto `reach`, `reach_for_run` or `reach_platform`.

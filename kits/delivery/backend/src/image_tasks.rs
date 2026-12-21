@@ -16,7 +16,7 @@ use super::deploy::registry_access;
 use super::images::{self, ImageRecord, ImageState, Sweep};
 use super::model::DeploymentList;
 use super::records::Records;
-use super::store::{Store, service_context};
+use super::store::Store;
 use studio_kit_ports::registry::{Oci, catalog_for};
 use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
@@ -26,8 +26,9 @@ pub const SWEEP_TASK_TYPE: &str = "environments.image_sweep";
 /// How often an organization with a retention policy is swept.
 pub const SWEEP_CRON: &str = "17 3 * * *";
 
-/// A registry a run reaches: a connection, read as the service of the
-/// tenant it is found from; or none, for a public source read anonymously.
+/// A registry a run reaches: a connection, read as this gear in the tenant
+/// it is found from (as the core makes it, on the run's proof); or none, for
+/// a public source read anonymously.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Side {
     #[serde(default)]
@@ -70,10 +71,24 @@ fn http() -> reqwest::Client {
         .unwrap_or_default()
 }
 
-async fn oci(hub: &Arc<ClientHub>, side: &Side) -> anyhow::Result<Oci> {
+/// This gear in the tenant `side`'s connection is found from: the run's
+/// organization or a project under it, on the run's proof of its tenant.
+async fn reader(
+    hub: &ClientHub,
+    ctx: &TaskContext,
+    side: &Side,
+) -> anyhow::Result<toolkit_security::SecurityContext> {
+    let run = ctx
+        .reach
+        .as_ref()
+        .ok_or_else(|| anyhow!("this run carries no proof of its tenant"))?;
+    super::store::gear_in(hub, run.home(), side.from).await
+}
+
+async fn oci(hub: &Arc<ClientHub>, ctx: &TaskContext, side: &Side) -> anyhow::Result<Oci> {
     match side.connection_id {
         Some(id) => {
-            let svc = service_context(side.from)?;
+            let svc = reader(hub, ctx, side).await?;
             let access = registry_access(hub, &svc, side.from, id).await?;
             Ok(Oci::new(http(), &access))
         }
@@ -83,11 +98,16 @@ async fn oci(hub: &Arc<ClientHub>, side: &Side) -> anyhow::Result<Oci> {
 
 /// Delete `digest` of `side`'s repository through the registry's catalogue
 /// (GHCR's packages API, Harbor's, or the distribution API).
-async fn delete(hub: &Arc<ClientHub>, side: &Side, digest: &str) -> anyhow::Result<()> {
+async fn delete(
+    hub: &Arc<ClientHub>,
+    ctx: &TaskContext,
+    side: &Side,
+    digest: &str,
+) -> anyhow::Result<()> {
     let id = side
         .connection_id
         .ok_or_else(|| anyhow!("a digest is deleted only from a registry Studio logs in to"))?;
-    let svc = service_context(side.from)?;
+    let svc = reader(hub, ctx, side).await?;
     let access = registry_access(hub, &svc, side.from, id).await?;
     catalog_for(&http(), &access)
         .await?
@@ -115,7 +135,7 @@ impl ImageTask {
             } => {
                 ctx.progress(format!("deleting {}@{digest}", side.repository))
                     .await;
-                delete(&self.hub, side, digest).await?;
+                delete(&self.hub, ctx, side, digest).await?;
                 if let (Some(records), Some(id)) = (records, image_id) {
                     records
                         .set_state(*organization_id, *id, ImageState::Deleted)
@@ -139,8 +159,8 @@ impl ImageTask {
                     source.host, source.repository, dest.host, dest.repository
                 ))
                 .await;
-                let src = oci(&self.hub, source).await?;
-                let dst = oci(&self.hub, dest).await?;
+                let src = oci(&self.hub, ctx, source).await?;
+                let dst = oci(&self.hub, ctx, dest).await?;
                 let digest = dst
                     .copy_from(&src, &source.repository, reference, &dest.repository, tags)
                     .await?;
@@ -215,9 +235,9 @@ impl SweepTask {
             .hub
             .get::<dyn account_management_sdk::AccountManagementClient>()
             .map_err(|_| anyhow!("account management is not available in this deployment"))?;
-        let svc = service_context(org)?;
-        let (history, _) = Store::new(am)
-            .read::<DeploymentList>(&svc, org, super::DEPLOYMENTS_METADATA_TYPE)
+        let organization = super::build::run_reached(&self.hub, ctx, org).await?;
+        let (history, _) = Store::new(am, Arc::clone(&self.hub))
+            .load::<DeploymentList>(&organization, org, super::DEPLOYMENTS_METADATA_TYPE)
             .await?;
         let live = images::live_deployments(&history.items);
         let running = |r: &ImageRecord| live.iter().any(|d| images::runs(r, d));
@@ -250,7 +270,7 @@ impl SweepTask {
                             host: r.registry_host.clone(),
                             repository: r.repository.clone(),
                         };
-                        match delete(&self.hub, &side, &r.digest).await {
+                        match delete(&self.hub, ctx, &side, &r.digest).await {
                             Ok(()) => {
                                 records.set_state(org, id, ImageState::Deleted).await?;
                                 deleted += 1;

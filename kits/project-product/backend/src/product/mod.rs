@@ -194,18 +194,15 @@ impl Gear for StudioProductGear {
         // A check of the product, queued rather than waited for over HTTP.
         studio_kit_ports::tasks::register(Arc::new(rest::check_task::ProductCheckTask))?;
         let _ = self.matches.set(matches);
-        // The explanations' client, kept where the gear's `storage.metadata`
-        // setting says (the records port, `records::client_for`, which notes
-        // the store and moves a tenant's documents at start).
+        // The explanations are kept where the gear's `storage.metadata`
+        // setting says: the records port's client (`records::client_for`)
+        // notes the store, moves a tenant's documents at start, and is what
+        // the core keeps the row through (`records::KitRecords`).
         if let Ok(am) = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()
         {
-            let _ = explanations::CLIENT.set(studio_kit_ports::records::client_for(
-                ctx,
-                am,
-                explanations::MODEL_KINDS,
-            ));
+            let _ = studio_kit_ports::records::client_for(ctx, am, explanations::MODEL_KINDS);
         }
         let registry = ctx.client_hub().get::<dyn TypesRegistryClient>()?;
         let results = registry

@@ -155,11 +155,11 @@ impl EnvironmentService {
         else {
             return records;
         };
-        let Ok(svc) = super::service_context(org) else {
-            return records;
-        };
         // Without the organization's proof nothing is concluded.
         let Ok(organization) = studio_kit_ports::reach::reach(&self.hub, ctx, org).await else {
+            return records;
+        };
+        let Ok(svc) = self.gear(&organization, org).await else {
             return records;
         };
         for record in &mut records {
@@ -411,7 +411,7 @@ impl EnvironmentService {
         organization: &studio_kit_ports::reach::Reached,
     ) -> Result<Deployment> {
         let org = p.organization_id;
-        let svc = self.service(org)?;
+        let svc = self.gear(organization, org).await?;
         let env = self
             .project_environment(&svc, org, p.project_id, basis.environment_id)
             .await?;

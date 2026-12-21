@@ -10,7 +10,8 @@
 //!   unless `force`.
 //!
 //! The organization is `?organization_id=` (the caller's home tenant without
-//! it), reached by the caller ([`OrgCtx`]); the row is written as the service.
+//! it), reached by the caller ([`OrgProof`]); the core keeps the row as Studio
+//! in the organization that proof reaches (`records::KitRecords`).
 //! Every member reads the explanations; only the organization's
 //! administrators and platform administrators change them
 //! ([`explanations::may_explain`]), anybody else is refused with 403
@@ -19,6 +20,7 @@
 use toolkit::client_hub::ClientScope;
 
 use super::*;
+use crate::org_scope::OrgProof;
 use crate::product::explanations::{
     self, Explanation, GearBrief, Source, Store, checked_text, clean_answer, explanation_request,
     may_generate,
@@ -76,13 +78,13 @@ fn dto(gear_id: String, e: Explanation) -> GearExplanationDto {
 }
 
 impl Product {
-    /// Where explanations are kept: a 503 in an assembly without
-    /// account-management.
+    /// Where explanations are kept: a 503 in an assembly without the
+    /// kits' records (account-management).
     fn explanations(&self) -> ApiResult<Store> {
-        super::super::explanations::CLIENT
-            .get()
-            .map(|client| Store::new(Arc::clone(client)))
-            .ok_or_else(|| {
+        self.hub
+            .get::<dyn studio_kit_ports::records::KitRecords>()
+            .map(Store::new)
+            .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(
                         "gear explanations are not available in this deployment \
@@ -159,29 +161,28 @@ fn edited_refusal(gear_id: &str) -> CanonicalError {
 }
 
 async fn list_gear_explanations(
-    OrgCtx(ctx): OrgCtx,
+    OrgProof(within): OrgProof,
     Extension(product): Extension<Product>,
 ) -> ApiResult<JsonBody<GearExplanationListDto>> {
+    let ctx = within.acting();
     let store = product.explanations()?;
-    let (row, _) = store
-        .read(ctx.subject_tenant_id())
-        .await
-        .map_err(internal)?;
+    let (row, _) = store.read(&within).await.map_err(internal)?;
     let items: Vec<GearExplanationDto> = row.items.into_iter().map(|(id, e)| dto(id, e)).collect();
     Ok(Json(GearExplanationListDto {
         total: u32::try_from(items.len()).unwrap_or(u32::MAX),
         items,
-        may_manage: product.may_explain(&ctx).await,
+        may_manage: product.may_explain(ctx).await,
     }))
 }
 
 async fn update_gear_explanation(
-    OrgCtx(ctx): OrgCtx,
+    OrgProof(within): OrgProof,
     Extension(product): Extension<Product>,
     Path(gear_id): Path<String>,
     Json(body): Json<UpdateGearExplanationRequest>,
 ) -> ApiResult<JsonBody<GearExplanationDto>> {
-    product.require_explainer(&ctx).await?;
+    let ctx = within.acting();
+    product.require_explainer(ctx).await?;
     let text = checked_text(&body.text).map_err(|e| {
         StudioProductError::invalid_argument()
             .with_constraint(e)
@@ -189,14 +190,14 @@ async fn update_gear_explanation(
     })?;
     let id = product.brief(&gear_id).await?.id;
     let store = product.explanations()?;
-    let org = ctx.subject_tenant_id();
+    let org = within.tenant();
     let written = Explanation {
         text,
         source: Source::Edited,
         updated_at: explanations::now(),
     };
     store
-        .update(org, |row| {
+        .update(&within, |row| {
             row.items.insert(id.clone(), written.clone());
             Ok::<_, std::convert::Infallible>(())
         })
@@ -208,26 +209,27 @@ async fn update_gear_explanation(
 }
 
 async fn create_gear_explanation_generation(
-    OrgCtx(ctx): OrgCtx,
+    OrgProof(within): OrgProof,
     Extension(product): Extension<Product>,
     Path(gear_id): Path<String>,
     Json(body): Json<CreateGearExplanationGenerationRequest>,
 ) -> ApiResult<(StatusCode, JsonBody<GearExplanationDto>)> {
-    product.require_explainer(&ctx).await?;
+    let ctx = within.acting();
+    product.require_explainer(ctx).await?;
     let force = body.force.unwrap_or(false);
     let brief = product.brief(&gear_id).await?;
     let store = product.explanations()?;
     let model = product.model()?;
-    let org = ctx.subject_tenant_id();
+    let org = within.tenant();
 
     // Refused before the model is asked, so a refusal costs nothing.
-    let (row, _) = store.read(org).await.map_err(internal)?;
+    let (row, _) = store.read(&within).await.map_err(internal)?;
     if !may_generate(row.items.get(&brief.id), force) {
         return Err(edited_refusal(&brief.id));
     }
 
     let answer = model
-        .complete(&ctx, &explanation_request(&brief))
+        .complete(ctx, &explanation_request(&brief))
         .await
         .map_err(|e| match e {
             CompletionError::NoKey(message) => StudioProductError::failed_precondition()
@@ -252,7 +254,7 @@ async fn create_gear_explanation_generation(
     // Checked again on the row being written: a person may have saved their
     // words while the model was answering.
     store
-        .update(org, |row| {
+        .update(&within, |row| {
             if !may_generate(row.items.get(&brief.id), force) {
                 return Err(());
             }

@@ -295,7 +295,10 @@ impl RestApiCapability for StudioEnvironmentsGear {
             .get::<dyn account_management_sdk::AccountManagementClient>()?;
         let access = crate::org_scope::OrgAccess(ctx.client_hub());
         let service = Arc::new(service::EnvironmentService::new(
-            store::Store::new(studio_kit_ports::records::client_for(ctx, am, MODEL_KINDS)),
+            store::Store::new(
+                studio_kit_ports::records::client_for(ctx, am, MODEL_KINDS),
+                ctx.client_hub(),
+            ),
             ctx.client_hub(),
         ));
         if let Some(records) = self.records.get().cloned().flatten() {

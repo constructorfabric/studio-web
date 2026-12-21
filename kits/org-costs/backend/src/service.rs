@@ -3,8 +3,10 @@
 //! **Prices** are one account-management metadata row on the organization
 //! (`super::PRICES_METADATA_TYPE`). Anybody who reaches the organization may
 //! read it; only its administrators — or whoever holds `cost.manage` — change
-//! it, and the write is this gear's, as the service: the PDP refuses
-//! anybody else's write of the row (`studio_authz_plugin::GEAR_HELD_METADATA`).
+//! it, and the write is this gear's: the core keeps the row as Studio, in the
+//! organization its proof of the caller reaches (`records::KitRecords`,
+//! ADR-0079 Amendment 3), and the PDP refuses anybody else's write of it
+//! (`access::GearHeldMetadata`).
 //!
 //! **Costs** are read from the usage collector one tenant at a time: the
 //! organization and every workspace and project in it. The collector's query
@@ -22,7 +24,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use account_management_sdk::{AccountManagementClient, UpsertMetadataRequest};
+use account_management_sdk::AccountManagementClient;
 use anyhow::anyhow;
 use bigdecimal::ToPrimitive;
 use futures_util::{StreamExt, stream};
@@ -56,9 +58,8 @@ const PARALLEL_TENANTS: usize = 8;
 /// The longest period one report covers.
 const LONGEST_PERIOD_DAYS: i64 = 366;
 
-/// The subject this gear writes the price list as. Fixed, so an audit of
-/// account-management says which gear changed the row.
-const SERVICE_SUBJECT_ID: Uuid = Uuid::from_u128(0x5e7d_05a9_e000_4c57_8f03_c057_5000_0781);
+/// The gear that holds the price list and the budgets.
+const GEAR: &str = "studio-usage";
 
 #[derive(Debug)]
 pub enum Refusal {
@@ -149,32 +150,41 @@ impl UsageService {
         }
     }
 
-    /// Replace one of this gear's rows, as the service, over `version`.
+    /// Replace one of this gear's rows on `org`, over `version`, once the
+    /// caller was shown to manage it: the core writes it as Studio, in the
+    /// organization its proof of the caller reaches (`records::KitRecords`).
     async fn write_row<T: serde::Serialize>(
         &self,
+        ctx: &SecurityContext,
         org: Uuid,
         type_id: &str,
         what: &str,
         value: &T,
         version: i64,
     ) -> Result<()> {
-        let service = SecurityContext::builder()
-            .subject_id(SERVICE_SUBJECT_ID)
-            .subject_type("service")
-            .subject_tenant_id(org)
-            .token_scopes(vec!["*".to_owned()])
-            .build()
-            .map_err(|e| Refusal::Internal(format!("cannot build a service context: {e}")))?;
-        let value = serde_json::to_value(value).map_err(|e| Refusal::Internal(e.to_string()))?;
-        let mut request = UpsertMetadataRequest::new(GtsTypeId::new(type_id), value);
-        if version > 0 {
-            request = request.with_expected_version(version);
-        }
-        self.am
-            .upsert_metadata(&service, org, request)
+        use studio_kit_ports::reach::NotReached;
+        let within = studio_kit_ports::reach::reach(&self.hub, ctx, org)
             .await
-            .map_err(|e| Refusal::Unavailable(format!("the {what} cannot be written: {e}")))?;
-        Ok(())
+            .map_err(|e| match e {
+                NotReached::Refused(_) => Refusal::Forbidden("COST_ADMIN_REQUIRED"),
+                NotReached::Unavailable(why) => Refusal::Unavailable(why),
+            })?;
+        let records = self
+            .hub
+            .get::<dyn studio_kit_ports::records::KitRecords>()
+            .map_err(|_| Refusal::Unavailable(format!("the {what} cannot be written here")))?;
+        let value = serde_json::to_value(value).map_err(|e| Refusal::Internal(e.to_string()))?;
+        records
+            .save(
+                GEAR,
+                &within,
+                org,
+                type_id,
+                value,
+                (version > 0).then_some(version),
+            )
+            .await
+            .map_err(|e| Refusal::Unavailable(format!("the {what} cannot be written: {e:#}")))
     }
 
     pub async fn prices(&self, ctx: &SecurityContext, org: Uuid) -> Result<(PriceList, i64)> {
@@ -193,7 +203,7 @@ impl UsageService {
         }
         list.validate().map_err(|e| Refusal::Invalid(e.0))?;
         let (_, version) = self.prices(ctx, org).await?;
-        self.write_row(org, PRICES_METADATA_TYPE, "price list", &list, version)
+        self.write_row(ctx, org, PRICES_METADATA_TYPE, "price list", &list, version)
             .await?;
         Ok(list)
     }
@@ -239,7 +249,7 @@ impl UsageService {
         let (_, version) = self
             .row::<Budgets>(ctx, org, BUDGETS_METADATA_TYPE, "budgets")
             .await?;
-        self.write_row(org, BUDGETS_METADATA_TYPE, "budgets", &list, version)
+        self.write_row(ctx, org, BUDGETS_METADATA_TYPE, "budgets", &list, version)
             .await?;
         Ok((list, places))
     }

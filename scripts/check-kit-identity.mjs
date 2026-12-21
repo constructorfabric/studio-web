@@ -50,26 +50,6 @@ const ALLOWED = [
       "core's RunReach proves the run's worker, not the person, and no port yet proves a person for a run",
   },
   {
-    file: "kits/delivery/backend/src/store.rs",
-    hits: 1,
-    residual: "the kits' records",
-    reason:
-      "environments are account-management rows the kit writes as its own service subject; the " +
-      "records port (records::KitRecords) still takes a bare tenant id, so there is no proof to hand on yet",
-  },
-  {
-    file: "kits/org-costs/backend/src/service.rs",
-    hits: 1,
-    residual: "the kits' records",
-    reason: "prices and budgets are account-management rows written as the kit's service subject, as delivery's store",
-  },
-  {
-    file: "kits/project-product/backend/src/product/explanations.rs",
-    hits: 1,
-    residual: "the kits' records",
-    reason: "an organization's explanations row is written as the kit's service subject, as delivery's store",
-  },
-  {
     file: "kits/ide/backend/src/sink.rs",
     hits: 1,
     residual: "a gear's own identity on the event broker",

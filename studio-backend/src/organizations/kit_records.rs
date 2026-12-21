@@ -7,9 +7,13 @@
 //! (`studio_kit_ports::access::GearHeldMetadata`): the PDP refuses anybody's
 //! own write of it, and this module refuses the gear any other type, and any
 //! gear that is no kit's (a core gear's held documents are its own). Each is
-//! read and written as the service, after the gear's own rules decided. The
-//! directory answers a name only where the kit's proof of its caller
-//! (`studio_kit_ports::reach::Reached`) lets the caller see it.
+//! read and written as the gear's own service subject, which the core makes
+//! ([`gear_context`]), after the gear's own rules decided, and only in a
+//! tenant the kit's proof of its caller (`studio_kit_ports::reach::Reached`)
+//! sees ([`sees`]): the directory answers a name by the same rule
+//! (ADR-0079 Amendment 3). A document the gear keeps in the domain model is
+//! read and written through the client it keeps it with
+//! (`crate::model_metadata::kept_client`).
 
 use std::sync::Arc;
 
@@ -25,7 +29,7 @@ use uuid::Uuid;
 
 use studio_kit_ports::access::GearHeldMetadata;
 use studio_kit_ports::composition::KitGear;
-use studio_kit_ports::reach::Reached;
+use studio_kit_ports::reach::{NotReached, Reached};
 use studio_kit_ports::records::{KeptRecord, KitRecords, RecordConflict};
 
 use super::logo::SERVICE_SUBJECT_ID;
@@ -38,6 +42,76 @@ fn service_context(tenant: Uuid) -> anyhow::Result<SecurityContext> {
         .token_scopes(vec!["*".to_owned()])
         .build()
         .map_err(|e| anyhow!("studio-organizations: cannot build a service context: {e}"))
+}
+
+/// The namespace a kit gear's own subject id is made in: v5 of the gear's
+/// name ([`gear_subject`]).
+const KIT_GEAR_SUBJECTS: Uuid = Uuid::from_u128(0x6b17_9e05_2c4d_4f3a_9e8b_0a79_3a3d_0b51);
+
+/// The subject a kit's gear acts as on its own authority: one per gear, made
+/// by the core from the gear's name, so account-management's audit says
+/// which gear wrote a row. A kit's crate never names it.
+pub fn gear_subject(gear: &str) -> Uuid {
+    Uuid::new_v5(&KIT_GEAR_SUBJECTS, gear.as_bytes())
+}
+
+/// Kit gear `gear` acting as itself in `tenant`: its own service subject,
+/// every scope, the tenant everything downstream reads and writes in. Made
+/// only once the caller's proof was checked (`sees`, or [`at_or_under`] for
+/// `TenantReach::as_gear`).
+pub fn gear_context(gear: &str, tenant: Uuid) -> anyhow::Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(gear_subject(gear))
+        .subject_type("service")
+        .subject_tenant_id(tenant)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow!("cannot build {gear}'s own context: {e}"))
+}
+
+/// Whether `tenant` is `above` or hangs under it (a project under a
+/// workspace under an organization), read as Studio.
+pub async fn at_or_under(
+    am: &dyn AccountManagementClient,
+    tenant: Uuid,
+    above: Uuid,
+) -> anyhow::Result<bool> {
+    let mut id = tenant;
+    for _ in 0..4 {
+        if id == above {
+            return Ok(true);
+        }
+        match am.get_tenant(&service_context(id)?, id).await {
+            Ok(t) => match t.parent_id {
+                Some(parent) if parent.0 != id => id = parent.0,
+                _ => return Ok(false),
+            },
+            Err(CanonicalError::NotFound { .. }) => return Ok(false),
+            Err(e) => return Err(anyhow!("cannot read the tenant {id}: {e}")),
+        }
+    }
+    Ok(false)
+}
+
+/// Whether `reached`'s subject sees `tenant` (ADR-0079 Amendment 3): a
+/// tenant at or under the one the proof reached; any organization, to a
+/// subject who reaches a vendor (a vendor picks its company by name, and a
+/// share lands in the company, ADR-0086); a vendor organization's own, to
+/// anybody (a company reads it on a share's invitation, and answers the share
+/// in the vendor's ledger). The directory names, and the kits' records keep,
+/// only what this admits.
+pub async fn sees(
+    am: &Arc<dyn AccountManagementClient>,
+    reached: &Reached,
+    tenant: Uuid,
+) -> anyhow::Result<bool> {
+    if at_or_under(am.as_ref(), tenant, reached.tenant()).await? {
+        return Ok(true);
+    }
+    if super::vendor::read(am, reached.tenant()).await? {
+        return Ok(true);
+    }
+    super::vendor::read(am, tenant).await
 }
 
 /// Whether gear `gear` holds metadata type `type_id`.
@@ -71,18 +145,44 @@ fn kept_for_a_kit(gear: &str, type_id: &str) -> anyhow::Result<()> {
 /// [`KitRecords`] over account-management's tenant metadata.
 pub struct AmKitRecords(pub Arc<dyn AccountManagementClient>);
 
+impl AmKitRecords {
+    /// The context `gear`'s document of `type_id` on `tenant` is read and
+    /// written as, once the gear is a kit's that holds the type and
+    /// `within` sees the tenant; and the client it is kept through: the one
+    /// the gear keeps it in the model with, else account-management.
+    async fn admitted(
+        &self,
+        gear: &str,
+        within: &Reached,
+        tenant: Uuid,
+        type_id: &str,
+    ) -> anyhow::Result<(SecurityContext, Arc<dyn AccountManagementClient>)> {
+        kept_for_a_kit(gear, type_id)?;
+        if !sees(&self.0, within, tenant).await? {
+            return Err(
+                anyhow::Error::new(NotReached::Refused(tenant)).context(format!(
+                    "{gear}'s record on {tenant} is not within its caller's reach"
+                )),
+            );
+        }
+        let client =
+            crate::model_metadata::kept_client(type_id).unwrap_or_else(|| Arc::clone(&self.0));
+        Ok((gear_context(gear, tenant)?, client))
+    }
+}
+
 #[async_trait]
 impl KitRecords for AmKitRecords {
     async fn load(
         &self,
         gear: &str,
+        within: &Reached,
         tenant: Uuid,
         type_id: &str,
     ) -> anyhow::Result<Option<KeptRecord>> {
-        kept_for_a_kit(gear, type_id)?;
-        match self
-            .0
-            .get_metadata(&service_context(tenant)?, tenant, GtsTypeId::new(type_id))
+        let (ctx, client) = self.admitted(gear, within, tenant, type_id).await?;
+        match client
+            .get_metadata(&ctx, tenant, GtsTypeId::new(type_id))
             .await
         {
             Ok(entry) => Ok(Some(KeptRecord {
@@ -97,21 +197,18 @@ impl KitRecords for AmKitRecords {
     async fn save(
         &self,
         gear: &str,
+        within: &Reached,
         tenant: Uuid,
         type_id: &str,
         value: Value,
         expected_version: Option<i64>,
     ) -> anyhow::Result<()> {
-        kept_for_a_kit(gear, type_id)?;
+        let (ctx, client) = self.admitted(gear, within, tenant, type_id).await?;
         let mut request = UpsertMetadataRequest::new(GtsTypeId::new(type_id), value);
         if let Some(v) = expected_version {
             request = request.with_expected_version(v);
         }
-        match self
-            .0
-            .upsert_metadata(&service_context(tenant)?, tenant, request)
-            .await
-        {
+        match client.upsert_metadata(&ctx, tenant, request).await {
             Ok(_) => Ok(()),
             Err(CanonicalError::Aborted { .. }) => Err(RecordConflict.into()),
             Err(e) => Err(anyhow!("cannot keep {gear}'s record: {e}")),
@@ -136,39 +233,9 @@ impl Directory {
         }
     }
 
-    /// Whether `tenant` is `above` or hangs under it (a project under a
-    /// workspace under an organization), read as Studio.
-    async fn at_or_under(&self, tenant: Uuid, above: Uuid) -> anyhow::Result<bool> {
-        let mut id = tenant;
-        for _ in 0..4 {
-            if id == above {
-                return Ok(true);
-            }
-            match self.am.get_tenant(&service_context(id)?, id).await {
-                Ok(t) => match t.parent_id {
-                    Some(parent) if parent.0 != id => id = parent.0,
-                    _ => return Ok(false),
-                },
-                Err(CanonicalError::NotFound { .. }) => return Ok(false),
-                Err(e) => return Err(anyhow!("cannot read the tenant {id}: {e}")),
-            }
-        }
-        Ok(false)
-    }
-
-    /// Whether `reached`'s subject may see `tenant`'s name (ADR-0079
-    /// Amendment 3): a tenant at or under the one the proof reached; any
-    /// organization, to a subject who reaches a vendor (a vendor picks its
-    /// company by name, ADR-0086); a vendor organization's own, to anybody
-    /// (a company reads it on a share's invitation).
+    /// Whether `reached`'s subject may see `tenant`'s name ([`sees`]).
     async fn sees(&self, reached: &Reached, tenant: Uuid) -> anyhow::Result<bool> {
-        if self.at_or_under(tenant, reached.tenant()).await? {
-            return Ok(true);
-        }
-        if super::vendor::read(&self.am, reached.tenant()).await? {
-            return Ok(true);
-        }
-        super::vendor::read(&self.am, tenant).await
+        sees(&self.am, reached, tenant).await
     }
 }
 

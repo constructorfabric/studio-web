@@ -145,6 +145,25 @@ id to a port.
 - `audit::AuditEvent::in_reached` (new): an act recorded in the tenant a
   proof proves, by its subject. `AuditEvent::by_subject` (new): a gear's
   own act under its own subject id, with no caller's context.
+- `records::KitRecords::load` and `save` take a `Reached` besides the
+  tenant the document is kept on, which must be one the proof sees (as
+  `OrganizationDirectory` sees names: at or under its tenant, any
+  organization for a vendor organization's proof, a vendor organization's
+  own for any); the core refuses any other (`NotReached::Refused` in the
+  error's chain) and writes the document as the gear's own subject, which
+  it makes, through the domain model where the type is kept there. A kit no
+  longer builds a service identity to keep its own records.
+- `reach::TenantReach::as_gear` (provided; the default refuses) with the
+  function `reach::as_gear`: the core makes a kit's gear its own service
+  identity in a tenant at or under the one a `Reached` proves, for what it
+  reads as itself once its own rules decided the caller may (an
+  environment's shared connections, the secrets it keeps). A core gear is
+  refused.
+- `tasks::EndedByQueue` gains `reach`: the core's proof of the run's tenant,
+  vouched for the worker, `None` where the dispatcher could not vouch it.
+- `builds::Published` gains `within`, required: the core's proof of the
+  project's organization the reporting gear acts on. It no longer derives
+  `Default`.
 
 Ports for the last three kit gears still in the core (studio-documents,
 studio-components-catalog, studio-product; ADR-0079 Amendment 4, #1201), all

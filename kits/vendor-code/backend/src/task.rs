@@ -199,7 +199,7 @@ impl TaskHandler for SnapshotTask {
         };
         let outcome = self.snapshot(ctx, run, &p).await;
         if let (Some(link), Some(copied)) = (&p.share, copied_of(&outcome)) {
-            if let Err(e) = self.report(link, copied).await {
+            if let Err(e) = self.report(run.home(), link, copied).await {
                 return TaskOutcome::Retry(format!(
                     "the share version could not record the snapshot: {e}"
                 ));
@@ -226,7 +226,11 @@ impl TaskHandler for SnapshotTask {
             error: Some(ended.reason.to_owned()),
             ..CopiedPart::default()
         };
-        if let Err(e) = self.report(link, copied).await {
+        // The run's tenant, as its worker reaches it: the vendor's.
+        let Some(home) = ended.reach else {
+            return;
+        };
+        if let Err(e) = self.report(home, link, copied).await {
             tracing::warn!(share = %link.share_id, version = link.version, "studio-vendor-code: an ended snapshot was not recorded on its share version: {e}");
         }
     }
@@ -259,13 +263,20 @@ impl SnapshotTask {
 
     /// Record a snapshot's outcome on its share version. A version settled
     /// already (a retry of a run whose outcome was recorded) is left as it is.
-    async fn report(&self, link: &ShareLink, copied: CopiedPart) -> Result<(), String> {
+    /// On the run's proof of its tenant, the vendor's (`within`).
+    async fn report(
+        &self,
+        within: &Reached,
+        link: &ShareLink,
+        copied: CopiedPart,
+    ) -> Result<(), String> {
         let records = self
             .hub
             .get::<dyn KitRecords>()
             .map_err(|_| "the kits' records are not available yet".to_owned())?;
         match super::service::record_part(
             records.as_ref(),
+            within,
             link.vendor_organization_id,
             link.share_id,
             link.version,

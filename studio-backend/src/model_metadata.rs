@@ -1195,7 +1195,35 @@ pub fn client_for(
     }
     let client = build(am, ctx.client_hub(), storage, kinds);
     crate::model_sweep::register(client.clone());
+    if let Ok(mut kept) = kept_clients().lock() {
+        for kind in kinds {
+            kept.insert(kind.type_id, client.clone());
+        }
+    }
     client
+}
+
+/// The client each document type is kept with, by type id, as
+/// [`client_for`] made it for the gear keeping it.
+fn kept_clients() -> &'static Mutex<std::collections::HashMap<&'static str, Arc<ModelMetadata>>> {
+    static KEPT: std::sync::OnceLock<
+        Mutex<std::collections::HashMap<&'static str, Arc<ModelMetadata>>>,
+    > = std::sync::OnceLock::new();
+    KEPT.get_or_init(Mutex::default)
+}
+
+/// The client documents of `type_id` are kept with, where a gear keeping
+/// them asked for one ([`client_for`]): what the kits' records port
+/// (`organizations::kit_records`) reads and writes a kit gear's document
+/// through, so it lands where the gear's own reads find it -- the model, or
+/// account-management's row, as the gear's `storage.metadata` says. `None`
+/// for a type no gear keeps that way.
+pub fn kept_client(type_id: &str) -> Option<Arc<dyn AccountManagementClient>> {
+    kept_clients()
+        .lock()
+        .ok()?
+        .get(type_id)
+        .map(|c| Arc::clone(c) as Arc<dyn AccountManagementClient>)
 }
 
 // What a kit's gear gets from the records port (`records::client_for`): the
