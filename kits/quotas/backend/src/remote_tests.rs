@@ -10,10 +10,10 @@ use tokio_util::sync::CancellationToken;
 use toolkit::client_hub::ClientHub;
 use uuid::Uuid;
 
-use super::super::fake_resolver::{FakePlatform, dead_url, serve};
-use super::super::port::{QuotaAdmission, SESSIONS_RUNNING_METRIC, Settings};
-use super::super::resolver::{Denial, LeaseOutcome, QuotaResolver};
 use super::{Credential, Remote, RemoteSettings, is_final};
+use crate::fake_resolver::{FakePlatform, dead_url, serve};
+use crate::port::{QuotaAdmission, SESSIONS_RUNNING_METRIC, Settings};
+use crate::resolver::{Denial, LeaseOutcome, QuotaResolver};
 
 const ORG: Uuid = Uuid::from_u128(0x0a);
 const TENANT_SUBJECT: &str = "gts.cf.core.quota.subj.v1~cf.core.quota.tenant.v1~";
@@ -151,10 +151,7 @@ async fn at_the_limit_the_port_refuses_with_the_limit_and_the_use() {
     assert_eq!((refusal.limit, refusal.used), (Some(3), Some(3)));
     let state = port.state(&within()).await.unwrap();
     assert_eq!(state.len(), 2);
-    assert_eq!(
-        state[1].resource,
-        crate::admission::resources::PREVIEWS_RUNNING
-    );
+    assert_eq!(state[1].resource, resources::PREVIEWS_RUNNING);
     assert_eq!((state[0].limit, state[0].used), (Some(3), 3));
 }
 
@@ -195,5 +192,5 @@ fn within() -> Reached {
         .subject_tenant_id(ORG)
         .build()
         .unwrap();
-    Reached::vouch(crate::org_scope::voucher(), &person, ORG).unwrap()
+    Reached::vouch(crate::test_voucher(), &person, ORG).unwrap()
 }

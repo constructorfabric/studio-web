@@ -76,6 +76,7 @@ COPY kits/project-lifecycle/kit.json /src/kits/project-lifecycle/kit.json
 COPY kits/org-costs/backend/ /src/kits/org-costs/backend/
 COPY kits/org-reports/backend/ /src/kits/org-reports/backend/
 COPY kits/audit/backend/ /src/kits/audit/backend/
+COPY kits/quotas/backend/ /src/kits/quotas/backend/
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY studio-backend/ .
 # The kits' own folders (kits/<slug>/): their gear folders are modules of this

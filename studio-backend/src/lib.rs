@@ -55,7 +55,6 @@ mod presence; // studio-presence: who is in Studio now, and a note to reach them
 mod project_checkout; // a project's one checkout of each source, as the last sync left it: a core port the syncing kit fills
 mod project_path; // a project's one path, sources to running product: the stages every tab draws
 mod project_sources; // a project's repositories: one record, project.config sources[]
-mod quotas; // studio-quotas: the quotas kit's gear, counting an organization's resources (ADR-0085)
 mod registered_gears;
 mod repository_synced; // who is told that a repository's sync finished: a core port the syncing kit calls
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks

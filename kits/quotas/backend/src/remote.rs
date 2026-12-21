@@ -326,6 +326,6 @@ impl QuotaResolver for Remote {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "remote_tests.rs"]
 mod tests;

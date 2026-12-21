@@ -71,9 +71,10 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
 /// `kits/gitea/backend/`, `kits/org-reports/backend/`,
 /// `kits/delivery/backend/`, `kits/spec-mapping/backend/`,
 /// `kits/project-product/backend/`, `kits/components/backend/`, #1201; the Specs kit's crate holds
-/// studio-documents too), and the Audit kit's from its start
+/// studio-documents too), the Limits kit's (`kits/quotas/backend/`,
+/// ADR-0085), and the Audit kit's from its start
 /// (`kits/audit/backend/`, ADR-0092).
-const KIT_GEARS: &[&str] = &["quotas"];
+const KIT_GEARS: &[&str] = &[];
 
 /// The kits' gear folders moved to the kit's own folder,
 /// `kits/<slug>/backend/<module>/` (`crate::kits_layout`), by module. A kit
@@ -140,6 +141,7 @@ fn a_kit_crate_names_only_the_ports() {
         "delivery",
         "spec-mapping",
         "audit",
+        "quotas",
     ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),
@@ -266,7 +268,7 @@ const PRODUCTION_ALLOWLIST: &str = "assembly/core_kit_allowlist.txt";
 const TESTS_ALLOWLIST: &str = "assembly/core_kit_allowlist_tests.txt";
 
 /// The data files read, besides `.rs`: a data file counts as production when
-/// production code names it (`include_str!("builtin/quotas.kit.json")`) or
+/// production code names it (`include_str!("ontology.studio.json")`) or
 /// it is a gear's descriptor (`gear.gdl`), else as a test's.
 const DATA_FILES: &[&str] = &["json", "toml", "gdl", "txt"];
 
@@ -557,7 +559,14 @@ fn the_vocabulary_is_read_from_the_kits() {
         has("cf.studio._.gitea_connector.", Form::Prefix),
         "no driver instance id from a kit crate"
     );
-    assert!(has("crate::quotas", Form::ModulePath), "no kit gear module");
+    // A kit's gear still under `src/` is named by its module path; none is
+    // left (`KIT_GEARS`), so this holds for the next one.
+    for module in KIT_GEARS {
+        assert!(
+            has(&format!("crate::{module}"), Form::ModulePath),
+            "no kit gear module"
+        );
+    }
     // Core gears and domains a kit's routes name are not a kit's.
     for core in ["studio-tasks", "studio-organizations", "studio-kits"] {
         assert!(

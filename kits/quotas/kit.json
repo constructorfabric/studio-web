@@ -11,5 +11,19 @@
   ],
   "requires": [
     "org-costs"
+  ],
+  "mcp_tools": [
+    {
+      "name": "organization_limits",
+      "description": "An organization's limits and their use, read from the platform's quota-enforcement"
+    }
+  ],
+  "gears": [
+    {
+      "gear": "studio-quotas",
+      "mcp_tools": [
+        "organization_limits"
+      ]
+    }
   ]
 }

@@ -9,16 +9,26 @@
 use std::sync::Arc;
 
 use axum::{Extension, Router};
+use studio_kit_ports::admission::LimitsUnavailable;
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
 use toolkit::client_hub::ClientHub;
+use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::port::QuotaAdmission;
-use crate::admission::LimitsUnavailable;
-use crate::org_scope::OrganizationScopeError;
+use crate::port::QuotaAdmission;
+
+/// The same refusal the core's `org_scope` answers: an organization the
+/// caller does not reach is not there.
+#[resource_error(gts_id!("cf.studio._.organizations.v1~"))]
+pub struct OrganizationScopeError;
+
+/// An organization tenant's type, as the core's studio-organizations
+/// creates one.
+const ORGANIZATION_TENANT_TYPE: &str =
+    "gts.cf.core.am.tenant_type.v1~cf.studio.tenant.organization.v1~";
 
 struct License;
 impl AsRef<str> for License {
@@ -88,9 +98,9 @@ async fn reaches(hub: &ClientHub, ctx: &SecurityContext, org: Uuid) -> bool {
     let Ok(am) = hub.get::<dyn account_management_sdk::AccountManagementClient>() else {
         return false;
     };
-    am.get_tenant(ctx, org).await.is_ok_and(|t| {
-        t.tenant_type.as_deref() == Some(crate::organizations::sdk::ORGANIZATION_TENANT_TYPE)
-    })
+    am.get_tenant(ctx, org)
+        .await
+        .is_ok_and(|t| t.tenant_type.as_deref() == Some(ORGANIZATION_TENANT_TYPE))
 }
 
 async fn get_limits(

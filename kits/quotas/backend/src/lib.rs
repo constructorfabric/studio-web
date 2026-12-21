@@ -1,17 +1,18 @@
-//! studio-quotas -- the `quotas` kit's gear: an organization runs within
-//! limits the platform sets (ADR-0085).
+//! studio-quotas -- the Limits kit's gear (`quotas`): an organization runs
+//! within limits the platform sets (ADR-0085).
 //!
-//! It fills the core's admission port ([`crate::admission`]) with
+//! It fills the core's admission port (`studio_kit_ports::admission`) with
 //! [`port::QuotaAdmission`]: Studio's resources as quota metrics, asked of the
 //! platform's `quota-resolver` ([`resolver`]). The kit is built-in and opt-in
-//! (`"opt_in": true` in its `kit.json`): it counts only for an organization it is installed
-//! for, and it requires `org-costs`, the kit that meters what is used.
+//! (Studio's edition lists it as optional): it counts only for an
+//! organization it is installed for, and it requires `org-costs`, the kit
+//! that meters what is used.
 //!
 //! Phase 1 (ADR-0085 §12): the port, the kit, IDE sessions as the first
 //! resource. With `enforce: false` (the default) the port admits and logs
 //! what it would have asked. With `enforce: true` it asks the platform's
 //! quota-resolver at `resolver_url` through its SDK's REST client
-//! ([`remote::Remote`], #1179), presenting the deployment's platform-plane
+//! ([`remote::Remote`]), presenting the deployment's platform-plane
 //! credential; with no `resolver_url` it answers `503
 //! ORGANIZATION_LIMITS_UNAVAILABLE`, so nothing is created uncounted by
 //! mistake.
@@ -19,8 +20,11 @@
 //! No tables. One route, `GET /studio-quotas/v1/limits` ([`rest`]), and its
 //! MCP tool `organization_limits`: the limits are read from
 //! quota-enforcement and set there.
+//!
+//! The Limits kit's crate (`kits/quotas/backend`): it names the core only
+//! through `studio_kit_ports`.
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 pub(crate) mod fake_resolver;
 mod mcp;
 pub mod port;
@@ -34,6 +38,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use axum::Router;
 use serde::Deserialize;
+use studio_kit_ports::admission::AdmissionPort;
+use studio_kit_ports::{composition, gate, mcp as mcp_port};
 use toolkit::api::OpenApiRegistry;
 use toolkit::client_hub::ClientHub;
 use toolkit::contracts::RestApiCapability;
@@ -41,22 +47,36 @@ use toolkit::{Gear, GearCtx};
 
 pub use port::QUOTAS_KIT;
 
-// The kit's API domain, `/studio-quotas/v1/...` (ADR-0079 §4).
-inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-quotas") }
+/// This gear's name.
+pub const GEAR: &str = "studio-quotas";
+
+/// This test binary's voucher, for the core's proofs its tests make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
+}
+
+// The kit this gear belongs to, and the API domain it serves,
+// `/studio-quotas/v1/...` (ADR-0079 §4, §5).
+inventory::submit! {
+    composition::KitGear {
+        gear: GEAR,
+        kit: QUOTAS_KIT,
+    }
+}
+inventory::submit! { composition::ApiDomain(GEAR) }
 
 // The kit's MCP tool, collected by studio-mcp (ADR-0079).
 inventory::submit! {
-    crate::mcp::sdk::ToolSet {
-        gear: "studio-quotas",
+    mcp_port::ToolSet {
+        gear: GEAR,
         order: 146,
         tools: mcp::tools,
-    }
-}
-
-inventory::submit! {
-    crate::composition::KitGear {
-        gear: "studio-quotas",
-        kit: QUOTAS_KIT,
     }
 }
 
@@ -206,7 +226,7 @@ pub struct StudioQuotasGear {
 impl Gear for StudioQuotasGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: QuotasConfig = ctx.config_or_default()?;
@@ -228,7 +248,7 @@ impl Gear for StudioQuotasGear {
         }
         let admission = Arc::new(admission(&cfg, resolver, ctx.client_hub()));
         ctx.client_hub()
-            .register::<dyn crate::admission::AdmissionPort>(admission.clone());
+            .register::<dyn AdmissionPort>(admission.clone());
         let _ = self.limits.set(Arc::new(rest::Limits {
             admission,
             hub: ctx.client_hub(),
@@ -249,7 +269,7 @@ impl RestApiCapability for StudioQuotasGear {
         let Some(limits) = self.limits.get() else {
             return Ok(router);
         };
-        Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
+        Ok(gate::gate_api(rest::register_routes(
             router,
             openapi,
             Arc::clone(limits),
@@ -257,6 +277,9 @@ impl RestApiCapability for StudioQuotasGear {
     }
 }
 
+#[cfg(all(test, feature = "test-support"))]
+#[path = "session_paths_tests.rs"]
+mod session_paths_tests;
 #[cfg(test)]
 #[path = "gear_tests.rs"]
 mod tests;

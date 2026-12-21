@@ -8,8 +8,8 @@ use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::super::resolver::{Denial, LeaseOutcome, NotConnected, QuotaReading, QuotaResolver};
 use super::{QUOTAS_KIT, QuotaAdmission, SESSIONS_RUNNING_METRIC, Settings};
+use crate::resolver::{Denial, LeaseOutcome, NotConnected, QuotaReading, QuotaResolver};
 
 const ORG: Uuid = Uuid::from_u128(0x0a);
 
@@ -152,7 +152,7 @@ fn within() -> Reached {
         .subject_tenant_id(ORG)
         .build()
         .unwrap();
-    Reached::vouch(crate::org_scope::voucher(), &person, ORG).unwrap()
+    Reached::vouch(crate::test_voucher(), &person, ORG).unwrap()
 }
 
 #[tokio::test]
@@ -206,14 +206,14 @@ async fn a_resolver_that_cannot_answer_is_unavailable() {
     // Enforcing with no resolver URL configured is the same answer.
     let hub = Arc::new(ClientHub::new());
     hub.register::<dyn KitGate>(Arc::new(Installed(true)));
-    let enforcing = super::super::QuotasConfig {
+    let enforcing = crate::QuotasConfig {
         enforce: true,
-        ..super::super::QuotasConfig::default()
+        ..crate::QuotasConfig::default()
     };
-    let resolver = super::super::resolver(&enforcing, &tokio_util::sync::CancellationToken::new())
+    let resolver = crate::resolver(&enforcing, &tokio_util::sync::CancellationToken::new())
         .await
         .unwrap();
-    let port = super::super::admission(&enforcing, resolver, hub);
+    let port = crate::admission(&enforcing, resolver, hub);
     assert!(matches!(
         port.reserve(&within(), allocation()).await,
         Verdict::Unavailable(why) if why.contains("no quota-resolver client")
@@ -317,18 +317,18 @@ async fn the_state_lists_each_limited_resource() {
 /// asked, everything admitted.
 #[tokio::test]
 async fn enforce_off_asks_nothing_and_admits_everything() {
-    let off = super::super::QuotasConfig {
+    let off = crate::QuotasConfig {
         enforce: false,
         resolver_url: "http://127.0.0.1:9".to_owned(),
-        ..super::super::QuotasConfig::default()
+        ..crate::QuotasConfig::default()
     };
-    let resolver = super::super::resolver(&off, &tokio_util::sync::CancellationToken::new())
+    let resolver = crate::resolver(&off, &tokio_util::sync::CancellationToken::new())
         .await
         .unwrap();
     assert!(resolver.is_none());
     let hub = Arc::new(ClientHub::new());
     hub.register::<dyn KitGate>(Arc::new(Installed(true)));
-    let port = super::super::admission(&off, resolver, hub);
+    let port = crate::admission(&off, resolver, hub);
     assert!(!port.enforces());
     for _ in 0..3 {
         assert!(matches!(

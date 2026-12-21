@@ -1333,8 +1333,10 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // Its folder is `kits/constructor-research/` (the Research emulator).
     include_str!("../../../kits/constructor-research/kit.json"),
     // An organization within the platform's limits (ADR-0085): fills the
-    // core's admission port; opt-in, extends Costs.
-    include_str!("builtin/quotas.kit.json"),
+    // core's admission port; opt-in, extends Costs. Its folder is
+    // `kits/quotas/`; its gear, studio-quotas, is the crate in `backend/`
+    // there (quotas-kit).
+    include_str!("../../../kits/quotas/kit.json"),
     // What the gears-matcher service reads in a project's specifications
     // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
     // out of project-product; opt-in. Its folder is `kits/gears-matcher/`.

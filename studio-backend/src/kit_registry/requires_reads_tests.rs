@@ -56,6 +56,8 @@ const GEAR_OWNERS: &[(&str, &str)] = &[
     ("studio-theia", "ide"),
     // The audit's store (ADR-0092); only the audit kit reads it.
     ("studio-audit", "audit"),
+    // An organization's limits (ADR-0085); the Limits kit claims its tool.
+    ("studio-quotas", "quotas"),
 ];
 
 /// ADR-0079 §1, §7: the core's gears, by route name. Any kit may read them.

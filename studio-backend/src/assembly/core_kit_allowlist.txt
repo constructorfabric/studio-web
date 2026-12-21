@@ -53,8 +53,6 @@ kit_registry/aliases.rs project-domain-model             1  # C: retired slugs k
 kit_registry/aliases.rs project-git                      2  # C: retired slugs kept readable
 kit_registry/aliases.rs project-lifecycle                1  # C: retired slugs kept readable
 kit_registry/aliases.rs project-product                  2  # C: retired slugs kept readable
-kit_registry/builtin/quotas.kit.json org-costs           1  # A: the quotas kit's manifest, still under src/ (wave 2a)
-kit_registry/builtin/quotas.kit.json quotas              1  # A: the quotas kit's manifest, still under src/ (wave 2a)
 kit_registry/manifest.rs constructor-research            1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs dependency-map                  1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs gears-matcher                   1  # B: the built-in manifests, listed by build.rs (wave 5)
@@ -67,6 +65,7 @@ kit_registry/manifest.rs kits/gitea/                     1  # B: the built-in ma
 kit_registry/manifest.rs kits/ide/                       1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs kits/insight/                   1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs kits/mna/                       1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/quotas/                    1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs org-costs                       1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs org-reports                     1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs project-domain-model            1  # B: the built-in manifests, listed by build.rs (wave 5)
@@ -75,7 +74,6 @@ kit_registry/manifest.rs project-lifecycle               1  # B: the built-in ma
 kit_registry/manifest.rs project-product                 1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs project-specs                   1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs project-tests                   1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs quotas.kit.                     1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs spec-graph                      1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs spec-mapping                    1  # B: the built-in manifests, listed by build.rs (wave 5)
 kit_registry/manifest.rs studio-api-docs                 1  # B: the built-in manifests, listed by build.rs (wave 5)
@@ -91,8 +89,3 @@ organizations/status.rs activity                         3  # B: path steps, sig
 organizations/status.rs releases                         3  # B: path steps, signals and stages contributed by the kits (wave 3b)
 organizations/status.rs repositories                     1  # B: path steps, signals and stages contributed by the kits (wave 3b)
 organizations/status.rs specs                            3  # B: path steps, signals and stages contributed by the kits (wave 3b)
-quotas/mcp.rs studio-quotas                              1  # A: the quotas kit's gear, still under src/ (wave 2a)
-quotas/mod.rs studio-quotas                              8  # A: the quotas kit's gear, still under src/ (wave 2a)
-quotas/port.rs quotas                                    1  # A: the quotas kit's gear, still under src/ (wave 2a)
-quotas/resolver.rs studio-quotas                         1  # A: the quotas kit's gear, still under src/ (wave 2a)
-quotas/rest.rs studio-quotas                             1  # A: the quotas kit's gear, still under src/ (wave 2a)

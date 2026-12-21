@@ -2729,7 +2729,6 @@ dependencies = [
  "cf-gears-nodes-registry",
  "cf-gears-oagw",
  "cf-gears-oidc-authn-plugin",
- "cf-gears-quota-resolver-sdk",
  "cf-gears-resource-group",
  "cf-gears-resource-group-sdk",
  "cf-gears-rg-tr-plugin",
@@ -2742,7 +2741,6 @@ dependencies = [
  "cf-gears-tenant-resolver",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
- "cf-gears-toolkit-contract",
  "cf-gears-toolkit-db",
  "cf-gears-toolkit-gts",
  "cf-gears-toolkit-macros",
@@ -2785,6 +2783,7 @@ dependencies = [
  "project-lifecycle-kit",
  "project-product-kit",
  "project-specs-kit",
+ "quotas-kit",
  "regex",
  "reqwest 0.12.28",
  "rust_decimal",
@@ -7103,6 +7102,33 @@ dependencies = [
  "socket2",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "quotas-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-account-management-sdk",
+ "cf-gears-quota-resolver-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-contract",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "chrono",
+ "inventory",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

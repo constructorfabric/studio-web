@@ -1,8 +1,7 @@
-//! The quotas kit's MCP tool (ADR-0085 §9), through its route as the caller.
+//! The Limits kit's MCP tool (ADR-0085 §9), through its route as the caller.
 
 use serde_json::json;
-
-use crate::mcp::sdk::{Effect, Run, Tool, object};
+use studio_kit_ports::mcp::{Effect, Run, Tool, object};
 
 pub fn tools() -> Vec<Tool> {
     vec![Tool {

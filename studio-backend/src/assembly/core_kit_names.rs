@@ -42,9 +42,9 @@ pub(super) enum Form {
     Privilege,
     /// An identifier in code, outside strings and comments (`ide_kit`).
     Ident,
-    /// A path into a kit gear's module from the core (`crate::quotas::…`;
-    /// in the crate root, a bare `quotas::…`). The needle's text is
-    /// `crate::quotas`.
+    /// A path into a kit gear's module from the core (`crate::<module>::…`;
+    /// in the crate root, a bare `<module>::…`). The needle's text is
+    /// `crate::<module>`.
     ModulePath,
 }
 
