@@ -219,14 +219,14 @@ impl ProductService {
         ctx: &SecurityContext,
         project_id: &str,
         repo: &str,
-    ) -> anyhow::Result<crate::artifact_ingest::port::SourceCheckout> {
+    ) -> anyhow::Result<studio_kit_ports::checkout::SourceCheckout> {
         let project = Uuid::parse_str(project_id.trim())
             .map_err(|_| anyhow!("`{project_id}` is not a project id"))?;
         let checkouts = self
             .hub
             .get()
             .and_then(|hub| {
-                hub.get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+                hub.get::<dyn studio_kit_ports::checkout::ProjectCheckout>()
                     .ok()
             })
             .ok_or_else(|| anyhow!("the project checkouts are not kept on this server"))?;

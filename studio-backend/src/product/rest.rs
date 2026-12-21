@@ -154,7 +154,7 @@ impl Product {
             self.hub
                 .get::<dyn account_management_sdk::AccountManagementClient>(),
             self.hub
-                .get::<dyn crate::artifact_ingest::port::ProjectCheckout>(),
+                .get::<dyn studio_kit_ports::checkout::ProjectCheckout>(),
         ) else {
             return Ok(None);
         };

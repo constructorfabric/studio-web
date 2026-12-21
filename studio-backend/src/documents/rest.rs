@@ -1161,7 +1161,7 @@ async fn stage_evidence(
     let scope = project_id.to_string();
     let delivery = quality
         .hub
-        .get::<dyn crate::artifact_ingest::port::DeliveryEvidence>()
+        .get::<dyn studio_kit_ports::artifacts::DeliveryEvidence>()
         .ok();
     if kinds.contains("code") {
         ev.code = match (quality.work(), quality.reader().ok()) {
@@ -1182,7 +1182,7 @@ async fn stage_evidence(
     if kinds.contains("tests") {
         ev.tests = match &delivery {
             Some(d) => d.ci_runs(ctx, &scope).await.ok().map(|runs| {
-                match crate::artifact_ingest::port::latest_completed_run(&runs) {
+                match studio_kit_ports::artifacts::latest_completed(&runs) {
                     None => Err("no completed CI run has been synced".to_string()),
                     Some(r) => {
                         let what = format!(
@@ -1256,9 +1256,9 @@ async fn stage_evidence(
 /// requirements, when any commit was synced.
 fn code_evidence(
     ids: &std::collections::BTreeMap<String, Vec<super::spec_model::finding::Side>>,
-    work: &[crate::artifact_ingest::port::WorkItem],
+    work: &[studio_kit_ports::artifacts::WorkItem],
 ) -> Result<String, String> {
-    let landed: Vec<crate::artifact_ingest::port::WorkItem> = work
+    let landed: Vec<studio_kit_ports::artifacts::WorkItem> = work
         .iter()
         .filter(|w| w.kind == "commit" || (w.kind == "pull_request" && w.merged))
         .cloned()
@@ -1907,9 +1907,9 @@ impl Quality {
         people.resolve_caller_named(ctx).await.map_err(internal)
     }
 
-    fn reader(&self) -> ApiResult<Arc<dyn crate::artifact_ingest::port::RepoFileReader>> {
+    fn reader(&self) -> ApiResult<Arc<dyn studio_kit_ports::artifacts::RepoFileReader>> {
         self.hub
-            .get::<dyn crate::artifact_ingest::port::RepoFileReader>()
+            .get::<dyn studio_kit_ports::artifacts::RepoFileReader>()
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(
@@ -1922,9 +1922,9 @@ impl Quality {
 
     /// The project's issues, pull requests and commits, from the artifact
     /// sync; `None` in a deployment without it.
-    fn work(&self) -> Option<Arc<dyn crate::artifact_ingest::port::ProjectWork>> {
+    fn work(&self) -> Option<Arc<dyn studio_kit_ports::artifacts::ProjectWork>> {
         self.hub
-            .get::<dyn crate::artifact_ingest::port::ProjectWork>()
+            .get::<dyn studio_kit_ports::artifacts::ProjectWork>()
             .ok()
     }
 
@@ -1949,17 +1949,17 @@ impl Quality {
     /// still has its authored documents and its bindings, and losing the
     /// never-classified files costs one queue rather than the screen. The
     /// caller is told which, through `files_known`.
-    fn files(&self) -> Option<Arc<dyn crate::artifact_ingest::port::ArtifactFiles>> {
+    fn files(&self) -> Option<Arc<dyn studio_kit_ports::artifacts::ArtifactFiles>> {
         self.hub
-            .get::<dyn crate::artifact_ingest::port::ArtifactFiles>()
+            .get::<dyn studio_kit_ports::artifacts::ArtifactFiles>()
             .ok()
     }
 
     /// The graph a document's verdicts are recorded in, to forget them with
     /// the document. Absent where no ingest gear runs, and then there are none.
-    fn findings(&self) -> Option<Arc<dyn crate::artifact_ingest::port::SpecFindingWriter>> {
+    fn findings(&self) -> Option<Arc<dyn studio_kit_ports::spec_quality::SpecFindingWriter>> {
         self.hub
-            .get::<dyn crate::artifact_ingest::port::SpecFindingWriter>()
+            .get::<dyn studio_kit_ports::spec_quality::SpecFindingWriter>()
             .ok()
     }
 
@@ -3211,7 +3211,7 @@ async fn spec_model_state(
     ctx: &SecurityContext,
     workspace_id: Uuid,
     project_id: Uuid,
-    reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+    reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
 ) -> ApiResult<(
     super::spec_model::Sources,
     Vec<super::spec_model::extract::Fact>,
@@ -4051,7 +4051,7 @@ async fn spec_model_findings(
 /// the next build writes again.
 async fn record_spec_model_findings(
     service: &DocumentsService,
-    writer: &dyn crate::artifact_ingest::port::SpecFindingWriter,
+    writer: &dyn studio_kit_ports::spec_quality::SpecFindingWriter,
     ctx: &SecurityContext,
     workspace_id: Uuid,
     project_id: Uuid,
@@ -4084,12 +4084,12 @@ async fn record_spec_model_findings(
         .iter()
         .map(|d| (d.path.as_str(), d.node.as_str()))
         .collect();
-    let verdicts: Vec<crate::artifact_ingest::port::QualityFinding> =
+    let verdicts: Vec<studio_kit_ports::spec_quality::QualityFinding> =
         record::verdicts(&paths, &findings, &dismissed)
             .into_iter()
             .filter_map(|v| {
                 let node = node_of.get(v.path.as_str()).filter(|n| !n.is_empty())?;
-                Some(crate::artifact_ingest::port::QualityFinding {
+                Some(studio_kit_ports::spec_quality::QualityFinding {
                     detector: record::DETECTOR.to_string(),
                     subject: (*node).to_string(),
                     path: Some(v.path),
@@ -4267,10 +4267,10 @@ async fn get_glossary(
 /// when it is not. Its own function so a handler can read it beside the
 /// checkout rather than after it: the two do not depend on each other.
 async fn read_project_work(
-    source: Option<&dyn crate::artifact_ingest::port::ProjectWork>,
+    source: Option<&dyn studio_kit_ports::artifacts::ProjectWork>,
     ctx: &SecurityContext,
     project_id: Uuid,
-) -> anyhow::Result<Option<Vec<crate::artifact_ingest::port::WorkItem>>> {
+) -> anyhow::Result<Option<Vec<studio_kit_ports::artifacts::WorkItem>>> {
     match source {
         Some(source) => Ok(Some(
             source.project_work(ctx, &project_id.to_string()).await?,
@@ -5211,7 +5211,7 @@ async fn list_domain_experts(
     // project source (`ProjectCheckout`): `git log`, never the provider.
     if let Ok(checkouts) = quality
         .hub
-        .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+        .get::<dyn studio_kit_ports::checkout::ProjectCheckout>()
     {
         for (_, checkout) in checkouts.project_checkouts(&ctx, project_id).await {
             let Some(checkout) = checkout else {
@@ -6407,7 +6407,7 @@ async fn base_text(
 ) -> Option<(String, String)> {
     let checkouts = quality
         .hub
-        .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+        .get::<dyn studio_kit_ports::checkout::ProjectCheckout>()
         .ok()?;
     for (_, checkout) in checkouts.project_checkouts(ctx, project_id).await {
         let Some(checkout) = checkout else {

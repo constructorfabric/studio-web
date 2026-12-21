@@ -27,8 +27,8 @@ use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use crate::artifact_ingest::port::{ArtifactFiles, LoggedCommit, OpenPullFiles, RepoFileReader};
 use crate::derived_view::{Derive, Derived, ViewInput, ViewSpec};
+use studio_kit_ports::artifacts::{ArtifactFiles, LoggedCommit, OpenPullFiles, RepoFileReader};
 
 use super::services::{Facts, Readiness, detect, readiness};
 

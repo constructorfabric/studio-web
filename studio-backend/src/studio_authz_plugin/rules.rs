@@ -101,16 +101,10 @@ pub(super) fn is_gear_held(type_id: &str) -> bool {
         .any(|held| held.type_ids.contains(&type_id))
 }
 
-/// Who the artifact sync is when it reads through the GitHub mirror (#1094).
-///
-/// The gear that runs the sync registers this in the ClientHub as
-/// `dyn MirrorSyncSubject`; the PDP asks it per request. No registration, or
-/// `None`, means nobody is the sync and every mirror request is refused.
-#[async_trait::async_trait]
-pub trait MirrorSyncSubject: Send + Sync {
-    /// The subject the sync's client-credentials token carries.
-    async fn subject_id(&self) -> Option<Uuid>;
-}
+/// Who the artifact sync is when it reads through the GitHub mirror (#1094):
+/// the access-rules port's (`studio_kit_ports::access`), registered by the
+/// sync in the Project Git kit's crate (#1201).
+pub use studio_kit_ports::access::MirrorSyncSubject;
 
 #[cfg(all(test, feature = "graph"))]
 mod graph_resources_tests {

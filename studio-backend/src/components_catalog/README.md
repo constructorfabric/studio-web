@@ -24,7 +24,7 @@ This README is what you need to work in the directory.
   `studio-tasks` has no database. A body without `repositories` reads the
   sources stored on the server and walks the registry after them.
 - Repository access is a connection from [`../connectors`](../connectors); the
-  graph is the same one [`../artifact_ingest`](../artifact_ingest) writes to.
+  graph is the same one the Project Git kit's studio-artifact-ingest ([`kits/project-git/backend/src/artifact_ingest`](../../../kits/project-git/backend/src/artifact_ingest)) writes to.
   The node vocabulary and the store are
   [`../catalog_graph`](../catalog_graph) (`gts.rs`, `sink.rs`), shared with
   studio-product; this gear builds its own sink and touches only its own node

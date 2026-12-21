@@ -1068,7 +1068,7 @@ impl DocumentsService {
         project_id: Uuid,
         subject_kind: &str,
         subject_id: Uuid,
-        reader: Option<&dyn crate::artifact_ingest::port::RepoFileReader>,
+        reader: Option<&dyn studio_kit_ports::artifacts::RepoFileReader>,
     ) -> Result<(Option<String>, Option<String>)> {
         if subject_kind == "document" {
             return Ok(
@@ -2390,7 +2390,7 @@ impl DocumentsService {
         workspace_id: Uuid,
         project_id: Option<Uuid>,
         binding_ids: &[Uuid],
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Result<Vec<quality::SpecDoc>> {
         let (rows, _) = self
             .data
@@ -2426,7 +2426,7 @@ impl DocumentsService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         project_id: Uuid,
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Result<super::spec_model::Sources> {
         Ok(self
             .read_spec_model_sources(ctx, workspace_id, project_id, reader)
@@ -2453,7 +2453,7 @@ impl DocumentsService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         project_id: Uuid,
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Result<Arc<super::spec_model::trace::Traced>> {
         use super::spec_model::trace;
         let started = std::time::Instant::now();
@@ -2540,7 +2540,7 @@ impl DocumentsService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         project_id: Uuid,
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Result<Arc<ReadSources>> {
         let key = (workspace_id, project_id, ctx.subject_id());
         self.sources_flight
@@ -2576,7 +2576,7 @@ impl DocumentsService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         project_id: Uuid,
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Result<Arc<SpecModelState>> {
         let key = (workspace_id, project_id, ctx.subject_id());
         self.state_flight
@@ -2591,7 +2591,7 @@ impl DocumentsService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         project_id: Uuid,
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Result<SpecModelState> {
         // The checkout and the stored extractions are independent reads.
         let (read, rows) = tokio::try_join!(
@@ -2630,7 +2630,7 @@ impl DocumentsService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         project_id: Uuid,
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Result<ReadSources> {
         use super::spec_model::domain_doc::{DOMAIN_DOC_PATH, DOMAIN_DOC_TYPE, read_as};
         let all = self
@@ -3750,7 +3750,7 @@ impl DocumentsService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         id: Uuid,
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Result<Option<String>> {
         let Some(row) = self.data.get_binding(ctx, workspace_id, id).await? else {
             return Ok(None);
@@ -3767,7 +3767,7 @@ impl DocumentsService {
         workspace_id: Uuid,
         project_id: Uuid,
         id: Uuid,
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Result<Option<String>> {
         let Some(row) = self.data.get_binding(ctx, workspace_id, id).await? else {
             return Ok(None);
@@ -3792,7 +3792,7 @@ impl DocumentsService {
         ctx: &SecurityContext,
         tenants: &[Uuid],
         path: &str,
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Option<String> {
         for tenant in tenants {
             let Some(sources) =
@@ -3841,7 +3841,7 @@ impl DocumentsService {
         &self,
         ctx: &SecurityContext,
         tenants: &[Uuid],
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> std::collections::BTreeMap<String, String> {
         self.checkout_listing(ctx, tenants, reader, None)
             .await
@@ -3858,7 +3858,7 @@ impl DocumentsService {
         &self,
         ctx: &SecurityContext,
         tenants: &[Uuid],
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Option<String> {
         for tenant in tenants {
             let Some(sources) =
@@ -3884,7 +3884,7 @@ impl DocumentsService {
         &self,
         ctx: &SecurityContext,
         tenants: &[Uuid],
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
         wanted: Option<&std::collections::BTreeSet<String>>,
     ) -> std::collections::BTreeMap<String, Option<String>> {
         self.checkout_listing_at(ctx, tenants, reader, wanted, None)
@@ -3899,10 +3899,10 @@ impl DocumentsService {
         &self,
         ctx: &SecurityContext,
         tenants: &[Uuid],
-        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+        reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
         wanted: Option<&std::collections::BTreeSet<String>>,
         mut revisions: Option<
-            &mut std::collections::BTreeMap<String, crate::artifact_ingest::port::GitRevision>,
+            &mut std::collections::BTreeMap<String, studio_kit_ports::artifacts::GitRevision>,
         >,
     ) -> std::collections::BTreeMap<String, Option<String>> {
         let mut by_path: std::collections::BTreeMap<String, Option<String>> =

@@ -254,7 +254,7 @@ impl GitProxy {
                     ctx,
                     NewRun {
                         tenant: org,
-                        task_type: crate::ingest::INGEST_TASK_TYPE,
+                        task_type: crate::artifact_ingest::INGEST_TASK_TYPE,
                         payload,
                         partition_key: Some(&partition_key),
                         idempotency_key: None,

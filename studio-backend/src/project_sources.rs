@@ -48,73 +48,20 @@ use uuid::Uuid;
 
 use crate::connectors::sdk::{check_owned, connection_by_id, holder_of_row};
 
-/// Project attributes, including the repositories it is made of.
-pub const PROJECT_CONFIG_TYPE: &str =
-    "gts.cf.core.am.tenant_metadata.v1~cf.studio.project.config.v1~";
-
-/// A connection whose token only its owner may use. Its repositories are still
-/// the project's, but a session several people share must not clone them with
-/// one person's credential.
-pub const PERSONAL_SCOPE: &str = "personal";
-
-/// The directory name for a source whose `full_path` has no last segment.
-const FALLBACK_DIR: &str = "source";
-
 /// One Git source of a project, as a session or a desktop clones it, and why
 /// it goes upstream without a token: the kits' port's
 /// (`studio_kit_ports::git`), re-exported where they were.
 pub use studio_kit_ports::git::{NoToken, RemoteSource as Source};
 
-/// How "Share with the team" lands edits in a source.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ShareMode {
-    /// Commit and push to the working branch.
-    #[default]
-    Branch,
-    /// Push to a per-person branch and open a pull request into the working
-    /// branch.
-    PullRequest,
-}
-
-impl ShareMode {
-    /// `"pull_request"` is the one value with a meaning of its own; anything
-    /// else, absent included, is [`ShareMode::Branch`].
-    pub fn parse(raw: Option<&str>) -> Self {
-        match raw {
-            Some("pull_request") => Self::PullRequest,
-            _ => Self::Branch,
-        }
-    }
-
-    /// The value as the project config spells it.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Branch => "branch",
-            Self::PullRequest => "pull_request",
-        }
-    }
-}
-
-/// One repository of a project.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ProjectSource {
-    /// The connection it is read through. `None` when the entry names none or
-    /// names it unreadably: it is still cloned, without credentials.
-    pub connection_id: Option<Uuid>,
-    /// `owner/repo` (or a GitLab group path) on the provider.
-    pub full_path: String,
-    pub clone_url: String,
-    /// The branch to check out; the repository's default when absent.
-    pub branch: Option<String>,
-    /// The directory under the workspace root it is checked out into.
-    pub dir: String,
-    /// How "Share with the team" lands edits here.
-    pub share_mode: ShareMode,
-    /// "Create a gear" puts new gears here.
-    pub gears_here: bool,
-    /// A published `product.gdl` goes here.
-    pub publish_here: bool,
-}
+/// The record's shape and its reading, which a kit's crate names too: the
+/// sources port's (`studio_kit_ports::sources`), moved there when the sync
+/// moved into the Project Git kit's crate (#1201), re-exported where they were.
+pub use studio_kit_ports::sources::{
+    CONFIG_SOURCE, PERSONAL_SCOPE, PROJECT_CONFIG_TYPE, ProjectSource, Resolved, ShareMode, parse,
+    read, read_checked, read_config, same_repository, source_for_url, update_config,
+};
+#[cfg(test)]
+pub use studio_kit_ports::sources::{checkout_dir, repository_key};
 
 fn flag(entry: &Value, key: &str) -> bool {
     entry.get(key).and_then(Value::as_bool).unwrap_or(false)
@@ -126,98 +73,6 @@ fn text<'a>(entry: &'a Value, key: &str) -> Option<&'a str> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-}
-
-/// `acme/Studio.Web` → `studio-web`: the last segment, lower case, anything
-/// outside `[a-z0-9_-]` replaced by `-`.
-pub fn checkout_dir(full_path: &str) -> String {
-    let last = full_path.split('/').rfind(|s| !s.is_empty()).unwrap_or("");
-    let dir: String = last
-        .to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    if dir.is_empty() {
-        FALLBACK_DIR.to_owned()
-    } else {
-        dir
-    }
-}
-
-/// The `sources` of a project config, in order, each with its directory.
-///
-/// An entry without a `clone_url` has nothing to clone and is left out, and it
-/// takes no directory: a second source with the same last segment is `-2`,
-/// `-3`… in the order they are listed, the same suffixes the portal gives.
-pub fn parse(config: &Value) -> Vec<ProjectSource> {
-    let entries = config
-        .get("sources")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let mut taken = HashSet::new();
-    let mut out = Vec::new();
-    for entry in entries {
-        let Some(clone_url) = text(entry, "clone_url") else {
-            continue;
-        };
-        let full_path = text(entry, "full_path").unwrap_or("");
-        let base = checkout_dir(full_path);
-        let mut dir = base.clone();
-        let mut suffix = 2;
-        while !taken.insert(dir.clone()) {
-            dir = format!("{base}-{suffix}");
-            suffix += 1;
-        }
-        out.push(ProjectSource {
-            connection_id: text(entry, "connection_id").and_then(|id| Uuid::parse_str(id).ok()),
-            full_path: full_path.to_owned(),
-            clone_url: clone_url.to_owned(),
-            branch: text(entry, "branch").map(str::to_owned),
-            dir,
-            share_mode: ShareMode::parse(text(entry, "share_mode")),
-            gears_here: flag(entry, "gears_here"),
-            publish_here: flag(entry, "publish_here"),
-        });
-    }
-    out
-}
-
-/// A clone URL reduced to what names the repository: host and path, without
-/// the scheme, credentials, a query, a fragment, a trailing slash or `.git`,
-/// in lower case. A query can carry a token (`?access_token=`), and the key is
-/// stored (`artifact_ingest::clone_status`), so it never keeps one.
-pub fn repository_key(url: &str) -> Option<String> {
-    let (_, rest) = url.trim().split_once("://")?;
-    let rest = rest.split(['?', '#']).next().unwrap_or_default();
-    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    let path = path.trim_end_matches('/');
-    let path = path
-        .strip_suffix(".git")
-        .unwrap_or(path)
-        .trim_end_matches('/');
-    if host.is_empty() || path.is_empty() {
-        return None;
-    }
-    Some(format!("{host}/{path}").to_ascii_lowercase())
-}
-
-/// Whether two clone URLs name the same repository: what differs between a
-/// URL somebody pasted and the one the provider answered with does not count.
-pub fn same_repository(a: &str, b: &str) -> bool {
-    match (repository_key(a), repository_key(b)) {
-        (Some(a), Some(b)) => a == b,
-        _ => false,
-    }
 }
 
 /// The source the product's description travels with: the one marked
@@ -242,11 +97,6 @@ pub fn publish_source(sources: &[ProjectSource]) -> Option<&ProjectSource> {
 /// The source "Create a gear" writes into: the one marked `gears_here`.
 pub fn gears_source(sources: &[ProjectSource]) -> Option<&ProjectSource> {
     sources.iter().find(|s| s.gears_here)
-}
-
-/// The source whose clone URL names the repository `url` names.
-pub fn source_for_url<'a>(sources: &'a [ProjectSource], url: &str) -> Option<&'a ProjectSource> {
-    sources.iter().find(|s| same_repository(&s.clone_url, url))
 }
 
 /// A project gear repository as it was recorded before it became a source
@@ -346,57 +196,6 @@ pub fn mark_only(config: &mut Value, key: &str, url: Option<&str>) -> bool {
     found
 }
 
-/// The project's sources, read under the caller's identity. `None` when its
-/// config is not there or not visible to the caller (account-management
-/// answers both as not found); a config that could not be read for any other
-/// reason is `None` too, and logged with its cause. A reader that must tell
-/// the two apart -- an unreadable config is not "no sources" -- asks
-/// [`read_checked`].
-pub async fn read(
-    am: &dyn AccountManagementClient,
-    ctx: &SecurityContext,
-    project: Uuid,
-) -> Option<Vec<ProjectSource>> {
-    match read_checked(am, ctx, project).await {
-        Ok(sources) => sources,
-        Err(reason) => {
-            tracing::warn!(project_id = %project, %reason, "project sources: the project's config could not be read");
-            None
-        }
-    }
-}
-
-/// What a reader names as the source that could not be read when the
-/// project's config itself, its list of sources, could not be.
-pub const CONFIG_SOURCE: &str = "project config";
-
-/// The project's sources, read under the caller's identity: `Ok(None)` when
-/// it has no config the caller sees, `Err` with the reason when its config
-/// could not be read.
-pub async fn read_checked(
-    am: &dyn AccountManagementClient,
-    ctx: &SecurityContext,
-    project: Uuid,
-) -> Result<Option<Vec<ProjectSource>>, String> {
-    sources_of(
-        am.get_metadata(ctx, project, GtsTypeId::new(PROJECT_CONFIG_TYPE))
-            .await
-            .map(|entry| entry.value),
-    )
-}
-
-/// What a read of `project.config` says of the sources: not found is no
-/// config; any other failure is a reason, never "no sources".
-fn sources_of(
-    read: Result<Value, toolkit_canonical_errors::CanonicalError>,
-) -> Result<Option<Vec<ProjectSource>>, String> {
-    match read {
-        Ok(value) => Ok(Some(parse(&value))),
-        Err(toolkit_canonical_errors::CanonicalError::NotFound { .. }) => Ok(None),
-        Err(e) => Err(format!("the project's config could not be read: {e}")),
-    }
-}
-
 /// Every repository the project's config names, as `owner/name` paths: its
 /// sources (path and clone url), the git url it was seeded from, and the
 /// repository its build runs in. A project working on a fork names the fork
@@ -445,96 +244,6 @@ pub async fn read_repositories(
         .await
         .ok()?;
     Some(repositories(&entry.value))
-}
-
-/// The workflow that builds the project's product (ADR-0045): `build` in
-/// `project.config`, `{ "repo": "acme/api", "workflow": "build.yml" }`, set
-/// from the project's Builds tab. Build starts it, and the tab speaks of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BuildWorkflow {
-    pub repo: String,
-    pub workflow: String,
-}
-
-/// The project's build workflow, when its config names one in full.
-pub fn build_workflow(config: &Value) -> Option<BuildWorkflow> {
-    let build = config.get("build")?;
-    Some(BuildWorkflow {
-        repo: text(build, "repo")?.to_owned(),
-        workflow: text(build, "workflow")?.to_owned(),
-    })
-}
-
-/// The project's config as it is stored, read under the caller's identity.
-/// `None` when it cannot be read, as [`read`].
-pub async fn read_config(
-    am: &dyn AccountManagementClient,
-    ctx: &SecurityContext,
-    project: Uuid,
-) -> Option<Value> {
-    am.get_metadata(ctx, project, GtsTypeId::new(PROJECT_CONFIG_TYPE))
-        .await
-        .ok()
-        .map(|entry| entry.value)
-}
-
-/// Change the project's config as `ctx` and write it back, version-checked so
-/// a concurrent writer is not lost: `change` answers whether it changed
-/// anything, and nothing is written when it did not. `Ok(false)` when there
-/// was nothing to change.
-pub async fn update_config(
-    am: &dyn AccountManagementClient,
-    ctx: &SecurityContext,
-    project: Uuid,
-    mut change: impl FnMut(&mut Value) -> bool,
-) -> anyhow::Result<bool> {
-    let mut last = None;
-    for _ in 0..3 {
-        let (mut value, version) = match am
-            .get_metadata(ctx, project, GtsTypeId::new(PROJECT_CONFIG_TYPE))
-            .await
-        {
-            Ok(entry) => (entry.value, entry.version),
-            Err(e) => return Err(anyhow::anyhow!("the project's config cannot be read: {e}")),
-        };
-        if !change(&mut value) {
-            return Ok(false);
-        }
-        let mut request = account_management_sdk::UpsertMetadataRequest::new(
-            GtsTypeId::new(PROJECT_CONFIG_TYPE),
-            value,
-        );
-        if version > 0 {
-            request = request.with_expected_version(version);
-        }
-        match am.upsert_metadata(ctx, project, request).await {
-            Ok(_) => return Ok(true),
-            Err(e) => last = Some(e.to_string()),
-        }
-    }
-    Err(anyhow::anyhow!(
-        "the project's config could not be written: {}",
-        last.unwrap_or_default()
-    ))
-}
-
-/// A source with what its connection says about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Resolved {
-    pub source: ProjectSource,
-    /// The connection's credstore reference, when the connection is found
-    /// from this project. It also keys the server's synced clone.
-    pub secret_ref: Option<String>,
-    /// The connection is one person's: its token is theirs alone.
-    pub personal: bool,
-    /// The tenant whose catalogue row holds the connection -- possibly
-    /// above the project, which sees its ancestors' connections.
-    pub holder: Option<Uuid>,
-    /// Set by [`git_sources`] when that holder is outside the project's
-    /// organization (the platform's root, another organization): the
-    /// connection is not the organization's to clone or push with
-    /// (`cpt-studio-constraint-connector-own-connections`).
-    pub held_outside: Option<Uuid>,
 }
 
 /// The project's sources, each with its connection's reference.
@@ -639,7 +348,6 @@ pub async fn git_sources(
 
 #[path = "project_sources_mcp.rs"]
 mod mcp;
-pub use mcp::{ReadingFuture, SourceReading};
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // The pipeline starts here: a project's sources (then its connections, the
 // product's description, where it runs, its builds and their runs).
@@ -791,6 +499,32 @@ impl HubProjectSources {
 /// Project Git kit's crate (`studio_kit_ports::git::ProjectRemotes`): the
 /// core reads the project's config, its connections and its checkout, so the
 /// kit names none of them.
+/// A project's sources with their connections, and one connection as a
+/// source names it, for the sync in the Project Git kit's crate (#1201): the
+/// catalogue reads every core gear makes ([`resolve`], `connection_by_id`).
+#[async_trait::async_trait]
+impl studio_kit_ports::sources::SourceConnections for HubProjectSources {
+    async fn resolve(&self, ctx: &SecurityContext, project: Uuid) -> Option<Vec<Resolved>> {
+        let am = self.0.get::<dyn AccountManagementClient>().ok()?;
+        resolve(am.as_ref(), ctx, project).await
+    }
+
+    async fn connection(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        id: Uuid,
+    ) -> Option<studio_kit_ports::sources::SourceConnectionRef> {
+        let am = self.0.get::<dyn AccountManagementClient>().ok()?;
+        connection_by_id(am.as_ref(), ctx, project, id)
+            .await
+            .map(|(_, c)| studio_kit_ports::sources::SourceConnectionRef {
+                provider: c.provider,
+                secret_ref: c.secret_ref,
+            })
+    }
+}
+
 #[async_trait::async_trait]
 impl studio_kit_ports::git::ProjectRemotes for HubProjectSources {
     async fn git_sources(&self, ctx: &SecurityContext, project: Uuid) -> Option<Vec<Source>> {

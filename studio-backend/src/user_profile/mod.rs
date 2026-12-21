@@ -818,37 +818,10 @@ impl OrganizationRoster for IdentityService {
     }
 }
 
-/// A member of one organization that an external account is attributed to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AttributedMember {
-    /// The canonical person id.
-    pub person: String,
-    /// The name their profile carries, when it carries one.
-    pub display_name: Option<String>,
-}
-
-/// Which accounts on a provider are people of an organization.
-///
-/// What a screen about work in a repository needs to say "Bob" instead of
-/// `bob-gh`: the login a pull request names, read as a member. Narrower than
-/// the members screen on purpose — no address, no role, and only accounts
-/// whose attribution is CONFIRMED (ADR-0012); a claim or a guess names nobody.
-/// An account that belongs to somebody outside `org_id`, or to a suspended
-/// member, is absent, which a caller reads as "not one of ours".
-///
-/// The consumer is expected to have reached `org_id` through its caller's
-/// tenant scope before asking, as [`OrganizationRoster`]'s does.
-#[async_trait]
-pub trait MemberAliases: Send + Sync + 'static {
-    /// Active members of `org_id` owning `external_ids` of `kind` (a provider
-    /// key such as `github`), keyed by the identifier lowercased.
-    async fn members_by_alias(
-        &self,
-        org_id: uuid::Uuid,
-        kind: &str,
-        external_ids: &[String],
-    ) -> anyhow::Result<BTreeMap<String, AttributedMember>>;
-}
+/// Which accounts on a provider are people of an organization, and a member
+/// so named: the organization port's (`studio_kit_ports::org`), which the
+/// Project Git kit's crate reads (#1201).
+pub use studio_kit_ports::org::{AttributedMember, MemberAliases};
 
 #[async_trait]
 impl MemberAliases for IdentityService {

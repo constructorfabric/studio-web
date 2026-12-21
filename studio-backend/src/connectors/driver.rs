@@ -34,6 +34,12 @@ pub fn platform_auth(options: &std::collections::BTreeMap<String, String>) -> bo
 pub use studio_kit_ports::connectors::{
     ConnectionAuth, ConnectorCategory, DriverCheck, DriverIdentity,
 };
+/// What a sync reads of a source host, moved to the same port when the sync
+/// moved into the Project Git kit's crate (#1201).
+pub use studio_kit_ports::git_host::{
+    CommitStatus, PullRequestThreads, RemoteComment, RemoteCommit, RemoteRelease,
+    RemoteReleaseAsset, RemoteReview, RemoteWorkflow,
+};
 /// What a source host answers, moved to the Git-host driver port
 /// (`studio_kit_ports::git_host`) so a kit's crate brings a source host's
 /// driver (the Gitea kit's, ADR-0090 §1); re-exported where it always was.
@@ -82,120 +88,6 @@ pub struct FileToWrite {
     /// Repo-relative path.
     pub path: String,
     pub content: String,
-}
-
-/// One reviewer's standing on a pull request: the last thing they said.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemoteReview {
-    pub login: String,
-    /// `approved`, `changes_requested` or `commented`. An approval or a
-    /// request for changes outweighs a later comment from the same person,
-    /// as it does on the provider's own page.
-    pub state: String,
-}
-
-/// Unresolved review conversations on one open pull request.
-///
-/// A review thread is not a comment: it is a chain somebody has to either
-/// answer or mark resolved. A pull request with forty comments and nothing
-/// unresolved is waiting on no one, and a pull request with one open thread
-/// is blocked — which is why this is counted separately from
-/// [`RemoteComment`] rather than derived from it.
-///
-/// The reviews ride on the same query: they are read for the same open pull
-/// requests, and a second walk of them would double the calls for nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PullRequestThreads {
-    /// The pull request's number in its repository.
-    pub number: i64,
-    /// Threads nobody has resolved yet.
-    pub open: usize,
-    /// Every thread on the pull request, resolved or not.
-    pub total: usize,
-    /// Each reviewer's last word, one entry per login. Empty when nobody has
-    /// reviewed it.
-    pub reviews: Vec<RemoteReview>,
-}
-
-/// One comment on an issue or pull request. GitHub returns comments for both
-/// from a single repo-wide endpoint; `target_number` is the issue/PR number the
-/// comment belongs to, so the ingest can link it to that node.
-#[derive(Debug, Clone)]
-pub struct RemoteComment {
-    /// Provider-native id, stringified — the stable key for the GTS instance.
-    pub id: String,
-    /// Number of the issue/PR this comment is on.
-    pub target_number: i64,
-    /// Whether it is on a pull request (`Some(true)`) or an issue
-    /// (`Some(false)`), for a provider that numbers the two separately
-    /// (GitLab: issue 5 and merge request 5 are different items). `None`
-    /// where one sequence of numbers covers both, as on GitHub.
-    pub target_is_pull_request: Option<bool>,
-    pub author: Option<String>,
-    pub body: Option<String>,
-    pub url: Option<String>,
-    pub created_at: Option<String>,
-    pub updated_at: Option<String>,
-}
-
-/// A commit status to set: what a check says on a pull request's head.
-#[derive(Debug, Clone)]
-pub struct CommitStatus {
-    pub state: String,
-    pub context: String,
-    pub description: String,
-    pub target_url: Option<String>,
-}
-
-/// One commit in a repository.
-#[derive(Debug, Clone)]
-pub struct RemoteCommit {
-    /// Full commit sha — the stable key (content-addressed).
-    pub sha: String,
-    pub message: Option<String>,
-    /// Author login, when the provider maps the commit to an account.
-    pub author: Option<String>,
-    /// Author display name from the commit metadata.
-    pub author_name: Option<String>,
-    pub url: Option<String>,
-    /// Authored-at RFC 3339 timestamp from the commit metadata.
-    pub created_at: Option<String>,
-    /// Committed-at RFC 3339 timestamp: when the commit landed, which a
-    /// rebase or a squash moves and the authored date does not.
-    pub committed_at: Option<String>,
-}
-
-/// A release of a repository: a tag with notes and the files attached to it.
-#[derive(Debug, Clone, Default)]
-pub struct RemoteRelease {
-    pub id: i64,
-    pub tag: String,
-    pub name: Option<String>,
-    pub draft: bool,
-    pub prerelease: bool,
-    pub url: Option<String>,
-    pub created_at: Option<String>,
-    pub published_at: Option<String>,
-    pub assets: Vec<RemoteReleaseAsset>,
-}
-
-/// A file attached to a [`RemoteRelease`].
-#[derive(Debug, Clone, Default)]
-pub struct RemoteReleaseAsset {
-    pub id: i64,
-    pub name: String,
-    pub size: Option<i64>,
-    pub content_type: Option<String>,
-    pub download_count: Option<i64>,
-}
-
-/// One CI workflow of a repository: what the sync reads its runs by. Its
-/// name comes with every run.
-#[derive(Debug, Clone, Default)]
-pub struct RemoteWorkflow {
-    pub id: i64,
-    /// `active`, or why it does not run (`disabled_manually`, …).
-    pub state: Option<String>,
 }
 
 /// A contributor to a repository, for the knowledge-graph sync.

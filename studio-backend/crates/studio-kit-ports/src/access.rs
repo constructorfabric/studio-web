@@ -51,3 +51,14 @@ pub struct GearHeldMetadata {
 }
 
 inventory::collect!(GearHeldMetadata);
+
+/// Who the artifact sync is when it reads through the GitHub mirror (#1094).
+///
+/// The gear that runs the sync registers this in the ClientHub as
+/// `dyn MirrorSyncSubject`; the PDP asks it per request. No registration, or
+/// `None`, means nobody is the sync and every mirror request is refused.
+#[async_trait::async_trait]
+pub trait MirrorSyncSubject: Send + Sync {
+    /// The subject the sync's client-credentials token carries.
+    async fn subject_id(&self) -> Option<Uuid>;
+}

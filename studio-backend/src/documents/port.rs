@@ -57,159 +57,16 @@ pub struct FindingCounts {
     pub high: u32,
 }
 
-/// One file offered for classification, as the gear that walked it has it.
-#[derive(Debug, Clone)]
-pub struct IngestedDocument {
-    /// Instance id of the `gts.cf.studio.artifact.file` node holding the bytes.
-    pub node_id: String,
-    /// Repo-relative path, e.g. `docs/adr/0007-shell-tokens.md`.
-    pub path: String,
-    /// The file's text. Read to classify and validate; never stored here.
-    ///
-    /// Empty for a file whose path is not prose. The verdict for one is the
-    /// path alone, so the walker does not copy a repository's source bytes to
-    /// be told what its own extensions already say.
-    pub content: String,
-}
-
-/// What a classification pass did.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ClassifiedCounts {
-    /// Files given a type, or left undetermined for a person to settle.
-    pub classified: usize,
-    /// Files recorded as not documents, by their path.
-    pub not_documents: usize,
-    /// Files left exactly as they were, because a person had already ruled on
-    /// them or Spec Quality had paid for the answer.
-    pub kept: usize,
-    /// Typed documents whose text is new or different since the last sync.
-    pub changed_documents: usize,
-    /// Spec Quality runs queued for them, which record their own results.
-    pub analyses_queued: usize,
-}
-
-#[async_trait]
-pub trait DocumentClassifier: Send + Sync + 'static {
-    /// Decide what each file is and record it, against the workspace's
-    /// effective type catalogue.
-    ///
-    /// Idempotent by `(tenant, project, node)`: running it again after a
-    /// re-sync updates the same rows, and never overturns a verdict a person
-    /// settled or a detector paid for.
-    async fn classify_ingested(
-        &self,
-        ctx: &SecurityContext,
-        workspace_id: Uuid,
-        project_id: Option<Uuid>,
-        files: Vec<IngestedDocument>,
-    ) -> anyhow::Result<ClassifiedCounts>;
-
-    /// Forget files the repository no longer has: delete this scope's
-    /// bindings for `node_ids` and return how many rows went.
-    ///
-    /// On this trait rather than a sibling because it is the other half of the
-    /// same job. The walker is the only gear that can tell a file is gone, and
-    /// `classify_ingested` only ever hears about the files that are there, so
-    /// without this a binding outlives its file for good.
-    ///
-    /// Scoped exactly as `classify_ingested` writes: `(tenant, project, node)`
-    /// with the same `project_id`, so a project's sync never deletes a binding
-    /// the workspace itself recorded. A node with no binding is not an error.
-    async fn forget_ingested(
-        &self,
-        ctx: &SecurityContext,
-        workspace_id: Uuid,
-        project_id: Option<Uuid>,
-        node_ids: Vec<String>,
-    ) -> anyhow::Result<usize>;
-
-    /// Move the bindings of files whose node is gone onto the node that now
-    /// has their path, and return how many moved.
-    ///
-    /// A file node's id is derived from the attachment (project, connection,
-    /// repository, path), so the same repository attached again through
-    /// another connection writes every file under a new id. Bindings are keyed
-    /// on the node, so without this every decision a person made about those
-    /// files (a confirmed type, "not a document") stayed on a node nothing
-    /// lists any more: the Specs list read "No longer connected" on every row
-    /// and the Sources tab counted 0 specs for the repository.
-    ///
-    /// `alive` is every file node the scope still has, across all its
-    /// repositories, and `by_path` the files of the repository just walked
-    /// whose path no other live repository of the scope also has. A binding
-    /// moves only when its node is not alive and its path is in `by_path`,
-    /// and never onto a node that already has a binding of its own. Scoped
-    /// like [`Self::classify_ingested`]: `(tenant, project, node)`.
-    async fn adopt_ingested(
-        &self,
-        _ctx: &SecurityContext,
-        _workspace_id: Uuid,
-        _project_id: Option<Uuid>,
-        _alive: std::collections::HashSet<String>,
-        _by_path: std::collections::HashMap<String, String>,
-    ) -> anyhow::Result<usize> {
-        Ok(0)
-    }
-
-    /// Of `ids`, the documents written in Studio that still exist in
-    /// `workspace_id` — the tenant they are stored against, the parent
-    /// workspace for a project's document.
-    ///
-    /// For the walker sweeping verdicts whose document is gone: a verdict on
-    /// `studio-doc:<id>` is only removed when this says `id` is not here, so
-    /// an `Err` must leave every such verdict alone.
-    async fn existing_documents(
-        &self,
-        ctx: &SecurityContext,
-        workspace_id: Uuid,
-        ids: Vec<Uuid>,
-    ) -> anyhow::Result<std::collections::HashSet<Uuid>>;
-}
+/// What the documents gear decides about each file a sync walked, and what a
+/// file is called: the documents port's (`studio_kit_ports::documents`),
+/// moved there when the sync moved into the Project Git kit's crate (#1201).
+pub use studio_kit_ports::documents::{
+    BindingNames, ClassifiedCounts, DocumentClassifier, IngestedDocument,
+};
 
 /// How much a project has in it: the core's rollup counts port, which this
 /// gear answers (ADR-0079).
 pub use crate::organizations::port::{DocumentCounter, ProjectDocumentCounts, SpecSummary};
-
-/// Whether a path could hold a specification document at all.
-///
-/// Re-exported because a caller holding a whole repository wants to filter
-/// before it copies the text of every file into a request — and filtering by a
-/// second, drifting copy of this rule is how the two ends start disagreeing
-/// about what a document is.
-pub use super::classify::is_prose_path;
-/// A CyPilot artifact registry: a sync reads its text beside the documents'.
-pub use super::cypilot::is_manifest as is_layout_manifest;
-
-/// What each ingested file was decided to BE CALLED, for whoever lists what
-/// happened to it.
-///
-/// The Activity feed names a check by the document it is about. A
-/// `spec_finding` node carries its subject's node id and, usually, its path —
-/// but the binding is the record that says which file this project decided
-/// that node is, and it is the better name when both exist. The browser used
-/// to read all the bindings itself to build this map, beside the two graph
-/// walks it was already doing.
-///
-/// Absent is a normal state: losing the names leaves rows reading by path,
-/// which is worse than a name and very much better than no feed.
-#[async_trait]
-pub trait BindingNames: Send + Sync + 'static {
-    /// `node id -> display name` for every binding in this project.
-    ///
-    /// The name is the path's last segment, which is what a reader recognises
-    /// — the same rule the Specs list uses, so one file does not read as two
-    /// different things on two screens.
-    ///
-    /// The PROJECT alone: bindings are stored against its parent workspace and
-    /// scoped to it, and a caller asking what a file is called should not have
-    /// to know that. Resolving the parent is this gear's job because it is
-    /// this gear's storage layout.
-    async fn names_for(
-        &self,
-        ctx: &SecurityContext,
-        project_id: Uuid,
-    ) -> anyhow::Result<std::collections::HashMap<String, String>>;
-}
 
 /// Records a detector's gate verdict on a document, for a stage to read: the
 /// spec-quality port (`studio_kit_ports::spec_quality`), filled by this gear.

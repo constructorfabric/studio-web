@@ -48,7 +48,7 @@ pub struct SourceText {
     pub at: Option<GitRevision>,
 }
 
-pub use crate::artifact_ingest::port::GitRevision;
+pub use studio_kit_ports::artifacts::GitRevision;
 
 /// What the model is read from: the project's documents, and every path of
 /// its checkouts for resolving references.

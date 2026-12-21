@@ -46,8 +46,12 @@ use super::status::Kits;
 use crate::tasks::{RecentRuns, RunSummary};
 use crate::user_profile::RosterMember;
 
-/// A pull request is stuck after this many days without a move.
-pub const STUCK_DAYS: u32 = 7;
+/// When a pull request is stuck, and the middle of a count: the overview
+/// port's (`studio_kit_ports::overview`), which the Project Git kit's crate
+/// reads too (#1201).
+pub use studio_kit_ports::overview::STUCK_DAYS;
+#[cfg(test)]
+use studio_kit_ports::overview::median;
 /// A project is quiet after this many days without activity.
 pub const QUIET_DAYS: u32 = 14;
 /// Background runs read per tenant.
@@ -180,21 +184,6 @@ fn is_other_failure(run: &RunSummary) -> bool {
 pub fn other_failures(runs: &[RunSummary]) -> u32 {
     let n = runs.iter().filter(|r| is_other_failure(r)).count();
     u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-/// The middle value; `None` for none.
-pub fn median(values: &[u32]) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-    let mut s = values.to_vec();
-    s.sort_unstable();
-    let mid = s.len() / 2;
-    Some(if s.len() % 2 == 1 {
-        f64::from(s[mid])
-    } else {
-        (f64::from(s[mid - 1]) + f64::from(s[mid])) / 2.0
-    })
 }
 
 /// Whole days since `at` (RFC 3339); `None` when unknown.

@@ -13,13 +13,21 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use studio_kit_ports::connectors::{ConnectionCatalog, ConnectionInfo};
+use studio_kit_ports::connectors::{NotOwned, ProviderDriver};
 use studio_kit_ports::git::{
     GitConnection, GitConnections, GitSpace, GitSpaces, RepositoryFile, RepositoryFiles,
+};
+use studio_kit_ports::git_host::{
+    CreatedRepository, DownloadTarget, GitHostDriver, PullRequestThreads, RemoteBuildArtifact,
+    RemoteComment, RemoteCommit, RemoteFileList, RemoteFileText, RemoteIssue, RemotePullRequest,
+    RemoteRelease, RemoteRepo, RemoteWorkflow, RemoteWorkflowJob, RemoteWorkflowRun, RepoTree,
+    SourceHosts, WrittenFile,
 };
 use studio_kit_ports::git_space::{
     CatalogueConnection, GitSpaceProvider, LEDGER_TYPE, PROVISIONER_SECRET_REF, SpaceCatalogue,
 };
 use studio_kit_ports::reach::Reached;
+use studio_kit_ports::references::ReferenceSyntax;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -32,9 +40,13 @@ use super::driver::{ConnectionAuth, ConnectorDriver};
 use super::ownership::PLATFORM_ROOT_TENANT;
 use super::service::ConnectorService;
 
-/// Publish `service` as a kit's [`GitConnections`], [`RepositoryFiles`] and
-/// [`ConnectionCatalog`].
-pub(super) fn publish(hub: &ClientHub, service: Arc<ConnectorService>) {
+/// Publish `service` as a kit's [`GitConnections`], [`RepositoryFiles`],
+/// [`ConnectionCatalog`] and [`SourceHosts`].
+pub(super) fn publish(hub: &Arc<ClientHub>, service: Arc<ConnectorService>) {
+    hub.register::<dyn SourceHosts>(Arc::new(ServiceHosts {
+        hub: Arc::clone(hub),
+        service: Arc::clone(&service),
+    }));
     hub.register::<dyn ConnectionCatalog>(Arc::new(ServiceCatalog(Arc::clone(&service))));
     hub.register::<dyn RepositoryFiles>(Arc::new(ServiceFiles(Arc::clone(&service))));
     hub.register::<dyn GitConnections>(Arc::new(ServiceGit(service)));
@@ -438,5 +450,484 @@ impl SpaceCatalogue for ServiceCatalogue {
 
     async fn organization_of(&self, ctx: &SecurityContext, scope: Uuid) -> Option<Uuid> {
         self.service.organization_of(ctx, scope).await
+    }
+}
+
+/* ── The source hosts a sync reads through (#1201) ── */
+
+/// One of this gear's source hosts as the Git-host driver port reads it: how
+/// the sync in the Project Git kit's crate reads every host, the core's own
+/// and a kit's alike. Everything is forwarded.
+pub(crate) struct CoreHostDriver(pub(crate) Arc<dyn ConnectorDriver>);
+
+#[async_trait]
+impl ProviderDriver for CoreHostDriver {
+    fn provider(&self) -> &'static str {
+        self.0.provider()
+    }
+
+    fn display_name(&self) -> &'static str {
+        self.0.display_name()
+    }
+
+    fn default_base_url(&self) -> &'static str {
+        self.0.default_base_url()
+    }
+
+    fn base_url_rule(&self) -> studio_kit_ports::url_guard::HostRule {
+        self.0.base_url_rule()
+    }
+
+    fn category(&self) -> studio_kit_ports::connectors::ConnectorCategory {
+        self.0.category()
+    }
+
+    fn credential_label(&self) -> &'static str {
+        self.0.credential_label()
+    }
+
+    fn credential_hint(&self) -> &'static str {
+        self.0.credential_hint()
+    }
+
+    fn check_options(
+        &self,
+        base_url: &str,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+        self.0.check_options(base_url, options)
+    }
+
+    fn form_fields(&self) -> Vec<studio_kit_ports::connectors::FormField> {
+        self.0.form_fields()
+    }
+
+    async fn test(
+        &self,
+        auth: &ConnectionAuth,
+    ) -> anyhow::Result<studio_kit_ports::connectors::DriverIdentity> {
+        self.0.test(auth).await
+    }
+
+    async fn test_with_options(
+        &self,
+        auth: &ConnectionAuth,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> anyhow::Result<studio_kit_ports::connectors::DriverIdentity> {
+        self.0.test_with_options(auth, options).await
+    }
+}
+
+#[async_trait]
+impl GitHostDriver for CoreHostDriver {
+    async fn list_repositories(
+        &self,
+        auth: &ConnectionAuth,
+        search: Option<&str>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<RemoteRepo>> {
+        self.0.list_repositories(auth, search, limit).await
+    }
+
+    async fn list_issues(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteIssue>> {
+        self.0
+            .list_issues(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_pull_requests(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemotePullRequest>> {
+        self.0
+            .list_pull_requests(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_files(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<RemoteFileList> {
+        self.0.list_files(auth, repo_full_path, git_ref).await
+    }
+
+    fn clone_url(&self, base_url: &str, repo_full_path: &str) -> anyhow::Result<String> {
+        self.0.clone_url(base_url, repo_full_path)
+    }
+
+    fn clone_credentials<'a>(&self, token: &'a str) -> (&'static str, &'a str) {
+        self.0.clone_credentials(token)
+    }
+
+    async fn repo_tree(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<RepoTree> {
+        self.0.repo_tree(auth, repo_full_path, git_ref).await
+    }
+
+    async fn read_file(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<Option<RemoteFileText>> {
+        self.0.read_file(auth, repo_full_path, path, git_ref).await
+    }
+
+    async fn read_file_bytes(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        self.0
+            .read_file_bytes(auth, repo_full_path, path, git_ref)
+            .await
+    }
+
+    async fn list_tags(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<String>> {
+        self.0.list_tags(auth, repo_full_path, page, per_page).await
+    }
+
+    async fn default_branch(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+    ) -> anyhow::Result<String> {
+        self.0.default_branch(auth, repo_full_path).await
+    }
+
+    async fn branch_head(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        branch: &str,
+    ) -> anyhow::Result<Option<String>> {
+        self.0.branch_head(auth, repo_full_path, branch).await
+    }
+
+    async fn branches_with_prefix(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        prefix: &str,
+    ) -> anyhow::Result<Vec<(String, String)>> {
+        self.0
+            .branches_with_prefix(auth, repo_full_path, prefix)
+            .await
+    }
+
+    async fn create_repository(
+        &self,
+        auth: &ConnectionAuth,
+        owner: Option<&str>,
+        is_org: bool,
+        name: &str,
+        private: bool,
+    ) -> anyhow::Result<CreatedRepository> {
+        self.0
+            .create_repository(auth, owner, is_org, name, private)
+            .await
+    }
+
+    async fn list_workflow_runs(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        workflow: Option<i64>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteWorkflowRun>> {
+        self.0
+            .list_workflow_runs(auth, repo_full_path, workflow, page, per_page)
+            .await
+    }
+
+    async fn list_workflow_jobs(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        run_id: i64,
+    ) -> anyhow::Result<Vec<RemoteWorkflowJob>> {
+        self.0
+            .list_workflow_jobs(auth, repo_full_path, run_id)
+            .await
+    }
+
+    async fn workflow_job_log(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        job_id: i64,
+    ) -> anyhow::Result<String> {
+        self.0.workflow_job_log(auth, repo_full_path, job_id).await
+    }
+
+    async fn list_build_artifacts(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteBuildArtifact>> {
+        self.0
+            .list_build_artifacts(auth, repo_full_path, page, per_page)
+            .await
+    }
+
+    async fn download_link(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        target: DownloadTarget,
+    ) -> anyhow::Result<String> {
+        self.0.download_link(auth, repo_full_path, target).await
+    }
+
+    async fn download(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        target: DownloadTarget,
+    ) -> anyhow::Result<reqwest::Response> {
+        self.0.download(auth, repo_full_path, target).await
+    }
+
+    async fn put_file(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        branch: Option<&str>,
+        path: &str,
+        content: &str,
+        message: &str,
+    ) -> anyhow::Result<WrittenFile> {
+        self.0
+            .put_file(auth, repo_full_path, branch, path, content, message)
+            .await
+    }
+
+    async fn dispatch_workflow(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        workflow: &str,
+        git_ref: &str,
+    ) -> anyhow::Result<()> {
+        self.0
+            .dispatch_workflow(auth, repo_full_path, workflow, git_ref)
+            .await
+    }
+
+    async fn create_empty_repository(
+        &self,
+        auth: &ConnectionAuth,
+        owner: Option<&str>,
+        is_org: bool,
+        name: &str,
+        private: bool,
+    ) -> anyhow::Result<CreatedRepository> {
+        self.0
+            .create_empty_repository(auth, owner, is_org, name, private)
+            .await
+    }
+
+    fn reference_syntax(&self) -> ReferenceSyntax {
+        self.0.reference_syntax()
+    }
+
+    async fn list_issue_page(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<(Vec<RemoteIssue>, bool)> {
+        self.0
+            .list_issue_page(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn pull_request_files(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        number: i64,
+    ) -> anyhow::Result<Vec<String>> {
+        self.0
+            .pull_request_files(auth, repo_full_path, number)
+            .await
+    }
+
+    fn item_read_concurrency(&self) -> usize {
+        self.0.item_read_concurrency()
+    }
+
+    fn comments_per_item(&self) -> bool {
+        self.0.comments_per_item()
+    }
+
+    async fn list_item_comments(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        is_pull_request: bool,
+        number: i64,
+    ) -> anyhow::Result<Vec<RemoteComment>> {
+        self.0
+            .list_item_comments(auth, repo_full_path, since, is_pull_request, number)
+            .await
+    }
+
+    async fn list_comments(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteComment>> {
+        self.0
+            .list_comments(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_commits(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteCommit>> {
+        self.0
+            .list_commits(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_workflows(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+    ) -> anyhow::Result<Vec<RemoteWorkflow>> {
+        self.0.list_workflows(auth, repo_full_path).await
+    }
+
+    async fn list_releases(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteRelease>> {
+        self.0
+            .list_releases(auth, repo_full_path, page, per_page)
+            .await
+    }
+
+    async fn open_review_threads(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        max_pulls: u32,
+    ) -> anyhow::Result<Option<Vec<PullRequestThreads>>> {
+        self.0
+            .open_review_threads(auth, repo_full_path, max_pulls)
+            .await
+    }
+}
+
+/// The source hosts and their connections as the sync reads them
+/// ([`SourceHosts`]): the drivers by the instance ids studio-connector looks
+/// them up by, resolved when asked, and the connections through the one
+/// service.
+struct ServiceHosts {
+    hub: Arc<ClientHub>,
+    service: Arc<ConnectorService>,
+}
+
+#[async_trait]
+impl SourceHosts for ServiceHosts {
+    fn drivers(&self) -> Vec<Arc<dyn GitHostDriver>> {
+        super::source_driver_ids()
+            .into_iter()
+            .filter_map(|id| {
+                self.hub
+                    .get_scoped::<dyn ConnectorDriver>(&toolkit::client_hub::ClientScope::gts_id(
+                        id,
+                    ))
+                    .ok()
+            })
+            .map(|d| Arc::new(CoreHostDriver(d)) as Arc<dyn GitHostDriver>)
+            .collect()
+    }
+
+    async fn ensure_owned(
+        &self,
+        ctx: &SecurityContext,
+        scope: Uuid,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+    ) -> Result<(), NotOwned> {
+        self.service
+            .ensure_owned(ctx, scope, tenant, connection_id, provider)
+            .await
+    }
+
+    async fn ensure_secret_owned(
+        &self,
+        ctx: &SecurityContext,
+        caller: Uuid,
+        tenant: Uuid,
+        secret_ref: &str,
+    ) -> Result<Option<Uuid>, NotOwned> {
+        self.service
+            .ensure_secret_owned(ctx, caller, tenant, secret_ref)
+            .await
+    }
+
+    async fn platform_auth(&self, ctx: &SecurityContext, tenant: Uuid, secret_ref: &str) -> bool {
+        self.service.platform_auth(ctx, tenant, secret_ref).await
+    }
+
+    async fn open(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+    ) -> anyhow::Result<(Arc<dyn GitHostDriver>, ConnectionAuth)> {
+        let (driver, auth, _) = self
+            .service
+            .named_or_default(ctx, tenant, connection_id, provider)
+            .await?;
+        Ok((Arc::new(CoreHostDriver(driver)), auth))
     }
 }

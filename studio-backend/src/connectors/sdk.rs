@@ -20,37 +20,23 @@ use toolkit::client_hub::ClientHub;
 pub use super::assembly_service::{
     PROVIDER as ASSEMBLY_SERVICE_PROVIDER, STRATEGY_OPTION as ASSEMBLY_SERVICE_STRATEGY_OPTION,
 };
-/// A working copy on disk: shallow clone, fast-forward, walk. Credentials go
-/// to `git` through a helper, never the URL or argv.
-pub(crate) use super::clone as git_checkout;
 pub use super::driver::CommitStatus;
-#[cfg(test)]
-pub use super::driver::RemoteReleaseAsset;
-#[cfg(test)]
-pub use super::driver::RemoteReview;
 pub use super::driver::{
-    ConnectionAuth, ConnectorDriver, CreatedRepository, DownloadNeedsProxy, DownloadTarget,
-    FileToWrite, NotifyMessage, PullRequestThreads, RemoteBuildArtifact, RemoteComment,
-    RemoteCommit, RemoteFile, RemoteFileList, RemoteIssue, RemotePullRequest, RemoteRelease,
-    RemoteWorkflowJob, RemoteWorkflowRun,
+    ConnectionAuth, ConnectorDriver, CreatedRepository, FileToWrite, NotifyMessage, RemoteCommit,
+    RemoteFile, RemoteFileList,
 };
-/// What another gear's test needs to stand in for a provider.
-#[cfg(test)]
-pub use super::driver::{ConnectorCategory, DriverIdentity};
-
-/// GitHub's own driver, for another gear's test to point at a fake GitHub.
-#[cfg(test)]
-pub fn github_driver() -> Arc<dyn ConnectorDriver> {
-    Arc::new(super::github::GitHubDriver::new(reqwest::Client::new()))
-}
 pub use super::gear_repository::PROVIDER as GEAR_REPOSITORY_PROVIDER;
 /// Whether a name is a gear repository's source id, as the engine takes it.
 pub use super::gear_repository::is_source_id;
-pub use super::references::{Mention, NumberRef, RefKind, Relation, find as find_references};
 pub use super::repository::{Repository, create_repository};
 pub use super::service::{
     ConnectorService, GearRepositorySource, check_owned, connection_by_id, holder_of_row,
 };
+/// A working copy on disk: shallow clone, fast-forward, walk. Credentials go
+/// to `git` through a helper, never the URL or argv. The ports'
+/// (`studio_kit_ports::git_checkout`), moved there when the sync moved into
+/// the Project Git kit's crate (#1201).
+pub(crate) use studio_kit_ports::git_checkout;
 
 /// The connector-driver port (ADR-0079 §4): what a kit's gear needs to bring
 /// the driver of a concrete system. The core stores connections and secrets

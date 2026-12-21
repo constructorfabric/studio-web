@@ -232,7 +232,7 @@ pub async fn read(
     };
     // The project's one checkout of each source, as the last sync left it:
     // the corpus copies its roots from there, never from the provider.
-    let Ok(checkouts) = hub.get::<dyn crate::artifact_ingest::port::ProjectCheckout>() else {
+    let Ok(checkouts) = hub.get::<dyn studio_kit_ports::checkout::ProjectCheckout>() else {
         warn!(organization_id = %org, "studio-product: no project checkouts on this server (studio-artifact-ingest is not running); the projects' last product files stand");
         return kept(Vec::new());
     };
@@ -293,7 +293,7 @@ async fn read_project(
     gearbox: &Arc<Gearbox>,
     service: &Arc<crate::connectors::sdk::ConnectorService>,
     am: &dyn account_management_sdk::AccountManagementClient,
-    checkouts: &dyn crate::artifact_ingest::port::ProjectCheckout,
+    checkouts: &dyn studio_kit_ports::checkout::ProjectCheckout,
     ctx: &SecurityContext,
     org: Uuid,
     project: Uuid,
@@ -540,7 +540,7 @@ impl std::error::Error for HomeUnreadable {}
 pub async fn home_checkout(
     gearbox: &Arc<Gearbox>,
     connectors: &Connectors,
-    checkouts: &dyn crate::artifact_ingest::port::ProjectCheckout,
+    checkouts: &dyn studio_kit_ports::checkout::ProjectCheckout,
     am: &dyn account_management_sdk::AccountManagementClient,
     ctx: &SecurityContext,
     project: Uuid,

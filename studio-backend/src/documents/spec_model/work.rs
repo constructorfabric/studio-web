@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use super::finding::Side;
-use crate::artifact_ingest::port::WorkItem;
+use studio_kit_ports::artifacts::WorkItem;
 
 /// One identifier and the work that names it.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -73,6 +73,8 @@ graph = [
     # The Reports kit's legacy store of report sources, moved into the model
     # on first read.
     "org-reports-kit/graph",
+    # The Project Git kit's sync keeps its artifact graph there.
+    "project-git-kit/graph",
 ]
 github-mirror = ["dep:github_mirror"]
 
@@ -347,6 +349,8 @@ constructor-research-kit = { path = "../kits/constructor-research/backend", feat
 # no `--features` for a package outside the workspace: tested in the same
 # `cargo test` as this crate, the feature reaches it from here.
 delivery-kit = { path = "../kits/delivery/backend", features = ["test-support"] }
+# The Project Git kit's index and clone-status tests, the same way.
+project-git-kit = { path = "../kits/project-git/backend", features = ["test-support"] }
 # The audit kit's store tests on the same kind of throwaway PostgreSQL, the
 # same way.
 audit-kit = { path = "../kits/audit/backend", features = ["test-support"] }

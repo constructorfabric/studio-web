@@ -4,14 +4,7 @@
 //! no file of it names a kit's gear outside its tests.
 
 /// The kit gears whose parts organizations now takes through its ports.
-const PORTED: &[&str] = &[
-    "artifact_ingest",
-    "documents",
-    "environments",
-    "insight",
-    "product",
-    "usage",
-];
+const PORTED: &[&str] = &["documents", "environments", "insight", "product", "usage"];
 
 /// Every `.rs` file of this module that is not a test file, with its code
 /// before its inline `mod tests` and without comment lines: stricter than

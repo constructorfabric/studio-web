@@ -491,6 +491,112 @@ impl ConnectorDriver for KitGitHost {
             .create_empty_repository(auth, owner, is_org, name, private)
             .await
     }
+
+    fn reference_syntax(&self) -> super::references::ReferenceSyntax {
+        self.0.reference_syntax()
+    }
+
+    async fn list_issue_page(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<(Vec<super::driver::RemoteIssue>, bool)> {
+        self.0
+            .list_issue_page(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn pull_request_files(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        number: i64,
+    ) -> anyhow::Result<Vec<String>> {
+        self.0
+            .pull_request_files(auth, repo_full_path, number)
+            .await
+    }
+
+    fn item_read_concurrency(&self) -> usize {
+        self.0.item_read_concurrency()
+    }
+
+    fn comments_per_item(&self) -> bool {
+        self.0.comments_per_item()
+    }
+
+    async fn list_item_comments(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        is_pull_request: bool,
+        number: i64,
+    ) -> anyhow::Result<Vec<super::driver::RemoteComment>> {
+        self.0
+            .list_item_comments(auth, repo_full_path, since, is_pull_request, number)
+            .await
+    }
+
+    async fn list_comments(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteComment>> {
+        self.0
+            .list_comments(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_commits(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteCommit>> {
+        self.0
+            .list_commits(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_workflows(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+    ) -> anyhow::Result<Vec<super::driver::RemoteWorkflow>> {
+        self.0.list_workflows(auth, repo_full_path).await
+    }
+
+    async fn list_releases(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteRelease>> {
+        self.0
+            .list_releases(auth, repo_full_path, page, per_page)
+            .await
+    }
+
+    async fn open_review_threads(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        max_pulls: u32,
+    ) -> anyhow::Result<Option<Vec<super::driver::PullRequestThreads>>> {
+        self.0
+            .open_review_threads(auth, repo_full_path, max_pulls)
+            .await
+    }
 }
 
 /// How a kit's crate registers its Git-host driver: as this module's own

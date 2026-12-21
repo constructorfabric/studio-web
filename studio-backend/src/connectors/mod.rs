@@ -33,7 +33,6 @@
 
 pub(crate) mod assembly_service; // the service an assembly strategy runs on (ADR-0074)
 mod bitbucket;
-pub(crate) mod clone;
 mod discord;
 pub(crate) mod driver; // the driver contract, which a kit's driver implements too
 pub(crate) mod gear_repository; // a repository of gears a tier reads (ADR-0046)

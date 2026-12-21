@@ -49,13 +49,7 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
 /// `kits/gitea/backend/`, `kits/org-reports/backend/`,
 /// `kits/delivery/backend/`, `kits/spec-mapping/backend/`, #1201), and the
 /// Audit kit's from its start (`kits/audit/backend/`, ADR-0092).
-const KIT_GEARS: &[&str] = &[
-    "artifact_ingest",
-    "components_catalog",
-    "documents",
-    "product",
-    "quotas",
-];
+const KIT_GEARS: &[&str] = &["components_catalog", "documents", "product", "quotas"];
 
 const ALLOWLIST: &str = include_str!("core_kit_allowlist.txt");
 
@@ -304,12 +298,12 @@ fn the_scanner_sees_references_between_modules() {
         table.iter().any(|(f, t)| *f == from && *t == to)
     };
     assert!(
-        has(MODULE_REFS, "documents", "artifact_ingest"),
+        has(MODULE_REFS, "organizations", "tasks"),
         "build.rs read no module references"
     );
     // A path after the file's first `#[cfg(test)]` that is not test code.
     assert!(
-        has(MODULE_REFS, "artifact_ingest", "gts_inventory"),
+        has(MODULE_REFS, "gts_inventory", "connectors"),
         "build.rs stopped at the first #[cfg(test)] instead of skipping its item"
     );
     // The crate root's bare paths.
@@ -319,12 +313,12 @@ fn the_scanner_sees_references_between_modules() {
     );
     // A gear's REST path in a string (a kit's gear naming a core gear's).
     assert!(
-        has(MODULE_NAME_REFS, "documents", "tasks"),
+        has(MODULE_NAME_REFS, "notify", "tasks"),
         "build.rs read no gear names in strings"
     );
     // A kit's slug in a string.
     assert!(
-        has(MODULE_SLUG_REFS, "artifact_ingest", "project-git"),
+        has(MODULE_SLUG_REFS, "kit_registry", "project-git"),
         "build.rs read no kit slugs in strings"
     );
 }

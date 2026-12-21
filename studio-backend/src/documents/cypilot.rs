@@ -30,36 +30,17 @@
 
 use std::collections::BTreeMap;
 
-/// The tool directories that keep a CyPilot registry, at any depth.
-const TOOL_DIRS: &[&str] = &[".cypilot", ".cf-studio"];
-
 /// True when `path` is a CyPilot artifact registry:
 /// `<root>/.cypilot/config/artifacts.toml`, the root being the repository's
-/// or a package's (`UI/.cypilot/…`).
-pub fn is_manifest(path: &str) -> bool {
-    manifest_root(path).is_some()
-}
+/// or a package's (`UI/.cypilot/…`). The documents port's rule
+/// (`studio_kit_ports::documents::is_layout_manifest`), which the sync reads
+/// a registry's text by too.
+pub use studio_kit_ports::documents::is_layout_manifest as is_manifest;
 
 /// The directory a manifest's paths are relative to: the one holding the tool
 /// directory, `""` for the repository's root, `UI/` for a package's.
 fn manifest_root(path: &str) -> Option<String> {
-    let segments: Vec<&str> = path.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
-    let n = segments.len();
-    if n < 3
-        || !segments[n - 1].eq_ignore_ascii_case("artifacts.toml")
-        || !segments[n - 2].eq_ignore_ascii_case("config")
-        || !TOOL_DIRS
-            .iter()
-            .any(|d| segments[n - 3].eq_ignore_ascii_case(d))
-    {
-        return None;
-    }
-    Some(
-        segments[..n - 3]
-            .iter()
-            .map(|s| format!("{s}/"))
-            .collect::<String>(),
-    )
+    studio_kit_ports::documents::layout_manifest_root(path)
 }
 
 /// One document a registry names.

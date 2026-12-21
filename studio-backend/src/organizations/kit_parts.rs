@@ -66,19 +66,10 @@ pub fn stage(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
     })
 }
 
-/// The kit whose screen draws a project's path (the Overview's path strip,
-/// project-git's `overviewPath` since 2026-12-01). Registered by that kit's
-/// gear, like [`ProjectKitParts`], so the core names no kit:
-///
-/// ```ignore
-/// inventory::submit! { crate::organizations::port::ProjectPathOwner { kit: "project-git" } }
-/// ```
-pub struct ProjectPathOwner {
-    /// The kit (`project-git`), as `kit_registry` lists it.
-    pub kit: &'static str,
-}
-
-inventory::collect!(ProjectPathOwner);
+/// The kit whose screen draws a project's path: the project port's
+/// (`studio_kit_ports::project`), which the Project Git kit's crate submits
+/// (#1201).
+pub use studio_kit_ports::project::ProjectPathOwner;
 
 /// Whether this deployment has a project path at all: the kit that draws it
 /// runs (ADR-0079 §5). Without it (a minimal Studio, `STUDIO_KITS_ENABLED=none`)

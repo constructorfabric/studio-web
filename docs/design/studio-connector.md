@@ -531,7 +531,7 @@ read credentials or reach a driver.
 
 - **Contracts**: none external
 - **Technology**: in-crate SDK, `connectors::sdk` (`Connectors`, `Repository`, `create_repository`, `git_checkout`)
-- **Location**: [`connectors/repository.rs`](../../studio-backend/src/connectors/repository.rs), [`connectors/clone.rs`](../../studio-backend/src/connectors/clone.rs)
+- **Location**: [`connectors/repository.rs`](../../studio-backend/src/connectors/repository.rs), [`studio_kit_ports::git_checkout`](../../studio-backend/crates/studio-kit-ports/src/git_checkout.rs) (the working copy on disk, a port since the sync moved into the Project Git kit, #1201)
 
 A gear that reads or writes a repository does not speak a provider's API. It
 opens a `Repository`: the connection's driver bound to one `owner/name` and

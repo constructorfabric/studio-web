@@ -196,7 +196,7 @@ By folder under `studio-backend/src/`:
   (`org_scope`, `pagination`, `idempotency`, `plural`, `model_metadata`,
   `model_sweep`, `derived_view`, `project_path`, `project_sources`,
   `catalog_graph`, `data_places`, …).
-- **Kit gears**: `artifact_ingest`, `git_proxy` (project-git), `documents`,
+- **Kit gears**: `git_proxy` (project-git), `documents`,
   `spec_quality` (project-specs), `spec_mapping` (spec-mapping), `spec_graph`,
   `environments` (delivery), `product` (project-product),
   `components_catalog` (components), `reports` (org-reports), `usage`
@@ -205,6 +205,9 @@ By folder under `studio-backend/src/`:
   the gears-matcher service, ADR-0076; its routes and tools are claimed in
   studio-product), `research_emulator` (constructor-research: the stand-in
   for Constructor Research, ADR-0049, contributed as a `CliCommand`).
+  `artifact_ingest` (project-git) has left `src/`: it is a module of the
+  Project Git kit's crate (`kits/project-git/backend/src/artifact_ingest/`,
+  #1201).
 - **Kits in their own folder** (`kits/<slug>/`: `kit.json`, `backend/` a
   crate of its own on `studio-kit-ports`, `mfe/`): `vendor-code`
   (studio-vendor-code), `spec-graph` (studio-spec-graph), `mna` (the
@@ -309,8 +312,9 @@ Narrows §6 and adds to §7.
 Gears matcher (`kits/gears-matcher/`) and Insight (`kits/insight/`, a kit.json of its
 own now) are crates on the ports too, and so is Specs' `spec_quality`
 (`kits/project-specs/`; its `documents` is still `src/`'s), the IDE kit's studio-theia
-(`kits/ide/`, `ide-kit`), Project Git's studio-git (`kits/project-git/`,
-`project-git-kit`), Costs' studio-usage (`kits/org-costs/`, `org-costs-kit`), the
+(`kits/ide/`, `ide-kit`), Project Git's studio-git and studio-artifact-ingest
+(`kits/project-git/`, `project-git-kit`; the sync on the Git-host, sources, checkout and
+artifacts ports of the unreleased ports version), Costs' studio-usage (`kits/org-costs/`, `org-costs-kit`), the
 Gitea kit's driver and Git spaces (`kits/gitea/`, `gitea-kit`, on the Git-host driver
 and Git space catalogue ports), Reports' studio-reports (`kits/org-reports/`,
 `org-reports-kit`, on the roadmap, objects and repository-file ports of the unreleased

@@ -24,14 +24,26 @@
 //! sources, connections and checkout through `git::ProjectRemotes`, how a
 //! clone went through `clones::CloneOutcomes`, the re-sync through the task
 //! queue, and whoever looks again after a push through `git::PushListener`.
-//! The sync itself (artifact-ingest) is still the core crate's module.
+//!
+//! Its other gear, studio-artifact-ingest ([`artifact_ingest`]), is the sync
+//! of a project's repositories into the artifact graph. It reads the source
+//! hosts through `git_host::SourceHosts` and answers the other gears through
+//! the artifacts port (`studio_kit_ports::artifacts`).
 
+pub mod artifact_ingest;
 pub mod gear;
-pub mod ingest;
 pub mod outcome;
 pub mod refresh;
 pub mod rest;
 pub mod sources;
+
+mod graph_error; // a graph-storage refusal, said in words
+mod idempotency; // the `Idempotency-Key` header, as the routes document it
+mod org_scope; // the organization a project's records live in
+mod pg_text; // text PostgreSQL takes: no NUL
+mod plural; // "1 file", "2 files"
+#[cfg(all(test, feature = "test-support"))]
+mod test_pg; // a throwaway PostgreSQL for the index tests
 
 // The kit this gear belongs to, and the API domain it serves: which kits
 // start is the deployment's choice (ADR-0079 §5), and the core lists no

@@ -39,14 +39,14 @@ use toolkit_odata::ODataQuery;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::rollup_port::{
-    ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowSignalSource, RowSignals,
-    SpecSummary,
-};
 use crate::access_config::AccessConfig;
 use crate::flight_cache::FlightCache;
 use crate::kit_registry::port::ProjectPhases;
 use crate::user_profile::{OrganizationRoster, RosterMember};
+use studio_kit_ports::rollups::{
+    ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowSignalSource, RowSignals,
+    SpecSummary,
+};
 
 /// Tenant type of a workspace, as account-management records it.
 pub const WORKSPACE_TENANT_TYPE: &str =
@@ -62,8 +62,9 @@ const WORKSPACE_SETTINGS_TYPE: &str =
     "gts.cf.core.am.tenant_metadata.v1~cf.studio.workspace.settings.v1~";
 /// The node type a detector writes its verdicts as.
 const FINDING_TYPE_LEAF: &str = "spec_finding";
-/// The window a projects-table row draws its pull requests over.
-pub const ACTIVITY_DAYS: usize = 7;
+/// The window a projects-table row draws its pull requests over: the rollup
+/// counts port's (`studio_kit_ports::rollups`).
+pub use studio_kit_ports::rollups::ACTIVITY_DAYS;
 
 /// Which kind of row this is. A workspace is counted by what it holds; a
 /// project by what is in it.

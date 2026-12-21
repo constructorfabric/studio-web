@@ -20,9 +20,11 @@ use async_trait::async_trait;
 use serde_json::Value;
 use toolkit_security::SecurityContext;
 
-/// What a caller may read (ADR-0035), as [`DomainObjects::read_access`]
-/// answers it, and the policy a test puts behind [`in_memory_with_policy`].
-pub use super::access::{Access, AccessError, ObjectPolicy, TenantParents, access_error};
+/// The policy behind what a caller may read (ADR-0035), as a test puts it
+/// behind the model, and why a read was refused.
+#[cfg(test)]
+pub use super::access::AccessError;
+pub use super::access::ObjectPolicy;
 /// A kit's model overlay and what applying it changed (ADR-0067 §6): the
 /// format another gear (studio-kits) reads from a kit's manifest.
 pub use super::kit_overlay::{
@@ -354,6 +356,92 @@ impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
             .await
             .map_err(kit_error)
     }
+
+    async fn read_access(
+        &self,
+        ctx: &SecurityContext,
+        entity: Option<&str>,
+    ) -> anyhow::Result<Box<dyn studio_kit_ports::objects::ObjectAccess>> {
+        use super::access::AccessError;
+        match self.0.read_access(ctx, entity).await {
+            Ok(access) => Ok(Box::new(KitAccess(access))),
+            Err(e) => Err(match super::access::access_error(&e) {
+                Some(AccessError::Denied | AccessError::Held(_)) => {
+                    anyhow::Error::new(studio_kit_ports::objects::ObjectAccessDenied)
+                }
+                Some(AccessError::Absent(absence)) => anyhow::Error::new(absence.clone()),
+                Some(AccessError::Unavailable(m)) => anyhow::anyhow!("{m}"),
+                None => e,
+            }),
+        }
+    }
+
+    async fn check_put(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        scopes: &[String],
+    ) -> anyhow::Result<()> {
+        self.0
+            .check_put(ctx, entity, scopes)
+            .await
+            .map_err(kit_error)
+    }
+
+    async fn link_objects(
+        &self,
+        ctx: &SecurityContext,
+        links: Vec<(String, String, String, String)>,
+    ) -> anyhow::Result<(usize, usize)> {
+        self.0.link_objects(ctx, links).await.map_err(kit_error)
+    }
+
+    async fn aggregate(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<(Vec<Value>, u64)>, usize)> {
+        self.0.aggregate(ctx, body).await.map_err(kit_error)
+    }
+
+    async fn relations(
+        &self,
+        ctx: &SecurityContext,
+        names: &[&str],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        self.0.relations(ctx, names).await.map_err(kit_error)
+    }
+
+    async fn search(
+        &self,
+        ctx: &SecurityContext,
+        text: &str,
+        entities: &[&str],
+        limit: u32,
+    ) -> anyhow::Result<Vec<(String, StoredObject)>> {
+        self.0
+            .search(ctx, text, entities, limit)
+            .await
+            .map_err(kit_error)
+    }
+}
+
+/// The policy's answer as the objects port hands it to a kit's crate.
+struct KitAccess(super::access::Access);
+
+#[async_trait]
+impl studio_kit_ports::objects::ObjectAccess for KitAccess {
+    fn is_unconstrained(&self) -> bool {
+        self.0.is_unconstrained()
+    }
+
+    fn owner_of_scope(&self, scope: Option<&str>) -> uuid::Uuid {
+        self.0.owner_of_scope(scope)
+    }
+
+    async fn admits_owner(&self, ctx: &SecurityContext, owner: uuid::Uuid) -> bool {
+        self.0.admits_owner(ctx, owner).await
+    }
 }
 
 /// The domain model's answer to [`DomainObjects`].
@@ -398,18 +486,6 @@ pub fn in_memory() -> Arc<dyn DomainObjects> {
     Arc::new(Objects(Arc::new(DomainModelService::new(Arc::new(
         super::store::InMemoryDomainStore::default(),
     )))))
-}
-
-/// [`in_memory`] asking `policy` who may read and write, as production asks
-/// the PDP; a gear acting as itself keeps its own records.
-#[cfg(test)]
-pub fn in_memory_with_policy(
-    policy: Arc<dyn super::access::ObjectPolicy>,
-) -> Arc<dyn DomainObjects> {
-    Arc::new(Objects(Arc::new(
-        DomainModelService::new(Arc::new(super::store::InMemoryDomainStore::default()))
-            .with_policy(Arc::new(super::access::GearsKeepTheirOwn(policy))),
-    )))
 }
 
 /// [`in_memory`] behind the policy production runs on an organization on the
@@ -711,20 +787,10 @@ impl DomainObjects for Objects {
     }
 }
 
-/// The identity a gear reaches its own records with: a `service` subject with
-/// no bearer token (ADR-0066 §8a, [`super::access::GearsKeepTheirOwn`]).
-const GEAR_SUBJECT: uuid::Uuid = uuid::Uuid::from_u128(0x5ee7_0000_0000_4000_8000_0000_0066_08a0);
-
-/// `ctx`'s tenant, reached by the gear itself rather than by the caller.
-pub fn as_gear(ctx: &SecurityContext) -> anyhow::Result<SecurityContext> {
-    SecurityContext::builder()
-        .subject_id(GEAR_SUBJECT)
-        .subject_type("service")
-        .subject_tenant_id(ctx.subject_tenant_id())
-        .token_scopes(vec!["*".to_owned()])
-        .build()
-        .map_err(|e| anyhow::anyhow!("cannot build the gear's own context: {e}"))
-}
+/// `ctx`'s tenant, reached by the gear itself rather than by the caller: the
+/// objects port's (`studio_kit_ports::objects`), which a kit's crate keeping
+/// its own records names too (#1201).
+pub use studio_kit_ports::objects::as_gear;
 
 /// The port a gear reaches its **own** records through (ADR-0066 §8a): every
 /// call is made as the gear, in the tenant the caller's context names (#1080).

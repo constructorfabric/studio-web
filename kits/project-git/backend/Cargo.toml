@@ -9,9 +9,10 @@
 # dependency that is not a workspace member gets no dev-dependencies resolved,
 # so what its tests use is a dependency here.
 #
-# The kit's other gear, artifact-ingest (the sync), is still a module of the
-# core's crate; this one reaches it only through the ports (the task queue,
-# clone status, the project's checkout through `git::ProjectRemotes`).
+# Its other gear, studio-artifact-ingest (the sync of a project's
+# repositories into the artifact graph), moved here from the core's crate
+# (#1201): it reads the source hosts through `git_host::SourceHosts` and keeps
+# its artifacts through the objects port.
 [package]
 name = "project-git-kit"
 description = "Constructor Studio Project Git kit: the Git remote a desktop session clones from and pushes to"
@@ -24,6 +25,15 @@ publish = false
 name = "project_git_kit"
 doctest = false
 
+[features]
+# The artifact graph in the graph-storage gear (`artifact_ingest::graph_backend`).
+# Cargo takes no `--features` for a package outside the workspace, so the
+# Studio backend's own `graph` feature turns it on.
+graph = ["dep:graph_storage_sdk"]
+# The index and clone-status tests' throwaway PostgreSQL (`src/test_pg.rs`),
+# turned on from the Studio backend's dev-dependencies.
+test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
+
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
 
@@ -32,24 +42,53 @@ async-trait = "0.1"
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
 futures-util = "0.3"
+# A metadata document's type id (the project's config, a source detached).
+gts = "0.17.3"
 inventory = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+# The sync's own tables (the index, clone status, source languages); the
+# feature set mirrors the Studio backend's.
+sea-orm = { version = "2.0", default-features = false, features = [
+    "runtime-tokio",
+    "with-uuid",
+    "with-time",
+    "with-json",
+    "macros",
+] }
+secrecy = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt", "macros"] }
+time = { version = "0.3", features = ["serde", "serde-well-known"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
 tracing = "0.1"
 utoipa = "5"
-uuid = { version = "1", features = ["serde", "v4"] }
+uuid = { version = "1", features = ["serde", "v4", "v5"] }
+# A CI run's artifact is a zip the build route opens.
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
-# The gears `studio-git` names in its `deps` (it needs all three at init), at
-# the versions the Studio backend links.
+# The gears `studio-git` and `studio-artifact-ingest` name in their `deps`,
+# at the versions the Studio backend links.
 account_management = { package = "cf-gears-account-management", version = "=0.16.0" }
 authn_resolver = { package = "cf-gears-authn-resolver", version = "=0.3.5" }
 credstore = { package = "cf-gears-credstore", version = "=0.9.0" }
+types_registry = { package = "cf-gears-types-registry", version = "=0.9.0" }
 account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
 authn-resolver-sdk = { package = "cf-gears-authn-resolver-sdk", version = "=0.3.46" }
 credstore-sdk = { package = "cf-gears-credstore-sdk", version = "=0.2.27" }
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-db = { package = "cf-gears-toolkit-db", version = "=0.19.1", features = ["pg", "sqlite"] }
 toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+types-registry-sdk = { package = "cf-gears-types-registry-sdk", version = "=0.7.0" }
+
+# `graph` only: the artifact graph in graph-storage.
+graph_storage_sdk = { package = "cf-gears-graph-storage-sdk", version = "=0.4.2", optional = true }
+
+# `test-support` only: one PostgreSQL per test process (`src/test_pg.rs`).
+testcontainers = { version = "0.23", optional = true }
+testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
+libc = { version = "0.2", optional = true }
+tokio-postgres = { version = "0.7", optional = true }

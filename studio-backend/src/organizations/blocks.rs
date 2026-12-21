@@ -45,17 +45,12 @@ use serde_json::Value;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 
-pub use super::overview::{STUCK_DAYS, median};
-// What a kit's block reads of the tree, re-exported for the tests that build one.
-#[cfg(test)]
-pub use super::overview::{Row, windows};
 pub use super::status::Kits;
 // The block a kit registers, what it is given and what it answers are the
 // Overview port's (`studio_kit_ports::overview`); the core collects them here.
 pub use studio_kit_ports::overview::{
-    Activity, BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, DetailRowDto,
-    DetailsDto, ItemsDto, Level, LineDto, LinkDto, OverviewBlock, OverviewItemDto, Prepared,
-    Signals, TileDto, english, words,
+    Activity, BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, ItemsDto, Level,
+    LineDto, LinkDto, OverviewBlock, OverviewItemDto, Prepared, Signals, TileDto, english, words,
 };
 
 /// Every registered block of `level`, lowest `order` first, then by id.

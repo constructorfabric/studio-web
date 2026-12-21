@@ -154,6 +154,13 @@ impl Gear for StudioKitsGear {
                 ctx.client_hub(),
             ))
                 as Arc<dyn studio_kit_ports::claims::RouteClaims>);
+        // Whether a sync reads a type a kit claims, for the sync in the
+        // Project Git kit's crate (#1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::claims::SyncClaims>(Arc::new(gate::HubSyncClaims(
+                ctx.client_hub(),
+            ))
+                as Arc<dyn studio_kit_ports::claims::SyncClaims>);
         // Whether a kit applies where a call acts, for the same crates.
         ctx.client_hub()
             .register::<dyn studio_kit_ports::claims::KitGate>(Arc::new(gate::HubKitGate(

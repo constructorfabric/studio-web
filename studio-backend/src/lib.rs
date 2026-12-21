@@ -11,7 +11,6 @@
 mod access_config; // the Studio access-config document: one shape, one reader, one writer
 mod admission; // organization limits: the admission port a creating gear asks, filled by the quotas kit (ADR-0085)
 mod api_contract; // the mechanical half of docs/api-conventions.md, as a ratchet
-mod artifact_ingest; // pull issues/PRs from a connector source into the graph as GTS nodes
 mod assembly; // studio-assembly: the gears this process linked, its build, its session image
 mod audit; // the audit port: who did what, where and when, recorded through the audit kit's recorder
 mod catalog_graph; // the catalogue graph: node vocabulary + store, shared by the catalogue and the product
@@ -495,7 +494,10 @@ mod operation_docs_tests {
     const REST_MODULES: [(&str, &str); 31] = [
         // A kit whose backend is a crate of its own (#1158), by its crate's
         // name: not a module of this crate, still the same operation rules.
-        ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
+        (
+            "project-git-kit/artifact_ingest",
+            include_str!("../../kits/project-git/backend/src/artifact_ingest/rest.rs"),
+        ),
         ("assembly", include_str!("assembly/rest.rs")),
         (
             "components_catalog",

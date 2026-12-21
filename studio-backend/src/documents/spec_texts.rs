@@ -61,7 +61,7 @@ impl SpecTexts for SpecTextsPort {
         }
         let reader = self
             .hub
-            .get::<dyn crate::artifact_ingest::port::RepoFileReader>()
+            .get::<dyn studio_kit_ports::artifacts::RepoFileReader>()
             .map_err(|_| {
                 SpecTextsRefused::Unavailable(
                     "nothing in this deployment holds a checkout to read the specifications from"

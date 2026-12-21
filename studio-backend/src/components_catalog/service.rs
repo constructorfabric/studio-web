@@ -2118,12 +2118,12 @@ impl CatalogService {
         project_id: &str,
     ) -> Vec<(
         crate::project_sources::ProjectSource,
-        Option<crate::artifact_ingest::port::SourceCheckout>,
+        Option<studio_kit_ports::checkout::SourceCheckout>,
     )> {
         let (Some(hub), Ok(project)) = (self.hub.get(), Uuid::parse_str(project_id.trim())) else {
             return Vec::new();
         };
-        let Ok(checkouts) = hub.get::<dyn crate::artifact_ingest::port::ProjectCheckout>() else {
+        let Ok(checkouts) = hub.get::<dyn studio_kit_ports::checkout::ProjectCheckout>() else {
             return Vec::new();
         };
         checkouts.project_checkouts(ctx, project).await

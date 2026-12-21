@@ -29,41 +29,9 @@ pub const FAILED_RUNS: &str = "failed-runs";
 /// How far back a failed run waits on the person.
 pub const FAILED_RUN_DAYS: i64 = 7;
 
-/// The kit an item comes from (ADR-0068 §6).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ItemKit {
-    pub slug: String,
-    pub name: String,
-    pub version: String,
-}
-
-/// One item waiting on the person.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Item {
-    /// What its mark is kept under: `review:<id>`, or `pr:<id>@<updated_at>`
-    /// (a pull request marked done comes back when somebody moves it), or
-    /// `kit:<slug>/<source>:<object id>@<fingerprint>` for a kit's item (it
-    /// comes back when its object changes).
-    pub key: String,
-    /// The source it came from: `review-requests`, `pull-requests`, or a
-    /// kit's, `kit:<slug>/<source id>`.
-    pub source: String,
-    /// The kit the source is from; `None` for the shell's own sources.
-    pub kit: Option<ItemKit>,
-    pub workspace_id: String,
-    pub workspace_name: String,
-    pub title: String,
-    pub url: Option<String>,
-    /// When it is due, RFC 3339.
-    pub due_at: Option<String>,
-    pub overdue: bool,
-    /// The source's own record, as its route answers it.
-    pub record: Value,
-    /// Which screen and tool answer it, as its kit's source declares
-    /// (`{route?, mcp_tool?}`); `None` for the shell's own sources and a
-    /// source that names none.
-    pub destination: Option<Value>,
-}
+/// One item waiting on the person, and the kit it comes from: the ports'
+/// (`studio_kit_ports::inbox`), where a kit's crate builds its own (#1201).
+pub use studio_kit_ports::inbox::{Item, ItemKit};
 
 /// A mark the person keeps on an item.
 #[derive(Clone, Debug, PartialEq, Eq)]

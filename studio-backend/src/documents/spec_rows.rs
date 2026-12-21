@@ -31,7 +31,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-pub use crate::artifact_ingest::port::ReviewSummary;
+pub use studio_kit_ports::artifacts::ReviewSummary;
 
 /// Where a row's bytes live. An implementation detail of ours, kept visible
 /// because the two behave differently — an authored document reaches the

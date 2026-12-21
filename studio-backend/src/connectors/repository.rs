@@ -16,7 +16,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::driver::{
-    ConnectionAuth, ConnectorDriver, CreatedIssue, CreatedRepository, DownloadTarget, FileToWrite,
+    ConnectionAuth, ConnectorDriver, CreatedIssue, CreatedRepository, FileToWrite,
     OpenedPullRequest, RemoteCommit, RemoteFileList, RemoteFileText,
 };
 use super::service::ConnectorService;
@@ -133,37 +133,6 @@ impl Repository {
         self.driver
             .path_history(&self.auth, &self.repo, path, self.git_ref(), limit)
             .await
-    }
-
-    /// Start a run of `workflow` on `git_ref`, or on the repository's default
-    /// branch when none is given; returns the ref it was started on.
-    pub async fn dispatch_workflow(&self, workflow: &str, git_ref: Option<&str>) -> Result<String> {
-        let git_ref = match git_ref.map(str::trim).filter(|r| !r.is_empty()) {
-            Some(r) => r.to_string(),
-            None => match self.git_ref() {
-                Some(r) => r.to_string(),
-                None => self.driver.default_branch(&self.auth, &self.repo).await?,
-            },
-        };
-        self.driver
-            .dispatch_workflow(&self.auth, &self.repo, workflow, &git_ref)
-            .await?;
-        Ok(git_ref)
-    }
-
-    /// A short-lived, provider-signed link that downloads a CI artifact or a
-    /// release asset of this repository ([`ConnectorDriver::download_link`]).
-    pub async fn download_link(&self, target: DownloadTarget) -> Result<String> {
-        self.driver
-            .download_link(&self.auth, &self.repo, target)
-            .await
-    }
-
-    /// The file itself, fetched through the connection
-    /// ([`ConnectorDriver::download`]): for a provider that gives no signed
-    /// link, Studio streams it on.
-    pub async fn download(&self, target: DownloadTarget) -> Result<reqwest::Response> {
-        self.driver.download(&self.auth, &self.repo, target).await
     }
 
     /// One page of tag names.

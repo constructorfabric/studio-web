@@ -24,16 +24,13 @@
 
 use uuid::Uuid;
 
-/// The platform's (root) tenant -- the same id studio-user and the
-/// organizations gear name the root by.
-pub const PLATFORM_ROOT_TENANT: Uuid = Uuid::from_u128(1);
-
-/// The machine-readable reason a use of a connection the organization does
-/// not own is refused with (400, `failed_precondition`).
-pub const CONNECTION_NOT_OWNED: &str = "CONNECTION_NOT_OWNED";
-
-/// What a person can do about a repository refused for its connection.
-pub const NOT_OWNED_HINT: &str = "The project's connection belongs to the platform or another tenant, not to this organization; connect the repository with an organization-scope connection of your own.";
+/// The platform's root tenant, the reason a use of a connection the
+/// organization does not own is refused with, and the refusal: the
+/// connector port's (`studio_kit_ports::connectors`), which the sync in the
+/// Project Git kit's crate answers with too (#1201).
+pub use studio_kit_ports::connectors::{
+    CONNECTION_NOT_OWNED, NOT_OWNED_HINT, NotOwned, PLATFORM_ROOT_TENANT, whose,
+};
 
 /// The tenant tree as the caller reads it.
 #[async_trait::async_trait]
@@ -111,37 +108,6 @@ pub trait Ownership: Send + Sync {
         provider: &str,
     ) -> Result<(), NotOwned>;
 }
-
-/// Who holds a refused connection, as a message says it.
-pub fn whose(holder: Uuid) -> String {
-    if holder == PLATFORM_ROOT_TENANT {
-        "the platform's root".to_owned()
-    } else {
-        format!("tenant {holder}")
-    }
-}
-
-/// A use of a connection held outside the organization, refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotOwned {
-    /// The tenant holding the connection.
-    pub holder: Uuid,
-    /// The organization the use was for.
-    pub organization: Uuid,
-}
-
-impl std::fmt::Display for NotOwned {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "the connection is held by {}, outside organization {}: an organization writes and reads only through a connection held by itself, one of its workspaces or one of its projects. Connect the repository with an organization-scope connection of your own.",
-            whose(self.holder),
-            self.organization
-        )
-    }
-}
-
-impl std::error::Error for NotOwned {}
 
 #[cfg(test)]
 #[path = "ownership_tests.rs"]

@@ -34,9 +34,12 @@ use super::cypilot::Registry;
 use super::model::{DetectionSource, DocumentType, TypeCandidate};
 use super::validate::{headings, normalize_heading, split_front_matter};
 
-/// Extensions that can hold a specification document. Everything else (source,
-/// images, lockfiles, build output) is not prose and is never classified.
-const DOC_EXT: &[&str] = &["md", "markdown", "txt", "rst", "adoc", "asciidoc"];
+/// What path could hold a document at all: the documents port's rule
+/// (`studio_kit_ports::documents`), which the sync in the Project Git kit's
+/// crate filters with too, moved there with it (#1201).
+pub use studio_kit_ports::documents::is_prose_path;
+#[cfg(test)]
+use studio_kit_ports::documents::{is_kit_scaffolding, is_tooling_path};
 
 /// Front-matter keys that may declare a document's type outright.
 const TYPE_KEYS: &[&str] = &["type", "doc_type", "document_type", "kind"];
@@ -76,45 +79,6 @@ pub struct Classification {
     /// as `confirmed` like a front matter's, without a person or a pipeline
     /// (`DocumentsService::classify_ingested`).
     pub by_convention: bool,
-}
-
-/// Where a repository keeps instructions for its tools rather than its own
-/// documents: a kit's templates and examples, an agent's skills and prompts,
-/// CI workflows. Prose by extension, never a specification of the project.
-///
-/// On Insight these were a third of "Needs review" (2026-10-05): 47 files
-/// under `.cf-studio/`, 43 under `.claude/`, and a kit's ADR example bound
-/// as one of the project's decisions.
-///
-/// A directory counts at any depth, not only at the root: a monorepo keeps an
-/// agent's setup beside the package it works on (`UI/.cursor/`,
-/// `UI/.cypilot/`), and it is no more the project's writing there.
-const TOOLING_DIRS: &[&str] = &[
-    ".cf-studio",
-    ".claude",
-    ".github",
-    // Agent and editor setup: rules, prompts, skills, a kit's copy.
-    ".cypilot",
-    ".cursor",
-    ".windsurf",
-    ".agents",
-    ".drover",
-];
-
-/// Files at the repository root that brief an agent, not a reader.
-const TOOLING_FILES: &[&str] = &["claude.md", "agents.md"];
-
-/// True when `path` is tool configuration (see [`TOOLING_DIRS`]).
-fn is_tooling_path(path: &str) -> bool {
-    let segments: Vec<&str> = path.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
-    let Some((file, dirs)) = segments.split_last() else {
-        return false;
-    };
-    if dirs.is_empty() {
-        return TOOLING_FILES.contains(&file.to_ascii_lowercase().as_str());
-    }
-    dirs.iter()
-        .any(|d| TOOLING_DIRS.contains(&d.to_ascii_lowercase().as_str()))
 }
 
 /// Confidence of a type a spec layout declares: short of the 1.0 a file's own
@@ -269,100 +233,6 @@ pub fn convention_for(path: &str) -> Option<&'static ConventionRule> {
 /// rule existed reads it too, with nothing stored.
 pub fn is_history_path(path: &str) -> bool {
     convention_for(path).is_some_and(|rule| rule.history)
-}
-
-/// Directories inside a kit that hold its scaffolding: the artifact
-/// templates a kit generates documents from, and the examples it shows.
-const KIT_SCAFFOLDING_DIRS: &[&str] = &["artifacts", "templates", "examples"];
-
-/// True when `path` is a kit's own scaffolding rather than the project's
-/// writing: anything under `kits/<kit>/artifacts/`, `kits/<kit>/**/templates/`
-/// or `kits/<kit>/**/examples/`, and any `template.md` inside a kit.
-///
-/// [`TOOLING_DIRS`] catches a kit vendored under `.cf-studio/`; this catches
-/// the same kit wherever else a repository keeps it (`kits/` at the root,
-/// `docs/kits/`, a monorepo package). A kit's example ADR declares its type
-/// and fills every section, so the classifier bound it as one of the
-/// project's decisions and a person had to reject each one by hand.
-pub fn is_kit_scaffolding(path: &str) -> bool {
-    let segments: Vec<String> = path
-        .split(['/', '\\'])
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect();
-    let Some(kits) = segments.iter().position(|s| s == "kits") else {
-        return false;
-    };
-    // `kits/<kit>/.../<file>`: the kit's name, then at least the file.
-    let inside = &segments[kits + 1..];
-    let Some((file, dirs)) = inside.split_last() else {
-        return false;
-    };
-    if dirs.is_empty() {
-        return false;
-    }
-    file == "template.md"
-        || dirs[1..]
-            .iter()
-            .any(|d| KIT_SCAFFOLDING_DIRS.contains(&d.as_str()))
-}
-
-/// Directories that hold data a program loads or a test reads, not writing:
-/// seed rows, fixtures, test data. Matched at any depth, ignoring case.
-const DATA_DIRS: &[&str] = &[
-    "seeds",
-    "seed",
-    "fixtures",
-    "fixture",
-    "__fixtures__",
-    "testdata",
-    "test-data",
-    "test_data",
-];
-
-/// Name parts that make a file a template a program fills: `mail.tpl.txt`,
-/// `body.tmpl`, `page.mustache.md`, `card.hbs.txt`.
-const TEMPLATE_MARKS: &[&str] = &["tpl", "tmpl", "mustache", "hbs", "handlebars"];
-
-/// True when `path` is a template a program fills or data it loads -- a
-/// notification's `*.tpl.txt` under `resources/seeds/` -- rather than a
-/// document: prose by its extension, never a specification (#1131).
-pub fn is_template_or_data(path: &str) -> bool {
-    let segments: Vec<String> = path
-        .split(['/', '\\'])
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect();
-    let Some((file, dirs)) = segments.split_last() else {
-        return false;
-    };
-    // Every dot-separated part after the stem: `a.tpl.txt` -> tpl, txt.
-    let template = file
-        .split('.')
-        .skip(1)
-        .any(|part| TEMPLATE_MARKS.contains(&part));
-    template || dirs.iter().any(|d| DATA_DIRS.contains(&d.as_str()))
-}
-
-/// True when a path looks like it could hold a specification document: prose
-/// by its extension, and neither tool configuration, a kit's scaffolding nor
-/// a program's template or data.
-pub fn is_prose_path(path: &str) -> bool {
-    if is_tooling_path(path) || is_kit_scaffolding(path) || is_template_or_data(path) {
-        return false;
-    }
-    let ext = path
-        .rsplit('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    // A path with no dot after the last separator has no extension at all.
-    let has_ext = path
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(path)
-        .contains('.');
-    has_ext && DOC_EXT.contains(&ext.as_str())
 }
 
 /// Lowercase alphanumeric words, with the noise words dropped.

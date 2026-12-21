@@ -15,7 +15,7 @@
 //!
 //! ```ignore
 //! inventory::submit! {
-//!     crate::user_profile::port::InboxSource {
+//!     studio_kit_ports::inbox::InboxSource {
 //!         id: "review-requests",
 //!         gear: "studio-documents",
 //!         order: 10,
@@ -29,59 +29,13 @@
 //! The kits' declarative sources (`query`, `endpoint` in `kit.json`) need no
 //! code and are not registered here.
 
-use std::future::Future;
-use std::pin::Pin;
-
-use serde_json::Value;
-
 pub use super::inbox::Item;
 pub use crate::mcp::sdk::Api;
 
-/// What a source read in one workspace.
-pub struct WorkspaceRows {
-    /// Its records, as its route answers them.
-    pub rows: Vec<Value>,
-    /// Why it could not be read (all or part of it), for the Inbox to name.
-    pub failed: Option<String>,
-    /// Whether every account in its records was matched to the
-    /// organization's members: when not, "nothing waits on you" may mean
-    /// "your account is not known".
-    pub members_known: bool,
-}
-
-impl WorkspaceRows {
-    /// Nothing, read or not.
-    pub fn none() -> Self {
-        Self {
-            rows: Vec::new(),
-            failed: None,
-            members_known: true,
-        }
-    }
-}
-
-pub type RowsFuture = Pin<Box<dyn Future<Output = WorkspaceRows> + Send>>;
-
-/// A source of a person's Inbox that its kit's gear reads per workspace.
-pub struct InboxSource {
-    /// Its id, as its items' `source` and its kit's `studio` source name it.
-    pub id: &'static str,
-    /// The gear that reads it, for readers of the registry.
-    pub gear: &'static str,
-    /// Where its items stand among the sources' (every workspace's of one
-    /// source before the next source's), lowest first.
-    pub order: u16,
-    /// Whether, at an equal due date, its items come before every other
-    /// source's (a review asked of the person before a pull request).
-    pub first_at_equal_due: bool,
-    /// Its records in one workspace (the id), read as the person.
-    pub read: fn(Api, String) -> RowsFuture,
-    /// The records as items of the workspace `(id, name)`, in the order the
-    /// person answers them.
-    pub items: fn(&str, &str, Vec<Value>) -> Vec<Item>,
-}
-
-inventory::collect!(InboxSource);
+/// A source of the Inbox a kit's gear reads itself, and what it reads: the
+/// ports' (`studio_kit_ports::inbox`), where the Project Git kit's crate
+/// submits its `pull-requests` (#1201).
+pub use studio_kit_ports::inbox::{InboxSource, RowsFuture, WorkspaceRows};
 
 /// Every registered source, lowest `order` first, then by id.
 pub fn sources() -> Vec<&'static InboxSource> {

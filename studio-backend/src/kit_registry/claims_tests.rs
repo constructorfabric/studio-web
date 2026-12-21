@@ -15,7 +15,7 @@ use crate::domain_model::port::TypeNeed;
 /// held or open, read from the gears' own declarations.
 fn declared() -> BTreeSet<(String, String)> {
     let mut needs: Vec<TypeNeed> = Vec::new();
-    needs.extend(crate::artifact_ingest::declared_types());
+    needs.extend(project_git_kit::artifact_ingest::declared_types());
     needs.extend(crate::documents::declared_types());
     needs.extend(crate::components_catalog::declared_types());
     needs.extend(crate::organizations::declared_view_types());

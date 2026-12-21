@@ -295,6 +295,34 @@ impl studio_kit_ports::claims::RouteClaims for HubRouteClaims {
     }
 }
 
+/// [`sync_wanted`] as the kits' port has it
+/// (`studio_kit_ports::claims::SyncClaims`), over the built-in kits' claims
+/// and the effective kits: what the sync in the Project Git kit's crate asks
+/// (#1201). Published on the ClientHub at this gear's `init`.
+pub struct HubSyncClaims(pub Arc<ClientHub>);
+
+#[async_trait::async_trait]
+impl studio_kit_ports::claims::SyncClaims for HubSyncClaims {
+    async fn sync_wanted(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        gear: &str,
+        type_id: &str,
+    ) -> bool {
+        let presence = self.0.get::<dyn KitPresence>().ok();
+        sync_wanted(
+            Claims::builtin(),
+            presence.as_deref(),
+            ctx,
+            tenant,
+            gear,
+            type_id,
+        )
+        .await
+    }
+}
+
 /// [`require_kit_with`] as the kits' port has it
 /// (`studio_kit_ports::claims::KitGate`): what a kit's own gear asks before
 /// it does what only a kit brings. Published on the ClientHub at this gear's

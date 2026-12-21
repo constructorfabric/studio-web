@@ -2181,7 +2181,7 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-identity` | studio-identity-directory (core) | 2 | 0 | `users/{identity_id}/assignment`, `memberships/backfill` | none |
 | `studio-documents` | studio-documents (core) | 66 | 0 | the organization's and workspaces' types, stages and capabilities; `spec-pipeline/settings` | `review-brief`, `documents/{id}/validate`, the two `document-bindings/classify`, the two `glossary/distinct` |
 | `studio-domain-model` | studio-domain-model (core) | 12 | 0 | types, fields and tabs changed; `model/import`, `model/revert` | `query` |
-| `studio-artifact-ingest` | studio-artifact-ingest (core) | 8 | 0 | `sources/detach` | `search` |
+| `studio-artifact-ingest` | studio-artifact-ingest (project-git) | 8 | 0 | `sources/detach` | `search` |
 | `studio-components-catalog` | studio-components-catalog (core; `components` claims it) | 25 | 0 | the registry's lifecycle moves (`component.registry`), the gear repository set and removed | lookups sent as `POST`, listed in step 4 |
 | `studio-product` | studio-product (core; `project-product` claims it) | 28 | 0 | none | plans and previews sent as `POST`, listed in step 4 |
 | `studio-session` and the dynamic session route | studio-session (core) | 5 | 0 | none (sessions opened and closed are noted) | none |
@@ -2385,6 +2385,54 @@ wherever either kit runs; the plan and the findings ask for Spec mapping.
 - **What stays in the core.** The components catalogue, the documents index
   and the artifact graph, which own the data; the decision route's claim and
   the `mapping-decision` type stay in the kit's `kit.json`.
+
+### 3.28 The sync out of the core
+
+Issue #1201. studio-artifact-ingest, the sync of a project's repositories
+into the artifact graph, is a module of the Project Git kit's crate
+(`kits/project-git/backend/src/artifact_ingest/`, beside studio-git in
+`project-git-kit`). The kit's `kit.json` already named it. The design of the
+gear itself is [`studio-artifact-ingest.md`](studio-artifact-ingest.md).
+
+- **What the gear uses of the core**, all through `studio-kit-ports` (the
+  unreleased 0.3.0):
+  - the source hosts (`git_host::SourceHosts`): every Git host's driver, a
+    connection opened as the caller, whether a connection or a secret is the
+    caller's to use, and whether it reads with the platform's token. The
+    core fills it from studio-connector; a core driver crosses as a
+    `GitHostDriver`, which gained the listing methods the sync reads (comments,
+    commits, workflows, releases, review threads, a page of issues);
+  - the project's sources (`sources`): the record's shape and reading, moved
+    out of the core's `project_sources`, and `SourceConnections` (the
+    sources resolved to their connections, one connection by id), which
+    studio-organizations fills;
+  - the checkout (`checkout`, `git_checkout`) and the reference syntax
+    (`references`), moved out of the core's `project_checkout` and
+    `connectors::{clone, references}`;
+  - what it answers the other gears (`artifacts`): the reader of a
+    repository's files, its open pulls, work items, CI runs and reviews,
+    moved out of the gear's `port.rs`, which re-exports them; the rollup
+    counts (`rollups`, moved out of studio-organizations), the repository-
+    synced event (`synced`) and the documents' path rules (`documents`), which
+    the sync reads to know a document when it sees one;
+  - the objects port gained what the gear's graph reads of the domain model:
+    `OrgObjects::read_access` (an `ObjectAccess` that says which owners a
+    caller reaches), `check_put`, `link_objects`, `aggregate`, `relations`
+    and `search`, which the core forwards to the model;
+  - `claims::SyncClaims` (whether a tenant's claims want a gear's sync of a
+    type), `org::MemberAliases` (members by a provider's login, for the
+    accounts it writes), `access::MirrorSyncSubject`, `inbox::InboxSource`,
+    `project::ProjectPathOwner` and the ownership refusal
+    (`connectors::NotOwned`), each moved out of the core.
+- **What stays in the core.** The Git part of a project's status and its
+  delivery path (`organizations/git_status.rs`, `delivery_path.rs`): they
+  read the artifacts port and answer nothing when the kit is off.
+- **Tests.** The index and clone-status tests need a PostgreSQL: the crate's
+  `test-support` feature, turned on from the Studio backend's
+  dev-dependencies, so CI tests `project-git-kit` beside the backend. The
+  sync read against GitHub's own driver and a fake GitHub
+  (`github_comments_tests.rs`) did not move: that driver is the core's, and
+  the same reading is held by `item_comments_tests.rs` with a fake driver.
 
 ## 4. Additional context
 

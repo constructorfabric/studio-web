@@ -52,22 +52,19 @@ pub use super::creation_port::{
 };
 /// Which parts of a project's status and delivery path a kit owns (ADR-0079
 /// §4): what a kit's gear registers so the core names no kit.
-pub use super::kit_parts::{
-    PathStage, ProjectKitParts, ProjectPathOwner, path_on, stage as path_stage,
-};
+pub use super::kit_parts::{PathStage, ProjectKitParts, path_on, stage as path_stage};
 pub use super::project_create::{
     MadeRepo, Plan, StepError, retry as creation_retry, service_ctx as creation_service_ctx,
 };
-/// The rollup counts port (ADR-0079 §4): what a kit's gear publishes on the
-/// ClientHub to fill a project's row in the portfolio and the projects table.
-pub use super::rollup_port::{
-    ArtifactCounter, DocumentCounter, LastEvent, ProjectDocumentCounts, PullCounts,
-    RowSignalSource, RowSignals, SpecSummary,
-};
-/// How many days a project's activity counts look back.
-pub use super::rollups::ACTIVITY_DAYS;
 /// The project status port (ADR-0079 §4): what a kit's gear registers to
 /// say its facts about a project's status and delivery path.
 pub use super::status::{BuildFacts, FindingFacts, ModelFacts, Pull};
 pub use super::status_port::{StatusContributor, StatusPart, StatusSource};
 pub use super::status_read::{build_facts, deploys, product_record_facts, spec_queues};
+#[cfg(test)]
+pub use studio_kit_ports::rollups::RowSignals;
+/// The rollup counts port (ADR-0079 §4): what a kit's gear publishes on the
+/// ClientHub to fill a project's row in the portfolio and the projects table.
+pub use studio_kit_ports::rollups::{
+    ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowSignalSource, SpecSummary,
+};

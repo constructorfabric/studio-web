@@ -27,8 +27,10 @@ mod creation;
 mod creation_port;
 /// The delivery path through the ports: the core's stages 5-9, and the
 /// delivering kit's part of a project's status (ADR-0079).
+mod delivery_path; // stages 5-9 laid over a delivering kit's steps (studio_kit_ports::path)
 mod delivery_port;
 mod events;
+mod git_status; // the synced repositories' part of a project's status (studio_kit_ports::artifacts)
 /// Which kit owns which part of a project's status and path (ADR-0079).
 pub(crate) mod kit_parts;
 /// A project a kit creates as Studio (ADR-0086 Amendment 1).
@@ -73,7 +75,6 @@ pub mod port;
 pub(crate) mod repository_metrics_port;
 mod rest;
 /// The rollup counts port: what kits count per project for its row (ADR-0079).
-mod rollup_port;
 pub mod rollups;
 pub mod sandbox;
 pub mod sdk;
@@ -228,6 +229,18 @@ impl Gear for StudioOrganizationsGear {
             .register::<dyn studio_kit_ports::project::SourceHistory>(
                 Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::SourceHistory>
             );
+        // Its sources with their connections, for the sync in the Project Git
+        // kit's crate (#1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::sources::SourceConnections>(
+                Arc::clone(&sources) as Arc<dyn studio_kit_ports::sources::SourceConnections>
+            );
+        // Stages 5-9 of a project's path from a delivering kit's steps, the
+        // build stage falling back to the synced CI runs (#1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::path::DeliveryPath>(Arc::new(
+                delivery_path::HubDeliveryPath(ctx.client_hub()),
+            ));
         // Its Git sources as Studio's Git remote serves them, for the Project
         // Git kit's crate (#1201).
         ctx.client_hub()

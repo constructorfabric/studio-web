@@ -1,0 +1,21 @@
+# Studio Artifact Ingest: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/artifact_ingest/mod.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is a module of the
+# Project Git kit's own crate, project-git-kit (#1201); `attr` names the file
+# the attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Artifact Ingest",
+    description = "Pull issues, pull requests and files from a connector source into the graph as typed GTS nodes.",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "project-git-kit",
+        lib = "project_git_kit",
+        path = "../..",
+        attr = "src/artifact_ingest/mod.rs",
+    ),
+    docs = docs(design = "../../../../../docs/design/studio-artifact-ingest.md"),
+)

@@ -55,6 +55,12 @@ axum = "0.8"
 base64 = "0.22"
 # The command-line port: a kit's subcommand as clap reads it.
 clap = "4"
+# The sync's reads of a project's repositories fan out per project
+# (`artifacts::OpenPullRequests`, #1201).
+futures-util = "0.3"
+# A project's config is account-management tenant metadata of a GTS type
+# (`sources`, #1201).
+gts = "0.17.3"
 hex = "0.4"
 inventory = "0.3"
 # `stream`: a blob copied between registries without holding it (`registry`).

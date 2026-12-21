@@ -147,6 +147,29 @@
 //! - [`runtime`]: the kit-runtime port -- a built-in kit's function, whose
 //!   routes studio-kits mounts ([`runtime::KitFunction`]), and its kit's
 //!   state in a project ([`runtime::KitObjects`]).
+//! - [`artifacts`]: the artifacts port -- what the sync of a project's
+//!   repositories answers other gears ([`artifacts::RepoFileReader`],
+//!   [`artifacts::ArtifactFiles`], [`artifacts::DeliveryEvidence`],
+//!   [`artifacts::OpenPullRequests`], [`artifacts::ProjectWork`]), filled by
+//!   the Project Git kit's studio-artifact-ingest;
+//! - [`checkout`]: a project's one checkout of each source on this server
+//!   ([`checkout::ProjectCheckout`], [`checkout::SourceCheckout`]), and
+//!   [`git_checkout`], the working copy on disk it reads (clone, fetch,
+//!   walk), which the core's studio-connector names too;
+//! - [`documents`]: the documents port -- what a sync hands the documents
+//!   gear ([`documents::DocumentClassifier`], [`documents::BindingNames`])
+//!   and the rule of what path could hold a document
+//!   ([`documents::is_prose_path`]);
+//! - [`references`]: the one resolver of references (ADR-0047 §3)
+//!   ([`references::find`]);
+//! - [`rollups`]: the rollup counts port -- what a kit's gear counts for a
+//!   project's row in the portfolio ([`rollups::DocumentCounter`],
+//!   [`rollups::ArtifactCounter`], [`rollups::RowSignalSource`]);
+//! - [`sources`]: a project's repositories as its configuration lists them
+//!   ([`sources::ProjectSource`], [`sources::parse`]) and what resolves their
+//!   connections ([`sources::SourceConnections`]);
+//! - [`synced`]: who is told that a repository's sync has finished
+//!   ([`synced::RepositorySynced`], [`synced::notify`]).
 //!
 //! The core re-exports each item from the module it used to live in, so its
 //! own code names them as before.
@@ -158,18 +181,22 @@
 //! release changed.
 
 pub mod access;
+pub mod artifacts;
 pub mod audit;
 pub mod builds;
 pub mod catalogue;
+pub mod checkout;
 pub mod claims;
 pub mod cli;
 pub mod clones;
 pub mod composition;
 pub mod connectors;
 pub mod delivery;
+pub mod documents;
 pub mod events;
 pub mod gate;
 pub mod git;
+pub mod git_checkout;
 pub mod git_host;
 pub mod git_space;
 pub mod gts_inventory;
@@ -189,12 +216,16 @@ pub mod product;
 pub mod project;
 pub mod reach;
 pub mod records;
+pub mod references;
 pub mod registry;
 pub mod roadmap;
+pub mod rollups;
 pub mod runtime;
+pub mod sources;
 pub mod spec_needs;
 pub mod spec_quality;
 pub mod spec_reading;
+pub mod synced;
 pub mod tasks;
 pub mod url_guard;
 

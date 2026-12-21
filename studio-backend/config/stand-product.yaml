@@ -544,7 +544,7 @@ gears:
   # A mirror of the artifact graph's listing fields — scope, repo, type,
   # updated_at — as indexed columns, so a project's artifacts, specs and
   # source activity are one query instead of a walk of the tenant's whole
-  # graph (src/artifact_ingest/index.rs). Filled from the graph on a tenant's
+  # graph (kits/project-git/backend/src/artifact_ingest/index.rs). Filled from the graph on a tenant's
   # first read and kept current by every ingest. Drop the block and nothing is
   # lost but speed: every listing walks the graph as before.
   #

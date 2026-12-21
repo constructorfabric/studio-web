@@ -449,3 +449,17 @@ pub struct PathStage {
 }
 
 inventory::collect!(ProjectKitParts);
+
+/// The kit whose screen draws a project's path (the Overview's path strip,
+/// project-git's `overviewPath` since 2026-12-01). Registered by that kit's
+/// gear, like [`ProjectKitParts`], so the core names no kit:
+///
+/// ```ignore
+/// inventory::submit! { studio_kit_ports::project::ProjectPathOwner { kit: "project-git" } }
+/// ```
+pub struct ProjectPathOwner {
+    /// The kit (`project-git`), as `kit_registry` lists it.
+    pub kit: &'static str,
+}
+
+inventory::collect!(ProjectPathOwner);
