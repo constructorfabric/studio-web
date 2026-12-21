@@ -37,8 +37,9 @@ use super::share::{
 use super::store::{self, Failed, GEAR};
 use super::task::{ShareLink, Side, SnapshotPayload, TASK_TYPE, owner_and_name};
 use super::workspace::{
-    CompanyWorkspace, CompanyWorkspaces, FoundBy, ORIGIN_METADATA_TYPE, Placed, WorkspaceChoice,
-    WorkspaceOrigin, WorkspacePlan, default_name, same_name, vendors_workspace,
+    CompanyWorkspace, CompanyWorkspaces, FoundBy, Made, ORIGIN_METADATA_TYPE, Placed,
+    WORKSPACE_IDS, WorkspaceChoice, WorkspaceOrigin, WorkspacePlan, default_name, same_name,
+    vendors_workspace, workspace_id,
 };
 
 /// A frozen copy of an artifact part, as its reader answers it.
@@ -1346,19 +1347,60 @@ impl Ports {
                     name
                 }
             };
-        let id = workspaces
-            .create(ctx, share.company_organization_id, &name)
-            .await
-            .map_err(|e| workspace_refused(&e))?;
-        // Not marked: refused, the workspace kept; the next attempt finds it
-        // by its name.
-        self.mark(id, vendor).await?;
-        Ok(Some(Placed {
-            id,
-            name,
-            found_by: None,
-            created: true,
-        }))
+        // Made under an id derived from the company, the vendor and the name:
+        // two accepts that make it at once make one, the later one finding
+        // the earlier one's.
+        let company = share.company_organization_id;
+        for n in 0..WORKSPACE_IDS {
+            let id = workspace_id(company, vendor, &name, n);
+            let made = workspaces
+                .create(ctx, company, id, &name)
+                .await
+                .map_err(|e| workspace_refused(&e))?;
+            match made {
+                Made::Created => {
+                    // Not marked: refused, the workspace kept; the next
+                    // attempt finds it by its id.
+                    self.mark(id, vendor).await?;
+                    return Ok(Some(Placed {
+                        id,
+                        name,
+                        found_by: None,
+                        created: true,
+                    }));
+                }
+                Made::Exists(current) => {
+                    let marked = self.marked_for(id).await?;
+                    // Another vendor's took it by its name: the next id.
+                    if marked.is_some_and(|v| v != vendor) {
+                        continue;
+                    }
+                    if marked.is_none() {
+                        self.mark(id, vendor).await?;
+                    }
+                    return Ok(Some(Placed {
+                        id,
+                        name: current,
+                        found_by: Some(if marked.is_some() {
+                            FoundBy::Marker
+                        } else {
+                            FoundBy::Name
+                        }),
+                        created: false,
+                    }));
+                }
+                // The company deleted it: the next id.
+                Made::Deleted => continue,
+                Made::Making => {
+                    return Err(Denied::Unavailable(format!(
+                        "the workspace \"{name}\" is being made by another accept now; try again"
+                    )));
+                }
+            }
+        }
+        Err(Denied::Unavailable(format!(
+            "the workspace \"{name}\" was not made: its {WORKSPACE_IDS} ids are taken"
+        )))
     }
 
     /// The caller's Inbox items: the invitations waiting on an owner of the

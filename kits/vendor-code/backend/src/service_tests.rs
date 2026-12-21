@@ -30,7 +30,9 @@ use super::share::{
 use super::store::GEAR;
 use super::store::memory::Records;
 use super::task::SnapshotPayload;
-use super::workspace::{CompanyWorkspaces, FoundBy, ORIGIN_METADATA_TYPE, WorkspaceChoice};
+use super::workspace::{
+    CompanyWorkspaces, FoundBy, Made, ORIGIN_METADATA_TYPE, WorkspaceChoice, workspace_id,
+};
 
 const VENDOR: Uuid = Uuid::from_u128(0x7e);
 const COMPANY: Uuid = Uuid::from_u128(0xc0);
@@ -255,17 +257,26 @@ impl ProjectCreation for Creation {
 const DEFAULT_WORKSPACE: Uuid = Uuid::from_u128(0xd0);
 
 /// The company's workspaces in account-management: `Default` to start with.
-struct Workspaces(Mutex<Vec<(Uuid, String)>>);
+/// The second list holds ids taken but not listed, with what making one
+/// answers: made by another accept after the list was read, deleted, or
+/// still being made.
+struct Workspaces(Mutex<Vec<(Uuid, String)>>, Mutex<Vec<(Uuid, Made)>>);
 
 impl Default for Workspaces {
     fn default() -> Self {
-        Self(Mutex::new(vec![(DEFAULT_WORKSPACE, "Default".to_owned())]))
+        Self(
+            Mutex::new(vec![(DEFAULT_WORKSPACE, "Default".to_owned())]),
+            Mutex::default(),
+        )
     }
 }
 
 impl Workspaces {
     fn add(&self, id: Uuid, name: &str) {
         self.0.lock().unwrap().push((id, name.to_owned()));
+    }
+    fn take(&self, id: Uuid, made: Made) {
+        self.1.lock().unwrap().push((id, made));
     }
     fn rename(&self, id: Uuid, name: &str) {
         for w in self.0.lock().unwrap().iter_mut().filter(|w| w.0 == id) {
@@ -296,8 +307,9 @@ impl CompanyWorkspaces for Workspaces {
         &self,
         ctx: &SecurityContext,
         org: Uuid,
+        id: Uuid,
         name: &str,
-    ) -> Result<Uuid, CanonicalError> {
+    ) -> Result<Made, CanonicalError> {
         assert_eq!(
             ctx.subject_id(),
             COMPANY_OWNER,
@@ -305,9 +317,18 @@ impl CompanyWorkspaces for Workspaces {
         );
         assert_eq!(org, COMPANY);
         let mut list = self.0.lock().unwrap();
-        let id = Uuid::from_u128(0x3000 + list.len() as u128);
+        if let Some(w) = list.iter().find(|w| w.0 == id) {
+            return Ok(Made::Exists(w.1.clone()));
+        }
+        let taken = self.1.lock().unwrap().iter().find(|t| t.0 == id).cloned();
+        if let Some((_, made)) = taken {
+            if let Made::Exists(name) = &made {
+                list.push((id, name.clone()));
+            }
+            return Ok(made);
+        }
         list.push((id, name.to_owned()));
-        Ok(id)
+        Ok(Made::Created)
     }
 }
 
@@ -1353,4 +1374,74 @@ async fn a_mark_not_kept_leaves_the_invitation_and_the_next_accept_finds_the_wor
     assert_eq!((placed.name.as_str(), placed.created), ("Acme work", false));
     assert!(mark_of(&w, placed.id).is_some());
     assert_eq!(w.workspaces.names().len(), 2, "made once");
+}
+
+#[tokio::test]
+async fn a_workspace_another_accept_made_meanwhile_is_not_made_again() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    // Another accept of the vendor's made it after this one read the list.
+    let made = workspace_id(COMPANY, VENDOR, "Acme — projects", 0);
+    w.workspaces
+        .take(made, Made::Exists("Acme — projects".to_owned()));
+    let placed = w
+        .ports
+        .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+        .await
+        .unwrap()
+        .workspace
+        .unwrap();
+    assert_eq!(
+        (placed.id, placed.found_by, placed.created),
+        (made, Some(FoundBy::Name), false)
+    );
+    assert_eq!(w.workspaces.names(), ["Default", "Acme — projects"]);
+    assert!(mark_of(&w, made).is_some());
+}
+
+#[tokio::test]
+async fn the_next_id_follows_a_deleted_workspace_or_another_vendors() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    let nth = |n| workspace_id(COMPANY, VENDOR, "Acme — projects", n);
+    w.workspaces.take(nth(0), Made::Deleted);
+    w.workspaces
+        .take(nth(1), Made::Exists("Acme — projects".to_owned()));
+    let others = json!({ "shared_from_organization_id": OTHER.to_string() });
+    w.records
+        .save(GEAR, nth(1), ORIGIN_METADATA_TYPE, others.clone(), None)
+        .await
+        .unwrap();
+    let placed = w
+        .ports
+        .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+        .await
+        .unwrap()
+        .workspace
+        .unwrap();
+    assert_eq!((placed.id, placed.created), (nth(2), true));
+    assert_eq!(
+        mark_of(&w, nth(1)),
+        Some(others),
+        "another vendor's mark stays"
+    );
+}
+
+#[tokio::test]
+async fn a_workspace_another_accept_is_making_asks_to_try_again() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    w.workspaces.take(
+        workspace_id(COMPANY, VENDOR, "Acme — projects", 0),
+        Made::Making,
+    );
+    assert!(matches!(
+        w.ports
+            .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+            .await,
+        Err(Denied::Unavailable(_))
+    ));
+    let (kept, _) = w.ports.find(&owner(), id, None).await.unwrap();
+    assert_eq!(kept.state, ShareState::Invited);
+    assert_eq!(w.workspaces.names(), ["Default"]);
 }
