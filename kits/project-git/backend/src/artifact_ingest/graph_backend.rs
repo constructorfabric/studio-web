@@ -864,16 +864,25 @@ impl GraphStore for GraphStorageBackend {
     }
 
     async fn list_relations(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<GtsEdgeView>> {
+        let nodes = self.list(ctx, None).await?;
+        self.list_relations_from(ctx, &nodes).await
+    }
+
+    async fn list_relations_from(
+        &self,
+        ctx: &SecurityContext,
+        nodes: &[GtsNode],
+    ) -> anyhow::Result<Vec<GtsEdgeView>> {
         self.register_types(ctx).await?;
 
-        // The sources of the cross-relations the portal draws. Users are only
-        // edge targets; files are excluded because their edges are reached from
+        // The sources of the cross-relations the portal draws: the listable
+        // types' nodes, as `list(None)` returns them. Users are only edge
+        // targets; files are excluded because their edges are reached from
         // the other end anyway (file↔file duplicate links are the one relation
         // this omits — a known follow-up).
-        let seeds: Vec<String> = self
-            .list(ctx, None)
-            .await?
+        let seeds: Vec<String> = nodes
             .iter()
+            .filter(|n| gts::LISTABLE_NODE_TYPES.contains(&n.type_id))
             .filter(|n| n.type_id != gts::USER_TYPE && n.type_id != gts::FILE_TYPE)
             .map(|n| n.instance_id.clone())
             .collect();

@@ -604,9 +604,10 @@ impl ModelGraphStore {
             moved.extend(found.iter().cloned());
         }
         let nodes = moved.len();
+        // From the nodes just read: not a second walk of the projection.
         let edges: Vec<GtsEdge> = self
             .legacy
-            .list_relations(ctx)
+            .list_relations_from(ctx, &moved)
             .await?
             .into_iter()
             .filter_map(|e| {

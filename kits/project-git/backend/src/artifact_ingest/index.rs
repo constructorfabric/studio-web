@@ -786,6 +786,14 @@ impl GraphStore for IndexedGraphStore {
         self.inner.list_relations(ctx).await
     }
 
+    async fn list_relations_from(
+        &self,
+        ctx: &SecurityContext,
+        nodes: &[GtsNode],
+    ) -> anyhow::Result<Vec<GtsEdgeView>> {
+        self.inner.list_relations_from(ctx, nodes).await
+    }
+
     fn stored_payload(&self, value: &Value) -> Value {
         self.inner.stored_payload(value)
     }

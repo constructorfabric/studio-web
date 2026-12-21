@@ -150,6 +150,23 @@ pub trait GraphStore: Send + Sync {
     /// contains — as endpoint instance-id pairs.
     async fn list_relations(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<GtsEdgeView>>;
 
+    /// [`GraphStore::list_relations`] when the caller already holds the
+    /// nodes they start from: `nodes` holds every node of the listable types
+    /// ([`gts::LISTABLE_NODE_TYPES`]), and maybe others. The move into the
+    /// domain model has just read all of them type by type; the real store
+    /// would otherwise walk the whole projection once more to find them
+    /// again (`projection walked nodes=32879 pages=203`, about 43 s, at
+    /// every attempt; studio-web#1077). Defaulted to
+    /// [`GraphStore::list_relations`].
+    async fn list_relations_from(
+        &self,
+        ctx: &SecurityContext,
+        nodes: &[GtsNode],
+    ) -> anyhow::Result<Vec<GtsEdgeView>> {
+        let _ = nodes;
+        self.list_relations(ctx).await
+    }
+
     /// The payload this store keeps for a node — what a later read returns.
     ///
     /// The graph does not keep what it is given: file content becomes a
