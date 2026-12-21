@@ -2306,6 +2306,17 @@ impl ConnectorService {
     }
 
     /// The connections the platform's root holds itself.
+    /// The gear repositories the platform's root holds, read as the
+    /// platform ([`Self::gear_repositories`] in the root): the corpus a
+    /// kit's engine starts every catalogue from
+    /// (`studio_kit_ports::repositories::Repositories::platform_gear_repositories`).
+    pub(crate) async fn platform_gear_repositories(
+        &self,
+    ) -> anyhow::Result<Vec<GearRepositorySource>> {
+        self.gear_repositories(&platform_context()?, PLATFORM_ROOT_TENANT)
+            .await
+    }
+
     pub(crate) async fn platform_connections(&self) -> anyhow::Result<Vec<Connection>> {
         Ok(self
             .load_own(&platform_context()?, PLATFORM_ROOT_TENANT)

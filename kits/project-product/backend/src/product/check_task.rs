@@ -53,20 +53,6 @@ pub struct Payload {
 
 pub struct ProductCheckTask;
 
-/// The worker's identity in the tenant the run belongs to: where the request
-/// that queued it acted, so it reads the same record and description.
-fn acting_in(base: &SecurityContext, tenant: Uuid) -> anyhow::Result<SecurityContext> {
-    let mut b = SecurityContext::builder()
-        .subject_id(base.subject_id())
-        .subject_tenant_id(tenant)
-        .token_scopes(base.token_scopes().to_vec());
-    if let Some(kind) = base.subject_type() {
-        b = b.subject_type(kind);
-    }
-    b.build()
-        .map_err(|e| anyhow::anyhow!("cannot act in tenant {tenant}: {e}"))
-}
-
 fn now_rfc3339() -> String {
     time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
@@ -155,17 +141,21 @@ impl TaskHandler for ProductCheckTask {
             Ok(p) => p,
             Err(e) => return TaskOutcome::Failed(format!("unreadable product check payload: {e}")),
         };
-        let security = match acting_in(&ctx.security, ctx.tenant) {
-            Ok(s) => s,
-            Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+        // The run's tenant, where the request that queued it acted, so it
+        // reads the same record and description: the core's proof of it,
+        // its worker acting there.
+        let Some(run) = ctx.reach.as_ref() else {
+            return TaskOutcome::Failed("the run carries no proof of its tenant".into());
         };
+        let reached = run.home();
+        let security = reached.acting().clone();
         let project = payload.project_id;
         ctx.progress("reading the project's repository and checking its description")
             .await;
         let started = std::time::Instant::now();
         let checked = check_saved_revision(
             product,
-            &security,
+            reached,
             project,
             None,
             payload.profile.clone(),
@@ -282,6 +272,7 @@ async fn start_product_check(
     >,
     Json(body): Json<ProductCheckRunRequest>,
 ) -> ApiResult<(StatusCode, JsonBody<ProductCheckRunDto>)> {
+    let reached = product.reach(&ctx, project_id).await?;
     product.require_descriptions()?;
     product.gearbox()?;
     let profile = body
@@ -300,7 +291,7 @@ async fn start_product_check(
     // queue acts as itself later (studio-tasks), so this is the gate.
     let latest = product
         .service
-        .latest_description(&ctx, project_id)
+        .latest_description(&reached, project_id)
         .await
         .map_err(|e| descriptions_rest::internal(&e))?
         .ok_or_else(|| {

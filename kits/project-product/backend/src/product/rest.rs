@@ -125,9 +125,34 @@ impl Product {
     /// `now`), else the platform's.
     async fn scope(&self, ctx: &SecurityContext, tenant: Uuid, now: bool) -> Scope {
         let gearbox = self.gearbox.as_ref()?;
-        let org = self.service.organization_of_project(ctx, tenant).await;
-        let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(&self.hub));
-        super::gear_roots::scope_for(gearbox, &connectors, &self.hub, ctx, org, now).await
+        // The organization, on the core's proof that the caller reaches it.
+        let org = studio_kit_ports::reach::reach_organization_of(&self.hub, ctx, tenant)
+            .await
+            .ok();
+        super::gear_roots::scope_for(gearbox, &self.hub, org.as_ref(), now).await
+    }
+
+    /// The core's proof that the caller reaches the organization `project`
+    /// hangs under (ADR-0079 Amendment 3): what a read or write through the
+    /// project's connections acts on. Refused, it is 404: "not yours" and
+    /// "not there" are one answer.
+    pub(super) async fn reach(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> ApiResult<studio_kit_ports::reach::Reached> {
+        use studio_kit_ports::reach::NotReached;
+        match studio_kit_ports::reach::reach_organization_of(&self.hub, ctx, project).await {
+            Ok(reached) => Ok(reached),
+            Err(NotReached::Refused(_)) => Err(StudioProductError::not_found(format!(
+                "there is no project {project} for this caller"
+            ))
+            .with_resource("project")
+            .create()),
+            Err(NotReached::Unavailable(why)) => Err(CanonicalError::service_unavailable()
+                .with_detail(why)
+                .create()),
+        }
     }
 
     /// The project's home repository, checked out (ADR-0060 §6). `Ok(None)`
@@ -135,22 +160,24 @@ impl Product {
     /// still being cloned.
     async fn home(
         &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         project: Uuid,
     ) -> anyhow::Result<Option<super::gearbox::HomeCheckout>> {
-        self.home_with(ctx, project, false).await
+        self.home_with(reached, project, false).await
     }
 
     /// [`Self::home`], fetched first when `fetch`: only a queued check does,
     /// a request reads the server's clone as it is.
     pub(super) async fn home_with(
         &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         project: Uuid,
         fetch: bool,
     ) -> anyhow::Result<Option<super::gearbox::HomeCheckout>> {
-        let (Some(gearbox), Ok(am), Ok(checkouts)) = (
+        let (Some(gearbox), Ok(repositories), Ok(am), Ok(checkouts)) = (
             self.gearbox.as_ref(),
+            self.hub
+                .get::<dyn studio_kit_ports::repositories::Repositories>(),
             self.hub
                 .get::<dyn account_management_sdk::AccountManagementClient>(),
             self.hub
@@ -158,13 +185,12 @@ impl Product {
         ) else {
             return Ok(None);
         };
-        let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(&self.hub));
         super::project_roots::home_checkout(
             gearbox,
-            &connectors,
+            repositories.as_ref(),
             checkouts.as_ref(),
             am.as_ref(),
-            ctx,
+            reached,
             project,
             fetch,
         )
@@ -865,9 +891,10 @@ async fn get_project_repo(
     Extension(product): Extension<Product>,
     Path(project_id): Path<Uuid>,
 ) -> ApiResult<JsonBody<ProductRecordListDto>> {
+    let reached = product.reach(&ctx, project_id).await?;
     let node = product
         .service
-        .get_project_repo(&ctx, &project_id.to_string())
+        .get_project_repo(&reached, &project_id.to_string())
         .await
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     Ok(Json(ProductRecordListDto {
@@ -882,6 +909,7 @@ async fn set_project_repo(
     Path(project_id): Path<Uuid>,
     Json(body): Json<SetProjectRepoRequest>,
 ) -> ApiResult<JsonBody<ProductRecordDto>> {
+    let reached = product.reach(&ctx, project_id).await?;
     // Every write to it would go through this connection: refuse one the
     // organization does not own before it is recorded.
     let target = super::port::RepositoryTarget {
@@ -892,7 +920,7 @@ async fn set_project_repo(
     };
     product
         .service
-        .ensure_owned(&ctx, project_id, &target)
+        .ensure_owned(&reached, &target)
         .await
         .map_err(|e| write_problem("invalid gear repo", &e))?;
     // Not every repository's branch is `main`: ask the host which it is.
@@ -904,7 +932,7 @@ async fn set_project_repo(
         Some(b) => b,
         None => product
             .service
-            .default_branch_of(&ctx, &target)
+            .default_branch_of(&reached, &target)
             .await
             .unwrap_or_else(|| "main".to_string()),
     };
@@ -916,7 +944,7 @@ async fn set_project_repo(
     });
     let node = product
         .service
-        .set_project_repo(&ctx, &project_id.to_string(), repo)
+        .set_project_repo(&reached, &project_id.to_string(), repo)
         .await
         .map_err(|e| {
             StudioProductError::invalid_argument()
@@ -933,14 +961,13 @@ async fn set_project_repo(
 /// The organization's gear repository, as the catalogue keeps it, for the
 /// organization `project_id` hangs under: the second place a project's new
 /// gear may go (ADR-0042 §2). Best effort -- an assembly without the
-/// catalogue, or an organization that cannot be read, has none -- and
-/// answered with the caller acting in the organization, where its
-/// connection is readable.
+/// catalogue, or an organization that cannot be read, has none -- and read
+/// on the core's proof that the caller reaches the project's organization
+/// (ADR-0079 Amendment 3), acting there, where its connection is readable.
 async fn organization_gear_repo(
-    ctx: &SecurityContext,
     product: &Product,
-    project_id: Uuid,
-) -> Option<(SecurityContext, super::port::RepositoryTarget)> {
+    organization: &studio_kit_ports::reach::Reached,
+) -> Option<super::port::RepositoryTarget> {
     // Where the organization's new gears go: a contract between kits
     // (`studio_kit_ports::gears`), answered by the kit that keeps the
     // registry; none without it.
@@ -948,29 +975,13 @@ async fn organization_gear_repo(
         .hub
         .get::<dyn studio_kit_ports::gears::OrganizationGearRepository>()
         .ok()?;
-    // The project's organization, on the core's proof that the caller
-    // reaches it (ADR-0079 Amendment 3).
-    let organization = match studio_kit_ports::reach::reach_organization_of(
-        &product.hub,
-        ctx,
-        project_id,
-    )
-    .await
-    {
-        Ok(reached) => reached,
-        Err(e) => {
-            tracing::warn!(project_id = %project_id, error = %e, "studio-product: the project's organization is not reached; no organization gear repository");
-            return None;
-        }
-    };
-    let repo = match registry.gear_repository(&organization).await {
-        Ok(repo) => repo?,
+    match registry.gear_repository(organization).await {
+        Ok(repo) => Some(repo?.target()),
         Err(e) => {
             tracing::warn!(organization_id = %organization.tenant(), error = %format!("{e:#}"), "studio-product: the organization's gear repository could not be read");
-            return None;
+            None
         }
-    };
-    Some((organization.acting().clone(), repo.target()))
+    }
 }
 
 /// The request's gear, in the port's terms.
@@ -1011,28 +1022,25 @@ async fn scaffold_gear(
     Path(project_id): Path<Uuid>,
     Json(body): Json<ScaffoldRequest>,
 ) -> ApiResult<JsonBody<ScaffoldResultDto>> {
+    let reached = product.reach(&ctx, project_id).await?;
     let dry_run = body.dry_run.unwrap_or(false);
     // Where it goes: the project's gear repository, else the organization's,
     // else the project's sources (ADR-0042 §2). Asked of the catalogue only
     // when the project has none of its own.
     let has_own = product
         .service
-        .get_project_repo(&ctx, &project_id.to_string())
+        .get_project_repo(&reached, &project_id.to_string())
         .await
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?
         .is_some();
-    let org = if has_own {
+    let org_target = if has_own {
         None
     } else {
-        organization_gear_repo(&ctx, &product, project_id).await
-    };
-    let (org_ctx, org_target) = match org {
-        Some((octx, target)) => (Some(octx), Some(target)),
-        None => (None, None),
+        organization_gear_repo(&product, &reached).await
     };
     let target = product
         .service
-        .scaffold_target(&ctx, &project_id.to_string(), org_target)
+        .scaffold_target(&reached, &project_id.to_string(), org_target)
         .await
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let target_repo = target
@@ -1087,23 +1095,14 @@ async fn scaffold_gear(
     };
     // The organization's repository is written as the organization, where
     // its connection is readable; the project's as before.
-    let wctx = match (target.origin, &org_ctx) {
-        (super::service::TargetOrigin::Organization, Some(octx)) => octx,
-        _ => &ctx,
-    };
-    // Only through a connection the project's organization owns: a source
-    // or gear repository connected through the platform's (inherited)
-    // connection is refused, CONNECTION_NOT_OWNED.
+    // The organization's repository and the project's are both written on
+    // the proof of the project's organization, where their connections are
+    // readable. Only through a connection the project's organization owns:
+    // a source or gear repository connected through the platform's
+    // (inherited) connection is refused, CONNECTION_NOT_OWNED.
     let w = product
         .service
-        .scaffold_into_target(
-            wctx,
-            project_id,
-            &target.target,
-            &body.slug,
-            &files,
-            gear.open_pr,
-        )
+        .scaffold_into_target(&reached, &target.target, &body.slug, &files, gear.open_pr)
         .await
         .map_err(|e| write_problem("scaffold failed", &e))?;
     Ok(Json(ScaffoldResultDto {
@@ -1122,6 +1121,7 @@ async fn get_gdl_file(
     Query(q): Query<GdlFileQuery>,
 ) -> ApiResult<JsonBody<GdlFileDto>> {
     let project_id = q.project_id;
+    let reached = product.reach(&ctx, project_id).await?;
     let gear = q.gear.as_deref().map(str::trim).filter(|g| !g.is_empty());
     let path = q.path.as_deref().map(str::trim).filter(|p| !p.is_empty());
     if gear.is_some() == path.is_some() {
@@ -1132,7 +1132,7 @@ async fn get_gdl_file(
     let gearbox = product.gearbox()?;
     let (scope, home) = tokio::join!(
         product.scope(&ctx, project_id, false),
-        product.home(&ctx, project_id),
+        product.home(&reached, project_id),
     );
     // A repository still being cloned is read on the next ask; the corpus
     // answers meanwhile. One that cannot be read is said when nothing else
@@ -1739,27 +1739,14 @@ async fn corpus_git(
     let scope = match root.organization {
         None => None,
         Some(org) => {
-            let reaches = match request.extensions().get::<crate::org_scope::OrgAccess>() {
-                Some(access) => access.0.may_reach(&ctx, org).await,
-                None => false,
-            };
-            let octx = crate::org_scope::acting_in(&ctx, org).ok();
-            let (true, Some(octx)) = (reaches, octx) else {
+            // The core's proof that the member reaches the organization.
+            let Ok(reached) = studio_kit_ports::reach::reach(&product.hub, &ctx, org).await else {
                 return refuse(
                     StatusCode::NOT_FOUND,
                     "No such gear repository, or you are not a member of its organization.",
                 );
             };
-            let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(&product.hub));
-            super::gear_roots::scope_for(
-                gearbox,
-                &connectors,
-                &product.hub,
-                &octx,
-                Some(org),
-                false,
-            )
-            .await
+            super::gear_roots::scope_for(gearbox, &product.hub, Some(&reached), false).await
         }
     };
     let Some((url, token)) = gearbox.corpus_fetch(scope, root.source_id.as_deref()) else {
@@ -1993,6 +1980,7 @@ async fn preview_product(
     Path(project_id): Path<Uuid>,
     Json(body): Json<ProductPreviewRequest>,
 ) -> ApiResult<Response> {
+    let reached = product.reach(&ctx, project_id).await?;
     let started = std::time::Instant::now();
     let gearbox = product.gearbox()?;
     let invalid = |e: anyhow::Error| {
@@ -2016,7 +2004,7 @@ async fn preview_product(
         timed(product.service.get_project_product(&ctx, &project)),
         timed(product.scope(&ctx, project_id, false)),
         timed(product.service.write_repo(&ctx, &project)),
-        timed(product.home(&ctx, project_id)),
+        timed(product.home(&reached, project_id)),
     );
     tracing::info!(
         %project_id,
@@ -2083,7 +2071,7 @@ async fn preview_product(
     let latest = if kept {
         product
             .service
-            .latest_description(&ctx, project_id)
+            .latest_description(&reached, project_id)
             .await
             .map_err(|e| descriptions_rest::internal(&e))?
     } else {
@@ -2096,7 +2084,7 @@ async fn preview_product(
         // description would lose what the record does not hold.
         None if write && !kept => product
             .service
-            .read_project_file(&ctx, &project, &product_path)
+            .read_project_file(&reached, &project, &product_path)
             .await
             .map_err(|e| write_problem("the description could not be read", &e))?,
         None => None,
@@ -2208,7 +2196,7 @@ async fn preview_product(
         let saved = product
             .service
             .save_description(
-                &ctx,
+                &reached,
                 project_id,
                 base,
                 &product_gdl,
@@ -2252,7 +2240,7 @@ async fn preview_product(
         let (_, onto_base) = save_mode(body.open_pr, body.onto_base, share);
         let p = product
             .service
-            .publish_description(&ctx, project_id, onto_base)
+            .publish_description(&reached, project_id, onto_base)
             .await
             .map_err(|e| {
                 descriptions_rest::not_reachable(&e)
@@ -2286,7 +2274,7 @@ async fn preview_product(
         let w = product
             .service
             .write_to_project_repo(
-                &ctx,
+                &reached,
                 &project_id.to_string(),
                 branch.as_deref(),
                 &[super::scaffold::ScaffoldFile {
@@ -2586,10 +2574,11 @@ async fn create_repo(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateRepoRequest>,
 ) -> ApiResult<(StatusCode, JsonBody<CreateRepoResultDto>)> {
+    let reached = product.reach(&ctx, project_id).await?;
     let created = product
         .service
         .create_project_repo(
-            &ctx,
+            &reached,
             &project_id.to_string(),
             body.tenant,
             body.connection_id,

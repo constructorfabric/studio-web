@@ -376,7 +376,7 @@ async fn an_organization_kit_s_service_strategy_runs_a_match_and_proposes_gears(
 
     // 6. Kept under its strategy, and its proposals read back.
     let kept = connected
-        .latest(org, project, "acme_matcher")
+        .latest(&ctx(org), org, project, "acme_matcher")
         .await
         .unwrap()
         .expect("the match");
@@ -385,7 +385,7 @@ async fn an_organization_kit_s_service_strategy_runs_a_match_and_proposes_gears(
     assert_eq!(kept.strategy, "acme_matcher");
     assert!(
         connected
-            .latest(org, project, "gears_matcher")
+            .latest(&ctx(org), org, project, "gears_matcher")
             .await
             .unwrap()
             .is_none(),

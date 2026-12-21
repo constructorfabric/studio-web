@@ -2,14 +2,14 @@
 //! a product description.
 //!
 //! Read paths elsewhere stay read-only; this is where the product *writes*.
-//! Through the connection's [`Repository`] it commits the files in one commit
+//! Through the connection's [`RepositoryAccess`] it commits the files in one commit
 //! on a branch off the base branch, and optionally opens a pull request. The
 //! token stays with the connection; the provider's API is the driver's
 //! business (`connectors/github_write.rs`).
 
 use anyhow::Result;
 
-use crate::connectors::sdk::{FileToWrite, Repository};
+use studio_kit_ports::repositories::{FileToWrite, RepositoryAccess};
 
 /// One file to write into the repository.
 #[derive(Clone, Debug)]
@@ -31,7 +31,7 @@ pub struct ScaffoldWrite {
 /// back into `base_branch`, or return the one already open. `pr_body` is the
 /// pull request's text; `None` is the scaffold's.
 pub async fn write_scaffold(
-    repo: &Repository,
+    repo: &dyn RepositoryAccess,
     base_branch: &str,
     branch: &str,
     files: &[ScaffoldFile],
@@ -56,7 +56,7 @@ pub async fn write_scaffold(
 /// leaving a repository writes (ADR-0044 Extract).
 #[allow(clippy::too_many_arguments)]
 pub async fn write_changes(
-    repo: &Repository,
+    repo: &dyn RepositoryAccess,
     base_branch: &str,
     branch: &str,
     files: &[ScaffoldFile],

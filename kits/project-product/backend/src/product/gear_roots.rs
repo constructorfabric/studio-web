@@ -4,11 +4,14 @@
 //! platform's are the ones the root tenant holds; an organization's own are
 //! the ones it holds itself (phase 3). The engine reads the platform's
 //! together, in the order they were added, and an organization's corpus is
-//! the platform's followed by its own. Listing them needs a caller's security
-//! context, so they are read on the way into a request that may use the
-//! engine -- the platform's by this layer, on every engine route of this gear
-//! and the catalogue's, an organization's by [`scope_for`], when a request
-//! names it -- at most once a minute; a change is checked out on the next use.
+//! the platform's followed by its own. They are read through the core's
+//! repository port (`studio_kit_ports::repositories`): the platform's as the
+//! core reads its own root's (`platform_gear_repositories`), an
+//! organization's on the core's proof that the caller reaches it. They are
+//! read on the way into a request that may use the engine -- the platform's
+//! by this layer, on every engine route of this gear and the catalogue's, an
+//! organization's by [`scope_for`], when a request names it -- at most once a
+//! minute; a change is checked out on the next use.
 //! Only a first read of the platform's list, and of an organization's own
 //! list, is waited for; a due one, and every read of an organization's
 //! projects, runs in the background while the request is served from the
@@ -21,13 +24,15 @@ use std::time::Duration;
 use axum::extract::Request;
 use axum::middleware::Next;
 use axum::response::Response;
+use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::gearbox::{CorpusSource, GearRoot, Gearbox, Scope};
-use crate::connectors::sdk::{Connectors, GearRepositorySource};
 use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+use studio_kit_ports::reach::Reached;
+use studio_kit_ports::repositories::{GearRepositorySource, Repositories};
 
 /// The routes whose handlers may run the engine.
 const ENGINE_ROUTES: [&str; 2] = ["/studio-product/", "/studio-components-catalog/"];
@@ -66,11 +71,9 @@ pub fn root_of(r: GearRepositorySource) -> GearRoot {
     }
 }
 
-/// `ctx`'s subject acting in `tenant`, where the gear repositories read are
-/// held: the root for the platform's, an organization for its own.
-fn acting_in(ctx: &SecurityContext, tenant: Uuid) -> anyhow::Result<SecurityContext> {
-    crate::org_scope::acting_in(ctx, tenant)
-        .map_err(|e| anyhow::anyhow!("cannot read the gear repositories of {tenant}: {e}"))
+/// The core's repository port, when studio-connector has published it.
+fn repositories(hub: &ClientHub) -> Option<Arc<dyn Repositories>> {
+    hub.get::<dyn Repositories>().ok()
 }
 
 /// The engine's status, asked with `?refresh=true`: the Sources page asks so
@@ -81,35 +84,19 @@ const STATUS_ROUTE: &str = "/studio-product/v1/gearbox";
 /// publishes it, and this gear's `init` may run first.
 const WARM_UP_WAIT: Duration = Duration::from_secs(30);
 
-/// The subject the warm-up reads the platform's gear repositories as: the
-/// gear's own, the one its explanations are written with.
-fn service_context() -> anyhow::Result<SecurityContext> {
-    SecurityContext::builder()
-        .subject_id(super::explanations::SERVICE_SUBJECT_ID)
-        .subject_type("service")
-        .subject_tenant_id(PLATFORM_ROOT_TENANT)
-        .token_scopes(vec!["*".to_owned()])
-        .build()
-        .map_err(|e| anyhow::anyhow!("studio-product: cannot build a service context: {e}"))
-}
-
 /// Read the platform's list into the engine, then load its corpus, at start.
 /// Warming the deployment's corpus alone, as before, was a clone the first
 /// request threw away as soon as it read the platform's repositories in its
 /// place. When the list cannot be read here the first request reads it, as
 /// it did before.
-pub async fn warm_up(gearbox: &Gearbox, connectors: &Connectors) {
+pub async fn warm_up(gearbox: &Gearbox, hub: &ClientHub) {
     let deadline = tokio::time::Instant::now() + WARM_UP_WAIT;
-    while connectors.get().is_none() && tokio::time::Instant::now() < deadline {
+    while repositories(hub).is_none() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    if connectors.get().is_some() {
+    if repositories(hub).is_some() {
         let _reading = gearbox.roots_reading().lock().await;
-        let read = match service_context() {
-            Ok(ctx) => read_platform(gearbox, connectors, &ctx).await,
-            Err(e) => Err(e),
-        };
-        if let Err(e) = read {
+        if let Err(e) = read_platform(gearbox, hub).await {
             warn!(error = %format!("{e:#}"), "studio-product: the platform's gear repositories could not be read at start; the first request reads them");
         }
     }
@@ -123,19 +110,13 @@ pub async fn warm_up(gearbox: &Gearbox, connectors: &Connectors) {
     }
 }
 
-/// The platform's gear repositories, read into the engine.
-async fn read_platform(
-    gearbox: &Gearbox,
-    connectors: &Connectors,
-    ctx: &SecurityContext,
-) -> anyhow::Result<()> {
-    let Some(service) = connectors.get() else {
+/// The platform's gear repositories, read into the engine: the root's own,
+/// as the core reads them for the platform (no caller acts in the root).
+async fn read_platform(gearbox: &Gearbox, hub: &ClientHub) -> anyhow::Result<()> {
+    let Some(repositories) = repositories(hub) else {
         return Ok(());
     };
-    let root = acting_in(ctx, PLATFORM_ROOT_TENANT)?;
-    let list = service
-        .gear_repositories(&root, PLATFORM_ROOT_TENANT)
-        .await?;
+    let list = repositories.platform_gear_repositories().await?;
     gearbox.use_repositories(list.into_iter().map(root_of).collect());
     Ok(())
 }
@@ -143,7 +124,7 @@ async fn read_platform(
 /// Read the platform's gear repositories into the engine, when due or when
 /// `now`, and wait for it. One read runs at a time: a request that arrives
 /// during one waits for it and then finds the list read.
-pub async fn refresh(gearbox: &Gearbox, connectors: &Connectors, ctx: &SecurityContext, now: bool) {
+pub async fn refresh(gearbox: &Gearbox, hub: &ClientHub, now: bool) {
     if !now && !gearbox.roots_due() {
         return;
     }
@@ -151,7 +132,7 @@ pub async fn refresh(gearbox: &Gearbox, connectors: &Connectors, ctx: &SecurityC
     if !now && !gearbox.roots_due() {
         return;
     }
-    if let Err(e) = read_platform(gearbox, connectors, ctx).await {
+    if let Err(e) = read_platform(gearbox, hub).await {
         // Keep the roots there are; the next request tries again.
         gearbox.mark_roots_checked();
         warn!(error = %format!("{e:#}"), "studio-product: the platform's gear repositories could not be read");
@@ -160,7 +141,7 @@ pub async fn refresh(gearbox: &Gearbox, connectors: &Connectors, ctx: &SecurityC
 
 /// [`refresh`] on a task of its own: the request goes on with the list there
 /// is. Nothing is started while a read is running.
-fn refresh_in_background(gearbox: Arc<Gearbox>, connectors: Connectors, ctx: SecurityContext) {
+fn refresh_in_background(gearbox: Arc<Gearbox>, hub: Arc<ClientHub>) {
     tokio::spawn(async move {
         let Ok(_reading) = gearbox.roots_reading().try_lock() else {
             return;
@@ -168,7 +149,7 @@ fn refresh_in_background(gearbox: Arc<Gearbox>, connectors: Connectors, ctx: Sec
         if !gearbox.roots_due() {
             return;
         }
-        if let Err(e) = read_platform(&gearbox, &connectors, &ctx).await {
+        if let Err(e) = read_platform(&gearbox, &hub).await {
             gearbox.mark_roots_checked();
             warn!(error = %format!("{e:#}"), "studio-product: the platform's gear repositories could not be read");
         }
@@ -185,27 +166,6 @@ fn org_roots(listed: Vec<GearRepositorySource>, project_roots: Vec<GearRoot>) ->
         .collect();
     roots.extend(fresh);
     roots
-}
-
-/// What stands when organization `org`'s projects cannot be read at all: the
-/// roots and product files read last time -- not none, which would drop
-/// every project's gears -- and the reason, logged and said beside them.
-fn projects_not_read(
-    gearbox: &Gearbox,
-    org: Uuid,
-    e: &anyhow::Error,
-) -> super::project_roots::OrgProjects {
-    let reason = format!("the organization's projects could not be read: {e:#}");
-    warn!(organization_id = %org, %reason, "studio-product: the organization's project roots were not read");
-    super::project_roots::OrgProjects {
-        roots: gearbox.org_project_roots(org),
-        files: gearbox.project_files_of(org),
-        unreadable: vec![super::project_roots::UnreadableSource {
-            project_id: None,
-            source: super::project_roots::ORGANIZATION_PROJECTS.to_owned(),
-            reason,
-        }],
-    }
 }
 
 /// What an organization's projects say while their first read runs: their
@@ -234,27 +194,16 @@ const PROJECTS_READING: &str =
 /// Read organization `org`'s gear repositories and its projects' own roots
 /// and product files into the engine: the slow part is the projects', a
 /// clone or fetch of each repository (bounded by `project_roots`' deadline).
-async fn read_org(
-    gearbox: &Arc<Gearbox>,
-    connectors: &Connectors,
-    hub: &Arc<toolkit::client_hub::ClientHub>,
-    ctx: &SecurityContext,
-    org: Uuid,
-) {
-    let Some(service) = connectors.get() else {
+async fn read_org(gearbox: &Arc<Gearbox>, hub: &Arc<ClientHub>, reached: &Reached) {
+    let Some(repositories) = repositories(hub) else {
         return;
     };
+    let org = reached.tenant();
     let started = std::time::Instant::now();
-    let listed = match acting_in(ctx, org) {
-        Ok(octx) => service.gear_repositories(&octx, org).await,
-        Err(e) => Err(e),
-    };
+    let listed = repositories.gear_repositories(reached).await;
     // Its projects' own gears too: the directories their product.gdl
     // names, read from the repositories they are already connected by.
-    let read = match acting_in(ctx, org) {
-        Ok(octx) => super::project_roots::read(gearbox, connectors, hub, &octx, org).await,
-        Err(e) => projects_not_read(gearbox, org, &e),
-    };
+    let read = super::project_roots::read(gearbox, hub, reached).await;
     let project_roots = read.roots;
     gearbox.use_project_files(org, read.files);
     gearbox.use_unreadable_sources(org, read.unreadable);
@@ -271,19 +220,12 @@ async fn read_org(
 /// Organization `org`'s own gear repositories read now, beside the project
 /// roots read last time: what `?refresh=true` needs to show a repository just
 /// added, without waiting for every project's repository to be fetched.
-async fn list_org_now(
-    gearbox: &Gearbox,
-    connectors: &Connectors,
-    ctx: &SecurityContext,
-    org: Uuid,
-) {
-    let Some(service) = connectors.get() else {
+async fn list_org_now(gearbox: &Gearbox, hub: &ClientHub, reached: &Reached) {
+    let Some(repositories) = repositories(hub) else {
         return;
     };
-    let listed = match acting_in(ctx, org) {
-        Ok(octx) => service.gear_repositories(&octx, org).await,
-        Err(e) => Err(e),
-    };
+    let org = reached.tenant();
+    let listed = repositories.gear_repositories(reached).await;
     match listed {
         Ok(list) => {
             gearbox.use_org_repositories(org, org_roots(list, gearbox.org_project_roots(org)));
@@ -297,7 +239,7 @@ async fn list_org_now(
 /// The scope a request about organization `org` reads, with the
 /// organization's own gear repositories read into the engine when due (or
 /// `now`). The platform's root and no organization are the platform's scope.
-/// The caller has already shown that `ctx` reaches `org`.
+/// `org` is the core's proof that the caller reaches the organization.
 ///
 /// A read of the projects runs on a task of its own, one per organization at
 /// a time, and the request serves the roots there are -- on studio-dev a read
@@ -309,14 +251,13 @@ async fn list_org_now(
 /// lands, its sources say they are being read ([`projects_reading`]).
 pub async fn scope_for(
     gearbox: &Arc<Gearbox>,
-    connectors: &Connectors,
-    hub: &Arc<toolkit::client_hub::ClientHub>,
-    ctx: &SecurityContext,
-    org: Option<Uuid>,
+    hub: &Arc<ClientHub>,
+    org: Option<&Reached>,
     now: bool,
 ) -> Scope {
-    let org = org.filter(|o| *o != PLATFORM_ROOT_TENANT)?;
-    if connectors.get().is_none() {
+    let reached = org.filter(|o| o.tenant() != PLATFORM_ROOT_TENANT)?;
+    let org = reached.tenant();
+    if repositories(hub).is_none() {
         return Some(org);
     }
     let first = !gearbox.org_roots_ever_read(org);
@@ -325,23 +266,18 @@ pub async fn scope_for(
         return Some(org);
     }
     if first || now {
-        list_org_now(gearbox, connectors, ctx, org).await;
+        list_org_now(gearbox, hub, reached).await;
     }
     if first {
         // Replaced by whatever the read below finds, failures included.
         gearbox.use_unreadable_sources(org, vec![projects_reading()]);
     }
-    let (gearbox, connectors, hub, ctx) = (
-        Arc::clone(gearbox),
-        connectors.clone(),
-        Arc::clone(hub),
-        ctx.clone(),
-    );
+    let (gearbox, hub, reached) = (Arc::clone(gearbox), Arc::clone(hub), reached.clone());
     tokio::spawn(async move {
         let Some(_reading) = gearbox.claim_org_read(org) else {
             return;
         };
-        read_org(&gearbox, &connectors, &hub, &ctx, org).await;
+        read_org(&gearbox, &hub, &reached).await;
     });
     Some(org)
 }
@@ -351,7 +287,7 @@ pub async fn scope_for(
 /// in the background while the request goes on with the list there is.
 pub async fn layer(
     gearbox: Arc<Gearbox>,
-    connectors: Connectors,
+    hub: Arc<ClientHub>,
     request: Request,
     next: Next,
 ) -> Response {
@@ -362,12 +298,12 @@ pub async fn layer(
             .query()
             .is_some_and(|q| q.split('&').any(|kv| kv == "refresh=true"));
     if ENGINE_ROUTES.iter().any(|p| path.starts_with(p))
-        && let Some(ctx) = request.extensions().get::<SecurityContext>()
+        && request.extensions().get::<SecurityContext>().is_some()
     {
         if now || !gearbox.roots_ever_read() {
-            refresh(&gearbox, &connectors, ctx, now).await;
+            refresh(&gearbox, &hub, now).await;
         } else if gearbox.roots_due() {
-            refresh_in_background(Arc::clone(&gearbox), connectors.clone(), ctx.clone());
+            refresh_in_background(Arc::clone(&gearbox), Arc::clone(&hub));
         }
     }
     next.run(request).await
@@ -425,32 +361,6 @@ mod tests {
             corpus_id: "gears-rust".into(),
             refresh: Duration::from_secs(600),
         }))
-    }
-
-    #[test]
-    fn projects_not_read_keep_their_roots_and_say_why() {
-        let gearbox = gearbox();
-        let org = Uuid::from_u128(0x0b);
-        let project_root = GearRoot {
-            subdir: Some("shop-backend".to_owned()),
-            ..root_of(repository("shop-backend"))
-        };
-        gearbox.use_org_repositories(org, vec![project_root]);
-        let read = projects_not_read(&gearbox, org, &anyhow::anyhow!("no scope for {org}"));
-        assert_eq!(read.roots.len(), 1, "the last roots stand, not none");
-        assert_eq!(read.unreadable.len(), 1);
-        assert_eq!(
-            read.unreadable[0].source,
-            super::super::project_roots::ORGANIZATION_PROJECTS
-        );
-        assert!(read.unreadable[0].reason.contains("no scope for"));
-        gearbox.use_unreadable_sources(org, read.unreadable.clone());
-        assert_eq!(gearbox.unreadable_sources_of(org), read.unreadable);
-        assert!(
-            gearbox
-                .unreadable_sources_of(Uuid::from_u128(0x0c))
-                .is_empty()
-        );
     }
 
     #[test]

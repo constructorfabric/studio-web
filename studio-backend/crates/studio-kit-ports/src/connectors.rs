@@ -384,6 +384,21 @@ pub trait ConnectionCatalog: Send + Sync + 'static {
         tenant: Uuid,
         id: Uuid,
     ) -> anyhow::Result<(ConnectionInfo, ConnectionAuth)>;
+
+    /// The connections the catalogue lists from `tenant` (its own, else the
+    /// nearest tenant above it that keeps one), read as `ctx`, each with its
+    /// options: what a gear picks one connection of a kind by (an
+    /// `assembly-service` connection's `strategy`,
+    /// [`crate::assembly::SERVICE_STRATEGY_OPTION`]). Provided as none, so a
+    /// catalogue written before it still builds.
+    async fn list(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> anyhow::Result<Vec<(ConnectionInfo, BTreeMap<String, String>)>> {
+        let _ = (ctx, tenant);
+        Ok(Vec::new())
+    }
 }
 
 /* ── A provider's driver ── */

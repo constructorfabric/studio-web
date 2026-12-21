@@ -14,11 +14,12 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::ProductService;
-use crate::connectors::sdk::{FileToWrite, Repository};
 use crate::product::descriptions::{
     self, DescriptionStore, NewRevision, Revision, SOURCE_MIGRATED, Saved,
 };
 use crate::product::sources_lock;
+use studio_kit_ports::reach::Reached;
+use studio_kit_ports::repositories::{FileToWrite, RepositoryAccess};
 
 /// Who a revision Studio took itself is by.
 pub const STUDIO_AUTHOR: &str = "studio";
@@ -148,9 +149,10 @@ impl ProductService {
     /// (ADR-0053 §5); one that never saved any has none.
     pub async fn latest_description(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         project: Uuid,
     ) -> anyhow::Result<Option<Revision>> {
+        let ctx = reached.acting();
         let store = self.store()?;
         let tenant = self.description_tenant(ctx, project).await?;
         if let Some(latest) = store.latest(tenant, project).await? {
@@ -168,7 +170,7 @@ impl ProductService {
             return Ok(None);
         };
         let text = match self
-            .read_project_file_at(ctx, &project.to_string(), &path, Some(&at))
+            .read_project_file_at(reached, &project.to_string(), &path, Some(&at))
             .await
         {
             Ok(Some(text)) if descriptions::checked_text(&text).is_ok() => text,
@@ -229,13 +231,14 @@ impl ProductService {
     /// that names nothing builds it.
     pub async fn save_description(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         project: Uuid,
         base: Option<i64>,
         text: &str,
         source: &str,
         path: Option<&str>,
     ) -> anyhow::Result<Saved> {
+        let ctx = reached.acting();
         let author = ctx.subject_id().to_string();
         let record = self
             .get_project_product(ctx, &project.to_string())
@@ -286,7 +289,7 @@ impl ProductService {
             // revision unpinned: a dev build still builds it, a protected
             // one says so.
             let lock = self
-                .lock_sources(ctx, project, &declared, &product_path, &sources)
+                .lock_sources(reached, project, &declared, &product_path, &sources)
                 .await;
             match self
                 .store()?
@@ -324,10 +327,11 @@ impl ProductService {
     /// call for nothing.
     pub async fn repository_change(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         project: Uuid,
         latest: Option<&Revision>,
     ) -> Option<RepositoryChange> {
+        let ctx = reached.acting();
         let record = self
             .get_project_product(ctx, &project.to_string())
             .await
@@ -337,9 +341,12 @@ impl ProductService {
         let published = record.get("published")?;
         let path = description_path(Some(&record))?;
         let published_sha = published.get("sha256").and_then(Value::as_str);
-        let target = self.publish_target(ctx, &project.to_string()).await.ok()?;
+        let target = self
+            .publish_target(reached, &project.to_string())
+            .await
+            .ok()?;
         let text = self
-            .read_project_file_at(ctx, &project.to_string(), &path, None)
+            .read_project_file_at(reached, &project.to_string(), &path, None)
             .await
             .ok()
             .flatten()?;
@@ -358,12 +365,13 @@ impl ProductService {
     /// revision it was.
     pub async fn publish_description(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         project: Uuid,
         onto_base: bool,
     ) -> anyhow::Result<Publication> {
+        let ctx = reached.acting();
         let latest = self
-            .latest_description(ctx, project)
+            .latest_description(reached, project)
             .await?
             .ok_or_else(|| anyhow!("the project has no description to publish yet"))?;
         let key = project.to_string();
@@ -377,10 +385,9 @@ impl ProductService {
             .ok_or_else(|| anyhow!("the project's product has no id yet"))?;
         let path = description_path(record.as_ref())
             .unwrap_or_else(|| crate::product::gearbox::product_gdl_path(&product_id));
-        let target = self.publish_target(ctx, &key).await?;
-        self.ensure_owned(ctx, super::scope_of(ctx, &key), &target)
-            .await?;
-        let repo = self.open_target(ctx, &target, None).await?;
+        let target = self.publish_target(reached, &key).await?;
+        self.ensure_owned(reached, &target).await?;
+        let repo = self.open_target(reached, &target, None).await?;
         let message = format!(
             "product: describe {product_id} (Studio revision {})",
             latest.revision
@@ -469,9 +476,10 @@ impl ProductService {
     /// description (ADR-0053 §5). Nothing is deleted here.
     pub async fn old_product_branches(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         project: Uuid,
     ) -> anyhow::Result<Vec<OldBranch>> {
+        let ctx = reached.acting();
         let key = project.to_string();
         let record = self.get_project_product(ctx, &key).await?.map(|n| n.value);
         let keep = record
@@ -480,10 +488,9 @@ impl ProductService {
             .and_then(Value::as_str)
             .map(publish_branch);
         let path = description_path(record.as_ref());
-        let target = self.publish_target(ctx, &key).await?;
-        self.ensure_owned(ctx, super::scope_of(ctx, &key), &target)
-            .await?;
-        let repo = self.open_target(ctx, &target, None).await?;
+        let target = self.publish_target(reached, &key).await?;
+        self.ensure_owned(reached, &target).await?;
+        let repo = self.open_target(reached, &target, None).await?;
         let held: std::collections::HashSet<String> = self
             .description_revisions(ctx, project, 500)
             .await
@@ -504,7 +511,7 @@ impl ProductService {
                 .and_then(|p| p.url);
             let mut holds = false;
             if let Some(path) = &path
-                && let Ok(at) = self.open_target(ctx, &target, Some(&commit_sha)).await
+                && let Ok(at) = self.open_target(reached, &target, Some(&commit_sha)).await
                 && let Ok(Some(file)) = at.read_file(path).await
             {
                 holds = held.contains(&descriptions::digest(&file.text));
@@ -523,23 +530,20 @@ impl ProductService {
     /// default branch when `None`).
     async fn open_target(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         target: &studio_kit_ports::project::RepositoryTarget,
         git_ref: Option<&str>,
-    ) -> anyhow::Result<Repository> {
-        let connectors = self
-            .connector_service()
-            .ok_or_else(|| anyhow!("connectors service unavailable"))?;
-        Repository::open(
-            &connectors,
-            ctx,
-            target.tenant,
-            target.connection_id,
-            "github",
-            &target.repo,
-            git_ref,
-        )
-        .await
+    ) -> anyhow::Result<Arc<dyn RepositoryAccess>> {
+        self.repositories()?
+            .open(
+                reached,
+                target.tenant,
+                target.connection_id,
+                "github",
+                &target.repo,
+                git_ref,
+            )
+            .await
     }
 
     /// The text of `path` in the project's repository at `git_ref` (the
@@ -549,18 +553,18 @@ impl ProductService {
     /// saying so.
     pub async fn read_project_file_at(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         project_id: &str,
         path: &str,
         git_ref: Option<&str>,
     ) -> anyhow::Result<Option<String>> {
+        let ctx = reached.acting();
         // Where it was published, else the home source it travels with.
-        let target = match self.publish_target(ctx, project_id).await {
+        let target = match self.publish_target(reached, project_id).await {
             Ok(t) => t,
-            Err(_) => self.home_target(ctx, project_id).await?,
+            Err(_) => self.home_target(reached, project_id).await?,
         };
-        self.ensure_owned(ctx, super::scope_of(ctx, project_id), &target)
-            .await?;
+        self.ensure_owned(reached, &target).await?;
         let checkout = self.project_checkout(ctx, project_id, &target.repo).await?;
         let Some(at) = git_ref.map(str::trim).filter(|r| !r.is_empty()) else {
             return checkout.read_file(path).await;
@@ -582,7 +586,7 @@ impl ProductService {
     /// that cannot be read in time is left unpinned.
     pub(crate) async fn lock_sources(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         project: Uuid,
         declared: &[sources_lock::GdlSource],
         product_path: &str,
@@ -601,7 +605,7 @@ impl ProductService {
                     source.branch.as_deref().unwrap_or("")
                 );
                 if !heads.contains_key(&key) {
-                    let head = self.head_of_source(ctx, project, source).await;
+                    let head = self.head_of_source(reached, project, source).await;
                     heads.insert(key.clone(), head);
                 }
                 locked.commit = heads.get(&key).cloned().flatten();
@@ -614,18 +618,18 @@ impl ProductService {
     /// The commit at the head of `source`'s branch, through its connection.
     async fn head_of_source(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         project: Uuid,
         source: studio_kit_ports::sources::ProjectSource,
     ) -> Option<String> {
         let repo_name = source.full_path.clone();
         let connection = source.connection_id;
-        let Some(target) = self.source_as_target(ctx, project, source).await else {
+        let Some(target) = self.source_as_target(reached, project, source).await else {
             tracing::warn!(%project, repo = %repo_name, ?connection, "studio-product: a source's connection is not one the project can use, so its head is not pinned");
             return None;
         };
         let read = async {
-            let repo = self.open_target(ctx, &target, None).await?;
+            let repo = self.open_target(reached, &target, None).await?;
             repo.head_of(&target.base_branch).await
         };
         match tokio::time::timeout(std::time::Duration::from_secs(8), read).await {

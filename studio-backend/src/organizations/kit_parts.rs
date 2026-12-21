@@ -25,7 +25,7 @@
 
 // The parts are the project port's (`studio_kit_ports::project`), which a
 // kit's crate registers too; re-exported here, where the core named them.
-pub use studio_kit_ports::project::{PathStage, ProjectKitParts};
+pub use studio_kit_ports::project::ProjectKitParts;
 
 fn registered() -> impl Iterator<Item = &'static ProjectKitParts> {
     inventory::iter::<ProjectKitParts>.into_iter()

@@ -7,8 +7,8 @@ use studio_kit_ports::reach::Reached;
 use toolkit::client_hub::ClientHub;
 
 use super::port::{GearWrites, NewGear, ProjectRepositories, RepositoryTarget, ScaffoldFailure};
-use crate::organizations::port::{
-    CreationStep, CreationStepRun, MadeRepo, Plan, StepDone, StepError, creation_retry as retry,
+use studio_kit_ports::creation::{
+    CreationStep, CreationStepRun, MadeRepo, Plan, StepDone, StepError, retry,
 };
 
 inventory::submit! {
@@ -45,8 +45,7 @@ impl CreationStepRun for RepositoryStep {
             .get::<dyn ProjectRepositories>()
             .map_err(|_| StepError::Fail("studio-product is not in this deployment".to_string()))?;
         // The organization's connection, as the service in the organization:
-        // the core's proof of it.
-        let ctx = org.acting().clone();
+        // the core's proof of it, which every call below acts on.
         let made_from = |t: RepositoryTarget, clone_url: Option<String>| MadeRepo {
             clone_url: clone_url.unwrap_or_else(|| format!("https://github.com/{}", t.repo)),
             full_name: t.repo,
@@ -56,7 +55,7 @@ impl CreationStepRun for RepositoryStep {
         };
         // A repository an earlier attempt recorded is the one.
         if let Some(t) = repos
-            .gear_repository(&ctx, plan.project_id)
+            .gear_repository(org, plan.project_id)
             .await
             .map_err(|e| retry("the project's repository cannot be read", e))?
         {
@@ -74,7 +73,7 @@ impl CreationStepRun for RepositoryStep {
                     .unwrap_or_else(|| "main".to_string()),
             };
             repos
-                .attach(&ctx, plan.project_id, &target)
+                .attach(org, plan.project_id, &target)
                 .await
                 .map_err(|e| retry("the repository could not be attached", e))?;
             return Ok(StepDone::Repository(made_from(target, r.clone_url.clone())));
@@ -82,7 +81,7 @@ impl CreationStepRun for RepositoryStep {
         let name = r.name.clone().unwrap_or_default();
         let made = repos
             .create(
-                &ctx,
+                org,
                 plan.project_id,
                 r.holder,
                 Some(r.connection_id),

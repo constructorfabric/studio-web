@@ -20,10 +20,12 @@ use super::driver::{
     Holder,
 };
 
-pub const PROVIDER: &str = "assembly-service";
+/// The ports' name for it (`studio_kit_ports::assembly`), which a kit's
+/// gear finds a strategy's service by.
+pub const PROVIDER: &str = studio_kit_ports::assembly::SERVICE_PROVIDER;
 
 /// The option naming the strategy a connection serves.
-pub const STRATEGY_OPTION: &str = "strategy";
+pub const STRATEGY_OPTION: &str = studio_kit_ports::assembly::SERVICE_STRATEGY_OPTION;
 
 pub struct AssemblyServiceDriver {
     http: reqwest::Client,

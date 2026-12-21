@@ -76,7 +76,7 @@ pub fn corpus_source_id() -> &'static str {
 /// `our-gears`), else `gears-rust`. A gear repository connection derives its
 /// id the same way (the gear repository connector's `normalize_options`).
 pub fn deployment_source_id(explicit: Option<&str>, corpus_url: &str) -> String {
-    use crate::connectors::sdk::is_source_id;
+    use studio_kit_ports::repositories::is_source_id;
     if let Some(id) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
         if is_source_id(id) {
             return id.to_owned();

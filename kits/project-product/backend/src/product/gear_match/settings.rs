@@ -95,15 +95,13 @@ impl SettingsAuthority for HubAuthority {
     }
 
     async fn is_platform_admin(&self, ctx: &SecurityContext) -> bool {
+        // The core's one spelling of the rule (`OrgAuthority`, studio-user's).
         match self
             .0
-            .get_scoped::<dyn crate::user_profile::OrganizationReader>(&ClientScope::gts_id(
+            .get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(&ClientScope::gts_id(
                 studio_kit_ports::org::IDENTITY_INSTANCE_ID,
             )) {
-            Ok(reader) => reader
-                .is_platform_admin(&ctx.subject_id().to_string())
-                .await
-                .unwrap_or(false),
+            Ok(authority) => authority.may_administer_platform(ctx).await,
             Err(_) => false,
         }
     }

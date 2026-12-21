@@ -133,7 +133,12 @@ impl TaskHandler for GearMatchTask {
                 // the projects' roots take longer than a request may.
                 if body.get("gears").is_none() {
                     ctx.progress("reading the organization's gears").await;
-                    let own = self.matches.organization_gears(&ctx.security, tenant).await;
+                    // On the run's proof of its organization (the core's);
+                    // a run without one (a test's) sends none.
+                    let own = match ctx.reach.as_ref() {
+                        Some(run) => self.matches.organization_gears(run.home()).await,
+                        None => Vec::new(),
+                    };
                     if !own.is_empty() {
                         body["gears"] = Value::Array(own);
                     }

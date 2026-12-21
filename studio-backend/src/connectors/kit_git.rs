@@ -165,6 +165,28 @@ impl ConnectionCatalog for ServiceCatalog {
         };
         Ok((info(located, &c), auth))
     }
+
+    async fn list(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> anyhow::Result<Vec<(ConnectionInfo, std::collections::BTreeMap<String, String>)>> {
+        Ok(self
+            .0
+            .list(ctx, tenant)
+            .await?
+            .into_iter()
+            .map(|c| {
+                // Listed from `tenant` without saying which catalogue it was.
+                let located = if c.owner_tenant_id.is_nil() {
+                    tenant
+                } else {
+                    c.owner_tenant_id
+                };
+                (info(located, &c), c.options.clone())
+            })
+            .collect())
+    }
 }
 
 struct ServiceGit(Arc<ConnectorService>);

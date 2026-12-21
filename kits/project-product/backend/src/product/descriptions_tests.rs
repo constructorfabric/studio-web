@@ -166,12 +166,14 @@ async fn another_tenant_sees_none_of_it() {
     assert_eq!(store.latest(Uuid::new_v4(), project).await.unwrap(), None);
 }
 
-fn acting_in(tenant: Uuid) -> toolkit_security::SecurityContext {
-    toolkit_security::SecurityContext::builder()
+/// The core's proof that a caller reaches `tenant`, acting there.
+fn acting_in(tenant: Uuid) -> studio_kit_ports::reach::Reached {
+    let caller = toolkit_security::SecurityContext::builder()
         .subject_id(Uuid::from_u128(7))
         .subject_tenant_id(tenant)
         .build()
-        .unwrap()
+        .unwrap();
+    studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), &caller, tenant).unwrap()
 }
 
 /// One project has one description, whichever tenant the request acts in:
@@ -181,10 +183,9 @@ fn acting_in(tenant: Uuid) -> toolkit_security::SecurityContext {
 #[tokio::test]
 async fn one_project_has_one_description_whichever_tenant_asks() {
     use crate::product::service::ProductService;
-    let service = ProductService::new(
-        Arc::new(studio_kit_ports::catalog_graph::MemorySink::default()),
-        crate::connectors::sdk::Connectors::new(Arc::new(toolkit::client_hub::ClientHub::new())),
-    );
+    let service = ProductService::new(Arc::new(
+        studio_kit_ports::catalog_graph::MemorySink::default(),
+    ));
     service.set_descriptions(store().await);
     let (organization, home, project) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     service.set_project_organization(project, organization);

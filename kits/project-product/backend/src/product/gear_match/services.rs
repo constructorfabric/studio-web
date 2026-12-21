@@ -60,30 +60,26 @@ impl MatcherDirectory for ConnectionDirectory {
         org: Uuid,
         strategy: &str,
     ) -> Result<Option<Arc<dyn Matcher>>, String> {
-        use crate::connectors::sdk::{
-            ASSEMBLY_SERVICE_PROVIDER, ASSEMBLY_SERVICE_STRATEGY_OPTION, Connectors,
-        };
-        let Some(service) = Connectors::new(Arc::clone(&self.hub)).get() else {
+        use studio_kit_ports::assembly::{SERVICE_PROVIDER, SERVICE_STRATEGY_OPTION};
+        use studio_kit_ports::connectors::ConnectionCatalog;
+        let Ok(catalog) = self.hub.get::<dyn ConnectionCatalog>() else {
             return Ok(None);
         };
-        let list = service
+        let list = catalog
             .list(ctx, org)
             .await
             .map_err(|e| format!("the organization's connections could not be read: {e:#}"))?;
         // An organization's or workspace's connection, never a person's own:
         // a match runs for everybody in the project.
-        let Some(c) = list.into_iter().find(|c| {
-            c.provider == ASSEMBLY_SERVICE_PROVIDER
+        let Some((c, _)) = list.into_iter().find(|(c, options)| {
+            c.provider == SERVICE_PROVIDER
                 && c.scope != "personal"
-                && c.options
-                    .get(ASSEMBLY_SERVICE_STRATEGY_OPTION)
-                    .map(String::as_str)
-                    == Some(strategy)
+                && options.get(SERVICE_STRATEGY_OPTION).map(String::as_str) == Some(strategy)
         }) else {
             return Ok(None);
         };
-        let (_, auth, _) = service
-            .driver_and_auth(ctx, org, c.id)
+        let (_, auth) = catalog
+            .open(ctx, org, c.id)
             .await
             .map_err(|e| format!("the `{strategy}` service's secret could not be read: {e:#}"))?;
         Ok(Some(Arc::new(HttpMatcher::connected(
@@ -92,16 +88,4 @@ impl MatcherDirectory for ConnectionDirectory {
             self.timeout_secs,
         ))))
     }
-}
-
-/// The identity a match reads the organization's connections with when no
-/// person is asking (its run, a reconciliation).
-pub fn service_context(org: Uuid) -> Option<SecurityContext> {
-    SecurityContext::builder()
-        .subject_id(crate::organizations::SERVICE_SUBJECT_ID)
-        .subject_type("service")
-        .subject_tenant_id(org)
-        .token_scopes(vec!["*".to_owned()])
-        .build()
-        .ok()
 }

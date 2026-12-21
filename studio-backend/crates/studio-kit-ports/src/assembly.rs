@@ -21,6 +21,15 @@ use crate::claims::KitRefused;
 /// gears-matcher service's.
 pub const STRATEGY_CONTRACTS: &[&str] = &["gears-matcher/v1"];
 
+/// The connector provider a strategy's service is connected with (the core's
+/// studio-connector driver of that name): its address and secret, never the
+/// manifest.
+pub const SERVICE_PROVIDER: &str = "assembly-service";
+
+/// The option of a [`SERVICE_PROVIDER`] connection naming the strategy it
+/// serves.
+pub const SERVICE_STRATEGY_OPTION: &str = "strategy";
+
 /// A way of assembling a product that a kit provides: its manifest's
 /// `assembly_strategy`.
 #[derive(Clone, Debug, PartialEq, Eq)]

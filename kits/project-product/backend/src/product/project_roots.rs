@@ -19,12 +19,12 @@ use std::sync::Arc;
 
 use futures_util::StreamExt;
 use toolkit::client_hub::ClientHub;
-use toolkit_security::SecurityContext;
 use tracing::warn;
 use uuid::Uuid;
 
 use super::gearbox::{CorpusSource, GearRoot, Gearbox, ProjectFile, checkout_dir};
-use crate::connectors::sdk::Connectors;
+use studio_kit_ports::reach::Reached;
+use studio_kit_ports::repositories::Repositories;
 
 /// The file a project's product is read from, at its repository's root.
 pub const PRODUCT_FILE: &str = "product.gdl";
@@ -193,13 +193,8 @@ const READ_DEADLINE: std::time::Duration = std::time::Duration::from_secs(25);
 /// gears nor makes the next refresh a new corpus generation. Errors are
 /// logged and returned, with the source and why: one unreadable repository
 /// does not take the organization's corpus with it, and is not silent.
-pub async fn read(
-    gearbox: &Arc<Gearbox>,
-    connectors: &Connectors,
-    hub: &Arc<ClientHub>,
-    ctx: &SecurityContext,
-    org: Uuid,
-) -> OrgProjects {
+pub async fn read(gearbox: &Arc<Gearbox>, hub: &Arc<ClientHub>, reached: &Reached) -> OrgProjects {
+    let (ctx, org) = (reached.acting(), reached.tenant());
     let previous_files: Vec<(Uuid, ProjectFile)> = gearbox.project_files_of(org);
     let previous_roots: Vec<GearRoot> = gearbox
         .roots_in(Some(org))
@@ -211,8 +206,8 @@ pub async fn read(
         files: previous_files.clone(),
         unreadable,
     };
-    let (Some(service), Ok(projects), Ok(am)) = (
-        connectors.get(),
+    let (Ok(service), Ok(projects), Ok(am)) = (
+        hub.get::<dyn Repositories>(),
         hub.get::<dyn studio_kit_ports::org::ProjectsOf>(),
         hub.get::<dyn account_management_sdk::AccountManagementClient>(),
     ) else {
@@ -244,7 +239,7 @@ pub async fn read(
             async move {
                 let read = tokio::time::timeout_at(
                     deadline,
-                    read_project(gearbox, service, am.as_ref(), checkouts.as_ref(), ctx, org, project.id),
+                    read_project(gearbox, service.as_ref(), am.as_ref(), checkouts.as_ref(), reached, project.id),
                 )
                 .await
                 .unwrap_or_else(|_| {
@@ -291,13 +286,13 @@ pub fn not_synced_reason() -> String {
 /// sync's to say (clone status), not this read's.
 async fn read_project(
     gearbox: &Arc<Gearbox>,
-    service: &Arc<crate::connectors::sdk::ConnectorService>,
+    service: &dyn Repositories,
     am: &dyn account_management_sdk::AccountManagementClient,
     checkouts: &dyn studio_kit_ports::checkout::ProjectCheckout,
-    ctx: &SecurityContext,
-    org: Uuid,
+    reached: &Reached,
     project: Uuid,
 ) -> (ProjectRead, Vec<UnreadableSource>) {
+    let (ctx, org) = (reached.acting(), reached.tenant());
     // No config, or none the caller sees: no sources. A config that could
     // not be read is not that: the project keeps what it had, and says why.
     let sources = match sources_or_unread(
@@ -324,7 +319,8 @@ async fn read_project(
             unread = true;
             continue;
         };
-        let (mut corpus, connection) = match source_corpus(service, ctx, project, &source).await {
+        let (mut corpus, connection) = match source_corpus(service, reached, project, &source).await
+        {
             Ok(found) => found,
             Err(reason) => {
                 unreadable.push(UnreadableSource::new(
@@ -451,8 +447,8 @@ fn merge(
 /// the project and the source, says why a source cannot be read through a
 /// connection the caller can use.
 async fn source_corpus(
-    service: &Arc<crate::connectors::sdk::ConnectorService>,
-    ctx: &SecurityContext,
+    service: &dyn Repositories,
+    reached: &Reached,
     project: Uuid,
     source: &studio_kit_ports::sources::ProjectSource,
 ) -> Result<(CorpusSource, Uuid), String> {
@@ -464,17 +460,24 @@ async fn source_corpus(
         .connection_id
         .ok_or_else(|| unreadable(no_connection_reason()))?;
     let tenant = service
-        .locate(ctx, project, connection)
+        .locate(reached, project, connection)
         .await
         .ok_or_else(|| unreadable(connection_not_visible_reason(connection)))?;
-    let (driver, auth, _) = service
-        .driver_and_auth(ctx, tenant, connection)
+    // The connection named: its own driver, whatever the provider.
+    let repository = service
+        .open(
+            reached,
+            tenant,
+            Some(connection),
+            "github",
+            &source.full_path,
+            None,
+        )
         .await
         .map_err(|e| unreadable(format!("{e:#}")))?;
-    let url = driver
-        .clone_url(&auth.base_url, &source.full_path)
+    let (url, username, token) = repository
+        .clone_source()
         .map_err(|e| unreadable(format!("its clone URL could not be made: {e:#}")))?;
-    let (username, token) = driver.clone_credentials(&auth.token);
     let branch = source.branch.clone().unwrap_or_default();
     Ok((
         CorpusSource {
@@ -486,8 +489,8 @@ async fn source_corpus(
             key: super::gear_roots::checkout_key(&url, &branch),
             repo: source.full_path.clone(),
             url,
-            username: username.to_owned(),
-            token: token.to_owned(),
+            username,
+            token,
             git_ref: branch,
             local: None,
         },
@@ -539,14 +542,14 @@ impl std::error::Error for HomeUnreadable {}
 /// [`HomeUnreadable`] "not synced".
 pub async fn home_checkout(
     gearbox: &Arc<Gearbox>,
-    connectors: &Connectors,
+    service: &dyn Repositories,
     checkouts: &dyn studio_kit_ports::checkout::ProjectCheckout,
     am: &dyn account_management_sdk::AccountManagementClient,
-    ctx: &SecurityContext,
+    reached: &Reached,
     project: Uuid,
     fetch: bool,
 ) -> Option<anyhow::Result<super::gearbox::HomeCheckout>> {
-    let service = connectors.get()?;
+    let ctx = reached.acting();
     let sources = match studio_kit_ports::sources::read_checked(am, ctx, project).await {
         Ok(s) => s.unwrap_or_default(),
         Err(reason) => {
@@ -568,7 +571,7 @@ pub async fn home_checkout(
         ))
         .into()));
     };
-    let (mut corpus, connection) = match source_corpus(&service, ctx, project, &home).await {
+    let (mut corpus, connection) = match source_corpus(service, reached, project, &home).await {
         Ok(found) => found,
         Err(reason) => {
             return Some(Err(HomeUnreadable(UnreadableSource::new(

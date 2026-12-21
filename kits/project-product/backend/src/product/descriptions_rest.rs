@@ -338,10 +338,11 @@ async fn get_product_description(
     Extension(product): Extension<Product>,
     Query(ProductDescriptionQuery { project_id }): Query<ProductDescriptionQuery>,
 ) -> ApiResult<JsonBody<ProductDescriptionDto>> {
+    let reached = product.reach(&ctx, project_id).await?;
     product.require_descriptions()?;
     let latest = product
         .service
-        .latest_description(&ctx, project_id)
+        .latest_description(&reached, project_id)
         .await
         .map_err(|e| internal(&e))?;
     let record = product
@@ -352,7 +353,7 @@ async fn get_product_description(
         .map(|n| n.value);
     let change = product
         .service
-        .repository_change(&ctx, project_id, latest.as_ref())
+        .repository_change(&reached, project_id, latest.as_ref())
         .await;
     Ok(Json(ProductDescriptionDto {
         latest: latest.map(revision_dto),
@@ -416,6 +417,7 @@ async fn save_product_description(
     Query(ProductDescriptionQuery { project_id }): Query<ProductDescriptionQuery>,
     Json(body): Json<SaveProductDescriptionRequest>,
 ) -> ApiResult<Response> {
+    let reached = product.reach(&ctx, project_id).await?;
     product.require_descriptions()?;
     descriptions::checked_text(&body.text).map_err(|why| {
         StudioProductError::invalid_argument()
@@ -430,7 +432,7 @@ async fn save_product_description(
     let saved = product
         .service
         .save_description(
-            &ctx,
+            &reached,
             project_id,
             body.base_revision,
             &body.text,
@@ -460,6 +462,7 @@ async fn publish_product_description(
     Query(ProductDescriptionQuery { project_id }): Query<ProductDescriptionQuery>,
     Json(body): Json<PublishProductDescriptionRequest>,
 ) -> ApiResult<JsonBody<ProductDescriptionPublishedDto>> {
+    let reached = product.reach(&ctx, project_id).await?;
     product.require_descriptions()?;
     let onto_base = match body.onto_base {
         Some(v) => v,
@@ -473,7 +476,7 @@ async fn publish_product_description(
     };
     let published = product
         .service
-        .publish_description(&ctx, project_id, onto_base)
+        .publish_description(&reached, project_id, onto_base)
         .await
         .map_err(|e| {
             not_reachable(&e)
@@ -487,10 +490,11 @@ async fn list_old_product_branches(
     Extension(product): Extension<Product>,
     Query(ProductDescriptionQuery { project_id }): Query<ProductDescriptionQuery>,
 ) -> ApiResult<JsonBody<ProductDescriptionOldBranchListDto>> {
+    let reached = product.reach(&ctx, project_id).await?;
     product.require_descriptions()?;
     let items: Vec<ProductDescriptionOldBranchDto> = product
         .service
-        .old_product_branches(&ctx, project_id)
+        .old_product_branches(&reached, project_id)
         .await
         .map_err(|e| {
             not_reachable(&e)
@@ -779,9 +783,10 @@ async fn check_product_description(
         .filter(|p| !p.is_empty())
         .unwrap_or("prod")
         .to_owned();
+    let reached = product.reach(&ctx, project_id).await?;
     let checked = check_saved_revision(
         &product,
-        &ctx,
+        &reached,
         project_id,
         body.revision,
         profile,
@@ -858,13 +863,14 @@ pub(super) struct SavedCheck {
 /// waits on the provider). Nothing is saved.
 pub(super) async fn check_saved_revision(
     product: &Product,
-    ctx: &SecurityContext,
+    reached: &studio_kit_ports::reach::Reached,
     project_id: Uuid,
     revision: Option<i64>,
     profile: String,
     strictness: Option<&str>,
     fetch: bool,
 ) -> Result<SavedCheck, CanonicalError> {
+    let ctx = reached.acting();
     product.require_descriptions()?;
     let gearbox = Arc::clone(product.gearbox()?);
     let invalid = |e: anyhow::Error| {
@@ -884,7 +890,12 @@ pub(super) async fn check_saved_revision(
                 .description_revision(ctx, project_id, n)
                 .await
         }
-        None => product.service.latest_description(ctx, project_id).await,
+        None => {
+            product
+                .service
+                .latest_description(reached, project_id)
+                .await
+        }
     }
     .map_err(|e| internal(&e))?
     .ok_or_else(|| {
@@ -900,7 +911,7 @@ pub(super) async fn check_saved_revision(
     let (record, scope, home) = tokio::join!(
         product.service.get_project_product(ctx, &project),
         product.scope(ctx, project_id, false),
-        product.home_with(ctx, project_id, fetch),
+        product.home_with(reached, project_id, fetch),
     );
     let record = record.map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let record = record.as_ref().map(|n| &n.value);

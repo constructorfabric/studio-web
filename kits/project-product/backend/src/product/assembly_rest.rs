@@ -211,11 +211,11 @@ pub(crate) async fn available(
         }
     };
     let kits = provided.as_deref().map(assembly::offers);
-    // The organization the services are connected in.
-    let org = match hub.get::<dyn account_management_sdk::AccountManagementClient>() {
-        Ok(am) => crate::org_scope::org_of(am.as_ref(), ctx, tenant).await,
-        Err(_) => tenant,
-    };
+    // The organization the services are connected in, on the core's proof
+    // that the caller reaches it; `tenant` itself when none is proven.
+    let org = studio_kit_ports::reach::reach_organization_of(hub, ctx, tenant)
+        .await
+        .map_or(tenant, |reached| reached.tenant());
     let mut services = std::collections::BTreeMap::new();
     for o in kits.iter().flatten().filter(|o| o.service) {
         let id = o.strategy.as_str();

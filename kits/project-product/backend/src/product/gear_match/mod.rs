@@ -191,15 +191,17 @@ impl GearMatches {
     /// from the engine as the organization's scope sees it. None when the
     /// engine is off or its catalogue cannot be read: the match runs on the
     /// matcher's own catalogue, as before.
-    pub(super) async fn organization_gears(&self, ctx: &SecurityContext, org: Uuid) -> Vec<Value> {
+    pub(super) async fn organization_gears(
+        &self,
+        organization: &studio_kit_ports::reach::Reached,
+    ) -> Vec<Value> {
+        let org = organization.tenant();
         let Some(gearbox) = super::port::engine(&self.hub) else {
             tracing::info!(%org, "studio-product: the matcher gets no organization gears: the engine is off");
             return Vec::new();
         };
-        let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(&self.hub));
         let scope =
-            super::gear_roots::scope_for(&gearbox, &connectors, &self.hub, ctx, Some(org), false)
-                .await;
+            super::gear_roots::scope_for(&gearbox, &self.hub, Some(organization), false).await;
         // Right after a restart the projects' roots are read in the background,
         // and a catalogue read before they land lacks a project's own gears --
         // the match started first after a restart sent none. Waited for in the
@@ -689,18 +691,27 @@ impl GearMatches {
 
     /// The match as it stands, with a run that stopped without telling it
     /// brought up to date: one cancelled or given up on in Background work.
-    pub async fn read(&self, org: Uuid, project: Uuid, id: Uuid) -> Result<Match, Refusal> {
+    /// `ctx` is the caller acting in `org`, whose connections a stopped
+    /// matcher's run is reached through.
+    pub async fn read(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        project: Uuid,
+        id: Uuid,
+    ) -> Result<Match, Refusal> {
         let store = self.store()?;
         let row = store
             .get(org, project, id)
             .await?
             .ok_or_else(|| Refusal::NotFound(format!("the project has no gear match {id}")))?;
-        Ok(self.reconcile(store, row).await)
+        Ok(self.reconcile(ctx, store, row).await)
     }
 
     /// The project's latest match of `strategy`, if any.
     pub async fn latest(
         &self,
+        ctx: &SecurityContext,
         org: Uuid,
         project: Uuid,
         strategy: &str,
@@ -712,12 +723,12 @@ impl GearMatches {
             .into_iter()
             .next()
         {
-            Some(row) => Ok(Some(self.reconcile(store, row).await)),
+            Some(row) => Ok(Some(self.reconcile(ctx, store, row).await)),
             None => Ok(None),
         }
     }
 
-    async fn reconcile(&self, store: &MatchStore, row: Match) -> Match {
+    async fn reconcile(&self, ctx: &SecurityContext, store: &MatchStore, row: Match) -> Match {
         if store::is_final(&row.state) {
             return row;
         }
@@ -740,11 +751,11 @@ impl GearMatches {
             _ => return row,
         };
         // A run stopped from Background work leaves the matcher's run going:
-        // stop it too, so it does not spend more calls for nobody.
+        // stop it too, so it does not spend more calls for nobody. Reached
+        // through the organization's connection as the caller reads it.
         if state == store::CANCELLED
             && let Some(mid) = row.matcher_run_id.as_deref()
-            && let Some(ctx) = services::service_context(row.tenant_id)
-            && let Ok(matcher) = self.matcher_for(&ctx, row.tenant_id, &row.strategy).await
+            && let Ok(matcher) = self.matcher_for(ctx, row.tenant_id, &row.strategy).await
             && let Err(e) = matcher.cancel(mid).await
         {
             tracing::warn!(error = %e, "studio-product: the matcher's run could not be cancelled");
@@ -770,9 +781,15 @@ impl GearMatches {
     }
 
     /// Ask a match to stop: its run, and through it the matcher's.
-    pub async fn cancel(&self, org: Uuid, project: Uuid, id: Uuid) -> Result<Match, Refusal> {
+    pub async fn cancel(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        project: Uuid,
+        id: Uuid,
+    ) -> Result<Match, Refusal> {
         let store = self.store()?;
-        let row = self.read(org, project, id).await?;
+        let row = self.read(ctx, org, project, id).await?;
         if store::is_final(&row.state) {
             return Ok(row);
         }

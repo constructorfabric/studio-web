@@ -17,20 +17,12 @@ use std::sync::Arc;
 
 use toolkit::client_hub::ClientHub;
 
-pub use super::assembly_service::{
-    PROVIDER as ASSEMBLY_SERVICE_PROVIDER, STRATEGY_OPTION as ASSEMBLY_SERVICE_STRATEGY_OPTION,
-};
 pub use super::driver::{
-    ConnectionAuth, ConnectorDriver, CreatedRepository, FileToWrite, NotifyMessage, RemoteCommit,
-    RemoteFile, RemoteFileList,
+    ConnectionAuth, ConnectorDriver, NotifyMessage, RemoteCommit, RemoteFile, RemoteFileList,
 };
 pub use super::gear_repository::PROVIDER as GEAR_REPOSITORY_PROVIDER;
-/// Whether a name is a gear repository's source id, as the engine takes it.
-pub use super::gear_repository::is_source_id;
 pub use super::repository::{Repository, create_repository};
-pub use super::service::{
-    ConnectorService, GearRepositorySource, check_owned, connection_by_id, holder_of_row,
-};
+pub use super::service::{ConnectorService, check_owned, connection_by_id, holder_of_row};
 /// A working copy on disk: shallow clone, fast-forward, walk. Credentials go
 /// to `git` through a helper, never the URL or argv. The ports'
 /// (`studio_kit_ports::git_checkout`), moved there when the sync moved into

@@ -45,19 +45,14 @@ impl ProjectsOf for TenantTreeProjects {
 /// The Overview port (ADR-0079 §4): what a kit's gear registers to put a
 /// block on an organization's Overview, and what it is given to compute it.
 pub use super::blocks::*;
-/// The project creation port (ADR-0079 §4): the steps and configuration
-/// fields a kit's gear registers for a new project
-/// (`studio_kit_ports::creation`).
-pub use super::creation_port::{CreationStep, CreationStepRun, StepDone};
 /// Which parts of a project's status and delivery path a kit owns (ADR-0079
 /// §4): what a kit's gear registers so the core names no kit.
-pub use super::kit_parts::{PathStage, ProjectKitParts, path_on, stage as path_stage};
-pub use super::project_create::{MadeRepo, Plan, StepError, retry as creation_retry};
+pub use super::kit_parts::{path_on, stage as path_stage};
 /// The project status port (ADR-0079 §4): what a kit's gear registers to
 /// say its facts about a project's status and delivery path.
 pub use super::status::{BuildFacts, Pull};
 pub use super::status_port::{StatusContributor, StatusPart, StatusSource};
-pub use super::status_read::{build_facts, deploys, product_record_facts};
+pub use super::status_read::{build_facts, deploys};
 /// The rollup counts port (ADR-0079 §4): what a kit's gear publishes on the
 /// ClientHub to fill a project's row in the portfolio and the projects table.
 pub use studio_kit_ports::rollups::{ArtifactCounter, DocumentCounter, RowSignalSource};

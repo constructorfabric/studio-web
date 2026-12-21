@@ -675,6 +675,7 @@ async fn list_gear_matches(
 
 /// `latest` (of `strategy`), or a match's id.
 async fn one(
+    ctx: &SecurityContext,
     matches: &GearMatches,
     org: Uuid,
     project: Uuid,
@@ -683,7 +684,7 @@ async fn one(
 ) -> ApiResult<Match> {
     if id == "latest" {
         return matches
-            .latest(org, project, strategy)
+            .latest(ctx, org, project, strategy)
             .await
             .map_err(problem)?
             .ok_or_else(|| {
@@ -694,7 +695,7 @@ async fn one(
     }
     let id = Uuid::parse_str(id)
         .map_err(|_| problem(Refusal::NotFound(format!("there is no gear match {id}"))))?;
-    matches.read(org, project, id).await.map_err(problem)
+    matches.read(ctx, org, project, id).await.map_err(problem)
 }
 
 async fn get_gear_match(
@@ -710,7 +711,7 @@ async fn get_gear_match(
 ) -> ApiResult<JsonBody<GearMatchDto>> {
     let strategy = strategy_param(strategy)?;
     let org = organization(&product, &ctx, project_id).await?;
-    let m = one(&matches, org, project_id, &match_id, &strategy).await?;
+    let m = one(&ctx, &matches, org, project_id, &match_id, &strategy).await?;
     Ok(Json(match_dto(&matches, m, raw.unwrap_or(false)).await?))
 }
 
@@ -723,6 +724,7 @@ async fn get_gear_match_diff(
 ) -> ApiResult<JsonBody<GearMatchDiffDto>> {
     let org = organization(&product, &ctx, project_id).await?;
     let head = one(
+        &ctx,
         &matches,
         org,
         project_id,
@@ -731,7 +733,10 @@ async fn get_gear_match_diff(
     )
     .await?;
     let base = match base {
-        Some(b) => matches.read(org, project_id, b).await.map_err(problem)?,
+        Some(b) => matches
+            .read(&ctx, org, project_id, b)
+            .await
+            .map_err(problem)?,
         None => {
             let store = matches.store().map_err(problem)?;
             store
@@ -780,7 +785,7 @@ async fn cancel_gear_match(
 ) -> ApiResult<JsonBody<GearMatchItemDto>> {
     let org = organization(&product, &ctx, project_id).await?;
     let m = matches
-        .cancel(org, project_id, match_id)
+        .cancel(&ctx, org, project_id, match_id)
         .await
         .map_err(problem)?;
     Ok(Json(item_dto(&m)))

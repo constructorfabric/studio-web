@@ -82,6 +82,19 @@ impl std::fmt::Debug for GearRepositorySource {
     }
 }
 
+/// A source id the engine takes as a root's directory name: lowercase
+/// letters, digits and single hyphens, starting with a letter.
+pub fn is_source_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    !id.is_empty()
+        && bytes[0].is_ascii_lowercase()
+        && !id.ends_with('-')
+        && !id.contains("--")
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
+
 /// A repository reached through one connection, at one ref (`None`: its
 /// default branch). Every read is at that ref.
 #[async_trait]
@@ -238,6 +251,14 @@ pub trait Repositories: Send + Sync + 'static {
         &self,
         reached: &Reached,
     ) -> anyhow::Result<Vec<GearRepositorySource>>;
+
+    /// The gear repositories the platform's root holds (ADR-0046), oldest
+    /// first: the corpus every organization's catalogue starts from. Read by
+    /// the core as the platform, with no proof: the list is the platform's
+    /// own and of one kind only, a member reads the catalogue it makes on
+    /// every engine route, and its tokens stay in the server's clones. A
+    /// kit's gear reaches no other tenant's connections this way.
+    async fn platform_gear_repositories(&self) -> anyhow::Result<Vec<GearRepositorySource>>;
 }
 
 #[cfg(test)]

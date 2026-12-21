@@ -6,10 +6,9 @@ use async_trait::async_trait;
 use toolkit::client_hub::ClientHub;
 
 use super::port::ProjectProducts;
-use crate::organizations::port::{
-    PathStage, ProjectKitParts, StatusContributor, StatusPart, StatusSource, product_record_facts,
-};
+use studio_kit_ports::project::{PathStage, ProjectKitParts};
 use studio_kit_ports::reach::Reached;
+use studio_kit_ports::status::{StatusContributor, StatusPart, StatusSource, product_record_facts};
 
 inventory::submit! {
     StatusContributor {

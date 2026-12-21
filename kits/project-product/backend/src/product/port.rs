@@ -149,8 +149,11 @@ impl ProjectProducts for super::service::ProductService {
         ctx: &SecurityContext,
         project_id: &str,
     ) -> anyhow::Result<Option<Value>> {
+        let project = Uuid::parse_str(project_id)
+            .map_err(|_| anyhow::anyhow!("`{project_id}` is not a project id"))?;
+        let reached = self.reach_project(ctx, project).await?;
         Ok(self
-            .get_project_repo(ctx, project_id)
+            .get_project_repo(&reached, project_id)
             .await?
             .map(|n| n.value))
     }
@@ -198,8 +201,9 @@ impl ProjectProducts for super::service::ProductService {
         }
         // The service's own (inherent) read, which takes over a project's
         // last saved description the first time (ADR-0053 §5).
+        let reached = self.reach_project(ctx, project_id).await?;
         let Some(latest) =
-            super::service::ProductService::latest_description(self, ctx, project_id).await?
+            super::service::ProductService::latest_description(self, &reached, project_id).await?
         else {
             return Ok(None);
         };
@@ -281,12 +285,11 @@ pub async fn engine_scope(
     tenant: Uuid,
 ) -> super::gearbox::Scope {
     let gearbox = engine(hub)?;
-    let am = hub
-        .get::<dyn account_management_sdk::AccountManagementClient>()
-        .ok()?;
-    let org = crate::organizations::sdk::organization_of(am.as_ref(), ctx, tenant).await;
-    let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(hub));
-    super::gear_roots::scope_for(&gearbox, &connectors, hub, ctx, org, false).await
+    // The organization, on the core's proof that the caller reaches it.
+    let org = studio_kit_ports::reach::reach_organization_of(hub, ctx, tenant)
+        .await
+        .ok();
+    super::gear_roots::scope_for(&gearbox, hub, org.as_ref(), false).await
 }
 
 /// `router` with the platform's gear repositories read into the engine on the
@@ -296,12 +299,12 @@ pub fn with_gear_roots(router: axum::Router, hub: &Arc<ClientHub>) -> axum::Rout
     let Some(gearbox) = engine(hub) else {
         return router;
     };
-    let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(hub));
+    let hub = Arc::clone(hub);
     router.layer(axum::middleware::from_fn(
         move |request: axum::extract::Request, next: axum::middleware::Next| {
             let gearbox = Arc::clone(&gearbox);
-            let connectors = connectors.clone();
-            async move { super::gear_roots::layer(gearbox, connectors, request, next).await }
+            let hub = Arc::clone(&hub);
+            async move { super::gear_roots::layer(gearbox, hub, request, next).await }
         },
     ))
 }
@@ -420,6 +423,19 @@ impl Files {
     pub(super) fn new(service: Arc<super::service::ProductService>) -> Self {
         Self { service }
     }
+
+    /// The core's proof that the caller another kit passes on reaches the
+    /// project's organization: the contract takes a caller, and this is its
+    /// boundary.
+    async fn reach(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<studio_kit_ports::reach::Reached> {
+        let project = Uuid::parse_str(project_id)
+            .map_err(|_| anyhow::anyhow!("`{project_id}` is not a project id"))?;
+        self.service.reach_project(ctx, project).await
+    }
 }
 
 #[async_trait]
@@ -430,7 +446,10 @@ impl ProjectFiles for Files {
         project_id: &str,
         path: &str,
     ) -> anyhow::Result<Option<String>> {
-        self.service.read_project_file(ctx, project_id, path).await
+        let reached = self.reach(ctx, project_id).await?;
+        self.service
+            .read_project_file(&reached, project_id, path)
+            .await
     }
 
     async fn write(
@@ -454,10 +473,11 @@ impl ProjectFiles for Files {
                 content: f.content.clone(),
             })
             .collect();
+        let reached = self.reach(ctx, project_id).await?;
         let w = self
             .service
             .write_to_project_repo(
-                ctx,
+                &reached,
                 project_id,
                 (!onto_base).then_some(branch),
                 &files,
@@ -480,8 +500,9 @@ impl ProjectFiles for Files {
         body: &str,
         assignees: &[String],
     ) -> anyhow::Result<(i64, Option<String>)> {
+        let reached = self.reach(ctx, project_id).await?;
         self.service
-            .create_project_issue(ctx, project_id, title, body, assignees)
+            .create_project_issue(&reached, project_id, title, body, assignees)
             .await
     }
 }
@@ -630,9 +651,10 @@ impl GearWrites for Writes {
         target: &RepositoryTarget,
         gear: &NewGear,
     ) -> Result<ScaffoldOutcome, ScaffoldFailure> {
-        let ctx = reached.acting();
         let gearbox = engine(&self.hub);
-        let scope = engine_scope(&self.hub, ctx, reached.tenant()).await;
+        // The corpus of the organization `reached.tenant()` is in, which may
+        // be a project.
+        let scope = engine_scope(&self.hub, reached.acting(), reached.tenant()).await;
         let files = super::new_gear::files(gearbox.as_deref(), scope, &target.repo, gear).await?;
         let listed: Vec<DeclarationFile> = files
             .iter()
@@ -652,7 +674,7 @@ impl GearWrites for Writes {
         }
         let w = self
             .service
-            .scaffold_into_target(ctx, reached.tenant(), target, &slug, &files, gear.open_pr)
+            .scaffold_into_target(reached, target, &slug, &files, gear.open_pr)
             .await?;
         Ok(ScaffoldOutcome {
             branch: w.branch,
@@ -672,13 +694,7 @@ impl GearWrites for Writes {
     ) -> anyhow::Result<DeclarationWritten> {
         let w = self
             .service
-            .write_to_repository(
-                reached.acting(),
-                target,
-                branch,
-                &scaffold_files(files),
-                text,
-            )
+            .write_to_repository(reached, target, branch, &scaffold_files(files), text)
             .await?;
         Ok(DeclarationWritten {
             branch: w.branch,
@@ -699,7 +715,7 @@ impl GearWrites for Writes {
         let w = self
             .service
             .write_changes_to_repository(
-                reached.acting(),
+                reached,
                 target,
                 branch,
                 &scaffold_files(files),
@@ -720,9 +736,7 @@ impl GearWrites for Writes {
         target: &RepositoryTarget,
         tag: &str,
     ) -> anyhow::Result<String> {
-        self.service
-            .tag_repository(reached.acting(), target, tag)
-            .await
+        self.service.tag_repository(reached, target, tag).await
     }
 }
 
@@ -738,7 +752,9 @@ pub struct MadeRepository {
 /// What a project's creation asks of studio-product, as one run of
 /// studio-organizations (`organizations.project_create`): the repository its
 /// gears go to, made or attached. The caller's right to the connection was
-/// checked when the run was asked for; `ctx` is the run's service context.
+/// checked when the run was asked for; `reached` is the core's proof of the
+/// organization the project is created in, acting there as the run
+/// (`studio_kit_ports::creation`).
 #[async_trait]
 pub trait ProjectRepositories: Send + Sync {
     /// Create a repository through `connection_id` (the organization's own)
@@ -747,7 +763,7 @@ pub trait ProjectRepositories: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     async fn create(
         &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         project_id: Uuid,
         tenant: Uuid,
         connection_id: Option<Uuid>,
@@ -761,7 +777,7 @@ pub trait ProjectRepositories: Send + Sync {
     /// adding it to the project's sources when it is not one.
     async fn attach(
         &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         project_id: Uuid,
         target: &RepositoryTarget,
     ) -> anyhow::Result<()>;
@@ -769,7 +785,7 @@ pub trait ProjectRepositories: Send + Sync {
     /// The repository the project's gears go to, when one is recorded.
     async fn gear_repository(
         &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         project_id: Uuid,
     ) -> anyhow::Result<Option<RepositoryTarget>>;
 }
@@ -789,7 +805,7 @@ impl Repositories {
 impl ProjectRepositories for Repositories {
     async fn create(
         &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         project_id: Uuid,
         tenant: Uuid,
         connection_id: Option<Uuid>,
@@ -801,7 +817,7 @@ impl ProjectRepositories for Repositories {
         let made = self
             .service
             .create_project_repo(
-                ctx,
+                reached,
                 &project_id.to_string(),
                 tenant,
                 connection_id,
@@ -820,14 +836,14 @@ impl ProjectRepositories for Repositories {
 
     async fn attach(
         &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         project_id: Uuid,
         target: &RepositoryTarget,
     ) -> anyhow::Result<()> {
-        self.service.ensure_owned(ctx, project_id, target).await?;
+        self.service.ensure_owned(reached, target).await?;
         self.service
             .set_project_repo(
-                ctx,
+                reached,
                 &project_id.to_string(),
                 serde_json::json!({
                     "tenant": target.tenant,
@@ -842,12 +858,12 @@ impl ProjectRepositories for Repositories {
 
     async fn gear_repository(
         &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         project_id: Uuid,
     ) -> anyhow::Result<Option<RepositoryTarget>> {
         let Some(node) = self
             .service
-            .get_project_repo(ctx, &project_id.to_string())
+            .get_project_repo(reached, &project_id.to_string())
             .await?
         else {
             return Ok(None);

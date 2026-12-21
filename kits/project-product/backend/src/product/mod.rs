@@ -242,9 +242,9 @@ impl Gear for StudioProductGear {
             // wait -- and the first preview or components reference does not
             // pay for a clone.
             if let Ok(rt) = tokio::runtime::Handle::try_current() {
-                let connectors = crate::connectors::sdk::Connectors::new(ctx.client_hub());
+                let hub = ctx.client_hub();
                 rt.spawn(async move {
-                    gear_roots::warm_up(&engine, &connectors).await;
+                    gear_roots::warm_up(&engine, &hub).await;
                 });
             }
         }
@@ -279,11 +279,11 @@ impl RestApiCapability for StudioProductGear {
                 ),
             },
         );
-        let connectors = crate::connectors::sdk::Connectors::new(ctx.client_hub());
-        let service = Arc::new(ProductService::new(sink, connectors));
+        let service = Arc::new(ProductService::new(sink));
         // A project's repository is read from the server's checkout, which
-        // studio-artifact-ingest keeps: resolved per read, since that gear
-        // may publish it after this one starts.
+        // studio-artifact-ingest keeps, and written through the core's
+        // repository port: both resolved per use, since their gears may
+        // publish them after this one starts.
         service.set_hub(ctx.client_hub());
         if let Some(store) = self.descriptions.get().cloned().flatten() {
             service.set_descriptions(store);

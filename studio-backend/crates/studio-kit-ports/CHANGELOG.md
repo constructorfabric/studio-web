@@ -438,7 +438,16 @@ core's ports it writes and reads through.
   issue, the clone credentials). `FileToWrite`, `OpenedPullRequest`,
   `CreatedIssue` and `GearRepositorySource`, moved from the core's
   connector (which re-exports them). A separate port, so `GitHostDriver`
-  does not grow.
+  does not grow. `Repositories::platform_gear_repositories` (required): the
+  platform root's own gear repositories, read by the core as the platform
+  with no proof, so a kit never acts in the root for its corpus; and
+  `is_source_id`, the rule a gear repository's source id follows, moved from
+  the core's connector.
+- `connectors::ConnectionCatalog::list`: a tenant's connections with their
+  options, read as the caller (provided; none without a core), and
+  `assembly::{SERVICE_PROVIDER, SERVICE_STRATEGY_OPTION}`, how an assembly
+  service's connection is named, moved from the core's connector: what the
+  gear-match finds a strategy's service by.
 
 ## [0.2.0]
 

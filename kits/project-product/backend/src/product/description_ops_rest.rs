@@ -317,9 +317,10 @@ async fn read_latest(
     ctx: &SecurityContext,
     project: Uuid,
 ) -> ApiResult<Option<descriptions::Revision>> {
+    let reached = product.reach(ctx, project).await?;
     product
         .service
-        .latest_description(ctx, project)
+        .latest_description(&reached, project)
         .await
         .map_err(|e| descriptions_rest::internal(&e))
 }
@@ -390,6 +391,7 @@ async fn put_product_infra(
     Query(q): Query<ProductOpsQuery>,
     Json(body): Json<PutProductInfraRequest>,
 ) -> ApiResult<Response> {
+    let reached = product.reach(&ctx, q.project_id).await?;
     product.require_descriptions()?;
     let api = caller_api(&headers)?;
     if let Some(latest) = read_latest(&product, &ctx, q.project_id).await? {
@@ -400,7 +402,14 @@ async fn put_product_infra(
             let base = body.base_revision.unwrap_or(latest.revision);
             let saved = product
                 .service
-                .save_description(&ctx, q.project_id, Some(base), &text, SOURCE_STUDIO, None)
+                .save_description(
+                    &reached,
+                    q.project_id,
+                    Some(base),
+                    &text,
+                    SOURCE_STUDIO,
+                    None,
+                )
                 .await
                 .map_err(|e| descriptions_rest::internal(&e))?;
             if let Saved::Stale(latest) = saved {
@@ -508,6 +517,7 @@ async fn post_description_edits(
     Query(q): Query<ProductOpsQuery>,
     Json(body): Json<DescriptionEditsRequest>,
 ) -> ApiResult<Response> {
+    let reached = product.reach(&ctx, q.project_id).await?;
     product.require_descriptions()?;
     let latest = read_latest(&product, &ctx, q.project_id)
         .await?
@@ -540,7 +550,14 @@ async fn post_description_edits(
         })?;
         match product
             .service
-            .save_description(&ctx, q.project_id, Some(base), &text, SOURCE_STUDIO, None)
+            .save_description(
+                &reached,
+                q.project_id,
+                Some(base),
+                &text,
+                SOURCE_STUDIO,
+                None,
+            )
             .await
             .map_err(|e| descriptions_rest::internal(&e))?
         {

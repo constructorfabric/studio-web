@@ -119,6 +119,10 @@ impl Repositories for ServiceRepositories {
             .gear_repositories(reached.acting(), reached.tenant())
             .await
     }
+
+    async fn platform_gear_repositories(&self) -> anyhow::Result<Vec<GearRepositorySource>> {
+        self.0.platform_gear_repositories().await
+    }
 }
 
 /// A [`Repository`] as the port's [`RepositoryAccess`].
