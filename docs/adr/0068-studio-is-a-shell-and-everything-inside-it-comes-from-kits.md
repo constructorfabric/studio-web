@@ -381,7 +381,9 @@ decisions taken on 2026-12-15 bear on it:
 **Pending:** `kit.gdl` (#1007); WebAssembly functions (#1008); signed artifacts, install
 by digest, upgrade and rollback (#1009, #1159); built-in kits out of
 `studio-backend/src/` and `mfe_packages` (#1201); the same check for overlays and
-slots; the layered model (#1203).
+slots; the layered model (#1203). Kits from beyond a repository the installation connects, paid
+ones included, are proposed in ADR-0095: a kit market of its own, which an installation
+reads as one more source of shelves.
 
 ## Consequences
 

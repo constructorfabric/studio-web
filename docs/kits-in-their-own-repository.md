@@ -283,6 +283,13 @@ its slug to that edition's file in a Studio release.
   not in the portal's build). Until then a kit's backend runs only at
   platform level, linked into Studio's own build.
 - Signatures and install by digest (#1159).
+- Kits found, bought and installed from a market rather than a repository
+  you already know: proposed in
+  [ADR-0095](adr/0095-a-kit-market-is-a-service-of-its-own-and-a-source-of-shelves.md)
+  and [the kit market's design](design/kit-market.md). The market is a
+  service of its own, and Studio reads it as one more source of the shelves
+  above. Glasshouse's kits stay on the platform shelf from their private
+  repository.
 
 ## 8. A kit's backend: the ports by git tag
 
