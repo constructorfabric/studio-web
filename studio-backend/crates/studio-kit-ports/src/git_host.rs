@@ -956,6 +956,44 @@ pub trait GitHostDriver: ProviderDriver {
         let _ = (auth, repo_full_path, max_pulls);
         Ok(None)
     }
+
+    /* What the documents gear asks of a host (#1201): a document's review
+    threads and a pull request's documents, read in one request, and its
+    check said on the pull request. */
+
+    /// One GraphQL request, answered as the provider sent it. The reply's
+    /// `errors` are the caller's to read: GraphQL answers 200 with them, and
+    /// only the caller knows which ones mean "ask another way". Defaulted to
+    /// an error for a provider without GraphQL.
+    async fn graphql(
+        &self,
+        auth: &ConnectionAuth,
+        body: &serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        let _ = (auth, body);
+        Err(anyhow::anyhow!(
+            "{} has no GraphQL API",
+            self.display_name()
+        ))
+    }
+
+    /// Set a commit status on `sha`: `state` is `success`, `failure`,
+    /// `pending` or `error`; `context` names the check, `description` is at
+    /// most 140 characters. Defaulted to an error: not every host has
+    /// statuses, and not every connection may write them.
+    async fn set_commit_status(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        sha: &str,
+        status: &CommitStatus,
+    ) -> anyhow::Result<()> {
+        let _ = (auth, repo_full_path, sha, status);
+        Err(anyhow::anyhow!(
+            "{} cannot set commit statuses through this connection",
+            self.display_name()
+        ))
+    }
 }
 
 /// How the core registers a kit's Git-host driver, submitted once, by the

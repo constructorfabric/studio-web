@@ -62,6 +62,10 @@ pub struct DocumentsService {
     /// Where uploaded sources keep their bytes: the file-storage gear, when
     /// this deployment configured it (`crate::object_store`).
     objects: Option<Arc<dyn crate::object_store::ObjectStore>>,
+    /// Where the ports this service reads when it is used are found: a
+    /// project's sources with their connections (`studio_kit_ports::sources::
+    /// SourceConnections`). `None` in a test that gives none: no sources.
+    hub: Option<Arc<toolkit::client_hub::ClientHub>>,
 }
 
 /// Spec Quality analysis a source sync starts for the documents it changed.
@@ -113,7 +117,33 @@ impl DocumentsService {
                 super::sources_flight::SOURCES_KEPT_FOR,
             ),
             objects: crate::object_store::from_env(),
+            hub: None,
         }
+    }
+
+    /// Read the ports this service needs when it is used from `hub`.
+    #[must_use]
+    pub fn with_hub(mut self, hub: Arc<toolkit::client_hub::ClientHub>) -> Self {
+        self.hub = Some(hub);
+        self
+    }
+
+    /// A tenant's sources (a project's, or a workspace's), each with its
+    /// connection's credstore reference, read as `ctx` through the sources
+    /// port (`studio_kit_ports::sources::SourceConnections`, the core's on
+    /// the ClientHub). `None` when they cannot be read, or nothing here
+    /// resolves them: a tenant without sources has no checkout to read.
+    async fn resolve_sources(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> Option<Vec<studio_kit_ports::sources::Resolved>> {
+        let port = self
+            .hub
+            .as_ref()?
+            .get::<dyn studio_kit_ports::sources::SourceConnections>()
+            .ok()?;
+        port.resolve(ctx, tenant).await
     }
 
     /// Keep the process catalogue where `storage` says; the domain model's
@@ -3804,10 +3834,7 @@ impl DocumentsService {
         reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Option<String> {
         for tenant in tenants {
-            let Some(sources) =
-                crate::project_sources::resolve(self.account_management.as_ref(), ctx, *tenant)
-                    .await
-            else {
+            let Some(sources) = self.resolve_sources(ctx, *tenant).await else {
                 continue;
             };
             for resolved in sources {
@@ -3870,10 +3897,7 @@ impl DocumentsService {
         reader: &dyn studio_kit_ports::artifacts::RepoFileReader,
     ) -> Option<String> {
         for tenant in tenants {
-            let Some(sources) =
-                crate::project_sources::resolve(self.account_management.as_ref(), ctx, *tenant)
-                    .await
-            else {
+            let Some(sources) = self.resolve_sources(ctx, *tenant).await else {
                 continue;
             };
             for resolved in sources {
@@ -3919,10 +3943,7 @@ impl DocumentsService {
         for tenant in tenants {
             // A tenant that has recorded no sources has no checkout to read,
             // which is an answer rather than a failure.
-            let Some(sources) =
-                crate::project_sources::resolve(self.account_management.as_ref(), ctx, *tenant)
-                    .await
-            else {
+            let Some(sources) = self.resolve_sources(ctx, *tenant).await else {
                 continue;
             };
             for resolved in sources {

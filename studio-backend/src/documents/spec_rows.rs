@@ -316,8 +316,8 @@ pub fn counts(rows: &[SpecRow]) -> Vec<(Filter, u32)> {
 }
 
 /// How a project's specs stand, for its one cell in the projects table: the
-/// core's rollup counts port (ADR-0079).
-pub use crate::organizations::port::SpecSummary;
+/// rollup counts port's (`studio_kit_ports::rollups`, ADR-0079).
+pub use studio_kit_ports::rollups::SpecSummary;
 
 /// Fold `(state, verdict, history)` per binding and the verdict per authored
 /// document.

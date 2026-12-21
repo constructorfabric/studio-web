@@ -5391,20 +5391,30 @@ fn decision_dto(d: super::entity::decision::Model) -> DecisionDto {
 }
 
 /// The project's repositories the caller's connections reach, with their
-/// driver and credentials.
+/// driver and credentials: each source's connection found from the project
+/// in the connection catalogue (`studio_kit_ports::connectors::
+/// ConnectionCatalog`) and opened where it was found, through the source
+/// hosts (`studio_kit_ports::git_host::SourceHosts`), both the core's
+/// studio-connector's on the ClientHub. None without them.
 async fn reachable_repositories(
     service: &DocumentsService,
     quality: &Quality,
     ctx: &SecurityContext,
     project_id: Uuid,
 ) -> Vec<(
-    std::sync::Arc<dyn crate::connectors::sdk::ConnectorDriver>,
-    crate::connectors::sdk::ConnectionAuth,
+    Arc<dyn studio_kit_ports::git_host::GitHostDriver>,
+    studio_kit_ports::connectors::ConnectionAuth,
     String,
     String,
 )> {
-    let Some(connectors) = crate::connectors::sdk::Connectors::new(quality.hub.clone()).get()
-    else {
+    let (Ok(catalog), Ok(hosts)) = (
+        quality
+            .hub
+            .get::<dyn studio_kit_ports::connectors::ConnectionCatalog>(),
+        quality
+            .hub
+            .get::<dyn studio_kit_ports::git_host::SourceHosts>(),
+    ) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -5412,10 +5422,12 @@ async fn reachable_repositories(
         let Some(connection_id) = source.connection_id else {
             continue;
         };
-        let Some(tenant) = connectors.locate(ctx, project_id, connection_id).await else {
+        let Some(found) = catalog.find(ctx, project_id, connection_id).await else {
             continue;
         };
-        if let Ok((driver, auth, _)) = connectors.driver_and_auth(ctx, tenant, connection_id).await
+        if let Ok((driver, auth)) = hosts
+            .open(ctx, found.located, Some(connection_id), &found.provider)
+            .await
         {
             let branch = source
                 .branch
@@ -6311,7 +6323,7 @@ async fn run_pull_request_checks(
             }
             let outcome = check(&changed);
             let (published, publish_error) = if publish {
-                let status = crate::connectors::sdk::CommitStatus {
+                let status = studio_kit_ports::git_host::CommitStatus {
                     state: outcome.state.to_string(),
                     context: STATUS_CONTEXT.to_string(),
                     description: outcome.description.clone(),
@@ -6682,7 +6694,7 @@ async fn list_related_requirements(
         organization,
         quality
             .hub
-            .get::<dyn crate::organizations::port::ProjectsOf>()
+            .get::<dyn studio_kit_ports::org::ProjectsOf>()
             .ok(),
     ) {
         (Some(org), Some(tree)) => tree.projects_of(&ctx, org).await.map_err(internal)?,
@@ -6909,8 +6921,8 @@ async fn create_spec_model_file_proposal(
             &ctx,
             &project,
             &branch,
-            &[crate::product::port::DeclarationFile { path: path.to_owned(), content: req.content.clone() }],
-            &crate::product::port::PullRequestText {
+            &[studio_kit_ports::product::DeclarationFile { path: path.to_owned(), content: req.content.clone() }],
+            &studio_kit_ports::product::PullRequestText {
                 message: format!("docs: {title}"),
                 title: format!("Docs: {title}"),
                 body: format!("{title}\n\nWritten to `{path}` from the Project domain model tab, as a proposal to review."),
@@ -7100,7 +7112,7 @@ async fn create_glossary_document_proposal(
             .map(|d| (d.path.as_str(), d.text.as_str())),
     );
     let content = render(&rows);
-    let mut files_out = vec![crate::product::port::DeclarationFile {
+    let mut files_out = vec![studio_kit_ports::product::DeclarationFile {
         path: GLOSSARY_DOC_PATH.to_owned(),
         content: content.clone(),
     }];
@@ -7109,7 +7121,7 @@ async fn create_glossary_document_proposal(
         Some((f.path.clone(), replace_section(&text.text, f)))
     });
     if let Some((path, content)) = &moved {
-        files_out.push(crate::product::port::DeclarationFile {
+        files_out.push(studio_kit_ports::product::DeclarationFile {
             path: path.clone(),
             content: content.clone(),
         });
@@ -7139,7 +7151,7 @@ async fn create_glossary_document_proposal(
             &project_id.to_string(),
             &branch,
             &files_out,
-            &crate::product::port::PullRequestText {
+            &studio_kit_ports::product::PullRequestText {
                 message: "docs: the project's glossary".to_owned(),
                 title: "Docs: the project's glossary".to_owned(),
                 body: format!(
@@ -7532,10 +7544,10 @@ async fn decide_spec_model_finding(
 }
 
 /// studio-product's writer into the project's repository.
-fn project_files(quality: &Quality) -> ApiResult<Arc<dyn crate::product::port::ProjectFiles>> {
+fn project_files(quality: &Quality) -> ApiResult<Arc<dyn studio_kit_ports::product::ProjectFiles>> {
     quality
         .hub
-        .get::<dyn crate::product::port::ProjectFiles>()
+        .get::<dyn studio_kit_ports::product::ProjectFiles>()
         .map_err(|_| {
             CanonicalError::service_unavailable()
                 .with_detail(
@@ -7653,8 +7665,8 @@ async fn upsert_spec_model_entity(
             &ctx,
             &project,
             &branch,
-            &[crate::product::port::DeclarationFile { path: path.to_owned(), content }],
-            &crate::product::port::PullRequestText {
+            &[studio_kit_ports::product::DeclarationFile { path: path.to_owned(), content }],
+            &studio_kit_ports::product::PullRequestText {
                 message: format!("docs(domain-model): {name}"),
                 title: format!("Project domain model: {name}"),
                 body: format!(
@@ -7739,7 +7751,7 @@ async fn create_glossary_rename_proposal(
     // the branch holds now.
     let files = project_files(&quality)?;
     let project = project_id.to_string();
-    let mut changed: Vec<crate::product::port::DeclarationFile> = Vec::new();
+    let mut changed: Vec<studio_kit_ports::product::DeclarationFile> = Vec::new();
     let mut renamed = 0usize;
     for path in using {
         let Some(text) = files
@@ -7751,7 +7763,7 @@ async fn create_glossary_rename_proposal(
         };
         if let Some((content, n)) = super::spec_model::rename::rename(&text, from, to) {
             renamed += n;
-            changed.push(crate::product::port::DeclarationFile {
+            changed.push(studio_kit_ports::product::DeclarationFile {
                 path: path.to_owned(),
                 content,
             });
@@ -7783,7 +7795,7 @@ async fn create_glossary_rename_proposal(
             &project,
             &branch,
             &changed,
-            &crate::product::port::PullRequestText {
+            &studio_kit_ports::product::PullRequestText {
                 message: format!("docs: call \"{from}\" \"{to}\""),
                 title: format!("Glossary: \"{from}\" is \"{to}\""),
                 body: format!(
@@ -7873,8 +7885,8 @@ async fn create_spec_model_finding_proposal(
             &ctx,
             &project,
             &branch,
-            &[crate::product::port::DeclarationFile { path: edit.path.clone(), content: changed }],
-            &crate::product::port::PullRequestText {
+            &[studio_kit_ports::product::DeclarationFile { path: edit.path.clone(), content: changed }],
+            &studio_kit_ports::product::PullRequestText {
                 message: format!("docs: {title}"),
                 title: format!("Fix: {title}"),
                 body: format!(
@@ -7967,8 +7979,8 @@ async fn create_spec_model_sentence_proposal(
             &ctx,
             &project,
             &branch,
-            &[crate::product::port::DeclarationFile { path: req.path.clone(), content: changed }],
-            &crate::product::port::PullRequestText {
+            &[studio_kit_ports::product::DeclarationFile { path: req.path.clone(), content: changed }],
+            &studio_kit_ports::product::PullRequestText {
                 message: format!("docs: {title}"),
                 title: format!("Docs: {title}"),
                 body: format!(

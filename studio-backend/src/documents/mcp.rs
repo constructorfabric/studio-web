@@ -1,6 +1,6 @@
 //! The project domain model (what a project's documents say; not the Studio
 //! domain model), what the project has to decide before it builds from them,
-//! and reviews of its documents, as MCP tools (`crate::mcp`).
+//! and reviews of its documents, as MCP tools (`studio_kit_ports::mcp`).
 //!
 //! The same reads and writes the portal's Issues and Project domain model tabs
 //! use: an agent sees the queue a person sees, and accepts or rejects a fact by

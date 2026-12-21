@@ -861,6 +861,26 @@ impl GitHostDriver for CoreHostDriver {
             .open_review_threads(auth, repo_full_path, max_pulls)
             .await
     }
+
+    async fn graphql(
+        &self,
+        auth: &ConnectionAuth,
+        body: &serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        self.0.graphql(auth, body).await
+    }
+
+    async fn set_commit_status(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        sha: &str,
+        status: &studio_kit_ports::git_host::CommitStatus,
+    ) -> anyhow::Result<()> {
+        self.0
+            .set_commit_status(auth, repo_full_path, sha, status)
+            .await
+    }
 }
 
 /// The source hosts and their connections as the sync reads them

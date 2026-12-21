@@ -66,7 +66,7 @@ pub fn type_schemas() -> Vec<Value> {
 }
 
 // What this gear registers, contributed to the offline GTS inventory
-// (`crate::gts_inventory`, ADR-0079 §4).
+// (`studio_kit_ports::gts_inventory`, ADR-0079 §4).
 inventory::submit! {
     studio_kit_ports::gts_inventory::GtsSchemas {
         gear: "studio-documents",

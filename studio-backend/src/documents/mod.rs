@@ -221,6 +221,7 @@ impl toolkit::Gear for StudioDocumentsGear {
         }
         let service = Arc::new(
             DocumentsService::new(repo, account_management)
+                .with_hub(ctx.client_hub())
                 .with_process_storage(config.storage.process, ctx.client_hub())
                 .with_review_storage(config.storage.reviews, ctx.client_hub())
                 .with_documents_storage(config.storage.documents, ctx.client_hub())
@@ -320,20 +321,26 @@ impl RestApiCapability for StudioDocumentsGear {
         };
         let router = rest::register_routes(router, openapi, service, ctx.client_hub());
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
-        // (ADR-0071 §4): studio-kits' one shared check.
+        // (ADR-0071 §4): studio-kits' one shared check, through the claims
+        // port.
+        let claims = ctx
+            .client_hub()
+            .get::<dyn studio_kit_ports::claims::RouteClaims>()
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "studio-documents: the kit registry's route claims are not on the ClientHub; \
+                     the writes the Specs kit claims would go unchecked"
+                )
+            })?;
         Ok(studio_kit_ports::gate::gate_api(
-            crate::kit_registry::port::with_claimed_routes(
-                router,
-                ctx.client_hub(),
-                "studio-documents",
-            ),
+            claims.with_claimed_routes(router, "studio-documents"),
         ))
     }
 }
 
 // The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// start is the deployment's choice (ADR-0079 §5), and the core lists no kit's
+// domain.
 inventory::submit! {
     studio_kit_ports::composition::KitGear {
         gear: "studio-documents",

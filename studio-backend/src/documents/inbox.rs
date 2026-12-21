@@ -4,10 +4,11 @@
 
 use serde_json::{Value, json};
 
-use crate::user_profile::port::{
-    Api, InboxScope, InboxSource, InboxToolSource, Item, RowsFuture, ToolItemsFuture,
-    WorkspaceRows, list_or_none, text,
+use studio_kit_ports::inbox::{
+    InboxScope, InboxSource, InboxToolSource, Item, RowsFuture, ToolItemsFuture, WorkspaceRows,
+    list_or_none, text,
 };
+use studio_kit_ports::mcp::Api;
 
 /// The source's id, as project-specs' `kit.json` lists it (`studio`).
 pub const REVIEW_REQUESTS: &str = "review-requests";

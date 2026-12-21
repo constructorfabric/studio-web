@@ -10,7 +10,7 @@ use serde_json::json;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 
-use crate::organizations::port::{
+use studio_kit_ports::overview::{
     BlockAnswer, BlockScope, BlockSource, ItemsDto, Level, LineDto, LinkDto, OverviewBlock,
     OverviewItemDto, Prepared, TileDto, words,
 };

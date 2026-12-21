@@ -64,9 +64,9 @@ pub use studio_kit_ports::documents::{
     BindingNames, ClassifiedCounts, DocumentClassifier, IngestedDocument,
 };
 
-/// How much a project has in it: the core's rollup counts port, which this
-/// gear answers (ADR-0079).
-pub use crate::organizations::port::{DocumentCounter, ProjectDocumentCounts, SpecSummary};
+/// How much a project has in it: the rollup counts port
+/// (`studio_kit_ports::rollups`), which this gear answers (ADR-0079).
+pub use studio_kit_ports::rollups::{DocumentCounter, ProjectDocumentCounts, SpecSummary};
 
 /// Records a detector's gate verdict on a document, for a stage to read: the
 /// spec-quality port (`studio_kit_ports::spec_quality`), filled by this gear.

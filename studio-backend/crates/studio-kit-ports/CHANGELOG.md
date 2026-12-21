@@ -136,6 +136,10 @@ additions:
   `CapabilityWords`; `documents::DOCUMENT_TYPE`, the type a document type
   is; `product::ProductProposals` with `ProposalStarted`, a proposal of the
   gears that build a project's product, moved from studio-product's `port`.
+- `git_host::GitHostDriver` gains two provided methods: `graphql`, one
+  GraphQL request answered as the provider sent it, and `set_commit_status`,
+  a check said on a commit. Both default to an error; the core's host driver
+  answers them as its connector drivers do.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):
