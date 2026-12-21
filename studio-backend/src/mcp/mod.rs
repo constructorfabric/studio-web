@@ -275,7 +275,35 @@ mod tests {
         let expected: Vec<(&str, &str)> = include_str!("tools_order.txt")
             .lines()
             .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-            .map(|l| l.split_once(' ').expect("`<gear> <tool>`"))
+            .flat_map(|line| {
+                let (gear, tool) = line
+                    .split_once(' ')
+                    .expect("gear and tool or manifest slot");
+                if gear != "@manifest" {
+                    return vec![(gear, tool)];
+                }
+                // Keep the position here and the public names in the kit's manifest.
+                let order = tool.parse::<u16>().expect("numeric tool set order");
+                let set = inventory::iter::<sdk::ToolSet>
+                    .into_iter()
+                    .find(|s| s.order == order)
+                    .expect("registered manifest slot");
+                let owner = crate::composition::kit_of(set.gear).expect("kit-owned tool set");
+                let claim = crate::kit_registry::builtin_manifests_ref()
+                    .iter()
+                    .find(|m| m.slug == owner)
+                    .expect("registered owner")
+                    .gears
+                    .iter()
+                    .find(|g| g.gear == set.gear)
+                    .expect("gear claim");
+                assert!(!claim.mcp_tools.is_empty(), "empty tool claim for {owner}");
+                claim
+                    .mcp_tools
+                    .iter()
+                    .map(|name| (claim.gear.as_str(), name.as_str()))
+                    .collect()
+            })
             // studio-theia's tools exist only where the `theia-bridge`
             // feature links the gear (ADR-0082).
             .filter(|(gear, _)| cfg!(feature = "theia-bridge") || *gear != "studio-theia")

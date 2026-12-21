@@ -93,9 +93,8 @@ studio-connector connection_repositories
 studio-connector connection_providers
 studio-connector connection_create
 studio-connector connection_sign_in_start
-studio-connector ci_runner_status
-studio-connector ci_runner_provision
-studio-connector ci_runner_remove
+# @manifest <order> expands to the owning kit's ordered MCP claims.
+@manifest 91
 studio-connector git_space_status
 studio-connector git_space_request
 studio-connector git_space_requests

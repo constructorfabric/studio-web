@@ -1451,6 +1451,18 @@ pub(crate) fn builtin_manifests_ref() -> &'static [KitManifest] {
     builtin_read()
 }
 
+/// A kit can declare its own namesake gear without a second copy of
+/// the pair in the core's composition and dependency tests.
+#[cfg(test)]
+pub(crate) fn namesake_gears() -> impl Iterator<Item = (&'static str, &'static str)> {
+    builtin_manifests_ref().iter().flat_map(|kit| {
+        kit.gears.iter().filter_map(move |claim| {
+            (claim.gear.strip_prefix("studio-") == Some(kit.slug.as_str()))
+                .then_some((claim.gear.as_str(), kit.slug.as_str()))
+        })
+    })
+}
+
 /// The built-in kits whose `studio` range does not admit this Studio, sorted.
 /// Only a kit crate taken at a tag built for another Studio can be one (#1200):
 /// the kits in this repository are built with it

@@ -19,7 +19,14 @@ use super::{
     kit_editions, kit_of, kit_on, known_kits, with,
 };
 
-/// Each kit gear and the kit it belongs to (ADR-0079 §7).
+fn expected_gears() -> impl Iterator<Item = (&'static str, &'static str)> {
+    KIT_GEARS
+        .iter()
+        .copied()
+        .chain(crate::kit_registry::namesake_gears())
+}
+
+/// Explicit placements from ADR-0079 §7, including shared gears and plugins.
 const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-artifact-ingest", "project-git"),
     ("studio-git", "project-git"),
@@ -295,19 +302,19 @@ fn a_slug_no_kit_has_fails_naming_it() {
 #[test]
 fn every_kit_gear_names_its_kit_and_the_kit_is_known() {
     let known = known_kits();
-    for (gear, kit) in KIT_GEARS {
-        assert!(super::kits_of(gear).contains(kit), "{gear}");
+    for (gear, kit) in expected_gears() {
+        assert!(super::kits_of(gear).contains(&kit), "{gear}");
         assert!(kit_of(gear).is_some(), "{gear}");
-        assert!(known.contains(*kit), "{kit} is not a known kit");
+        assert!(known.contains(kit), "{kit} is not a known kit");
     }
     let registered: BTreeSet<&str> = inventory::iter::<KitGear>
         .into_iter()
         .map(|g| g.gear)
         .collect();
-    let listed: BTreeSet<&str> = KIT_GEARS.iter().map(|(g, _)| *g).collect();
+    let listed: BTreeSet<&str> = expected_gears().map(|(g, _)| g).collect();
     assert_eq!(
         registered, listed,
-        "a kit gear registered here is not listed in KIT_GEARS"
+        "registered kit gears differ from the expected placements"
     );
 }
 
@@ -332,7 +339,7 @@ fn every_registered_kit_gear_is_a_linked_gear() {
 fn no_core_gear_depends_on_a_kit_gear() {
     let registry = GearRegistry::discover_and_build().unwrap();
     // `deps` name crates (`types_registry`), so compare in one spelling.
-    let kit_crates: BTreeSet<String> = KIT_GEARS.iter().map(|(g, _)| g.replace('-', "_")).collect();
+    let kit_crates: BTreeSet<String> = expected_gears().map(|(g, _)| g.replace('-', "_")).collect();
     for entry in registry.gears() {
         if kit_of(entry.name()).is_some() {
             continue;

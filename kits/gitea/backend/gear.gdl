@@ -1,0 +1,13 @@
+gear(
+    maturity = "preview",
+    name = "Studio Gitea",
+    description = "Organization Actions runner registration, provisioning and removal through REST and MCP (ADR-0090).",
+    category = "core-platform-integration",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "gitea-kit",
+        lib = "gitea_kit",
+        path = ".",
+        attr = "src/runner_api.rs",
+    ),
+)

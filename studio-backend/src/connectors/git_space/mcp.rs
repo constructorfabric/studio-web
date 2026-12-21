@@ -13,33 +13,6 @@ fn org() -> serde_json::Value {
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
-            name: "ci_runner_status",
-            description: "Read the organization runner registration and readiness.",
-            input_schema: || object(json!({"organization_id":org()}), &["organization_id"]),
-            effect: Effect::Read,
-            experimental: false,
-            run: Run::Get("/studio-gitea/v1/runners"),
-        },
-        Tool {
-            name: "ci_runner_provision",
-            description: "Provision the organization CI runner and mirrored actions as a platform administrator.",
-            input_schema: || object(json!({"organization_id":org()}), &["organization_id"]),
-            effect: Effect::Write,
-            experimental: true,
-            run: Run::Post {
-                path: "/studio-gitea/v1/runners",
-                query: &["organization_id"],
-            },
-        },
-        Tool {
-            name: "ci_runner_remove",
-            description: "Remove the organization CI runner and revoke its registrations as a platform administrator.",
-            input_schema: || object(json!({"organization_id":org()}), &["organization_id"]),
-            effect: Effect::Write,
-            experimental: true,
-            run: Run::Delete("/studio-gitea/v1/runners"),
-        },
-        Tool {
             name: "git_space_status",
             description: "An organization's Git space in the installation Git: `available` \
                 (the platform has an installation Git), `connected` (the organization holds a \

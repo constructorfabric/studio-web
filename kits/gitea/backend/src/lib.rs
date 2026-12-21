@@ -12,12 +12,14 @@
 //!   port, keeping its GTS id ([`INSTANCE_ID`]), and the organizations' Git
 //!   spaces behind the core's port
 //!   (`studio_kit_ports::git_space::GitSpaceProvider`);
+//! - `runner_api`: the `studio-gitea` gear with the organization runner
+//!   routes and MCP tools (ADR-0090 §8), backed by the plugin above.
 //! - `git_space`: what a Git space is on Gitea and how it is made
 //!   (ADR-0087): the platform's ledger, the provisioning run, the deployment's
 //!   seed of the installation Git.
 //!
 //! The core keeps the connection records, credstore, `url_guard`, the driver
-//! contract and the Git space's routes, tools and screens: it asks the port,
+//! contract and the host-neutral Git space routes, tools and screens. It asks the port,
 //! and names no Gitea code. What the kit writes into the core's catalogue
 //! (the ledger, the installation Git connection, an organization's
 //! connection, the provisioning token) goes through
@@ -27,6 +29,9 @@
 
 mod driver;
 mod git_space;
+mod runner_api;
+mod runner_mcp;
+mod runner_rest;
 
 /// The driver, for the core's test of what each source host lets a
 /// connection point at.
@@ -127,5 +132,3 @@ mod registration_tests {
         assert_eq!(studio_kit_ports::org::ci_kit(super::CI), Some(super::KIT));
     }
 }
-
-inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-gitea") }

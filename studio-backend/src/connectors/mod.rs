@@ -59,7 +59,7 @@ inventory::submit! {
 inventory::submit! {
     crate::mcp::sdk::ToolSet {
         gear: "studio-connector",
-        order: 91,
+        order: 92,
         tools: git_space::mcp::tools,
     }
 }

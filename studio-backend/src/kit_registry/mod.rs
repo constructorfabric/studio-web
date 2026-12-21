@@ -46,6 +46,8 @@ pub(crate) use installed::KITS_INSTALLED_METADATA_TYPE;
 pub(crate) use manifest::{STUDIO_VERSION, builtin_outside_studio_range};
 // What an edition's file checks its kits against, and the built-in kits
 // whose `kit.json` still says `editions` or `opt_in` (#1222).
+#[cfg(test)]
+pub(crate) use manifest::namesake_gears;
 pub(crate) use manifest::{builtin_manifest, builtin_manifests_ref};
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // The kit library, and installing kits for everyone or one organization.

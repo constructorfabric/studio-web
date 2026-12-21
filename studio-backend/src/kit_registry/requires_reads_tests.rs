@@ -111,11 +111,14 @@ fn gear_of_route(route: &str) -> Option<&str> {
     gear.starts_with("studio-").then_some(gear)
 }
 
-/// The kit owning `gear`; `None` for a core gear. Panics on a gear neither
-/// list places.
+/// Resolve a kit's own namesake gear from its manifest. All other
+/// placements must be explicit, including gears shared by several kits.
 fn owner(gear: &str) -> Option<&'static str> {
     if CORE_GEARS.contains(&gear) {
         return None;
+    }
+    if let Some((_, kit)) = crate::kit_registry::namesake_gears().find(|(g, _)| *g == gear) {
+        return Some(kit);
     }
     let found = GEAR_OWNERS.iter().find(|(g, _)| *g == gear);
     Some(
