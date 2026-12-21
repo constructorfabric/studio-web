@@ -36,6 +36,15 @@ backend:
       persistent: true
       size: 30Gi
       storageClass: cinder-postgres
+  # The installation Git (ADR-0087): the Gitea beside TEST, connected at every
+  # start from the Secret scripts/glasshouse/test-gitea.sh makes (url, token,
+  # username, password, org; no admin_token, so Studio makes its own
+  # studio-provisioner token from the administrator's name and password).
+  # Without it the backend has no installation Git and no organization can ask
+  # for a Git space.
+  installationGit:
+    enabled: true
+    existingSecret: gitea-admin
   # The BuildKit container of a build Job, in the project's `<slug>-build`
   # namespace (no LimitRange there); sized like studio-test's max anyway.
   builds:

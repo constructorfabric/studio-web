@@ -195,7 +195,8 @@ pub struct NewProjectSource {
 /// vendor's share). The kit has decided before that it may.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewProject {
-    /// The organization it is created in: in its first workspace.
+    /// The organization it is created in: in its first workspace, or the
+    /// one [`ProjectCreation::ensure_project_in`] names.
     pub organization_id: Uuid,
     /// Chosen by the kit: the same id is the same project, so asking again
     /// brings the one made before up to this one rather than making another.
@@ -228,6 +229,21 @@ pub trait ProjectCreation: Send + Sync + 'static {
     /// queued. Answers the run's id. `Err` when the organization has no
     /// workspace, or the run could not be queued.
     async fn ensure_project(&self, project: NewProject) -> anyhow::Result<Uuid>;
+
+    /// [`Self::ensure_project`] in `workspace`, a workspace of the project's
+    /// organization the kit chose, instead of the organization's first (the
+    /// Vendor code kit's company project goes to the vendor's workspace,
+    /// ADR-0086 Amendment 3). `Err` when `workspace` is not a workspace of
+    /// that organization. A port that predates it makes the project in the
+    /// first workspace (0.3.0).
+    async fn ensure_project_in(
+        &self,
+        project: NewProject,
+        workspace: Uuid,
+    ) -> anyhow::Result<Uuid> {
+        let _ = workspace;
+        self.ensure_project(project).await
+    }
 }
 
 /// The history of a project's sources, from this server's checkout of each

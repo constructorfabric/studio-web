@@ -8,7 +8,7 @@ date: 2026-12-03
 
 **ID**: `cpt-studio-adr-an-agent-outside-studio-asks-the-ide-agent`
 
-Status: **proposed** (proof of concept) · Date: 2026-12-03 · Builds on `cpt-studio-adr-theia-backend-bridge` (ADR-0022), `cpt-studio-adr-a-shared-session-is-many-people-each-as-themselves` (ADR-0030), `cpt-studio-adr-ide-runtime-port` (ADR-0080)
+Status: **proposed** (proof of concept) · Date: 2026-12-03 · Builds on `cpt-studio-adr-theia-backend-bridge` (ADR-0022), `cpt-studio-adr-a-shared-session-is-many-people-each-as-themselves` (ADR-0030), `cpt-studio-adr-ide-runtime-port` (ADR-0080) · Extended by [ADR-0094](0094-an-outside-client-drives-the-sessions-agent-through-studio.md): the OpenCode agent, conversations, a stream and approvals, for Construct Browser's chat and MCP
 
 ## Context and Problem Statement
 

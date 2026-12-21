@@ -406,6 +406,38 @@ repositories in the same order through the core's
 `studio_kit_ports::project::ProjectCreation` port, under an id derived from
 the share, and extends it with each later version's new repositories.
 
+The company's owners answer above their project list: vendor-code-mfe
+contributes "Invitations from vendors" to the `workspace.projects.content`
+slot (a workspace's Projects; the shell names no kit). It reads
+`GET /studio-vendor-code/v1/share-invitations?organization_id=` (MCP
+`project_share_invitations`) and shows each invitation waiting for an answer
+with the vendor, the project, the kinds of parts offered and the day it was
+sent; Accept and Decline (asked first) are `POST …/shares/{id}/accept` and
+`…/decline` (MCP `project_share_accept`, `project_share_decline`). After an
+answer the entry keeps the share's state, the gear's refusal in the person's
+language (`NOT_AN_OWNER`, `SHARE_ANSWERED`, `SHARE_REVOKED`; any other in the
+gear's words), and on accept the company's project, which opens from there,
+while the workspace's project list is read again. Anybody but an owner is
+refused the read and sees nothing. The Inbox keeps its item (kind `endpoint`,
+`GET /studio-vendor-code/v1/share-inbox`), whose title says where to answer:
+an Inbox item's `destination.route` may name only the kit's own screens, and
+the Projects screen is the core's.
+
+The company's project goes to the vendor's workspace in the company (ADR-0086
+Amendment 3), not the first workspace: the one the gear marked as the
+vendor's (a gear-held document on the workspace,
+`cf.studio.vendor_code.workspace_origin.v1`, `shared_from_organization_id`),
+else the unmarked one named `<vendor> — projects` without case, made and
+marked on accept when the company has none. `GET …/shares/{id}/workspace`
+(MCP `project_share_workspace`) says which; the accept takes an optional
+`workspace_id` (another workspace of the company) or `workspace_name`, and
+answers the share after its project was asked for, the `workspace` used
+(`created`) and `project_error`. The block says "Goes to the workspace …"
+when the company has one, and otherwise asks first: a new workspace named in
+the person's language, or one the company has. The gear lists and makes the
+workspaces through the platform's account-management client as the caller;
+the project goes there through `ProjectCreation::ensure_project_in`.
+
 An organization's own kit can be a project type too (ADR-0073 Amendment 2).
 An organization's project types are the built-in ones plus the kits it
 installed from its shelf whose overlay derives a subtype of Project
@@ -861,6 +893,7 @@ is tried again only when its registration changes.
 | `project.overview.side` | `…shell.slots.project_overview_side.v1` | Project › Overview, the sidebar after About and Repositories (compact sections drawn with `OverviewSideSection`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
 | `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox |
+| `workspace.projects.content` | `…shell.slots.workspace_projects_content.v1` | a workspace's Projects, above the project list (Vendor code's "Invitations from vendors") |
 
 Project › Overview is laid out like a repository's home page — a wide main
 column and a narrow sidebar — and a kit places its block by the slot it names:

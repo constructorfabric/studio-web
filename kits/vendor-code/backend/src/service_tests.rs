@@ -17,6 +17,7 @@ use studio_kit_ports::project::{
     NewProject, ProjectConfig, ProjectConfigs, ProjectCreation, SourceConnection,
 };
 use studio_kit_ports::tasks::{NewRun, RunView, TaskQueue};
+use toolkit_canonical_errors::CanonicalError;
 
 use super::service::{
     Artifacts, Denied, Frozen, Ports, Seen, ShareProject, ensure_linked, record_part,
@@ -27,6 +28,7 @@ use super::share::{
 };
 use super::store::memory::Records;
 use super::task::SnapshotPayload;
+use super::workspace::{CompanyWorkspaces, FoundBy, ORIGIN_METADATA_TYPE, WorkspaceChoice};
 
 const VENDOR: Uuid = Uuid::from_u128(0x7e);
 const COMPANY: Uuid = Uuid::from_u128(0xc0);
@@ -212,16 +214,98 @@ impl ProjectConfigs for Configs {
     }
 }
 
-/// The projects asked for, as the core's creation run would take them.
+/// The projects asked for, as the core's creation run would take them, and
+/// the workspace each was asked in (`None`: the organization's first).
 #[derive(Default)]
-struct Creation(Mutex<Vec<NewProject>>);
+struct Creation(
+    Mutex<Vec<NewProject>>,
+    Mutex<Vec<Option<Uuid>>>,
+    Mutex<bool>,
+);
+
+impl Creation {
+    fn ask(&self, project: NewProject, workspace: Option<Uuid>) -> anyhow::Result<Uuid> {
+        if *self.2.lock().unwrap() {
+            anyhow::bail!("studio-tasks is not running here");
+        }
+        self.1.lock().unwrap().push(workspace);
+        let mut asked = self.0.lock().unwrap();
+        asked.push(project);
+        Ok(Uuid::from_u128(0x2000 + asked.len() as u128))
+    }
+}
 
 #[async_trait]
 impl ProjectCreation for Creation {
     async fn ensure_project(&self, project: NewProject) -> anyhow::Result<Uuid> {
-        let mut asked = self.0.lock().unwrap();
-        asked.push(project);
-        Ok(Uuid::from_u128(0x2000 + asked.len() as u128))
+        self.ask(project, None)
+    }
+
+    async fn ensure_project_in(
+        &self,
+        project: NewProject,
+        workspace: Uuid,
+    ) -> anyhow::Result<Uuid> {
+        self.ask(project, Some(workspace))
+    }
+}
+
+const DEFAULT_WORKSPACE: Uuid = Uuid::from_u128(0xd0);
+
+/// The company's workspaces in account-management: `Default` to start with.
+struct Workspaces(Mutex<Vec<(Uuid, String)>>);
+
+impl Default for Workspaces {
+    fn default() -> Self {
+        Self(Mutex::new(vec![(DEFAULT_WORKSPACE, "Default".to_owned())]))
+    }
+}
+
+impl Workspaces {
+    fn add(&self, id: Uuid, name: &str) {
+        self.0.lock().unwrap().push((id, name.to_owned()));
+    }
+    fn rename(&self, id: Uuid, name: &str) {
+        for w in self.0.lock().unwrap().iter_mut().filter(|w| w.0 == id) {
+            w.1 = name.to_owned();
+        }
+    }
+    fn names(&self) -> Vec<String> {
+        self.0.lock().unwrap().iter().map(|w| w.1.clone()).collect()
+    }
+}
+
+#[async_trait]
+impl CompanyWorkspaces for Workspaces {
+    async fn list(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Vec<(Uuid, String)>> {
+        assert_eq!(
+            ctx.subject_id(),
+            COMPANY_OWNER,
+            "read as the company's owner"
+        );
+        Ok(if org == COMPANY {
+            self.0.lock().unwrap().clone()
+        } else {
+            Vec::new()
+        })
+    }
+
+    async fn create(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        name: &str,
+    ) -> Result<Uuid, CanonicalError> {
+        assert_eq!(
+            ctx.subject_id(),
+            COMPANY_OWNER,
+            "made as the company's owner"
+        );
+        assert_eq!(org, COMPANY);
+        let mut list = self.0.lock().unwrap();
+        let id = Uuid::from_u128(0x3000 + list.len() as u128);
+        list.push((id, name.to_owned()));
+        Ok(id)
     }
 }
 
@@ -232,6 +316,7 @@ struct World {
     queue: Arc<Queue>,
     configs: Arc<Configs>,
     creation: Arc<Creation>,
+    workspaces: Arc<Workspaces>,
 }
 
 fn world(map: bool, space: bool) -> World {
@@ -240,6 +325,7 @@ fn world(map: bool, space: bool) -> World {
     let queue = Arc::new(Queue::default());
     let configs = Arc::new(Configs::default());
     let creation = Arc::new(Creation::default());
+    let workspaces = Arc::new(Workspaces::default());
     World {
         ports: Ports {
             records: records.clone(),
@@ -254,12 +340,14 @@ fn world(map: bool, space: bool) -> World {
             queue: Some(queue.clone()),
             configs: Some(configs.clone()),
             creation: Some(creation.clone()),
+            workspaces: Some(workspaces.clone()),
         },
         records,
         audit,
         queue,
         configs,
         creation,
+        workspaces,
     }
 }
 
@@ -1031,4 +1119,185 @@ async fn accepting_a_share_with_a_published_version_makes_the_company_project_at
         .await
         .unwrap();
     assert!(other.creation.0.lock().unwrap().is_empty());
+}
+
+/// The vendor's whole project shared, its first version copied: an
+/// invitation with a project to make.
+async fn published(w: &World) -> Uuid {
+    w.configs.add("acme/web", None);
+    let (share, _) = w
+        .ports
+        .share_project(&vendor(), whole(vec![]))
+        .await
+        .unwrap();
+    copy_all(w, share.id, 1).await;
+    share.id
+}
+
+fn mark_of(w: &World, workspace: Uuid) -> Option<Value> {
+    w.records.row(workspace, ORIGIN_METADATA_TYPE)
+}
+
+#[tokio::test]
+async fn an_accepted_share_s_project_goes_to_a_new_workspace_named_after_the_vendor() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    // Before: the company has no workspace of the vendor's.
+    let plan = w.ports.workspace_plan(&owner(), id, None).await.unwrap();
+    assert_eq!(plan.vendors, None);
+    assert_eq!(plan.default_name, "Acme — projects");
+    assert_eq!(plan.workspaces.len(), 1);
+    // A member who is no owner, and the vendor, are not told.
+    assert_eq!(
+        w.ports.workspace_plan(&member(), id, None).await,
+        Err(Denied::NotAnOwner)
+    );
+    assert_eq!(
+        w.ports.workspace_plan(&vendor(), id, None).await,
+        Err(Denied::NotAnOwner)
+    );
+
+    let accepted = w
+        .ports
+        .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+        .await
+        .unwrap();
+    let placed = accepted.workspace.clone().unwrap();
+    assert!(placed.created);
+    assert_eq!(placed.found_by, None);
+    assert_eq!(placed.name, "Acme — projects");
+    assert_eq!(w.workspaces.names(), ["Default", "Acme — projects"]);
+    // Marked as the vendor's, kept on the share, and the project asked for in it.
+    assert_eq!(
+        mark_of(&w, placed.id),
+        Some(json!({ "shared_from_organization_id": VENDOR.to_string() }))
+    );
+    assert_eq!(accepted.share.state, ShareState::Accepted);
+    assert_eq!(accepted.share.company_workspace_id, Some(placed.id));
+    assert_eq!(*w.creation.1.lock().unwrap(), [Some(placed.id)]);
+    // The answer is the share after its project was asked for.
+    assert_eq!(
+        accepted.share.linked_project_id,
+        Some(linked_project_id(id))
+    );
+    assert_eq!(accepted.project_error, None);
+}
+
+#[tokio::test]
+async fn the_vendors_workspace_is_found_by_its_name_then_by_its_mark_under_any_name() {
+    let w = world(false, true);
+    let named = Uuid::from_u128(0xa1);
+    w.workspaces.add(named, "acme — PROJECTS");
+    let id = published(&w).await;
+    let plan = w.ports.workspace_plan(&owner(), id, None).await.unwrap();
+    assert_eq!(
+        plan.vendors.as_ref().map(|v| (v.id, v.found_by)),
+        Some((named, Some(FoundBy::Name)))
+    );
+
+    let accepted = w
+        .ports
+        .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+        .await
+        .unwrap();
+    let placed = accepted.workspace.unwrap();
+    assert_eq!((placed.id, placed.created), (named, false));
+    assert_eq!(w.workspaces.names().len(), 2, "no workspace made");
+    // Accepting into it marked it: renamed, it is still the vendor's.
+    assert!(mark_of(&w, named).is_some());
+    w.workspaces.rename(named, "Storefront work");
+    let plan = w.ports.workspace_plan(&owner(), id, None).await.unwrap();
+    let vendors = plan.vendors.unwrap();
+    assert_eq!(
+        (vendors.id, vendors.found_by),
+        (named, Some(FoundBy::Marker))
+    );
+    assert_eq!(vendors.name, "Storefront work");
+}
+
+#[tokio::test]
+async fn another_workspace_is_chosen_by_id_or_by_name_and_a_stranger_is_refused() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    // Not a workspace of the company: refused, the invitation left as it was.
+    assert!(matches!(
+        w.ports
+            .accept(&owner(), id, None, WorkspaceChoice::Existing(Uuid::from_u128(0xbad)))
+            .await,
+        Err(Denied::Invalid { ref field, .. }) if field == "workspace_id"
+    ));
+    assert!(matches!(
+        w.ports
+            .accept(&owner(), id, None, WorkspaceChoice::Named("  ".to_owned()))
+            .await,
+        Err(Denied::Invalid { ref field, .. }) if field == "workspace_name"
+    ));
+    let (kept, _) = w.ports.find(&owner(), id, None).await.unwrap();
+    assert_eq!(kept.state, ShareState::Invited);
+    assert!(w.creation.0.lock().unwrap().is_empty());
+
+    let accepted = w
+        .ports
+        .accept(
+            &owner(),
+            id,
+            None,
+            WorkspaceChoice::Existing(DEFAULT_WORKSPACE),
+        )
+        .await
+        .unwrap();
+    let placed = accepted.workspace.unwrap();
+    assert_eq!(
+        (placed.id, placed.found_by, placed.created),
+        (DEFAULT_WORKSPACE, Some(FoundBy::Choice), false)
+    );
+    // A workspace chosen by id is not marked: the vendor's next share asks again.
+    assert_eq!(mark_of(&w, DEFAULT_WORKSPACE), None);
+    assert_eq!(*w.creation.1.lock().unwrap(), [Some(DEFAULT_WORKSPACE)]);
+
+    // By name: the company's workspace of that name, else a new one.
+    let other = world(false, true);
+    let id = published(&other).await;
+    let accepted = other
+        .ports
+        .accept(
+            &owner(),
+            id,
+            None,
+            WorkspaceChoice::Named(" default ".to_owned()),
+        )
+        .await
+        .unwrap();
+    let placed = accepted.workspace.unwrap();
+    assert_eq!(
+        (placed.id, placed.found_by, placed.created),
+        (DEFAULT_WORKSPACE, Some(FoundBy::Name), false)
+    );
+    assert!(mark_of(&other, DEFAULT_WORKSPACE).is_some());
+}
+
+#[tokio::test]
+async fn a_company_project_not_made_on_accept_is_said_in_the_answer() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    *w.creation.2.lock().unwrap() = true;
+    let accepted = w
+        .ports
+        .accept(
+            &owner(),
+            id,
+            None,
+            WorkspaceChoice::Named("Acme work".to_owned()),
+        )
+        .await
+        .unwrap();
+    // Accepted all the same, in the workspace made for it; the project is asked again later.
+    assert_eq!(accepted.share.state, ShareState::Accepted);
+    assert_eq!(accepted.share.linked_project_id, None);
+    assert!(accepted.workspace.unwrap().created);
+    let error = accepted.project_error.unwrap();
+    assert!(
+        error.contains("studio-tasks is not running here"),
+        "{error}"
+    );
 }

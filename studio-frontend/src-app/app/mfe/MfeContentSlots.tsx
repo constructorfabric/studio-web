@@ -10,6 +10,7 @@ const slots = {
   'project.overview.side': SHELL_SLOTS.projectOverviewSide,
   'organization.overview.content': SHELL_SLOTS.organizationOverviewContent,
   'organization.inbox.content': SHELL_SLOTS.organizationInboxContent,
+  'workspace.projects.content': SHELL_SLOTS.workspaceProjectsContent,
 } satisfies Record<KitContentSlotName, (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS]>;
 
 export function MfeContentSlots({ screens }: { screens: RefObject<HTMLDivElement | null> }) {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChildMfeBridge } from '@gears-frontx/react';
 
@@ -71,6 +71,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Unmount first: a save makes the flow read again, and that effect must not
+  // run against the real API once the spies are restored.
+  cleanup();
   vi.restoreAllMocks();
   openScreen.mockReset();
 });

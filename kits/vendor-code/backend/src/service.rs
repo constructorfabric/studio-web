@@ -36,6 +36,10 @@ use super::share::{
 };
 use super::store::{self, Failed, GEAR};
 use super::task::{ShareLink, Side, SnapshotPayload, TASK_TYPE, owner_and_name};
+use super::workspace::{
+    CompanyWorkspace, CompanyWorkspaces, FoundBy, ORIGIN_METADATA_TYPE, Placed, WorkspaceChoice,
+    WorkspaceOrigin, WorkspacePlan, default_name, same_name, vendors_workspace,
+};
 
 /// A frozen copy of an artifact part, as its reader answers it.
 #[derive(Debug, Clone, PartialEq)]
@@ -80,6 +84,19 @@ pub struct Ports {
     pub configs: Option<Arc<dyn ProjectConfigs>>,
     /// The company's project, made as Studio once the share is accepted.
     pub creation: Option<Arc<dyn ProjectCreation>>,
+    /// The company's workspaces, where that project goes (ADR-0086
+    /// Amendment 3); without them it goes to the company's first workspace.
+    pub workspaces: Option<Arc<dyn CompanyWorkspaces>>,
+}
+
+/// What accepting a share came to: the share once its company project was
+/// asked for, the workspace that project goes to, and why the project was
+/// not made now when it was asked for and was not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Accepted {
+    pub share: ProjectShare,
+    pub workspace: Option<Placed>,
+    pub project_error: Option<String>,
 }
 
 /// What Share project asks (ADR-0086 Amendment 1): the whole project, with
@@ -158,6 +175,32 @@ fn invalid(field: impl Into<String>, why: impl Into<String>) -> Denied {
 
 fn not_found(id: Uuid) -> Denied {
     Denied::NotFound(format!("share {id} is not found"))
+}
+
+/// The longest workspace name account-management keeps.
+const WORKSPACE_NAME_MAX: usize = 255;
+
+/// Account-management's refusal of a new workspace, as the accept says it.
+fn workspace_refused(e: &toolkit_canonical_errors::CanonicalError) -> Denied {
+    use toolkit_canonical_errors::CanonicalError as E;
+    match e {
+        E::InvalidArgument { .. } | E::AlreadyExists { .. } | E::FailedPrecondition { .. } => {
+            invalid("workspace_name", format!("the workspace was not made: {e}"))
+        }
+        E::PermissionDenied { .. } => Denied::NotAnOwner,
+        _ => Denied::Unavailable(format!("the workspace was not made: {e}")),
+    }
+}
+
+/// What a refusal says, in words.
+fn denied_text(d: &Denied) -> String {
+    match d {
+        Denied::NotFound(why) | Denied::Unavailable(why) => why.clone(),
+        Denied::NotAVendor => NOT_A_VENDOR.to_owned(),
+        Denied::NotAnOwner => NOT_AN_OWNER.to_owned(),
+        Denied::Invalid { field, why } => format!("{field}: {why}"),
+        Denied::State { why, .. } => why.clone(),
+    }
 }
 
 impl From<Refused> for Denied {
@@ -443,9 +486,10 @@ impl Ports {
 
     /// Make or extend the company's project of share `id`, when it is
     /// accepted and its newest published version is not in the project yet.
-    async fn link(&self, ctx: &SecurityContext, vendor: Uuid, id: Uuid) {
+    /// `Err` says why it was asked for and not made (logged too).
+    async fn link(&self, ctx: &SecurityContext, vendor: Uuid, id: Uuid) -> Result<(), String> {
         let Some(creation) = &self.creation else {
-            return;
+            return Ok(());
         };
         match ensure_linked(self.records.as_ref(), creation.as_ref(), vendor, id).await {
             Ok(Some((project, run))) => {
@@ -468,8 +512,10 @@ impl Ports {
             Ok(None) => {}
             Err(e) => {
                 tracing::warn!(share = %id, "studio-vendor-code: the company's project was not made: {e:?}");
+                return Err(denied_text(&e));
             }
         }
+        Ok(())
     }
 
     /// The parts asked for, checked, each offered by the project.
@@ -692,7 +738,8 @@ impl Ports {
         // Published with the share accepted: the company's project is made
         // or extended now (ADR-0086 Amendment 1).
         if version.state == VersionState::Published {
-            self.link(ctx, share.vendor_organization_id, share.id).await;
+            // Not made now: logged, and asked for again by the next version.
+            let _ = self.link(ctx, share.vendor_organization_id, share.id).await;
         }
         Ok(version)
     }
@@ -981,7 +1028,8 @@ impl Ports {
         Ok(out)
     }
 
-    /// An owner of the company accepts or declines share `id`.
+    /// An owner of the company accepts or declines share `id`; an accepted
+    /// share's project goes to the vendor's workspace ([`Self::accept`]).
     pub async fn answer(
         &self,
         ctx: &SecurityContext,
@@ -989,51 +1037,20 @@ impl Ports {
         org: Option<Uuid>,
         accept: bool,
     ) -> Result<ProjectShare, Denied> {
-        let (share, seen) = self.find(ctx, id, org).await?;
-        if seen != Seen::Company {
-            // The vendor does not answer its own invitation.
-            return Err(Denied::NotAnOwner);
+        if accept {
+            return Ok(self
+                .accept(ctx, id, org, WorkspaceChoice::Vendors)
+                .await?
+                .share);
         }
-        // Accepting is gated, written ahead; declining is noted after.
-        let attempt = if accept {
-            Some(
-                self.attempt(
-                    ctx,
-                    share.company_organization_id,
-                    "project_share.accepted",
-                    detail(&share, share.latest_published(), json!({})),
-                )
-                .await?,
-            )
-        } else {
-            None
-        };
+        let share = self.company_share(ctx, id, org).await?;
         let at = now();
-        let made = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
+        let answered = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
             let s = l.share_mut(id).ok_or(Refused::NoShare)?;
-            if accept {
-                s.accept(ctx.subject_id(), &at)?;
-            } else {
-                s.decline(ctx.subject_id(), &at)?;
-            }
+            s.decline(ctx.subject_id(), &at)?;
             Ok::<_, Refused>(s.clone())
         })
-        .await
-        .map_err(Denied::from);
-        if let Some(attempt) = attempt {
-            close(attempt, &made, |answered| {
-                detail(answered, answered.latest_published(), json!({}))
-            })
-            .await;
-            // Accepted with a version published: the company's project is
-            // made now (ADR-0086 Amendment 1); else when the first version
-            // lands.
-            if let Ok(answered) = &made {
-                self.link(ctx, answered.vendor_organization_id, id).await;
-            }
-            return made;
-        }
-        let answered = made?;
+        .await?;
         self.note(
             ctx,
             answered.company_organization_id,
@@ -1042,6 +1059,286 @@ impl Ports {
         )
         .await;
         Ok(answered)
+    }
+
+    /// An owner of the company accepts share `id`, its project going to the
+    /// workspace `choice` says (ADR-0086 Amendment 3): the vendor's, made
+    /// under the default name when the company has none, by default. The
+    /// workspace is found or made before the share changes, so a refused
+    /// workspace leaves the invitation as it was. With a version published,
+    /// the company's project is asked for at once; when that fails, the
+    /// share stays accepted and the answer says why (the next version asks
+    /// again).
+    pub async fn accept(
+        &self,
+        ctx: &SecurityContext,
+        id: Uuid,
+        org: Option<Uuid>,
+        choice: WorkspaceChoice,
+    ) -> Result<Accepted, Denied> {
+        let share = self.company_share(ctx, id, org).await?;
+        // Answered or revoked: refused before anything is made.
+        share.clone().accept(ctx.subject_id(), &now())?;
+        // Accepting is gated, written ahead.
+        let attempt = self
+            .attempt(
+                ctx,
+                share.company_organization_id,
+                "project_share.accepted",
+                detail(&share, share.latest_published(), json!({})),
+            )
+            .await?;
+        let placed = match self.place(ctx, &share, choice).await {
+            Ok(placed) => placed,
+            Err(denied) => {
+                close(attempt, &Err::<(), _>(denied.clone()), |_| json!({})).await;
+                return Err(denied);
+            }
+        };
+        let at = now();
+        let workspace = placed.as_ref().map(|p| p.id);
+        let made = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
+            let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+            s.accept(ctx.subject_id(), &at)?;
+            if workspace.is_some() {
+                s.company_workspace_id = workspace;
+            }
+            Ok::<_, Refused>(s.clone())
+        })
+        .await
+        .map_err(Denied::from);
+        close(attempt, &made, |answered| {
+            detail(answered, answered.latest_published(), json!({}))
+        })
+        .await;
+        let answered = made?;
+        // Accepted with a version published: the company's project is made
+        // now (ADR-0086 Amendment 1); else when the first version lands.
+        let vendor = answered.vendor_organization_id;
+        let project_error = self.link(ctx, vendor, id).await.err();
+        // The share as the link left it: its project, once asked for.
+        let share = match self.ledger(vendor).await {
+            Ok(ledger) => ledger.share(id).cloned().unwrap_or(answered),
+            Err(_) => answered,
+        };
+        Ok(Accepted {
+            share,
+            workspace: placed,
+            project_error,
+        })
+    }
+
+    /// Where share `id`'s project would go if accepted now: the vendor's
+    /// workspace when the company has one, the default name of a new one,
+    /// and the company's workspaces. An owner of the company's only.
+    pub async fn workspace_plan(
+        &self,
+        ctx: &SecurityContext,
+        id: Uuid,
+        org: Option<Uuid>,
+    ) -> Result<WorkspacePlan, Denied> {
+        let share = self.company_share(ctx, id, org).await?;
+        let workspaces = self.workspaces_port()?;
+        self.plan_of(ctx, workspaces.as_ref(), &share).await
+    }
+
+    /// Share `id` as its company's owner reads it.
+    async fn company_share(
+        &self,
+        ctx: &SecurityContext,
+        id: Uuid,
+        org: Option<Uuid>,
+    ) -> Result<ProjectShare, Denied> {
+        let (share, seen) = self.find(ctx, id, org).await?;
+        if seen != Seen::Company {
+            // The vendor does not answer its own invitation.
+            return Err(Denied::NotAnOwner);
+        }
+        Ok(share)
+    }
+
+    fn workspaces_port(&self) -> Result<&Arc<dyn CompanyWorkspaces>, Denied> {
+        self.workspaces.as_ref().ok_or_else(|| {
+            Denied::Unavailable(
+                "the organization's workspaces are not reachable in this deployment".to_owned(),
+            )
+        })
+    }
+
+    /// The company's workspaces with the vendor each is marked for, and the
+    /// vendor's among them.
+    async fn plan_of(
+        &self,
+        ctx: &SecurityContext,
+        workspaces: &dyn CompanyWorkspaces,
+        share: &ProjectShare,
+    ) -> Result<WorkspacePlan, Denied> {
+        let listed = workspaces
+            .list(ctx, share.company_organization_id)
+            .await
+            .map_err(|e| Denied::Unavailable(format!("{e:#}")))?;
+        let mut marked = Vec::with_capacity(listed.len());
+        for (id, name) in listed {
+            marked.push(CompanyWorkspace {
+                id,
+                name,
+                marked_for: self.marked_for(id).await,
+            });
+        }
+        let default_name = default_name(&self.vendor_name(share).await);
+        let vendors = vendors_workspace(&marked, share.vendor_organization_id, &default_name).map(
+            |(i, by)| Placed {
+                id: marked[i].id,
+                name: marked[i].name.clone(),
+                found_by: Some(by),
+                created: false,
+            },
+        );
+        Ok(WorkspacePlan {
+            vendors,
+            default_name,
+            workspaces: marked,
+        })
+    }
+
+    /// The vendor workspace `id` is marked for; none when it carries no
+    /// mark, or the mark is unreadable (logged).
+    async fn marked_for(&self, id: Uuid) -> Option<Uuid> {
+        match self.records.load(GEAR, id, ORIGIN_METADATA_TYPE).await {
+            Ok(Some(row)) => serde_json::from_value::<WorkspaceOrigin>(row.value)
+                .ok()
+                .map(|o| o.shared_from_organization_id),
+            Ok(None) => None,
+            Err(e) => {
+                tracing::warn!(workspace = %id, "studio-vendor-code: a workspace's mark is unreadable: {e:#}");
+                None
+            }
+        }
+    }
+
+    /// Mark workspace `id` as `vendor`'s, so its later shares find it under
+    /// any name. A mark not kept is logged: the workspace is still found by
+    /// its name until another accept marks it.
+    async fn mark(&self, id: Uuid, vendor: Uuid) {
+        let origin = WorkspaceOrigin {
+            shared_from_organization_id: vendor,
+        };
+        let kept = match self.records.load(GEAR, id, ORIGIN_METADATA_TYPE).await {
+            Ok(row) => {
+                let value = serde_json::to_value(origin).unwrap_or_default();
+                self.records
+                    .save(
+                        GEAR,
+                        id,
+                        ORIGIN_METADATA_TYPE,
+                        value,
+                        row.map(|r| r.version),
+                    )
+                    .await
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = kept {
+            tracing::warn!(workspace = %id, "studio-vendor-code: the workspace's mark was not kept: {e:#}");
+        }
+    }
+
+    /// The vendor's name, as the share keeps it or the directory says it.
+    async fn vendor_name(&self, share: &ProjectShare) -> String {
+        if let Some(name) = share
+            .vendor_name
+            .as_deref()
+            .filter(|n| !n.trim().is_empty())
+        {
+            return name.to_owned();
+        }
+        match self.directory.name_of(share.vendor_organization_id).await {
+            Ok(Some(name)) if !name.trim().is_empty() => name,
+            _ => "Vendor".to_owned(),
+        }
+    }
+
+    /// The workspace the project of `share` goes to, found or made as
+    /// `choice` says. `None` only when this deployment reaches no
+    /// workspaces and nothing was chosen: the company's first then.
+    async fn place(
+        &self,
+        ctx: &SecurityContext,
+        share: &ProjectShare,
+        choice: WorkspaceChoice,
+    ) -> Result<Option<Placed>, Denied> {
+        if self.workspaces.is_none() && choice == WorkspaceChoice::Vendors {
+            return Ok(None);
+        }
+        let workspaces = self.workspaces_port()?;
+        let vendor = share.vendor_organization_id;
+        let plan = self.plan_of(ctx, workspaces.as_ref(), share).await?;
+        let name =
+            match choice {
+                WorkspaceChoice::Existing(id) => {
+                    let Some(w) = plan.workspaces.iter().find(|w| w.id == id) else {
+                        return Err(invalid(
+                            "workspace_id",
+                            format!("{id} is no workspace of the company organization"),
+                        ));
+                    };
+                    return Ok(Some(Placed {
+                        id,
+                        name: w.name.clone(),
+                        found_by: Some(FoundBy::Choice),
+                        created: false,
+                    }));
+                }
+                WorkspaceChoice::Vendors => {
+                    if let Some(found) = plan.vendors {
+                        if found.found_by == Some(FoundBy::Name) {
+                            self.mark(found.id, vendor).await;
+                        }
+                        return Ok(Some(found));
+                    }
+                    plan.default_name
+                }
+                WorkspaceChoice::Named(name) => {
+                    let name = name.trim().to_owned();
+                    if name.is_empty() || name.chars().count() > WORKSPACE_NAME_MAX {
+                        return Err(invalid(
+                            "workspace_name",
+                            format!("a workspace's name is 1 to {WORKSPACE_NAME_MAX} characters"),
+                        ));
+                    }
+                    // A workspace of that name the company has, no other
+                    // vendor's, is the one: asking twice makes one.
+                    if let Some(w) = plan.workspaces.iter().find(|w| {
+                        w.marked_for.is_none_or(|v| v == vendor) && same_name(&w.name, &name)
+                    }) {
+                        if w.marked_for.is_none() {
+                            self.mark(w.id, vendor).await;
+                        }
+                        return Ok(Some(Placed {
+                            id: w.id,
+                            name: w.name.clone(),
+                            found_by: Some(if w.marked_for.is_some() {
+                                FoundBy::Marker
+                            } else {
+                                FoundBy::Name
+                            }),
+                            created: false,
+                        }));
+                    }
+                    name
+                }
+            };
+        let id = workspaces
+            .create(ctx, share.company_organization_id, &name)
+            .await
+            .map_err(|e| workspace_refused(&e))?;
+        self.mark(id, vendor).await;
+        Ok(Some(Placed {
+            id,
+            name,
+            found_by: None,
+            created: true,
+        }))
     }
 
     /// The caller's Inbox items: the invitations waiting on an owner of the
@@ -1152,10 +1449,12 @@ pub async fn ensure_linked(
         return Ok(None);
     };
     let project_id = project.project_id;
-    let run = creation
-        .ensure_project(project)
-        .await
-        .map_err(|e| Denied::Unavailable(format!("the company's project: {e:#}")))?;
+    // In the workspace chosen on accept; a share accepted before has none.
+    let run = match share.company_workspace_id {
+        Some(workspace) => creation.ensure_project_in(project, workspace).await,
+        None => creation.ensure_project(project).await,
+    }
+    .map_err(|e| Denied::Unavailable(format!("the company's project: {e:#}")))?;
     let at = now();
     store::update(records, vendor, |l| {
         let s = l.share_mut(id).ok_or(Refused::NoShare)?;

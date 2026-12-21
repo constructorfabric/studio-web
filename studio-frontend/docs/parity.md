@@ -213,7 +213,8 @@ count, and its origin badges classify each type by its visible provenance.
   Overview and Inbox expose in-page slots `project.overview.lead`,
   `project.overview.content`, `project.overview.side` (main column top,
   main column, sidebar),
-  `organization.overview.content` and `organization.inbox.content`. The hello-kit example calculates a delivery
+  `organization.overview.content` and `organization.inbox.content`; a workspace's Projects exposes
+  `workspace.projects.content` above its list (Vendor code's invitations from vendors). The hello-kit example calculates a delivery
   estimate in the Overview slot. A public FrontX API to evict a loaded
   remote is still pending. Backend support (#1045) includes repository-backed bundles for an
   organization's shelf kit (`docs/design/studio-kits.md` §3.12) and the

@@ -2,6 +2,7 @@ import React from 'react';
 import { Button, Skeleton } from '@gears-frontx/ui-kit';
 import { ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { useMfeBridge } from '@gears-frontx/react';
+import { KitContentSlot } from '@constructor-studio/mfe-shared';
 import { GridFailed } from '@constructor-studio/mfe-shared/grid';
 import { useProjectListScreenTranslations, useProjectListText } from '../../i18n';
 import { WorkspaceProjectsProvider, useWorkspaceProjects } from '../../shared/workspaceProjects';
@@ -35,6 +36,9 @@ const ProjectList: React.FC = () => {
   return (
     <ProjectPage title={t('title')} busy={busy} actions={actions()}>
       <section className={styles.body} data-project-list>
+        {/* A kit's block above the list (`workspace.projects.content`), such as
+            an invitation to a project that is not in it yet: the screen names no kit. */}
+        <KitContentSlot name="workspace.projects.content" />
         {busy ? (
           <div className={styles.rowsSkeleton} data-projects-loading>
             <Skeleton className={styles.rowSkeleton} />

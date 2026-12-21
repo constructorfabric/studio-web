@@ -65,6 +65,23 @@ npm run e2e -- --grep @readonly
 A failed run leaves a trace and a screenshot under `e2e/test-results/`;
 `npx playwright show-trace <trace.zip>` opens it.
 
+## Signing in
+
+`support/signIn.ts` signs in the way a realm-local account does: e-mail and
+password on the portal's own sign-in screen, which sends them to the IdP's
+token endpoint as a password grant — no IdP page is drawn on the way. The
+federated buttons beside the form (GitHub, Constructor, …) go to external
+identity providers and are not for a test account.
+
+- A password is typed only on an HTTPS page or on this machine, and the grant
+  leaves the browser only for an HTTPS token endpoint.
+- A refused password keeps the sign-in screen up, and the helper says to check
+  the credentials.
+- A grant the IdP cannot finish makes the portal hand over to the IdP's own
+  page, and the helper fails there: the account must be fully set up (no
+  required actions) and the realm must allow the password grant for the
+  portal's client, as `docker/keycloak/realm-studio.json` does.
+
 ## Writing one
 
 - A scenario earns a place here when its failure means *nobody* can do the
