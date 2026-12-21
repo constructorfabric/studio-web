@@ -15,46 +15,18 @@ use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::status::{BuildFacts, Deploy, PathFacts, ProductFacts, Pull, SpecQueues};
+use super::status::{BuildFacts, Deploy, PathFacts, Pull};
+#[cfg(test)]
+use super::status::{ProductFacts, SpecQueues};
 
-fn u32_of(v: &Value) -> u32 {
-    v.as_u64()
-        .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX))
-}
-
-fn len_of(v: &Value) -> u32 {
-    v.as_array()
-        .map_or(0, |a| u32::try_from(a.len()).unwrap_or(u32::MAX))
-}
+// What a kit reads its own answers into: the project status port's
+// (`studio_kit_ports::status`), moved there for the kits' own crates (#1201).
+pub use studio_kit_ports::status::product_record_facts;
+#[cfg(test)]
+pub use studio_kit_ports::status::{product_facts, spec_queues};
 
 fn text(v: &Value) -> Option<String> {
     v.as_str().filter(|s| !s.is_empty()).map(str::to_string)
-}
-
-/// The spec rows' queues, from their `(queue, count)`.
-pub fn spec_queues(counts: &[(String, u32)]) -> SpecQueues {
-    let n = |q: &str| counts.iter().find(|(k, _)| k == q).map_or(0, |(_, c)| *c);
-    SpecQueues {
-        bound: n("bound"),
-        needs_review: n("needs-review"),
-        not_scanned: n("not-scanned"),
-        history: n("history"),
-    }
-}
-
-/// `GET /studio-product/v1/projects/{project_id}/product`: its record, or
-/// nothing picked yet.
-pub fn product_facts(page: &Value) -> ProductFacts {
-    let v = &page["nodes"][0]["value"];
-    let preview = &v["last_preview"];
-    ProductFacts {
-        gears: len_of(&v["gears"]),
-        resolves: preview["ok"].as_bool(),
-        errors: u32_of(&preview["errors"]),
-        written: v["written"].as_bool().unwrap_or(false)
-            || v["description"].as_str().is_some_and(|d| !d.is_empty())
-            || v["description"].is_object(),
-    }
 }
 
 /// A CI run's status in a build's words, from the provider's `status` and
@@ -157,21 +129,6 @@ pub fn deploys(page: &Value) -> Vec<Deploy> {
         .collect()
 }
 
-/// The product record as the path reads it: its facts, and the engine's
-/// last verdict kept on it (`checks.<profile>`).
-pub fn product_record_facts(
-    record: Option<&Value>,
-) -> (ProductFacts, Option<crate::project_path::CheckFacts>) {
-    let page = match record {
-        Some(value) => serde_json::json!({"nodes": [{"value": value}]}),
-        None => serde_json::json!({"nodes": []}),
-    };
-    (
-        product_facts(&page),
-        record.and_then(crate::project_path::check_facts),
-    )
-}
-
 /// The reads of the path and the other gears' signals, side by side.
 pub struct Read {
     pub path: PathFacts,
@@ -222,7 +179,13 @@ pub async fn read(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> Read
         pulls: part.pulls,
         product_check: part.product_check,
         product_revision: part.product_revision,
-        delivery: part.delivery,
+        // Said on the wire by the delivering kit; the stages this core numbers.
+        delivery: part.delivery.map(|stages| {
+            stages
+                .iter()
+                .filter_map(crate::project_path::stage_of)
+                .collect()
+        }),
     }
 }
 

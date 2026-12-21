@@ -208,32 +208,13 @@ pub fn upstream(steps: &[Step], facts: &status::PathFacts) -> Vec<Stage> {
 
 // ── Stages 5-9: from the product to running ─────────────────────────────────
 
-/// The engine's last verdict kept on the product record
-/// (`checks.<profile>`, product-tab-speed): whether it resolves, its
-/// errors, and the description revision it was about.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CheckFacts {
-    pub ok: bool,
-    pub errors: u32,
-    pub revision: Option<i64>,
-}
-
-/// The newest verdict of the product record's `checks`, whichever profile.
-pub fn check_facts(record: &serde_json::Value) -> Option<CheckFacts> {
-    let at = |c: &serde_json::Value| c["checked_at"].as_str().unwrap_or_default().to_owned();
-    record["checks"]
-        .as_object()?
-        .values()
-        .filter(|c| c["ok"].is_boolean())
-        .max_by_key(|c| at(c))
-        .map(|c| CheckFacts {
-            ok: c["ok"].as_bool().unwrap_or(false),
-            errors: c["errors"]
-                .as_u64()
-                .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
-            revision: c["revision"].as_i64(),
-        })
-}
+// The engine's last verdict kept on the product record (`checks.<profile>`,
+// product-tab-speed), and its reading: the project status port's
+// (`studio_kit_ports::status`), moved there for the product kit's crate
+// (#1201).
+pub use studio_kit_ports::status::CheckFacts;
+#[cfg(test)]
+pub use studio_kit_ports::status::check_facts;
 
 /// What stages 5-9 are decided from. `None` on any of them: that read
 /// failed (or, for `path`, the delivery was not read at all).

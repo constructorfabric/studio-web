@@ -58,9 +58,9 @@ pub use super::project_create::{
 };
 /// The project status port (ADR-0079 §4): what a kit's gear registers to
 /// say its facts about a project's status and delivery path.
-pub use super::status::{BuildFacts, FindingFacts, ModelFacts, Pull};
+pub use super::status::{BuildFacts, Pull};
 pub use super::status_port::{StatusContributor, StatusPart, StatusSource};
-pub use super::status_read::{build_facts, deploys, product_record_facts, spec_queues};
+pub use super::status_read::{build_facts, deploys, product_record_facts};
 #[cfg(test)]
 pub use studio_kit_ports::rollups::RowSignals;
 /// The rollup counts port (ADR-0079 §4): what a kit's gear publishes on the

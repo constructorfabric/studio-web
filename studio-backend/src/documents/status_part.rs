@@ -1,17 +1,17 @@
-//! The documents kit's part of a project's status (the core's project status
-//! port, ADR-0079 §4): the Specs queues, the project domain model and its
-//! open findings.
+//! The documents kit's part of a project's status (the project status port,
+//! `studio_kit_ports::status`, ADR-0079 §4): the Specs queues, the project
+//! domain model and its open findings.
 
 use async_trait::async_trait;
+use studio_kit_ports::project::{PathStage, ProjectKitParts};
+use studio_kit_ports::status::{
+    FindingFacts, ModelFacts, StatusContributor, StatusPart, StatusSource, spec_queues,
+};
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::port::ProjectStatusFacts;
-use crate::organizations::port::{
-    FindingFacts, ModelFacts, PathStage, ProjectKitParts, StatusContributor, StatusPart,
-    StatusSource, spec_queues,
-};
 
 inventory::submit! {
     StatusContributor {

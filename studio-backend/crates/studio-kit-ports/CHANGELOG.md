@@ -111,6 +111,16 @@ additions:
 - `gts_inventory::ProfileDeclaredType`, moved from the core (which
   re-exports it): a type a kit's gear names and the deployment profile
   declares.
+- `status`: the project status port. `StatusContributor` (collected by
+  `inventory`), `StatusSource` and `StatusPart` with `absorb`, moved from the
+  core's `organizations::status_port`, which keeps how the parts are read and
+  merged; the facts `SpecQueues`, `ModelFacts`, `FindingFacts`,
+  `ProductFacts`, `CheckFacts`, `BuildFacts`, `Pull`, `Deploy` and the
+  readings `spec_queues`, `product_facts`, `check_facts` and
+  `product_record_facts`, moved from `organizations::{status, status_read}`
+  and `project_path` (which re-export them). `StatusPart::delivery` holds the
+  delivering kit's stages as `path::ProjectStageDto`; the core reads them into
+  its own.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):

@@ -77,44 +77,10 @@ fn plural_s(n: u32, one: &str) -> String {
 
 // ── The path ────────────────────────────────────────────────────────────────
 
-/// The Specs queues: typed (bound), waiting for a decision, not read yet, and
-/// history (an OpenSpec archive), which is none of the other three.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SpecQueues {
-    pub bound: u32,
-    pub needs_review: u32,
-    pub not_scanned: u32,
-    /// Decided files a spec layout keeps as history: told apart, never
-    /// counted among the documents to type.
-    pub history: u32,
-}
-
-/// The project domain model: documents read out of how many, facts, a build running.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ModelFacts {
-    pub documents: u32,
-    pub extracted: u32,
-    pub facts: u32,
-    pub running: bool,
-}
-
-/// Findings nobody has decided yet, and how many of them are high.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FindingFacts {
-    pub open: u32,
-    pub high: u32,
-}
-
-/// The product record: gears picked and what the last check said.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ProductFacts {
-    pub gears: u32,
-    /// `None` before it was ever checked.
-    pub resolves: Option<bool>,
-    pub errors: u32,
-    /// Saved to the repository.
-    pub written: bool,
-}
+// The facts a kit says about a project (the Specs queues, the project domain
+// model, its findings, the product record): the project status port's
+// (`studio_kit_ports::status`), moved there for the kits' own crates (#1201).
+pub use studio_kit_ports::status::{FindingFacts, ModelFacts, ProductFacts, SpecQueues};
 
 /// What the product is: confirmed, or what Studio proposes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,16 +89,8 @@ pub struct KindFacts {
     pub status: String,
 }
 
-/// The newest finished build on the main branch.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BuildFacts {
-    /// No build was ever seen.
-    Never,
-    Last {
-        status: String,
-        sha: String,
-    },
-}
+// The last build, as the project status port says it.
+pub use studio_kit_ports::status::BuildFacts;
 
 /// What the path is read from. `None` on any field: that read failed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -571,30 +529,9 @@ pub fn signal_kit(key: &str) -> Option<&'static str> {
     super::kit_parts::signal_kit(key)
 }
 
-/// An open pull request as the signals read it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Pull {
-    pub draft: bool,
-    /// `review`, `author`, `nobody`, `draft`, …
-    pub waiting: String,
-    /// Who it waits on, by name.
-    pub waiting_on: Vec<String>,
-    pub days_since_update: Option<u32>,
-}
-
-/// A deployment as the signals read it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Deploy {
-    /// `install` when absent.
-    pub action: Option<String>,
-    pub preview: bool,
-    pub state: String,
-    pub environment_name: String,
-    pub reason: Option<String>,
-    pub outcome: Option<String>,
-    /// Decided, else requested; RFC 3339.
-    pub at: String,
-}
+// An open pull request and a deployment as the signals read them, as the
+// project status port says them.
+pub use studio_kit_ports::status::{Deploy, Pull};
 
 /// The project's line of the organization's health.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -179,7 +179,10 @@
 //!   ([`sources::ProjectSource`], [`sources::parse`]) and what resolves their
 //!   connections ([`sources::SourceConnections`]);
 //! - [`synced`]: who is told that a repository's sync has finished
-//!   ([`synced::RepositorySynced`], [`synced::notify`]).
+//!   ([`synced::RepositorySynced`], [`synced::notify`]);
+//! - [`status`]: the project status port -- a kit's facts about a project's
+//!   status and delivery path ([`status::StatusContributor`],
+//!   [`status::StatusPart`]), merged by the core.
 //!
 //! The core re-exports each item from the module it used to live in, so its
 //! own code names them as before.
@@ -237,6 +240,7 @@ pub mod sources;
 pub mod spec_needs;
 pub mod spec_quality;
 pub mod spec_reading;
+pub mod status;
 pub mod synced;
 pub mod tasks;
 pub mod url_guard;

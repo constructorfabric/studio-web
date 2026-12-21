@@ -49,10 +49,11 @@ impl StatusSource for DeliveryStatus {
                 })
                 .ok()?;
             // None said (no path port behind the kit): this status's own
-            // rules over the product and the CI runs then say them.
+            // rules over the product and the CI runs then say them. Only the
+            // stages this core numbers are said (`project_path::stage_of`).
             let stages: Vec<_> = stages
-                .iter()
-                .filter_map(crate::project_path::stage_of)
+                .into_iter()
+                .filter(|s| crate::project_path::stage_of(s).is_some())
                 .collect();
             (!stages.is_empty()).then_some(stages)
         };
