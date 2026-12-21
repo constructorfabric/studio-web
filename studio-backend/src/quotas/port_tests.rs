@@ -190,14 +190,17 @@ async fn a_resolver_that_cannot_answer_is_unavailable() {
         port.reserve(&ctx(), allocation()).await,
         Verdict::Unavailable(_)
     ));
-    // Enforcing with no client in this build is the same answer.
+    // Enforcing with no resolver URL configured is the same answer.
     let hub = Arc::new(ClientHub::new());
     hub.register::<dyn KitPresence>(Arc::new(Installed(true)));
     let enforcing = super::super::QuotasConfig {
         enforce: true,
         ..super::super::QuotasConfig::default()
     };
-    let port = super::super::admission(&enforcing, hub);
+    let resolver = super::super::resolver(&enforcing, &tokio_util::sync::CancellationToken::new())
+        .await
+        .unwrap();
+    let port = super::super::admission(&enforcing, resolver, hub);
     assert!(matches!(
         port.reserve(&ctx(), allocation()).await,
         Verdict::Unavailable(why) if why.contains("no quota-resolver client")
@@ -277,10 +280,114 @@ async fn the_state_lists_each_limited_resource() {
     assert_eq!((state[0].limit, state[0].used), (Some(3), 1));
 }
 
-#[test]
-fn not_connected_is_the_only_resolver_this_build_has() {
-    // A marker that the skeleton exists and is a resolver.
+/// `enforce: false`, whatever else is configured: no resolver, nothing
+/// asked, everything admitted.
+#[tokio::test]
+async fn enforce_off_asks_nothing_and_admits_everything() {
+    let off = super::super::QuotasConfig {
+        enforce: false,
+        resolver_url: "http://127.0.0.1:9".to_owned(),
+        ..super::super::QuotasConfig::default()
+    };
+    let resolver = super::super::resolver(&off, &tokio_util::sync::CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(resolver.is_none());
+    let hub = Arc::new(ClientHub::new());
+    hub.register::<dyn KitPresence>(Arc::new(Installed(true)));
+    let port = super::super::admission(&off, resolver, hub);
+    assert!(!port.enforces());
+    for _ in 0..3 {
+        assert!(matches!(
+            port.reserve(&ctx(), allocation()).await,
+            Verdict::Admitted(l) if !l.holds()
+        ));
+    }
+    assert!(port.state(&ctx(), ORG).await.unwrap().is_empty());
+    // Enforcing without a URL is the one place `NotConnected` answers.
     let _: Arc<dyn QuotaResolver> = Arc::new(NotConnected);
+}
+
+/// A give-back quota-enforcement does not take is kept and retried with the
+/// same key until it is taken; the retry does not count it twice.
+#[tokio::test]
+async fn a_give_back_that_fails_is_retried_until_it_is_taken() {
+    let resolver = Arc::new(Flaky {
+        inner: FakeResolver {
+            cap: Some(2),
+            held: Mutex::new(1),
+            ..FakeResolver::default()
+        },
+        failures: Mutex::new(2),
+    });
+    let port = port(Some(resolver.clone()), true);
+    assert!(port.give_back(&allocation()).await.is_err());
+    assert_eq!(port.owed(), 1, "kept to retry");
+    port.retry_owed().await;
+    assert_eq!(port.owed(), 1, "still down");
+    port.retry_owed().await;
+    assert_eq!(port.owed(), 0, "taken");
+    assert_eq!(*resolver.inner.held.lock().unwrap(), 0, "returned once");
+    let returns: Vec<String> = resolver
+        .inner
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("return"))
+        .collect();
+    assert_eq!(
+        returns,
+        ["return studio-session:s:l:commit 1 studio-session:s:l:return"],
+        "only the call that landed counted, under the one key"
+    );
+}
+
+/// A resolver whose first `failures` give-backs fail.
+struct Flaky {
+    inner: FakeResolver,
+    failures: Mutex<u32>,
+}
+
+#[async_trait]
+impl QuotaResolver for Flaky {
+    async fn acquire_lease(
+        &self,
+        t: Uuid,
+        m: &str,
+        a: u64,
+        ttl: u64,
+        k: &str,
+    ) -> anyhow::Result<LeaseOutcome> {
+        self.inner.acquire_lease(t, m, a, ttl, k).await
+    }
+    async fn commit_lease(&self, t: Uuid, tok: &str, k: &str) -> anyhow::Result<()> {
+        self.inner.commit_lease(t, tok, k).await
+    }
+    async fn release_lease(&self, t: Uuid, tok: &str, k: &str) -> anyhow::Result<()> {
+        self.inner.release_lease(t, tok, k).await
+    }
+    async fn return_amount(
+        &self,
+        t: Uuid,
+        c: &str,
+        m: &str,
+        a: u64,
+        k: &str,
+    ) -> anyhow::Result<()> {
+        {
+            let mut left = self.failures.lock().unwrap();
+            if *left > 0 {
+                *left -= 1;
+                anyhow::bail!("connection refused");
+            }
+        }
+        self.inner.return_amount(t, c, m, a, k).await
+    }
+    async fn debit(&self, t: Uuid, m: &str, a: u64, k: &str) -> anyhow::Result<Option<Denial>> {
+        self.inner.debit(t, m, a, k).await
+    }
+    async fn quota_state(&self, t: Uuid, m: &str) -> anyhow::Result<Vec<QuotaReading>> {
+        self.inner.quota_state(t, m).await
+    }
 }
 
 /// A denial whose reason this kit does not know is a refusal, never an

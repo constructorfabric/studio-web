@@ -540,6 +540,23 @@ gears:
         acquire_timeout: "10s"
         idle_timeout: "5m"
 
+  # ── studio-quotas (the Limits kit: organization limits, ADR-0085) ──
+  # Off by default: with `enforce: false` a counted creation (an IDE session)
+  # is admitted and logged. On, a session of an organization the kit is
+  # installed for takes a lease from the platform's quota-resolver at
+  # `resolver_url`, given back when the session ends; at the limit it is
+  # refused with 429 ORGANIZATION_LIMIT_EXHAUSTED, and with the resolver down
+  # with 503 ORGANIZATION_LIMITS_UNAVAILABLE. Enforcing with no URL refuses
+  # with 503. The platform-plane credential is never written here: a
+  # projected ServiceAccount token file, or a shared secret in the variable
+  # `resolver_token_env` names.
+  studio-quotas:
+    config:
+      enforce: ${STUDIO_QUOTAS_ENFORCE:-false}
+      resolver_url: "${STUDIO_QUOTAS_RESOLVER_URL:-}"
+      resolver_token_path: "${STUDIO_QUOTAS_RESOLVER_TOKEN_PATH:-}"
+      resolver_token_env: "STUDIO_QUOTAS_RESOLVER_TOKEN"
+
   # ── studio-artifact-ingest (the artifact index) ──
   # A mirror of the artifact graph's listing fields — scope, repo, type,
   # updated_at — as indexed columns, so a project's artifacts, specs and

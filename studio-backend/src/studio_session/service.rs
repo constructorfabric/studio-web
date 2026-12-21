@@ -1476,8 +1476,9 @@ impl SessionService {
     }
 
     /// The session has ended: give its unit back to the organization's limit.
-    /// Nothing when none was held. Best effort, and logged: a lost give-back
-    /// is what the reconciliation of ADR-0085 §8 (phase 2) finds.
+    /// Nothing when none was held. Best effort, and logged: the quotas kit
+    /// keeps a give-back quota-enforcement did not take and retries it, and
+    /// what a restart loses is what the sweep of ADR-0085 §8 (phase 2) finds.
     async fn give_back(&self, session_id: Uuid, launch_id: Option<Uuid>, limit_org: Option<Uuid>) {
         let (Some(org), Some(launch_id)) = (limit_org, launch_id) else {
             return;

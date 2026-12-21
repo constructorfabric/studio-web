@@ -4740,6 +4740,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-quotas/v1/limits",
+      "operation_id": "studio_quotas.get_organization_limits",
+      "tag": "StudioQuotas",
+      "summary": "An organization's limits and their use",
+      "authenticated": true,
+      "responses": [
+        "OrganizationLimitsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-reports/v1/reports",
       "operation_id": "studio_reports.list_reports",
       "tag": "StudioReports",

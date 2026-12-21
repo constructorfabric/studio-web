@@ -3,20 +3,12 @@
 //! and release a lease, return an amount, debit, read the state), narrowed to
 //! what Studio sends: one tenant subject, one metric item.
 //!
-//! **Not connected yet (ADR-0085 §12, phase 1).** `cf-gears-quota-resolver-sdk`
-//! 0.1.0 is on crates.io and needs `cf-gears-toolkit ^0.16`, which
-//! studio-backend now links (#1149); the client is phase 1b (#1179). One way
-//! in is the resolver's platform-plane REST
-//! (`POST {base}/quota-resolver/v1/platform/{acquire-lease,commit-lease,
-//! release-lease,return-amount,debit,quota-state}`, credential in
-//! `X-ToolKit-Internal-Token`) to a quota-resolver + quota-enforcement
-//! deployment of the platform. Either one is a [`QuotaResolver`]; until one
-//! is written, [`NotConnected`] answers every call with an error, which the
-//! kit's port turns into `503 ORGANIZATION_LIMITS_UNAVAILABLE` when it is
-//! told to enforce.
-
-// The skeleton's contract: no client constructs its answers yet.
-#![cfg_attr(not(test), allow(dead_code))]
+//! Two implementations: [`super::remote::Remote`], the resolver's SDK REST
+//! client to a platform deployment of quota-resolver + quota-enforcement
+//! (#1179), and [`NotConnected`], what an enforcing kit with no resolver URL
+//! configured has -- it answers every call with an error, which the kit's
+//! port turns into `503 ORGANIZATION_LIMITS_UNAVAILABLE`, so nothing is
+//! created uncounted by mistake.
 
 use async_trait::async_trait;
 use uuid::Uuid;
@@ -98,11 +90,11 @@ pub trait QuotaResolver: Send + Sync {
     async fn quota_state(&self, tenant: Uuid, metric: &str) -> anyhow::Result<Vec<QuotaReading>>;
 }
 
-/// The resolver this build has: none yet (see the module docs).
+/// An enforcing kit with no resolver configured (`resolver_url` empty).
 pub struct NotConnected;
 
-const NOT_CONNECTED: &str = "this Studio build has no quota-resolver client yet \
-     (ADR-0085 phase 1b)";
+const NOT_CONNECTED: &str = "no quota-resolver client is configured \
+     (gears.studio-quotas.config.resolver_url is empty)";
 
 #[async_trait]
 impl QuotaResolver for NotConnected {

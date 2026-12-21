@@ -220,6 +220,16 @@ usage_collector = { package = "cf-gears-usage-collector", version = "=0.7.1" }
 usage_collector_sdk = { package = "cf-gears-usage-collector-sdk", version = "=0.3.23" }
 postgres_usage_collector_plugin = { package = "studio-postgres-usage-collector-plugin", path = "plugins/postgres-usage-collector-plugin" }
 
+# ── Organization limits (ADR-0085, issue #1179) ──
+# The quotas kit asks the platform's quota-resolver through its SDK's REST
+# client (`rest-client`): the resolver's platform plane, with the deployment's
+# platform-plane credential in `X-ToolKit-Internal-Token`. 0.1.0 is the last
+# release on toolkit 0.16.0 and toolkit-security 0.16.0 (0.1.1 needs
+# toolkit-security 0.17). toolkit-contract is already in the tree through the
+# toolkit; it is named for `ClientConfig` and the credential builder.
+quota_resolver_sdk = { package = "cf-gears-quota-resolver-sdk", version = "=0.1.0", features = ["rest-client"] }
+toolkit-contract = { package = "cf-gears-toolkit-contract", version = "=0.5.3", features = ["rest-client", "platform-credential"] }
+
 # ── Kits' backends as crates of their own (ADR-0079, issue #1158) ──
 # What a kit's crate may name of the core: its ports. The core re-exports each
 # port item from where it used to live, so core code is unchanged.
@@ -366,6 +376,9 @@ project-product-kit = { path = "../kits/project-product/backend", features = ["t
 # The audit kit's store tests on the same kind of throwaway PostgreSQL, the
 # same way.
 audit-kit = { path = "../kits/audit/backend", features = ["test-support"] }
+# The quota-resolver's routes on a free port, over a fake resolver: the quotas
+# kit's client is tested on the wire it speaks (quotas/remote_tests.rs).
+quota_resolver_sdk = { package = "cf-gears-quota-resolver-sdk", version = "=0.1.0", features = ["rest-client", "rest-server"] }
 testcontainers = "0.23"
 testcontainers-modules = { version = "0.11", features = ["postgres"] }
 # For `atexit`, and for nothing else. The test PostgreSQL lives in a `static`,

@@ -35,7 +35,7 @@ fn init_with(composition: Composition) -> bool {
         .build()
         .unwrap();
     with(composition, || {
-        runtime.block_on(StudioQuotasGear.init(&ctx))
+        runtime.block_on(StudioQuotasGear::default().init(&ctx))
     })
     .unwrap();
     hub.get::<dyn AdmissionPort>().is_ok()

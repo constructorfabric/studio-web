@@ -153,7 +153,7 @@ A creation the organization's limits stop, through the core's admission port
 | Category | Code | Where | When |
 | --- | --- | --- | --- |
 | `resource_exhausted` (429) | `ORGANIZATION_LIMIT_EXHAUSTED` | `context.violations[0]`: `subject` is the resource (`studio.sessions.running`); `description` starts with the code, then `(limit N, used M)` (`unknown` when the kit could not read them) and "ask your administrator to raise it" | The organization has reached a limit the platform set in quota-enforcement. Nothing was created. |
-| `service_unavailable` (503) | `ORGANIZATION_LIMITS_UNAVAILABLE` | `detail` starts with the code | The limits could not be read (quota-enforcement down, or enforcement on with no client). Nothing was created: creation fails closed. |
+| `service_unavailable` (503) | `ORGANIZATION_LIMITS_UNAVAILABLE` | `detail` starts with the code | The limits could not be read (quota-enforcement down or refusing Studio's credential, or enforcement on with no `resolver_url`). `GET /studio-quotas/v1/limits` answers the same. Nothing was created: creation fails closed. |
 
 A screen branches on `type` and the violation's `subject`; the code and the
 numbers in `description` are for the person and for support.

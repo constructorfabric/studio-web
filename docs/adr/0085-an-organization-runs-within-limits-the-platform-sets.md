@@ -224,25 +224,51 @@ the reaper and a dead session's replacement give it back. 429 and 503 as in
 §3 and §6 (`docs/errors-catalog.md`). Session hours as consumption,
 reconciliation and screens are phase 2.
 
-What is **not** connected: the kit's `quota-resolver` client. Its port is
-written and tested against a `QuotaResolver` trait shaped after the
-resolver's platform plane (acquire/commit/release lease, return amount,
-debit, quota state); the only implementation is `NotConnected`. With
-`enforce: false` (the default) the kit admits and logs; with `enforce: true`
-it answers 503. Why: `cf-gears-quota-resolver-sdk` 0.1.0, `cf-gears-quota-resolver`
-0.1.0 and `cf-gears-quota-enforcement` 0.6.2 are on crates.io and need
-`cf-gears-toolkit ^0.16`; when phase 1 was written Studio linked `=0.13.1`,
-so neither the gear in process nor the SDK trait from the ClientHub fitted.
-Studio is on 0.16 since #1149, and the client is phase 1b (#1179). One way
-in is an HTTP client to a platform deployment of
-quota-resolver + quota-enforcement: `POST {base}/quota-resolver/v1/platform/
-{acquire-lease,commit-lease,release-lease,return-amount,debit,quota-state}`,
-the credential in `X-ToolKit-Internal-Token`; a denial is a 200 verdict, not
-an error. It plugs in at `quotas::admission()` in place of `NotConnected`,
-with the endpoint and token as the kit's configuration. Studio's metric
-`gts.cf.core.quota.metric.v1~cf.studio.session.running.v1~` (a gauge, tenant
-subjects only) must then be registered in that deployment's types-registry,
-which Studio's in-process registry is not.
+**Phase 1b as built (2026-12-21, #1179): the client.** The kit asks the
+platform's quota-resolver through `cf-gears-quota-resolver-sdk` =0.1.0 and
+its REST client (`rest-client`), the last release on toolkit 0.16.0 and
+toolkit-security 0.16.0 that Studio pins (0.1.1 needs toolkit-security 0.17):
+`POST {resolver_url}/quota-resolver/v1/platform/{acquire-lease,commit-lease,
+release-lease,return-amount,debit,quota-state}` (`quotas/remote.rs`), the
+organization's tenant as the tenant and as its one quota subject
+(`gts.cf.core.quota.subj.v1~cf.core.quota.tenant.v1~`). The credential is
+the deployment's platform-plane one, which the client attaches as
+`X-ToolKit-Internal-Token`: a projected ServiceAccount token
+(`resolver_token_path`, re-read as it rotates, the same `kube` `present`
+credential the gateway uses for the kit-gears directory) or a shared secret
+in the variable `resolver_token_env` names; neither is ever in the YAML.
+Every profile carries `gears.studio-quotas.config` with `enforce:
+${STUDIO_QUOTAS_ENFORCE:-false}`, `resolver_url`, `resolver_token_path` and
+`resolver_token_env`; enforcing with no `resolver_url` keeps
+`resolver::NotConnected` (503), and a credential that cannot be built stops
+the boot. The client was preferred to linking the gears in process (that
+would bring quota-enforcement's storage and engines into Studio's binary)
+and to `#[toolkit::consumes]`, which takes the endpoint from Studio's own
+service directory, where a platform quota-resolver does not register, and
+the credential from the host's `oop_http.internal_auth`, which Studio's
+profiles do not set.
+
+- **Lost releases are found again.** A lease never committed nor released
+  expires in quota-enforcement after `lease_ttl_secs` (300). A give-back
+  quota-enforcement did not take (down, overloaded, a timeout) is kept in
+  the kit and retried every `give_back_retry_secs` (60) for up to
+  `give_back_for_secs` (a day), with the same idempotency key, so one that
+  did land is not returned twice; one the resolver refused as such (`4xx`)
+  is not retried. The owed list is in the process: a restart loses it, and
+  phase 2's sweep (§8) finds those.
+- **Read through MCP.** `GET /studio-quotas/v1/limits?organization_id=` and
+  its tool `organization_limits`: per limited resource the tightest cap and
+  its use, whether the kit applies and whether the deployment enforces, for
+  anyone who reaches the organization (a 429 tells them the same numbers);
+  503 `ORGANIZATION_LIMITS_UNAVAILABLE` when quota-enforcement cannot
+  answer. There is no tool to set a limit yet: limits are set in
+  quota-enforcement's REST (§9), and Studio writing them is phase 2 with the
+  Limits screens.
+- **Still to check on a running deployment.** Studio's metric
+  `gts.cf.core.quota.metric.v1~cf.studio.session.running.v1~` (a gauge,
+  tenant subjects only) must be registered in that deployment's
+  types-registry, which Studio's in-process registry is not, and the
+  credential must be one its quota-resolver accepts.
 
 ## Consequences
 
@@ -270,8 +296,9 @@ which Studio's in-process registry is not.
 ## Traceability
 
 - Code: `studio-backend/src/admission.rs` (the port), `studio-backend/src/quotas/`
-  (the kit's gear), `studio-backend/src/studio_session/service.rs` (the first
-  call site); later `studio-backend/src/` (`llm_proxy/`,
+  (the kit's gear; `remote.rs` the quota-resolver client, `rest.rs` the limits
+  read), `studio-backend/src/studio_session/service.rs` (the first call
+  site); later `studio-backend/src/` (`llm_proxy/`,
   `studio_session/`, `environments/`, `organizations/`, `user_profile/` call
   sites), the `quotas` kit, `studio-frontend` Platform › Organizations
 - Extends: ADR-0079, ADR-0081; `docs/design/studio-usage.md`

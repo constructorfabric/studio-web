@@ -7006,6 +7006,13 @@ response	GET /studio-product/v1/projects/{}/product	nodes.instance_id	String	alw
 response	GET /studio-product/v1/projects/{}/product	nodes.type_id	String	always
 response	GET /studio-product/v1/projects/{}/product	nodes.value	Value	always
 response	GET /studio-product/v1/projects/{}/product	truncated	bool	always
+response	GET /studio-quotas/v1/limits	applies	bool	always
+response	GET /studio-quotas/v1/limits	enforced	bool	always
+response	GET /studio-quotas/v1/limits	limits	Vec<{}>	always
+response	GET /studio-quotas/v1/limits	limits.limit	u64	optional
+response	GET /studio-quotas/v1/limits	limits.resource	String	always
+response	GET /studio-quotas/v1/limits	limits.used	u64	always
+response	GET /studio-quotas/v1/limits	organization_id	String	always
 response	GET /studio-reports/v1/reports	items	Vec<{}>	always
 response	GET /studio-reports/v1/reports	items.definition	String	always
 response	GET /studio-reports/v1/reports	items.definition_error	String	optional
@@ -12646,6 +12653,7 @@ route	GET /studio-product/v1/product-kind
 route	GET /studio-product/v1/project-assembly-strategy
 route	GET /studio-product/v1/projects/{}/gear-repo
 route	GET /studio-product/v1/projects/{}/product
+route	GET /studio-quotas/v1/limits
 route	GET /studio-reports/v1/reports
 route	GET /studio-reports/v1/reports/{}
 route	GET /studio-reports/v1/reports/{}/plan

@@ -16,8 +16,24 @@
 //! Every idempotency key is the allocation's key with a suffix per call, so
 //! a retried call is the same call and a give-back finds the commit's charge
 //! by its key alone, from any process.
+//!
+//! **What is lost is found again** (ADR-0085 §8):
+//!
+//! - a lease that is never committed nor released (the launch died, the
+//!   release failed) expires in quota-enforcement after `lease_ttl_secs`;
+//! - a give-back quota-enforcement did not take (down, overloaded, a
+//!   timeout) is kept and retried every `give_back_retry_secs` until it is
+//!   taken, for up to `give_back_for_secs`. The retry is the same call with
+//!   the same key, so a give-back that did land and is sent again is not
+//!   counted twice. One the resolver refused as such (`4xx`: no such
+//!   charge) is not retried. The owed list lives in this process: a restart
+//!   with give-backs owed loses them, and the phase 2 sweep, which compares
+//!   what quota-enforcement holds with the sessions that run, finds those.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use toolkit::client_hub::ClientHub;
@@ -59,6 +75,10 @@ pub struct Settings {
     pub lease_ttl_secs: u64,
     /// No quota for the organization admits (`true`) or refuses.
     pub admit_without_quota: bool,
+    /// How often a give-back that failed is tried again.
+    pub give_back_retry_secs: u64,
+    /// How long a failed give-back is tried before it is left to the sweep.
+    pub give_back_for_secs: u64,
 }
 
 impl Default for Settings {
@@ -66,8 +86,81 @@ impl Default for Settings {
         Self {
             lease_ttl_secs: 300,
             admit_without_quota: true,
+            give_back_retry_secs: 60,
+            give_back_for_secs: 24 * 60 * 60,
         }
     }
+}
+
+/// The most give-backs kept to retry; past it a failed one is only logged.
+const MAX_OWED: usize = 10_000;
+
+/// Give-backs quota-enforcement has not taken yet, by allocation key.
+#[derive(Default)]
+struct Owed {
+    entries: Mutex<HashMap<String, (Allocation, Instant)>>,
+    /// Whether a retry loop runs.
+    sweeping: AtomicBool,
+}
+
+impl Owed {
+    fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, (Allocation, Instant)>> {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keep `allocation` to retry; `false` when the list is full.
+    fn keep(&self, allocation: &Allocation) -> bool {
+        let mut entries = self.entries();
+        if entries.len() >= MAX_OWED && !entries.contains_key(&allocation.key) {
+            return false;
+        }
+        entries
+            .entry(allocation.key.clone())
+            .or_insert_with(|| (allocation.clone(), Instant::now()));
+        true
+    }
+
+    /// Try every owed give-back once.
+    async fn pass(&self, resolver: &dyn QuotaResolver, give_up_after: Duration) {
+        let due: Vec<(Allocation, Instant)> = self.entries().values().cloned().collect();
+        for (allocation, since) in due {
+            let Some(metric) = metric_of(&allocation.resource) else {
+                self.entries().remove(&allocation.key);
+                continue;
+            };
+            match return_amount(resolver, metric, &allocation).await {
+                Ok(()) => {
+                    tracing::info!(key = %allocation.key, org = %allocation.org, "quotas: an owed give-back was taken");
+                }
+                Err(e) if super::remote::is_final(&e) => {
+                    tracing::warn!(key = %allocation.key, org = %allocation.org, "quotas: an owed give-back was refused, not retried: {e:#}");
+                }
+                Err(e) if since.elapsed() >= give_up_after => {
+                    tracing::error!(key = %allocation.key, org = %allocation.org, "quotas: an owed give-back still fails and is left to the sweep: {e:#}");
+                }
+                Err(_) => continue,
+            }
+            self.entries().remove(&allocation.key);
+        }
+    }
+}
+
+/// Give `allocation` back: quota-enforcement's `return-amount` against the
+/// charge its commit wrote, both named by the allocation's key.
+async fn return_amount(
+    resolver: &dyn QuotaResolver,
+    metric: &str,
+    allocation: &Allocation,
+) -> anyhow::Result<()> {
+    resolver
+        .return_amount(
+            allocation.org,
+            &key(allocation, "commit"),
+            metric,
+            allocation.amount,
+            &key(allocation, "return"),
+        )
+        .await
 }
 
 pub struct QuotaAdmission {
@@ -77,6 +170,7 @@ pub struct QuotaAdmission {
     /// after this gear).
     hub: Arc<ClientHub>,
     settings: Settings,
+    owed: Arc<Owed>,
 }
 
 impl QuotaAdmission {
@@ -89,13 +183,69 @@ impl QuotaAdmission {
             resolver,
             hub,
             settings,
+            owed: Arc::default(),
         }
+    }
+
+    /// Whether creations are asked of a resolver (`enforce` on): off, the
+    /// port admits everything.
+    pub fn enforces(&self) -> bool {
+        self.resolver.is_some()
+    }
+
+    /// How many give-backs are owed, waiting for a retry.
+    #[cfg(test)]
+    pub fn owed(&self) -> usize {
+        self.owed.entries().len()
+    }
+
+    /// Retry every owed give-back once, now.
+    #[cfg(test)]
+    pub async fn retry_owed(&self) {
+        if let Some(resolver) = &self.resolver {
+            self.owed
+                .pass(
+                    resolver.as_ref(),
+                    Duration::from_secs(self.settings.give_back_for_secs),
+                )
+                .await;
+        }
+    }
+
+    /// Keep a give-back that failed and make sure a loop retries it.
+    fn owe(&self, resolver: &Arc<dyn QuotaResolver>, allocation: &Allocation) {
+        if !self.owed.keep(allocation) {
+            tracing::error!(key = %allocation.key, org = %allocation.org, "quotas: too many give-backs owed; this one is left to the sweep");
+            return;
+        }
+        if self.owed.sweeping.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let owed = Arc::clone(&self.owed);
+        let resolver = Arc::clone(resolver);
+        let every = Duration::from_secs(self.settings.give_back_retry_secs.max(1));
+        let give_up_after = Duration::from_secs(self.settings.give_back_for_secs);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(every).await;
+                owed.pass(resolver.as_ref(), give_up_after).await;
+                if !owed.entries().is_empty() {
+                    continue;
+                }
+                owed.sweeping.store(false, Ordering::Release);
+                // Something owed since the check, with no loop to see it:
+                // this one goes on, unless another took over.
+                if owed.entries().is_empty() || owed.sweeping.swap(true, Ordering::AcqRel) {
+                    return;
+                }
+            }
+        });
     }
 
     /// Whether the kit applies to the organization: `Err` when that cannot
     /// be read. An assembly without studio-kits has no installations to
     /// read, so the kit applies wherever it runs.
-    async fn applies(&self, ctx: &SecurityContext, org: Uuid) -> Result<bool, String> {
+    pub async fn applies(&self, ctx: &SecurityContext, org: Uuid) -> Result<bool, String> {
         let Ok(presence) = self.hub.get::<dyn KitPresence>() else {
             return Ok(true);
         };
@@ -230,15 +380,14 @@ impl AdmissionPort for QuotaAdmission {
         else {
             return Ok(());
         };
-        resolver
-            .return_amount(
-                allocation.org,
-                &key(allocation, "commit"),
-                metric,
-                allocation.amount,
-                &key(allocation, "return"),
-            )
-            .await
+        match return_amount(resolver.as_ref(), metric, allocation).await {
+            Ok(()) => Ok(()),
+            Err(e) if super::remote::is_final(&e) => Err(e),
+            Err(e) => {
+                self.owe(resolver, allocation);
+                Err(e.context("kept, and retried until quota-enforcement takes it"))
+            }
+        }
     }
 
     async fn debit(&self, ctx: &SecurityContext, allocation: Allocation) -> Verdict {

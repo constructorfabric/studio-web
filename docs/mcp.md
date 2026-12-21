@@ -291,7 +291,8 @@ and `spec_check_result` Specs'; `project_phase*` Planning's
 the `mna_*` tools M&A due diligence's (`mna`, studio-web#1024)
 (ADR-0071 §6; until step 5 the last three were `product-releases` and
 `org-infrastructure`, now aliases of these for one release). `audit_status`
-is the Audit kit's (`audit`, ADR-0092). The kit library, the Studio domain
+is the Audit kit's (`audit`, ADR-0092); `organization_limits` the Limits
+kit's (`quotas`, ADR-0085). The kit library, the Studio domain
 model, a project's creation, status and sources, connections, the Inbox and
 runs are the shell's and always answer. Where the claiming kit does not apply
 to the project (`project_id`) or organization the call acts in, the tool
@@ -332,6 +333,7 @@ The tool list itself does not change with the kits.
 | `mna_risks` | a deal's risk ledger |
 | `mna_risk_upsert` | *changes:* records a risk, or replaces one by `risk_id` |
 | `audit_status` | whether the audit keeps what the gears give it (platform administrators): `recording` (an audit recorder runs), the `store` (`ok`, `unavailable`, `none`), whether the edition `guaranteed` it, the buffer's noted events (`buffered` of `buffer_capacity`), `kept_total`, `dropped_total` (each organization's in its trail as `audit.events_dropped`), `not_kept_total`, `last_kept_at` and `last_error` (ADR-0092) |
+| `organization_limits` | an organization's limits and their use, read from the platform's quota-enforcement: one entry per limited resource (`studio.sessions.running`, the IDE sessions running at once) with the tightest `limit` and what is `used`; `applies` (the Limits kit is installed for it) and `enforced` (this deployment counts). Anyone who reaches the organization. At a limit a creation answers 429 `ORGANIZATION_LIMIT_EXHAUSTED`; 503 `ORGANIZATION_LIMITS_UNAVAILABLE` when quota-enforcement cannot answer. Limits are set in quota-enforcement (ADR-0085) |
 | `kits_inbox_sources` | the Inbox sources of the kits installed for an organization: each query over a kit's objects that says what waits on whom |
 | `kit_gears` | platform administrators: whether this Studio hosts kit gears (`host`: `off`, or `on` with the `kit-gears` host profile, its `platform_namespaces` and `gateway_proxy`), and each kit gear instance its directory holds with its `reported_state` (`registered`, `ready`, `healthy`, `quarantined`, `draining`, `unknown`) and whether it is `routable` (studio-kits §3.23) |
 
