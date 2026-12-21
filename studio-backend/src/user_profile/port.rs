@@ -29,13 +29,12 @@
 //! The kits' declarative sources (`query`, `endpoint` in `kit.json`) need no
 //! code and are not registered here.
 
-pub use super::inbox::Item;
 pub use crate::mcp::sdk::Api;
 
 /// A source of the Inbox a kit's gear reads itself, and what it reads: the
 /// ports' (`studio_kit_ports::inbox`), where the Project Git kit's crate
 /// submits its `pull-requests` (#1201).
-pub use studio_kit_ports::inbox::{InboxSource, RowsFuture, WorkspaceRows};
+pub use studio_kit_ports::inbox::{InboxSource, WorkspaceRows};
 
 /// Every registered source, lowest `order` first, then by id.
 pub fn sources() -> Vec<&'static InboxSource> {

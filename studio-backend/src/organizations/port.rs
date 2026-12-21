@@ -61,10 +61,8 @@ pub use super::project_create::{
 pub use super::status::{BuildFacts, Pull};
 pub use super::status_port::{StatusContributor, StatusPart, StatusSource};
 pub use super::status_read::{build_facts, deploys, product_record_facts};
-#[cfg(test)]
-pub use studio_kit_ports::rollups::RowSignals;
 /// The rollup counts port (ADR-0079 §4): what a kit's gear publishes on the
 /// ClientHub to fill a project's row in the portfolio and the projects table.
-pub use studio_kit_ports::rollups::{
-    ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowSignalSource, SpecSummary,
-};
+pub use studio_kit_ports::rollups::{ArtifactCounter, DocumentCounter, RowSignalSource};
+#[cfg(test)]
+pub use studio_kit_ports::rollups::{ProjectDocumentCounts, RowSignals, SpecSummary};

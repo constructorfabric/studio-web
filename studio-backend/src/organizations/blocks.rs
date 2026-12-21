@@ -49,8 +49,8 @@ pub use super::status::Kits;
 // The block a kit registers, what it is given and what it answers are the
 // Overview port's (`studio_kit_ports::overview`); the core collects them here.
 pub use studio_kit_ports::overview::{
-    Activity, BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, ItemsDto, Level,
-    LineDto, LinkDto, OverviewBlock, OverviewItemDto, Prepared, Signals, TileDto, english, words,
+    Activity, BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, Level, LineDto, LinkDto,
+    OverviewBlock, Prepared, Signals, TileDto, english,
 };
 
 /// Every registered block of `level`, lowest `order` first, then by id.

@@ -20,7 +20,6 @@ use toolkit::client_hub::ClientHub;
 pub use super::assembly_service::{
     PROVIDER as ASSEMBLY_SERVICE_PROVIDER, STRATEGY_OPTION as ASSEMBLY_SERVICE_STRATEGY_OPTION,
 };
-pub use super::driver::CommitStatus;
 pub use super::driver::{
     ConnectionAuth, ConnectorDriver, CreatedRepository, FileToWrite, NotifyMessage, RemoteCommit,
     RemoteFile, RemoteFileList,
