@@ -98,7 +98,3 @@ quotas/mod.rs studio-quotas                              8  # A: the quotas kit'
 quotas/port.rs quotas                                    1  # A: the quotas kit's gear, still under src/ (wave 2a)
 quotas/resolver.rs studio-quotas                         1  # A: the quotas kit's gear, still under src/ (wave 2a)
 quotas/rest.rs studio-quotas                             1  # A: the quotas kit's gear, still under src/ (wave 2a)
-user_profile/rest.rs project-git                         1  # B: the inbox registration carries its id and moves_on (wave 1)
-user_profile/rest.rs project-specs                       1  # B: the inbox registration carries its id and moves_on (wave 1)
-user_profile/rest.rs pull-requests                       1  # B: the inbox registration carries its id and moves_on (wave 1)
-user_profile/rest.rs review-requests                     1  # B: the inbox registration carries its id and moves_on (wave 1)
