@@ -5,7 +5,8 @@
 //!   by its kit; its control endpoint ([`IdeControl`], [`CONTROL_V1`],
 //!   [`CONTROL_V2`]) and what it can be asked ([`Capability`]).
 //! - [`IdeBridge`]: what the core asks of a workspace's IDE (studio-notify,
-//!   studio-kits), registered on the ClientHub by the IDE kit's gear.
+//!   studio-kits), registered on the ClientHub by the IDE kit's gear, which
+//!   its crate declares with [`IdeBridgeGear`] wherever it is compiled in.
 //! - [`StudioSessionDiscoveryClientV1`] and [`DesktopSessionsClientV1`]: a
 //!   session's control endpoint and its trusted coordinates
 //!   ([`SessionIdentity`]), published on the ClientHub by the core's
@@ -274,6 +275,34 @@ pub trait IdeBridge: Send + Sync {
         workspace_id: Uuid,
         kit: IdeKitInstall,
     ) -> anyhow::Result<IdeKitInstalled>;
+}
+
+/// A gear that registers an [`IdeBridge`] on the ClientHub when it is wired,
+/// submitted with `inventory` by its kit's crate wherever the gear is
+/// compiled in:
+///
+/// ```ignore
+/// inventory::submit! { studio_kit_ports::ide::IdeBridgeGear { gear: "studio-theia" } }
+/// ```
+///
+/// The core asks [`bridge_linked`] before it looks on the hub: a build
+/// without such a gear can never reach an IDE, while a deployment that
+/// switched the gear off could.
+#[derive(Debug)]
+pub struct IdeBridgeGear {
+    /// The gear's name (`#[toolkit::gear(name = …)]`).
+    pub gear: &'static str,
+}
+
+inventory::collect!(IdeBridgeGear);
+
+/// Whether this build links a gear that registers an [`IdeBridge`]
+/// ([`IdeBridgeGear`]).
+pub fn bridge_linked() -> bool {
+    inventory::iter::<IdeBridgeGear>
+        .into_iter()
+        .next()
+        .is_some()
 }
 
 /// Error returned by discovery lookups.

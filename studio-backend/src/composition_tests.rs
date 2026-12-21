@@ -323,7 +323,9 @@ fn every_registered_kit_gear_is_a_linked_gear() {
     let registry = GearRegistry::discover_and_build().unwrap();
     let linked: BTreeSet<&str> = registry.gears().iter().map(|e| e.name()).collect();
     for g in inventory::iter::<KitGear> {
-        if g.gear == "studio-theia" && !cfg!(feature = "theia-bridge") {
+        // The IDE kit's bridge gear is compiled only under its kit's own
+        // feature; its registration always is.
+        if g.gear == "studio-theia" && !crate::ide_bridge::compiled_in() {
             continue;
         }
         assert!(

@@ -222,6 +222,17 @@ additions:
   core's drivers and a kit's share are new: `default_holder`,
   `keep_refresh_token`, `not_signed_in`.
 
+The IDE runtimes and the IDE kit's features move into its crate (wave 2b),
+all additions:
+
+- `ide::IdeBridgeGear` (new, collected by `inventory`): a gear that
+  registers an `IdeBridge` on the ClientHub, submitted by its kit's crate
+  wherever the gear is compiled in; `ide::bridge_linked` says whether the
+  build has one.
+- `composition::LinkedFeature` (new, collected by `inventory`): a feature of
+  a kit's crate that the build was compiled with and that changes what it
+  links, which the core lists in the build's description.
+
 Ports for the last three kit gears still in the core (studio-documents,
 studio-components-catalog, studio-product; ADR-0079 Amendment 4, #1201), all
 additions:

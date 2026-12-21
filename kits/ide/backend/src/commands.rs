@@ -79,7 +79,7 @@ pub fn checked_params(command: &str, params: Value) -> Result<Value, CommandRefu
 }
 
 /// The kind a command goes out as.
-pub const COMMAND_SENT: &str = "desktop_session.command_sent";
+pub use crate::kinds::COMMAND_SENT;
 
 /// The event that carries one command to `desktop`.
 pub fn command_event(

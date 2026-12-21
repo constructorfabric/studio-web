@@ -54,34 +54,9 @@ pub trait TheiaEventSink: Send + Sync {
     async fn accept(&self, event: TheiaForwardedEvent);
 }
 
-/// The forwarded kinds [`StudioEventsSink`] republishes from a v1 bridge, as
-/// `theia.<kind>`.
-///
-/// Each is a row in `docs/events-catalog.md` (the test below holds the two
-/// together). A kind the bridge sends that is not here is traced and dropped:
-/// a consumer may rely only on what the catalogue lists, so a new one is added
-/// here and there in the same PR, not discovered on the stream.
-#[cfg_attr(feature = "event-broker", allow(dead_code))]
-pub const REPUBLISHED_KINDS: &[&str] = &[
-    "operation",
-    "audit",
-    "repositories-changed",
-    "workspace-snapshot-changed",
-    "workspace-activity",
-];
-
-/// The kinds it republishes from a v2 bridge, as `ide.<kind>`: the v1 kinds
-/// and `open-artifact`, an IDE asking the portal to open something
-/// (`ide-bridge/protocol.json`, `events.kinds`).
-#[cfg_attr(feature = "event-broker", allow(dead_code))]
-pub const REPUBLISHED_KINDS_V2: &[&str] = &[
-    "operation",
-    "audit",
-    "repositories-changed",
-    "workspace-snapshot-changed",
-    "workspace-activity",
-    "open-artifact",
-];
+// The forwarded kinds [`StudioEventsSink`] republishes, as `theia.<kind>`
+// from a v1 bridge and `ide.<kind>` from a v2 one: the catalogue's rows.
+pub use crate::kinds::{REPUBLISHED_KINDS, REPUBLISHED_KINDS_V2};
 
 /// The `studio-events` kind a forwarded event is republished as, or `None`
 /// when its protocol does not carry that kind.

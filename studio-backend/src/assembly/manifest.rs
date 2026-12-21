@@ -224,7 +224,8 @@ pub fn describe(linked: &[Linked]) -> Vec<Described> {
 }
 
 /// The cargo features this binary was built with, of the ones that change
-/// what is linked.
+/// what is linked: the core's own, then those of the kits' crates, as each
+/// registers them (`studio_kit_ports::composition::LinkedFeature`), sorted.
 pub fn features() -> Vec<String> {
     let mut out = Vec::new();
     if cfg!(feature = "llm") {
@@ -233,12 +234,11 @@ pub fn features() -> Vec<String> {
     if cfg!(feature = "graph") {
         out.push("graph".to_owned());
     }
-    if cfg!(feature = "theia-bridge") {
-        out.push("theia-bridge".to_owned());
-    }
-    if cfg!(feature = "theia-event-broker") {
-        out.push("theia-event-broker".to_owned());
-    }
+    let kits: BTreeSet<&str> = inventory::iter::<studio_kit_ports::composition::LinkedFeature>
+        .into_iter()
+        .map(|f| f.0)
+        .collect();
+    out.extend(kits.into_iter().map(str::to_owned));
     out
 }
 

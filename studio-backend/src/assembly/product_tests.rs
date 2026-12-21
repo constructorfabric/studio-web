@@ -40,12 +40,15 @@ fn a_product_description_names_its_gears_and_plugins() {
 }
 
 // The file is written for the default build: `llm` links mini-chat and oagw,
-// `graph` graph-storage, and `theia-bridge` one gear more (studio-theia),
-// which the product does not name. Any other feature set links something
-// else, and this would report the difference as drift.
-#[cfg(all(feature = "llm", feature = "graph", not(feature = "theia-bridge")))]
+// `graph` graph-storage, and the IDE kit's bridge one gear more
+// (studio-theia), which the product does not name. Any other feature set
+// links something else, and this would report the difference as drift.
+#[cfg(all(feature = "llm", feature = "graph"))]
 #[test]
 fn product_gdl_names_what_this_binary_links() {
+    if crate::ide_bridge::compiled_in() {
+        return;
+    }
     // Linked, and named by no product: the toolkit's runtime, which every
     // assembly has and gears-rust gives no description.
     const RUNTIME: &[&str] = &["service-discovery"];

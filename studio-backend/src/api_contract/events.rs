@@ -250,9 +250,9 @@ mod tests {
 
 /// The IDE kit's crate (`kits/ide/backend/`, #1201) publishes kinds this
 /// catalogue lists: the ones its sink republishes and the command it sends a
-/// desktop. Its crate cannot read the catalogue's parser, so the check is
-/// here, where the catalogue is.
-#[cfg(all(test, feature = "theia-bridge"))]
+/// desktop, compiled whatever its features. Its crate cannot read the
+/// catalogue's parser, so the check is here, where the catalogue is.
+#[cfg(test)]
 mod ide_kit_tests {
     use super::{BTreeSet, documented_kinds};
 
@@ -263,18 +263,18 @@ mod ide_kit_tests {
     #[test]
     fn the_ide_kits_kinds_are_the_ones_the_catalogue_lists() {
         assert_eq!(
-            prefixed("theia.", ide_kit::sink::REPUBLISHED_KINDS),
+            prefixed("theia.", ide_kit::kinds::REPUBLISHED_KINDS),
             documented_kinds("theia."),
             "docs/events-catalog.md and the Theia sink disagree on the `theia.*` kinds"
         );
         assert_eq!(
-            prefixed("ide.", ide_kit::sink::REPUBLISHED_KINDS_V2),
+            prefixed("ide.", ide_kit::kinds::REPUBLISHED_KINDS_V2),
             documented_kinds("ide."),
             "docs/events-catalog.md and the IDE sink disagree on the `ide.*` kinds"
         );
         assert_eq!(
             documented_kinds("desktop_session."),
-            BTreeSet::from([ide_kit::commands::COMMAND_SENT.to_owned()]),
+            BTreeSet::from([ide_kit::kinds::COMMAND_SENT.to_owned()]),
         );
     }
 }

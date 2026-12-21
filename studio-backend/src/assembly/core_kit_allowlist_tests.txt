@@ -550,7 +550,6 @@ mcp/mod.rs product_description                                                  
 mcp/mod.rs product_description_check                                                   1  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)
 mcp/mod.rs product_description_save                                                    1  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)
 mcp/mod.rs review_verdict                                                              1  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)
-mcp/mod.rs studio-theia                                                                1  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)
 mcp/tools_order.txt audit_status                                                       1  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)
 mcp/tools_order.txt build_get                                                          1  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)
 mcp/tools_order.txt build_list                                                         1  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)

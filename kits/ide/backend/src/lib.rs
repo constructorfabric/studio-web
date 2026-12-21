@@ -26,6 +26,7 @@ pub mod discovery;
 pub mod gear;
 #[cfg(feature = "bridge")]
 pub mod ide_bridge;
+pub mod kinds;
 #[cfg(feature = "bridge")]
 pub mod mcp;
 #[cfg(feature = "bridge")]
@@ -48,6 +49,18 @@ inventory::submit! {
         tools: mcp::tools,
     }
 }
+
+// studio-theia registers the core's IDE bridge when it is wired, and the core
+// asks whether a gear that does is linked before it looks on the hub.
+#[cfg(feature = "bridge")]
+inventory::submit! { studio_kit_ports::ide::IdeBridgeGear { gear: "studio-theia" } }
+
+// The features this crate was built with, as the build's description lists
+// them (`theia-bridge`, `theia-event-broker`).
+#[cfg(feature = "bridge")]
+inventory::submit! { studio_kit_ports::composition::LinkedFeature("theia-bridge") }
+#[cfg(feature = "event-broker")]
+inventory::submit! { studio_kit_ports::composition::LinkedFeature("theia-event-broker") }
 
 // The kit this gear belongs to, and the API domain it serves: which kits
 // start is the deployment's choice (`studio_kit_ports::composition`, ADR-0079

@@ -272,6 +272,11 @@ mod tests {
     /// place in `tools/list`. A new tool or gear adds its line here.
     #[test]
     fn tools_list_keeps_its_order_and_gears() {
+        // A gear's tools exist only where the gear is linked: a kit's crate
+        // may compile one only under its own feature (the IDE kit's bridge,
+        // ADR-0082).
+        let registry = toolkit::GearRegistry::discover_and_build().unwrap();
+        let linked: BTreeSet<&str> = registry.gears().iter().map(|e| e.name()).collect();
         let expected: Vec<(&str, &str)> = include_str!("tools_order.txt")
             .lines()
             .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
@@ -304,9 +309,7 @@ mod tests {
                     .map(|name| (claim.gear.as_str(), name.as_str()))
                     .collect()
             })
-            // studio-theia's tools exist only where the `theia-bridge`
-            // feature links the gear (ADR-0082).
-            .filter(|(gear, _)| cfg!(feature = "theia-bridge") || *gear != "studio-theia")
+            .filter(|(gear, _)| linked.contains(gear))
             .collect();
         let actual: Vec<(&str, &str)> = tools_by_gear()
             .iter()

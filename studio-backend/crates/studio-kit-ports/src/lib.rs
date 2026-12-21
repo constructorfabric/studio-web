@@ -41,7 +41,9 @@
 //! - [`composition`]: which kit a gear belongs to ([`composition::KitGear`]),
 //!   the API domain it serves ([`composition::ApiDomain`]), and whether it
 //!   starts in this deployment ([`composition::gear_on`],
-//!   [`composition::stands_down`]), answered by the core through a hook;
+//!   [`composition::stands_down`]), answered by the core through a hook,
+//!   and the features of a kit's crate the build was compiled with
+//!   ([`composition::LinkedFeature`]);
 //! - [`tasks`]: the background-work contract (a [`tasks::TaskHandler`] and
 //!   its process-wide registry) and the queue's client traits
 //!   ([`tasks::TaskQueue`], [`tasks::RecentRuns`]) as the ClientHub has them;
@@ -89,7 +91,8 @@
 //! - [`inbox`]: a kind of item of the MCP `inbox` tool a kit lists
 //!   ([`inbox::InboxToolSource`]);
 //! - [`ide`]: the IDE a session runs ([`ide::IdeRuntime`]), what the core
-//!   asks of it ([`ide::IdeBridge`]) and a session's control endpoint
+//!   asks of it ([`ide::IdeBridge`]), whether the build links a gear that
+//!   answers it ([`ide::IdeBridgeGear`]) and a session's control endpoint
 //!   ([`ide::StudioSessionDiscoveryClientV1`]);
 //! - [`kit_registry`]: what the core's kit registry says of the kits and the
 //!   gears -- a kit's passport ([`kit_registry::read_passport`]), the
