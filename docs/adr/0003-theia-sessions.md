@@ -13,6 +13,10 @@ Amended 2026-08-14: the image source moved into this repo — see
 [Amendment: the image lives here now](#amendment-2026-08-14--the-image-lives-here-now).
 The Context and Problem Statement and the Decision Outcome below are left as written on 2026-07-30, so every
 `fabric-poc/poc/theia` in them means "where the image was built at the time".
+Amended by [ADR-0096](0096-a-session-can-run-in-a-virtual-machine-on-openstack.md) (2026-12-21, proposed): a
+third driver, `openstack`, runs a session in a virtual machine on OpenStack (a Nova server per session, a Cinder
+volume per workspace), behind the same REST contract and the same proxy; decision 2's "one container per
+(tenant, workspace)" then reads "one runtime: a container, a Pod or a VM".
 
 ## Table of Contents
 
