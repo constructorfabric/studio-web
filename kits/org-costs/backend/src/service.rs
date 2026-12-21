@@ -354,14 +354,18 @@ impl UsageService {
                     .map_err(|e| {
                         Refusal::Unavailable(format!("cannot act in {}: {e}", place.id))
                     })?;
-                facts_of(collector.as_ref(), reached.acting(), place.id, from, to)
-                    .await
-                    .map_err(|e| {
-                        Refusal::Unavailable(format!(
-                            "usage of {} cannot be read: {e}",
-                            place.label
-                        ))
-                    })
+                facts_of(
+                    collector.as_ref(),
+                    reached.acting(),
+                    place.id,
+                    from,
+                    to,
+                    &SESSIONS_SHOWN,
+                )
+                .await
+                .map_err(|e| {
+                    Refusal::Unavailable(format!("usage of {} cannot be read: {e}", place.label))
+                })
             }
         });
         let mut facts = Vec::new();
@@ -471,13 +475,28 @@ fn payer(s: &str) -> Option<Payer> {
     }
 }
 
-/// Everything recorded in `tenant` over the period, as facts.
+/// The session usage the Costs report shows: wall-clock seconds as well.
+pub(super) const SESSIONS_SHOWN: [&str; 3] = [
+    types::SESSION_SECONDS,
+    types::SESSION_CPU,
+    types::SESSION_MEMORY,
+];
+
+/// The session usage a price rests on (`PriceList::session_cost`), which is
+/// all a reader that only prices the facts reads: a session's seconds are
+/// recorded with its CPU and memory, so it has the same facts, at the same
+/// cost, with no seconds.
+pub(super) const SESSIONS_PRICED: [&str; 2] = [types::SESSION_CPU, types::SESSION_MEMORY];
+
+/// Everything recorded in `tenant` over the period, as facts; of a session,
+/// the `session_types` usage types.
 pub(super) async fn facts_of(
     collector: &dyn UsageCollectorClientV1,
     ctx: &SecurityContext,
     tenant: Uuid,
     from: OffsetDateTime,
     to: OffsetDateTime,
+    session_types: &[&str],
 ) -> anyhow::Result<Vec<Fact>> {
     let query = period_filter(from, to)?;
     let meta = |k: &str| -> anyhow::Result<AggregationDimension> {
@@ -518,11 +537,7 @@ pub(super) async fn facts_of(
 
     let session_dims = [meta("driver")?, meta("payer")?];
     let mut sessions: HashMap<Vec<String>, Fact> = HashMap::new();
-    for name in [
-        types::SESSION_SECONDS,
-        types::SESSION_CPU,
-        types::SESSION_MEMORY,
-    ] {
+    for &name in session_types {
         for (key, value) in sums(collector, ctx, name, &query, &session_dims).await? {
             let fact = sessions.entry(key.clone()).or_insert_with(|| Fact {
                 tenant,
@@ -561,6 +576,7 @@ pub(super) async fn facts_of(
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use async_trait::async_trait;
     use bigdecimal::BigDecimal;
@@ -579,7 +595,7 @@ mod tests {
 
     /// A collector that answers each usage type's sum with canned buckets, and
     /// a type nobody recorded under with `NotFound`, as the real one does.
-    struct Sums(Vec<(&'static str, Vec<String>, u64)>);
+    struct Sums(Vec<(&'static str, Vec<String>, u64)>, AtomicUsize);
 
     #[async_trait]
     impl UsageCollectorClientV1 for Sums {
@@ -616,6 +632,7 @@ mod tests {
             spec: AggregationSpec,
         ) -> std::result::Result<AggregationResult, UsageCollectorError> {
             assert_eq!(spec.op, AggregationOp::Sum);
+            self.1.fetch_add(1, Ordering::Relaxed);
             let buckets: Vec<AggregationBucket> = self
                 .0
                 .iter()
@@ -681,11 +698,10 @@ mod tests {
 
     #[tokio::test]
     async fn ci_seconds_are_separate_from_ide_sessions() {
-        let collector = Sums(vec![(
-            types::CI_SECONDS,
-            key(&["gitea", "organization"]),
-            90,
-        )]);
+        let collector = Sums(
+            vec![(types::CI_SECONDS, key(&["gitea", "organization"]), 90)],
+            AtomicUsize::new(0),
+        );
         let ctx = SecurityContext::builder()
             .subject_id(ADA)
             .subject_tenant_id(WS)
@@ -697,6 +713,7 @@ mod tests {
             WS,
             datetime!(2026-10-01 0:00 UTC),
             datetime!(2026-11-01 0:00 UTC),
+            &SESSIONS_SHOWN,
         )
         .await
         .unwrap();
@@ -713,21 +730,107 @@ mod tests {
     /// sums on another, each keyed as the collector grouped them; a type
     /// nothing was recorded under (cache writes here) is no usage, not an
     /// error. Priced, the personal-key switch moves the total.
+    /// An organization call, one on Ada's own key, and an hour of a 500m / 1Gi
+    /// pod, as the collector sums them.
+    fn recorded(org_call: Vec<String>, own_call: Vec<String>, pod: Vec<String>) -> Sums {
+        Sums(
+            vec![
+                (types::LLM_INPUT, org_call.clone(), 1_000_000),
+                (types::LLM_OUTPUT, org_call.clone(), 100_000),
+                (types::LLM_CACHE_READ, org_call, 10),
+                (types::LLM_INPUT, own_call, 2_000_000),
+                (types::SESSION_SECONDS, pod.clone(), 3600),
+                (types::SESSION_CPU, pod.clone(), 500 * 3600),
+                (types::SESSION_MEMORY, pod, 1024 * 3600),
+            ],
+            AtomicUsize::new(0),
+        )
+    }
+
+    fn priced() -> PriceList {
+        PriceList {
+            models: vec![ModelPrice {
+                provider: "anthropic".into(),
+                model: "claude-sonnet-5-5*".into(),
+                input_per_mtok: 3.0,
+                output_per_mtok: 15.0,
+                ..ModelPrice::default()
+            }],
+            session: Some(SessionPrice {
+                cpu_core_hour: 0.04,
+                memory_gib_hour: 0.01,
+            }),
+            ..PriceList::default()
+        }
+    }
+
+    /// The overview and the meter price the facts and show no seconds: they
+    /// read one usage type fewer per tenant and period, for the same facts at
+    /// the same cost.
+    #[tokio::test]
+    async fn a_priced_read_skips_the_sessions_seconds_and_costs_the_same() {
+        let ada = ADA.to_string();
+        let ctx = SecurityContext::builder()
+            .subject_id(ADA)
+            .subject_tenant_id(WS)
+            .build()
+            .unwrap();
+        let read = |sessions: &'static [&'static str]| {
+            let ctx = ctx.clone();
+            let ada = ada.clone();
+            async move {
+                let collector = recorded(
+                    key(&[&ada, "anthropic", "claude-sonnet-5-5", "organization"]),
+                    key(&[&ada, "anthropic", "claude-sonnet-5-5", "personal"]),
+                    key(&["kubernetes", "workspace"]),
+                );
+                let facts = facts_of(
+                    &collector,
+                    &ctx,
+                    WS,
+                    datetime!(2026-10-01 0:00 UTC),
+                    datetime!(2026-11-01 0:00 UTC),
+                    sessions,
+                )
+                .await
+                .unwrap();
+                (facts, collector.1.load(Ordering::Relaxed))
+            }
+        };
+        let (shown, shown_calls) = read(&SESSIONS_SHOWN).await;
+        let (priced_facts, priced_calls) = read(&SESSIONS_PRICED).await;
+        // Four token types, the sessions' types and the CI seconds.
+        assert_eq!((shown_calls, priced_calls), (8, 7));
+        let without_seconds: Vec<Fact> = shown
+            .iter()
+            .cloned()
+            .map(|f| Fact {
+                session_seconds: 0,
+                ..f
+            })
+            .collect();
+        let sorted = |mut facts: Vec<Fact>| {
+            facts.sort_by_key(|f| format!("{f:?}"));
+            facts
+        };
+        assert_eq!(sorted(priced_facts.clone()), sorted(without_seconds));
+        for group in [GroupBy::Payer, GroupBy::Project, GroupBy::Model] {
+            for personal in [false, true] {
+                let a = costs::report(&shown, &priced(), group, personal);
+                let b = costs::report(&priced_facts, &priced(), group, personal);
+                assert!((a.total - b.total).abs() < 1e-12, "{group:?}");
+                assert_eq!(a.unpriced, b.unpriced);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn the_collector_sums_become_one_fact_per_slice_and_price_into_a_report() {
         let ada = ADA.to_string();
         let org_call = key(&[&ada, "anthropic", "claude-sonnet-5-5", "organization"]);
         let own_call = key(&[&ada, "anthropic", "claude-sonnet-5-5", "personal"]);
         let pod = key(&["kubernetes", "workspace"]);
-        let collector = Sums(vec![
-            (types::LLM_INPUT, org_call.clone(), 1_000_000),
-            (types::LLM_OUTPUT, org_call.clone(), 100_000),
-            (types::LLM_CACHE_READ, org_call, 10),
-            (types::LLM_INPUT, own_call, 2_000_000),
-            (types::SESSION_SECONDS, pod.clone(), 3600),
-            (types::SESSION_CPU, pod.clone(), 500 * 3600),
-            (types::SESSION_MEMORY, pod, 1024 * 3600),
-        ]);
+        let collector = recorded(org_call, own_call, pod);
         let ctx = SecurityContext::builder()
             .subject_id(ADA)
             .subject_tenant_id(WS)
@@ -739,6 +842,7 @@ mod tests {
             WS,
             datetime!(2026-10-01 0:00 UTC),
             datetime!(2026-11-01 0:00 UTC),
+            &SESSIONS_SHOWN,
         )
         .await
         .unwrap();
