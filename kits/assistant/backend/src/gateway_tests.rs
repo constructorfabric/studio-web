@@ -85,8 +85,8 @@ struct Everyone;
 
 #[async_trait]
 impl WorkspaceAccess for Everyone {
-    async fn may_reach(&self, _: &SecurityContext, _: Uuid) -> bool {
-        true
+    async fn reach(&self, ctx: &SecurityContext, workspace: Uuid) -> Option<SecurityContext> {
+        Some(crate::test_acting(ctx, workspace))
     }
 }
 

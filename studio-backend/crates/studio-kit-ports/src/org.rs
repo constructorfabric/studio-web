@@ -1,96 +1,17 @@
-//! A caller acting in an organization other than its home, and what a kit's
-//! gear may ask of an organization: whether it is a vendor, its directory,
-//! its projects ([`ProjectsOf`]), who may administer it ([`OrgAuthority`]),
-//! the organization a tenant belongs to ([`OrganizationOf`]) and the person
-//! behind a caller ([`PersonResolver`]).
+//! What a kit's gear may ask of an organization: whether it is a vendor, its
+//! directory, its projects ([`ProjectsOf`]), who may administer it
+//! ([`OrgAuthority`]), who is in it ([`OrganizationRoster`],
+//! [`AliasResolver`]), the organization a tenant belongs to
+//! ([`OrganizationOf`]) and the person behind a caller ([`PersonResolver`]).
+//!
+//! A caller acts in an organization other than its home only through the
+//! core's proof that it reaches it ([`crate::reach::Reached`]); what a port
+//! here answers across organizations is bounded by that proof.
 
-use toolkit_security::{SecurityContext, SecurityContextBuildError};
+use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-/// The caller, acting in `tenant`: the same person, token and scopes, with
-/// `tenant` as the tenant everything downstream reads and writes in. Only
-/// after the caller has been shown to reach it.
-pub fn acting_in(
-    ctx: &SecurityContext,
-    tenant: Uuid,
-) -> Result<SecurityContext, SecurityContextBuildError> {
-    let mut b = SecurityContext::builder()
-        .subject_id(ctx.subject_id())
-        .subject_tenant_id(tenant)
-        .token_scopes(ctx.token_scopes().to_vec());
-    if let Some(t) = ctx.subject_type() {
-        b = b.subject_type(t);
-    }
-    if let Some(t) = ctx.bearer_token() {
-        b = b.bearer_token(t.clone());
-    }
-    b.build()
-}
-
-/// The caller acting in organization `org`: the caller's own context when
-/// that is its home already. Only after the caller has been shown to reach
-/// what it acts on there.
-pub fn acting_in_org(
-    ctx: &SecurityContext,
-    org: Uuid,
-) -> Result<SecurityContext, SecurityContextBuildError> {
-    if ctx.subject_tenant_id() == org {
-        return Ok(ctx.clone());
-    }
-    acting_in(ctx, org)
-}
-
-/// The platform's root tenant: an organization is one of its children.
-const ROOT: Uuid = Uuid::from_u128(1);
-
-/// The organization `tenant` belongs to (itself, for an organization or the
-/// root): where its records live in the domain model, whichever tenant the
-/// caller's token names. Cached: a tenant does not change organization.
-pub async fn org_of(
-    am: &dyn account_management_sdk::AccountManagementClient,
-    ctx: &SecurityContext,
-    tenant: Uuid,
-) -> Uuid {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Uuid, Uuid>>> =
-        std::sync::OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    if let Some(org) = cache.lock().ok().and_then(|c| c.get(&tenant).copied()) {
-        return org;
-    }
-    let mut at = tenant;
-    for _ in 0..16 {
-        if at == ROOT {
-            break;
-        }
-        match am.get_tenant(ctx, at).await {
-            Ok(t) => match t.parent_id.map(|p| p.0) {
-                Some(parent) if parent != ROOT => at = parent,
-                _ => break,
-            },
-            // Unreadable: the tenant itself, which is what the caller named.
-            Err(_) => return tenant,
-        }
-    }
-    if let Ok(mut c) = cache.lock() {
-        c.insert(tenant, at);
-    }
-    at
-}
-
-/// The caller acting in the organization `tenant` belongs to — for a gear's
-/// records, which live in that organization's model. The gear has already
-/// decided the caller may touch them; the domain-object PDP asks again there.
-pub async fn in_org_of(
-    am: &dyn account_management_sdk::AccountManagementClient,
-    ctx: &SecurityContext,
-    tenant: Uuid,
-) -> SecurityContext {
-    let org = org_of(am, ctx, tenant).await;
-    if org == ctx.subject_tenant_id() {
-        return ctx.clone();
-    }
-    acting_in(ctx, org).unwrap_or_else(|_| ctx.clone())
-}
+use crate::reach::Reached;
 
 /// Whether an organization is a vendor (ADR-0073 Amendment 4): it shares its
 /// projects' code with companies. A platform administrator sets it; the
@@ -111,15 +32,24 @@ pub trait OrganizationVendors: Send + Sync {
 /// as the caller (a vendor shares a project with a company it does not
 /// reach, ADR-0086), and whether the caller owns one. Filled by the core's
 /// studio-organizations.
+///
+/// A name is answered only where the proof's subject may see it: a tenant
+/// the proof reached, or one under it; an organization that is a vendor (a
+/// company reads its vendor's name on a share's invitation); and, to a
+/// subject who reaches a vendor organization, any organization (a vendor
+/// picks the company it shares with by name, ADR-0086 §Access). Anything
+/// else answers `None`, as a tenant that is not there does.
 #[async_trait::async_trait]
 pub trait OrganizationDirectory: Send + Sync {
-    /// Organization `org`'s name; `None` when `org` is no organization of
-    /// this installation (a workspace, a project, nothing).
-    async fn organization(&self, org: Uuid) -> anyhow::Result<Option<String>>;
+    /// Organization `org`'s name, as `reached`'s subject may see it; `None`
+    /// when `org` is no organization of this installation (a workspace, a
+    /// project, nothing) or not one the subject may see.
+    async fn organization(&self, reached: &Reached, org: Uuid) -> anyhow::Result<Option<String>>;
 
-    /// Tenant `tenant`'s name (an organization, a workspace, a project);
-    /// `None` when there is none.
-    async fn name_of(&self, tenant: Uuid) -> anyhow::Result<Option<String>>;
+    /// Tenant `tenant`'s name (an organization, a workspace, a project), as
+    /// `reached`'s subject may see it; `None` when there is none, or not one
+    /// the subject may see.
+    async fn name_of(&self, reached: &Reached, tenant: Uuid) -> anyhow::Result<Option<String>>;
 
     /// Whether the caller is an owner of organization `org` (or a platform
     /// administrator).
@@ -245,41 +175,49 @@ pub trait OrgAuthority: Send + Sync + 'static {
 }
 
 /// Read-only alias resolution: who a confirmed external identity (a GitHub
-/// login) belongs to. Published by the core's studio-user under
-/// [`IDENTITY_INSTANCE_ID`]; moved from the core (`user_profile`), which
-/// re-exports it.
+/// login) belongs to, among the people of one organization. Published by the
+/// core's studio-user under [`IDENTITY_INSTANCE_ID`].
 ///
 /// Deliberately narrow: a consumer may ask who a confirmed external identity
 /// belongs to and nothing else. Writing an attribution is a self-service act
 /// that needs the person's own `SecurityContext`, so it has no place on a
 /// gear-to-gear interface.
+///
+/// Bounded by a proof: `reached` is the organization whose people are asked
+/// about ([`Reached::tenant`]), and only its active members are answered. A
+/// person of another organization is absent, as somebody nobody has proven
+/// is.
 #[async_trait::async_trait]
 pub trait AliasResolver: Send + Sync + 'static {
-    /// Confirmed owners of `external_ids` for one `kind`, keyed by identifier.
+    /// The active members of `reached`'s organization who confirmed
+    /// `external_ids` of one `kind`, keyed by identifier.
     ///
-    /// Identifiers with no confirmed alias are absent from the map; read that as
-    /// "nobody has proven this one". Claims and suggestions are never returned:
-    /// they attribute nothing, so a consumer must not be able to mistake one for
-    /// an attribution (ADR-0012).
+    /// Identifiers with no confirmed alias, or one confirmed by somebody
+    /// outside the organization, are absent from the map; read that as
+    /// "nobody of ours has proven this one". Claims and suggestions are never
+    /// returned: they attribute nothing, so a consumer must not be able to
+    /// mistake one for an attribution (ADR-0012).
     async fn confirmed_owners(
         &self,
+        reached: &Reached,
         kind: &str,
         external_ids: &[String],
     ) -> anyhow::Result<std::collections::BTreeMap<String, String>>;
 
     /// The other way round: the confirmed identities of one `kind` each of
-    /// `people` holds, keyed by person. A person holding none is absent.
-    /// Confirmed only, for the same reason.
+    /// `people` holds, keyed by person, for those of `people` who are active
+    /// members of `reached`'s organization. A person holding none, or not a
+    /// member, is absent. Confirmed only, for the same reason.
     async fn confirmed_identities(
         &self,
+        reached: &Reached,
         kind: &str,
         people: &[String],
     ) -> anyhow::Result<std::collections::BTreeMap<String, Vec<String>>>;
 }
 
 /// Who is in an organization, for a gear that has to count or match them.
-/// Published by the core's studio-user under [`IDENTITY_INSTANCE_ID`]; moved
-/// from the core (`user_profile`), which re-exports it.
+/// Published by the core's studio-user under [`IDENTITY_INSTANCE_ID`].
 ///
 /// Membership is the authority for who belongs (ADR-0011 §2), and this is the
 /// read of it that crosses a gear boundary. It hands out **active** members
@@ -287,24 +225,28 @@ pub trait AliasResolver: Send + Sync + 'static {
 /// that included it would count somebody who cannot open the project.
 ///
 /// Deliberately not the members screen. That one returns names and emails and
-/// is gated on `people.view`; this one exists for a count, and the consumer is
-/// expected to reach `org_id` through its caller's tenant scope before asking
-/// (the rollup does, by reading the workspace's parent as that caller).
+/// is gated on `people.view`; this one exists for a count. The organization
+/// is the proof's ([`Reached::tenant`]): a gear counts the people of an
+/// organization its caller reaches, never of one it names.
 #[async_trait::async_trait]
 pub trait OrganizationRoster: Send + Sync + 'static {
-    /// The active members of `org_id`. An organization nobody belongs to
-    /// answers with an empty list, which is a real answer; a failed read is an
-    /// error, which is not.
+    /// The active members of `reached`'s organization. An organization
+    /// nobody belongs to (or a proof of a tenant that is no organization)
+    /// answers with an empty list, which is a real answer; a failed read is
+    /// an error, which is not.
     async fn active_members(
         &self,
-        org_id: Uuid,
+        reached: &Reached,
     ) -> anyhow::Result<Vec<crate::overview::RosterMember>>;
 
     /// The names the profiles of `people` (person ids from
-    /// [`Self::active_members`]) carry; a person whose profile has none is
-    /// absent. For a screen that says who, never an address.
+    /// [`Self::active_members`]) carry, for those who are active members of
+    /// `reached`'s organization; a person whose profile has none, or who is
+    /// not a member, is absent. For a screen that says who, never an
+    /// address.
     async fn display_names(
         &self,
+        _reached: &Reached,
         _people: &[String],
     ) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
         Ok(std::collections::BTreeMap::new())

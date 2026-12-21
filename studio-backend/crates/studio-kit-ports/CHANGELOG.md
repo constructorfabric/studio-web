@@ -13,13 +13,70 @@ kit pins too.
 
 ## [Unreleased]
 
-The next release raises the minor (0.3.0): `runtime::Refusal` gains a
-variant, `TypeAbsent`, and `Refusal` is not `#[non_exhaustive]`, so a kit
-matching it exhaustively has to add an arm; `audit::AuditEvent` becomes
-`#[non_exhaustive]`, so a kit that built one as a struct literal builds it
-with `AuditEvent::new` and its builders. Everything else below is an
-addition: the new modules and the types moved from the core into them are
-new to a kit, and the new trait methods are provided. No pin changes.
+## [0.3.0] - not yet tagged
+
+This release raises the minor. A port that acts in a tenant as Studio takes
+the core's proof that the request's subject reaches that tenant instead of
+a bare id (below, first), and every kit that calls one adapts.
+`runtime::Refusal` gains a variant, `TypeAbsent`, and `Refusal` is not
+`#[non_exhaustive]`, so a kit matching it exhaustively has to add an arm;
+`audit::AuditEvent` becomes `#[non_exhaustive]`, so a kit that built one as
+a struct literal builds it with `AuditEvent::new` and its builders. The
+rest is an addition: the new modules and the types moved from the core into
+them are new to a kit, and the new trait methods are provided unless said
+otherwise. No pin changes.
+
+Reachability proofs (ADR-0079 Amendment 3): a kit reaches no organization,
+workspace, project, Git space or person its caller does not, by passing an
+id to a port.
+
+- `reach`, new. `Reached`: a subject reaches one tenant (`tenant`, the
+  subject as the request had it in `caller`, and the subject acting there in
+  `acting`). It has no public field, `Default` or `Deserialize`; only the
+  core makes one, with the process's one `Voucher` (`Voucher::take` answers
+  it once, and the core takes it as it starts). `RunReach`: a background
+  run's tenant and the person who asked for the run. `TenantReach`: the
+  core's check, which makes them (`reach`, `reach_organization_of`,
+  `reach_for_run`), on the ClientHub from the core's studio-organizations,
+  with the functions `reach`, `reach_organization_of` and `reach_for_run`
+  over it; `NotReached` (`Refused`, `Unavailable`).
+- `tasks::TaskContext::reach`: the run's `RunReach`, made by the core's
+  dispatcher; `None` in `TaskContext::for_tests`.
+- `org`: `acting_in`, `acting_in_org`, `org_of` and `in_org_of` are
+  removed; a kit acts in a tenant as a proof's `acting`.
+  `OrganizationDirectory::organization` and `name_of` take a `Reached` and
+  answer a name only where its subject may see it: a tenant at or under the
+  one it reached, any organization for a proof of a vendor organization, and
+  a vendor organization's own name to anybody. `AliasResolver`
+  (`confirmed_owners`, `confirmed_identities`) and `OrganizationRoster`
+  (`active_members`, `display_names`) take a `Reached` in place of an
+  organization and answer the active members of its organization only; the
+  core keeps its own unbounded reads.
+- `git`: `GitSpaces::space_of` and `open_space` take a `Reached`: the
+  organization's own proof, or a vendor organization's.
+  `ProjectRemotes::in_org_of` is removed.
+- `git_space`: `SpaceCatalogue` is what a Git space provider needs and no
+  more, and answers only while a `GitSpaceProvider` is registered and its
+  kit runs: `ledger` and `keep_ledger` keep the one ledger (`LEDGER_TYPE`)
+  and take no type; `provisioner_secret` and `keep_provisioner_secret`
+  (`PROVISIONER_SECRET_REF`) replace `platform_secret` and
+  `keep_platform_secret`; `platform_connections`, `platform_connection` and
+  `upsert_platform_connection` see and make the provider's kind only, the
+  last without a provider argument; `organization_name`,
+  `organization_connections` and `create_organization_connection` take a
+  `Reached` (and no provider) in place of an organization.
+  `GitSpaceProvider::provider`, required: the connection provider its spaces
+  are made on.
+- `project`: `ProjectCreation::ensure_project` and `ensure_project_in` take
+  a `Reached`: the organization's own proof, or a vendor organization's;
+  `ensure_project_in` is required. `ProjectPhases::phases_in` takes a
+  `Reached` in place of a context and an organization.
+- `runtime`: `KitScope::new` takes the `Voucher`, so only the core makes a
+  scope. `KitObjects::projects_where` takes a `Reached` in place of a
+  context and an organization. `ProjectAccess::reach` answers the `Reached`
+  (its `acting` the caller there) in place of a context.
+- The core's `records::KitRecords` keeps documents for a kit's gear
+  (`composition::KitGear`) only, never a core gear's.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):
@@ -101,9 +158,8 @@ For the Vendor code kit's whole-project share (ADR-0086 Amendment 1):
 - `project::ProjectConfigs::source_connections` (provided: none) and
   `SourceConnection`: a project's sources with the connection each is read
   through.
-- `project::ProjectCreation::ensure_project_in` (provided: the first
-  workspace, as `ensure_project`): the project in a workspace of the
-  organization the kit chose, the vendor's workspace in the company
+- `project::ProjectCreation::ensure_project_in`: the project in a workspace
+  of the organization the kit chose, the vendor's workspace in the company
   (ADR-0086 Amendment 3).
 
 For the Gitea kit's crate (`gitea-kit`, ADR-0090 §1, #1201): a source
@@ -127,10 +183,10 @@ still the core's:
 - `git_space::SpaceCatalogue` and `CatalogueConnection`: the core's
   connection catalogue as a Git space provider writes through it, every
   call as studio-connector (its ledger on the platform's root, the
-  platform's connections and secrets, an organization's name and
-  connections, an organization connection created, the organization a
-  caller reaches). Published on the ClientHub by the core's
-  studio-connector.
+  platform's connections of its kind and its provisioning secret, an
+  organization's name and connections and an organization connection
+  created under the core's proof, the organization a caller reaches).
+  Published on the ClientHub by the core's studio-connector.
 - `org::OrgAuthority::may_administer_platform`: whether the caller is a
   platform administrator, answered by the core's studio-user. A provided
   method answering `false`, so an authority written before it still builds.
@@ -154,9 +210,9 @@ additions:
 - `git`: `RepositoryFiles` and `RepositoryFile`, one file read from a
   repository through a tenant's connection (filled by the core's
   studio-connector).
-- `org`: `AliasResolver` and `OrganizationRoster`, the people directory,
-  moved from the core's `user_profile` (which re-exports them; published
-  under `IDENTITY_INSTANCE_ID`).
+- `org`: `AliasResolver` and `OrganizationRoster`, the people directory of
+  one organization, under the core's proof (published by the core's
+  `user_profile` under `IDENTITY_INSTANCE_ID`).
 - `records`: `keeps_in_model`, whether a gear keeps a kind of its data in the
   domain model (its `storage.<kind>` setting), and `StoreNotes`, where the
   core notes it.
@@ -235,9 +291,6 @@ studio-spec-mapping gear, #1201), all additions:
   `inferred_capabilities` and `declared_requirements`), the two functions the
   documents gear calls through it, answering nothing without a reader, and
   `InferredCapability`, the shape the documents gear keeps in its index.
-- `org`: `org_of` and `in_org_of` (the organization a tenant belongs to, and
-  the caller acting there), moved from the core's `org_scope`, which
-  re-exports them.
 
 ## [0.2.0]
 
@@ -473,6 +526,7 @@ The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
   only at the commit a sync marked (`first_synced_file`, `synced_file`).
 - `VERSION`: this crate's version.
 
-[Unreleased]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
-[0.2.0]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
+[Unreleased]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.2.0...HEAD
+[0.3.0]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.2.0...HEAD
+[0.2.0]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...studio-kit-ports-v0.2.0
 [0.1.0]: https://github.com/constructorfabric/studio-web/releases/tag/studio-kit-ports-v0.1.0

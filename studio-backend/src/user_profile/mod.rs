@@ -192,10 +192,83 @@ pub use service::Eviction;
 /// the hub's scope key and nothing more.
 pub use studio_kit_ports::org::IDENTITY_INSTANCE_ID;
 
-/// Read-only alias resolution for other gears in this assembly: the
-/// organization port's (`studio_kit_ports::org`), so a kit's own crate asks
-/// it too.
-pub use studio_kit_ports::org::AliasResolver;
+/// Read-only alias resolution for the core's gears: who a confirmed external
+/// identity (a GitHub login) belongs to, anywhere in the installation (the
+/// repository mirror keys a contributor by it). A kit asks the organization
+/// port's instead (`studio_kit_ports::org::AliasResolver`), bounded by the
+/// core's proof to one organization's people (ADR-0079 Amendment 3).
+///
+/// Deliberately narrow: a consumer may ask who a confirmed external identity
+/// belongs to and nothing else. Claims and suggestions are never returned
+/// (ADR-0012).
+#[async_trait]
+pub trait AliasResolver: Send + Sync + 'static {
+    /// Confirmed owners of `external_ids` for one `kind`, keyed by identifier.
+    async fn confirmed_owners(
+        &self,
+        kind: &str,
+        external_ids: &[String],
+    ) -> anyhow::Result<BTreeMap<String, String>>;
+
+    /// The confirmed identities of one `kind` each of `people` holds, keyed
+    /// by person. A person holding none is absent.
+    async fn confirmed_identities(
+        &self,
+        kind: &str,
+        people: &[String],
+    ) -> anyhow::Result<BTreeMap<String, Vec<String>>>;
+}
+
+impl IdentityService {
+    /// The active members of organization `org`, by person id: what the
+    /// kits' bounded reads of people answer within.
+    async fn active_member_ids(
+        &self,
+        org: uuid::Uuid,
+    ) -> anyhow::Result<std::collections::BTreeSet<String>> {
+        Ok(self
+            .members_of(&org.to_string())
+            .await?
+            .into_iter()
+            .filter(|m| m.status == leaving::STATUS_ACTIVE)
+            .map(|m| m.user_id)
+            .collect())
+    }
+}
+
+/// The organization port's alias resolution (`studio_kit_ports::org`), for a
+/// kit: the people of the organization the proof reached, and nobody else.
+#[async_trait]
+impl studio_kit_ports::org::AliasResolver for IdentityService {
+    async fn confirmed_owners(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+        kind: &str,
+        external_ids: &[String],
+    ) -> anyhow::Result<BTreeMap<String, String>> {
+        let members = self.active_member_ids(reached.tenant()).await?;
+        Ok(AliasResolver::confirmed_owners(self, kind, external_ids)
+            .await?
+            .into_iter()
+            .filter(|(_, person)| members.contains(person))
+            .collect())
+    }
+
+    async fn confirmed_identities(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+        kind: &str,
+        people: &[String],
+    ) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+        let members = self.active_member_ids(reached.tenant()).await?;
+        let ours: Vec<String> = people
+            .iter()
+            .filter(|p| members.contains(*p))
+            .cloned()
+            .collect();
+        AliasResolver::confirmed_identities(self, kind, &ours).await
+    }
+}
 
 #[async_trait]
 impl AliasResolver for IdentityService {
@@ -659,9 +732,52 @@ pub struct SubjectMembership {
 /// `studio_kit_ports::overview`).
 pub use studio_kit_ports::overview::RosterMember;
 
-/// Who is in an organization, for a gear that has to count them: the
-/// organization port's (`studio_kit_ports::org`).
-pub use studio_kit_ports::org::OrganizationRoster;
+/// Who is in an organization, for the core's gears that have to count them,
+/// once they have shown their caller reaches it (the rollups, the Overview).
+/// A kit asks the organization port's instead
+/// (`studio_kit_ports::org::OrganizationRoster`), whose organization is the
+/// core's proof's (ADR-0079 Amendment 3).
+///
+/// Active members only: a suspended membership grants nothing while it
+/// stands (ADR-0011 §2).
+#[async_trait]
+pub trait OrganizationRoster: Send + Sync + 'static {
+    /// The active members of `org_id`; an organization nobody belongs to
+    /// answers an empty list, a failed read an error.
+    async fn active_members(&self, org_id: uuid::Uuid) -> anyhow::Result<Vec<RosterMember>>;
+
+    /// The names the profiles of `people` carry; a person whose profile has
+    /// none is absent.
+    async fn display_names(&self, _people: &[String]) -> anyhow::Result<BTreeMap<String, String>> {
+        Ok(BTreeMap::new())
+    }
+}
+
+/// The organization port's roster (`studio_kit_ports::org`), for a kit: the
+/// organization the proof reached, and its members' names only.
+#[async_trait]
+impl studio_kit_ports::org::OrganizationRoster for IdentityService {
+    async fn active_members(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+    ) -> anyhow::Result<Vec<RosterMember>> {
+        OrganizationRoster::active_members(self, reached.tenant()).await
+    }
+
+    async fn display_names(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+        people: &[String],
+    ) -> anyhow::Result<BTreeMap<String, String>> {
+        let members = self.active_member_ids(reached.tenant()).await?;
+        let ours: Vec<String> = people
+            .iter()
+            .filter(|p| members.contains(*p))
+            .cloned()
+            .collect();
+        OrganizationRoster::display_names(self, &ours).await
+    }
+}
 
 #[async_trait]
 impl OrganizationRoster for IdentityService {
@@ -846,6 +962,20 @@ impl Gear for StudioUserGear {
                 ClientScope::gts_id(IDENTITY_INSTANCE_ID),
                 resolver,
             );
+            // The kits' bounded reads of people, under the same scope key
+            // (ADR-0079 Amendment 3): the core's above are its own gears'.
+            let kit_aliases: Arc<dyn studio_kit_ports::org::AliasResolver> = svc.clone();
+            ctx.client_hub()
+                .register_scoped::<dyn studio_kit_ports::org::AliasResolver>(
+                    ClientScope::gts_id(IDENTITY_INSTANCE_ID),
+                    kit_aliases,
+                );
+            let kit_roster: Arc<dyn studio_kit_ports::org::OrganizationRoster> = svc.clone();
+            ctx.client_hub()
+                .register_scoped::<dyn studio_kit_ports::org::OrganizationRoster>(
+                    ClientScope::gts_id(IDENTITY_INSTANCE_ID),
+                    kit_roster,
+                );
             // Published under the same scope key: the hub keys an entry by
             // (interface, scope), so the two interfaces coexist and a consumer
             // asks for the narrow one it actually needs.

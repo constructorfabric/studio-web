@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 use async_trait::async_trait;
+use studio_kit_ports::reach::Reached;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use toolkit_security::SecurityContext;
@@ -51,7 +52,8 @@ pub struct AdminAccess {
 }
 
 /// Where the ledger is kept and the catalogue reached; every call as the
-/// gear (the caller's right was checked by the service before).
+/// gear (the caller's right was checked by the service before). What acts in
+/// one organization takes the core's proof of it.
 #[async_trait]
 pub trait Backing: Send + Sync {
     /// The ledger and its version; the default ledger and `None` when never
@@ -63,14 +65,19 @@ pub trait Backing: Send + Sync {
     async fn platform_connections(&self) -> anyhow::Result<Vec<ConnectionRef>>;
     /// The installation Git's address and the admin token provisioning uses.
     async fn admin_access(&self, installation: &Installation) -> anyhow::Result<AdminAccess>;
-    /// The organization's name; `None` when there is no such organization.
-    async fn organization_name(&self, org: Uuid) -> anyhow::Result<Option<String>>;
-    /// The connections the organization holds itself.
-    async fn organization_connections(&self, org: Uuid) -> anyhow::Result<Vec<ConnectionRef>>;
-    /// Add an organization-level Gitea connection to the organization.
+    /// The name of the organization `reached` reached; `None` when there is
+    /// no such organization.
+    async fn organization_name(&self, reached: &Reached) -> anyhow::Result<Option<String>>;
+    /// The connections the organization `reached` reached holds itself.
+    async fn organization_connections(
+        &self,
+        reached: &Reached,
+    ) -> anyhow::Result<Vec<ConnectionRef>>;
+    /// Add an organization-level Gitea connection to the organization
+    /// `reached` reached.
     async fn create_organization_connection(
         &self,
-        org: Uuid,
+        reached: &Reached,
         label: &str,
         base_url: &str,
         token: &str,
@@ -84,15 +91,16 @@ pub trait Authority: Send + Sync {
     /// The organization's owner (a platform administrator may answer yes
     /// too; `request` does not ask it of one).
     async fn owns(&self, ctx: &SecurityContext, org: Uuid) -> bool;
-    /// The caller reaches the organization at all.
-    async fn reaches(&self, ctx: &SecurityContext, org: Uuid) -> bool;
+    /// The core's proof that the caller reaches the organization `org` at
+    /// all; `None` when it does not, or `org` is no organization.
+    async fn reach(&self, ctx: &SecurityContext, org: Uuid) -> Option<Reached>;
 }
 
-/// Starts a provisioning run for an organization; answers its run id when a
-/// durable run was queued.
+/// Starts a provisioning run for the organization `reached` reached, asked
+/// by its caller; answers its run id when a durable run was queued.
 #[async_trait]
 pub trait Runner: Send + Sync {
-    async fn start(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Option<Uuid>>;
+    async fn start(&self, reached: &Reached) -> anyhow::Result<Option<Uuid>>;
 }
 
 /// Why a call was refused, for the route to answer with.
@@ -232,9 +240,11 @@ impl GitSpaceService {
 
     /// The organization's view. Anyone who reaches the organization reads it.
     pub async fn status(&self, ctx: &SecurityContext, org: Uuid) -> Result<Status, Denied> {
-        if !self.authority.reaches(ctx, org).await {
-            return Err(Denied::NotFound);
-        }
+        let reached = self
+            .authority
+            .reach(ctx, org)
+            .await
+            .ok_or(Denied::NotFound)?;
         let (ledger, _) = self.backing.load().await?;
         let connection = self
             .installation_connection(ledger.settings.installation.as_ref())
@@ -242,7 +252,7 @@ impl GitSpaceService {
         let connected = match &connection {
             Some(c) => self
                 .backing
-                .organization_connections(org)
+                .organization_connections(&reached)
                 .await
                 .unwrap_or_default()
                 .iter()
@@ -271,18 +281,20 @@ impl GitSpaceService {
         note: Option<&str>,
     ) -> Result<GitSpaceRequest, Denied> {
         let admin = self.authority.is_platform_admin(ctx).await;
-        if !admin {
-            if !self.authority.reaches(ctx, org).await {
-                return Err(Denied::NotFound);
-            }
-            if !self.authority.owns(ctx, org).await {
-                return Err(Denied::OwnerRequired);
-            }
+        // A platform administrator reaches every organization (through the
+        // root); anybody else only their own.
+        let reached = self
+            .authority
+            .reach(ctx, org)
+            .await
+            .ok_or(Denied::NotFound)?;
+        if !admin && !self.authority.owns(ctx, org).await {
+            return Err(Denied::OwnerRequired);
         }
         let note = model::checked_text(note)?;
         let name = self
             .backing
-            .organization_name(org)
+            .organization_name(&reached)
             .await?
             .ok_or(Denied::NotFound)?;
         if self
@@ -352,7 +364,7 @@ impl GitSpaceService {
             })
             .await?;
         if start {
-            return self.start(ctx, org).await;
+            return self.start(&reached).await;
         }
         Ok(request)
     }
@@ -382,6 +394,11 @@ impl GitSpaceService {
         org: Uuid,
     ) -> Result<GitSpaceRequest, Denied> {
         self.require_admin(ctx).await?;
+        let reached = self
+            .authority
+            .reach(ctx, org)
+            .await
+            .ok_or(Denied::NotFound)?;
         if self
             .installation_connection(self.installation().await?.as_ref())
             .await?
@@ -405,12 +422,14 @@ impl GitSpaceService {
             Ok(())
         })
         .await?;
-        self.start(ctx, org).await
+        self.start(&reached).await
     }
 
-    /// Queue (or run) the provisioning and record the run.
-    async fn start(&self, ctx: &SecurityContext, org: Uuid) -> Result<GitSpaceRequest, Denied> {
-        let run_id = match self.runner.start(ctx, org).await {
+    /// Queue (or run) the provisioning of the organization `reached`
+    /// reached, and record the run.
+    async fn start(&self, reached: &Reached) -> Result<GitSpaceRequest, Denied> {
+        let org = reached.tenant();
+        let run_id = match self.runner.start(reached).await {
             Ok(id) => id,
             Err(e) => {
                 let error = format!("the provisioning could not be started: {e:#}");
@@ -570,9 +589,11 @@ impl GitSpaceService {
     /// Make the organization's Git space: every step checked against Gitea
     /// and recorded when done, so running it again continues where it
     /// stopped. On success the request is `ready`; on failure it is `failed`
-    /// with the reason, and the error is returned for the run to retry.
-    pub async fn provision(&self, org: Uuid) -> anyhow::Result<GitSpaceRequest> {
-        match self.provision_steps(org).await {
+    /// with the reason, and the error is returned for the run to retry. The
+    /// organization is the one `reached` reached: the run's own.
+    pub async fn provision(&self, reached: &Reached) -> anyhow::Result<GitSpaceRequest> {
+        let org = reached.tenant();
+        match self.provision_steps(reached).await {
             Ok(r) => Ok(r),
             Err(e) => {
                 let error = format!("{e:#}");
@@ -593,7 +614,8 @@ impl GitSpaceService {
         .map_err(denied_error)
     }
 
-    async fn provision_steps(&self, org: Uuid) -> anyhow::Result<GitSpaceRequest> {
+    async fn provision_steps(&self, reached: &Reached) -> anyhow::Result<GitSpaceRequest> {
+        let org = reached.tenant();
         let (ledger, _) = self.backing.load().await?;
         let request = ledger.request(org).cloned().ok_or(Refusal::NotFound)?;
         if request.status == STATUS_READY {
@@ -741,7 +763,7 @@ impl GitSpaceService {
 
         // 5. The organization's Studio connection, with a token of the
         // service user's. A connection made earlier and still there is kept.
-        let own = self.backing.organization_connections(org).await?;
+        let own = self.backing.organization_connections(reached).await?;
         let kept = progress
             .connection_id
             .filter(|id| own.iter().any(|c| c.id == *id));
@@ -760,7 +782,7 @@ impl GitSpaceService {
             drop(pw);
             let id = self
                 .backing
-                .create_organization_connection(org, CONNECTION_LABEL, gitea.root(), &token)
+                .create_organization_connection(reached, CONNECTION_LABEL, gitea.root(), &token)
                 .await?;
             progress.connection_id = Some(id);
         }

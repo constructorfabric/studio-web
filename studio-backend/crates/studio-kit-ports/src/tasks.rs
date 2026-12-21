@@ -106,6 +106,12 @@ pub struct TaskContext {
     /// reaching `studio-connector`, a delivery reaching the notifier. The
     /// retention sweep touches only its own tables, so nothing reads it yet.
     pub security: SecurityContext,
+    /// The core's proof of the run's tenant, its worker acting there, and of
+    /// who asked for the run ([`crate::reach::RunReach`]): what a handler
+    /// hands a port that acts in a tenant, and asks the core with for any
+    /// other tenant ([`crate::reach::reach_for_run`]). Made by the
+    /// dispatcher; `None` in a test's context.
+    pub reach: Option<crate::reach::RunReach>,
     /// Cancelled when somebody asked the run to stop, and when the process is
     /// shutting down. **Cooperative**: a handler that never checks it cannot be
     /// stopped, and cancellation will report as a request that was not honoured.
@@ -212,6 +218,7 @@ impl TaskContext {
             attempt: 1,
             recorded: None,
             security,
+            reach: None,
             cancel: CancellationToken::new(),
             progress: Arc::new(Nowhere),
         }

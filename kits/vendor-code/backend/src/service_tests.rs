@@ -16,6 +16,7 @@ use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
 use studio_kit_ports::project::{
     NewProject, ProjectConfig, ProjectConfigs, ProjectCreation, SourceConnection,
 };
+use studio_kit_ports::reach::{NotReached, Reached, RunReach, TenantReach};
 use studio_kit_ports::records::KitRecords;
 use studio_kit_ports::tasks::{NewRun, RunView, TaskQueue};
 use toolkit_canonical_errors::CanonicalError;
@@ -63,6 +64,48 @@ fn member() -> SecurityContext {
     ctx(COMPANY_MEMBER, COMPANY)
 }
 
+/// The core's proof that `ctx` reaches `tenant`, as the fake check makes it.
+fn proof(ctx: &SecurityContext, tenant: Uuid) -> Reached {
+    Reached::vouch(crate::test_voucher(), ctx, tenant).unwrap()
+}
+
+/// The vendor's proof: its member reaching the vendor organization.
+fn vendor_proof() -> Reached {
+    proof(&vendor(), VENDOR)
+}
+
+/// The core's check: each person reaches their own organization and its
+/// projects, nothing else.
+struct Reach;
+
+#[async_trait]
+impl TenantReach for Reach {
+    async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+        if tenant == ctx.subject_tenant_id() {
+            Ok(proof(ctx, tenant))
+        } else {
+            Err(NotReached::Refused(tenant))
+        }
+    }
+
+    async fn reach_organization_of(
+        &self,
+        ctx: &SecurityContext,
+        scope: Uuid,
+    ) -> Result<Reached, NotReached> {
+        let org = match scope {
+            PROJECT | VENDOR => VENDOR,
+            COMPANYS_PROJECT | COMPANY => COMPANY,
+            _ => return Err(NotReached::Refused(scope)),
+        };
+        self.reach(ctx, org).await
+    }
+
+    async fn reach_for_run(&self, _run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+        Err(NotReached::Refused(tenant))
+    }
+}
+
 /// The vendor's member reaches the vendor's project; the company's people
 /// reach the company's.
 struct Vendors;
@@ -87,7 +130,7 @@ struct Directory;
 
 #[async_trait]
 impl OrganizationDirectory for Directory {
-    async fn organization(&self, org: Uuid) -> anyhow::Result<Option<String>> {
+    async fn organization(&self, _reached: &Reached, org: Uuid) -> anyhow::Result<Option<String>> {
         Ok(match org {
             VENDOR => Some("Acme".to_owned()),
             COMPANY => Some("Constructor Labs".to_owned()),
@@ -96,10 +139,10 @@ impl OrganizationDirectory for Directory {
         })
     }
 
-    async fn name_of(&self, tenant: Uuid) -> anyhow::Result<Option<String>> {
+    async fn name_of(&self, reached: &Reached, tenant: Uuid) -> anyhow::Result<Option<String>> {
         Ok(match tenant {
             PROJECT => Some("Shop".to_owned()),
-            t => self.organization(t).await?,
+            t => self.organization(reached, t).await?,
         })
     }
 
@@ -170,13 +213,17 @@ struct Spaces;
 
 #[async_trait]
 impl GitSpaces for Spaces {
-    async fn space_of(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>> {
+    async fn space_of(&self, _reached: &Reached, org: Uuid) -> anyhow::Result<Option<GitSpace>> {
         Ok((org == COMPANY).then(|| GitSpace {
             connection_id: SPACE_CONNECTION,
             owner: "constructor-labs".to_owned(),
         }))
     }
-    async fn open_space(&self, _org: Uuid) -> anyhow::Result<Box<dyn GitConnection>> {
+    async fn open_space(
+        &self,
+        _reached: &Reached,
+        _org: Uuid,
+    ) -> anyhow::Result<Box<dyn GitConnection>> {
         anyhow::bail!("not in these tests")
     }
 }
@@ -241,12 +288,17 @@ impl Creation {
 
 #[async_trait]
 impl ProjectCreation for Creation {
-    async fn ensure_project(&self, project: NewProject) -> anyhow::Result<Uuid> {
+    async fn ensure_project(
+        &self,
+        _reached: &Reached,
+        project: NewProject,
+    ) -> anyhow::Result<Uuid> {
         self.ask(project, None)
     }
 
     async fn ensure_project_in(
         &self,
+        _reached: &Reached,
         project: NewProject,
         workspace: Uuid,
     ) -> anyhow::Result<Uuid> {
@@ -351,6 +403,7 @@ fn world(map: bool, space: bool) -> World {
     let workspaces = Arc::new(Workspaces::default());
     World {
         ports: Ports {
+            reach: Arc::new(Reach),
             records: records.clone(),
             vendors: Arc::new(Vendors),
             directory: Arc::new(Directory),
@@ -1051,10 +1104,16 @@ async fn the_company_project_is_made_once_accepted_and_published_with_the_map() 
     assert!(w.creation.0.lock().unwrap().is_empty());
     // The last snapshot settles it; the run then asks for the project.
     copy_all(&w, share.id, 1).await;
-    let made = ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
-        .await
-        .unwrap()
-        .unwrap();
+    let made = ensure_linked(
+        w.records.as_ref(),
+        w.creation.as_ref(),
+        &vendor_proof(),
+        VENDOR,
+        share.id,
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(made.0, linked_project_id(share.id));
     {
         let asked = w.creation.0.lock().unwrap();
@@ -1075,10 +1134,16 @@ async fn the_company_project_is_made_once_accepted_and_published_with_the_map() 
     }
     // Asked again for the same version: nothing more.
     assert!(
-        ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
-            .await
-            .unwrap()
-            .is_none()
+        ensure_linked(
+            w.records.as_ref(),
+            w.creation.as_ref(),
+            &vendor_proof(),
+            VENDOR,
+            share.id
+        )
+        .await
+        .unwrap()
+        .is_none()
     );
     let (kept, _) = w.ports.find(&vendor(), share.id, None).await.unwrap();
     assert_eq!(kept.linked_project_id, Some(linked_project_id(share.id)));
@@ -1091,10 +1156,16 @@ async fn the_company_project_is_made_once_accepted_and_published_with_the_map() 
         .await
         .unwrap();
     copy_all(&w, share.id, 2).await;
-    ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
-        .await
-        .unwrap()
-        .unwrap();
+    ensure_linked(
+        w.records.as_ref(),
+        w.creation.as_ref(),
+        &vendor_proof(),
+        VENDOR,
+        share.id,
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let asked = w.creation.0.lock().unwrap();
     assert_eq!(asked.len(), 2);
     assert_eq!(asked[1].project_id, asked[0].project_id);
@@ -1114,10 +1185,16 @@ async fn accepting_a_share_with_a_published_version_makes_the_company_project_at
     copy_all(&w, share.id, 1).await;
     // The run's report found the share invited: no project.
     assert!(
-        ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
-            .await
-            .unwrap()
-            .is_none()
+        ensure_linked(
+            w.records.as_ref(),
+            w.creation.as_ref(),
+            &vendor_proof(),
+            VENDOR,
+            share.id
+        )
+        .await
+        .unwrap()
+        .is_none()
     );
     let accepted = w
         .ports

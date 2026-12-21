@@ -59,6 +59,17 @@ mod store;
 mod task;
 mod workspace;
 
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
+}
+
 use std::sync::Arc;
 
 use async_trait::async_trait;

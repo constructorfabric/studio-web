@@ -8,7 +8,7 @@ date: 2026-11-25
 
 **ID**: `cpt-studio-adr-core-knows-no-kit`
 
-Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2) · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
+Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendment 3) · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
 
 ## Table of Contents
 
@@ -27,6 +27,7 @@ Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2) 
 - [Migration order](#migration-order)
 - [Amendment 1: accepted, with the kit decisions of 2026-12-15](#amendment-1-accepted-with-the-kit-decisions-of-2026-12-15)
 - [Amendment 2: the edition's file owns its kit set](#amendment-2-the-editions-file-owns-its-kit-set)
+- [Amendment 3: a kit acts in a tenant on the core's proof](#amendment-3-a-kit-acts-in-a-tenant-on-the-cores-proof)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 
@@ -363,6 +364,46 @@ could add a kit to one. The edition is the product, so the edition says what it 
 reviewed in one file with each Studio release. The resolved kit set of each edition did
 not change (`composition_editions_tests`, against a fixture computed from the old
 `kit.json` values). Design: `docs/design/studio-kits.md` §3.25.
+
+## Amendment 3: a kit acts in a tenant on the core's proof
+
+Date: 2026-12-21 · Epic #1197 · Narrows Amendment 1's decision 3 ("every port takes a
+caller and ids").
+
+- **A proof, not an id.** A port that acts in an organization, workspace or project as
+  Studio, or reads its people, takes `studio_kit_ports::reach::Reached`: the core's proof
+  that the request's subject reaches that tenant, carrying the subject and the same
+  subject acting there. Only the core makes one. The process has one `Voucher`; the core
+  takes it as it starts (`run_cli`, before a kit's command line or gear runs) and does
+  not start when something took it first. The core's check, `TenantReach` on the
+  ClientHub (studio-organizations), reads the tenant as the caller, under the PDP's
+  tenant rule and the caller's memberships, and makes the proof where that read passes.
+  The kit runtime's `ProjectAccess::reach` answers one for a route; a background run
+  carries its tenant's (`TaskContext::reach`), and another tenant is proven for it only
+  where the person who asked for the run reaches it now.
+- **The ports, each against its proof.** The organization directory names a tenant at or
+  under the one proven, any organization to a vendor organization's subject (a vendor
+  picks its company by name, ADR-0086), and a vendor organization to anybody. The alias
+  resolver and the roster answer the proven organization's active members only. An
+  organization's Git space opens, and a kit's project is created, for the organization's
+  own proof or a vendor organization's (a share's versions land in the company,
+  ADR-0073 Amendment 4); the vendor flag is a platform administrator's, and the kits'
+  records refuse any gear that is no kit's, so a kit cannot grant it. The Git space
+  catalogue keeps one ledger, one secret and its provider's connections, and acts in an
+  organization only on a proof. `acting_in`, `acting_in_org`, `org_of` and `in_org_of`
+  leave the ports; the core keeps its own.
+- **What it is.** A contract between linked code, enforced by the type system: a kit that
+  only passes on what the core gave it reaches nothing its caller does not. It is not a
+  sandbox. A kit linked into the backend can still build a `SecurityContext` of its own,
+  so a kit from another publisher is reviewed before it is linked, as §6 and Amendment 1
+  already require; a gear beside Studio (ADR-0077) is held by the directory instead.
+
+- **Not yet.** The ports that keep a kit's own state or a run's bookkeeping (the kits'
+  records, the task queue and its runs, the schedules, the audit and usage recorders)
+  still take a tenant id; moving them onto the proof is a later version's.
+
+Released as `studio-kit-ports` 0.3.0 (a minor: every kit that calls one of these ports
+adapts).
 
 ## Consequences
 

@@ -52,11 +52,12 @@ use studio_kit_ports::metering::Usage;
 use studio_kit_ports::metering::{Payer, Runtime, Source, TokenCounts, UsageRecord};
 
 /// Whether the caller reaches a workspace, asked before a request that names
-/// one is served. A yes/no on purpose: "not yours" and "not there" are one
-/// answer.
+/// one is served: the caller acting in it, as the core's proof carries it
+/// (`studio_kit_ports::reach`). `None` is a refusal on purpose: "not yours"
+/// and "not there" are one answer.
 #[async_trait::async_trait]
 pub trait WorkspaceAccess: Send + Sync + 'static {
-    async fn may_reach(&self, ctx: &SecurityContext, workspace_id: Uuid) -> bool;
+    async fn reach(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Option<SecurityContext>;
 }
 
 /// How a provider wants its key: the model-provider port's.
@@ -383,8 +384,11 @@ pub struct Call {
 }
 
 impl Call {
+    /// A call `ctx` makes, recorded by `recorder`: the caller acting in the
+    /// workspace the request named ([`Providers::reach_named`]).
     fn new(
         ctx: &SecurityContext,
+        recorder: &SecurityContext,
         workspace: Option<Uuid>,
         provider: &str,
         key: &ProviderKey,
@@ -393,7 +397,7 @@ impl Call {
         let tenant = workspace.unwrap_or_else(|| ctx.subject_tenant_id());
         Self {
             usage: usage.clone(),
-            ctx: studio_kit_ports::org::acting_in(ctx, tenant).unwrap_or_else(|_| ctx.clone()),
+            ctx: recorder.clone(),
             person: ctx.subject_id(),
             tenant,
             payer: key.payer,
@@ -689,22 +693,23 @@ impl Providers {
         }
     }
 
-    /// A refusal when the request names a workspace the caller does not
-    /// reach. "Not yours" and "not there" are one answer (404), and no key is
-    /// looked for at all.
-    async fn refuse_unreachable(
+    /// The caller acting in the workspace the request names (itself when it
+    /// names none); a refusal when the caller does not reach it. "Not yours"
+    /// and "not there" are one answer (404), and no key is looked for at all.
+    async fn reach_named(
         &self,
         ctx: &SecurityContext,
         workspace: Option<Uuid>,
-    ) -> Option<Response> {
-        let workspace = workspace?;
-        if self.access.may_reach(ctx, workspace).await {
-            return None;
-        }
-        Some(refuse(
-            StatusCode::NOT_FOUND,
-            format!("No workspace {workspace} here for you."),
-        ))
+    ) -> Result<SecurityContext, Response> {
+        let Some(workspace) = workspace else {
+            return Ok(ctx.clone());
+        };
+        self.access.reach(ctx, workspace).await.ok_or_else(|| {
+            refuse(
+                StatusCode::NOT_FOUND,
+                format!("No workspace {workspace} here for you."),
+            )
+        })
     }
 
     pub async fn forward(
@@ -715,9 +720,10 @@ impl Providers {
         rest: &str,
         request: Request,
     ) -> Response {
-        if let Some(refusal) = self.refuse_unreachable(ctx, workspace).await {
-            return refusal;
-        }
+        let recorder = match self.reach_named(ctx, workspace).await {
+            Ok(recorder) => recorder,
+            Err(refusal) => return refusal,
+        };
         let Some(config) = self.list.iter().find(|p| p.name == provider) else {
             return refuse(
                 StatusCode::NOT_FOUND,
@@ -764,7 +770,8 @@ impl Providers {
             .unwrap_or(reqwest::Method::POST);
         let mut upstream = self.client_for(config, &url).request(method, url);
         // A read (a model list, a batch's state) costs nothing to meter.
-        let call = posted.then(|| Call::new(ctx, workspace, provider, &key, &self.usage));
+        let call =
+            posted.then(|| Call::new(ctx, &recorder, workspace, provider, &key, &self.usage));
         for (name, value) in upstream_headers(&parts.headers, key.key_header(config), &key.value) {
             upstream = upstream.header(name.as_str(), value);
         }
@@ -922,16 +929,14 @@ impl Providers {
         ctx: &SecurityContext,
         workspace: Option<Uuid>,
     ) -> Result<ChatSettings, Response> {
-        if let Some(refusal) = self.refuse_unreachable(ctx, workspace).await {
-            return Err(refusal);
-        }
+        self.reach_named(ctx, workspace).await?;
         Ok(self.client_config(ctx, workspace).await)
     }
 
     /// The model list an OpenAI client probes: the one chat model this caller
     /// gets, or none.
     pub async fn models(&self, ctx: &SecurityContext, workspace: Option<Uuid>) -> Response {
-        if let Some(refusal) = self.refuse_unreachable(ctx, workspace).await {
+        if let Err(refusal) = self.reach_named(ctx, workspace).await {
             return refusal;
         }
         let data: Vec<serde_json::Value> = self
@@ -957,9 +962,10 @@ impl Providers {
         incoming: &HeaderMap,
         body: Bytes,
     ) -> Response {
-        if let Some(refusal) = self.refuse_unreachable(ctx, workspace).await {
-            return refusal;
-        }
+        let recorder = match self.reach_named(ctx, workspace).await {
+            Ok(recorder) => recorder,
+            Err(refusal) => return refusal,
+        };
         let Some(choice) = self.chat_choice(ctx, workspace).await else {
             return refuse(
                 StatusCode::FORBIDDEN,
@@ -973,7 +979,14 @@ impl Providers {
             );
         };
         let provider = choice.provider.name.as_str();
-        let mut call = Call::new(ctx, workspace, provider, &choice.key, &self.usage);
+        let mut call = Call::new(
+            ctx,
+            &recorder,
+            workspace,
+            provider,
+            &choice.key,
+            &self.usage,
+        );
         call.model = Some(choice.model.clone());
         let url = upstream_url(
             choice.key.base_url(choice.provider),
@@ -1127,7 +1140,7 @@ impl Providers {
         choice: ChatChoice<'_>,
     ) -> Result<Completion, CompletionError> {
         let provider = choice.provider.name.clone();
-        let mut call = Call::new(ctx, None, &provider, &choice.key, &self.usage);
+        let mut call = Call::new(ctx, ctx, None, &provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
         let url = upstream_url(
             choice.key.base_url(choice.provider),
@@ -1306,8 +1319,8 @@ mod tests {
 
     #[async_trait]
     impl WorkspaceAccess for Reach {
-        async fn may_reach(&self, _: &SecurityContext, _: Uuid) -> bool {
-            self.0
+        async fn reach(&self, ctx: &SecurityContext, workspace: Uuid) -> Option<SecurityContext> {
+            self.0.then(|| crate::test_acting(ctx, workspace))
         }
     }
 

@@ -92,6 +92,23 @@ pub async fn write(
         .map_err(|e| anyhow!("cannot keep whether the organization is a vendor: {e}"))
 }
 
+/// Whether `reached` admits acting in organization `org` as Studio, for a
+/// kit's port that does (a Git space opened, a project created, ADR-0079
+/// Amendment 3): its subject reaches `org` itself, or the proof is of a
+/// vendor organization, whose shares go to other organizations (ADR-0073
+/// Amendment 4, ADR-0086). A platform administrator sets the flag, and the
+/// PDP refuses anybody's own write of it, so a kit cannot grant it.
+pub async fn admits(
+    am: &Arc<dyn AccountManagementClient>,
+    reached: &studio_kit_ports::reach::Reached,
+    org: Uuid,
+) -> anyhow::Result<bool> {
+    if reached.tenant() == org {
+        return Ok(true);
+    }
+    read(am, reached.tenant()).await
+}
+
 /// [`studio_kit_ports::org::OrganizationVendors`] over account-management: a
 /// kit's gear asks whether the organization of a project is a vendor (Vendor
 /// code, before sharing the project's code).

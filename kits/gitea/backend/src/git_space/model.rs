@@ -66,7 +66,7 @@ pub struct Installation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org: Option<String>,
     /// Whether an admin-scoped token for provisioning is kept
-    /// ([`super::PROVISIONER_SECRET_REF`]); without one the connection's own
+    /// ([`studio_kit_ports::git_space::PROVISIONER_SECRET_REF`]); without one the connection's own
     /// token is used, which must then be an administrator's with `write:admin`.
     #[serde(default)]
     pub provisioner: bool,

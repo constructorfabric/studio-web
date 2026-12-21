@@ -1,9 +1,21 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use studio_kit_ports::reach::Voucher;
 use studio_kit_ports::runtime::{DOMAIN_EDIT_REQUIRED, KitObject, KitScope};
 
 use super::*;
+
+/// This test binary's voucher: the core's, which the fakes stand in for.
+fn voucher() -> &'static Voucher {
+    static V: OnceLock<&'static Voucher> = OnceLock::new();
+    V.get_or_init(|| Voucher::take().expect("nothing else in this binary takes it"))
+}
+
+/// The core's proof that `ctx` reaches the organization.
+fn in_org(ctx: &SecurityContext) -> Reached {
+    Reached::vouch(voucher(), ctx, ORG).unwrap()
+}
 
 const ORG: Uuid = Uuid::from_u128(0x0e9);
 const PROJECT: Uuid = Uuid::from_u128(0x9e0);
@@ -31,7 +43,7 @@ impl KitObjects for Memory {
         assert_eq!(kit, SLUG);
         Ok(self
             .installed
-            .then(|| KitScope::new(kit, ORG, project, ctx.clone())))
+            .then(|| KitScope::new(voucher(), kit, ORG, project, ctx.clone())))
     }
 
     async fn project_object(&self, _: &KitScope) -> Result<Option<Value>, Refusal> {
@@ -60,13 +72,12 @@ impl KitObjects for Memory {
 
     async fn projects_where(
         &self,
-        _: &SecurityContext,
-        org: Uuid,
+        reached: &Reached,
         kit: &str,
         field: &str,
         any_of: &[String],
     ) -> Result<Option<Vec<Value>>, Refusal> {
-        assert_eq!((org, kit, field), (ORG, SLUG, "phase"));
+        assert_eq!((reached.tenant(), kit, field), (ORG, SLUG, "phase"));
         if !self.installed {
             return Ok(None);
         }
@@ -163,12 +174,12 @@ async fn a_project_s_phase_moves_along_the_lifecycle_only() {
         .await
         .unwrap();
     assert_eq!(moved.owner.as_deref(), Some("someone"));
-    let (applies, rows) = lifecycle.project_phases(&admin, ORG).await.unwrap();
+    let (applies, rows) = lifecycle.project_phases(&in_org(&admin)).await.unwrap();
     assert!(applies);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, PROJECT.to_string());
     assert_eq!(rows[0].1, "discovery");
-    let by_project = lifecycle.phases_in(&admin, ORG).await.unwrap().unwrap();
+    let by_project = lifecycle.phases_in(&in_org(&admin)).await.unwrap().unwrap();
     assert_eq!(
         by_project.get(&PROJECT).map(String::as_str),
         Some("discovery")
@@ -188,9 +199,9 @@ async fn where_the_kit_does_not_apply_no_phase_is_read_or_written() {
             .await,
         Err(Refusal::KitNotInstalled(k)) if k == SLUG
     ));
-    let (applies, rows) = lifecycle.project_phases(&admin, ORG).await.unwrap();
+    let (applies, rows) = lifecycle.project_phases(&in_org(&admin)).await.unwrap();
     assert!(!applies && rows.is_empty());
-    assert_eq!(lifecycle.phases_in(&admin, ORG).await.unwrap(), None);
+    assert_eq!(lifecycle.phases_in(&in_org(&admin)).await.unwrap(), None);
 }
 
 #[tokio::test]

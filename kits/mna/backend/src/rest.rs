@@ -360,9 +360,10 @@ fn evidence_dto(project: Uuid, e: Evidence) -> MnaEvidenceDto {
     }
 }
 
-/// The caller, checked to reach the project.
+/// The caller, checked to reach the project: acting there, as the core's
+/// proof carries it.
 async fn reach(s: &State, ctx: &SecurityContext, project: Uuid) -> ApiResult<SecurityContext> {
-    s.access.reach(ctx, project).await
+    Ok(s.access.reach(ctx, project).await?.acting().clone())
 }
 
 async fn get_deal(

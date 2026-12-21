@@ -294,7 +294,7 @@ tag:
 
 ```toml
 [dependencies]
-studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.1.0" }
+studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.2.0" }
 # The gears-rust versions the release pins (its CHANGELOG says which), exactly:
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
@@ -318,6 +318,17 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
   Studio versions it runs in with `studio` in its `kit.json` (§1): the
   Studio releases whose backend links the ports release it was built
   against.
+- **Acting in a tenant.** From 0.3.0 a port that acts in an organization,
+  workspace or project as Studio takes the core's proof that the caller
+  reaches it, `studio_kit_ports::reach::Reached`, not an id (ADR-0079
+  Amendment 3). A kit gets one from the core's check on the ClientHub
+  (`reach::reach`, `reach::reach_organization_of`), from the kit-runtime
+  port's `ProjectAccess::reach` on a route, or, in a background run, from
+  `TaskContext::reach` (`reach::reach_for_run` for another tenant than the
+  run's). It reads and writes there as the proof's `acting` context. A kit
+  cannot make a proof itself: the core holds the one `Voucher` a process
+  has. A kit's tests take that voucher once per test binary
+  (`Voucher::take`) to make the proofs their fakes answer.
 
 ### Linking a kit's backend into Studio
 

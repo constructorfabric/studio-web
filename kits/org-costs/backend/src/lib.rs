@@ -156,7 +156,7 @@ impl RestApiCapability for StudioUsageGear {
         let am = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()?;
-        let access = org_scope::OrgAccess(Arc::clone(&am));
+        let access = org_scope::OrgAccess(ctx.client_hub());
         let service = Arc::new(service::UsageService::new(
             records::client_for(ctx, am, MODEL_KINDS),
             ctx.client_hub(),

@@ -79,6 +79,9 @@ fn refusal(d: Denied) -> CanonicalError {
 fn ports(st: &State, headers: &HeaderMap) -> Result<Ports, CanonicalError> {
     let hub = &st.hub;
     Ok(Ports {
+        reach: hub
+            .get::<dyn studio_kit_ports::reach::TenantReach>()
+            .map_err(|_| unavailable("organizations are not available in this deployment"))?,
         records: hub
             .get::<dyn KitRecords>()
             .map_err(|_| unavailable("the kits' records are not available in this deployment"))?,

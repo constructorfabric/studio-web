@@ -51,6 +51,17 @@ pub(crate) mod build; // a product built by Studio in the organization's cluster
 mod build_detect; // an own build proposed from the repository's Dockerfiles and chart
 mod build_recipe; // a project's build derived from its repositories: parts, recipes, generated Dockerfiles (ADR-0089)
 mod build_records; // a project's build records, kept in its organization's model
+
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
+}
 mod build_refs; // the refs a project's build can take, read from its checkout
 mod cli; // the build Job's steps on the command line (the command-line port, ADR-0079)
 /// A cluster connection's driver, contributed through studio-connector's
@@ -282,7 +293,7 @@ impl RestApiCapability for StudioEnvironmentsGear {
         let am = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()?;
-        let access = crate::org_scope::OrgAccess(Arc::clone(&am));
+        let access = crate::org_scope::OrgAccess(ctx.client_hub());
         let service = Arc::new(service::EnvironmentService::new(
             store::Store::new(studio_kit_ports::records::client_for(ctx, am, MODEL_KINDS)),
             ctx.client_hub(),

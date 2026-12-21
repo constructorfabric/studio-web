@@ -23,7 +23,6 @@ use toolkit::client_hub::ClientHub;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use super::PROVISIONER_SECRET_REF;
 use super::gitea_admin::{GiteaAdmin, PROVISIONER_TOKEN_SCOPES};
 use super::model::{Installation, SOURCE_DEPLOYMENT_SECRET};
 use super::service::{GitSpaceService, PROVIDER};
@@ -171,7 +170,7 @@ pub async fn seed_once(
         .any(|c| c.id == SEEDED_CONNECTION_ID);
     let provisioner_kept = !cfg.has_provisioner()
         || catalogue
-            .platform_secret(PROVISIONER_SECRET_REF)
+            .provisioner_secret()
             .await
             .ok()
             .flatten()
@@ -185,19 +184,11 @@ pub async fn seed_once(
         return Ok(Seeded::Unchanged);
     }
     catalogue
-        .upsert_platform_connection(
-            SEEDED_CONNECTION_ID,
-            PROVIDER,
-            SEEDED_LABEL,
-            &cfg.url,
-            &cfg.token,
-        )
+        .upsert_platform_connection(SEEDED_CONNECTION_ID, SEEDED_LABEL, &cfg.url, &cfg.token)
         .await?;
     let provisioner = match provisioner_token(http, cfg).await? {
         Some(token) => {
-            catalogue
-                .keep_platform_secret(PROVISIONER_SECRET_REF, &token)
-                .await?;
+            catalogue.keep_provisioner_secret(&token).await?;
             true
         }
         None => false,

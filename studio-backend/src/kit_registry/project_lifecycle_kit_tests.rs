@@ -73,13 +73,15 @@ async fn a_project_s_phase_is_the_organization_s_model_s_where_the_kit_applies()
         .await
         .unwrap();
     // Every project's phase, read from the organization's model.
-    let (applies, rows) = lifecycle.project_phases(&admin, ORG).await.unwrap();
+    let reached =
+        studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), &admin, ORG).unwrap();
+    let (applies, rows) = lifecycle.project_phases(&reached).await.unwrap();
     assert!(applies);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, PROJECT.to_string());
     assert_eq!(rows[0].1, "discovery");
     assert_eq!(rows[0].2.as_deref(), Some("someone"));
-    let by_project = lifecycle.phases_in(&admin, ORG).await.unwrap().unwrap();
+    let by_project = lifecycle.phases_in(&reached).await.unwrap().unwrap();
     assert_eq!(
         by_project.get(&PROJECT).map(String::as_str),
         Some("discovery")
@@ -97,7 +99,7 @@ async fn a_project_s_phase_is_the_organization_s_model_s_where_the_kit_applies()
             .await,
         Err(Refusal::KitNotInstalled(_))
     ));
-    let (applies, rows) = lifecycle.project_phases(&admin, ORG).await.unwrap();
+    let (applies, rows) = lifecycle.project_phases(&reached).await.unwrap();
     assert!(!applies && rows.is_empty());
-    assert_eq!(lifecycle.phases_in(&admin, ORG).await.unwrap(), None);
+    assert_eq!(lifecycle.phases_in(&reached).await.unwrap(), None);
 }

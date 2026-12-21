@@ -2,9 +2,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use studio_kit_ports::reach::Voucher;
 use studio_kit_ports::runtime::KitObject;
 
 use super::*;
+
+/// This test binary's voucher: the core's, which the fakes stand in for.
+fn voucher() -> &'static Voucher {
+    static V: std::sync::OnceLock<&'static Voucher> = std::sync::OnceLock::new();
+    V.get_or_init(|| Voucher::take().expect("nothing else in this binary takes it"))
+}
 
 const ORG: Uuid = Uuid::from_u128(0x0e9);
 const PROJECT: Uuid = Uuid::from_u128(0x9e0);
@@ -78,7 +85,7 @@ impl KitObjects for Memory {
         assert_eq!(kit, SLUG);
         Ok(self
             .installed
-            .then(|| KitScope::new(kit, ORG, project, ctx.clone())))
+            .then(|| KitScope::new(voucher(), kit, ORG, project, ctx.clone())))
     }
 
     async fn project_object(&self, _: &KitScope) -> Result<Option<Value>, Refusal> {

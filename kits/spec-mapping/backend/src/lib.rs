@@ -23,8 +23,6 @@
 //! installation's API gate, its MCP tools, and the organization a project
 //! belongs to (`org`).
 
-use std::sync::Arc;
-
 use async_trait::async_trait;
 use axum::Router;
 use studio_kit_ports::claims::RouteClaims;
@@ -107,16 +105,11 @@ impl RestApiCapability for SpecMappingGear {
         })?;
         let router = claims.with_claimed_routes(router, "studio-spec-mapping");
         // The catalogue is kept per organization: a request that names one is
-        // read there, as the catalogue's own routes are (`org_scope`).
-        Ok(studio_kit_ports::gate::gate_api(
-            match ctx
-                .client_hub()
-                .get::<dyn account_management_sdk::AccountManagementClient>()
-            {
-                Ok(am) => router.layer(axum::Extension(org_scope::OrgAccess(Arc::clone(&am)))),
-                Err(_) => router,
-            },
-        ))
+        // read there, as the catalogue's own routes are (`org_scope`), once
+        // the core's check says the caller reaches it.
+        Ok(studio_kit_ports::gate::gate_api(router.layer(
+            axum::Extension(org_scope::OrgAccess(ctx.client_hub())),
+        )))
     }
 }
 

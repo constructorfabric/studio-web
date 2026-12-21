@@ -26,6 +26,23 @@ mod connector_drivers;
 pub mod gateway;
 #[cfg(test)]
 mod gateway_tests;
+
+/// The caller acting in `workspace`, as the core's proof carries it: what a
+/// test's workspace check answers. The voucher is this test binary's, taken
+/// once (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_acting(
+    ctx: &toolkit_security::SecurityContext,
+    workspace: uuid::Uuid,
+) -> toolkit_security::SecurityContext {
+    use studio_kit_ports::reach::{Reached, Voucher};
+    static V: std::sync::OnceLock<&'static Voucher> = std::sync::OnceLock::new();
+    let voucher = V.get_or_init(|| Voucher::take().expect("nothing else in this binary takes it"));
+    Reached::vouch(voucher, ctx, workspace)
+        .expect("a context in the workspace")
+        .acting()
+        .clone()
+}
 /// The installation's OpenAI-compatible gateways, configured as data
 /// (`STUDIO_LLM_GATEWAYS`).
 pub mod gateways;

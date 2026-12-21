@@ -493,10 +493,9 @@ struct Phases {
 impl crate::kit_registry::port::ProjectPhases for Phases {
     async fn phases_in(
         &self,
-        _: &SecurityContext,
-        org: Uuid,
+        reached: &studio_kit_ports::reach::Reached,
     ) -> anyhow::Result<Option<HashMap<Uuid, String>>> {
-        self.asked_in.lock().unwrap().push(org);
+        self.asked_in.lock().unwrap().push(reached.tenant());
         if self.fail {
             anyhow::bail!("the model is not running");
         }

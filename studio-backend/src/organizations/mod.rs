@@ -289,6 +289,14 @@ impl Gear for StudioOrganizationsGear {
                     .register::<dyn archive::ProjectArchive>(Arc::new(
                         archive::ArchiveReader::new(Arc::clone(&am)),
                     ));
+                // The core's check a kit's proof comes from, that its caller
+                // reaches a tenant (ADR-0079 Amendment 3); the voucher is
+                // taken here at the latest, before a kit's gear can start.
+                let _ = crate::org_scope::voucher();
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::reach::TenantReach>(Arc::new(
+                        crate::org_scope::CoreReach::new(Arc::clone(&am)),
+                    ));
                 // What a kit's own crate keeps on an organization, and what it
                 // may know of one (ADR-0086's project shares).
                 ctx.client_hub()

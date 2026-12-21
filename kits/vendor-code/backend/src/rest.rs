@@ -29,8 +29,9 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use studio_kit_ports::git::GitConnections;
-use studio_kit_ports::org::{OrganizationVendors, acting_in_org};
+use studio_kit_ports::org::OrganizationVendors;
 use studio_kit_ports::pagination::PageQuery;
+use studio_kit_ports::reach::NotReached;
 use studio_kit_ports::tasks::{NewRun, RecentRuns, RunRecord, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
 use super::snapshot::ref_ok;
@@ -223,16 +224,20 @@ async fn publish_snapshot(
         // Each side's connection is read in its own organization: credstore
         // answers an organization's connection token only there, and the
         // vendor's and the company's are two organizations.
-        // Only an organization the caller is shown to reach.
-        reached(&st, &ctx, Some(s.tenant)).await?;
-        let in_side = acting_in_org(&ctx, s.tenant).map_err(|e| {
-            invalid(
-                &format!("{field}.tenant"),
-                format!("the organization cannot be acted in: {e}"),
-            )
-        })?;
+        // Only an organization the caller is shown to reach: the core's
+        // proof, the caller acting there.
+        let in_side = studio_kit_ports::reach::reach(&st.hub, &ctx, s.tenant)
+            .await
+            .map_err(|e| match e {
+                NotReached::Refused(tenant) => {
+                    VendorCodeError::not_found(format!("tenant {tenant} is not found"))
+                        .with_resource(tenant.to_string())
+                        .create()
+                }
+                NotReached::Unavailable(why) => unavailable(why),
+            })?;
         connections
-            .open(&in_side, s.tenant, s.connection_id)
+            .open(in_side.acting(), s.tenant, s.connection_id)
             .await
             .map_err(|e| {
                 invalid(

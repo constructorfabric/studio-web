@@ -133,9 +133,11 @@ impl OrganizationUsage for UsageReader {
         let places = self.service.places(ctx, org).await.map_err(refused)?;
         let lookups = places.into_iter().map(|place| {
             let collector = Arc::clone(&collector);
+            let hub = Arc::clone(&self.hub);
             async move {
-                let acting = studio_kit_ports::org::acting_in(ctx, place.id)?;
-                facts_of(collector.as_ref(), &acting, place.id, from, to)
+                // The place as the caller acting there: the core's proof.
+                let reached = studio_kit_ports::reach::reach(&hub, ctx, place.id).await?;
+                facts_of(collector.as_ref(), reached.acting(), place.id, from, to)
                     .await
                     .map_err(|e| anyhow::anyhow!("usage of {} cannot be read: {e}", place.label))
             }

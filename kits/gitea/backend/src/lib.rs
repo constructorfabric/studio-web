@@ -42,6 +42,17 @@ mod gitea_connector_plugin;
 /// The kit's slug.
 pub const KIT: &str = "gitea";
 
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
+}
+
 /// The driver's plugin instance id: the one it always had (ADR-0090 §9). The
 /// core looks a source host up by it (`connectors::gts::GITEA_INSTANCE_ID`,
 /// held equal by a test there).

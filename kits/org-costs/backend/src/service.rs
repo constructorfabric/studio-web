@@ -337,9 +337,14 @@ impl UsageService {
         let lookups = places.clone().into_iter().map(|place| {
             let collector = Arc::clone(&collector);
             async move {
-                let acting = studio_kit_ports::org::acting_in(ctx, place.id)
-                    .map_err(|e| Refusal::Internal(format!("cannot act in {}: {e}", place.id)))?;
-                facts_of(collector.as_ref(), &acting, place.id, from, to)
+                // Each place as the caller acting there: the core's proof,
+                // the place read as the caller (it was just listed as them).
+                let reached = studio_kit_ports::reach::reach(&self.hub, ctx, place.id)
+                    .await
+                    .map_err(|e| {
+                        Refusal::Unavailable(format!("cannot act in {}: {e}", place.id))
+                    })?;
+                facts_of(collector.as_ref(), reached.acting(), place.id, from, to)
                     .await
                     .map_err(|e| {
                         Refusal::Unavailable(format!(

@@ -1,0 +1,240 @@
+//! The reachability proof (ADR-0079 Amendment 3): what a port that acts in a
+//! tenant takes instead of a bare tenant id.
+//!
+//! A [`Reached`] says that a subject reaches one tenant (an organization, a
+//! workspace, a project): the core read the tenant as that subject, through
+//! the PDP and the subject's memberships, before it made the value. It
+//! carries the subject as the request had it and the same subject acting in
+//! that tenant ([`Reached::acting`]), which is what a read or write there is
+//! made as. A kit gets one from the core's check, published on the ClientHub
+//! ([`TenantReach`], or [`reach`] and [`reach_organization_of`] over it), and
+//! hands it to the ports that act in a tenant: the organization directory,
+//! the people of an organization, an organization's Git space, the project a
+//! kit creates, a kit's state in a project.
+//!
+//! Only the core makes one. Making a proof takes the [`Voucher`], and there is
+//! one voucher in a process: the core takes it when it starts, before any
+//! gear does ([`Voucher::take`]). A proof has no public field, no `Default`
+//! and no `Deserialize`, so a kit's code cannot write one; it can only pass on
+//! a proof the core gave it. A background run gets its tenant's proof from the
+//! core's task queue ([`RunReach`], in [`crate::tasks::TaskContext::reach`]).
+//!
+//! The proof is a contract between linked code, not a sandbox: a kit linked
+//! into Studio is reviewed code that could build any `SecurityContext`. What
+//! the proof removes is the port that trusts a kit's id: every such port now
+//! answers for what the core checked, and a kit that never forges a context
+//! cannot reach past its caller through one.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use async_trait::async_trait;
+use toolkit::client_hub::ClientHub;
+use toolkit_security::{SecurityContext, SecurityContextBuildError};
+use uuid::Uuid;
+
+/// The right to make a proof ([`Reached::vouch`], [`RunReach::vouch`],
+/// [`crate::runtime::KitScope::new`]). One per process, taken by the core
+/// before any gear starts.
+#[derive(Debug)]
+pub struct Voucher {
+    _sealed: (),
+}
+
+static VOUCHER: Voucher = Voucher { _sealed: () };
+static TAKEN: AtomicBool = AtomicBool::new(false);
+
+impl Voucher {
+    /// The process's one voucher, the first time this is called; `None`
+    /// every time after. The core takes it as it starts and fails to start
+    /// when it finds it taken. A test binary takes it once and keeps it.
+    pub fn take() -> Option<&'static Voucher> {
+        if TAKEN.swap(true, Ordering::SeqCst) {
+            None
+        } else {
+            Some(&VOUCHER)
+        }
+    }
+}
+
+/// The caller, acting in `tenant`: the same subject, token and scopes, with
+/// `tenant` as the tenant everything downstream reads and writes in. The
+/// caller's own context when that is its home already.
+fn acting_in(
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> Result<SecurityContext, SecurityContextBuildError> {
+    if ctx.subject_tenant_id() == tenant {
+        return Ok(ctx.clone());
+    }
+    let mut b = SecurityContext::builder()
+        .subject_id(ctx.subject_id())
+        .subject_tenant_id(tenant)
+        .token_scopes(ctx.token_scopes().to_vec());
+    if let Some(t) = ctx.subject_type() {
+        b = b.subject_type(t);
+    }
+    if let Some(t) = ctx.bearer_token() {
+        b = b.bearer_token(t.clone());
+    }
+    b.build()
+}
+
+/// A subject reaches a tenant: the core checked it, and only the core makes
+/// one. See the module's note.
+#[derive(Debug, Clone)]
+pub struct Reached {
+    caller: SecurityContext,
+    tenant: Uuid,
+    acting: SecurityContext,
+}
+
+impl Reached {
+    /// The core's word that `caller` reaches `tenant`, said after it checked.
+    pub fn vouch(
+        voucher: &Voucher,
+        caller: &SecurityContext,
+        tenant: Uuid,
+    ) -> Result<Self, SecurityContextBuildError> {
+        let _ = voucher;
+        Ok(Self {
+            caller: caller.clone(),
+            tenant,
+            acting: acting_in(caller, tenant)?,
+        })
+    }
+
+    /// The tenant reached: an organization, a workspace or a project.
+    pub fn tenant(&self) -> Uuid {
+        self.tenant
+    }
+
+    /// The subject as the request (or the run) had it.
+    pub fn caller(&self) -> &SecurityContext {
+        &self.caller
+    }
+
+    /// The subject acting in [`Self::tenant`]: what a read or write there is
+    /// made as.
+    pub fn acting(&self) -> &SecurityContext {
+        &self.acting
+    }
+}
+
+/// What the core vouches for a background run (`studio-tasks`): the run's
+/// tenant, which the run's worker acts in, and the person who asked for the
+/// run, whom [`TenantReach::reach_for_run`] checks again for any other
+/// tenant. Made by the core's dispatcher only.
+#[derive(Debug, Clone)]
+pub struct RunReach {
+    home: Reached,
+    asked_by: Option<Uuid>,
+}
+
+impl RunReach {
+    /// The core's word for a run: `home`, its tenant reached by its worker,
+    /// and the subject who asked for it (`None` for a run nobody asked for).
+    pub fn vouch(voucher: &Voucher, home: Reached, asked_by: Option<Uuid>) -> Self {
+        let _ = voucher;
+        Self { home, asked_by }
+    }
+
+    /// The run's tenant, as its worker reaches it.
+    pub fn home(&self) -> &Reached {
+        &self.home
+    }
+
+    /// The subject who asked for the run, when a person did.
+    pub fn asked_by(&self) -> Option<Uuid> {
+        self.asked_by
+    }
+}
+
+/// Why no proof was made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotReached {
+    /// The subject does not reach the tenant, or there is no such tenant:
+    /// one answer, so a caller learns nothing about a tenant not theirs
+    /// (a 404).
+    Refused(Uuid),
+    /// Whether it does could not be told now (the core's check is not
+    /// running, or a read failed): try again.
+    Unavailable(String),
+}
+
+impl std::fmt::Display for NotReached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(tenant) => write!(f, "{tenant} is not reached by this caller"),
+            Self::Unavailable(why) => write!(f, "whether the caller reaches it is unknown: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for NotReached {}
+
+/// The core's check, the one place a [`Reached`] comes from. Published on the
+/// ClientHub by the core's studio-organizations
+/// (`hub.get::<dyn TenantReach>()`), resolved per use.
+#[async_trait]
+pub trait TenantReach: Send + Sync + 'static {
+    /// `tenant`, read as `ctx` (the PDP's tenant rule and `ctx`'s
+    /// memberships): the proof that `ctx` reaches it.
+    async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached>;
+
+    /// The organization `scope` (a project, a workspace, an organization) is
+    /// or hangs under, once `ctx` is shown to reach `scope`: the proof for
+    /// that organization, where a project's records live in its model
+    /// (ADR-0066 §8a). A scope under no organization answers for itself.
+    async fn reach_organization_of(
+        &self,
+        ctx: &SecurityContext,
+        scope: Uuid,
+    ) -> Result<Reached, NotReached>;
+
+    /// `tenant` for a background run: once the person who asked for `run`
+    /// is shown to reach it now, the run's worker acting there. Its own
+    /// tenant answers [`RunReach::home`]; a run nobody asked for reaches
+    /// nothing else.
+    async fn reach_for_run(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached>;
+}
+
+/// The core's check, as `hub` has it.
+fn check(hub: &ClientHub) -> Result<std::sync::Arc<dyn TenantReach>, NotReached> {
+    hub.get::<dyn TenantReach>().map_err(|_| {
+        NotReached::Unavailable("the core's reachability check is not running".to_owned())
+    })
+}
+
+/// [`TenantReach::reach`] over `hub`.
+pub async fn reach(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> Result<Reached, NotReached> {
+    check(hub)?.reach(ctx, tenant).await
+}
+
+/// [`TenantReach::reach_organization_of`] over `hub`.
+pub async fn reach_organization_of(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    scope: Uuid,
+) -> Result<Reached, NotReached> {
+    check(hub)?.reach_organization_of(ctx, scope).await
+}
+
+/// [`TenantReach::reach_for_run`] over `hub`.
+pub async fn reach_for_run(
+    hub: &ClientHub,
+    run: &RunReach,
+    tenant: Uuid,
+) -> Result<Reached, NotReached> {
+    if tenant == run.home().tenant() {
+        return Ok(run.home().clone());
+    }
+    check(hub)?.reach_for_run(run, tenant).await
+}
+
+#[cfg(test)]
+#[path = "reach_tests.rs"]
+pub(crate) mod tests;

@@ -159,13 +159,10 @@ impl RestApiCapability for StudioReportsGear {
             Arc::clone(&hub),
         )))?;
         let _ = self.service.set(Arc::clone(&service));
-        // Who reaches an organization: the tenant read as the caller through
-        // account-management, the guard documents, kits and sessions already
-        // put in front of a tenant a request names.
-        let access = Arc::new(org_scope::TenantMembership::new(
-            hub.get::<dyn account_management_sdk::AccountManagementClient>()?,
-        ));
-        let router = rest::register_routes(router, openapi, service, Arc::clone(&hub), access);
+        // Who reaches an organization: the core's check, the tenant read as
+        // the caller, the guard documents, kits and sessions already put in
+        // front of a tenant a request names.
+        let router = rest::register_routes(router, openapi, service, Arc::clone(&hub));
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
         let claims = hub.get::<dyn claims::RouteClaims>()?;
@@ -173,6 +170,17 @@ impl RestApiCapability for StudioReportsGear {
             claims.with_claimed_routes(router, "studio-reports"),
         ))
     }
+}
+
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
 }
 
 /// A security context for tests, in one organization.

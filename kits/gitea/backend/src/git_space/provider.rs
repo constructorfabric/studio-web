@@ -93,6 +93,10 @@ impl GitSpaceProvider for GiteaSpaces {
         super::super::KIT
     }
 
+    fn provider(&self) -> &str {
+        super::service::PROVIDER
+    }
+
     async fn status(&self, ctx: &SecurityContext, org: Uuid) -> Result<SpaceStatus, SpaceRefusal> {
         self.0
             .status(ctx, org)

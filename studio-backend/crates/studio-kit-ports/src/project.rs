@@ -12,6 +12,8 @@ use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use crate::reach::Reached;
+
 /// Whether a caller reaches a project. Filled by Project model's documents
 /// gear (the kit a kit that reads a project's documents requires).
 #[async_trait]
@@ -192,7 +194,8 @@ pub struct NewProjectSource {
 
 /// A project a kit creates in an organization, as Studio, with no person
 /// behind the request (ADR-0086 Amendment 1: the company's project of a
-/// vendor's share). The kit has decided before that it may.
+/// vendor's share). The kit has decided before that it may; the core checks
+/// the proof it is handed ([`ProjectCreation`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewProject {
     /// The organization it is created in: in its first workspace, or the
@@ -222,28 +225,33 @@ pub struct NewProject {
 /// Creating a project for a kit (ADR-0086 Amendment 1). Filled by the core
 /// (studio-organizations), over its project creation run: as Studio, step by
 /// step, resumable.
+///
+/// Bounded by a proof: the project's organization is created in only where
+/// `reached`'s subject reaches it ([`Reached::tenant`] is
+/// [`NewProject::organization_id`]: the company's owner accepting a share),
+/// or where the proof is of a vendor organization (ADR-0073 Amendment 4:
+/// the company's project of the vendor's share, made as its versions
+/// land). Any other organization is refused before anything is queued.
 #[async_trait]
 pub trait ProjectCreation: Send + Sync + 'static {
     /// Create `project`, or bring the project made before under its id up to
     /// it (its sources and kits added, its fields set): one creation run,
-    /// queued. Answers the run's id. `Err` when the organization has no
-    /// workspace, or the run could not be queued.
-    async fn ensure_project(&self, project: NewProject) -> anyhow::Result<Uuid>;
+    /// queued. Answers the run's id. `Err` when `reached` does not admit the
+    /// organization, the organization has no workspace, or the run could not
+    /// be queued.
+    async fn ensure_project(&self, reached: &Reached, project: NewProject) -> anyhow::Result<Uuid>;
 
     /// [`Self::ensure_project`] in `workspace`, a workspace of the project's
     /// organization the kit chose, instead of the organization's first (the
     /// Vendor code kit's company project goes to the vendor's workspace,
     /// ADR-0086 Amendment 3). `Err` when `workspace` is not a workspace of
-    /// that organization. A port that predates it makes the project in the
-    /// first workspace (0.3.0).
+    /// that organization.
     async fn ensure_project_in(
         &self,
+        reached: &Reached,
         project: NewProject,
         workspace: Uuid,
-    ) -> anyhow::Result<Uuid> {
-        let _ = workspace;
-        self.ensure_project(project).await
-    }
+    ) -> anyhow::Result<Uuid>;
 }
 
 /// The history of a project's sources, from this server's checkout of each
@@ -272,13 +280,12 @@ pub trait SourceHistory: Send + Sync + 'static {
 /// core, which names no kit.
 #[async_trait]
 pub trait ProjectPhases: Send + Sync + 'static {
-    /// The phase of each project of `org` that has one, by project id; `None`
-    /// where the kit that keeps the phase does not apply to `org`. The caller
-    /// acts in `org` and has been shown to reach it.
+    /// The phase of each project of the organization `reached` reached
+    /// ([`Reached::tenant`]) that has one, by project id; `None` where the
+    /// kit that keeps the phase does not apply to it.
     async fn phases_in(
         &self,
-        ctx: &SecurityContext,
-        org: Uuid,
+        reached: &Reached,
     ) -> anyhow::Result<Option<std::collections::HashMap<Uuid, String>>>;
 }
 

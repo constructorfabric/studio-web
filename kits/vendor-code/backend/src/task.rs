@@ -19,8 +19,8 @@ use toolkit::client_hub::ClientHub;
 use uuid::Uuid;
 
 use studio_kit_ports::git::{GitConnections, GitSpaces};
-use studio_kit_ports::org::acting_in_org;
 use studio_kit_ports::project::ProjectCreation;
+use studio_kit_ports::reach::{NotReached, Reached, RunReach};
 use studio_kit_ports::records::KitRecords;
 use studio_kit_ports::tasks::{EndedByQueue, TaskContext, TaskHandler, TaskOutcome};
 
@@ -190,7 +190,14 @@ impl TaskHandler for SnapshotTask {
         if let Err(why) = within_the_run(ctx.tenant, &p) {
             return TaskOutcome::Failed(why);
         }
-        let outcome = self.snapshot(ctx, &p).await;
+        // The core's proof of the run's tenant (the vendor's), made as it
+        // dispatched the run.
+        let Some(run) = &ctx.reach else {
+            return TaskOutcome::Failed(
+                "studio-vendor-code: this run carries no proof of its tenant".to_owned(),
+            );
+        };
+        let outcome = self.snapshot(ctx, run, &p).await;
         if let (Some(link), Some(copied)) = (&p.share, copied_of(&outcome)) {
             if let Err(e) = self.report(link, copied).await {
                 return TaskOutcome::Retry(format!(
@@ -199,7 +206,7 @@ impl TaskHandler for SnapshotTask {
             }
             // The last part of a version settles it: once published and
             // accepted, the company's project is made or extended.
-            self.link(link).await;
+            self.link(run.home(), link).await;
         }
         outcome
     }
@@ -227,9 +234,10 @@ impl TaskHandler for SnapshotTask {
 
 impl SnapshotTask {
     /// Make or extend the company's project of the share, when its newest
-    /// published version is not in it yet. Its failure is logged, not the
-    /// run's: the next version, or the acceptance, asks again.
-    async fn link(&self, link: &ShareLink) {
+    /// published version is not in it yet, under the run's proof of the
+    /// vendor. Its failure is logged, not the run's: the next version, or
+    /// the acceptance, asks again.
+    async fn link(&self, vendor: &Reached, link: &ShareLink) {
         let (Ok(records), Ok(creation)) = (
             self.hub.get::<dyn KitRecords>(),
             self.hub.get::<dyn ProjectCreation>(),
@@ -239,6 +247,7 @@ impl SnapshotTask {
         if let Err(e) = super::service::ensure_linked(
             records.as_ref(),
             creation.as_ref(),
+            vendor,
             link.vendor_organization_id,
             link.share_id,
         )
@@ -273,19 +282,20 @@ impl SnapshotTask {
         }
     }
 
-    async fn snapshot(&self, ctx: &TaskContext, p: &SnapshotPayload) -> TaskOutcome {
+    async fn snapshot(
+        &self,
+        ctx: &TaskContext,
+        run: &RunReach,
+        p: &SnapshotPayload,
+    ) -> TaskOutcome {
         let Ok(connections) = self.hub.get::<dyn GitConnections>() else {
             return TaskOutcome::Retry("connections are not available yet".into());
         };
 
         ctx.progress("reading the connections").await;
+        // The source is the run's own tenant (`within_the_run`).
         let src = match connections
-            .open(
-                &acting_in_org(&ctx.security, p.source.tenant)
-                    .unwrap_or_else(|_| ctx.security.clone()),
-                p.source.tenant,
-                p.source.connection_id,
-            )
+            .open(run.home().acting(), p.source.tenant, p.source.connection_id)
             .await
         {
             Ok(x) => x,
@@ -296,21 +306,28 @@ impl SnapshotTask {
             }
         };
         let opened = if p.target_in_git_space {
-            // The company's Git space, opened as Studio: the share's rules
-            // decided before the run was queued.
+            // The company's Git space, opened as Studio under the vendor's
+            // proof: the share's rules decided before the run was queued.
             match self.hub.get::<dyn GitSpaces>() {
-                Ok(spaces) => spaces.open_space(p.target.tenant).await,
+                Ok(spaces) => spaces.open_space(run.home(), p.target.tenant).await,
                 Err(_) => return TaskOutcome::Retry("Git spaces are not available yet".into()),
             }
         } else {
-            connections
-                .open(
-                    &acting_in_org(&ctx.security, p.target.tenant)
-                        .unwrap_or_else(|_| ctx.security.clone()),
-                    p.target.tenant,
-                    p.target.connection_id,
-                )
-                .await
+            // A repository the snapshot names: only in a tenant the person
+            // who asked for the run reaches, as the core checks it now.
+            match studio_kit_ports::reach::reach_for_run(&self.hub, run, p.target.tenant).await {
+                Ok(target) => {
+                    connections
+                        .open(target.acting(), p.target.tenant, p.target.connection_id)
+                        .await
+                }
+                Err(NotReached::Unavailable(why)) => return TaskOutcome::Retry(why),
+                Err(e @ NotReached::Refused(_)) => {
+                    return TaskOutcome::Failed(format!(
+                        "the company Git's connection cannot be used: {e}"
+                    ));
+                }
+            }
         };
         let dst = match opened {
             Ok(x) => x,

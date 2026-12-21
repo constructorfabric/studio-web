@@ -665,6 +665,19 @@ impl LeasedMessageHandler for TaskDispatcher {
             })
         };
 
+        // The run's proof for the kits' ports (ADR-0079 Amendment 3): its
+        // worker in the run's tenant, and the person who asked for it, whom
+        // the core asks again before the run acts in any other tenant.
+        let reach =
+            studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), &security, tenant)
+                .ok()
+                .map(|home| {
+                    studio_kit_ports::reach::RunReach::vouch(
+                        crate::org_scope::voucher(),
+                        home,
+                        asked_by_person(row.requested_by).then_some(row.requested_by),
+                    )
+                });
         let ctx = TaskContext {
             tenant,
             run_id,
@@ -673,6 +686,7 @@ impl LeasedMessageHandler for TaskDispatcher {
             attempt,
             recorded: row.result.clone(),
             security,
+            reach,
             cancel: token.clone(),
             progress: Arc::clone(&self.progress),
         };

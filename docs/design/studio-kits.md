@@ -1564,13 +1564,14 @@ Issue #1201 (wave 3 of #1197). `kits/org-costs/`: `kit.json`, the
   `metering` (the recorder it registers, the `CostMeter` the metrics board
   reads), `overview` (the Spend block, `OverviewBlock`; moved out of
   `organizations::blocks`, which re-exports it), `org` (`ProjectsOf` for the
-  organization's tree, `OrgAuthority` for `cost.view` and `cost.manage`,
-  `acting_in`), `records` (the price list and the budgets kept as domain
+  organization's tree, `OrgAuthority` for `cost.view` and `cost.manage`),
+  `records` (the price list and the budgets kept as domain
   objects through `records::client_for`, their types declared by
   `ModelKinds`), `access::GearHeldMetadata`, `claims::RouteClaims` and
-  `composition`. Whether the caller reaches an `?organization_id=` it names
-  the gear asks account-management itself (`org_scope.rs`), as the core's
-  `org_scope` does.
+  `composition`. Whether the caller reaches an `?organization_id=` it names,
+  and the caller acting there, is the core's proof (`reach`, from 0.3.0;
+  ADR-0079 Amendment 3), asked in `org_scope.rs` as the core's `org_scope`
+  answers it.
 - **Not carried over**: the installation-wide Construct Browser check
   (`studio_session::gate_api`) is not called by the kit crate, as
   vendor-code's is not; the check is a layer every later core gear puts on
@@ -2345,10 +2346,10 @@ wherever either kit runs; the plan and the findings ask for Spec mapping.
     (`documents/reading.rs`), which answer nothing without one, and keeps the
     port's `InferredCapability` in its index.
   Beyond those: `claims::KitGate` and `claims::RouteClaims`, `composition`,
-  `gate`, `mcp`, and `org::in_org_of` (moved out of the core's `org_scope`).
-  Whether the caller reaches an `?organization_id=` it names the gear asks
-  account-management itself (`org_scope.rs`, with the core's refusal), as the
-  Costs kit's crate does.
+  `gate`, `mcp`, and `reach` (the caller acting in a project's organization,
+  as the core's proof carries it; ADR-0079 Amendment 3). Whether the caller
+  reaches an `?organization_id=` it names is the core's proof too
+  (`org_scope.rs`, with the core's refusal), as in the Costs kit's crate.
 - **What stays in the core.** The components catalogue, the documents index
   and the artifact graph, which own the data; the decision route's claim and
   the `mapping-decision` type stay in the kit's `kit.json`.

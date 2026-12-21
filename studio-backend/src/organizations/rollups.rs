@@ -446,7 +446,12 @@ impl Sources {
         // the ones listed here.
         let phases = async {
             let source = self.phases.as_ref()?;
-            match source.phases_in(ctx, org).await {
+            // The kit's port takes the core's proof that the caller reaches
+            // the organization: the workspace was just listed as the caller.
+            let reached =
+                studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), ctx, org)
+                    .ok()?;
+            match source.phases_in(&reached).await {
                 Ok(phases) => phases,
                 Err(e) => {
                     tracing::warn!(organization_id = %org, error = %e, "studio-organizations: the projects' phases could not be read");

@@ -11,6 +11,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Method, Response, Uri};
 use base64::Engine;
 use serde_json::{Value, json};
+use studio_kit_ports::reach::Reached;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -41,6 +42,23 @@ fn ctx(subject: Uuid) -> SecurityContext {
         .token_scopes(vec!["*".to_owned()])
         .build()
         .unwrap()
+}
+
+/// The core's proof that `ctx` reaches `org`, as the fake authority makes it.
+fn proof(ctx: &SecurityContext, org: Uuid) -> Reached {
+    Reached::vouch(crate::test_voucher(), ctx, org).unwrap()
+}
+
+/// The provisioning run of `org`: its worker, vouched for in `org`.
+fn run(org: Uuid) -> Reached {
+    let worker = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(0x7a5c))
+        .subject_type("service")
+        .subject_tenant_id(org)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .unwrap();
+    proof(&worker, org)
 }
 
 /* ── A fake Gitea ── */
@@ -260,7 +278,8 @@ impl Backing for FakeBacking {
             token: ADMIN_TOKEN.into(),
         })
     }
-    async fn organization_name(&self, org: Uuid) -> anyhow::Result<Option<String>> {
+    async fn organization_name(&self, reached: &Reached) -> anyhow::Result<Option<String>> {
+        let org = reached.tenant();
         Ok(if org == ORG {
             Some("Acme Corp".to_owned())
         } else if org == OWNERLESS {
@@ -269,12 +288,15 @@ impl Backing for FakeBacking {
             None
         })
     }
-    async fn organization_connections(&self, _org: Uuid) -> anyhow::Result<Vec<ConnectionRef>> {
+    async fn organization_connections(
+        &self,
+        _reached: &Reached,
+    ) -> anyhow::Result<Vec<ConnectionRef>> {
         Ok(self.store.lock().unwrap().org_connections.clone())
     }
     async fn create_organization_connection(
         &self,
-        _org: Uuid,
+        _reached: &Reached,
         label: &str,
         base_url: &str,
         token: &str,
@@ -308,8 +330,15 @@ impl Authority for FakeAuthority {
         // in on any organization without asking.
         ctx.subject_id() == OWNER
     }
-    async fn reaches(&self, ctx: &SecurityContext, org: Uuid) -> bool {
-        org == ORG && ctx.subject_id() != STRANGER
+    async fn reach(&self, ctx: &SecurityContext, org: Uuid) -> Option<Reached> {
+        // A platform administrator reaches every organization there is; a
+        // member only their own.
+        let reaches = if ctx.subject_id() == ADMIN {
+            org == ORG || org == OWNERLESS
+        } else {
+            org == ORG && ctx.subject_id() != STRANGER
+        };
+        reaches.then(|| proof(ctx, org))
     }
 }
 
@@ -320,8 +349,8 @@ struct FakeRunner {
 
 #[async_trait]
 impl Runner for FakeRunner {
-    async fn start(&self, _ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Option<Uuid>> {
-        self.started.lock().unwrap().push(org);
+    async fn start(&self, reached: &Reached) -> anyhow::Result<Option<Uuid>> {
+        self.started.lock().unwrap().push(reached.tenant());
         Ok(Some(Uuid::from_u128(42)))
     }
 }
@@ -544,7 +573,7 @@ async fn approving_makes_the_space_and_the_organizations_connection() {
     assert_eq!(r.decided_by.as_deref(), Some(ADMIN.to_string().as_str()));
     assert_eq!(r.run_id, Some(Uuid::from_u128(42)));
 
-    let r = w.svc.provision(ORG).await.unwrap();
+    let r = w.svc.provision(&run(ORG)).await.unwrap();
     assert_eq!(r.status, STATUS_READY);
     assert_eq!(r.progress.gitea_org.as_deref(), Some("acme-corp"));
     assert_eq!(r.progress.service_user.as_deref(), Some("acme-corp-studio"));
@@ -580,7 +609,7 @@ async fn approving_makes_the_space_and_the_organizations_connection() {
     assert!(status.connected);
     // Running it again changes nothing.
     let calls = w.gitea.lock().unwrap().calls.len();
-    let again = w.svc.provision(ORG).await.unwrap();
+    let again = w.svc.provision(&run(ORG)).await.unwrap();
     assert_eq!(again, r);
     assert_eq!(w.gitea.lock().unwrap().calls.len(), calls);
 }
@@ -595,7 +624,7 @@ async fn a_retry_continues_where_the_failure_stopped() {
         .unwrap()
         .fail_once
         .insert("POST /orgs/acme-corp/teams".to_owned());
-    let e = w.svc.provision(ORG).await.unwrap_err();
+    let e = w.svc.provision(&run(ORG)).await.unwrap_err();
     assert!(format!("{e:#}").contains("Gitea 500"), "{e:#}");
     let (ledger, _) = w.backing.load().await.unwrap();
     let failed = ledger.request(ORG).unwrap();
@@ -610,7 +639,7 @@ async fn a_retry_continues_where_the_failure_stopped() {
 
     // The administrator approves again: the run picks up at the team.
     w.svc.approve(&ctx(ADMIN), ORG).await.unwrap();
-    let r = w.svc.provision(ORG).await.unwrap();
+    let r = w.svc.provision(&run(ORG)).await.unwrap();
     assert_eq!(r.status, STATUS_READY);
     assert_eq!(r.last_error, None);
     let g = w.gitea.lock().unwrap();
@@ -640,9 +669,9 @@ async fn a_failed_connection_is_made_again_with_a_fresh_token() {
     w.backing.store.lock().unwrap().fail_creates = 1;
     w.svc.request(&ctx(OWNER), ORG, None).await.unwrap();
     w.svc.approve(&ctx(ADMIN), ORG).await.unwrap();
-    assert!(w.svc.provision(ORG).await.is_err());
+    assert!(w.svc.provision(&run(ORG)).await.is_err());
     w.svc.approve(&ctx(ADMIN), ORG).await.unwrap();
-    let r = w.svc.provision(ORG).await.unwrap();
+    let r = w.svc.provision(&run(ORG)).await.unwrap();
     assert_eq!(r.status, STATUS_READY);
     let g = w.gitea.lock().unwrap();
     // The token made by the failed attempt was deleted before the new one.
@@ -669,7 +698,7 @@ async fn names_taken_by_somebody_else_are_skipped() {
     }
     w.svc.request(&ctx(OWNER), ORG, None).await.unwrap();
     w.svc.approve(&ctx(ADMIN), ORG).await.unwrap();
-    let r = w.svc.provision(ORG).await.unwrap();
+    let r = w.svc.provision(&run(ORG)).await.unwrap();
     assert_eq!(r.progress.gitea_org.as_deref(), Some("acme-corp-3"));
     assert_eq!(
         r.progress.service_user.as_deref(),
@@ -689,7 +718,7 @@ async fn a_space_made_before_the_record_was_written_is_claimed_not_doubled() {
     }
     w.svc.request(&ctx(OWNER), ORG, None).await.unwrap();
     w.svc.approve(&ctx(ADMIN), ORG).await.unwrap();
-    let r = w.svc.provision(ORG).await.unwrap();
+    let r = w.svc.provision(&run(ORG)).await.unwrap();
     assert_eq!(r.progress.gitea_org.as_deref(), Some("acme-corp"));
     assert!(
         !w.gitea
@@ -705,7 +734,7 @@ async fn a_space_made_before_the_record_was_written_is_claimed_not_doubled() {
 async fn a_pending_request_is_not_provisioned() {
     let w = world(true, false).await;
     w.svc.request(&ctx(OWNER), ORG, None).await.unwrap();
-    assert!(w.svc.provision(ORG).await.is_err());
+    assert!(w.svc.provision(&run(ORG)).await.is_err());
     assert!(w.gitea.lock().unwrap().calls.is_empty());
 }
 

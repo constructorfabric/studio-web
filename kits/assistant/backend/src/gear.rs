@@ -31,28 +31,18 @@ struct HubMembership(Arc<ClientHub>);
 
 #[async_trait]
 impl WorkspaceAccess for HubMembership {
-    async fn may_reach(&self, ctx: &SecurityContext, workspace_id: Uuid) -> bool {
-        match self
-            .0
-            .get::<dyn account_management_sdk::AccountManagementClient>()
-        {
-            // Membership, as account-management understands it: it answers
-            // only for a tenant the caller reaches.
-            Ok(am) => match am.get_tenant(ctx, workspace_id).await {
-                Ok(_) => true,
-                Err(e) => {
-                    tracing::debug!(
-                        workspace_id = %workspace_id,
-                        "studio-llm-proxy: workspace not reachable by this caller ({e})"
-                    );
-                    false
-                }
-            },
-            Err(_) => {
-                warn!(
-                    "studio-llm-proxy: no account-management client — a request naming a workspace is refused"
+    async fn reach(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Option<SecurityContext> {
+        // The core's check: the workspace read as the caller (account
+        // management answers only for a tenant the caller reaches), and its
+        // proof carries the caller acting there.
+        match studio_kit_ports::reach::reach(&self.0, ctx, workspace_id).await {
+            Ok(reached) => Some(reached.acting().clone()),
+            Err(e) => {
+                tracing::debug!(
+                    workspace_id = %workspace_id,
+                    "studio-llm-proxy: workspace not reachable by this caller ({e})"
                 );
-                false
+                None
             }
         }
     }

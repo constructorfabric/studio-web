@@ -49,7 +49,21 @@ impl TaskHandler for ProvisionTask {
                 ));
             }
         };
-        match self.0.provision(payload.organization_id).await {
+        // The run's own organization, which the core vouched for when it
+        // dispatched the run: a space is made only in the run's tenant.
+        let Some(reached) = ctx
+            .reach
+            .as_ref()
+            .map(|run| run.home())
+            .filter(|home| home.tenant() == payload.organization_id)
+        else {
+            return TaskOutcome::Failed(
+                "studio-connector: this run is not the organization's own: a Git space is made \
+                 only in its organization's run"
+                    .to_owned(),
+            );
+        };
+        match self.0.provision(reached).await {
             Ok(r) => TaskOutcome::done_with(
                 format!(
                     "Git space {} ready",

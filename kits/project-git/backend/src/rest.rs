@@ -457,13 +457,19 @@ async fn forward(
     let token = match found.token_ref.as_deref() {
         None => None,
         // The organization's connection token, read in that organization:
-        // reading the project's sources above already showed the caller
-        // reaches it.
+        // the core's proof that the caller reaches the workspace's
+        // organization carries the caller acting there.
         Some(reference) => match proxy
             .token(
-                &match proxy.remotes() {
-                    Some(remotes) => remotes.in_org_of(&ctx, workspace_id).await,
-                    None => ctx.clone(),
+                &match studio_kit_ports::reach::reach_organization_of(
+                    &proxy.hub,
+                    &ctx,
+                    workspace_id,
+                )
+                .await
+                {
+                    Ok(reached) => reached.acting().clone(),
+                    Err(_) => ctx.clone(),
                 },
                 reference,
             )

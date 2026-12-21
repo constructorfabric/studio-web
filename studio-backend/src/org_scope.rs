@@ -28,6 +28,8 @@ use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use studio_kit_ports::reach::{NotReached, Reached, RunReach, TenantReach, Voucher};
+
 use crate::studio_session::access::WorkspaceAccess;
 
 #[resource_error(gts_id!("cf.studio._.organizations.v1~"))]
@@ -48,12 +50,55 @@ struct OrganizationQuery {
     organization_id: Option<Uuid>,
 }
 
-// The caller acting in a tenant (only after [`resolve`] has shown the caller
-// reaches it), and in an organization (the caller's own context when that is
-// its home already; what [`crate::environments::build_records`] and
-// [`ScopeOrgs`] share): a kit's port too, so a kit's gear acts in an
-// organization as the core's do.
-pub use studio_kit_ports::org::{acting_in, acting_in_org};
+/// The caller, acting in `tenant`: the same person, token and scopes, with
+/// `tenant` as the tenant everything downstream reads and writes in. Only
+/// after the caller has been shown to reach it ([`resolve`], [`ScopeOrgs`]).
+///
+/// The core's own: a kit's gear acts in a tenant only through the core's
+/// proof ([`studio_kit_ports::reach::Reached`], ADR-0079 Amendment 3).
+pub fn acting_in(
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> Result<SecurityContext, toolkit_security::SecurityContextBuildError> {
+    let mut b = SecurityContext::builder()
+        .subject_id(ctx.subject_id())
+        .subject_tenant_id(tenant)
+        .token_scopes(ctx.token_scopes().to_vec());
+    if let Some(t) = ctx.subject_type() {
+        b = b.subject_type(t);
+    }
+    if let Some(t) = ctx.bearer_token() {
+        b = b.bearer_token(t.clone());
+    }
+    b.build()
+}
+
+/// The caller acting in organization `org`: the caller's own context when
+/// that is its home already. Only after the caller has been shown to reach
+/// what it acts on there.
+pub fn acting_in_org(
+    ctx: &SecurityContext,
+    org: Uuid,
+) -> Result<SecurityContext, toolkit_security::SecurityContextBuildError> {
+    if ctx.subject_tenant_id() == org {
+        return Ok(ctx.clone());
+    }
+    acting_in(ctx, org)
+}
+
+/// The process's one [`Voucher`]: the core's right to make the kits' proofs
+/// ([`Reached`], ADR-0079 Amendment 3). Taken at the first call, which
+/// [`crate::run_cli`] makes before anything else runs; a process in which
+/// something took it first does not start.
+pub fn voucher() -> &'static Voucher {
+    static TAKEN: std::sync::OnceLock<&'static Voucher> = std::sync::OnceLock::new();
+    TAKEN.get_or_init(|| {
+        Voucher::take().expect(
+            "the kits' proof voucher was taken before the core took it: something linked into \
+             this process makes proofs it may not",
+        )
+    })
+}
 
 /// Why [`ScopeOrgs`] gave no organization's context.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,7 +179,7 @@ impl ScopeOrgs {
     }
 
     /// Whether the caller reaches `scope`: read as the caller.
-    async fn reaches(&self, ctx: &SecurityContext, scope: Uuid) -> bool {
+    pub(crate) async fn reaches(&self, ctx: &SecurityContext, scope: Uuid) -> bool {
         let fresh = self
             .reached
             .lock()
@@ -226,10 +271,130 @@ impl ScopeOrgs {
 /// The platform's root tenant: an organization is one of its children.
 const ROOT: Uuid = Uuid::from_u128(1);
 
-// The organization a tenant belongs to, and the caller acting there for a
-// gear's records: the kits' port too (`studio_kit_ports::org`), so a kit's
-// gear answers it with the same one cache.
-pub use studio_kit_ports::org::{in_org_of, org_of};
+/// The organization `tenant` belongs to (itself, for an organization or the
+/// root): where its records live in the domain model, whichever tenant the
+/// caller's token names. Cached: a tenant does not change organization.
+pub async fn org_of(
+    am: &dyn account_management_sdk::AccountManagementClient,
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> Uuid {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Uuid, Uuid>>> =
+        std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(org) = cache.lock().ok().and_then(|c| c.get(&tenant).copied()) {
+        return org;
+    }
+    let mut at = tenant;
+    for _ in 0..16 {
+        if at == ROOT {
+            break;
+        }
+        match am.get_tenant(ctx, at).await {
+            Ok(t) => match t.parent_id.map(|p| p.0) {
+                Some(parent) if parent != ROOT => at = parent,
+                _ => break,
+            },
+            // Unreadable: the tenant itself, which is what the caller named.
+            Err(_) => return tenant,
+        }
+    }
+    if let Ok(mut c) = cache.lock() {
+        c.insert(tenant, at);
+    }
+    at
+}
+
+/// The caller acting in the organization `tenant` belongs to -- for a gear's
+/// records, which live in that organization's model. The gear has already
+/// decided the caller may touch them; the domain-object PDP asks again there.
+/// The core's own, as [`acting_in`] is.
+pub async fn in_org_of(
+    am: &dyn account_management_sdk::AccountManagementClient,
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> SecurityContext {
+    let org = org_of(am, ctx, tenant).await;
+    if org == ctx.subject_tenant_id() {
+        return ctx.clone();
+    }
+    acting_in(ctx, org).unwrap_or_else(|_| ctx.clone())
+}
+
+/// The core's check, published on the ClientHub for the kits
+/// ([`TenantReach`], ADR-0079 Amendment 3): the one place a kit's proof that
+/// its caller reaches a tenant is made. Reached is read as the caller
+/// through account-management, under the PDP's tenant rule and the caller's
+/// memberships, as [`ScopeOrgs`] reads it for the core's gears.
+pub struct CoreReach {
+    orgs: ScopeOrgs,
+    am: Arc<dyn account_management_sdk::AccountManagementClient>,
+}
+
+impl CoreReach {
+    pub fn new(am: Arc<dyn account_management_sdk::AccountManagementClient>) -> Self {
+        Self {
+            orgs: ScopeOrgs::new(Arc::clone(&am)),
+            am,
+        }
+    }
+}
+
+fn vouched(ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+    Reached::vouch(voucher(), ctx, tenant).map_err(|e| NotReached::Unavailable(e.to_string()))
+}
+
+#[async_trait::async_trait]
+impl TenantReach for CoreReach {
+    async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+        if !self.orgs.reaches(ctx, tenant).await {
+            return Err(NotReached::Refused(tenant));
+        }
+        vouched(ctx, tenant)
+    }
+
+    async fn reach_organization_of(
+        &self,
+        ctx: &SecurityContext,
+        scope: Uuid,
+    ) -> Result<Reached, NotReached> {
+        // The scope read as the caller first, every time (cached a short
+        // while): the organization above it is then only looked up.
+        if !self.orgs.reaches(ctx, scope).await {
+            return Err(NotReached::Refused(scope));
+        }
+        match self.orgs.organization(ctx, scope).await {
+            Ok(Some(org)) => vouched(ctx, org),
+            // Under no organization (the platform's root): the scope itself.
+            Ok(None) => vouched(ctx, scope),
+            Err(ScopeError::NotReached(scope)) => Err(NotReached::Refused(scope)),
+            Err(e) => Err(NotReached::Unavailable(e.to_string())),
+        }
+    }
+
+    async fn reach_for_run(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+        if tenant == run.home().tenant() {
+            return Ok(run.home().clone());
+        }
+        // Another tenant than the run's: only one the person who asked for
+        // the run reaches now, read as that person (their memberships, not
+        // the worker's home), and then the run's worker acting there.
+        let Some(asker) = run.asked_by() else {
+            return Err(NotReached::Refused(tenant));
+        };
+        let person = SecurityContext::builder()
+            .subject_id(asker)
+            .subject_type("user")
+            .subject_tenant_id(tenant)
+            .token_scopes(vec!["*".to_owned()])
+            .build()
+            .map_err(|e| NotReached::Unavailable(e.to_string()))?;
+        if self.am.get_tenant(&person, tenant).await.is_err() {
+            return Err(NotReached::Refused(tenant));
+        }
+        vouched(run.home().caller(), tenant)
+    }
+}
 
 /// The context a request works in, given the organization it names.
 pub async fn resolve(
@@ -248,6 +413,26 @@ pub async fn resolve(
         .create());
     }
     acting_in(ctx, org).map_err(|e| CanonicalError::internal(e.to_string()).create())
+}
+
+/// [`resolve`] for a tenant the request names, as the kits' proof that the
+/// caller reaches it ([`Reached`]): what the kit runtime's project access
+/// answers a kit's route. Read as the caller every time, the caller's home
+/// too: a home counts only where the PDP lets the caller read it.
+pub async fn resolve_reached(
+    access: &dyn WorkspaceAccess,
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> Result<Reached, CanonicalError> {
+    if !access.may_reach(ctx, tenant).await {
+        return Err(OrganizationScopeError::not_found(format!(
+            "there is no organization {tenant} for this caller"
+        ))
+        .with_resource(tenant.to_string())
+        .create());
+    }
+    Reached::vouch(voucher(), ctx, tenant)
+        .map_err(|e| CanonicalError::internal(e.to_string()).create())
 }
 
 /// The caller's context in the organization the request names.
@@ -345,6 +530,51 @@ mod tests {
             resolve(&access, &admin, Some(Uuid::from_u128(0xbad)))
                 .await
                 .is_err()
+        );
+    }
+
+    /// The kits' proof is made where the core's check passes, and only
+    /// there: a kit's route learns nothing of a tenant out of reach.
+    #[tokio::test]
+    async fn the_kits_proof_is_made_for_a_tenant_the_caller_reaches_and_no_other() {
+        let admin = caller(1);
+        let project = Uuid::from_u128(0x9e7);
+        let access = Reach(vec![project]);
+        let reached = resolve_reached(&access, &admin, project).await.unwrap();
+        assert_eq!(reached.tenant(), project);
+        assert_eq!(reached.acting().subject_tenant_id(), project);
+        assert_eq!(
+            reached.caller().subject_tenant_id(),
+            admin.subject_tenant_id()
+        );
+        // Its own home is read as the caller too, and is the caller itself.
+        let home = resolve_reached(
+            &Reach(vec![admin.subject_tenant_id()]),
+            &admin,
+            admin.subject_tenant_id(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(home.acting().subject_tenant_id(), admin.subject_tenant_id());
+        assert!(
+            resolve_reached(&Reach(vec![]), &admin, admin.subject_tenant_id())
+                .await
+                .is_err()
+        );
+        assert!(
+            resolve_reached(&access, &admin, Uuid::from_u128(0xbad))
+                .await
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_core_holds_the_one_voucher() {
+        let ours = voucher();
+        assert!(std::ptr::eq(ours, voucher()), "the same one, every time");
+        assert!(
+            Voucher::take().is_none(),
+            "nothing else in the process gets it"
         );
     }
 }

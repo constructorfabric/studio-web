@@ -844,13 +844,6 @@ impl studio_kit_ports::git::ProjectRemotes for HubProjectSources {
         crate::organizations::sdk::organization_of(am.as_ref(), ctx, tenant).await
     }
 
-    async fn in_org_of(&self, ctx: &SecurityContext, tenant: Uuid) -> SecurityContext {
-        match self.0.get::<dyn AccountManagementClient>() {
-            Ok(am) => crate::org_scope::in_org_of(am.as_ref(), ctx, tenant).await,
-            Err(_) => ctx.clone(),
-        }
-    }
-
     async fn refresh_heads(
         &self,
         ctx: &SecurityContext,

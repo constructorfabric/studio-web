@@ -89,8 +89,7 @@
 //!   agents ask for ([`models::SessionModelNames`]);
 //! - [`objects`]: an organization's domain objects as a gear keeps and
 //!   mirrors them ([`objects::OrgObjects`]);
-//! - [`org`]: a caller acting in an organization, whether an
-//!   organization is a vendor ([`org::OrganizationVendors`]), the build
+//! - [`org`]: whether an organization is a vendor ([`org::OrganizationVendors`]), the build
 //!   place its CI starts a project from ([`org::OrganizationCi`]), its
 //!   projects ([`org::ProjectsOf`]), who may administer it, or the
 //!   platform ([`org::OrgAuthority`]), who is in it
@@ -98,6 +97,10 @@
 //!   is ([`org::AliasResolver`]), the organization a tenant belongs to
 //!   ([`org::OrganizationOf`]) and the person behind a caller
 //!   ([`org::PersonResolver`]);
+//! - [`reach`]: the reachability proof -- a subject reaches a tenant, a
+//!   value only the core makes ([`reach::Reached`], [`reach::Voucher`]) and
+//!   the core's check that makes it ([`reach::TenantReach`]); every port that
+//!   acts in a tenant other than the caller's takes one;
 //! - [`overview`]: the Overview port -- a block a kit puts on an
 //!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
@@ -184,6 +187,7 @@ pub mod pagination;
 pub mod path;
 pub mod product;
 pub mod project;
+pub mod reach;
 pub mod records;
 pub mod registry;
 pub mod roadmap;

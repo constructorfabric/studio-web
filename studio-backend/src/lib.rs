@@ -182,6 +182,10 @@ pub(crate) use studio_kit_ports::cli::CliCommand;
 /// The `studio-backend` command line: parse it and run what it asks for.
 pub async fn run_cli() -> Result<()> {
     use clap::{CommandFactory, FromArgMatches};
+    // The kits' proof voucher, before any kit's code runs (its command line
+    // below, its gears later): the core alone makes the proofs a kit hands
+    // the ports (ADR-0079 Amendment 3).
+    let _ = org_scope::voucher();
     let mut kits: Vec<&CliCommand> = inventory::iter::<CliCommand>.into_iter().collect();
     kits.sort_by_key(|k| k.order);
     let mut command = Cli::command();

@@ -31,7 +31,9 @@
 //! metadata row on the platform's root, [`GIT_SPACES_METADATA_TYPE`], written
 //! as studio-connector's service identity through the core's catalogue
 //! (`studio_kit_ports::git_space::SpaceCatalogue`), only after its rules
-//! decided. Its id, the task type, the credstore keys and the
+//! decided. What the catalogue does in one organization takes the core's
+//! proof that the caller, or the provisioning run, reaches it
+//! (`studio_kit_ports::reach::Reached`). Its id, the task type, the credstore keys and the
 //! connections are those ADR-0087 made (ADR-0090 §9): moving the code into
 //! the kit moved none of them.
 
@@ -53,13 +55,9 @@ use toolkit::client_hub::ClientHub;
 use service::GitSpaceService;
 use studio_kit_ports::git_space::GitSpaceProvider;
 
-/// The ledger's metadata type, on the platform's root.
-pub const GIT_SPACES_METADATA_TYPE: &str =
-    "gts.cf.core.am.tenant_metadata.v1~cf.studio.connector.git_spaces.v1~";
-
-/// The credstore reference of the admin-scoped token provisioning uses,
-/// held by the platform's root.
-pub const PROVISIONER_SECRET_REF: &str = "studio-installation-git-provisioner";
+/// The ledger's metadata type, on the platform's root: the one the core's
+/// catalogue keeps for a Git space provider.
+pub const GIT_SPACES_METADATA_TYPE: &str = studio_kit_ports::git_space::LEDGER_TYPE;
 
 // Only the gear whose identity writes it holds the ledger: the PDP refuses
 // anybody's own write. The ledger is written through studio-connector's
