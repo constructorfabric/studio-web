@@ -3,9 +3,9 @@
 # one file. It restates what package.json and mfe.json say, and those tools
 # check that they agree, so keep them in step when either changes.
 #
-# Two project sections, each of its own kit (ADR-0071 §6): Activity, the
-# `project-git` kit (Git collaboration, ADR-0071 step 5)'s, and the Timeline, the `project-lifecycle` kit's,
-# which brings the `milestone` it shows (so it needs no other kit's type).
+# The `project-git` kit's (Git collaboration, ADR-0071 step 5) project
+# section, Activity, and its widgets on the project's Overview. The Timeline,
+# the `project-lifecycle` kit's, is that kit's own MFE's (`kits/project-lifecycle/mfe`).
 gdl_version = "1.5"
 
 mfe(
@@ -13,10 +13,10 @@ mfe(
     version = "0.2.0-alpha.0",
 
     # The backend gears its screens call, by gear id.
-    requires = ["studio-artifact-ingest", "studio-domain-model"],
+    requires = ["studio-artifact-ingest"],
 
-    screens = ["Activity", "Timeline"],
-    mounts = ["/projects/activity", "/projects/timeline"],
+    screens = ["Activity"],
+    mounts = ["/projects/activity"],
 
     frontx = "0.2.0-alpha.15",
 

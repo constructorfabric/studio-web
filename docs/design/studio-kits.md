@@ -1860,7 +1860,10 @@ Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
   (`kits/studio-api-docs/mfe`), each with its kit's `kit.json`;
 - `domain-model-mfe` and `issues-mfe` (`kits/project-domain-model/mfe` and
   `mfe-issues`), with the kit's `kit.json`;
-- `releases-mfe` (`kits/delivery/mfe-releases`).
+- `releases-mfe` (`kits/delivery/mfe-releases`);
+- `activity-mfe`'s Timeline and the Overview's phase, `project-lifecycle`'s,
+  carved into `kits/project-lifecycle/mfe` (`project-templates-mfe`) as
+  entries `timeline` and `overview_phase`; their extensions keep their ids.
 
 A kit with no screen and no gear left in the core moves its manifest alone:
 `gears-project` (the Gears project type, a model and its project creation)
@@ -1874,7 +1877,7 @@ admission port, ADR-0085).
 |---|---|---|
 | `product-mfe` | `project-product` (Product, Components) and `gears-matcher` (Gear match, Gears matcher) | builtin `kit.json`, and two kits' screens in one package: split first |
 | `components-mfe` | `components` | builtin `kit.json` |
-| `activity-mfe` | core; hosts `project-git`'s Activity and `project-lifecycle`'s Timeline, and the Overview's widgets | two kits' tabs and core widgets in one package: split first |
+| `activity-mfe` | `project-git` (Activity, and the Overview's path, languages and recent activity) | moves next, whole, to `kits/project-git/mfe` |
 | `projects-mfe` | core; hosts `project-git`'s Artifacts and `project-specs`'s Specs tabs | the project screens' frame; the two tabs need carving out |
 | `admin-mfe`, `organization-mfe`, `people-mfe`, `team-mfe`, `kits-mfe`, `search-mfe`, `connections-mfe` | core | platform and organization screens |
 | `shared` (`mfe-shared`), `shell-sdk` | core | the SDK a kit MFE builds on |

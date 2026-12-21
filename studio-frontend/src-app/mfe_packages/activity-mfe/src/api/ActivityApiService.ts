@@ -5,9 +5,6 @@
  *   the gear that owns the nodes (`studio-artifact-ingest`,
  *   `artifact_ingest/activity.rs`).
  * - Open pull requests, for the project's overview card.
- *
- * Timeline reads the Studio domain model through mfe-shared's data layer
- * (`useDomainTypes`, `useDomainQuery`, `domainMutate`), not through here.
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';

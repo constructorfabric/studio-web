@@ -45,10 +45,3 @@ export interface ActivityFeed {
   /** What the items refer to; absent from a server older than the field. */
   included?: { documents?: ActivityDocument[] };
 }
-
-/** One object of `POST /studio-domain-model/v1/query`. */
-export interface DomainObject {
-  id: string;
-  entity?: string;
-  value: Record<string, unknown>;
-}

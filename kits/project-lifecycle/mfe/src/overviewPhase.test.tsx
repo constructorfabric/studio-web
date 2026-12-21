@@ -15,7 +15,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 }));
 vi.mock('./i18n', () => ({
   // The phases the dictionary knows say their names; another stays its own.
-  useActivityTranslations: () => ({
+  useTimelineTranslations: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
       params ? `${key} ${JSON.stringify(params)}` : key.startsWith('phase_') && key !== 'phase_label' && key !== 'phase_none' ? key.slice(6).toUpperCase() : key,
     loading: false,

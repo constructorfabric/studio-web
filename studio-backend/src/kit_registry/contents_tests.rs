@@ -481,7 +481,7 @@ type = "directory"
 /// its screens, and the portal says the same from its side: every
 /// `mfe_packages/<package>/mfe.json` extension with `presentation.kit = X`
 /// is in a package kit X lists, and every package a kit lists names the kit.
-/// A package may draw several kits' screens (`activity-mfe`, `product-mfe`,
+/// A package may draw several kits' screens (`product-mfe`,
 /// `infrastructure-mfe`, `projects-mfe`).
 #[test]
 fn builtin_kits_and_the_portal_s_mfes_name_each_other() {

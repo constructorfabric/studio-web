@@ -16,7 +16,7 @@ import {
 } from '@constructor-studio/mfe-shared';
 import kitTheme from '@gears-frontx/ui-kit/theme.css?inline';
 import { ProjectPhaseApiService, type ProjectPhase } from './api/ProjectPhaseApiService';
-import { useActivityTranslations } from './i18n';
+import { useTimelineTranslations } from './i18n';
 import { mfeApp } from './init';
 
 /** The badge a phase wears, as the projects list draws it. */
@@ -29,7 +29,7 @@ const VARIANTS: Readonly<Record<string, NonNullable<BadgeProps['variant']>>> = {
 const variantOf = (phase: string) => VARIANTS[phase] ?? 'outline';
 
 export function OverviewPhase({ projectId }: { projectId: string }) {
-  const { t, loading } = useActivityTranslations();
+  const { t, loading } = useTimelineTranslations();
   const [phase, setPhase] = useState<ProjectPhase | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

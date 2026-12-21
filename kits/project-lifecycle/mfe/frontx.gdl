@@ -3,20 +3,22 @@
 # one file. It restates what package.json and mfe.json say, and those tools
 # check that they agree, so keep them in step when either changes.
 #
-# Workspace › Project templates, in the Project lifecycle kit
-# (`project-lifecycle`, ADR-0068 §7): what a new project may start from,
-# carried over from the prototype (ADR-0069 §5).
+# The Project lifecycle kit's screens (`project-lifecycle`, ADR-0068 §7):
+# Workspace › Project templates, what a new project may start from, carried
+# over from the prototype (ADR-0069 §5); Project › Timeline, the project's
+# milestones, the `milestone` type this kit brings; and the Overview's
+# phase. The last two came from activity-mfe.
 gdl_version = "1.5"
 
 mfe(
     name = "@constructor-studio/project-templates-mfe",
     version = "0.2.0-alpha.0",
 
-    # The backend gears its screen calls, by gear id.
-    requires = ["studio-organizations", "studio-kits"],
+    # The backend gears its screens call, by gear id.
+    requires = ["studio-organizations", "studio-kits", "studio-domain-model"],
 
-    screens = ["ProjectTemplates"],
-    mounts = ["/project-templates"],
+    screens = ["ProjectTemplates", "Timeline"],
+    mounts = ["/project-templates", "/projects/timeline"],
 
     frontx = "0.2.0-alpha.15",
 
