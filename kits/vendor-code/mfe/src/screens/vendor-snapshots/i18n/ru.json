@@ -133,7 +133,7 @@
   "invitations_unread": "Не удалось прочитать приглашения: {reason}",
   "invitation_a_vendor": "Вендор",
   "invitation_a_project": "проект",
-  "invitation_title": "{vendor} делится проектом {project}",
+  "invitation_title": "{vendor} предлагает {project}",
   "invitation_invited": "Отправлено {date}",
   "invitation_part_repositories_one": "{count} репозиторий",
   "invitation_part_repositories_few": "{count} репозитория",
