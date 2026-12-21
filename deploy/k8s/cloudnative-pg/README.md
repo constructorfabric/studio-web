@@ -23,7 +23,8 @@ implicit ceiling is one nobody can check. Per backend replica:
 | studio-backend, github-mirror | 2 | that gear's own `pool` override |
 | studio-backend, studio-audit | 2 | that gear's own `pool` override (ADR-0092) |
 | studio-backend, postgres-usage-collector-plugin | 3 | 1 on its toolkit `pool`, 2 on its own sqlx pool (`pool_size_max`) |
-| **One replica** | **66** | |
+| studio-backend, advisory-lock sessions | 2 | none: toolkit-db pins one connection per `Db` that takes a session lock (its `LockManager`, a pool of `max=1`/`min=1`, never reaped), the domain model's fill lock and the scheduler's ticker |
+| **One replica** | **68** | |
 
 And once, whatever the number of replicas:
 
@@ -50,7 +51,8 @@ The arithmetic for two replicas, which is the whole reason for the numbers:
 | shared 4 (until 2026-11) | 82 | 164 | 187 | no |
 | shared 3, domain-model 6 (until #1077) | 68 | 136 | 159 | yes, 1 spare |
 | shared 3, six quiet gears at 2, domain-model 8 (until the audit) | 64 | 128 | 151 | yes, 9 spare |
-| **the same and studio-audit at 2 (today, ADR-0092)** | **66** | **132** | **155** | **yes, 5 spare** |
+| the same and studio-audit at 2 (ADR-0092), as the table counted it | 66 | 132 | 155 | yes, 5 spare |
+| **the same with the two lock sessions it left out (today)** | **68** | **136** | **159** | **yes, 1 spare** |
 | shared 2 everywhere | 54 | 108 | 131 | yes, but a queue |
 
 The shared pool was 4 until the domain read model (ADR-0066), the product
