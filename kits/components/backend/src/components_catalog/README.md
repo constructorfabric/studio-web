@@ -4,12 +4,12 @@ Catalogues *our own gears* — every crate published under the
 `constructorfabric` keyword on crates.io, and the gears and FrontX packages
 its repository scans find — in the knowledge graph, and says how ready each one
 is and how good. Scaffolding gears and composing products moved to
-[`kits/project-product`](../../../kits/project-product/backend/src/product) (studio-product).
+[`kits/project-product`](../../../../../kits/project-product/backend/src/product) (studio-product).
 
 The design — why the catalogue exists, how a field's three sources are
 reconciled, kinds and categories, the grade, what a sync reads and prunes, the
 REST surface and the node types — is
-[`docs/design/studio-components-catalog.md`](../../../docs/design/studio-components-catalog.md).
+[`docs/design/studio-components-catalog.md`](../../../../../docs/design/studio-components-catalog.md).
 This README is what you need to work in the directory.
 
 ## In the assembly
@@ -19,14 +19,14 @@ This README is what you need to work in the directory.
 - No config section: the gear reads its environment —
   `STUDIO_COMPONENTS_CATALOG_KEYWORD`, `STUDIO_CRATES_IO_BASE`. The
   `STUDIO_GEARBOX_*` variables are studio-product's.
-- A sync is a `catalog.sync` run on [`../tasks`](../tasks): `POST /sync`, then
+- A sync is a `catalog.sync` run on [`../tasks`](../../../../../studio-backend/src/tasks): `POST /sync`, then
   poll `GET /studio-tasks/v1/runs/{id}`. It answers 503 in a profile whose
   `studio-tasks` has no database. A body without `repositories` reads the
   sources stored on the server and walks the registry after them.
-- Repository access is a connection from [`../connectors`](../connectors); the
-  graph is the same one the Project Git kit's studio-artifact-ingest ([`kits/project-git/backend/src/artifact_ingest`](../../../kits/project-git/backend/src/artifact_ingest)) writes to.
+- Repository access is a connection from [`../connectors`](../../../../../studio-backend/src/connectors); the
+  graph is the same one the Project Git kit's studio-artifact-ingest ([`kits/project-git/backend/src/artifact_ingest`](../../../../../kits/project-git/backend/src/artifact_ingest)) writes to.
   The node vocabulary and the store are
-  [`../catalog_graph`](../catalog_graph) (`gts.rs`, `sink.rs`), shared with
+  [`../catalog_graph`](../../../../../studio-backend/src/catalog_graph) (`gts.rs`, `sink.rs`), shared with
   studio-product; this gear builds its own sink and touches only its own node
   types. Without the `graph` feature the catalogue is held in memory.
 - The Gearbox engine (gear facts from `gear.gdl`, the corpus checkout, the
@@ -35,12 +35,12 @@ This README is what you need to work in the directory.
   `studio_kit_ports::gears` (`engine`, `ProjectGears`), contracts between kits
   that studio-product answers, never the other way round.
 - [`port.rs`](port.rs) answers what the Reports kit's crate
-  ([`kits/org-reports/backend`](../../../kits/org-reports/backend)) reads the
+  ([`kits/org-reports/backend`](../../../../../kits/org-reports/backend)) reads the
   roadmap through (`RoadmapCatalog`, the ports' `roadmap`) and what the Spec
-  mapping kit's crate ([`kits/spec-mapping/backend`](../../../kits/spec-mapping/backend))
+  mapping kit's crate ([`kits/spec-mapping/backend`](../../../../../kits/spec-mapping/backend))
   reads the components through (`ComponentCatalog`, the ports' `catalogue`);
   activity comes from
-  Insight ([`kits/insight/backend`](../../../kits/insight/backend)) through the ports'
+  Insight ([`kits/insight/backend`](../../../../../kits/insight/backend)) through the ports'
   `delivery::ComponentDelivery`.
 
 ## Where the rules are

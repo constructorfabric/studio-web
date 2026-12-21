@@ -991,7 +991,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // out of the shell (ADR-0079); a base kit by default. Its folder is
     // `kits/ide/` (the studio-theia gear, the crate ide-kit).
     include_str!("../../../kits/ide/kit.json"),
-    include_str!("builtin/components.kit.json"),
+    // The catalogue of our gears and the component registry. Its folder is
+    // `kits/components/`; its gear is studio-components-catalog.
+    include_str!("../../../kits/components/kit.json"),
     // From a build to a running environment (ADR-0071 §6): org-infrastructure
     // and product-releases' Releases, merged. Its folder is `kits/delivery/`.
     include_str!("../../../kits/delivery/kit.json"),

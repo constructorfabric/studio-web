@@ -3,7 +3,7 @@
 The catalogue graph: the GTS vocabulary of catalogue nodes and the store they
 are written to. Shared code, not a gear.
 
-[`../components_catalog`](../components_catalog) (studio-components-catalog)
+[`../components_catalog`](../../../kits/components/backend/src/components_catalog) (studio-components-catalog)
 and [`kits/project-product`](../../../kits/project-product/backend/src/product) (studio-product) both keep their records here.
 Each registers the types-registry schemas of the node types it owns and reads
 and writes only those: the catalogue registers `gts::type_schemas`, the

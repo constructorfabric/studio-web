@@ -11,7 +11,7 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-components-catalog`. The
 product-level view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/components_catalog/`](../../studio-backend/src/components_catalog/).
+[`kits/components/backend/src/components_catalog/`](../../kits/components/backend/src/components_catalog/).
 
 ## Table of Contents
 
@@ -1145,4 +1145,4 @@ catalogue, which is compiled into that gear.
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/components_catalog/`](../../studio-backend/src/components_catalog/)
+- **Code**: [`kits/components/backend/src/components_catalog/`](../../kits/components/backend/src/components_catalog/)

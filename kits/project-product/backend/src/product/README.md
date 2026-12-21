@@ -39,7 +39,7 @@ This README is what you need to work in the directory.
   Gearbox engine published at `init` (`GearEngine`), a project's gear
   repository and picks (`ProjectGears`) and the gear writes (`GearWrites`:
   Declare it, Create a gear, Publish, a tag), which
-  [`components_catalog`](../../../../../studio-backend/src/components_catalog) asks for. The catalogue's
+  [`components_catalog`](../../../../components/backend/src/components_catalog) asks for. The catalogue's
   answer this gear reads, an organization's gear repository, is the same
   port's `OrganizationGearRepository`; no kit's crate names the other's.
 - An organization's plain explanations of gears (`/gear-explanations`) are

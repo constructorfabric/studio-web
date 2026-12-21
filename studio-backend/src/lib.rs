@@ -15,7 +15,10 @@ mod assembly; // studio-assembly: the gears this process linked, its build, its 
 mod audit; // the audit port: who did what, where and when, recorded through the audit kit's recorder
 mod catalog_graph; // the catalogue graph: node vocabulary + store, shared by the catalogue and the product
 mod clone_outcomes; // how a clone of a project's source went: a core port its writers record through (#1071)
-mod components_catalog; // connector to crates.io: catalogue our published gears + versions in the graph
+// studio-components-catalog: the catalogue of our gears and the component registry;
+// its files are the Components kit's already (#1201), still compiled here.
+#[path = "../../kits/components/backend/src/components_catalog/mod.rs"]
+mod components_catalog;
 mod composition; // which kits run in this deployment: the composition switch (ADR-0079 §5)
 mod connectors; // source connectors: driver plugins + tenant connection catalogue
 mod credstore_pg; // persistent credstore value store (issue #66)
@@ -498,7 +501,7 @@ mod operation_docs_tests {
         ("assembly", include_str!("assembly/rest.rs")),
         (
             "components_catalog",
-            include_str!("components_catalog/rest.rs"),
+            include_str!("../../kits/components/backend/src/components_catalog/rest.rs"),
         ),
         ("connectors", include_str!("connectors/rest.rs")),
         (

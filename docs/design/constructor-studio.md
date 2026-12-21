@@ -572,7 +572,7 @@ Design: [studio-components-catalog](studio-components-catalog.md)
 
 ##### Responsibility scope
 
-`studio-backend/src/components_catalog/`: crates.io sync (`cratesio.rs`, `sync_task.rs`), components, versions, types, field schemas, profiles and activity; what the Gearbox engine knows about each gear, read through `cpt-studio-component-product`'s port; the components, profiles, code dependencies and engine completion `cpt-studio-component-spec-mapping` matches against, through `port::ComponentCatalog`; the roadmap board (`roadmap.rs`), served to `cpt-studio-component-reports` through `port::RoadmapCatalog`. Routes under `/studio-components-catalog/v1`.
+`kits/components/backend/src/components_catalog/`: crates.io sync (`cratesio.rs`, `sync_task.rs`), components, versions, types, field schemas, profiles and activity; what the Gearbox engine knows about each gear, read through `cpt-studio-component-product`'s port; the components, profiles, code dependencies and engine completion `cpt-studio-component-spec-mapping` matches against, through `port::ComponentCatalog`; the roadmap board (`roadmap.rs`), served to `cpt-studio-component-reports` through `port::RoadmapCatalog`. Routes under `/studio-components-catalog/v1`.
 
 ##### Responsibility boundaries
 
