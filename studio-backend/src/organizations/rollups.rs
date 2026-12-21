@@ -335,18 +335,48 @@ impl Sources {
         // listing of its projects and then their rows (themselves read side
         // by side), and an organization with several waited on each in turn.
         // Bounded, because every one of them fans out further.
+        //
+        // Each workspace's rows are the ones `GET /rollups?workspace_id=`
+        // keeps for this caller ([`Self::answer`]): the projects table and
+        // the Overview share them for [`ROLLUPS_KEPT_FOR`], where the Overview
+        // read every workspace again (studio-web#1077).
         use futures_util::StreamExt;
         let team = team.as_ref();
         futures_util::stream::iter(workspaces)
             .map(|(workspace_id, workspace_name)| {
-                self.workspace(ctx, workspace_id, workspace_name, team)
+                self.workspace_kept(ctx, workspace_id, workspace_name, team)
             })
             .buffered(PARALLEL_WORKSPACES)
-            .collect::<Vec<Vec<Rollup>>>()
+            .collect::<Vec<Arc<Vec<Rollup>>>>()
             .await
-            .into_iter()
-            .flatten()
+            .iter()
+            .flat_map(|rows| rows.iter().cloned())
             .collect()
+    }
+
+    /// [`Self::workspace`] as `GET /rollups?workspace_id=` keeps it for this
+    /// caller ([`Self::answer`]).
+    async fn workspace_kept(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        workspace_name: String,
+        team: Option<&TeamBasis>,
+    ) -> Arc<Vec<Rollup>> {
+        let key = (
+            RollupScope::Workspace(workspace_id),
+            ctx.subject_id(),
+            ctx.subject_tenant_id(),
+        );
+        self.kept
+            .get_or_read(key, move || async move {
+                Ok::<_, std::convert::Infallible>(
+                    self.workspace(ctx, workspace_id, workspace_name, team)
+                        .await,
+                )
+            })
+            .await
+            .unwrap_or_else(|never| match never {})
     }
 
     /// A workspace's row, then one row per project in it.

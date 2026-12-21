@@ -396,6 +396,38 @@ async fn an_organization_is_counted_once_per_workspace_not_once_per_project() {
 }
 
 #[tokio::test]
+async fn the_overview_reads_no_workspace_the_projects_table_just_read() {
+    // studio-web#1077: the Overview's rows are the projects table's, kept
+    // for the same caller, not every workspace read again.
+    let counted = Arc::new(Counted::default());
+    let sources = sources(&counted);
+    let ctx = ctx();
+    let table = sources.answer(&ctx, RollupScope::Workspace(WS_1)).await;
+    assert_eq!(counted.batches.load(Ordering::SeqCst), 3);
+
+    let rows = sources.organization_with(&ctx, ORG, None).await;
+    assert_eq!(projects(&rows).len(), 8);
+    assert_eq!(
+        counted.batches.load(Ordering::SeqCst),
+        2 * 3,
+        "only the workspace the table had not read is read, once per source"
+    );
+    let kept: Vec<&Rollup> = rows
+        .iter()
+        .filter(|r| r.id == WS_1 || r.parent_id == Some(WS_1))
+        .collect();
+    assert_eq!(
+        format!("{kept:?}"),
+        format!("{:?}", table.iter().collect::<Vec<_>>()),
+        "the same rows"
+    );
+
+    // And the other way round: the table finds the Overview's.
+    let _ = sources.answer(&ctx, RollupScope::Workspace(WS_2)).await;
+    assert_eq!(counted.batches.load(Ordering::SeqCst), 2 * 3);
+}
+
+#[tokio::test]
 async fn concurrent_rollup_requests_of_one_caller_share_one_read() {
     let counted = Arc::new(Counted::default());
     let sources = sources(&counted);
