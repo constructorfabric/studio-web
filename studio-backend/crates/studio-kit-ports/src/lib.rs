@@ -38,6 +38,11 @@
 //! - [`tasks`]: the background-work contract (a [`tasks::TaskHandler`] and
 //!   its process-wide registry) and the queue's client traits
 //!   ([`tasks::TaskQueue`], [`tasks::RecentRuns`]) as the ClientHub has them;
+//! - [`creation`]: the creation-step port -- a kit's step of a project's
+//!   creation ([`creation::CreationStep`]) and a field its configuration
+//!   starts with ([`creation::CreationField`]), run by the core on its proof
+//!   of the project's organization, with the run's plan
+//!   ([`creation::Plan`]);
 //! - [`connectors`]: the connector-driver port -- a kit's driver of a
 //!   provider ([`connectors::ProviderDriver`], [`connectors::register_drivers`])
 //!   and the model-provider keys a caller reaches through AI connections
@@ -211,6 +216,7 @@ pub mod cli;
 pub mod clones;
 pub mod composition;
 pub mod connectors;
+pub mod creation;
 pub mod delivery;
 pub mod derived;
 pub mod documents;

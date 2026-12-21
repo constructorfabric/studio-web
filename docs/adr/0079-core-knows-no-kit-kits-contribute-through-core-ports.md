@@ -431,7 +431,7 @@ Three kit gears are still in `studio-backend/src/`: studio-documents (the Specs 
 | | `billing::sdk`, `crate::x` and the like in the catalogue's tests | not dependencies: fixtures the registry-readiness check reads as text |
 | Reached through gears-rust | account-management (`AccountManagementClient`), graph-storage, types-registry, credstore | a kit depends on those crates directly and resolves their clients on the ClientHub; no port. What the core decides on top of them (which store, whether a tenant's records are moved) stays behind the ports above |
 | Kit to kit | studio-documents → studio-product (`ProductProposals`, beside the already ported `DeclarationFile`, `PullRequestText`, `ProjectFiles`); studio-components-catalog → studio-product (`Products`, `GearScaffolds`, `GearDeclarations`, `GearContributions`, `NewGear`, `Gearbox`, `CorpusSource`, `GearConfig`, `declaration_manifest`, `engine`, `with_gear_roots`); studio-components-catalog → studio-documents (`CapabilityVocabulary`, `builtin_vocabulary`, `DOCUMENT_TYPE`); studio-product → studio-documents (`SpecTexts`, `SpecText`); studio-product → studio-components-catalog (`Registry`) | neutral contract traits (below) |
-| Left for the moves | the project-status contribution (`StatusContributor`, `StatusPart`, `StatusSource`, `FindingFacts`, `ModelFacts`, `spec_queues`, `product_record_facts`); the connector service a gear writes repositories through (`Connectors`, `ConnectorService`, `Repository`, `create_repository`, `FileToWrite`, `GearRepositorySource`, ownership's `Holders`, `Tree`, `within`); the product's writes to a project's configuration (`fold_gear_repo`, `gears_source`, `publish_source`, `set_gears_here`); the domain-model port's scoped list and in-memory double (`DomainObjects::list_in`, `in_memory`); the kit registry's assembly strategies (product); `mcp::tools_by_gear` (catalogue) | ports of their own, each in the change that moves the gear needing it; project creation (`CreationStep` and the rest) is hardened on its own |
+| Left for the moves | the project-status contribution (`StatusContributor`, `StatusPart`, `StatusSource`, `FindingFacts`, `ModelFacts`, `spec_queues`, `product_record_facts`); the connector service a gear writes repositories through (`Connectors`, `ConnectorService`, `Repository`, `create_repository`, `FileToWrite`, `GearRepositorySource`, ownership's `Holders`, `Tree`, `within`); the product's writes to a project's configuration (`fold_gear_repo`, `gears_source`, `publish_source`, `set_gears_here`); the domain-model port's scoped list and in-memory double (`DomainObjects::list_in`, `in_memory`); the kit registry's assembly strategies (product); `mcp::tools_by_gear` (catalogue) | ports of their own, each in the change that moves the gear needing it; project creation (`CreationStep` and the rest) is the creation-step port (below) |
 
 **Derived views** (`studio_kit_ports::derived`). The framework stays the core's: how a
 view's state and rows are kept (gear-held domain objects, ADR-0066 §8a), the
@@ -461,6 +461,20 @@ objects and moved there tenant by tenant. A gear asks for its store with
 the graph or in-memory store, wraps it in the model's, and registers it with the start-up
 sweep, so a gear holds one handle and names neither store. With no core linked it is a
 `MemorySink`.
+
+**Creation steps** (`studio_kit_ports::creation`). A kit's gear does a step of a
+project's creation (`repository`, `scaffold`, `prd`) and fills a field its
+configuration starts with (`stages`) through the port, not the core's
+`organizations::port`: `CreationStep` and `CreationField` (collected by `inventory`, as
+the core's registry already collected them), `CreationStepRun`, `CreationFieldSource`,
+the run's plan (`Plan` and its parts), `MadeRepo`, `StepDone`, `StepError` and `retry`
+move into the port, and the core re-exports them. The core keeps the order of the
+steps (their keys are the run's recorded progress), which gear does each, and the
+scope a step acts in: `CreationStepRun::run` takes a `Reached` the core makes for the
+organization the project is created in, reached as studio-organizations' service
+(Amendment 3), where a step used to build that service context from the plan's ids
+(`creation_service_ctx` leaves the port). A field is still read as the caller, with
+their bearer.
 
 **How kits depend on each other** (decided by the owner, 2026-12-21; holds for every
 kit-to-kit dependency from now on):
@@ -513,7 +527,7 @@ source's repository as the Project Git kit's ingest does (`ConnectionCatalog`,
 `SourceHosts`). Its Overview block, rollup counts, Inbox source, organization tree,
 route claims and source connections come through the ports. studio-documents names the
 core only for `object_store` and the utilities its crate copies, project creation's
-steps and test fixtures; its records are kept in their organization as the `acting` of
+steps (since moved to the creation-step port) and test fixtures; its records are kept in their organization as the `acting` of
 the core's proof (`reach::reach_organization_of`), no longer the core's `in_org_of`.
 
 **Pending:** the contracts and ports the product and catalogue gears need, then the

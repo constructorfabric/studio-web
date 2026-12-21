@@ -1,19 +1,20 @@
-//! The documents kit's part of a project's creation (the core's project
-//! creation port, ADR-0079 §4): the PRD written from the brief, and the
+//! The documents kit's part of a project's creation (the creation-step port,
+//! `studio_kit_ports::creation`, ADR-0079 §4): the PRD written from the brief, and the
 //! stages the workspace's catalogue marks required, which the project's
 //! configuration starts with.
 
 use async_trait::async_trait;
 use axum::http::HeaderValue;
 use serde_json::Value;
+use studio_kit_ports::creation::{
+    CreationField, CreationFieldSource, CreationStep, CreationStepRun, MadeRepo, Plan, StepDone,
+    StepError, retry,
+};
+use studio_kit_ports::reach::Reached;
 use toolkit::client_hub::ClientHub;
 use uuid::Uuid;
 
 use super::port::ProjectDocuments;
-use crate::organizations::port::{
-    CreationField, CreationFieldSource, CreationStep, CreationStepRun, MadeRepo, Plan, StepDone,
-    StepError, creation_retry as retry, creation_service_ctx as service_ctx,
-};
 
 inventory::submit! {
     CreationStep {
@@ -39,6 +40,7 @@ impl CreationStepRun for PrdStep {
         &self,
         hub: &ClientHub,
         plan: &Plan,
+        org: &Reached,
         _repo: Option<&MadeRepo>,
     ) -> Result<StepDone, StepError> {
         let Some(p) = plan.prd.as_ref() else {
@@ -47,10 +49,11 @@ impl CreationStepRun for PrdStep {
         let documents = hub.get::<dyn ProjectDocuments>().map_err(|_| {
             StepError::Fail("studio-documents is not in this deployment".to_string())
         })?;
-        // The workspace's document types are read too: the organization's scope.
-        let ctx = service_ctx(plan.organization_id)?;
+        // The workspace's document types are read too: the organization's
+        // scope, as the core's proof of it has the service acting there.
+        let ctx = org.acting();
         if documents
-            .has_document(&ctx, plan.workspace_id, plan.project_id, "prd")
+            .has_document(ctx, plan.workspace_id, plan.project_id, "prd")
             .await
             .map_err(|e| retry("the project's documents cannot be read", e))?
         {
@@ -58,7 +61,7 @@ impl CreationStepRun for PrdStep {
         }
         documents
             .create_answered(
-                &ctx,
+                ctx,
                 plan.workspace_id,
                 plan.project_id,
                 "prd",

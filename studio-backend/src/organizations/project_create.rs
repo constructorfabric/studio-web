@@ -50,116 +50,12 @@ pub const TASK_TYPE: &str = "organizations.project_create";
 /// The tenant type a project is.
 const PROJECT_TENANT_TYPE: &str = super::sdk::PROJECT_TENANT_TYPE;
 
-/// One repository picked as a source, with the tenant holding its connection
-/// (checked at enqueue: the organization's own, not personal).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SourcePick {
-    pub connection_id: Uuid,
-    pub holder: Uuid,
-    /// `owner/name`.
-    pub full_path: String,
-    pub clone_url: String,
-    #[serde(default)]
-    pub branch: Option<String>,
-}
-
-/// The repository the project's gears go to: made, or one that exists.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RepositoryPlan {
-    pub connection_id: Uuid,
-    pub holder: Uuid,
-    /// `new` or `existing`.
-    pub mode: String,
-    /// For `new`: its name, the account it goes under, whether that is an
-    /// organization, and whether it is private.
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub owner: Option<String>,
-    #[serde(default)]
-    pub is_org: bool,
-    #[serde(default)]
-    pub private: bool,
-    /// For `existing`.
-    #[serde(default)]
-    pub full_path: Option<String>,
-    #[serde(default)]
-    pub clone_url: Option<String>,
-    #[serde(default)]
-    pub default_branch: Option<String>,
-}
-
-/// A starter gear written into the repository (`POST /projects/{id}/scaffold`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ScaffoldPlan {
-    pub slug: String,
-    #[serde(default)]
-    pub app_title: Option<String>,
-    #[serde(default)]
-    pub problem: Option<String>,
-    #[serde(default)]
-    pub parent_dir: Option<String>,
-    #[serde(default)]
-    pub gear_kind: Option<String>,
-    #[serde(default)]
-    pub plugin_host: Option<String>,
-    #[serde(default)]
-    pub plugin_spec: Option<String>,
-    #[serde(default)]
-    pub open_pr: bool,
-}
-
-/// The PRD written from the brief: the answer to its first question.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrdPlan {
-    pub title: String,
-    pub answer: String,
-}
-
-/// A kit the project asks for.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KitPick {
-    pub slug: String,
-    #[serde(default)]
-    pub version: Option<String>,
-}
-
-/// What was approved when the run was asked for: the run's payload.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Plan {
-    /// Who asked. Recorded as the PRD's author; the steps act as the service.
-    pub asked_by: Uuid,
-    pub organization_id: Uuid,
-    pub workspace_id: Uuid,
-    /// Chosen when the run was asked for, so a repeated step finds the tenant.
-    pub project_id: Uuid,
-    pub name: String,
-    /// The fields `project.config` starts with (`mode`, `brief`, `owner_id`,
-    /// `stages`, `status`, `type`).
-    pub config: Map<String, Value>,
-    #[serde(default)]
-    pub sources: Vec<SourcePick>,
-    #[serde(default)]
-    pub repository: Option<RepositoryPlan>,
-    #[serde(default)]
-    pub scaffold: Option<ScaffoldPlan>,
-    #[serde(default)]
-    pub prd: Option<PrdPlan>,
-    #[serde(default)]
-    pub kits: Vec<KitPick>,
-}
-
-impl Plan {
-    fn project_type_kit(&self) -> Option<&str> {
-        self.config.get("project_type_kit").and_then(Value::as_str)
-    }
-
-    /// The type the project is (ADR-0073): its type kit's subtype of
-    /// Project, as `project.config` `project_type_id` records it.
-    fn project_type_id(&self) -> Option<&str> {
-        self.config.get("project_type_id").and_then(Value::as_str)
-    }
-}
+/// The run's plan and what a step answers: the creation-step port's shapes
+/// (`studio_kit_ports::creation`), moved there so a kit's gear does a step
+/// (ADR-0079 Amendment 4).
+pub use studio_kit_ports::creation::{
+    KitPick, MadeRepo, Plan, PrdPlan, RepositoryPlan, ScaffoldPlan, SourcePick, StepError, retry,
+};
 
 /// The steps a plan takes, in order.
 pub fn steps_of(plan: &Plan) -> Vec<&'static str> {
@@ -195,16 +91,6 @@ pub struct StepRecord {
     pub state: String,
     #[serde(default)]
     pub detail: Option<String>,
-}
-
-/// The repository the repository step made or attached, for the steps after it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MadeRepo {
-    pub full_name: String,
-    pub clone_url: String,
-    pub default_branch: String,
-    pub connection_id: Uuid,
-    pub holder: Uuid,
 }
 
 /// The run's record: its result while it runs and when it ends.
@@ -268,23 +154,6 @@ impl Record {
         if let Some(s) = self.steps.iter_mut().find(|s| s.key == key) {
             s.state = state.to_string();
             s.detail = Some(detail);
-        }
-    }
-}
-
-/// Why a step stopped.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StepError {
-    /// Might work on the next attempt: a provider or a gear that is down.
-    Retry(String),
-    /// Will not work without a person: the plan cannot be carried out.
-    Fail(String),
-}
-
-impl StepError {
-    pub(crate) fn text(&self) -> &str {
-        match self {
-            StepError::Retry(t) | StepError::Fail(t) => t,
         }
     }
 }
@@ -378,11 +247,6 @@ pub fn service_ctx(tenant: Uuid) -> Result<SecurityContext, StepError> {
         .token_scopes(vec!["*".to_owned()])
         .build()
         .map_err(|e| StepError::Fail(format!("cannot build the service context: {e}")))
-}
-
-/// A step that might work on the next attempt: `what` failed with `e`.
-pub fn retry(what: &str, e: impl std::fmt::Display) -> StepError {
-    StepError::Retry(format!("{what}: {e}"))
 }
 
 /// Two spellings of one repository URL are one source.

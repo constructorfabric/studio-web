@@ -3,12 +3,12 @@
 //! made or attached, and a starter gear written into it.
 
 use async_trait::async_trait;
+use studio_kit_ports::reach::Reached;
 use toolkit::client_hub::ClientHub;
 
 use super::port::{GearScaffolds, NewGear, ProjectRepositories, RepositoryTarget, ScaffoldFailure};
 use crate::organizations::port::{
     CreationStep, CreationStepRun, MadeRepo, Plan, StepDone, StepError, creation_retry as retry,
-    creation_service_ctx as service_ctx,
 };
 
 inventory::submit! {
@@ -35,6 +35,7 @@ impl CreationStepRun for RepositoryStep {
         &self,
         hub: &ClientHub,
         plan: &Plan,
+        org: &Reached,
         _repo: Option<&MadeRepo>,
     ) -> Result<StepDone, StepError> {
         let Some(r) = plan.repository.as_ref() else {
@@ -43,8 +44,9 @@ impl CreationStepRun for RepositoryStep {
         let repos = hub
             .get::<dyn ProjectRepositories>()
             .map_err(|_| StepError::Fail("studio-product is not in this deployment".to_string()))?;
-        // The organization's connection, as the service in the organization.
-        let ctx = service_ctx(plan.organization_id)?;
+        // The organization's connection, as the service in the organization:
+        // the core's proof of it.
+        let ctx = org.acting().clone();
         let made_from = |t: RepositoryTarget, clone_url: Option<String>| MadeRepo {
             clone_url: clone_url.unwrap_or_else(|| format!("https://github.com/{}", t.repo)),
             full_name: t.repo,
@@ -109,6 +111,7 @@ impl CreationStepRun for ScaffoldStep {
         &self,
         hub: &ClientHub,
         plan: &Plan,
+        org: &Reached,
         repo: Option<&MadeRepo>,
     ) -> Result<StepDone, StepError> {
         let Some(s) = plan.scaffold.as_ref() else {
@@ -124,7 +127,7 @@ impl CreationStepRun for ScaffoldStep {
         let scaffolds = hub
             .get::<dyn GearScaffolds>()
             .map_err(|_| StepError::Fail("studio-product is not in this deployment".to_string()))?;
-        let ctx = service_ctx(plan.organization_id)?;
+        let ctx = org.acting().clone();
         let target = RepositoryTarget {
             tenant: repo.holder,
             connection_id: Some(repo.connection_id),

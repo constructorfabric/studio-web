@@ -46,16 +46,13 @@ impl ProjectsOf for TenantTreeProjects {
 /// block on an organization's Overview, and what it is given to compute it.
 pub use super::blocks::*;
 /// The project creation port (ADR-0079 §4): the steps and configuration
-/// fields a kit's gear registers for a new project.
-pub use super::creation_port::{
-    CreationField, CreationFieldSource, CreationStep, CreationStepRun, StepDone,
-};
+/// fields a kit's gear registers for a new project
+/// (`studio_kit_ports::creation`).
+pub use super::creation_port::{CreationStep, CreationStepRun, StepDone};
 /// Which parts of a project's status and delivery path a kit owns (ADR-0079
 /// §4): what a kit's gear registers so the core names no kit.
 pub use super::kit_parts::{PathStage, ProjectKitParts, path_on, stage as path_stage};
-pub use super::project_create::{
-    MadeRepo, Plan, StepError, retry as creation_retry, service_ctx as creation_service_ctx,
-};
+pub use super::project_create::{MadeRepo, Plan, StepError, retry as creation_retry};
 /// The project status port (ADR-0079 §4): what a kit's gear registers to
 /// say its facts about a project's status and delivery path.
 pub use super::status::{BuildFacts, Pull};
