@@ -9,7 +9,7 @@ const { service, accounts, cache, bridge, openPlace, live, invitations } = vi.ho
     getWorkspaces: (p: { organizationId: string }) => ({ key: ['workspaces', p.organizationId] }),
   },
   cache: { invalidate: vi.fn(() => Promise.resolve()) },
-  bridge: { id: 'bridge' },
+  bridge: { id: 'bridge', executeActionsChain: vi.fn() },
   openPlace: vi.fn(),
   live: { matches: null as null | ((event: unknown) => boolean), refresh: null as null | (() => void) },
   invitations: { value: [] as unknown[] | Error },
@@ -89,6 +89,7 @@ beforeEach(() => {
   plan = withVendors;
   cache.invalidate.mockClear();
   openPlace.mockClear();
+  bridge.executeActionsChain.mockClear();
   invitations.value = [invited];
   service.invitations = () => ({
     fetch: () => (invitations.value instanceof Error ? Promise.reject(invitations.value) : Promise.resolve({ items: invitations.value, total: 1 })),
@@ -300,8 +301,9 @@ describe("where the company's project goes", () => {
     await waitFor(() => expect(row().querySelector('[data-invitation-workspace="invitation_workspace_used"]')).not.toBeNull());
     expect(bodies).toEqual([undefined]);
     expect(document.querySelector('[data-invitation-place]')).toBeNull();
-    // No workspace was made: the organization's list stands.
+    // No workspace was made: the organization's list stands, and the shell is told nothing.
     expect(cache.invalidate).not.toHaveBeenCalledWith({ key: ['workspaces', 'company'] });
+    expect(bridge.executeActionsChain).not.toHaveBeenCalled();
   });
 
   it('asks first when the company has none: a new workspace named after the vendor, editable', async () => {
@@ -324,6 +326,13 @@ describe("where the company's project goes", () => {
     // The new workspace joins the organization's list, and the project the workspace's.
     expect(cache.invalidate).toHaveBeenCalledWith({ key: ['workspaces', 'company'] });
     expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-1'] });
+    expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-new'] });
+    // The shell's workspace menu reads its own catalog: it is told of the new workspace.
+    expect(bridge.executeActionsChain).toHaveBeenCalledWith({
+      action: expect.objectContaining({
+        payload: { kind: 'created', workspace: { id: 'ws-new', name: 'Acme work' }, organizationId: 'company' },
+      }),
+    });
   });
 
   it('puts the project in a workspace the company has, when the person picks one', async () => {

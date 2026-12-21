@@ -24,13 +24,14 @@
  * `project_share_accept` and `project_share_decline` MCP tools. Only the organization's owners may read
  * the invitations: for anybody else the block draws nothing. On accept the
  * project lists of the workspace on screen and of the one the project goes to
- * are read again (and the organization's workspaces, when the accept made
- * one), and again when a run ends while the company's project is being made,
- * so the project shows up in its list.
+ * are read again, and again when a run ends while the company's project is
+ * being made, so the project shows up in its list. A workspace the accept made
+ * is published to the shell (`workspaces.publish`, `created`), which adds it
+ * to its workspace menu and makes it the current one.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { apiRegistry, useMfeBridge, useQueryCache } from '@gears-frontx/react';
+import { FRONTX_SCREEN_DOMAIN, apiRegistry, useMfeBridge, useQueryCache } from '@gears-frontx/react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -68,8 +69,10 @@ import {
 } from '@gears-frontx/ui-kit';
 import {
   AccountsApiService,
+  STUDIO_ACTION_WORKSPACES_PUBLISH,
   isWorkRunEnding,
   openPlace,
+  sendToHost,
   useHostChrome,
   useOrganization,
   useScreenLanguage,
@@ -230,10 +233,22 @@ function Invitations({
     [accounts, cache, workspaceId]
   );
 
-  /** The organization's workspaces, read again: an accept made one. */
-  const refreshWorkspaces = useCallback(() => {
-    void cache.invalidate(accounts().getWorkspaces({ organizationId: org.id }));
-  }, [accounts, cache, org.id]);
+  /**
+   * An accept made `workspace`: the organization's workspaces are read again,
+   * and the shell is told, whose workspace menu reads its own catalog rather
+   * than the cache. The shell makes a created workspace the current one.
+   */
+  const publishWorkspace = useCallback(
+    (workspace: { id: string; name: string }) => {
+      void cache.invalidate(accounts().getWorkspaces({ organizationId: org.id }));
+      sendToHost(bridge, {
+        type: STUDIO_ACTION_WORKSPACES_PUBLISH,
+        target: FRONTX_SCREEN_DOMAIN,
+        payload: { kind: 'created', workspace: { id: workspace.id, name: workspace.name }, organizationId: org.id },
+      });
+    },
+    [accounts, bridge, cache, org.id]
+  );
 
   // While a project accepted here is being made, a run's ending may be its creation.
   const waiting = read !== null && awaitingProject(read, answers);
@@ -265,7 +280,7 @@ function Invitations({
     });
     if (outcome.kind === 'accepted') {
       refreshProjects(outcome.workspace ? [outcome.workspace.id] : []);
-      if (outcome.workspace?.created) refreshWorkspaces();
+      if (outcome.workspace?.created) publishWorkspace(outcome.workspace);
     }
     reload();
   };
