@@ -498,6 +498,27 @@ kit-to-kit dependency from now on):
   specification texts and the registry's answer. They declare no `requires` on each
   other.
 
+**Implemented for studio-product** (2026-12-21), in ports 0.3.0: the contracts between
+the product and components kits, `gears` -- `GearEngine` (the Gearbox engine over the
+platform's corpus, with `CorpusSource`), `ProjectGears` (a project's gear repository and
+picks) and `GearWrites` (Declare it, Create a gear, Publish, a tag; each write on the
+core's proof of the tenant it acts in), answered by studio-product and read by the
+catalogue, and `OrganizationGearRepository` (on the organization's proof), answered by
+the catalogue and read by studio-product in place of the catalogue's `Registry`; the
+roles a project's sources carry and the config edits that move them (`source_roles`:
+`description_home`, `gears_source`, `publish_source`, `fold_gear_repo`,
+`set_gears_here`), which studio-product writes a project's config with through
+`sources`; the assembly strategies the kits provide (`assembly`: `ProvidedStrategy`,
+`STRATEGY_CONTRACTS`, the core's `AssemblyStrategies`, answered once through
+`inventory`); and the repository port (`repositories`: `Repositories`,
+`RepositoryAccess`, `FileToWrite`, `GearRepositorySource`), the core's connector
+service a kit writes code through, every call on the core's proof. studio-product keeps
+its explanations through `records::client_for` and puts its claimed routes on through
+`claims::RouteClaims`. Its service still writes through the core's `Repository`,
+`create_repository` and ownership rule, and its creation steps still build the
+service's context: both take the core's proof at the move, which threads it from the
+routes (`ProjectAccess::reach`), the runs (`reach_for_run`) and the creation run.
+
 **Implemented** (2026-12-21): the `derived` and `catalog_graph` ports with the core's
 answers, `records::{note_store, store_name}` and `gts_inventory::ProfileDeclaredType`, in
 the unreleased ports version (the same minor raise as the rest of it, `CHANGELOG.md`).

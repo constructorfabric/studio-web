@@ -402,6 +402,44 @@ The crate now also depends on `futures-util` and `gts`:
   `project::ProjectPathOwner`, `connectors::NotOwned`, and
   `overview::{STUCK_DAYS, median}`, moved from the core.
 
+For the product kit's crate (studio-product, ADR-0079 Amendment 4, #1201),
+all additions: the contracts between it and the components kit, and the
+core's ports it writes and reads through.
+
+- `gears`, contracts between kits, each answered on the ClientHub by the kit
+  that keeps the data and absent without it: `GearEngine` (the Gearbox
+  engine over the platform's corpus: its catalogue, facts, completion, a
+  checkout of a `CorpusSource`, and the layer that reads the gear
+  repositories in on the way into a route; `engine` and `with_gear_roots`
+  over the hub), `ProjectGears` (a project's gear repository and picks) and
+  `GearWrites` (Declare it, Create a gear, Publish and a tag, each write on
+  the core's proof of the tenant it acts in; every method provided and
+  refusing), answered by studio-product; `OrganizationGearRepository` (an
+  organization's gear repository, on the organization's proof), answered by
+  studio-components-catalog. With them `CorpusSource`, `DeclarationSpec`,
+  `NewGear`, `ScaffoldOutcome`, `ScaffoldFailure`, `OrganizationGearRepo`
+  and `declaration_manifest`, moved from studio-product.
+- `source_roles`: what a project's sources are for besides being cloned
+  (`description_home`, `publish_source`, `gears_source`) and the config
+  edits that move a role (`fold_gear_repo`, `set_gears_here`,
+  `mark_only`), moved from the core's `project_sources` (which re-exports
+  them).
+- `assembly`: the assembly strategies the kits provide (`ProvidedStrategy`,
+  `STRATEGY_CONTRACTS`, moved from the core's kit registry), read through
+  the core's `AssemblyStrategies` (`builtin`, `applying`, `not_installed`),
+  answered once by the core (`AssemblyStrategiesCore`, `inventory`); with no
+  core linked, no strategy and no refusal.
+- `repositories`: a repository read and written through the connection that
+  reaches it, for a kit's gear that writes code. `Repositories` (`open`,
+  `public`, `create`, `ensure_owned`, `locate`, `gear_repositories`, each
+  that uses a connection on the core's proof of the tenant it acts in), on
+  the ClientHub from the core's studio-connector, opens a `RepositoryAccess`
+  (the reads, a commit of many files, a branch, a pull request, a tag, an
+  issue, the clone credentials). `FileToWrite`, `OpenedPullRequest`,
+  `CreatedIssue` and `GearRepositorySource`, moved from the core's
+  connector (which re-exports them). A separate port, so `GitHostDriver`
+  does not grow.
+
 ## [0.2.0]
 
 The kit crates of wave 3 (#1201). A kit has to adapt to it, so the minor
