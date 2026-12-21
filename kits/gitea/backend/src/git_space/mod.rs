@@ -41,6 +41,7 @@ mod gitea_admin;
 mod model;
 mod prod;
 mod provider;
+mod runners;
 mod seed;
 mod service;
 mod task;

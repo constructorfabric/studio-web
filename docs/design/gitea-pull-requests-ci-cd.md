@@ -118,16 +118,47 @@ Delivery's `build_on_default` supplies the project default (ADR-0090 §4).
    `list_workflow_runs`. Never guess from the latest run. Check the SHA.
    Watch `list_workflow_jobs` and stream `workflow_job_log` into
    `build_log` with a saved offset per job attempt.
-4. Run lint and ADR-0091 tests in that workflow. Upload JUnit even on
-   failure. Only a trusted job gets a short-lived token bound to the
-   project, run, build and SHA. Its `build_start` callback resumes the
-   existing build directly at the BuildKit Job step. A retry returns that
-   Job. It cannot dispatch again. Allow rootless BuildKit in the runner
-   only by platform opt-in. Give untrusted changes no publishing secrets.
-5. Use `list_build_artifacts`, `download_link` and `download` on that
-   run. Ingest test results. Require successful checks and validate
-   `studio-build.json` against the expected product, revision and allowed
-   registry digests before publishing the Studio build status.
+4. Run lint and ADR-0091 tests. Treat JUnit as untrusted data. A signed
+   workflow event wakes the watcher. Poll the host when events are missing.
+   Use Studio's Gitea credential to check the run's repository, head SHA,
+   conclusion and exact workflow path. Match the workflow blob at that
+   SHA to Studio's recorded proposal. A modified workflow proves nothing.
+   Reject fork heads by default, including for previews.
+5. On success Studio starts the existing BuildKit Job. Read the product
+   description at the proven commit. Use Studio's build setup and publish
+   destination. Workflow inputs and uploaded files cannot select them.
+   No workflow calls Studio or receives a Studio token.
+
+### Runner deployment
+
+Set `STUDIO_RUNNER_CLUSTER_URL` to the HTTPS API of the environment cluster
+and mount its CA and bootstrap deployer token at `STUDIO_RUNNER_CLUSTER_CA_FILE`
+and `STUDIO_RUNNER_CLUSTER_TOKEN_FILE`. Set `STUDIO_RUNNER_IMAGE` and
+`STUDIO_RUNNER_JOB_IMAGE` to images pinned by digest. Use a Kubernetes
+job-pod runner and a job image containing the project's lint and test
+tools. Install the bootstrap policy first. Reserve the actions organization
+on the installation for the platform's mirrors. Provisioning verifies the
+checkout and artifact upload revisions, creating missing mirrors there.
+Removing a runner leaves its managed namespace because bootstrap permits
+deletion only for previews.
+
+### Trust boundary for runner builds
+
+Only platform administrators can enable rootless runner builds. To opt in,
+mount a file named after the organization UUID with a `.json` extension
+under `STUDIO_CI_ROBOTS_DIR`. Set `prefix` to the registry host and
+organization path, and `username` and `token` to that namespace's robot
+login. Reprovision to rotate or remove the two Studio registry secrets.
+Use a non-root job image with rootless BuildKit, Gearbox, Helm and jq.
+If the runtime cannot start rootless BuildKit under baseline admission,
+keep Studio builds enabled and omit the robot file. No runner
+pod is privileged. Provision a registry robot restricted to pushing into
+the organization's namespace. In Gitea 28.4 a same-repository branch can
+read organization Actions secrets. A branch writer can therefore push
+images into that namespace. Forks receive no secrets. Never expose a
+cluster credential or the installation signing secret. Require the run's
+`studio-build.json` to match the head SHA and verify each digest against
+the registry manifest for the SHA tag before deploying by digest.
 
 ## E. Delivery and previews
 

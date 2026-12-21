@@ -168,6 +168,19 @@ pub enum SpaceRefusal {
 /// The kit that provides organizations' Git spaces on the installation's Git.
 #[async_trait]
 pub trait GitSpaceProvider: Send + Sync + 'static {
+    fn ci_host(&self) -> Option<Box<dyn crate::ci::CiHost>> {
+        None
+    }
+    async fn ci_runner(
+        &self,
+        _ctx: &SecurityContext,
+        _org: Uuid,
+        _action: RunnerAction,
+    ) -> Result<RunnerStatus, SpaceRefusal> {
+        Err(SpaceRefusal::Invalid(
+            "This provider has no CI runners".into(),
+        ))
+    }
     /// The providing kit's slug: the core answers a space as unavailable to
     /// an organization the kit does not apply to, and opens
     /// [`SpaceCatalogue`] only while the kit runs in this deployment.
@@ -258,6 +271,9 @@ pub struct CatalogueConnection {
 /// administrator's request, or the provisioning run in that organization).
 #[async_trait]
 pub trait SpaceCatalogue: Send + Sync + 'static {
+    async fn keep_runner_registration(&self, _org: &Reached, _token: &str) -> anyhow::Result<()> {
+        anyhow::bail!("runner registration is unavailable")
+    }
     /// The Git space ledger ([`LEDGER_TYPE`] on the platform's root) and its
     /// version; `None` when it was never written.
     async fn ledger(&self) -> anyhow::Result<Option<(serde_json::Value, i64)>>;
@@ -329,4 +345,25 @@ pub trait SpaceCatalogue: Send + Sync + 'static {
     /// The organization `scope` belongs to, as `ctx` reaches it; `None` when
     /// the caller does not reach it.
     async fn organization_of(&self, ctx: &SecurityContext, scope: Uuid) -> Option<Uuid>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunnerAction {
+    Status,
+    Provision,
+    Remove,
+}
+/// Exact revisions mirrored before a runner receives work.
+pub const MIRRORED_ACTIONS: [(&str, &str); 2] = [
+    ("checkout", "11d5960a326750d5838078e36cf38b85af677262"),
+    (
+        "upload-artifact",
+        "ea165f8d65b6e75b540449e92b4886f43607fa02",
+    ),
+];
+#[derive(Debug)]
+pub struct RunnerStatus {
+    pub namespace: String,
+    pub ready: bool,
+    pub registered: usize,
 }

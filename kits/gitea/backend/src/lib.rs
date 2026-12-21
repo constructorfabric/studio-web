@@ -125,3 +125,5 @@ mod registration_tests {
         assert_eq!(studio_kit_ports::org::ci_kit(super::CI), Some(super::KIT));
     }
 }
+
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-gitea") }

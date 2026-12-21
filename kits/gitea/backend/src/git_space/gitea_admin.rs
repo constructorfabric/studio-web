@@ -117,7 +117,7 @@ impl GiteaAdmin {
         format!("{}/api/v1{path}", self.root)
     }
 
-    fn req(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+    pub(super) fn req(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         self.http
             .request(method, self.url(path))
             .header("Authorization", format!("token {}", self.token))

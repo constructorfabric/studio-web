@@ -104,6 +104,9 @@ pub(super) async fn receive(
         .into_iter()
         .find(|c| c.id == space.connection_id && c.provider == provider.provider())
         .ok_or_else(refused)?;
+    if matches!(header("x-gitea-event"), "workflow_run" | "workflow_job") {
+        studio_kit_ports::ci::WAKE.notify_waiters();
+    }
     let queue = spaces
         .0
         .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))

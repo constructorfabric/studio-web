@@ -350,3 +350,21 @@ fn a_build_of_several_components_keeps_each_chart() {
     };
     assert!(record(&bad, "p1", None, "alice", now, None).is_err());
 }
+
+#[test]
+fn junit_data_is_counted_without_expanding_entities() {
+    use std::io::Write as _;
+    let archive = |xml: &str| {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        w.start_file("unit/junit.xml", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        w.write_all(xml.as_bytes()).unwrap();
+        w.finish().unwrap().into_inner()
+    };
+    let result=junit_summary(&archive("<testsuite><testcase/><testcase><failure/></testcase><testcase><skipped/></testcase></testsuite>")).unwrap();
+    assert_eq!(
+        result,
+        serde_json::json!({"tests":3,"failed":1,"skipped":1})
+    );
+    assert!(junit_summary(&archive("<!DOCTYPE test><testsuite/>")).is_err());
+}

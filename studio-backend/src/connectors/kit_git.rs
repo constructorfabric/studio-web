@@ -415,6 +415,12 @@ impl SpaceCatalogue for ServiceCatalogue {
             .map(|_| ())
     }
 
+    async fn keep_runner_registration(&self, org: &Reached, token: &str) -> anyhow::Result<()> {
+        self.provider_kind()?;
+        self.service
+            .keep_platform_secret(&format!("studio-ci-runner-{}", org.tenant()), token)
+            .await
+    }
     async fn hook_secret(&self, reached: &Reached) -> anyhow::Result<String> {
         self.provider_kind()?;
         let key = format!("studio-git-hook-{}", reached.tenant());

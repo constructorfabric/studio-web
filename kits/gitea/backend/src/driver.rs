@@ -33,6 +33,7 @@
 //! token as the password under any user name; `oauth2` is what the session's
 //! credential helper and Studio's git proxy send already.
 
+mod ci;
 mod items;
 use async_trait::async_trait;
 use reqwest::StatusCode;
@@ -1258,6 +1259,36 @@ impl GitHostDriver for GiteaDriver {
         workflow: &str,
         git_ref: &str,
     ) -> anyhow::Result<()> {
+        self.dispatch_run(auth, repo_full_path, workflow, git_ref)
+            .await
+            .map(|_| ())
+    }
+
+    async fn create_empty_repository(
+        &self,
+        auth: &ConnectionAuth,
+        owner: Option<&str>,
+        is_org: bool,
+        name: &str,
+        private: bool,
+    ) -> anyhow::Result<CreatedRepository> {
+        self.make_repository(auth, owner, is_org, name, private, false)
+            .await
+    }
+}
+
+#[cfg(test)]
+#[path = "driver_tests.rs"]
+mod tests;
+
+impl GiteaDriver {
+    async fn dispatch_run(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        workflow: &str,
+        git_ref: &str,
+    ) -> anyhow::Result<Option<i64>> {
         let path = repo_path(repo_full_path)?;
         let workflow = workflow.trim();
         if workflow.is_empty() || workflow.contains('/') {
@@ -1287,23 +1318,8 @@ impl GitHostDriver for GiteaDriver {
                 run,
                 "studio-connector: Gitea started a workflow run"
             );
+            return Ok(Some(run));
         }
-        Ok(())
-    }
-
-    async fn create_empty_repository(
-        &self,
-        auth: &ConnectionAuth,
-        owner: Option<&str>,
-        is_org: bool,
-        name: &str,
-        private: bool,
-    ) -> anyhow::Result<CreatedRepository> {
-        self.make_repository(auth, owner, is_org, name, private, false)
-            .await
+        Ok(None)
     }
 }
-
-#[cfg(test)]
-#[path = "driver_tests.rs"]
-mod tests;

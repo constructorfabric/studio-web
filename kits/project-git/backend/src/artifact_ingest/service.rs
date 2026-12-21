@@ -2714,16 +2714,57 @@ impl IngestService {
             let last = batch.len() < PER_PAGE as usize;
             outputs += batch.len();
             for a in batch {
-                if a.name == super::builds::MANIFEST_ARTIFACT && !a.expired && a.run_id.is_some() {
+                // Gitea publishes only through the delivery watcher after it
+                // matched the pinned workflow, commit and registry digests.
+                if provider != "gitea"
+                    && a.name == super::builds::MANIFEST_ARTIFACT
+                    && !a.expired
+                    && a.run_id.is_some()
+                {
                     manifests.push(a.clone());
                 }
-                let node = gts::build_artifact_node(
+                let mut summary = None;
+                if provider == "gitea"
+                    && !a.expired
+                    && a.name.starts_with("junit-")
+                    && a.run_id.is_some()
+                    && a.size_in_bytes
+                        .is_some_and(|n| (0..=1_048_576).contains(&n))
+                {
+                    let read = async {
+                        let mut response = driver
+                            .download(
+                                &download_auth,
+                                repo_full_path,
+                                DownloadTarget::BuildArtifact(a.id),
+                            )
+                            .await?
+                            .error_for_status()?;
+                        let mut data = Vec::new();
+                        while let Some(chunk) = response.chunk().await? {
+                            anyhow::ensure!(
+                                data.len() + chunk.len() <= 1_048_576,
+                                "JUnit archive too large"
+                            );
+                            data.extend_from_slice(&chunk);
+                        }
+                        super::builds::junit_summary(&data)
+                    };
+                    summary = tokio::time::timeout(std::time::Duration::from_secs(15), read)
+                        .await
+                        .ok()
+                        .and_then(Result::ok);
+                }
+                let mut node = gts::build_artifact_node(
                     source_scope,
                     &repo_id,
                     connector_id,
                     repo_full_path,
                     a,
                 );
+                if let Some(summary) = summary {
+                    node.value["junit"] = summary;
+                }
                 edges.push(gts::artifact_of_edge(&node.instance_id, &repo_id));
                 nodes.push(node);
             }

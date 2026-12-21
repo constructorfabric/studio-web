@@ -68,9 +68,19 @@ Reserve `studio-agent` and `service` for server-attested identities.
 **C. Wake sync on events.** Register a signed organization hook when Studio
 provisions the Git space. Keep the poller for missed or unavailable events.
 
-**D. Run CI.** Provision the organization's runners and generate the Git
-space workflow in `.gitea/workflows`. Track one run through lint, tests,
-image build and manifest ingestion. Keep ADR-0090 §6's build choices.
+**D. Run CI.** Pin Gitea 28.4.0 and use all six webhook families. Generate
+tests and lint under `.gitea/workflows`. Studio reads the completed run
+using its own connection after a signed event or poll. Require success,
+the expected repository, head SHA, workflow path and the recorded workflow
+blob at that SHA. Reject forks by default. Studio starts its own BuildKit
+Job from that commit and its stored configuration. The workflow receives
+no Studio token and never calls Studio. JUnit is data only.
+
+A platform administrator may instead permit rootless builds on runners.
+Use an organization-only registry robot. Anyone who can push a branch in
+the same repository can use that robot through a workflow. Forks receive
+no secrets. Verify the manifest SHA and digest against the registry's SHA
+tag, and deploy only the verified digest.
 
 **E. Deploy in Studio.** Delivery consumes the manifest. It owns previews,
 promotion and rollback. No cluster credential enters Gitea secrets.

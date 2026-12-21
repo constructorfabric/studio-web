@@ -1000,3 +1000,31 @@ async fn the_stand_gitea_answers_every_call_a_source_and_a_snapshot_make() {
         .unwrap();
     }
 }
+
+#[tokio::test]
+async fn ci_run_requires_the_blob_recorded_by_studio() {
+    use studio_kit_ports::ci::{CiHost, Proposal, Run};
+    let (base,_)=fake(|c|match c.path.as_str(){
+ "/api/v1/repos/acme/shop/actions/runs/12"=>ok(json!({"id":12,"path":"build.yml@refs/heads/main","head_sha":"abc","event":"workflow_dispatch","status":"completed","conclusion":"success"})),
+ "/api/v1/repos/acme/shop/contents/.gitea/workflows/build.yml"=>ok(json!({"type":"file","encoding":"base64","sha":"recorded","content":"YWJj"})),
+ _=>None
+ }).await;
+    let mut run = Run {
+        proposal: Proposal {
+            repo: "acme/shop".into(),
+            product: "shop".into(),
+            path: ".gitea/workflows/build.yml".into(),
+            blob: "recorded".into(),
+            runner_prefix: None,
+        },
+        id: 12,
+        sha: "abc".into(),
+        build: "build".into(),
+        tenant: uuid::Uuid::nil(),
+        connection: uuid::Uuid::nil(),
+    };
+    let d = driver();
+    assert_eq!(d.verified(&auth(&base), &run).await.unwrap(), Some(true));
+    run.proposal.blob = "different".into();
+    assert!(d.verified(&auth(&base), &run).await.is_err());
+}

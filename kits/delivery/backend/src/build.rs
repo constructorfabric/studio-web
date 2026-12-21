@@ -86,6 +86,8 @@ pub struct RepoRef {
 /// What Build puts on the queue.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildPayload {
+    #[serde(default)]
+    pub ci_run: Option<studio_kit_ports::ci::Run>,
     pub build_id: String,
     pub organization_id: Uuid,
     pub project_id: Uuid,
@@ -1364,6 +1366,16 @@ impl TaskHandler for BuildTask {
             }
         };
         match self.start(ctx, &p).await {
+            Ok(job)
+                if p.ci_run
+                    .as_ref()
+                    .is_some_and(|r| r.proposal.runner_prefix.is_some()) =>
+            {
+                TaskOutcome::done_with(
+                    "Verified runner image digests".to_owned(),
+                    serde_json::json!({"ci":job}),
+                )
+            }
             Ok(job) => TaskOutcome::done_with(
                 format!("building in {} as Job {job}", p.namespace),
                 serde_json::json!({ "job": job }),
@@ -1392,6 +1404,17 @@ impl TaskHandler for BuildTask {
 
 impl BuildTask {
     async fn start(&self, ctx: &TaskContext, p: &BuildPayload) -> anyhow::Result<String> {
+        if let Some(run) = &p.ci_run {
+            anyhow::ensure!(
+                run.build == p.build_id
+                    && p.git_ref.as_ref() == Some(&run.sha)
+                    && run.proposal.repo == p.repo.repo
+                    && run.connection == p.repo.connection_id
+                    && run.tenant == p.repo.tenant,
+                "CI run belongs to a different build"
+            );
+            super::ci::wait(&self.hub, ctx, run).await?;
+        }
         ctx.progress("reading the cluster's access").await;
         let (reader, from) = connection_reader(
             &self.hub,
@@ -1401,6 +1424,22 @@ impl BuildTask {
             p.connections_from,
         )
         .await?;
+        if let Some(run) = &p.ci_run
+            && run.proposal.runner_prefix.is_some()
+        {
+            let registry =
+                registry_access(&self.hub, &reader, from, p.registry_connection_id).await?;
+            let outcome = super::ci::published(&self.hub, ctx, p, run, &registry).await?;
+            record(
+                &self.hub,
+                &ctx.security,
+                p.organization_id,
+                p.project_id,
+                outcome,
+            )
+            .await?;
+            return Ok(format!("ci-{}", run.id));
+        }
         let access = cluster_access(&self.hub, &reader, from, p.connection_id).await?;
         let client = access.client().await?;
         let build_ns = p.job_namespace().to_owned();
@@ -3806,6 +3845,7 @@ mod tests {
 
     fn payload() -> BuildPayload {
         BuildPayload {
+            ci_run: None,
             build_id: "studio-0123456789ab".into(),
             organization_id: Uuid::nil(),
             project_id: Uuid::nil(),

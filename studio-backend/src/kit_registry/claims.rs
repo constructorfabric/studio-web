@@ -142,6 +142,9 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "connection_sign_in_start",
     // studio-connector: an organization's Git space in the installation Git
     // (ADR-0087), the platform's core, not a kit's.
+    "ci_runner_status",
+    "ci_runner_provision",
+    "ci_runner_remove",
     "git_space_status",
     "git_space_request",
     "git_space_requests",

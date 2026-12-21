@@ -1741,6 +1741,9 @@ response	DELETE /studio-environments/v1/images/{}/pin	state	String	always
 response	DELETE /studio-environments/v1/images/{}/pin	tags	Vec<String>	always
 response	DELETE /studio-environments/v1/previews/{}	run_id	Uuid	always
 response	DELETE /studio-environments/v1/registries/{}/repositories/{}/versions/{}	run_id	Uuid	always
+response	DELETE /studio-gitea/v1/runners	namespace	String	always
+response	DELETE /studio-gitea/v1/runners	ready	bool	always
+response	DELETE /studio-gitea/v1/runners	registered	u64	always
 response	DELETE /studio-user/v1/me/avatar	avatar_url	String	optional
 response	DELETE /studio-user/v1/me/avatar	created_at_epoch_ms	i64	always
 response	DELETE /studio-user/v1/me/avatar	display_name	String	optional
@@ -5456,6 +5459,9 @@ response	GET /studio-git/v1/sources	items.clone_path	String	always
 response	GET /studio-git/v1/sources	items.name	String	always
 response	GET /studio-git/v1/sources	items.target	String	optional
 response	GET /studio-git/v1/sources	total	u32	always
+response	GET /studio-gitea/v1/runners	namespace	String	always
+response	GET /studio-gitea/v1/runners	ready	bool	always
+response	GET /studio-gitea/v1/runners	registered	u64	always
 response	GET /studio-identity/v1/users	items	Vec<{}>	always
 response	GET /studio-identity/v1/users	items.display_name	String	optional
 response	GET /studio-identity/v1/users	items.email	String	optional
@@ -9521,6 +9527,9 @@ response	POST /studio-environments/v1/project-environments	updated_by	String	alw
 response	POST /studio-environments/v1/project-environments	warning_codes	Vec<String>	always
 response	POST /studio-environments/v1/project-environments	warnings	Vec<String>	always
 response	POST /studio-environments/v1/project-environments/{}/test	message	String	always
+response	POST /studio-gitea/v1/runners	namespace	String	always
+response	POST /studio-gitea/v1/runners	ready	bool	always
+response	POST /studio-gitea/v1/runners	registered	u64	always
 response	POST /studio-identity/v1/memberships/backfill	failed	i64	always
 response	POST /studio-identity/v1/memberships/backfill	recorded	i64	always
 response	POST /studio-insight/v1/components/metrics	bucket	String	optional
@@ -12377,6 +12386,7 @@ route	DELETE /studio-environments/v1/images/{}/pin
 route	DELETE /studio-environments/v1/previews/{}
 route	DELETE /studio-environments/v1/project-environments/{}
 route	DELETE /studio-environments/v1/registries/{}/repositories/{}/versions/{}
+route	DELETE /studio-gitea/v1/runners
 route	DELETE /studio-kits/v1/base-kits/{}
 route	DELETE /studio-kits/v1/kit-runtime/objects
 route	DELETE /studio-kits/v1/mna/findings/{}
@@ -12575,6 +12585,7 @@ route	GET /studio-events/v1/events
 route	GET /studio-events/v1/stream
 route	GET /studio-git/v1/sources
 route	GET /studio-git/v1/workspaces/{}/sources/{}/info/refs
+route	GET /studio-gitea/v1/runners
 route	GET /studio-identity/v1/users
 route	GET /studio-insight/v1/health
 route	GET /studio-kits/v1/catalog
@@ -12852,6 +12863,7 @@ route	POST /studio-environments/v1/project-environments
 route	POST /studio-environments/v1/project-environments/{}/test
 route	POST /studio-git/v1/workspaces/{}/sources/{}/git-receive-pack
 route	POST /studio-git/v1/workspaces/{}/sources/{}/git-upload-pack
+route	POST /studio-gitea/v1/runners
 route	POST /studio-identity/v1/memberships/backfill
 route	POST /studio-identity/v1/users/{}/assignment
 route	POST /studio-insight/v1/components/metrics

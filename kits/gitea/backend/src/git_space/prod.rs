@@ -52,6 +52,9 @@ impl ServiceBacking {
 
 #[async_trait]
 impl Backing for ServiceBacking {
+    async fn keep_runner_registration(&self, org: &Reached, token: &str) -> anyhow::Result<()> {
+        self.catalogue()?.keep_runner_registration(org, token).await
+    }
     async fn reconcile_hook(
         &self,
         reached: &Reached,

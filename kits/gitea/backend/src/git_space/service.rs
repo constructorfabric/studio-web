@@ -56,6 +56,9 @@ pub struct AdminAccess {
 /// one organization takes the core's proof of it.
 #[async_trait]
 pub trait Backing: Send + Sync {
+    async fn keep_runner_registration(&self, _org: &Reached, _token: &str) -> anyhow::Result<()> {
+        anyhow::bail!("runner registration unavailable")
+    }
     /// The ledger and its version; the default ledger and `None` when never
     /// written.
     async fn load(&self) -> anyhow::Result<(Ledger, Option<i64>)>;
@@ -622,6 +625,34 @@ impl GitSpaceService {
         .map_err(denied_error)
     }
 
+    pub async fn ci_runner(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        action: studio_kit_ports::git_space::RunnerAction,
+    ) -> Result<studio_kit_ports::git_space::RunnerStatus, Denied> {
+        use studio_kit_ports::git_space::RunnerAction;
+        if action != RunnerAction::Status {
+            self.require_admin(ctx).await?
+        } else if !self.authority.owns(ctx, org).await
+            && !self.authority.is_platform_admin(ctx).await
+        {
+            return Err(Denied::OwnerRequired);
+        }
+        let reached = self
+            .authority
+            .reach(ctx, org)
+            .await
+            .ok_or(Denied::NotFound)?;
+        let (_, owner) = self.ready_space(org).await?.ok_or(Refusal::NotFound)?;
+        let install = self.installation().await?.ok_or(Refusal::NoInstallation)?;
+        let access = self.backing.admin_access(&install).await?;
+        let admin = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
+        Ok(
+            super::runners::reconcile(&admin, self.backing.as_ref(), &reached, &owner, action)
+                .await?,
+        )
+    }
     async fn provision_steps(&self, reached: &Reached) -> anyhow::Result<GitSpaceRequest> {
         let org = reached.tenant();
         let (ledger, _) = self.backing.load().await?;

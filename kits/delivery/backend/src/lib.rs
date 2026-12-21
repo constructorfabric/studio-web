@@ -37,6 +37,7 @@
 // a copy of (a kit's crate names `studio-kit-ports` and external crates only,
 // ADR-0079): see each module's head.
 mod checkout; // a project source's checkout on this server, read with local git
+mod ci;
 mod connections; // the core's connection catalogue, through the ports
 mod git; // local git: a build's working copy, a file at a ref, a checkout's branches
 mod idempotency; // the `Idempotency-Key` header, as the routes document it

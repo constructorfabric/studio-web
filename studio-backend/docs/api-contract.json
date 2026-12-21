@@ -302,6 +302,24 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-gitea/v1/runners",
+      "operation_id": "studio_gitea.delete_ci_runner",
+      "tag": "StudioConnectors",
+      "summary": "Remove the organization CI runner and revoke its registrations as a platform administrator.",
+      "authenticated": true,
+      "responses": [
+        "CiRunnerStatusDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-kits/v1/base-kits/{kit_slug}",
       "operation_id": "studio_kits.delete_base_kit",
       "tag": "StudioKits",
@@ -3500,6 +3518,24 @@
       "errors": [
         "400",
         "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-gitea/v1/runners",
+      "operation_id": "studio_gitea.get_ci_runner",
+      "tag": "StudioConnectors",
+      "summary": "Read the organization runner registration and readiness.",
+      "authenticated": true,
+      "responses": [
+        "CiRunnerStatusDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "404",
         "500"
       ]
@@ -8137,6 +8173,24 @@
       "authenticated": false,
       "errors": [
         "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-gitea/v1/runners",
+      "operation_id": "studio_gitea.create_ci_runner",
+      "tag": "StudioConnectors",
+      "summary": "Provision the organization CI runner and mirrored actions as a platform administrator.",
+      "authenticated": true,
+      "responses": [
+        "CiRunnerStatusDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "404",
         "500"
       ]

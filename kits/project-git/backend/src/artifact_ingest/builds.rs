@@ -172,6 +172,43 @@ pub fn manifest_from_zip(bytes: &[u8]) -> anyhow::Result<String> {
     Ok(text)
 }
 
+/// Treat reports solely as untrusted data. Never extract files or expand
+/// entities, and bound both the number of entries and decompressed bytes.
+pub fn junit_summary(bytes: &[u8]) -> anyhow::Result<serde_json::Value> {
+    use quick_xml::{Reader, events::Event};
+    use std::io::Read as _;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
+    anyhow::ensure!(archive.len() <= 64, "too many JUnit files");
+    let (mut tests, mut failed, mut skipped) = (0, 0, 0);
+    let mut remaining = 4_194_304_u64;
+    for i in 0..archive.len() {
+        let file = archive.by_index(i)?;
+        if !file.name().ends_with(".xml") {
+            continue;
+        }
+        let mut xml = String::new();
+        let size = file.take(remaining + 1).read_to_string(&mut xml)? as u64;
+        remaining = remaining
+            .checked_sub(size)
+            .ok_or_else(|| anyhow::anyhow!("JUnit report too large"))?;
+        let mut reader = Reader::from_str(&xml);
+        loop {
+            match reader.read_event()? {
+                Event::Start(e) | Event::Empty(e) => match e.local_name().as_ref() {
+                    "testcase" => tests += 1,
+                    "failure" | "error" => failed += 1,
+                    "skipped" => skipped += 1,
+                    _ => {}
+                },
+                Event::DocType(_) => anyhow::bail!("JUnit DTD refused"),
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+    }
+    Ok(serde_json::json!({"tests":tests,"failed":failed,"skipped":skipped}))
+}
+
 /// Why a build is not recorded, or not started.
 #[derive(Debug)]
 pub enum BuildRefusal {

@@ -228,6 +228,7 @@ pub mod builds;
 pub mod catalog_graph;
 pub mod catalogue;
 pub mod checkout;
+pub mod ci;
 pub mod claims;
 pub mod cli;
 pub mod clones;

@@ -65,6 +65,7 @@ tracing = "0.1"
 utoipa = "5"
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
 # A CI run's artifact is a zip the build route opens.
+quick-xml = "0.42"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 # The gears `studio-git` and `studio-artifact-ingest` name in their `deps`,

@@ -424,11 +424,107 @@ async fn put_settings(
 }
 
 mod events;
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct CiRunnerStatusDto {
+    pub namespace: String,
+    pub ready: bool,
+    pub registered: u64,
+}
+
+async fn runner_status(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(spaces): Extension<GitSpaces>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<CiRunnerStatusDto>> {
+    let org = org_of(q.organization_id.as_deref())?;
+    let svc = spaces.get()?;
+
+    let result = svc
+        .ci_runner(&ctx, org, studio_kit_ports::git_space::RunnerAction::Status)
+        .await
+        .map_err(|d| answer(d, Some(org)))?;
+    Ok(Json(CiRunnerStatusDto {
+        namespace: result.namespace,
+        ready: result.ready,
+        registered: result.registered as u64,
+    }))
+}
+async fn runner_provision(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(spaces): Extension<GitSpaces>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<CiRunnerStatusDto>> {
+    let org = org_of(q.organization_id.as_deref())?;
+    let svc = spaces.get()?;
+    if !spaces.applies(&ctx, org, svc.kit()).await {
+        return Err(answer(SpaceRefusal::NotFound, Some(org)));
+    }
+    let result = svc
+        .ci_runner(
+            &ctx,
+            org,
+            studio_kit_ports::git_space::RunnerAction::Provision,
+        )
+        .await
+        .map_err(|d| answer(d, Some(org)))?;
+    Ok(Json(CiRunnerStatusDto {
+        namespace: result.namespace,
+        ready: result.ready,
+        registered: result.registered as u64,
+    }))
+}
+async fn runner_remove(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(spaces): Extension<GitSpaces>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<CiRunnerStatusDto>> {
+    let org = org_of(q.organization_id.as_deref())?;
+    let svc = spaces.get()?;
+
+    let result = svc
+        .ci_runner(&ctx, org, studio_kit_ports::git_space::RunnerAction::Remove)
+        .await
+        .map_err(|d| answer(d, Some(org)))?;
+    Ok(Json(CiRunnerStatusDto {
+        namespace: result.namespace,
+        ready: result.ready,
+        registered: result.registered as u64,
+    }))
+}
 pub fn register_routes(
     mut router: Router,
     openapi: &dyn OpenApiRegistry,
     hub: Arc<ClientHub>,
 ) -> Router {
+    router = OperationBuilder::get("/studio-gitea/v1/runners")
+        .operation_id("studio_gitea.get_ci_runner")
+        .summary("Read the organization runner registration and readiness.")
+        .description("Read the organization runner registration and readiness.")
+        .tag("StudioConnectors")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("organization_id", true, "The organization", "string")
+        .handler(runner_status)
+        .json_response_with_schema::<CiRunnerStatusDto>(openapi, StatusCode::OK, "Runner status")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+    router=OperationBuilder::post("/studio-gitea/v1/runners")
+ .operation_id("studio_gitea.create_ci_runner")
+ .summary("Provision the organization CI runner and mirrored actions as a platform administrator.").description("Provision the organization CI runner and mirrored actions as a platform administrator.").tag("StudioConnectors").authenticated()
+ .require_license_features::<License>([]).query_param_typed("organization_id",true,"The organization","string")
+ .handler(runner_provision).json_response_with_schema::<CiRunnerStatusDto>(openapi,StatusCode::OK,"Runner status")
+ .error_400(openapi).error_401(openapi).error_403(openapi).error_404(openapi).error_500(openapi).register(router,openapi);
+    router=OperationBuilder::delete("/studio-gitea/v1/runners")
+ .operation_id("studio_gitea.delete_ci_runner")
+ .summary("Remove the organization CI runner and revoke its registrations as a platform administrator.").description("Remove the organization CI runner and revoke its registrations as a platform administrator.").tag("StudioConnectors").authenticated()
+ .require_license_features::<License>([]).query_param_typed("organization_id",true,"The organization","string")
+ .handler(runner_remove).json_response_with_schema::<CiRunnerStatusDto>(openapi,StatusCode::OK,"Runner status")
+ .error_400(openapi).error_401(openapi).error_403(openapi).error_404(openapi).error_500(openapi).register(router,openapi);
     router = OperationBuilder::post("/studio-connector/v1/git-space/events")
         .operation_id("studio_connector.accept_git_space_event")
         .summary("Receive a signed Git space event")

@@ -204,6 +204,9 @@ without the portal; each step is the REST route the portal calls for it.
 | | `pull_request_review` | Review the expected head of a pull request. |
 | | `pull_request_comment` | Add a pull request discussion comment. |
 | | `pull_request_merge` | Merge the expected head when project policy and host protection allow it. |
+| | `ci_runner_status` | Read the organization runner registration and readiness. |
+| | `ci_runner_provision` | Provision the organization CI runner and mirrored actions as a platform administrator. |
+| | `ci_runner_remove` | Remove the organization CI runner and revoke its registrations as a platform administrator. |
 | | `pull_request_policy` | Read the project merge policy and whether the caller may change it. |
 | | `pull_request_policy_set` | Replace scoped merge rules (principal, effect, conditions) or change a legacy preset. |
 | | `project_connections` | the connections the project can read through |

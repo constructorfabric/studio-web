@@ -3484,20 +3484,48 @@ impl EnvironmentService {
             engine_repo,
             engine_rev: engine_rev.unwrap_or_default(),
         };
-        let text = workflow::render(&params)?;
+        let target = self
+            .hub
+            .get::<dyn studio_kit_ports::project::ProjectRepository>()
+            .map_err(|_| Refusal::Unavailable("project repository unavailable".into()))?
+            .repository(ctx, &project_key)
+            .await?;
+        let reader = self.gear_for(ctx, org, org).await?;
+        let id = target
+            .connection_id
+            .ok_or_else(|| Refusal::Invalid("repository connection missing".into()))?;
+        let source = super::connections::catalog(&self.hub)
+            .find(&reader, target.tenant, id)
+            .await
+            .ok_or_else(|| Refusal::Unavailable("repository connection unavailable".into()))?;
+        let gitea = source.provider == "gitea";
+        let robot = gitea && super::ci::rootless_allowed(org, &params.prefix)?;
+        let (path, text) = if gitea {
+            (
+                workflow::gitea_path(&params.product),
+                if robot {
+                    workflow::rootless(&params)?
+                } else {
+                    workflow::gitea(&params.product)?
+                },
+            )
+        } else {
+            (workflow::path(&params.product), workflow::render(&params)?)
+        };
+        let expected = text.clone();
         let written = files
             .write(
                 ctx,
                 &project_key,
                 &format!("studio/build-{}", params.product),
                 &[studio_kit_ports::product::DeclarationFile {
-                    path: workflow::path(&params.product),
+                    path: path.clone(),
                     content: text,
                 }],
                 &studio_kit_ports::product::PullRequestText {
                     message: format!("ci: build {} for {}", params.profile, env.name),
                     title: format!("Studio: build the product's {} profile for {}", params.profile, env.name),
-                    body: format!(
+                    body: if gitea{ "This workflow runs lint and tests without Studio credentials. Gitea prefers .gitea/workflows over .github/workflows. Check for displaced workflows before merging. Studio verifies the workflow and commit before starting BuildKit.".into() }else{format!(
                         "Proposed by Constructor Studio (ADR-0048). On every push to main it builds \
                          the `{}` profile with the Gearbox engine Studio runs, pushes the images \
                          and the chart under `{}`, and uploads `studio-build.json`, which Studio \
@@ -3505,14 +3533,39 @@ impl EnvironmentService {
                          ghcr.io works with the run's own token; another registry needs the \
                          repository secrets STUDIO_REGISTRY_USERNAME and STUDIO_REGISTRY_TOKEN.",
                         params.profile, params.prefix, env.name
-                    ),
+                    )},
                 },
                 true,
             )
             .await
             .map_err(|e| Refusal::Invalid(format!("the workflow could not be proposed: {e:#}")))?;
+        if gitea {
+            let (host, auth) = super::ci::open(&self.hub, &reader, target.tenant, id).await?;
+            let (blob, seen) = host
+                .file(&auth, &target.repo, &path, &written.branch)
+                .await?;
+            if seen != expected {
+                return Err(Refusal::Precondition(
+                    "CI_WORKFLOW_CHANGED",
+                    "the proposed workflow changed before it could be recorded".into(),
+                ));
+            }
+            self.update_bindings(ctx, project, |row| {
+                row.ci_workflows
+                    .retain(|w| w.repo != target.repo || w.product != params.product);
+                row.ci_workflows.push(studio_kit_ports::ci::Proposal {
+                    repo: target.repo.clone(),
+                    path: path.clone(),
+                    blob: blob.clone(),
+                    product: params.product.clone(),
+                    runner_prefix: robot.then(|| params.prefix.clone()),
+                });
+                Ok(())
+            })
+            .await?;
+        }
         Ok(WorkflowProposal {
-            path: workflow::path(&params.product),
+            path,
             branch: written.branch,
             pr_url: written.pr_url,
         })
@@ -3590,6 +3643,24 @@ impl EnvironmentService {
             .read::<BindingList>(ctx, project, BINDINGS_METADATA_TYPE)
             .await?
             .0;
+        let use_ci = match &bindings.build_configuration.build_on {
+            Some(place) => place.kind == "ci",
+            None => self.build_on_default(ctx, project).await == "ci",
+        };
+        if use_ci
+            && (research
+                || bindings
+                    .build_configuration
+                    .publish_to
+                    .as_ref()
+                    .and_then(|p| p.environment_id)
+                    .is_some_and(|id| id != environment))
+        {
+            return Err(Refusal::Precondition(
+                "CI_ENVIRONMENT_MISMATCH",
+                "Choose the configured cluster publish destination for CI".into(),
+            ));
+        }
         let own = bindings.build.clone();
         // The configuration secrets the Dockerfiles read while they build,
         // which this environment does not set: the build would fail at its
@@ -3881,7 +3952,11 @@ impl EnvironmentService {
         {
             refuse(e);
         }
-        let description_revision = description.as_ref().map(|d| d.revision);
+        let description_revision = if use_ci {
+            None
+        } else {
+            description.as_ref().map(|d| d.revision)
+        };
         if dry_run {
             let reader = self.gear_for(ctx, org, org).await?;
             let home = self
@@ -3997,7 +4072,65 @@ impl EnvironmentService {
             deployment_id: None,
             deploy_failure: None,
         };
+        let (ci_run, git_ref) = if use_ci {
+            let reader = self.gear_for(ctx, org, org).await?;
+            let (host, auth) =
+                super::ci::open(&self.hub, &reader, repo.tenant, connection_id).await?;
+            let revision = git_ref.as_deref().unwrap_or(&repo.branch);
+            let sha = host.resolve(&auth, &repo.repo, revision).await?;
+            let (_, gdl) = host.file(&auth, &repo.repo, &product_file, &sha).await?;
+            let product = workflow::product_id(&gdl)
+                .ok_or_else(|| Refusal::Invalid("commit has no product id".into()))?;
+            let proposal = bindings
+                .ci_workflows
+                .iter()
+                .find(|w| w.repo == repo.repo && w.product == product)
+                .ok_or_else(|| {
+                    Refusal::Precondition(
+                        "CI_WORKFLOW_MISSING",
+                        "Propose the Studio workflow for this product first".into(),
+                    )
+                })?
+                .clone();
+            let (blob, _) = host.file(&auth, &repo.repo, &proposal.path, &sha).await?;
+            if let Some(prefix) = &proposal.runner_prefix
+                && (prefix != &place.prefix || !super::ci::rootless_allowed(org, prefix)?)
+            {
+                return Err(Refusal::Precondition(
+                    "CI_RUNNER_BUILD_DISABLED",
+                    "Rootless publishing is not enabled for this registry path".into(),
+                ));
+            }
+            if blob != proposal.blob {
+                return Err(Refusal::Precondition(
+                    "CI_WORKFLOW_CHANGED",
+                    "The workflow differs from the recorded proposal. This commit is not proven."
+                        .into(),
+                ));
+            }
+            let id = host
+                .dispatch(&auth, &repo.repo, &proposal.path, revision)
+                .await?;
+            let run = studio_kit_ports::ci::Run {
+                proposal,
+                id,
+                sha: sha.clone(),
+                build: build_id.clone(),
+                tenant: repo.tenant,
+                connection: connection_id,
+            };
+            self.update_bindings(ctx, project, |row| {
+                row.ci_runs.insert(0, run.clone());
+                row.ci_runs.truncate(200);
+                Ok(())
+            })
+            .await?;
+            (Some(run), Some(sha))
+        } else {
+            (None, git_ref)
+        };
         let payload = build::BuildPayload {
+            ci_run,
             build_id: build_id.clone(),
             organization_id: org,
             project_id: project,
@@ -4020,7 +4153,11 @@ impl EnvironmentService {
             buildkit_image: build::buildkit_image(),
             records_in: Some(org),
             description_revision,
-            description_text: description.map(|d| d.text),
+            description_text: if use_ci {
+                None
+            } else {
+                description.map(|d| d.text)
+            },
             connections_from: env.project_id,
             own,
             source_refs: refs.git,
@@ -5128,9 +5265,22 @@ impl EnvironmentService {
             .await
             .map_err(|e| Refusal::Internal(format!("{e:#}")))?
             .ok_or_else(missing)?;
+        let bindings = self
+            .store
+            .read::<BindingList>(ctx, project, BINDINGS_METADATA_TYPE)
+            .await?
+            .0;
+        let mut ci_steps = Vec::new();
+        if let Some(run) = bindings.ci_runs.iter().find(|r| r.build == build_id) {
+            let reader = self.gear_for(ctx, org, org).await?;
+            ci_steps = super::ci::logs(&self.hub, &reader, run)
+                .await
+                .unwrap_or_default();
+        }
         // A build that failed as it started never had a pod: its record
         // says why, and is the whole log.
-        if let Some(log) = start_failure_log(&record) {
+        if let Some(mut log) = start_failure_log(&record) {
+            log.steps.splice(0..0, ci_steps);
             return Ok(log);
         }
         // A Research build runs on this server and in Research, never in an
@@ -5169,7 +5319,8 @@ impl EnvironmentService {
                 Err(e) => Err(e),
             };
             match found {
-                Ok(Some(steps)) => {
+                Ok(Some(mut steps)) => {
+                    steps.splice(0..0, ci_steps);
                     return Ok(BuildLog {
                         environment: env.name,
                         namespace,
@@ -5179,6 +5330,13 @@ impl EnvironmentService {
                 Ok(None) => {}
                 Err(e) => unreachable = Some(format!("{}: {e:#}", env.name)),
             }
+        }
+        if !ci_steps.is_empty() {
+            return Ok(BuildLog {
+                environment: "CI".into(),
+                namespace: String::new(),
+                steps: ci_steps,
+            });
         }
         Err(match unreachable {
             Some(why) => Refusal::Precondition("ENVIRONMENT_CLUSTER_UNREACHABLE", why),
