@@ -168,7 +168,9 @@ frame's nav slice). A realm that learns its project from the host in its
 root (`STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT`) makes a holder with
 `createProjectScope()`, passes it to the engines in `init.ts`, and `set`s it
 from the root, as the Specs kit's tab does (`kits/project-specs/mfe`,
-`src/scope.ts` and `SpecsRoot`).
+`src/scope.ts` and `SpecsRoot`) and Git collaboration's Artifacts
+(`kits/project-git/mfe`, `src/scope.ts` and `ArtifactsRoot`, with the
+organization).
 
 - **The artifact sync**, `@constructor-studio/mfe-shared/artifacts/sync`
   (studio-artifact-ingest's syncs, studio-tasks' runs): `artifactSyncSlice`
@@ -182,7 +184,12 @@ from the root, as the Specs kit's tab does (`kits/project-specs/mfe`,
   realm asked for them, so a tab opened on its own shows a sync the frame
   started. Which syncs the tab has asked for is kept in sessionStorage
   (`attemptedInTab`, `requestedInTab`), which every realm of the window reads,
-  so a first import is asked for once.
+  so a first import is asked for once. Why a sync did not come through
+  (`Refusal`) is in the engine's own words, a dictionary of its own
+  (`src/artifacts/sync/i18n`, English, Russian and Arabic): a realm that
+  shows a reason loads them once in its root (`useSyncTranslations()`) and
+  reads them with `useSyncText()` and `syncReasonText(syncText, reason)`,
+  as the frame's Sources and the kit's Artifacts do.
 - The source-host connections a sync resolves a source against are the main
   entry's `useSourceConnections` (`connector/`).
 - **Upload documents**, `@constructor-studio/mfe-shared/documents/upload`

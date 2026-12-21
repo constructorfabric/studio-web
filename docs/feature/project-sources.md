@@ -695,7 +695,8 @@ recent failures.
 
 The dialog records the project's attempt before it writes. Otherwise a project
 with no artifacts would meet the first import's conditions the moment its new
-sources arrive, and the screen would sync every source and move to Artifacts.
+sources arrive, and the screen would sync every source and move to the tab that
+claims the first import (Artifacts).
 
 Waiting for the gear's syncs in flight is what keeps a second tab from asking
 again: a tab that opens the project after another has asked finds that run,
@@ -925,9 +926,12 @@ hide its title, so the menu gives it back; Base UI still does not activate the
 item. Sync now carries the design's refresh icon and Open in its external-link
 icon. The table (#688) puts the menu in its Actions column,
 and the row's Specs number calls what Open specs calls. The Uploaded files row's
-menu holds Open uploaded documents, which moves to Artifacts, where they come
-first, and Disconnect, disabled; its Specs number does what Open uploaded
-documents does (#693).
+menu holds Open uploaded documents, which opens the project tab whose kit
+claims the uploads in its manifest (`presentation.landing`: `uploads`; Git
+collaboration's Artifacts, where they come first), and Disconnect, disabled;
+its Specs number does what Open uploaded documents does (#693). The frame
+names no kit's tab: with no tab claiming the uploads, as with that kit off,
+the item is left out and the number is plain.
 
 **Implements**:
 - `cpt-studiofrontend-flow-project-sources-row-menu`
@@ -1007,11 +1011,11 @@ The system **MUST** offer Open specs from this source on every source's row, and
 Specs section.
 
 By the path, not the name, as `project-specs.md` decides. It is on every row, a
-source with no specs included: the list then shows there are none. The shell
-writes the section into the address without a history entry, and the MFE takes it from
-there, as with the first import's move to Artifacts
-(`cpt-studiofrontend-flow-shell-levels-section`), so Back does not return to
-Sources. Accepted: the shell gives the MFE no other way to change the section.
+source with no specs included: the list then shows there are none. Specs is the
+Specs kit's tab, another realm (#1201): the path goes through the shared query
+cache (mfe-shared `documents/specs-handoff`), which the tab reads on mount, and
+the frame opens the tab with the shell's `screen.open`, as it opens the tab a
+kit claims the first import for.
 Nothing shows the filter until the Specs list does (#692).
 
 **Implements**:
@@ -1143,6 +1147,6 @@ The table (#688):
 Uploaded files (#693):
 
 - [ ] Once the project has a Studio document of its own, the table ends with an Uploaded files row: an upload tile, "Files added to this project", Role `—`, the number of documents as its Specs, Pull requests "Not applicable", Commits `—`, and the newest document's creation as its Last sync.
-- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled.
+- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled. With Git collaboration off, the menu has no Open uploaded documents and the number opens nothing.
 - [ ] Searching "upload" keeps the row; a search for a repository's path leaves it out.
 - [ ] A document of the workspace, which the project also lists, is not counted in the row.

@@ -482,8 +482,9 @@ type = "directory"
 /// its screens, and the portal says the same from its side: every
 /// `mfe_packages/<package>/mfe.json` extension with `presentation.kit = X`
 /// is in a package kit X lists, and every package a kit lists names the kit.
-/// A package may draw several kits' screens (`product-mfe`,
-/// `infrastructure-mfe`, `projects-mfe`).
+/// A package may draw several kits' screens (`infrastructure-mfe`:
+/// `delivery`'s and `constructor-research`'s); the core's packages draw
+/// none, the project frame (`projects-mfe`) included.
 #[test]
 fn builtin_kits_and_the_portal_s_mfes_name_each_other() {
     use std::collections::BTreeSet;

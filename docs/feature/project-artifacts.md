@@ -61,6 +61,9 @@ issues, pull requests and files pulled out of them by the artifact-ingest gear.
 The project's own Studio documents, the files uploaded to it (#693), come first.
 The table is the project's second section, reached from its Artifacts tab
 under the project's header (`cpt-studiofrontend-dod-shell-levels-shell-draws`).
+The tab is the Git collaboration kit's (`project-git`), drawn by an entry of
+its MFE (`activity-mfe`, `kits/project-git/mfe`, entry `artifacts`) that a
+link to `/projects/artifacts` mounts alone, without the project frame (#1201).
 A project created from existing
 repositories lands here directly, and the table fills while the import runs.
 
@@ -274,7 +277,7 @@ Definitions of Done, which are traced.
 5. [ ] - `p1` - Run `cpt-studiofrontend-algo-project-artifacts-first-import` - `inst-5`
 6. [ ] - `p1` - **IF** this is not a first import - `inst-6`
    1. [ ] - `p1` - **RETURN** the project opens on its first section and nothing is synced - `inst-7`
-7. [ ] - `p1` - Select the Artifacts section - `inst-8`
+7. [ ] - `p1` - Open the project tab whose kit claims the first import in its manifest (`presentation.landing`), Artifacts, through the shell; with none, stay on the section that is open - `inst-8`
 8. [ ] - `p1` - Run `cpt-studiofrontend-algo-project-artifacts-sync` for the project's sources - `inst-9`
 9. [ ] - `p1` - **RETURN** the table fills as nodes reach the graph, and stops changing when every task has settled - `inst-10`
 
@@ -853,7 +856,9 @@ The project's Sources rows show it in the design's shorter form
 pending, a last attempt failed or cancelled with its reason, and one sync item
 that cancels or retries. The phase, the counts and the gear's summary stay in
 the store. The Artifacts section reports only the repositories that did not come
-through, as before.
+through, as before. Why one did not is in the sync engine's own words
+(mfe-shared `artifacts/sync`, `useSyncText`), which both realms read: the
+frame's Sources and the Git collaboration kit's Artifacts.
 
 The system **MUST** show each repository's sync as its own line — queued,
 importing with its phase and counts, cancelling, succeeded with the gear's
@@ -909,7 +914,11 @@ started elsewhere has no artifact until its first object lands. So the answer
 records the attempt, and the answer is no.
 
 The same derivation chooses the section, so the landing is decided inside the
-project frame and not announced to it.
+project frame and not announced to it. The frame does not name the tab it lands
+on, which is a kit's: it opens the project tab whose kit claims the moment in
+its manifest (`presentation.landing`: `first-import`), as the shell publishes
+the tabs, and only from Overview, where a project opens; with no tab claiming
+it, as with Git collaboration off, it stays. The import starts either way.
 
 Repositories attached later, from Connect source in Sources, cross the same
 boundary the same way: the dialog writes the config, and the project frame finds
@@ -920,7 +929,7 @@ the sources the graph has no repository for (`cpt-studiofrontend-dod-project-sou
 - `cpt-studiofrontend-flow-project-artifacts-import`
 
 **Touches**:
-- Entities: `useArtifactImport`, `ProjectScreen`, `navSlice`, `artifactSyncSlice`
+- Entities: `useArtifactImport`, `ProjectScreen`, `landingRoute`, `artifactSyncSlice`
 
 ### A created project opens
 
@@ -1051,7 +1060,7 @@ placeholder, a dash or a zero dressed as an answer.
 - [ ] A project with no sources and no Studio document shows an empty state that says so and offers no sync.
 - [ ] A project with sources, nothing ingested and no Studio document shows an empty state that offers a sync.
 - [ ] A search or filter that matches no artifact says so under the column headers and offers to clear the search and both filters.
-- [ ] Creating a project from selected repositories leaves the wizard closed, the project open, and the Artifacts section showing.
+- [ ] Creating a project from selected repositories leaves the wizard closed, the project open, and the Artifacts section showing; with Git collaboration off, the project stays on Overview and its repositories are still synced.
 - [ ] Rows appear in that table while the import is still running, without a reload and without the member acting.
 - [ ] The header's totals climb as the import proceeds and stop when it finishes.
 - [ ] Opening the same project by hand from the list, before its import has been run, reaches the same section and starts the same import.

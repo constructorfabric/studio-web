@@ -2027,7 +2027,23 @@ Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
   documents, the Sources-to-Specs hand-off, the shared reads), so the tab's
   realm registers its own slices and those engines on a scope its root sets,
   and the frame opens it through the shell (`screen.open`, an overlay by its
-  id) without naming the kit.
+  id) without naming the kit;
+- `projects-mfe`'s Artifacts tab, `project-git`'s, carved into
+  `kits/project-git/mfe` (`activity-mfe`) as the entry `artifacts`, on an
+  app of its own (`artifactsInit.ts`): its realm registers mfe-shared's
+  artifact sync and Upload documents on a scope its root sets, the
+  organization included, so a platform administrator's syncs in another
+  organization are found. Its extension keeps its id, its route, its order
+  and the `artifacts` section. Why a sync did not come through is the sync
+  engine's own dictionary now (mfe-shared `artifacts/sync/i18n`), read by
+  the frame's Sources and the tab alike. The frame stops naming both tabs:
+  its nav sections are Overview, Sources and Settings, and where it used to
+  land on Artifacts (a project's first import, from Overview) and to open it
+  (Sources' uploaded documents) it opens the project tab whose kit claims
+  the moment in its manifest, `presentation.landing` (`first-import`,
+  `uploads`), which the shell publishes in `AvailableScreens.tabs`
+  (`ShellTab.landing`). With the kit off no tab claims it, and the frame
+  stays where it is.
 
 A kit with no screen and no gear left in the core moves its manifest alone:
 `gears-project` (the Gears project type, a model and its project creation)
@@ -2039,7 +2055,7 @@ core's admission port, ADR-0085).
 
 | Package | Whose | Why it has not moved |
 |---|---|---|
-| `projects-mfe` | core; hosts `project-git`'s Artifacts tab | the project screens' frame; Specs is carved out (above), Artifacts is next: what it shares with the frame is in `mfe-shared` now, and the frame's header actions, import watch and nav sections stop naming the two tabs |
+| `projects-mfe` | core | the project screens' frame: the projects list, New project and New workspace, Connect source, and a project's Overview, Sources and Settings. It hosts no kit's tab: Specs and Artifacts are carved out (above) |
 | `admin-mfe`, `organization-mfe`, `people-mfe`, `team-mfe`, `kits-mfe`, `search-mfe`, `connections-mfe` | core | platform and organization screens |
 | `shared` (`mfe-shared`), `shell-sdk` | core | the SDK a kit MFE builds on |
 | `_blank-mfe`, `_iframe-fixture` | core | the scaffold and a test fixture |
