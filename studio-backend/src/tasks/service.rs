@@ -511,6 +511,21 @@ impl TaskService {
             .await?;
         Ok((rows, total))
     }
+
+    /// The newest `limit` runs of `tenant`, newest first, and nothing else:
+    /// [`Self::list`]'s page without its total. What the Overview reads for
+    /// each tenant of an organization, where the total it threw away was a
+    /// COUNT over the tenant's whole history (studio-web#1077).
+    pub async fn newest(&self, tenant: Uuid, limit: u64) -> anyhow::Result<Vec<entity::Model>> {
+        let conn = self.db.conn()?;
+        Ok(entity::Entity::find()
+            .secure()
+            .scope_with(&AccessScope::for_tenants(vec![tenant]))
+            .order_by(entity::Column::CreatedAt, Order::Desc)
+            .limit(limit.max(1))
+            .all(&conn)
+            .await?)
+    }
 }
 
 /// The full row as an `ActiveModel`. Spelled out rather than derived so a new

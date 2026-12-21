@@ -56,6 +56,8 @@ use studio_kit_ports::overview::median;
 pub const QUIET_DAYS: u32 = 14;
 /// Background runs read per tenant.
 const RUNS_PER_TENANT: u64 = 100;
+/// How many tenants' runs the Overview reads at once.
+const PARALLEL_RUN_READS: usize = 4;
 
 // ── Periods ──────────────────────────────────────────────────────────────────
 
@@ -633,15 +635,9 @@ impl Overview {
             if workspace != org {
                 tenants.push(workspace);
             }
-            let reads = futures_util::future::join_all(tenants.iter().map(|t| {
-                let source = &source;
-                // The overview read each of these tenants as the
-                // caller: the core vouches for the runs read there.
-                async move {
-                    let reached = crate::tasks::core_reached(ctx, *t)?;
-                    source.recent_runs(&reached, RUNS_PER_TENANT).await
-                }
-            }))
+            let reads = futures_util::future::join_all(
+                tenants.iter().map(|t| runs_of(source.as_ref(), ctx, *t)),
+            )
             .await;
             let mut all: Vec<RunSummary> =
                 reads.into_iter().filter_map(Result::ok).flatten().collect();
@@ -816,16 +812,20 @@ impl Overview {
             let source = self.hub.get::<dyn RecentRuns>().ok()?;
             let mut tenants = vec![org];
             tenants.extend(rows.iter().map(|r| r.id));
-            let reads = futures_util::future::join_all(tenants.iter().map(|t| {
-                let source = &source;
-                // The overview read each of these tenants as the
-                // caller: the core vouches for the runs read there.
-                async move {
-                    let reached = crate::tasks::core_reached(ctx, *t)?;
-                    source.recent_runs(&reached, RUNS_PER_TENANT).await
-                }
-            }))
-            .await;
+            // A few tenants at a time: an organization of twenty projects
+            // asked the pool for twenty-odd connections at once.
+            // The futures are made before they are streamed: a stream over
+            // a closure borrowing the caller is not `Send` for every lifetime
+            // the handler needs.
+            use futures_util::StreamExt;
+            let reads: Vec<_> = tenants
+                .iter()
+                .map(|t| runs_of(source.as_ref(), ctx, *t))
+                .collect();
+            let reads: Vec<anyhow::Result<Vec<RunSummary>>> = futures_util::stream::iter(reads)
+                .buffer_unordered(PARALLEL_RUN_READS)
+                .collect()
+                .await;
             let mut all: Vec<RunSummary> =
                 reads.into_iter().filter_map(Result::ok).flatten().collect();
             all.sort_by_key(|r| std::cmp::Reverse(r.created_at));
@@ -1045,3 +1045,14 @@ pub fn compose(org: Uuid, read: &Read, now: OffsetDateTime) -> OrganizationOverv
 #[cfg(test)]
 #[path = "overview_tests.rs"]
 mod tests;
+
+/// The newest runs of one tenant the Overview reads as the caller: the core
+/// vouches for the runs read there.
+async fn runs_of(
+    source: &dyn RecentRuns,
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> anyhow::Result<Vec<RunSummary>> {
+    let reached = crate::tasks::core_reached(ctx, tenant)?;
+    source.recent_runs(&reached, RUNS_PER_TENANT).await
+}

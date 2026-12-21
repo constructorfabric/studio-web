@@ -210,16 +210,7 @@ impl TaskQueue for TaskService {
 #[async_trait]
 impl RecentRuns for TaskService {
     async fn recent_runs(&self, reached: &Reached, limit: u64) -> anyhow::Result<Vec<RunSummary>> {
-        let tenant = reached.tenant();
-        let ctx = service_context(tenant)?;
-        let query = service::RunQuery {
-            state: None,
-            task_type: None,
-            project_id: None,
-            offset: 0,
-            limit,
-        };
-        let (rows, _) = TaskService::list(self, &ctx, &[tenant], &query).await?;
+        let rows = TaskService::newest(self, reached.tenant(), limit).await?;
         Ok(rows
             .into_iter()
             .map(|r| RunSummary {

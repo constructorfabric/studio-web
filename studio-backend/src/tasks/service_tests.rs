@@ -53,6 +53,11 @@ static REGISTERED: OnceCell<()> = OnceCell::const_new();
 
 /// A database of its own, migrated, and a service over a running queue.
 async fn service(name: &str) -> (Arc<TaskService>, Db, OutboxHandle) {
+    let (service, db, handle, _) = service_with_dsn(name).await;
+    (service, db, handle)
+}
+
+async fn service_with_dsn(name: &str) -> (Arc<TaskService>, Db, OutboxHandle, String) {
     REGISTERED
         .get_or_init(|| async {
             // Another suite in this process may have registered it first.
@@ -83,7 +88,7 @@ async fn service(name: &str) -> (Arc<TaskService>, Db, OutboxHandle) {
         .await
         .expect("start the queue");
     let service = TaskService::new(db.clone(), Arc::clone(handle.outbox()));
-    (service, db, handle)
+    (service, db, handle, dsn)
 }
 
 fn ctx(tenant: Uuid) -> SecurityContext {
@@ -432,4 +437,65 @@ async fn the_listing_narrows_to_the_runs_that_name_a_project() {
         "unfiltered, every run is listed"
     );
     handle.stop().await;
+}
+
+/// studio-web#1077: the Overview reads each tenant's newest runs, one
+/// statement a tenant, where the listing's page came with a COUNT of the
+/// tenant's whole history that the Overview threw away.
+#[tokio::test]
+async fn the_newest_runs_are_one_read_a_tenant_and_no_count() {
+    let (svc, _db, handle, dsn) = service_with_dsn("tasks_newest_runs").await;
+    let tenants: Vec<Uuid> = (0..3).map(|_| Uuid::new_v4()).collect();
+    for t in &tenants {
+        for i in 0..130 {
+            let repo = format!("a/{i}");
+            svc.enqueue(
+                &ctx(*t),
+                NewRun {
+                    tenant: *t,
+                    task_type: TASK_TYPE,
+                    payload: json!({ "repo": repo }),
+                    partition_key: Some(&repo),
+                    idempotency_key: None,
+                    coalesce_queued: false,
+                    notify_workspace_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        }
+    }
+    let (recorder, db) = crate::test_sql::Recorder::connect(&dsn).await;
+    let measured = TaskService::new(db, Arc::clone(handle.outbox()));
+    let sorted = |mut ids: Vec<Uuid>| {
+        ids.sort();
+        ids
+    };
+
+    recorder.clear();
+    let mut paged = Vec::new();
+    for t in &tenants {
+        let query = RunQuery {
+            limit: 100,
+            ..RunQuery::default()
+        };
+        let (rows, _) = measured.list(&ctx(*t), &[*t], &query).await.unwrap();
+        paged.push(sorted(rows.into_iter().map(|r| r.id).collect()));
+    }
+    let before = recorder.tally().await;
+
+    recorder.clear();
+    let mut newest = Vec::new();
+    for t in &tenants {
+        let rows = measured.newest(*t, 100).await.unwrap();
+        newest.push(sorted(rows.into_iter().map(|r| r.id).collect()));
+    }
+    let after = recorder.tally().await;
+    println!("runs paged (before #1077): {before}");
+    println!("runs newest: {after}");
+
+    assert_eq!(paged, newest, "the same runs");
+    assert_eq!(before.statements, 2 * tenants.len());
+    assert_eq!(after.statements, tenants.len(), "one statement a tenant");
+    assert_eq!(after.rows, 100 * tenants.len() as u64);
 }
