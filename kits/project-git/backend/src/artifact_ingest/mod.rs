@@ -535,6 +535,7 @@ impl RestApiCapability for StudioArtifactIngestGear {
             {
                 Ok(am) => {
                     studio_kit_ports::tasks::register(Arc::new(detach_task::DetachTask::new(
+                        ctx.client_hub(),
                         Arc::new(detach_task::InProcess::new(am, Arc::clone(service))),
                     )))?
                 }

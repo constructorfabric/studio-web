@@ -23,9 +23,11 @@
 //! **On whose behalf.** A run has no request behind it
 //! (`cpt-studio-principle-tasks-authorize-at-enqueue`): the route checks, as the
 //! caller, that the project is theirs to reach and that its config lists the
-//! source; the run then writes the config as the worker scoped to the project
-//! alone, and prunes in the project's organization -- where a sync of the
-//! repository writes its nodes, and the tenant the run is filed under.
+//! source; the run then writes the config as its worker acting in the project,
+//! on the core's proof that the person who asked still reaches it
+//! (`reach::reach_for_run`), and prunes in the project's organization -- where
+//! a sync of the repository writes its nodes, and the tenant the run is filed
+//! under.
 //!
 //! **Resumable.** Each finished step is recorded in the run's result and read
 //! back by the next attempt or a `POST /studio-tasks/v1/runs/{id}/retry`; both
@@ -33,6 +35,8 @@
 
 use crate::plural::plural;
 use std::sync::Arc;
+
+use toolkit::client_hub::ClientHub;
 
 use account_management_sdk::{AccountManagementClient, UpsertMetadataRequest};
 use async_trait::async_trait;
@@ -43,6 +47,7 @@ use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use studio_kit_ports::reach::NotReached;
 use studio_kit_ports::sources::{PROJECT_CONFIG_TYPE, same_repository};
 use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
@@ -130,9 +135,9 @@ impl DetachRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepError {
     /// A gear or the config's store that is down: worth another attempt.
+    /// (A run the core no longer proves the project for fails before any
+    /// step, in the handler.)
     Retry(String),
-    /// Will not work without a person.
-    Fail(String),
 }
 
 /// The two steps, behind a trait so the order and the record are tested
@@ -140,17 +145,19 @@ pub enum StepError {
 #[async_trait]
 pub trait DetachSteps: Send + Sync {
     /// Take every entry naming `clone_url`'s repository out of the project's
-    /// config. `Ok(true)` when one was there.
+    /// config, as `in_project`: the run's worker acting in `project`, as the
+    /// core's proof of it carries it. `Ok(true)` when one was there.
     async fn unlist(
         &self,
-        security: &SecurityContext,
+        in_project: &SecurityContext,
         project: Uuid,
         clone_url: &str,
     ) -> Result<bool, StepError>;
-    /// Whether the config still names a source with `full_path`.
+    /// Whether the config still names a source with `full_path`, read as
+    /// `in_project`.
     async fn still_listed(
         &self,
-        security: &SecurityContext,
+        in_project: &SecurityContext,
         project: Uuid,
         full_path: &str,
     ) -> Result<bool, StepError>;
@@ -167,6 +174,7 @@ pub trait DetachSteps: Send + Sync {
 pub async fn run(
     payload: &DetachPayload,
     security: &SecurityContext,
+    in_project: &SecurityContext,
     mut record: DetachRecord,
     steps: &dyn DetachSteps,
     report: &mut (dyn FnMut(&'static str, &DetachRecord) + Send),
@@ -174,7 +182,7 @@ pub async fn run(
     if record.unlisted.is_none() {
         report("Taking the source out of the project's config", &record);
         match steps
-            .unlist(security, payload.project_id, &payload.clone_url)
+            .unlist(in_project, payload.project_id, &payload.clone_url)
             .await
         {
             Ok(was_there) => record.unlisted = Some(was_there),
@@ -185,7 +193,7 @@ pub async fn run(
     if !record.finished() {
         report("Forgetting what was synced from the repository", &record);
         match steps
-            .still_listed(security, payload.project_id, &payload.full_path)
+            .still_listed(in_project, payload.project_id, &payload.full_path)
             .await
         {
             Ok(true) => record.kept_attached = true,
@@ -214,30 +222,14 @@ impl InProcess {
         Self { am, service }
     }
 
-    /// The worker, scoped to the project alone: who reads and writes the
-    /// config.
-    fn project_ctx(
-        security: &SecurityContext,
-        project: Uuid,
-    ) -> Result<SecurityContext, StepError> {
-        SecurityContext::builder()
-            .subject_id(security.subject_id())
-            .subject_type("service")
-            .subject_tenant_id(project)
-            .token_scopes(vec!["*".to_owned()])
-            .build()
-            .map_err(|e| StepError::Fail(format!("cannot build the service context: {e}")))
-    }
-
     async fn config(
         &self,
-        security: &SecurityContext,
+        in_project: &SecurityContext,
         project: Uuid,
     ) -> Result<Option<(Value, i64)>, StepError> {
-        let ctx = Self::project_ctx(security, project)?;
         match self
             .am
-            .get_metadata(&ctx, project, GtsTypeId::new(PROJECT_CONFIG_TYPE))
+            .get_metadata(in_project, project, GtsTypeId::new(PROJECT_CONFIG_TYPE))
             .await
         {
             Ok(entry) => Ok(Some((entry.value, entry.version))),
@@ -276,14 +268,13 @@ pub fn lists_path(config: &Value, full_path: &str) -> bool {
 impl DetachSteps for InProcess {
     async fn unlist(
         &self,
-        security: &SecurityContext,
+        in_project: &SecurityContext,
         project: Uuid,
         clone_url: &str,
     ) -> Result<bool, StepError> {
-        let ctx = Self::project_ctx(security, project)?;
         let mut last = String::new();
         for _ in 0..3 {
-            let Some((mut value, version)) = self.config(security, project).await? else {
+            let Some((mut value, version)) = self.config(in_project, project).await? else {
                 return Ok(false);
             };
             if !without_source(&mut value, clone_url) {
@@ -294,7 +285,7 @@ impl DetachSteps for InProcess {
             if version > 0 {
                 request = request.with_expected_version(version);
             }
-            match self.am.upsert_metadata(&ctx, project, request).await {
+            match self.am.upsert_metadata(in_project, project, request).await {
                 Ok(_) => return Ok(true),
                 // Somebody wrote the config in between: read it again.
                 Err(e) => last = e.to_string(),
@@ -307,12 +298,12 @@ impl DetachSteps for InProcess {
 
     async fn still_listed(
         &self,
-        security: &SecurityContext,
+        in_project: &SecurityContext,
         project: Uuid,
         full_path: &str,
     ) -> Result<bool, StepError> {
         Ok(self
-            .config(security, project)
+            .config(in_project, project)
             .await?
             .is_some_and(|(config, _)| lists_path(&config, full_path)))
     }
@@ -332,12 +323,15 @@ impl DetachSteps for InProcess {
 
 /// The handler studio-tasks runs.
 pub struct DetachTask {
+    hub: Arc<ClientHub>,
     steps: Arc<dyn DetachSteps>,
 }
 
 impl DetachTask {
-    pub fn new(steps: Arc<dyn DetachSteps>) -> Self {
-        Self { steps }
+    /// `hub`: where the core's check is (`reach::TenantReach`), which proves
+    /// the project for the run.
+    pub fn new(hub: Arc<ClientHub>, steps: Arc<dyn DetachSteps>) -> Self {
+        Self { hub, steps }
     }
 }
 
@@ -356,6 +350,28 @@ impl TaskHandler for DetachTask {
                 ));
             }
         };
+        // The project, as the core proves it for this run: its worker acting
+        // there, once the person who asked is shown to reach it still.
+        let Some(reach) = ctx.reach.as_ref() else {
+            return TaskOutcome::Failed(
+                "studio-artifact-ingest: this run carries no proof of its tenant".to_owned(),
+            );
+        };
+        let project = match studio_kit_ports::reach::reach_for_run(
+            &self.hub,
+            reach,
+            payload.project_id,
+        )
+        .await
+        {
+            Ok(project) => project,
+            Err(NotReached::Unavailable(why)) => return TaskOutcome::Retry(why),
+            Err(e @ NotReached::Refused(_)) => {
+                return TaskOutcome::Failed(format!(
+                    "studio-artifact-ingest: the project cannot be changed for this run: {e}"
+                ));
+            }
+        };
         let record = DetachRecord::resume(&payload, ctx.recorded.as_ref());
         let (progress, drain) = ctx.progress_bridge();
         let mut report = |phase: &'static str, r: &DetachRecord| {
@@ -364,6 +380,7 @@ impl TaskHandler for DetachTask {
         let (record, ended) = run(
             &payload,
             &ctx.security,
+            project.acting(),
             record,
             self.steps.as_ref(),
             &mut report,
@@ -375,7 +392,6 @@ impl TaskHandler for DetachTask {
         match ended {
             Ok(()) => TaskOutcome::done_with(record.summary(), result),
             Err(StepError::Retry(why)) => TaskOutcome::Retry(why),
-            Err(StepError::Fail(why)) => TaskOutcome::Failed(why),
         }
     }
 

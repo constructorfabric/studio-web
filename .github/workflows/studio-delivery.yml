@@ -450,6 +450,11 @@ jobs:
       # costs more than the second this takes, and a docs-only PR selects no
       # component job that could carry it.
       - run: node scripts/check-docs.mjs
+      # ADR-0079 Amendment 3: no kit's backend crate builds an identity of
+      # its own (a SecurityContext, a voucher, a proof); it hands on what the
+      # core proved. Here rather than in test-backend because it reads text
+      # with Node only, and a kit-only change still selects this job.
+      - run: node scripts/check-kit-identity.mjs
       # ADR-0075: every pin of gears-rust and the Gearbox engine (the images'
       # engine, the desktop's archives, product.gdl's rev, the corpus the stand
       # and Dev read, the toolkit in Cargo.lock, the matcher's fixture) agrees

@@ -242,12 +242,16 @@ impl Buffer {
                     .entry(resolver.chain_of(*tenant).await?)
                     .or_default() += count;
             }
-            let ctx = gear_ctx(Uuid::nil())?;
             let events: Vec<Kept> = per_org
                 .into_iter()
                 .map(|(organization, count)| Kept {
-                    event: AuditEvent::new(&ctx, organization, crate::GEAR, EVENTS_DROPPED)
-                        .with(json!({ "count": count })),
+                    event: AuditEvent::by_subject(
+                        GEAR_SUBJECT,
+                        organization,
+                        crate::GEAR,
+                        EVENTS_DROPPED,
+                    )
+                    .with(json!({ "count": count })),
                     organization,
                     person: None,
                 })
@@ -299,16 +303,6 @@ impl Buffer {
             async { while let Ok(true) = self.flush_once(&resolver, store.as_ref()).await {} };
         let _ = tokio::time::timeout(Duration::from_secs(5), last).await;
     }
-}
-
-/// This gear acting in `tenant` as itself: the subject of its own events.
-pub fn gear_ctx(tenant: Uuid) -> anyhow::Result<SecurityContext> {
-    SecurityContext::builder()
-        .subject_id(GEAR_SUBJECT)
-        .subject_type("service")
-        .subject_tenant_id(tenant)
-        .build()
-        .map_err(|e| anyhow::anyhow!("audit: cannot build this gear's context: {e}"))
 }
 
 async fn keep_batch(

@@ -203,11 +203,39 @@ impl AuditEvent {
         gear: &'static str,
         action: impl Into<String>,
     ) -> Self {
+        Self::by_subject(ctx.subject_id(), tenant, gear, action)
+    }
+
+    /// The caller the core's proof carries did `action` in the tenant it
+    /// proves, now: what a kit records an act in a tenant with, so the
+    /// record goes where the act was checked (ADR-0079 Amendment 3).
+    pub fn in_reached(
+        reached: &crate::reach::Reached,
+        gear: &'static str,
+        action: impl Into<String>,
+    ) -> Self {
+        Self::by_subject(
+            reached.caller().subject_id(),
+            reached.tenant(),
+            gear,
+            action,
+        )
+    }
+
+    /// Subject `actor` did `action` in `tenant`, now: for a gear that records
+    /// its own act under its own subject id (the audit kit's dropped
+    /// events), with no context of a caller to read it from.
+    pub fn by_subject(
+        actor: Uuid,
+        tenant: Uuid,
+        gear: &'static str,
+        action: impl Into<String>,
+    ) -> Self {
         Self {
             schema: SCHEMA,
             id: Uuid::now_v7(),
             at: OffsetDateTime::now_utc(),
-            actor: ctx.subject_id(),
+            actor,
             on_behalf_of: None,
             tenant,
             parties: Vec::new(),

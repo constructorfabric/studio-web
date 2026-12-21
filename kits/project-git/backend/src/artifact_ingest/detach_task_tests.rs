@@ -101,7 +101,7 @@ fn config() -> Value {
 async fn detach(steps: &Fake, record: DetachRecord) -> (DetachRecord, Result<(), StepError>) {
     let mut phases = Vec::new();
     let mut report = |phase: &'static str, _: &DetachRecord| phases.push(phase);
-    run(&payload(), &worker(), record, steps, &mut report).await
+    run(&payload(), &worker(), &worker(), record, steps, &mut report).await
 }
 
 #[tokio::test]
