@@ -3,9 +3,7 @@
 //! it. The checks are `registry_readiness`'s; this is their wire shape.
 
 use super::*;
-use crate::components_catalog::registry_readiness::{
-    self as readiness, Readiness, ReadinessFailure, ReadinessFiles,
-};
+use crate::components_catalog::registry_readiness::{Readiness, ReadinessFailure, ReadinessFiles};
 
 /// One place a check fails at.
 #[derive(Debug, Clone, PartialEq)]
@@ -179,7 +177,10 @@ async fn registry_entry_readiness(
         .readiness_target(&ctx, &name)
         .await
         .map_err(readiness_problem)?;
-    let octx = readiness::occurrence_ctx(&ctx, &occ).map_err(readiness_problem)?;
+    let octx = service
+        .occurrence_ctx(&ctx, &occ)
+        .await
+        .map_err(readiness_problem)?;
     let files = ReadinessFiles {
         service,
         checkout: service.checkout_of(&octx, &occ).await,

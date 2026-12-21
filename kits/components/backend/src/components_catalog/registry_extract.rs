@@ -652,7 +652,8 @@ impl CatalogService {
         let Some(project_id) = occ.project_id else {
             return refuse(ExtractError::NoConnection);
         };
-        let octx = registry::in_tenant(ctx, project_id)?;
+        // The project's code, read on the core's proof of the project.
+        let octx = self.acting_in(ctx, project_id).await?.acting().clone();
 
         // Ready, by the same check the registry shows.
         let readiness = match self
@@ -878,7 +879,7 @@ impl CatalogService {
         plan.extraction.gear_pr_url = gear.pr_url;
         // The project's, through its own connection, acting in its tenant.
         let octx = match plan.source_tenant {
-            Some(project) => self.reach_in(ctx, project).await?,
+            Some(project) => self.acting_in(ctx, project).await?,
             None => organization.clone(),
         };
         let organization = self.organization_name(ctx, ctx.subject_tenant_id()).await;
@@ -973,7 +974,7 @@ impl CatalogService {
         if let (Some(project_id), Some(tenant)) = (x.project_id, source_tenant)
             && !x.moved_file.is_empty()
         {
-            let octx = registry::in_tenant(ctx, project_id)?;
+            let octx = self.acting_in(ctx, project_id).await?.acting().clone();
             let source_target = RepositoryTarget {
                 tenant,
                 connection_id: occ.as_ref().and_then(|o| o.connection_id),

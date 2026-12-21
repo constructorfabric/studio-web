@@ -30,18 +30,10 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+// Empty since every residual of Amendment 3 closed; an entry is for a new
+// residual, named in that list first.
 /** @type {{file: string, hits: number, residual: string, reason: string}[]} */
-const ALLOWED = [
-  {
-    file: "kits/components/backend/src/components_catalog/registry.rs",
-    hits: 1,
-    residual: "the catalogue's own acting-in (registry::in_tenant)",
-    reason:
-      "the catalogue's walk, curation, extract, publish and readiness act in a project or the " +
-      "platform as their caller re-tenanted, at some twenty sites, several of them inside runs; " +
-      "each moves onto reach / reach_for_run / reach_platform in a change of its own",
-  },
-];
+const ALLOWED = [];
 
 const FORBIDDEN = [
   [/\bSecurityContext\s*::\s*(builder|anonymous)\b/g, "builds a SecurityContext"],

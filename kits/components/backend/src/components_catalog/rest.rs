@@ -2409,7 +2409,7 @@ async fn marked_sources(
     ctx: &SecurityContext,
     sources: Vec<RepoSource>,
 ) -> Vec<RepoSourceDto> {
-    let platform = match catalog.service.platform_ctx(ctx) {
+    let platform = match catalog.service.platform_read_ctx(ctx).await {
         Some(p) => catalog
             .service
             .list_sources(&p)
@@ -2878,13 +2878,26 @@ fn platform_refusal() -> CanonicalError {
 }
 
 impl Catalog {
-    /// The caller acting in the platform's tenant, once shown to be a
-    /// platform administrator; 403 otherwise.
-    async fn as_platform(&self, ctx: &SecurityContext) -> ApiResult<SecurityContext> {
+    /// The core's proof of the platform's root for the caller, a platform
+    /// administrator's (`reach::reach_platform`); 403 otherwise.
+    async fn as_platform(
+        &self,
+        ctx: &SecurityContext,
+    ) -> ApiResult<studio_kit_ports::reach::Reached> {
         if !may_run_platform(self.authority().as_deref(), ctx).await {
             return Err(platform_refusal());
         }
-        super::registry::in_tenant(ctx, super::tiers::PLATFORM_TENANT).map_err(internal)
+        match self
+            .service
+            .acting_in(ctx, super::tiers::PLATFORM_TENANT)
+            .await
+        {
+            Ok(platform) => Ok(platform),
+            Err(e) => match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
+                Some(studio_kit_ports::reach::NotReached::Refused(_)) => Err(platform_refusal()),
+                _ => Err(internal(e)),
+            },
+        }
     }
 
     /// Make sure the platform's catalogue is synced daily, on the core's
@@ -2917,10 +2930,11 @@ async fn list_platform_sources(
     Extension(ctx): Extension<SecurityContext>,
     Extension(catalog): Extension<Catalog>,
 ) -> ApiResult<JsonBody<PlatformSourcesDto>> {
-    let pctx = catalog.as_platform(&ctx).await?;
+    let platform = catalog.as_platform(&ctx).await?;
+    let pctx = platform.acting();
     let items: Vec<RepoSourceDto> = catalog
         .service
-        .list_sources(&pctx)
+        .list_sources(pctx)
         .await
         .map_err(internal)?
         .into_iter()
@@ -2928,7 +2942,7 @@ async fn list_platform_sources(
         .collect();
     let crates_io = catalog
         .service
-        .stored_keyword(&pctx)
+        .stored_keyword(pctx)
         .await
         .map_err(internal)?;
     Ok(Json(PlatformSourcesDto {
@@ -2943,10 +2957,11 @@ async fn update_platform_sources(
     Extension(catalog): Extension<Catalog>,
     Json(body): Json<ReplacePlatformSourcesRequest>,
 ) -> ApiResult<JsonBody<PlatformSourcesDto>> {
-    let pctx = catalog.as_platform(&ctx).await?;
+    let platform = catalog.as_platform(&ctx).await?;
+    let pctx = platform.acting();
     let items: Vec<RepoSourceDto> = catalog
         .service
-        .replace_sources(&pctx, body.items.into_iter().map(source_of).collect())
+        .replace_sources(pctx, body.items.into_iter().map(source_of).collect())
         .await
         .map_err(internal)?
         .into_iter()
@@ -2954,7 +2969,7 @@ async fn update_platform_sources(
         .collect();
     let crates_io = catalog
         .service
-        .set_stored_keyword(&pctx, body.crates_io)
+        .set_stored_keyword(pctx, body.crates_io)
         .await
         .map_err(internal)?;
     catalog.ensure_platform_schedule(&ctx).await;
@@ -2970,12 +2985,11 @@ async fn sync_platform(
     Extension(catalog): Extension<Catalog>,
     headers: HeaderMap,
 ) -> ApiResult<(StatusCode, JsonBody<CatalogSyncEnqueued>)> {
-    let pctx = catalog.as_platform(&ctx).await?;
-    let idempotency_key = crate::idempotency::key(&headers)?;
-    let queue = catalog.queue()?;
     // On the core's proof of the platform's root, a platform
     // administrator's (`reach::reach_platform`).
-    let platform = catalog.service.reach(&pctx).await.map_err(internal)?;
+    let platform = catalog.as_platform(&ctx).await?;
+    let idempotency_key = crate::idempotency::key(&headers)?;
+    let queue = catalog.queue()?;
     let run_id = queue
         .enqueue(
             &platform,

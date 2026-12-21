@@ -10,7 +10,7 @@
 //! so it would never read the module as declared. The answer's `manifest`
 //! says which. The files come from studio-product
 //! (`studio_kit_ports::gears::GearWrites`); the write goes through the
-//! repository's connection, in the project's tenant (`registry::in_tenant`),
+//! repository's connection, on the core's proof of the project's tenant,
 //! as the walk reads it -- and only when that connection is the project's or
 //! the organization's own, never one inherited from the platform's root
 //! (`DeclareError::NotOwnConnection`).
@@ -247,7 +247,7 @@ impl CatalogService {
         // connection's token is readable -- or, in the organization's gear
         // repository, in the organization's own.
         let pctx = match occ.project_id {
-            Some(project_id) => self.reach_in(ctx, project_id).await?,
+            Some(project_id) => self.acting_in(ctx, project_id).await?,
             None if occ.in_organization() => self.reach(ctx).await?,
             None => return Err(DeclareFailure::Refused(DeclareError::NoConnection)),
         };

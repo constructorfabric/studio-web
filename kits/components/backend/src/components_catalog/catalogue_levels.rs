@@ -421,7 +421,7 @@ impl CatalogService {
         if tiers::is_platform(ctx) {
             return self.list_sources(ctx).await;
         }
-        match self.platform_ctx(ctx) {
+        match self.platform_read_ctx(ctx).await {
             Some(pctx) => self.list_sources(&pctx).await,
             None => Ok(Vec::new()),
         }
@@ -551,8 +551,10 @@ impl CatalogService {
             .ok_or_else(|| anyhow!("studio-tasks is not available in this deployment"))?;
         let queue = super::registry_task::queue(hub)?;
         // On the core's proof of the organization (ADR-0079 Amendment 3):
-        // the caller's on a route, the walk's own in a run.
-        let organization = self.reach(ctx).await?;
+        // the caller's on a route; in a walk a person asked for, that
+        // person's, so the project's sync is theirs too and is proven the
+        // project as they reach it.
+        let organization = self.queuing_in(ctx, ctx.subject_tenant_id()).await?;
         queue
             .enqueue(
                 &organization,
@@ -744,7 +746,8 @@ impl CatalogService {
             Err(e) => return Ok(Err(e)),
         };
         if approve {
-            let pctx = registry::in_tenant(ctx, p.project_id)?;
+            // The project's own nodes, read on the core's proof of it.
+            let pctx = self.acting_in(ctx, p.project_id).await?.acting().clone();
             let own = self.project_nodes(&pctx).await?;
             let Some(node) = own.iter().find(|n| {
                 n.type_id == p.type_id

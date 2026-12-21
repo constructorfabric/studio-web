@@ -625,7 +625,7 @@ the decision's reason. The entry stays `registered` and records the
 `contribution` (`{repo, branch, pr_url, path, files, at, by}`) on itself and
 on its `publish` decision. A walk reads the platform's catalogue once (its
 gear nodes' names, crates and directories, with and without `cf-gears-`,
-through `platform_ctx`); a contributed `registered` entry whose name or alias
+as the catalogue reads the platform's tier); a contributed `registered` entry whose name or alias
 is among them becomes `published`, with the platform's newest version, and a
 `published` decision by `platform-sync` is recorded. A `published` entry's
 version follows the platform's on later walks. When the names differ, a
@@ -765,7 +765,7 @@ under `src/` as the shape of a plugin compiled into its host's crate, so a
 read wherever it sits). That rule was re-checked when Declare it moved to
 `gear.gdl` and stays. Unless `dry_run`, it writes them on `declare/<name>`
 off the ref the walk read and opens a pull request, through the occurrence's
-connection, in the project's tenant (`registry::in_tenant`, as the walk
+connection, in the project's tenant on the core's proof of it (as the walk
 reads) -- and only when that connection is the project's or the
 organization's own: one the walk found by walking up to the platform's root
 is refused, dry run included (400 `failed_precondition`,
@@ -827,7 +827,7 @@ platform's (root) tenant, and every organization reads it beside its own.
 - **Reads join the tiers.** `/components`, `/component-values`, `/profiles`,
   `/reference` and what spec-mapping reads through
   `port::ComponentCatalog::components` read the platform's nodes in the root
-  tenant (the caller acting there, as `registry::in_tenant` builds it) and the
+  tenant (the catalogue itself reading there, which the core makes) and the
   organization's in its own, and mark each `tier: platform | organization`.
   The platform's read is best effort: a root that will not answer leaves the
   organization's catalogue alone. Every catalogue read keeps only the rows

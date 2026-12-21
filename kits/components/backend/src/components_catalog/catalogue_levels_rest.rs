@@ -270,8 +270,15 @@ pub(super) async fn project_ctx(
         Some(access) => crate::components_catalog::org_scope::resolve(access, ctx, Some(project))
             .await
             .map_err(|_| not_found()),
-        // A deployment that resolves no organizations has one caller's tree.
-        None => crate::components_catalog::registry::in_tenant(ctx, project).map_err(internal),
+        // A deployment that resolves no organizations: the project on the
+        // core's proof (ADR-0079 Amendment 3), as anywhere else.
+        None => match catalog.service.acting_in(ctx, project).await {
+            Ok(reached) => Ok(reached.acting().clone()),
+            Err(e) => match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
+                Some(studio_kit_ports::reach::NotReached::Refused(_)) => Err(not_found()),
+                _ => Err(internal(e)),
+            },
+        },
     }
 }
 

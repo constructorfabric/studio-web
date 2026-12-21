@@ -150,8 +150,25 @@ pub(super) async fn decide_publication_request(
         .create());
     }
     // Recorded on the organization's own entry, as the decisions route
-    // would: the curator acts in the organization for this one answer.
-    let org_ctx = super::super::registry::in_tenant(&ctx, organization_id).map_err(internal)?;
+    // would: the curator acts in the organization for this one answer, on
+    // the core's proof that they reach it (ADR-0079 Amendment 3).
+    let org_ctx = match catalog.service.acting_in(&ctx, organization_id).await {
+        Ok(reached) => reached.acting().clone(),
+        Err(e) => {
+            return Err(
+                match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
+                    Some(studio_kit_ports::reach::NotReached::Refused(_)) => {
+                        StudioComponentsCatalogError::not_found(format!(
+                            "there is no organization {organization_id} for this caller"
+                        ))
+                        .with_resource(organization_id.to_string())
+                        .create()
+                    }
+                    _ => internal(e),
+                },
+            );
+        }
+    };
     decide_as(&catalog, &org_ctx, &name, decision_input(body))
         .await
         .map(Json)

@@ -98,8 +98,9 @@ impl CatalogSyncTask {
                     "studio-components-catalog: the platform's catalogue syncs in the platform's tenant only".to_owned(),
                 );
             }
-            security = match super::registry::in_tenant(&ctx.security, ctx.tenant) {
-                Ok(s) => s,
+            // On the run's own proof of the root (ADR-0079 Amendment 3).
+            security = match self.service.acting_in(&ctx.security, ctx.tenant).await {
+                Ok(reached) => reached.acting().clone(),
                 Err(e) => return TaskOutcome::Failed(format!("studio-components-catalog: {e:#}")),
             };
             sources = match self.service.platform_sync_sources(&security).await {
@@ -224,10 +225,13 @@ impl CatalogSyncTask {
 
 impl CatalogSyncTask {
     /// Sync one project's own catalogue. The run is queued in the
-    /// organization's tenant; the project must be one of its projects.
+    /// organization's tenant; the project must be one of its projects, and
+    /// one the core proves for the run (ADR-0079 Amendment 3: the person who
+    /// asked for the run reaches it now). A project it is not proven to
+    /// reach is not read, and the run fails.
     async fn run_project(&self, ctx: &TaskContext, project: uuid::Uuid) -> TaskOutcome {
-        let org_ctx = match super::registry::in_tenant(&ctx.security, ctx.tenant) {
-            Ok(s) => s,
+        let org_ctx = match self.service.acting_in(&ctx.security, ctx.tenant).await {
+            Ok(reached) => reached.acting().clone(),
             Err(e) => return TaskOutcome::Failed(format!("studio-components-catalog: {e:#}")),
         };
         if !self
@@ -241,9 +245,16 @@ impl CatalogSyncTask {
                 ctx.tenant
             ));
         }
-        let pctx = match super::registry::in_tenant(&ctx.security, project) {
-            Ok(s) => s,
-            Err(e) => return TaskOutcome::Failed(format!("studio-components-catalog: {e:#}")),
+        let pctx = match self.service.acting_in(&ctx.security, project).await {
+            Ok(reached) => reached.acting().clone(),
+            Err(e) => {
+                return match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
+                    Some(studio_kit_ports::reach::NotReached::Unavailable(why)) => {
+                        TaskOutcome::Retry(why.clone())
+                    }
+                    _ => TaskOutcome::Failed(format!("studio-components-catalog: {e:#}")),
+                };
+            }
         };
         let (sources, refused) = match self.service.project_sync_sources(&org_ctx, &pctx).await {
             Ok(s) => s,

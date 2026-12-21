@@ -14,8 +14,11 @@
 //!
 //! Both lists live in the platform's (root) tenant, in its registry settings
 //! record: the queue spans every organization, and the curators are the
-//! platform's. They are read and written acting in the root
-//! (`registry::in_tenant`), whoever asks; who may ask is the routes' check.
+//! platform's. Whoever asks reads them as the catalogue reads the platform's
+//! tier (`CatalogService::platform_reader`); who may ask is the routes'
+//! check. They are written only on the core's proof of the root, a platform
+//! administrator's (`reach::reach_platform`, ADR-0079 Amendment 3): anybody
+//! else's write is refused, and nothing is written.
 //!
 //! The list rules are pure ([`with_request`], [`without_request`],
 //! [`normalize_curators`], [`is_curator`]) and tested with tables.
@@ -172,13 +175,23 @@ pub fn is_curator(curators: &[Curator], id: &str) -> bool {
 }
 
 impl CatalogService {
+    /// The platform's registry settings, read as the catalogue reads the
+    /// platform's tier ([`CatalogService::platform_reader`]): whoever asks
+    /// may read them; who may ask is the routes' check.
     async fn root_settings(
         &self,
         ctx: &SecurityContext,
-    ) -> anyhow::Result<(SecurityContext, registry::SettingsRecord)> {
-        let root = registry::in_tenant(ctx, PLATFORM_TENANT)?;
-        let settings = self.settings(&root).await?;
-        Ok((root, settings))
+    ) -> anyhow::Result<registry::SettingsRecord> {
+        let root = self.platform_reader(ctx).await?;
+        self.settings(&root).await
+    }
+
+    /// The caller acting in the root to write there: on the core's proof of
+    /// the root, a platform administrator's (`reach::reach_platform`,
+    /// ADR-0079 Amendment 3). Anybody else is refused
+    /// (`NotReached::Refused` in the error's chain), and nothing is written.
+    async fn root_writer(&self, ctx: &SecurityContext) -> anyhow::Result<SecurityContext> {
+        Ok(self.acting_in(ctx, PLATFORM_TENANT).await?.acting().clone())
     }
 
     async fn save_root_settings(
@@ -214,35 +227,60 @@ impl CatalogService {
         self.hub.get()?.get::<dyn OrgObjects>().ok()
     }
 
-    /// The queue as the model holds it, after moving what the settings record
-    /// still had into it.
+    /// The queue as the model holds it. What the settings record still had
+    /// moves into it when the caller may write the root; read beside it
+    /// otherwise, until a platform administrator touches the queue.
     async fn model_requests(
         &self,
         ctx: &SecurityContext,
         port: &dyn OrgObjects,
     ) -> anyhow::Result<Vec<PublicationRequest>> {
-        let (root, mut settings) = self.root_settings(ctx).await?;
-        port.ensure_type(&root, &request_need()).await?;
+        let reader = self.platform_reader(ctx).await?;
+        let settings = self.settings(&reader).await?;
+        port.ensure_type(&reader, &request_need()).await?;
+        let mut unmoved = Vec::new();
         if !settings.publication_requests.is_empty() {
-            let objects = settings
-                .publication_requests
-                .iter()
-                .map(request_object)
-                .collect::<anyhow::Result<Vec<_>>>()?;
-            port.put_objects(&root, REQUEST_TYPE, objects).await?;
-            settings.publication_requests.clear();
-            self.save_root_settings(&root, settings).await?;
+            match self.root_writer(ctx).await {
+                Ok(root) => self.move_requests(&root, port, settings).await?,
+                Err(e) => {
+                    tracing::debug!(error = %format!("{e:#}"), "components-catalog: the queue's requests in the settings record stay there until a platform administrator touches it");
+                    unmoved = settings.publication_requests;
+                }
+            }
         }
         let (rows, _) = port
             .query(
-                &root,
+                &reader,
                 json!({"type": REQUEST_TYPE, "where": {"kind": {"_eq": REQUEST_KIND}}, "order_by": [{"field": "at"}]}),
             )
             .await?;
-        Ok(rows
+        let mut queue: Vec<PublicationRequest> = rows
             .into_iter()
             .filter_map(|o| serde_json::from_value(o.payload).ok())
-            .collect())
+            .collect();
+        for request in unmoved {
+            queue = with_request(queue, request);
+        }
+        Ok(queue)
+    }
+
+    /// Move the settings record's requests into the model, as `root` (a
+    /// platform administrator acting there), and empty the array.
+    async fn move_requests(
+        &self,
+        root: &SecurityContext,
+        port: &dyn OrgObjects,
+        mut settings: registry::SettingsRecord,
+    ) -> anyhow::Result<()> {
+        port.ensure_type(root, &request_need()).await?;
+        let objects = settings
+            .publication_requests
+            .iter()
+            .map(request_object)
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        port.put_objects(root, REQUEST_TYPE, objects).await?;
+        settings.publication_requests.clear();
+        self.save_root_settings(root, settings).await
     }
 
     /// Every organization's open publication requests, oldest first.
@@ -253,7 +291,7 @@ impl CatalogService {
         if let Some(port) = self.request_port() {
             return self.model_requests(ctx, port.as_ref()).await;
         }
-        Ok(self.root_settings(ctx).await?.1.publication_requests)
+        Ok(self.root_settings(ctx).await?.publication_requests)
     }
 
     /// The open request for one entry, if there is one.
@@ -270,26 +308,29 @@ impl CatalogService {
             .find(|r| same_request(r, organization_id, name)))
     }
 
-    /// Put a request in the platform's queue.
+    /// Put a request in the platform's queue: a write in the root, on a
+    /// platform administrator's proof ([`Self::root_writer`]).
     pub async fn put_publication_request(
         &self,
         ctx: &SecurityContext,
         request: PublicationRequest,
     ) -> anyhow::Result<()> {
+        let root = self.root_writer(ctx).await?;
         if let Some(port) = self.request_port() {
-            self.model_requests(ctx, port.as_ref()).await?;
-            let root = registry::in_tenant(ctx, PLATFORM_TENANT)?;
+            self.model_requests(&root, port.as_ref()).await?;
             port.put_objects(&root, REQUEST_TYPE, vec![request_object(&request)?])
                 .await?;
             return Ok(());
         }
-        let (root, mut settings) = self.root_settings(ctx).await?;
+        let mut settings = self.settings(&root).await?;
         settings.publication_requests =
             with_request(std::mem::take(&mut settings.publication_requests), request);
         self.save_root_settings(&root, settings).await
     }
 
     /// Take one entry's request out of the queue; `false` when it had none.
+    /// Taking it out is a write in the root, on a platform administrator's
+    /// proof ([`Self::root_writer`]); finding none writes nothing.
     pub async fn drop_publication_request(
         &self,
         ctx: &SecurityContext,
@@ -301,7 +342,9 @@ impl CatalogService {
             if !queue.iter().any(|r| same_request(r, organization_id, name)) {
                 return Ok(false);
             }
-            let root = registry::in_tenant(ctx, PLATFORM_TENANT)?;
+            let root = self.root_writer(ctx).await?;
+            // A request still in the settings record moves first.
+            self.model_requests(&root, port.as_ref()).await?;
             port.remove_objects(
                 &root,
                 REQUEST_TYPE,
@@ -310,7 +353,12 @@ impl CatalogService {
             .await?;
             return Ok(true);
         }
-        let (root, mut settings) = self.root_settings(ctx).await?;
+        let queue = self.root_settings(ctx).await?.publication_requests;
+        if !queue.iter().any(|r| same_request(r, organization_id, name)) {
+            return Ok(false);
+        }
+        let root = self.root_writer(ctx).await?;
+        let mut settings = self.settings(&root).await?;
         let (queue, removed) = without_request(
             std::mem::take(&mut settings.publication_requests),
             organization_id,
@@ -326,16 +374,18 @@ impl CatalogService {
 
     /// The platform's gear curators.
     pub async fn gear_curators(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<Curator>> {
-        Ok(self.root_settings(ctx).await?.1.gear_curators)
+        Ok(self.root_settings(ctx).await?.gear_curators)
     }
 
-    /// Replace the platform's gear curators.
+    /// Replace the platform's gear curators: a write in the root, on a
+    /// platform administrator's proof ([`Self::root_writer`]).
     pub async fn set_gear_curators(
         &self,
         ctx: &SecurityContext,
         curators: Vec<Curator>,
     ) -> anyhow::Result<Vec<Curator>> {
-        let (root, mut settings) = self.root_settings(ctx).await?;
+        let root = self.root_writer(ctx).await?;
+        let mut settings = self.settings(&root).await?;
         settings.gear_curators = normalize_curators(curators);
         let out = settings.gear_curators.clone();
         self.save_root_settings(&root, settings).await?;

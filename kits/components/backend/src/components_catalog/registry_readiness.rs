@@ -1309,20 +1309,22 @@ impl registry_publish::OccurrenceFiles for ReadinessFiles<'_> {
     }
 }
 
-/// The context an occurrence is read in: its project's tenant, or the
-/// organization's for its gear repository.
-pub fn occurrence_ctx(
-    ctx: &toolkit_security::SecurityContext,
-    occ: &OccurrenceRecord,
-) -> Result<toolkit_security::SecurityContext, ReadinessFailure> {
-    match occ.project_id {
-        Some(project_id) => Ok(super::registry::in_tenant(ctx, project_id)?),
-        None if occ.in_organization() => Ok(ctx.clone()),
-        None => Err(ReadinessFailure::NoConnection),
-    }
-}
-
 impl super::service::CatalogService {
+    /// The context an occurrence is read in: its project's tenant, on the
+    /// core's proof of it (ADR-0079 Amendment 3), or the organization's for
+    /// its gear repository.
+    pub async fn occurrence_ctx(
+        &self,
+        ctx: &toolkit_security::SecurityContext,
+        occ: &OccurrenceRecord,
+    ) -> Result<toolkit_security::SecurityContext, ReadinessFailure> {
+        match occ.project_id {
+            Some(project_id) => Ok(self.acting_in(ctx, project_id).await?.acting().clone()),
+            None if occ.in_organization() => Ok(ctx.clone()),
+            None => Err(ReadinessFailure::NoConnection),
+        }
+    }
+
     /// The entry `name` and the occurrence its readiness is checked at.
     pub async fn readiness_target(
         &self,
@@ -1361,7 +1363,7 @@ impl super::service::CatalogService {
         files: &dyn registry_publish::OccurrenceFiles,
         budget: usize,
     ) -> Result<Readiness, ReadinessFailure> {
-        let octx = occurrence_ctx(ctx, occ)?;
+        let octx = self.occurrence_ctx(ctx, occ).await?;
         let sizes = files.listing(&octx, occ).await?;
         let listing: Vec<String> = sizes.iter().map(|(p, _)| p.clone()).collect();
         let unit =

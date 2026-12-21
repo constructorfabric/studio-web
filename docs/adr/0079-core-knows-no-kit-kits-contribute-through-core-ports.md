@@ -431,7 +431,7 @@ caller and ids").
   rules let the caller use (an environment's shared connections, the secrets it keeps),
   the core makes the gear's identity in a tenant at or under a proven one
   (`TenantReach::as_gear`), for a kit's gear only.
-- **A run acting as the person who asked.** `RunReach` proves a run's worker in its
+- **Closed: a run acting as the person who asked.** `RunReach` proves a run's worker in its
   tenant; what only a person may read (a member's own Research sign-in, ADR-0049 §1)
   needs a proof of that person. The core records the subject of the proof a run is
   queued on, which a kit cannot write, and `TenantReach::reach_asker` makes at run
@@ -465,10 +465,19 @@ caller and ids").
   (`StudioSessionDiscoveryClientV1::reach_control_token`; for a desktop, the member's
   own proof), and makes the gear itself there (`TenantReach::as_gear`); an event
   without a proof of its tenant is not published.
-- **Not yet.** Each is an entry of the check's allowlist, which names it:
-  - *The catalogue's own acting-in.* The Components kit's `registry::in_tenant`
-    re-tenants its caller into a project or the platform at some twenty sites, several
-    inside runs; each moves onto `reach`, `reach_for_run` or `reach_platform`.
+- **Closed: the catalogue's own acting-in.** The Components kit acts in a tenant
+  only on the core's proof, picked in one place (`CatalogService::acting_in`): in
+  one of its runs, the run's own tenant, or another the core proves for the run
+  (`reach_for_run`); the platform's root on a platform administrator's proof
+  (`reach_platform`); any other tenant as the caller reaches it (`reach`). A refusal
+  stays one, with no other tenant acted in instead: a run nobody asked for (the
+  hourly registry walk) reads no project, and a project's own catalogue sync that a
+  walk queues is queued on the proof of the person who asked for the walk
+  (`reach_asker`), so it is proven the project as they reach it. The platform's
+  tier (its sources, its gear curators, the publication queue, a publish through its
+  catalogue source) is written only by a platform administrator; every organization
+  reads it as the catalogue itself. `registry::in_tenant` is gone, and with it the
+  check's last allowlist entry: the allowlist is empty.
 
 Released as `studio-kit-ports` 0.3.0 (a minor: every kit that calls one of these ports
 adapts).

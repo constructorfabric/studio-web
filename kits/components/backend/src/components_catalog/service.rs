@@ -531,32 +531,39 @@ impl CatalogService {
         self.connections.as_ref()?.hosts()
     }
 
-    /// The core's proof (ADR-0079 Amendment 3) a read or write through a
-    /// connection acts on, for work done as `ctx` in the tenant it acts in
-    /// (a project's token is readable from the project, not from its
-    /// organization). On a route, that tenant reached as `ctx` -- or, in the
-    /// platform's root, the root for a platform administrator
-    /// (`reach::reach_platform`). In one of the catalogue's runs, the run's
-    /// own: its tenant (an organization, or the root for the platform's
-    /// catalogue), and another tenant only where the person who asked for
-    /// the run reaches it now; a run nobody asked for (a schedule's) reads
-    /// from its own tenant.
-    pub(super) async fn reach(&self, ctx: &SecurityContext) -> anyhow::Result<Reached> {
-        use studio_kit_ports::reach::NotReached;
-        let tenant = ctx.subject_tenant_id();
+    /// The core's proof (ADR-0079 Amendment 3) that the work done as `ctx`
+    /// acts in `tenant`: what every read and write there is made as
+    /// ([`Reached::acting`]), and what a read or write through a connection
+    /// acts on (a project's token is readable from the project, not from its
+    /// organization). The catalogue never re-tenants its caller itself.
+    ///
+    /// - In one of the catalogue's runs, the run's own proof: its tenant (an
+    ///   organization, or the root for the platform's catalogue), and another
+    ///   only where the core proves it for the run (`reach::reach_for_run`:
+    ///   the person who asked for the run reaches it now).
+    /// - In the platform's root, a platform administrator's
+    ///   (`reach::reach_platform`): what writes the platform's tier.
+    /// - Otherwise `tenant` reached as `ctx` (`reach::reach`).
+    ///
+    /// A refusal stays one (`NotReached::Refused` in the error's chain): no
+    /// other tenant is acted in instead.
+    pub(super) async fn acting_in(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> anyhow::Result<Reached> {
         let hub = self.hub.get();
+        let not_running = || anyhow::anyhow!("the core's reachability check is not running");
         if let Ok(run) = RUN.try_with(Clone::clone) {
-            let Some(hub) = hub.filter(|_| tenant != run.home().tenant()) else {
+            if tenant == run.home().tenant() {
                 return Ok(run.home().clone());
-            };
-            return match studio_kit_ports::reach::reach_for_run(hub, &run, tenant).await {
-                Ok(reached) => Ok(reached),
-                Err(NotReached::Refused(_)) => Ok(run.home().clone()),
-                Err(e) => Err(anyhow::Error::new(e)),
-            };
+            }
+            let hub = hub.ok_or_else(not_running)?;
+            return studio_kit_ports::reach::reach_for_run(hub, &run, tenant)
+                .await
+                .map_err(anyhow::Error::new);
         }
-        let hub =
-            hub.ok_or_else(|| anyhow::anyhow!("the core's reachability check is not running"))?;
+        let hub = hub.ok_or_else(not_running)?;
         let reached = if tenant == super::tiers::PLATFORM_TENANT {
             studio_kit_ports::reach::reach_platform(hub, ctx).await
         } else {
@@ -565,14 +572,33 @@ impl CatalogService {
         reached.map_err(anyhow::Error::new)
     }
 
-    /// [`Self::reach`] for `ctx` acting in `tenant` (a project of its
-    /// organization).
-    pub(super) async fn reach_in(
+    /// [`Self::acting_in`] the tenant `ctx` acts in.
+    pub(super) async fn reach(&self, ctx: &SecurityContext) -> anyhow::Result<Reached> {
+        self.acting_in(ctx, ctx.subject_tenant_id()).await
+    }
+
+    /// The proof a follow-up run is queued on in `tenant`: in a run a person
+    /// asked for, that person's, on the core's proof that they reach it now
+    /// (`reach::reach_asker`), so the follow-up is asked for by them too and
+    /// is proven what they reach; otherwise [`Self::acting_in`] (a run nobody
+    /// asked for queues on its own, and its follow-up reaches no more).
+    pub(super) async fn queuing_in(
         &self,
         ctx: &SecurityContext,
         tenant: Uuid,
     ) -> anyhow::Result<Reached> {
-        self.reach(&super::registry::in_tenant(ctx, tenant)?).await
+        if let Ok(run) = RUN.try_with(Clone::clone)
+            && run.asked_by().is_some()
+        {
+            let hub = self
+                .hub
+                .get()
+                .ok_or_else(|| anyhow::anyhow!("the core's reachability check is not running"))?;
+            return studio_kit_ports::reach::reach_asker(hub, &run, tenant)
+                .await
+                .map_err(anyhow::Error::new);
+        }
+        self.acting_in(ctx, tenant).await
     }
 
     pub fn new(
@@ -644,48 +670,46 @@ impl CatalogService {
         &self.keyword
     }
 
-    /// The caller acting in the platform's tenant, to read the platform's
-    /// tier (ADR-0042) -- or `None` when there is nothing to join: the caller
-    /// already acts there, or the store does not keep tenants apart.
-    pub(super) fn platform_ctx(&self, ctx: &SecurityContext) -> Option<SecurityContext> {
-        if super::tiers::is_platform(ctx) || !self.sink.tenant_scoped() {
-            return None;
+    /// The catalogue itself in the platform's tenant, to READ the platform's
+    /// tier (ADR-0042 §1: every organization reads it), which the core makes
+    /// on its proof of the caller's tenant; the caller itself where it acts
+    /// in the root already. Through the caller, the domain-object PDP refused
+    /// a member of an organization ("not permitted on domain objects"), so
+    /// members saw their organization's copies alone while a platform
+    /// administrator saw the platform's shadowing them: one project, two
+    /// plans (Dev, 2026-12-01). Never for a write: the platform's tier is
+    /// written on a platform administrator's proof
+    /// ([`Self::acting_in`] the root).
+    pub(super) async fn platform_reader(
+        &self,
+        ctx: &SecurityContext,
+    ) -> anyhow::Result<SecurityContext> {
+        if super::tiers::is_platform(ctx) {
+            return Ok(ctx.clone());
         }
-        match super::registry::in_tenant(ctx, super::tiers::PLATFORM_TENANT) {
-            Ok(p) => Some(p),
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "components-catalog: the platform's tier is unreadable to this caller");
-                None
-            }
-        }
+        let hub = self
+            .hub
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("the core's reachability check is not running"))?;
+        let within = self.reach(ctx).await?;
+        studio_kit_ports::reach::as_gear(
+            hub,
+            &within,
+            super::model_types::GEAR,
+            super::tiers::PLATFORM_TENANT,
+        )
+        .await
+        .map_err(anyhow::Error::new)
     }
 
-    /// The catalogue itself in the platform's tenant, to READ the platform's
-    /// tier (ADR-0042 §1: every organization reads it). Through the caller,
-    /// the domain-object PDP refused a member of an organization ("not
-    /// permitted on domain objects"), so members saw their organization's
-    /// copies alone while a platform administrator saw the platform's
-    /// shadowing them: one project, two plans (Dev, 2026-12-01). Never for
-    /// a write: those keep the caller's authority ([`Self::platform_ctx`]).
+    /// [`Self::platform_reader`] where there is a platform tier to join --
+    /// `None` when there is nothing to join (the caller already acts in the
+    /// root, or the store does not keep tenants apart), or it cannot be read.
     pub(super) async fn platform_read_ctx(&self, ctx: &SecurityContext) -> Option<SecurityContext> {
         if super::tiers::is_platform(ctx) || !self.sink.tenant_scoped() {
             return None;
         }
-        // The catalogue's own identity in the platform's root, which the core
-        // makes on its proof of the caller's tenant (`reach::as_gear`).
-        let hub = self.hub.get()?;
-        let read = match self.reach(ctx).await {
-            Ok(within) => studio_kit_ports::reach::as_gear(
-                hub,
-                &within,
-                super::model_types::GEAR,
-                super::tiers::PLATFORM_TENANT,
-            )
-            .await
-            .map_err(anyhow::Error::new),
-            Err(e) => Err(e),
-        };
-        match read {
+        match self.platform_reader(ctx).await {
             Ok(gear) => Some(gear),
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "components-catalog: the platform's tier is unreadable to the catalogue");
@@ -3779,3 +3803,7 @@ mod type_count_tests {
         assert!(!counts[0].capped);
     }
 }
+
+#[cfg(test)]
+#[path = "acting_tests.rs"]
+mod acting_tests;

@@ -1610,23 +1610,6 @@ pub struct RepoWalk {
     pub hint: Option<String>,
 }
 
-/// `base` acting in `tenant`: the same subject, kind, scopes and bearer, with
-/// the tenant a project's credentials are readable from.
-pub fn in_tenant(base: &SecurityContext, tenant: Uuid) -> anyhow::Result<SecurityContext> {
-    let mut b = SecurityContext::builder()
-        .subject_id(base.subject_id())
-        .subject_tenant_id(tenant)
-        .token_scopes(base.token_scopes().to_vec());
-    if let Some(kind) = base.subject_type() {
-        b = b.subject_type(kind);
-    }
-    if let Some(token) = base.bearer_token() {
-        b = b.bearer_token(token.clone());
-    }
-    b.build()
-        .map_err(|e| anyhow!("cannot act in tenant {tenant}: {e}"))
-}
-
 /// Why a personal token does not serve the registry: the opening of what a
 /// person is told about one, by the walk and by the gear repository setting.
 const PERSONAL_TOKEN_HINT: &str = "The repository is connected with a personal token, which the registry's background read cannot use.";
@@ -2155,7 +2138,7 @@ impl CatalogService {
         &self,
         ctx: &SecurityContext,
     ) -> Option<BTreeMap<String, Option<String>>> {
-        let pctx = self.platform_ctx(ctx)?;
+        let pctx = self.platform_read_ctx(ctx).await?;
         match self.sink.list(&pctx, Some(gts::GEAR_TYPE)).await {
             Ok(nodes) => Some(super::registry_consumers::platform_components(&nodes)),
             Err(e) => {
@@ -2446,8 +2429,15 @@ impl CatalogService {
             // it, and a token is readable down the tree, never up. Read from
             // the organization's tenant, every workspace connection answers
             // "not readable". The registry's own nodes stay the organization's.
-            let pctx = match in_tenant(ctx, project.id) {
-                Ok(pctx) => pctx,
+            // On the core's proof of the project (ADR-0079 Amendment 3): in a
+            // run, one the person who asked for it reaches now; a project the
+            // run is not proven to reach is not read, and what was found in it
+            // before is kept.
+            let (reached, pctx) = match self.acting_in(ctx, project.id).await {
+                Ok(reached) => {
+                    let pctx = reached.acting().clone();
+                    (reached, pctx)
+                }
                 Err(e) => {
                     status.error = Some(format!("{e:#}"));
                     status.product_gears = walk.product_picks.get(&project.id).cloned();
@@ -2497,12 +2487,7 @@ impl CatalogService {
             };
             // Read on the core's proof of the project (ADR-0079 Amendment 3),
             // where its connections' tokens are readable.
-            let readers = match async {
-                let readers = self.enrichers(repos)?;
-                anyhow::Ok((self.reach(&pctx).await?, readers))
-            }
-            .await
-            {
+            let readers = match self.enrichers(repos).map(|readers| (reached, readers)) {
                 Ok(readers) => readers,
                 Err(e) => {
                     tracing::warn!(project_id = %project.id, error = %format!("{e:#}"), "components-catalog: registry: a project's repositories cannot be read");

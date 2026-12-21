@@ -14,8 +14,11 @@
 //! catalogued gears live under, else `gears/` -- on the branch
 //! `contribute/<organization>/<name>`. The write goes through studio-product
 //! (`studio_kit_ports::gears::GearWrites`) with the platform source's
-//! connection, acting in the root tenant (`registry::in_tenant`) -- and only
-//! when that source names the root's own connection. The gear's files are
+//! connection, on the core's proof of the root tenant, a platform
+//! administrator's (`reach::reach_platform`) -- and only when that source
+//! names the root's own connection; into one of the platform's gear
+//! repositories, on the core's word that the curator contributes to the
+//! platform (`reach::contribute_to_platform`). The gear's files are
 //! read through the organization's own connection, never one it inherits
 //! from the platform (`PublishError::NotOwnConnection`).
 //!
@@ -512,10 +515,11 @@ impl CatalogService {
         // (ADR-0046 phase 4), else its catalogue source as its administrator
         // saved it -- and written only through the platform's own connection,
         // in the root: a source naming any other tenant's is not the
-        // platform's.
-        let pctx = platform_ctx(ctx)?;
+        // platform's. The platform's tier is read as the catalogue reads it.
+        let pctx = self.platform_reader(ctx).await?;
         let (source, source_id, targets) = self
             .publish_target(
+                ctx,
                 &pctx,
                 entry.entry.category.as_deref(),
                 input.target.as_deref(),
@@ -547,7 +551,7 @@ impl CatalogService {
             }));
         }
         let octx = match occ.project_id {
-            Some(project_id) => registry::in_tenant(ctx, project_id)?,
+            Some(project_id) => self.acting_in(ctx, project_id).await?.acting().clone(),
             None if occ.in_organization() => ctx.clone(),
             None => return Err(PublishFailure::Refused(PublishError::NoConnection)),
         };
@@ -646,9 +650,10 @@ impl CatalogService {
     /// -- `named`, else the one holding most gears of `category` -- as a
     /// source in the root, with its id and every repository it could have
     /// gone into; else, while the platform has none, its catalogue source in
-    /// mode `gears`. `pctx` acts in the root.
+    /// mode `gears`. `ctx` is the caller; `pctx` reads the platform's tier.
     async fn publish_target(
         &self,
+        ctx: &SecurityContext,
         pctx: &SecurityContext,
         category: Option<&str>,
         named: Option<&str>,
@@ -704,7 +709,7 @@ impl CatalogService {
                 // Read on the core's word that the caller contributes to the
                 // platform (`reach::contribute_to_platform`).
                 Some(ports) => {
-                    let contribution = platform_contribution(self, pctx).await?;
+                    let contribution = platform_contribution(self, ctx).await?;
                     match ports
                         .open_platform_gear_repository(&contribution, repo.connection_id)
                         .await
@@ -743,14 +748,13 @@ impl CatalogService {
         contributions: &dyn GearWrites,
     ) -> Result<(RegistryEntry, Vec<DecisionRecord>), PublishFailure> {
         let (entry, plan) = self.plan_publish(ctx, name, input, files).await?;
-        let pctx = platform_ctx(ctx)?;
         let written = match (&plan.source_id, plan.target.connection_id) {
             // One of the platform's gear repositories: written on the core's
             // word that the caller contributes to the platform (a platform
             // administrator, or a curator the platform named), that
             // repository and nothing else in the root.
             (Some(_), Some(connection_id)) => {
-                let contribution = platform_contribution(self, &pctx).await?;
+                let contribution = platform_contribution(self, ctx).await?;
                 let repositories = self.repositories().ok_or_else(|| {
                     PublishFailure::Failed(anyhow::anyhow!(
                         "no connector service is available to contribute to the platform"
@@ -765,7 +769,7 @@ impl CatalogService {
             // repository: written in the root on its proof, a platform
             // administrator's (`reach::reach_platform`).
             _ => {
-                let platform = platform_reached(self, &pctx).await?;
+                let platform = platform_reached(self, ctx).await?;
                 contributions
                     .contribute(
                         &platform,
@@ -801,13 +805,13 @@ impl CatalogService {
     }
 }
 
-/// The core's word that the caller (`pctx`, acting in the root) contributes
-/// to the platform's gear repositories: a platform administrator, or a gear
-/// curator in the core's own list (`reach::contribute_to_platform`, ADR-0079
-/// Amendment 4). Anybody else is refused, not failed.
+/// The core's word that the caller (`ctx`) contributes to the platform's
+/// gear repositories: a platform administrator, or a gear curator in the
+/// core's own list (`reach::contribute_to_platform`, ADR-0079 Amendment 4).
+/// Anybody else is refused, not failed.
 async fn platform_contribution(
     service: &CatalogService,
-    pctx: &SecurityContext,
+    ctx: &SecurityContext,
 ) -> Result<studio_kit_ports::reach::PlatformContribution, PublishFailure> {
     use studio_kit_ports::reach::NotReached;
     let hub = service.hub.get().ok_or_else(|| {
@@ -815,7 +819,7 @@ async fn platform_contribution(
             "the core's reachability check is not running"
         ))
     })?;
-    studio_kit_ports::reach::contribute_to_platform(hub, pctx)
+    studio_kit_ports::reach::contribute_to_platform(hub, ctx)
         .await
         .map_err(|e| match e {
             NotReached::Refused(_) => PublishFailure::Refused(PublishError::NotAContributor),
@@ -857,32 +861,24 @@ async fn contribute_to(
     })
 }
 
-/// The core's proof of the platform's root for the caller acting there
-/// (`pctx`): a platform administrator's (`reach::reach_platform`, ADR-0079
-/// Amendment 4), for the platform's catalogue source. Anybody else is
-/// refused, not failed.
+/// The core's proof of the platform's root for the caller (`ctx`): a
+/// platform administrator's (`reach::reach_platform`, ADR-0079 Amendment 4),
+/// for the platform's catalogue source. Anybody else is refused, not failed.
 async fn platform_reached(
     service: &CatalogService,
-    pctx: &SecurityContext,
+    ctx: &SecurityContext,
 ) -> Result<studio_kit_ports::reach::Reached, PublishFailure> {
-    service.reach(pctx).await.map_err(|e| {
-        match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
-            Some(studio_kit_ports::reach::NotReached::Refused(_)) => {
-                PublishFailure::Refused(PublishError::NotAContributor)
-            }
-            _ => PublishFailure::Failed(e),
-        }
-    })
-}
-
-/// The caller acting in the platform's (root) tenant, where its gear
-/// repository's source and connection are.
-fn platform_ctx(ctx: &SecurityContext) -> anyhow::Result<SecurityContext> {
-    if super::tiers::is_platform(ctx) {
-        Ok(ctx.clone())
-    } else {
-        registry::in_tenant(ctx, super::tiers::PLATFORM_TENANT)
-    }
+    service
+        .acting_in(ctx, super::tiers::PLATFORM_TENANT)
+        .await
+        .map_err(
+            |e| match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
+                Some(studio_kit_ports::reach::NotReached::Refused(_)) => {
+                    PublishFailure::Refused(PublishError::NotAContributor)
+                }
+                _ => PublishFailure::Failed(e),
+            },
+        )
 }
 
 #[cfg(test)]
