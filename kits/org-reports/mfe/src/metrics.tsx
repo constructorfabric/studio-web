@@ -50,8 +50,8 @@ function MetricsCard({ organizationId, projectId }: { organizationId: string; pr
                 )}
               </TableBody>
             </Table>
-            {metrics.insight.state !== 'ok' && <p>{t('metrics_insight_unavailable')}</p>}
-            {metrics.insight.truncated && <p>{t('metrics_partial')}</p>}
+            {metrics.repository_metrics.state !== 'ok' && <p>{t('metrics_insight_unavailable')}</p>}
+            {metrics.repository_metrics.truncated && <p>{t('metrics_partial')}</p>}
             {spend?.unpriced.length ? <p>{t('metrics_unpriced')}</p> : null}
           </>
         )}

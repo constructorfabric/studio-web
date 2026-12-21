@@ -6,7 +6,7 @@ describe('metricRows', () => {
     expect(metricRows({
       costs: 'hidden',
       spend: null,
-      insight: {
+      repository_metrics: {
         state: 'ok',
         truncated: false,
         measures: [

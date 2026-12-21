@@ -994,9 +994,17 @@ impl Mna {
             facts.push(t);
         }
         const INSIGHT: &str = "Insight: people with commits over the last 90 days";
+        // The board's repository part: `repository_metrics`, or `insight`, its
+        // name before, from a Studio that does not say the new one yet.
+        let part = |m: &'_ Value| -> Value {
+            match &m["repository_metrics"] {
+                Value::Null => m["insight"].clone(),
+                part => part.clone(),
+            }
+        };
         facts.push(match &metrics {
-            Ok(m) if m["insight"]["state"] == "ok" => {
-                let people = m["insight"]["measures"]
+            Ok(m) if part(m)["state"] == "ok" => {
+                let people = part(m)["measures"]
                     .as_array()
                     .into_iter()
                     .flatten()
@@ -1011,8 +1019,8 @@ impl Mna {
             Ok(m) => Fact::missing(
                 "active_contributors",
                 INSIGHT,
-                text(&m["insight"], "detail")
-                    .or_else(|| text(&m["insight"], "state"))
+                text(&part(m), "detail")
+                    .or_else(|| text(&part(m), "state"))
                     .unwrap_or_else(|| "Insight did not answer".into()),
             ),
             Err(why) => Fact::missing("active_contributors", INSIGHT, why.clone()),

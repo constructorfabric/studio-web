@@ -2728,12 +2728,15 @@ Labels are deliberately \
              by day (7d) or Monday week.
 
              Studio's part is the spend (null unless the caller holds `cost.view`; people's \
-             own keys never count), per bucket and per workspace. Insight's part is git, CI \
-             and task figures for the repositories the scope's projects are made of, built \
-             and aggregated on the server; `insight.state` says when there is none and why \
-             (`unconfigured`, `unreachable`, `failed`, `absent`, `no_repositories`), and \
-             the Studio part answers regardless. 404 when the organization is not the \
-             caller's, or the workspace or project is not in it.",
+             own keys never count), per bucket and per workspace. The part of the kit that \
+             analyses repositories is git, CI and task figures for the repositories the \
+             scope's projects are made of, built and aggregated on the server; \
+             `repository_metrics.state` says when there is none and why (`unconfigured`, \
+             `unreachable`, `failed`, `absent`, `no_repositories`), and the Studio part \
+             answers regardless. `insight` is the same as `repository_metrics`, under its \
+             old name: deprecated, emitted for one release and removed after 2027-02-01. \
+             404 when the organization is not the caller's, or the workspace or project is \
+             not in it.",
         )
         .tag("StudioOrganizations")
         .authenticated()
