@@ -1327,6 +1327,58 @@ impl GraphStore for ModelGraph {
         ))
     }
 
+    async fn open_pulls_in_scope(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+    ) -> anyhow::Result<Vec<GtsNode>> {
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.open_pulls_in_scope(ctx, scope).await;
+        }
+        let open = json!({"_and": [scope_where(scope), {"state": {"_eq": "open"}}]});
+        match s.read(ctx, Some("pull_request"), Some(open)).await {
+            Ok(nodes) => Ok(nodes),
+            // As `open_pulls_in_projects`: whole until `state` is declared.
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the open pull requests could not be read narrowed; reading them all");
+                self.list_in_scope(ctx, Some("pull_request"), scope).await
+            }
+        }
+    }
+
+    async fn open_pulls_in_projects(
+        &self,
+        ctx: &SecurityContext,
+        projects: &[String],
+    ) -> anyhow::Result<HashMap<String, Vec<GtsNode>>> {
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.open_pulls_in_projects(ctx, projects).await;
+        }
+        let open = json!({"_and": [projects_where(projects), {"state": {"_eq": "open"}}]});
+        let read = s
+            .query_types(
+                ctx,
+                Some("pull_request"),
+                |entity| json!({"type": entity, "project_ids": projects, "where": open.clone()}),
+            )
+            .await;
+        match read {
+            Ok(answers) => Ok(by_project(
+                answers.into_iter().flat_map(|(_, nodes, _)| nodes),
+                projects,
+            )),
+            // A model whose pull requests do not declare `state` yet (the
+            // sweep declares it) still answers, whole.
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the open pull requests could not be read narrowed; reading them all");
+                self.list_in_projects(ctx, Some("pull_request"), projects)
+                    .await
+            }
+        }
+    }
+
     async fn row_inputs_in(
         &self,
         ctx: &SecurityContext,

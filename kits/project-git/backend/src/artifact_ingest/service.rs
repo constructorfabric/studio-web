@@ -4049,6 +4049,17 @@ impl IngestService {
         self.graph.list_in_scope(ctx, type_filter, scope).await
     }
 
+    /// The pull requests of `scope` that may be open, read in the
+    /// organization they live in ([`GraphStore::open_pulls_in_scope`]).
+    pub async fn open_pulls_in_scope(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+    ) -> anyhow::Result<Vec<GtsNode>> {
+        let ctx = &self.read_ctx(ctx, Some(scope)).await;
+        self.graph.open_pulls_in_scope(ctx, scope).await
+    }
+
     /// A window of movement per repository of `scope`
     /// (`/source-activity`), counted where the store can count it.
     pub async fn repo_activity(
@@ -5057,11 +5068,7 @@ impl super::port::OpenPullRequests for IngestService {
     ) -> Vec<super::port::OpenPull> {
         let mut by_project = HashMap::new();
         for (ctx, group) in self.read_groups(ctx, projects).await {
-            match self
-                .graph
-                .list_in_projects(&ctx, Some("pull_request"), &group)
-                .await
-            {
+            match self.graph.open_pulls_in_projects(&ctx, &group).await {
                 Ok(found) => by_project.extend(found),
                 Err(e) => {
                     warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' pull requests could not be read");

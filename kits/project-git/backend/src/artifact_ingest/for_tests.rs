@@ -73,6 +73,35 @@ impl Reads {
     pub fn rows(&self, whole: bool) -> Arc<dyn RowSignalSource> {
         self.service(whole)
     }
+
+    /// The open pull requests of several projects, as the Overview's
+    /// Delivery block lists them.
+    #[must_use]
+    pub fn open_pulls(
+        &self,
+        whole: bool,
+    ) -> Arc<dyn studio_kit_ports::artifacts::OpenPullRequests> {
+        self.service(whole)
+    }
+
+    /// The pull requests of a workspace that may be open, as a person's
+    /// Inbox reads them: their ids.
+    pub async fn inbox_pulls(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+        whole: bool,
+    ) -> anyhow::Result<Vec<String>> {
+        let service = self.service(whole);
+        let nodes = if whole {
+            service
+                .list_in_scope(ctx, Some("pull_request"), scope)
+                .await?
+        } else {
+            service.open_pulls_in_scope(ctx, scope).await?
+        };
+        Ok(nodes.into_iter().map(|n| n.instance_id).collect())
+    }
 }
 
 /// The model's store with the rows' inputs read whole (the trait's default).

@@ -134,6 +134,7 @@ struct Fixture {
     recorder: Recorder,
     reads: project_git_kit::artifact_ingest::for_tests::Reads,
     ctx: SecurityContext,
+    workspaces: Vec<String>,
     projects: Vec<String>,
     written: usize,
 }
@@ -198,6 +199,7 @@ impl Fixture {
             recorder,
             reads,
             ctx,
+            workspaces,
             projects,
             written,
         }
@@ -260,4 +262,62 @@ async fn the_projects_rows_read_what_they_fold_not_every_object() {
         after.rows * 10 <= before.rows,
         "at least ten times fewer rows than the whole read: {after}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_open_pull_requests_are_read_not_every_pull_request() {
+    let f = Fixture::new("portal_reads_pulls").await;
+    // The Overview's Delivery block: the organization's projects at once.
+    let source = f.reads.open_pulls(true);
+    let (whole, before) = f
+        .measure(|| source.open_pulls_in(&f.ctx, &f.projects))
+        .await;
+    let source = f.reads.open_pulls(false);
+    let (narrowed, after) = f
+        .measure(|| source.open_pulls_in(&f.ctx, &f.projects))
+        .await;
+    println!("delivery read whole (before #1077): {before}");
+    println!("delivery read narrowed: {after}");
+    let ids = |pulls: &[studio_kit_ports::artifacts::OpenPull]| {
+        let mut ids: Vec<String> = pulls.iter().map(|p| format!("{p:?}")).collect();
+        ids.sort();
+        ids
+    };
+    assert!(!narrowed.is_empty());
+    assert_eq!(ids(&whole), ids(&narrowed));
+    let open = (PROJECTS * PULLS.div_ceil(20)) as u64;
+    assert!(after.statements <= 2, "statements: {after}");
+    assert!(after.rows <= open, "rows: {after}");
+    assert!(before.rows >= (PROJECTS * PULLS) as u64, "{before}");
+
+    // A person's Inbox, one workspace at a time.
+    let scope = &f.workspaces[0];
+    let (whole, before) = f
+        .measure(|| async {
+            f.reads
+                .inbox_pulls(&f.ctx, scope, true)
+                .await
+                .expect("whole")
+        })
+        .await;
+    let (mut narrowed, after) = f
+        .measure(|| async {
+            f.reads
+                .inbox_pulls(&f.ctx, scope, false)
+                .await
+                .expect("narrowed")
+        })
+        .await;
+    println!("inbox read whole (before #1077): {before}");
+    println!("inbox read narrowed: {after}");
+    // Seven of the projects are the first workspace's, each with its few
+    // open pull requests, among every one it ever had.
+    let in_scope = (0..PROJECTS).filter(|i| i % 3 == 0).count();
+    assert_eq!(narrowed.len(), in_scope * PULLS.div_ceil(20));
+    assert_eq!(whole.len(), in_scope * PULLS);
+    narrowed.retain(|id| !whole.contains(id));
+    assert!(narrowed.is_empty(), "the open ones are among them");
+    assert!(after.statements <= 2, "statements: {after}");
+    assert!(after.rows <= open, "rows: {after}");
+    assert!(after.rows * 10 <= before.rows, "{after} against {before}");
 }

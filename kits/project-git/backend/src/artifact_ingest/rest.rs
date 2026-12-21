@@ -1755,7 +1755,15 @@ async fn open_pull_requests(
     let scope = scope.as_str();
     let service = ingest.get()?;
 
-    let pulls = scoped_entries(service, &ctx, "pull_request", scope).await?;
+    // Only the open ones: the whole read was every pull request the
+    // workspace ever had, once per page of the Inbox (studio-web#1077).
+    let pulls: Vec<(String, Value)> = service
+        .open_pulls_in_scope(&ctx, scope)
+        .await
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?
+        .into_iter()
+        .map(|node| (node.instance_id, node.value))
+        .collect();
     let repos: BTreeMap<String, (Option<String>, Option<String>)> =
         scoped_entries(service, &ctx, "repo", scope)
             .await?

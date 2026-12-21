@@ -275,6 +275,33 @@ pub trait GraphStore: Send + Sync {
         Ok(out)
     }
 
+    /// The pull requests of `scope` that may be open (`state: "open"`): what
+    /// a person's Inbox lists, per workspace. Defaulted to every pull
+    /// request of the scope; the domain model reads only the open ones
+    /// (studio-web#1077). The caller still decides which are open.
+    async fn open_pulls_in_scope(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+    ) -> anyhow::Result<Vec<GtsNode>> {
+        self.list_in_scope(ctx, Some("pull_request"), scope).await
+    }
+
+    /// The pull requests of several projects that may be open
+    /// (`state: "open"`), keyed as [`GraphStore::list_in_projects`] keys
+    /// them: what the Overview's Delivery block lists. Defaulted to every
+    /// pull request of the projects; the domain model reads only the open
+    /// ones, where the whole read was every pull request the organization
+    /// ever had (studio-web#1077). The caller still decides which are open.
+    async fn open_pulls_in_projects(
+        &self,
+        ctx: &SecurityContext,
+        projects: &[String],
+    ) -> anyhow::Result<HashMap<String, Vec<GtsNode>>> {
+        self.list_in_projects(ctx, Some("pull_request"), projects)
+            .await
+    }
+
     /// What the rows of a table of projects are folded from
     /// (`activity::project_signals`), for several projects at once and keyed
     /// as [`GraphStore::list_in_projects`] keys them.
