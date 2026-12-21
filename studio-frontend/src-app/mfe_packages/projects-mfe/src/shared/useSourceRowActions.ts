@@ -18,7 +18,7 @@ import { syncRunView } from '../model/sourceSyncRun';
 import { handOffSourceSpecs } from '@constructor-studio/mfe-shared/documents/specs-handoff';
 import { cancelRepoSync, retryRepoSync, syncPlan } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourceDetach } from './useSourceDetach';
-import { projectConfigQuery } from './useProjectConfig';
+import { projectConfigQuery } from '@constructor-studio/mfe-shared';
 import '../events/sourcesConnectEvents';
 
 export interface SourceRowActions {

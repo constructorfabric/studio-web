@@ -134,7 +134,13 @@ another's:
 - studio-artifact-ingest (`project-git`): `@constructor-studio/mfe-shared/artifacts`
   (`ArtifactIngestApiService`) and its DTOs, `…/artifacts/types`. The frame's
   Sources, Overview and import read and drive it; the kit's Artifacts tab
-  reads it.
+  reads it. What both read is `…/artifacts/read`: `repositoryNodesParams`
+  (the project's repository nodes, one key for every realm) and
+  `useArtifactCount` (the count, beside the sources the project's config
+  lists).
+- account-management's project config, `useProjectConfig` and
+  `projectConfigQuery` (main entry, `project/`): one key per project, read by
+  the frame's screens and by a tab that lists the project's sources.
 - studio-documents (`project-specs`): `@constructor-studio/mfe-shared/documents`
   (`DocumentsApiService`), its DTOs `…/documents/types`, and the read of a
   project's documents, `…/documents/read` (`useProjectDocuments`, one cache

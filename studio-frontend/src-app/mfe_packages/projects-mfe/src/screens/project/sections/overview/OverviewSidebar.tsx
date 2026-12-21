@@ -22,7 +22,7 @@ import type { ProjectTypeKit } from '../../../../api/ProjectStatusApiService';
 import { displayName } from '../../../../model/project';
 import { repoNodeOf } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useDayTime } from '../../../../shared/dayTime';
-import { repositoryNodesParams } from '../../../../shared/useArtifacts';
+import { repositoryNodesParams } from '@constructor-studio/mfe-shared/artifacts/read';
 import { useUserById } from '../../../../shared/users';
 import type { useOverviewSectionTranslations } from '../../../../i18n';
 import styles from './OverviewSection.module.css';

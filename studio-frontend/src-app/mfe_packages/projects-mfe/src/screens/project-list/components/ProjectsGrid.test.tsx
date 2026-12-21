@@ -13,7 +13,7 @@ import { OrganizationProvider, STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION } fro
 import { PROJECT_LIST_NAMESPACE } from '../../../i18n';
 import en from '../i18n/en.json';
 import { ProjectsGrid } from './ProjectsGrid';
-import type { ProjectConfigState } from '../../../shared/useProjectConfig';
+import type { ProjectConfigState } from '@constructor-studio/mfe-shared';
 import type { UserLookup } from '../../../shared/users';
 
 /**
@@ -33,7 +33,8 @@ let configState: ProjectConfigState;
 
 vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOriginal));
 
-vi.mock('../../../shared/useProjectConfig', () => ({
+vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useProjectConfig: () => configState,
 }));
 

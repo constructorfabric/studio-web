@@ -24,8 +24,8 @@ import {
   type SourcesFooter,
   type SourcesTableRow,
 } from '../model/sourceRows';
-import { repositoryNodesParams } from './useArtifacts';
-import { projectConfigQuery, useProjectConfig } from './useProjectConfig';
+import { repositoryNodesParams } from '@constructor-studio/mfe-shared/artifacts/read';
+import { projectConfigQuery, useProjectConfig } from '@constructor-studio/mfe-shared';
 import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
 
 export const SOURCES_FILTER_KEYS = {

@@ -8,7 +8,7 @@ import {
   unsyncedSources,
   useProjectImport,
 } from '@constructor-studio/mfe-shared/artifacts/sync';
-import { repositoryNodesParams } from './useArtifacts';
+import { repositoryNodesParams } from '@constructor-studio/mfe-shared/artifacts/read';
 
 interface Params {
   projectId: string;

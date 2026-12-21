@@ -2,7 +2,7 @@ import { apiRegistry, useApiQuery } from '@gears-frontx/react';
 import { useOrganization, type ProjectConfig } from '@constructor-studio/mfe-shared';
 import { ProjectStatusApiService, type ProjectTypeKit } from '../../../../api/ProjectStatusApiService';
 import { typeOf } from '../../../../model/nextSteps';
-import { useProjectConfig } from '../../../../shared/useProjectConfig';
+import { useProjectConfig } from '@constructor-studio/mfe-shared';
 
 /**
  * The project's type (ADR-0073) and its config, as the Overview's header,

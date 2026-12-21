@@ -27,7 +27,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   eventBus: { emit },
 }));
 vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
-vi.mock('./useArtifacts', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts/read', () => ({
   repositoryNodesParams: (scope: string) => ({ scope, type: 'repo', limit: 200 }),
 }));
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({

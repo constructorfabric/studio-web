@@ -45,6 +45,12 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   AccountsApiService: SilentService,
   ConnectorsApiService: SilentService,
+  // The package's own modules read the real client, which this realm never registers.
+  useProjectConfig: () => ({ config: null, loading: true, unset: false, failed: false }),
+}));
+vi.mock('@constructor-studio/mfe-shared/artifacts/read', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/read')>()),
+  useArtifactCount: () => ({ total: 0, sources: [], loading: true, failed: false }),
 }));
 
 describe('ProjectsRoot', () => {

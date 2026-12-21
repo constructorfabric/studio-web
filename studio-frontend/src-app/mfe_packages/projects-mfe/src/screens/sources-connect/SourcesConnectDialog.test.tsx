@@ -49,6 +49,12 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
     failed: false,
     providerName: (provider: string) => provider,
   }),
+  useProjectConfig: () => ({
+    config: data.config,
+    loading: false,
+    unset: false,
+    failed: data.configFailed,
+  }),
 }));
 
 vi.mock('../../i18n', async (importOriginal) => {
@@ -69,15 +75,6 @@ vi.mock('../../shared/useRepositories', () => ({
     repositories: data.repositories[connectionId] ?? [],
     loading: false,
     failed: false,
-  }),
-}));
-
-vi.mock('../../shared/useProjectConfig', () => ({
-  useProjectConfig: () => ({
-    config: data.config,
-    loading: false,
-    unset: false,
-    failed: data.configFailed,
   }),
 }));
 

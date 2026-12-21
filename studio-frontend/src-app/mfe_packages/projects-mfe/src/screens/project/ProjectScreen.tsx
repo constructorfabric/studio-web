@@ -15,7 +15,7 @@ import {
 import { PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { useOrganization, useWorkspace } from '@constructor-studio/mfe-shared';
 import { useProjectScreenTranslations, useProjectText } from '../../i18n';
-import { useArtifactCount } from '../../shared/useArtifacts';
+import { useArtifactCount } from '@constructor-studio/mfe-shared/artifacts/read';
 import { useArtifactImport } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourcesSync } from '../../shared/useSourcesSync';
 import { NAV_SLICE_KEY, landOnFirstImport, type ProjectSection } from '../../slices/navSlice';

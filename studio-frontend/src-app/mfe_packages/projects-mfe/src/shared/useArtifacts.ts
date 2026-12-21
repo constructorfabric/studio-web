@@ -2,7 +2,8 @@ import type { ProjectSource } from '@constructor-studio/mfe-shared';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { apiRegistry, useApiQuery, useQueryCache } from '@gears-frontx/react';
 import { ArtifactIngestApiService, type NodesParams } from '@constructor-studio/mfe-shared/artifacts';
-import { ARTIFACT_NODE_TYPES, ARTIFACT_REPO_TYPE, type ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
+import { repositoryNodesParams, useArtifactCount } from '@constructor-studio/mfe-shared/artifacts/read';
+import { ARTIFACT_NODE_TYPES, type ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
 import {
   artifactPage,
   buildArtifactRows,
@@ -11,42 +12,9 @@ import {
   type ArtifactRepository,
   type ArtifactRow,
 } from '../model/artifact';
-import { useProjectConfig } from './useProjectConfig';
 import { useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
 import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
-
-const REPOSITORY_CEILING = 200;
-
-/** The project's repositories; with `orgId`, through the query where the organization has moved. */
-export function repositoryNodesParams(projectId: string, orgId?: string | null): NodesParams {
-  const params: NodesParams = { scope: projectId, type: ARTIFACT_REPO_TYPE, limit: REPOSITORY_CEILING };
-  if (orgId) params.orgId = orgId;
-  return params;
-}
-
-export interface ArtifactCountView {
-  total: number;
-  sources: ProjectSource[];
-  loading: boolean;
-  failed: boolean;
-}
-
-export function useArtifactCount(projectId: string): ArtifactCountView {
-  const ingest = apiRegistry.getService(ArtifactIngestApiService);
-  const { data, isLoading, isError } = useApiQuery(
-    ingest.nodes({ scope: projectId, limit: 1 })
-  );
-  const { config, loading: configLoading, failed: configFailed } = useProjectConfig(projectId);
-  const sources = useMemo(() => config?.sources ?? [], [config]);
-
-  return {
-    total: data?.total ?? 0,
-    sources,
-    loading: isLoading || configLoading,
-    failed: isError || configFailed,
-  };
-}
 
 /** What the Artifacts grid asks for: its repository and type filters and its search. */
 export interface ArtifactsQuery {

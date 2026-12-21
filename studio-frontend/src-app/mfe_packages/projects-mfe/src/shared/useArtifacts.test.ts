@@ -33,15 +33,15 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
           return Promise.resolve({ nodes: [], total: 40 });
         },
       }),
+      // The project's config, which mfe-shared's artifact count reads beside it: no sources.
+      getTenantMetadata: () => ({ params: null }),
     }),
   },
-  useApiQuery: (descriptor: { params: NodesParams }) => answer(descriptor.params),
+  useApiQuery: (descriptor: { params: NodesParams | null }) =>
+    descriptor.params === null ? { data: null, isLoading: false, isError: false } : answer(descriptor.params),
   useQueryCache: () => ({ invalidate }),
 }));
 vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
-vi.mock('./useProjectConfig', () => ({
-  useProjectConfig: () => ({ config: { sources: [] }, loading: false, failed: false }),
-}));
 vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
   useProjectImport: () => imported(),

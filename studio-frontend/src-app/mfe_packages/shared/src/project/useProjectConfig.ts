@@ -1,8 +1,10 @@
-import { AccountsApiService, PROJECT_CONFIG_TYPE, type ProjectConfig } from '@constructor-studio/mfe-shared';
 import { apiRegistry, useApiQuery } from '@gears-frontx/react';
+import { AccountsApiService } from '../accounts/AccountsApiService';
+import { PROJECT_CONFIG_TYPE, type ProjectConfig } from './projectConfig';
 
 /**
- * A project's attributes. One request per project — the metadata lives on the
+ * A project's attributes: the project frame's screens and a kit tab that
+ * lists the project's sources read the same cache entry. One request per project — the metadata lives on the
  * project tenant, and AM has no bulk metadata read — which is fine inside a row
  * component: React Query dedupes and caches per tenant id.
  */

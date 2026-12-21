@@ -54,13 +54,12 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   StudioTasksApiService: class {},
   PROJECT_CONFIG_TYPE: 'project-config',
   projectConnectionsParams: (projectId: string) => ({ tenantId: projectId, withAncestors: true }),
+  useProjectConfig: () => config.current,
+  projectConfigQuery: (accounts: { getTenantMetadata: (params: unknown) => unknown }, tenantId: string) =>
+    accounts.getTenantMetadata({ tenantId, metadataType: 'project-config' }),
 }));
 vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
 vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
-vi.mock('./useProjectConfig', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./useProjectConfig')>()),
-  useProjectConfig: () => config.current,
-}));
 vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
   useProjectImport: () => ({ repos: lines.current }),
@@ -71,7 +70,7 @@ vi.mock('@constructor-studio/mfe-shared/documents/read', () => ({
     return { documents: studio.current.own, ...studio.current };
   },
 }));
-vi.mock('./useArtifacts', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts/read', () => ({
   repositoryNodesParams: (scope: string) => ({ scope, type: 'repo', limit: 200 }),
 }));
 

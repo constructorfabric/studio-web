@@ -50,7 +50,7 @@ vi.mock('../../i18n', () => {
   };
 });
 
-vi.mock('../../shared/useArtifacts', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts/read', () => ({
   useArtifactCount: () => ({ total: 0, sources: [], loading: false, failed: false }),
 }));
 vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({

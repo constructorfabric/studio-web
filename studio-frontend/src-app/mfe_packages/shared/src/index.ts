@@ -233,6 +233,7 @@ export {
   type ProjectStatus,
 } from './project/projectConfig';
 export { checkoutDirectory, sessionSources, type SessionSource } from './project/sessionSources';
+export { projectConfigQuery, useProjectConfig, type ProjectConfigState } from './project/useProjectConfig';
 export {
   NO_PROJECT_SCOPE,
   createProjectScope,

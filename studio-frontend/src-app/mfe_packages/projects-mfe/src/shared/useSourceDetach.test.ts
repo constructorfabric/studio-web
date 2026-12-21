@@ -26,6 +26,8 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   StudioEventsApiService: class StudioEventsApiService {},
   StudioTasksApiService: class StudioTasksApiService {},
   PROJECT_CONFIG_TYPE: 'project-config',
+  projectConfigQuery: (accounts: { getTenantMetadata: (params: unknown) => unknown }, tenantId: string) =>
+    accounts.getTenantMetadata({ tenantId, metadataType: 'project-config' }),
   createRunFollower: (options: never) => {
     captured.options = options;
     return { follow, stop: vi.fn() };

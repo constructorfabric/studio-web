@@ -26,7 +26,7 @@ import {
 } from '@constructor-studio/mfe-shared';
 import { PROJECT_OBJECT_TYPE, fieldsAwaited, pendingNextSteps, withDismissed } from '../../../../model/nextSteps';
 import type { ProjectPathStep } from '../../../../model/projectStatus';
-import { projectConfigQuery } from '../../../../shared/useProjectConfig';
+import { projectConfigQuery } from '@constructor-studio/mfe-shared';
 import { useProjectType } from './useProjectType';
 import type { useOverviewSectionTranslations } from '../../../../i18n';
 import styles from './OverviewSection.module.css';
