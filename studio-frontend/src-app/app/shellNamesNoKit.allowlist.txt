@@ -1,0 +1,134 @@
+# Where the core's frontend still names a kit (ADR-0079,
+# docs/design/core-names-no-kit.md): `file token count  # reason`.
+#
+# `file` is under studio-frontend/; `token` is a kit's name as
+# `shellNamesNoKit.test.ts` reads it from the kits (a slug, a screen package,
+# route, token or tab, a gear or REST domain, an inbox source, an MCP tool, a
+# model type, a GTS namespace); `count` is how often the file's string
+# literals name it, tests and comments aside. The reason is for the reader:
+# its class from the baseline (A: a kit's code in the core; B: the core names
+# a kit but could be neutral; C: acceptable).
+#
+# This list only shrinks: the test fails on a count above a line's (bind to a
+# property, a slot or a port the kit fills instead), and on one below it.
+# When other work moved counts without adding a reference, rewrite it from
+# the code, reasons kept (from studio-frontend/):
+#
+#   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
+
+src-app/app/layout/AvailableScreens.tsx /space                                                        1  # B: a requires_browser property (wave 6)
+src-app/app/mfe/schemas/shared_property_space_frame_url.v1.json constructor_studio.space.             1  # B: a neutral editor.frame_url property (wave 6)
+src-app/kits/ide/protocol.ts repositories                                                             1  # A: a kit's shell code in the shell's tree (wave 6)
+src-app/kits/ide/protocol.ts studio-theia                                                             1  # A: a kit's shell code in the shell's tree (wave 6)
+src-app/kits/ide/shell.ts ide                                                                         2  # A: a kit's shell code in the shell's tree (wave 6)
+src-app/kits/project-git/shell.ts project-git                                                         1  # A: a kit's shell code in the shell's tree (wave 6)
+src-app/kits/project-git/shell.ts studio-artifact-ingest                                              1  # A: a kit's shell code in the shell's tree (wave 6)
+src-app/mfe_packages/_iframe-fixture/mfe.json constructor_studio.space.                               2  # C: the frame test fixture copies the IDE screen's ids
+src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-components-catalog                 4
+src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-environments                       1
+src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-llm                                2
+src-app/mfe_packages/admin-mfe/src/model/objects.ts components                                      3
+src-app/mfe_packages/admin-mfe/src/screens/admin/ProfileSection.tsx /api-docs                       1
+src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts gitea                                       1
+src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts model                                         1  # C: a kit manifest's own section, not the assistant's type
+src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts studio-components-catalog                   1
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts assistant                                    1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts components                                   1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts constructor-research                         1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery                                     6  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts dependency-map                               1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts gears-matcher                                1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts gears-project                                1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts ide                                          1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts insight                                      1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts mna                                          1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts org-costs                                    1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts org-reports                                  1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-domain-model                         1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-git                                  1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-lifecycle                            1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-product                              1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-specs                                1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-tests                                1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts spec-graph                                   1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts spec-mapping                                 1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts studio-api-docs                              1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts vendor-code                                  1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitPage.ts model                                              4  # C: a kit manifest's own section, not the assistant's type
+src-app/mfe_packages/kits-mfe/src/screens/home/HomeScreen.tsx components                            1
+src-app/mfe_packages/kits-mfe/src/screens/home/KitDetailView.tsx model                                2  # C: a kit manifest's own section, not the assistant's type
+src-app/mfe_packages/organization-mfe/src/inbox/model.ts pull-requests                              1
+src-app/mfe_packages/organization-mfe/src/inbox/model.ts review-requests                            1
+src-app/mfe_packages/organization-mfe/src/inbox/types.ts pull-requests                              1
+src-app/mfe_packages/organization-mfe/src/inbox/types.ts review-requests                            1
+src-app/mfe_packages/organization-mfe/src/overview/model.ts finding                                 1
+src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx pull-requests               1
+src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx review-requests             1
+src-app/mfe_packages/organization-mfe/src/screens/overview/OverviewScreen.tsx /infrastructure       2
+src-app/mfe_packages/organization-mfe/src/screens/overview/OverviewScreen.tsx /releases             4
+src-app/mfe_packages/organization-mfe/src/screens/workspaces/WorkspacesScreen.tsx /projects/specs   1
+src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts insight                            1
+src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts project-git                        1
+src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts studio-artifact-ingest             2
+src-app/mfe_packages/projects-mfe/src/api/ProjectSettingsApiService.ts studio-environments          2
+src-app/mfe_packages/projects-mfe/src/api/ProjectStatusApiService.ts studio-environments            1
+src-app/mfe_packages/projects-mfe/src/model/projectSources.ts gitea                                 1
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /domain-model                            1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /issues                                  1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /product                                 1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /projects/activity                       1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /projects/specs                          1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /releases                                1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /space                                   1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts risk                                     1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts activity                                  1
+src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts specs                                     1
+src-app/mfe_packages/projects-mfe/src/screens/project-list/components/ProjectsGrid.tsx issues       2
+src-app/mfe_packages/projects-mfe/src/screens/project-list/components/ProjectsGrid.tsx phase          2  # B: the phase rollup column, contributed by the kit (wave 3b)
+src-app/mfe_packages/projects-mfe/src/screens/project/sections/overview/OverviewSection.tsx ide     2
+src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx /releases    1
+src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx delivery     1
+src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/SourceRowMenu.tsx specs      1
+src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/sourceColumns.tsx specs      1
+src-app/mfe_packages/projects-mfe/src/screens/sources-connect/SourcesConnectDialog.tsx repositories 1
+src-app/mfe_packages/projects-mfe/src/shared/useSourceRowActions.ts /projects/specs                 1
+src-app/mfe_packages/search-mfe/src/api/SearchApiService.ts studio-artifact-ingest                  1
+src-app/mfe_packages/search-mfe/src/model/search.ts comment                                         2
+src-app/mfe_packages/search-mfe/src/model/search.ts pullRequest                                     2
+src-app/mfe_packages/search-mfe/src/screens/search/SearchScreen.tsx project-git                     1
+src-app/mfe_packages/search-mfe/src/screens/search/i18n/en.json comment                             1
+src-app/mfe_packages/shared/src/artifacts/ArtifactIngestApiService.ts studio-artifact-ingest        1
+src-app/mfe_packages/shared/src/artifacts/sync/syncEffects.ts artifacts                             3
+src-app/mfe_packages/shared/src/artifacts/sync/syncRequest.ts gitea                                 1
+src-app/mfe_packages/shared/src/assembly/AssemblyApiService.ts studio-product                       1
+src-app/mfe_packages/shared/src/builds/builds.ts studio-environments                                2
+src-app/mfe_packages/shared/src/builds/projectArtifacts.ts studio-artifact-ingest                   1
+src-app/mfe_packages/shared/src/connector/ConnectorsApiService.ts repositories                      1
+src-app/mfe_packages/shared/src/documents/DocumentsApiService.ts studio-documents                   1
+src-app/mfe_packages/shared/src/documents/documentTypes.ts specs                                    1
+src-app/mfe_packages/shared/src/documents/specsHandoff.ts studio-documents                          1
+src-app/mfe_packages/shared/src/documents/upload/documentUpload.ts artifacts                        2
+src-app/mfe_packages/shared/src/documents/upload/documentUpload.ts specs                            2
+src-app/mfe_packages/shared/src/documents/upload/documentsKit.ts project-specs                      1
+src-app/mfe_packages/shared/src/documents/upload/openArtifact.ts document                           1
+src-app/mfe_packages/shared/src/documents/useProjectDocuments.ts studio-documents                   2
+src-app/mfe_packages/shared/src/frames/frameMessages.ts message                                       2  # C: the DOM's message event, not the assistant's type
+src-app/mfe_packages/shared/src/host/hostProperties.ts constructor_studio.space.                      1  # B: a neutral editor.frame_url property (wave 6)
+src-app/mfe_packages/shared/src/llm/modelKeys.ts studio-llm                                         1
+src-app/mfe_packages/shared/src/path/stages.ts /domain-model                                          1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts /issues                                                1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts /product                                               1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts /projects/specs                                        1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts /releases                                              1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts delivery                                               4  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts issues                                                 1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts model                                                  4  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts project-domain-model                                   2  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts project-product                                        1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts project-specs                                          1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts releases                                               4  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/path/stages.ts specs                                                  1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/shared/src/people/activity.ts model                                              1  # C: the access config's field, not the assistant's type
+src-app/mfe_packages/shared/src/people/types.ts check                                               1
+src-app/mfe_packages/shared/src/people/types.ts comment                                             1
+src-app/mfe_packages/shared/src/tasks/runs.ts phase                                                   1  # C: a task run's progress field, not the lifecycle kit's type
