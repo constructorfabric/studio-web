@@ -15,6 +15,8 @@ kit pins too.
 
 ## [0.3.0] - not yet tagged
 
+- Added `access::Privilege`, `access::SeededRole` and `access::declared_privileges`: a kit declares the privileges its gears ask, with the seeded roles that hold each, where it stands in the catalogue and what a screen calls it. The core composes the privilege catalogue and the role ladder a fresh organization is seeded with from its own privileges and the declarations of the kits that are switched on; a switched-off kit contributes nothing.
+- Added `org::CiPrivilege` and `org::ci_privileges`: the privilege that lets a role choose an organization's CI, registered by the kit that administers its builds. Without one from a switched-on kit, only the owner and a platform administrator may choose.
 - Added `metering::Source::Ci` for organization runner time. Exhaustive source matches need an arm for CI.
 - Shared `admission` with delivery for `studio.previews.running`. Added branch protection to `GitSpaceProvider` and PR status and link operations to `CiHost`.
 - Added `ci::CiHost`, runner operations on `GitSpaceProvider` and registration token storage on `SpaceCatalogue` (ADR-0097).

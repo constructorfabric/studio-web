@@ -5,8 +5,10 @@
 //! must both name:
 //!
 //! - [`access`]: a service identity a gear vouches for in the PDP
-//!   ([`access::ServiceRule`]), and the metadata types only a gear writes
-//!   ([`access::GearHeldMetadata`]);
+//!   ([`access::ServiceRule`]), the metadata types only a gear writes
+//!   ([`access::GearHeldMetadata`]), and the privileges a kit's gears ask,
+//!   which the core composes the catalogue and the seeded role ladder from
+//!   ([`access::Privilege`]);
 //! - [`admission`]: the admission port -- whether an organization may run
 //!   one more of something within its limits ([`admission::AdmissionPort`],
 //!   filled by the kit that counts them), asked through one handle
@@ -123,7 +125,8 @@
 //!   authorization code with PKCE ([`oauth::OAuthClient`], [`oauth::Pkce`],
 //!   [`oauth::Tokens`]);
 //! - [`org`]: whether an organization is a vendor ([`org::OrganizationVendors`]), the build
-//!   place its CI starts a project from ([`org::OrganizationCi`]), its
+//!   place its CI starts a project from ([`org::OrganizationCi`]), the
+//!   privilege that chooses its CI ([`org::CiPrivilege`]), its
 //!   projects ([`org::ProjectsOf`]), who may administer it, or the
 //!   platform ([`org::OrgAuthority`]), who is in it
 //!   ([`org::OrganizationRoster`]), whose a confirmed external identity

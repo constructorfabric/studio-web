@@ -123,6 +123,29 @@ pub fn ci_kit(ci: &str) -> Option<&'static str> {
         .map(|c| c.kit)
 }
 
+/// The privilege that lets a role of an organization choose its CI
+/// (ADR-0090 §3), registered by the kit that administers the organization's
+/// builds and environments, from its own module:
+/// `inventory::submit! { CiPrivilege { privilege: "widget.manage", kit: "acme" } }`.
+/// The organization's owner and a platform administrator may choose without
+/// it; while no kit that registers one is switched on, only they may.
+pub struct CiPrivilege {
+    /// The privilege, as the kit declares it ([`crate::access::Privilege`]).
+    pub privilege: &'static str,
+    /// The kit that registers it, by slug: it counts while that kit is on.
+    pub kit: &'static str,
+}
+
+inventory::collect!(CiPrivilege);
+
+/// Every [`CiPrivilege`] the linked kits register, switched on or off,
+/// sorted by privilege.
+pub fn ci_privileges() -> Vec<&'static CiPrivilege> {
+    let mut out: Vec<&'static CiPrivilege> = inventory::iter::<CiPrivilege>.into_iter().collect();
+    out.sort_by_key(|c| c.privilege);
+    out
+}
+
 /// One project of an organization, with the workspace it sits in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrgProject {
