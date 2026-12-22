@@ -160,6 +160,22 @@ pub struct GearBrief {
 /// owners and admins, never to editors or viewers.
 pub const EXPLAIN_PRIVILEGE: &str = "component.registry";
 
+// The kit declares the privileges its gears ask (ADR-0079 §4), this one as
+// the Components kit does: the core offers it, and seeds a fresh
+// organization's roles with it, while either kit is on.
+inventory::submit! {
+    studio_kit_ports::access::Privilege {
+        kit: "project-product",
+        id: EXPLAIN_PRIVILEGE,
+        order: 800,
+        roles: &[
+            studio_kit_ports::access::SeededRole::Admin,
+        ],
+        group: "Components",
+        label: "Decide about the component registry",
+    }
+}
+
 /// May the caller change `org`'s explanations (save their words, or have a
 /// model write them)? An organization administrator or a platform
 /// administrator may, as studio-user answers it (ADR-0019 §3: the gear answers

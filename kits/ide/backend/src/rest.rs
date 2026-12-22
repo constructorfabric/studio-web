@@ -252,6 +252,23 @@ const ASK_PRIVILEGE: &str = "session.open";
 /// To let it change the session's files as well.
 const WRITE_PRIVILEGE: &str = "document.edit";
 
+// The kit declares the privileges its gears ask (ADR-0079 §4), this one as
+// the Specs kit does: the core offers it, and seeds a fresh organization's
+// roles with it, while either kit is on. `session.open` is the core's.
+inventory::submit! {
+    studio_kit_ports::access::Privilege {
+        kit: "ide",
+        id: WRITE_PRIVILEGE,
+        order: 510,
+        roles: &[
+            studio_kit_ports::access::SeededRole::Admin,
+            studio_kit_ports::access::SeededRole::Editor,
+        ],
+        group: "Documents",
+        label: "Edit documents",
+    }
+}
+
 /// May the caller ask, and with `write` let the agent change files? On an
 /// organization on the roles model the privileges are needed; on the tenant
 /// model every member may, as every member opens the IDE today.

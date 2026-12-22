@@ -53,6 +53,35 @@ pub const VIEW_PRIVILEGE: &str = "cost.view";
 /// Changes its price list.
 pub const MANAGE_PRIVILEGE: &str = "cost.manage";
 
+// The kit declares the privileges its gears ask (ADR-0079 §4): the core
+// offers them, and seeds a fresh organization's roles with them, while the
+// kit is on.
+inventory::submit! {
+    studio_kit_ports::access::Privilege {
+        kit: "org-costs",
+        id: VIEW_PRIVILEGE,
+        order: 900,
+        roles: &[
+            studio_kit_ports::access::SeededRole::Admin,
+            studio_kit_ports::access::SeededRole::Viewer,
+        ],
+        group: "Costs",
+        label: "View costs and budgets",
+    }
+}
+inventory::submit! {
+    studio_kit_ports::access::Privilege {
+        kit: "org-costs",
+        id: MANAGE_PRIVILEGE,
+        order: 910,
+        roles: &[
+            studio_kit_ports::access::SeededRole::Admin,
+        ],
+        group: "Costs",
+        label: "Change prices and budgets",
+    }
+}
+
 /// How many tenants are asked at once.
 const PARALLEL_TENANTS: usize = 8;
 /// The longest period one report covers.

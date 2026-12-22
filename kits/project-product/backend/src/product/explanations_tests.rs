@@ -154,3 +154,17 @@ async fn only_an_administrator_changes_explanations_and_without_studio_user_nobo
     assert!(!may_explain(Some(&admin), &caller(8, org), org).await);
     assert!(!may_explain(None, &caller(7, org), org).await);
 }
+
+/// The privilege that changes explanations is one the kit declares, so the
+/// core offers it while the kit is on, and the seeded ladder gives it to
+/// administrators only (the owner holds every privilege).
+#[test]
+fn the_explain_privilege_is_declared_for_administrators_only() {
+    let declared = studio_kit_ports::access::declared_privileges()
+        .find(|p| p.kit == "project-product" && p.id == EXPLAIN_PRIVILEGE)
+        .expect("the kit declares the privilege it asks");
+    assert_eq!(
+        declared.roles,
+        [studio_kit_ports::access::SeededRole::Admin]
+    );
+}

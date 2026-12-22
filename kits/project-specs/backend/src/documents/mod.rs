@@ -152,6 +152,42 @@ impl Default for DocumentsConfig {
     }
 }
 
+/// The privilege that reads an organization's documents (ADR-0019 §2).
+pub const VIEW_PRIVILEGE: &str = "document.view";
+/// The privilege that changes them.
+pub const EDIT_PRIVILEGE: &str = "document.edit";
+
+// The kit declares the privileges its gears ask (ADR-0079 §4): the core
+// offers them, and seeds a fresh organization's roles with them, while the
+// kit is on.
+inventory::submit! {
+    studio_kit_ports::access::Privilege {
+        kit: "project-specs",
+        id: VIEW_PRIVILEGE,
+        order: 500,
+        roles: &[
+            studio_kit_ports::access::SeededRole::Admin,
+            studio_kit_ports::access::SeededRole::Editor,
+            studio_kit_ports::access::SeededRole::Viewer,
+        ],
+        group: "Documents",
+        label: "View documents",
+    }
+}
+inventory::submit! {
+    studio_kit_ports::access::Privilege {
+        kit: "project-specs",
+        id: EDIT_PRIVILEGE,
+        order: 510,
+        roles: &[
+            studio_kit_ports::access::SeededRole::Admin,
+            studio_kit_ports::access::SeededRole::Editor,
+        ],
+        group: "Documents",
+        label: "Edit documents",
+    }
+}
+
 /// Document management gear.
 #[toolkit::gear(
     name = "studio-documents",

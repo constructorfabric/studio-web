@@ -63,13 +63,38 @@ pub use research_envs_service::ResearchMerges;
 #[path = "service_research_builds.rs"]
 mod research_builds_service;
 
-/// The privilege that manages an organization's environments and decides
-/// about deploys to its protected ones (ADR-0043 §1, §3).
 /// The Constructor Research kit (`docs/design/studio-kits.md` §3.13): what
 /// Studio does in Constructor Research comes with it.
 pub const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
 
+/// The privilege that manages an organization's environments and decides
+/// about deploys to its protected ones (ADR-0043 §1, §3).
 pub const MANAGE_PRIVILEGE: &str = "environment.manage";
+
+// The kit declares the privileges its gears ask (ADR-0079 §4): the core
+// offers them, and seeds a fresh organization's roles with them, while the
+// kit is on.
+inventory::submit! {
+    studio_kit_ports::access::Privilege {
+        kit: "delivery",
+        id: MANAGE_PRIVILEGE,
+        order: 850,
+        roles: &[
+            studio_kit_ports::access::SeededRole::Admin,
+        ],
+        group: "Environments",
+        label: "Manage environments and approve deploys",
+    }
+}
+
+// Whoever manages the environments chooses where the organization's builds
+// run (ADR-0090 §3).
+inventory::submit! {
+    studio_kit_ports::org::CiPrivilege {
+        privilege: MANAGE_PRIVILEGE,
+        kit: "delivery",
+    }
+}
 
 /// The project's Build tab (ADR-0089): the plan derived from its
 /// repositories with its members' configuration laid on it.

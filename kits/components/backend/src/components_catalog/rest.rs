@@ -2661,6 +2661,22 @@ fn decision_input(body: RegistryDecisionRequest) -> super::registry_decisions::D
 /// PDP, whose clamp would admit every member.
 pub(crate) const REGISTRY_PRIVILEGE: &str = "component.registry";
 
+// The kit declares the privileges its gears ask (ADR-0079 §4): the core
+// offers them, and seeds a fresh organization's roles with them, while the
+// kit is on.
+inventory::submit! {
+    studio_kit_ports::access::Privilege {
+        kit: "components",
+        id: REGISTRY_PRIVILEGE,
+        order: 800,
+        roles: &[
+            studio_kit_ports::access::SeededRole::Admin,
+        ],
+        group: "Components",
+        label: "Decide about the component registry",
+    }
+}
+
 /// May the caller decide about the organization's registry? Its owner or a
 /// platform administrator may; on the roles model, so may whoever holds
 /// [`REGISTRY_PRIVILEGE`]. Without studio-user nobody can be shown to hold
