@@ -604,9 +604,10 @@ curator's, and the core takes the request out of the queue
 (`OrgObjects::close_answered`). Nothing of the platform's tier is written on
 it: a publish into a gear repository is on the curator's own word as a
 contributor, and one through the platform's catalogue source stays a
-platform administrator's (412 `PLATFORM_NO_GEAR_REPOSITORY_FOR_CURATORS` for
-a curator). A `deprecate` or a `merge` takes the request out on the proof of
-the requesting organization (its administrator's; `withdraw_approval`). A
+platform administrator's (400 `failed_precondition`,
+`PLATFORM_NO_GEAR_REPOSITORY_FOR_CURATORS`, for a curator). A `deprecate`
+or a `merge` takes the request out on the proof of the requesting
+organization (its administrator's; `withdraw_approval`). A
 request still in the settings record, not yet moved into the model, is
 answered by a platform administrator only, on their own proof of the
 organization, until one moves it. `publish` without an open request is
@@ -1162,6 +1163,36 @@ Repository access is a connection from `cpt-studio-component-connector`; the
 graph is the one `cpt-studio-component-artifact-ingest` writes to. The kits
 this gear catalogues from repository scans are not `cpt-studio-component-kits`'
 catalogue, which is compiled into that gear.
+
+### Upgrade notes
+
+What an installation that upgrades has to do, by the change that asks it.
+
+**Platform curators on the core's list (ADR-0079 Amendment 3, #1284).** See
+Publishing (§3.2, Registry) for how curation works now.
+
+- **Who counts as a curator.** The core decides whether a curator may answer
+  a publication request or publish into a platform gear repository, from
+  Studio's own list of the platform's contributors: one account-management
+  metadata row on the root (`cf.studio.platform.gear_contributors.v1`), which
+  only the core writes. That list is mirrored from this gear's curator list
+  (`platform-gear-curator`) when a platform administrator opens the list
+  (the Gear curators card beside the publication requests,
+  `GET /platform/curators`) or changes it (`PUT /platform/curators`). After
+  the upgrade the core's list is empty, so a curator who is not a platform
+  administrator is refused with 403 until a platform administrator opens the
+  curator list once: `PLATFORM_CURATOR_REQUIRED` on an answer from the
+  queue, `PLATFORM_CONTRIBUTOR_REQUIRED` on a publish. Reading the queue is
+  not affected.
+- **The metadata type.** `cf.studio.platform.gear_contributors.v1` is
+  registered in `studio-backend/config/*.yaml`. A deployment that runs its
+  own backend configuration (`backend.configOverride` in the chart) registers
+  it too.
+- **Publishing through the platform's catalogue source** (a platform with no
+  gear repository) stays a platform administrator's job. A curator is
+  refused with 400 `failed_precondition`,
+  `PLATFORM_NO_GEAR_REPOSITORY_FOR_CURATORS`, and publishes into one of the
+  platform's gear repositories instead, once the platform has one.
 
 ## 5. Traceability
 
