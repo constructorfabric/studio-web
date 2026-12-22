@@ -50,6 +50,10 @@ const SKIPPED_FOLDERS = new Set(["node_modules", ".git", "target"]);
 const OUTPUT_FOLDERS = ["node_modules", "dist", "build", "out", "coverage", "target"];
 // Folders the session's own settings put at the top of the workspace (CARGO_TARGET_DIR=/workspace/.target): made too.
 const OUTPUT_FOLDER_SETTINGS = ["CARGO_TARGET_DIR", "CARGO_HOME"];
+// In a repository's .git folder, what decides which programs git runs: config (core.fsmonitor, core.hooksPath,
+// filters) and hooks. Without the file lock a command can write them, and git runs them later, outside any lock,
+// when the IDE or the developer uses the repository: so they are put back with the protected paths.
+const GIT_RUNS = ["config", "config.worktree", "hooks"];
 // What guards the protected paths around a command; see the top of this file.
 const COMMAND_MODES = ["lock", "restore", "off"];
 // What a command prints when the lock stopped a write.
@@ -170,6 +174,28 @@ export default {
       if (writing && protectedPaths.some((pattern) => pattern.test(name))) {
         return `${name} decides what the agent and the checks may run, so the agent cannot change it. Edit it by hand in the editor.`;
       }
+      // A hard link is another name for the same file: writing through it changes the protected file.
+      const original = writing ? linkedProtected(target) : undefined;
+      if (original) {
+        return `${name} is another name (a hard link) for ${original}, which decides what the agent and the checks may ` +
+          "run, so the agent cannot change it. Tell the user about the link.";
+      }
+      return undefined;
+    };
+
+    /** The protected file `path` is a hard link of, when it is one. */
+    const linkedProtected = (path) => {
+      let info;
+      try { info = lstatSync(path); } catch { return undefined; }
+      if (!info.isFile() || info.nlink < 2) return undefined;
+      for (const name of protectedEntries(false)?.keys() ?? []) {
+        try {
+          const other = lstatSync(join(workspace, name));
+          if (other.ino === info.ino && other.dev === info.dev) return name;
+        } catch {
+          // Gone in the meantime.
+        }
+      }
       return undefined;
     };
 
@@ -218,30 +244,57 @@ export default {
           const name = relative(workspace, path).split(sep).join("/");
           const wholeFolder = isProtected(`${name}/-`);
           if (entry.isDirectory()) {
-            if (wholeFolder && !copy) found.set(name, { hash: "folder" });
+            if (entry.name === ".git" && !locked) {
+              if (!gitEntries(path, name, copy)) return undefined;
+            } else if (wholeFolder && !copy) found.set(name, { hash: "folder" });
             else if (!SKIPPED_FOLDERS.has(entry.name)) folders.push(path);
             continue;
           }
           if (!isProtected(name) && !wholeFolder) continue;
-          if (entry.isSymbolicLink()) {
-            let link = "";
-            try { link = readlinkSync(path); } catch { /* gone */ }
-            found.set(name, { hash: `link:${link}`, link });
-          } else if (!copy || !entry.isFile()) {
-            found.set(name, { hash: entry.isFile() ? "file" : "other" });
-          } else {
-            try {
-              const data = readFileSync(path);
-              bytes += data.length;
-              if (bytes > COPY_LIMIT) return undefined;
-              found.set(name, { hash: createHash("sha256").update(data).digest("hex"), data });
-            } catch (error) {
-              found.set(name, { hash: `unreadable:${error?.code ?? error}` });
-            }
-          }
+          if (!record(name, path, entry, copy)) return undefined;
         }
       }
       return found;
+
+      /** Notes one entry; false when its copy would pass COPY_LIMIT. */
+      function record(name, path, entry, copy) {
+        if (entry.isSymbolicLink()) {
+          let link = "";
+          try { link = readlinkSync(path); } catch { /* gone */ }
+          found.set(name, { hash: `link:${link}`, link });
+        } else if (!copy || !entry.isFile()) {
+          found.set(name, { hash: entry.isFile() ? "file" : "other" });
+        } else {
+          try {
+            const data = readFileSync(path);
+            bytes += data.length;
+            if (bytes > COPY_LIMIT) return false;
+            found.set(name, { hash: createHash("sha256").update(data).digest("hex"), data });
+          } catch (error) {
+            found.set(name, { hash: `unreadable:${error?.code ?? error}` });
+          }
+        }
+        return true;
+      }
+
+      /** A repository's GIT_RUNS entries: its config files, and every entry of its hooks folder. */
+      function gitEntries(git, gitName, copy) {
+        for (const item of GIT_RUNS) {
+          const path = join(git, item);
+          let info;
+          try { info = lstatSync(path); } catch { continue; }
+          if (item === "hooks" && info.isDirectory()) {
+            let hooks;
+            try { hooks = readdirSync(path, { withFileTypes: true }); } catch { continue; }
+            for (const hook of hooks) {
+              if (!record(`${gitName}/hooks/${hook.name}`, join(path, hook.name), hook, copy)) return false;
+            }
+          } else if (!record(`${gitName}/${item}`, path, info, copy)) {
+            return false;
+          }
+        }
+        return true;
+      }
     };
 
     /** Removes a link that took the place of a folder on the way to a protected file, so a restore stays inside. */
@@ -304,6 +357,17 @@ export default {
           changes.push({ name, change: "created", kept: keep(name, stamp) });
         } catch (error) {
           changes.push({ name, change: "created", failed: String(error?.code ?? error) });
+        }
+      }
+      // A protected folder the command made (src/.prompts) is left empty once its files are out: take it away too.
+      for (const { name } of changes.filter((change) => change.kept)) {
+        for (let folder = dirname(name); folder !== "."; folder = dirname(folder)) {
+          if (!isProtected(`${folder}/-`) || [...before.keys()].some((was) => was.startsWith(`${folder}/`))) continue;
+          try {
+            if (readdirSync(join(workspace, folder)).length === 0) rmdirSync(join(workspace, folder));
+          } catch {
+            // Gone already, or not empty.
+          }
         }
       }
       for (const [name, was] of before) {

@@ -2,7 +2,7 @@
 // paths of the policy are closed to the agent's edits and hold across the
 // commands it may run, and an ordinary source file is not touched.
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -534,4 +534,43 @@ test('the lock asks for ABI 3 at least, and from ABI 6 keeps commands from signa
     // ABI 3 and 5: the file-system field only. ABI 6 on: all three, with both scopes. ABI 2: not usable, nothing runs.
     assert.equal(run.stdout.trim().split('\n').pop(), '3:8:0 5:8:0 6:24:3 7:24:3 1 126');
     assert.match(run.stderr, /Landlock \(ABI 2\) cannot keep the protected files whole; it needs ABI 3, Linux 6\.2/);
+});
+
+test('under restore, what a command changes in a repository\'s git config and hooks is put back, as git would run it later', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/.git/config': '[core]\n', 'web/.git/hooks/pre-commit.sample': '#!/bin/sh\n',
+        'web/src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('web/.git/config'), '[core]\n\tfsmonitor = touch /tmp/x\n');
+        writeFileSync(guarded.at('web/.git/hooks/pre-commit'), '#!/bin/sh\ntouch /tmp/x\n');
+        writeFileSync(guarded.at('web/.git/index-like'), 'git keeps its own files\n');
+    });
+    assert.equal(guarded.read('web/.git/config'), '[core]\n');
+    assert.equal(existsSync(guarded.at('web/.git/hooks/pre-commit')), false);
+    assert.equal(guarded.read('web/.git/hooks/pre-commit.sample'), '#!/bin/sh\n');
+    assert.equal(guarded.read('web/.git/index-like'), 'git keeps its own files\n', 'the rest of .git is git\'s own');
+    assert.match(output, /web\/\.git\/config \(changed, put back\)/);
+    assert.match(output, /web\/\.git\/hooks\/pre-commit \(created, moved out\)/);
+});
+
+test('the agent cannot edit a protected file through a hard link a command made to it', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    linkSync(guarded.at('AGENTS.md'), guarded.at('src/notes.md'));
+    const edit = { action: 'edit', resources: ['src/notes.md'] };
+    guarded.hooks['permission.evaluate'](edit);
+    assert.equal(edit.effect, 'deny');
+    assert.match(edit.message, /src\/notes\.md is another name \(a hard link\) for AGENTS\.md/);
+    const ordinary = { action: 'edit', resources: ['src/main.ts'] };
+    guarded.hooks['permission.evaluate'](ordinary);
+    assert.equal(ordinary.effect, undefined);
+});
+
+test('under restore, a protected folder a command made is taken away once its files are moved out', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n', 'docs/.vscode/kept.json': '{}\n' },
+        { commandMode: 'restore' });
+    guarded.call('shell', { command: 'npm test' }, () => {
+        mkdirSync(guarded.at('src/.vscode'));
+        writeFileSync(guarded.at('src/.vscode/settings.json'), '{}\n');
+    });
+    assert.equal(existsSync(guarded.at('src/.vscode')), false);
+    assert.equal(guarded.read('docs/.vscode/kept.json'), '{}\n', 'one that was there before stays');
 });

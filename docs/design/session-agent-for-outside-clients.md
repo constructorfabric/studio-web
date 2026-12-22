@@ -168,7 +168,10 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   and `/dev`, and the launcher ends what it leaves running (a detached writer
   cannot change a protected file after the check; `/tmp`, where OpenCode and
   the IDE load code from, stays read-only). `.git` is writable to commands in
-  this mode;
+  this mode, so the guard also puts back each repository's `.git/config`,
+  `.git/config.worktree` and `.git/hooks/`, which decide what git runs later,
+  outside any lock. The agent cannot edit a protected file through a hard link
+  a command made to it;
 - `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has
   Python 3 (the image build checks it), the guard sets OpenCode's `SHELL` to
   `glasshouse-guard/shell/bash`, which runs `landlock.py --shell`. The
