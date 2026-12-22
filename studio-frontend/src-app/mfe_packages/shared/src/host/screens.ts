@@ -52,6 +52,18 @@ export interface AvailableScreens {
  */
 export type ScreenRefusal = 'construct_browser';
 
+/**
+ * The moments a project frame brings the person to a tab, which a kit claims
+ * for its tab in its manifest (`presentation.landing`) and the shell publishes
+ * (`ShellTab.landing`). The one list: the shell keeps only these, and the
+ * leveled screen's schema lists the same (`screenLevels.test.ts` holds them
+ * in step).
+ */
+export const SCREEN_LANDINGS = ['first-import', 'uploads'] as const;
+
+/** One of `SCREEN_LANDINGS`. */
+export type LandingMoment = (typeof SCREEN_LANDINGS)[number];
+
 /** One registered screen as a level's tab bar lists it (`AvailableScreens.tabs`). */
 export interface ShellTab {
   /** `platform`, `organization`, `workspace`, `project` or `admin`. */
@@ -75,7 +87,7 @@ export interface ShellTab {
    * first import lands; `uploads`, where its uploaded documents are listed.
    * Absent when it claims none, and from a shell that predates it.
    */
-  landing?: string[];
+  landing?: LandingMoment[];
   /**
    * Names a project's status gives what this tab holds beyond its own name
    * (`modelTab`, else its route's last segment), as its kit claims them

@@ -7,14 +7,15 @@
  * stays where it is.
  */
 
-import { isAvailableScreens, routeAvailable, shellTabsOf } from '@constructor-studio/mfe-shared';
+import { isAvailableScreens, routeAvailable, shellTabsOf, type LandingMoment } from '@constructor-studio/mfe-shared';
 
 /**
  * `first-import`: a project's first import has started, and its rows arrive
  * on the tab that claims it. `uploads`: the project's uploaded documents, as
- * Sources counts them, are listed on the tab that claims it.
+ * Sources counts them, are listed on the tab that claims it. The list is
+ * mfe-shared's (`SCREEN_LANDINGS`).
  */
-export type LandingMoment = 'first-import' | 'uploads';
+export type { LandingMoment };
 
 /** The route of the first project tab claiming `moment` that shows here, or null: none claims it, or its kit is off. */
 export function landingRoute(published: unknown, moment: LandingMoment): string | null {
