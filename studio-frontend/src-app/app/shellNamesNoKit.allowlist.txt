@@ -63,14 +63,7 @@ src-app/mfe_packages/organization-mfe/src/screens/workspaces/WorkspacesScreen.ts
 src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts insight                            1
 src-app/mfe_packages/projects-mfe/src/api/ProjectSettingsApiService.ts studio-environments          2
 src-app/mfe_packages/projects-mfe/src/model/projectSources.ts gitea                                 1
-src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /domain-model                            1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /issues                                  1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /product                                 1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /projects/activity                       1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /projects/specs                          1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /releases                                1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /space                                   1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts risk                                     1  # B: stage to kit route map, from kit.json screens (wave 6)
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts risk                                     1  # C: a signal level of the core's project status (SignalLevel), not a kit's word
 src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts activity                                  1
 src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts specs                                     1
 src-app/mfe_packages/projects-mfe/src/screens/project-list/components/ProjectsGrid.tsx issues       2

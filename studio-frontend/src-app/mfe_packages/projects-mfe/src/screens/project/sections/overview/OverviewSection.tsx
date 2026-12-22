@@ -25,12 +25,13 @@
  * is the slot its manifest names; this screen names no kit. Where the screen
  * is narrower than ~900px the sidebar goes below the main column.
  *
- * Actions open other screens through the shell (`openScreen`). A tab this
- * portal does not have yet (the pull requests list) gets no
- * button rather than a dead one (`routeFor`), and neither does a kit's tab
- * where that kit is not installed for the project (`useScreenAvailability`:
- * Specs, Activity, the Project domain model, Issues, Product, Releases are
- * kits' screens). Where the deployment opens an IDE only in Construct
+ * Actions open other screens through the shell (`openScreen`). The tab a
+ * step or signal names is found among the project tabs the shell publishes,
+ * by its name in the model, its route, or a name its kit claims for it
+ * (`projectTab`), so this screen names no kit's tab. A tab no screen here
+ * answers (the pull requests list) gets no button rather than a dead one,
+ * and neither does a kit's tab where that kit is not installed for the
+ * project (`useScreenAvailability`). Where the deployment opens an IDE only in Construct
  * Browser and this is another browser (`refusal`), Open IDE is shown
  * disabled with the reason as its tooltip. The status is read again when a
  * background run ends (studio-events). A 503 is the server saying
@@ -51,7 +52,7 @@ import {
   useStudioEventRefresh,
 } from '@constructor-studio/mfe-shared';
 import { ProjectStatusApiService } from '../../../../api/ProjectStatusApiService';
-import { VERDICT_VARIANT, nextStep, routeFor, type ProjectStatus } from '../../../../model/projectStatus';
+import { VERDICT_VARIANT, nextStep, type ProjectStatus } from '../../../../model/projectStatus';
 import { useOverviewSectionTranslations } from '../../../../i18n';
 import styles from './OverviewSection.module.css';
 import { NextSteps } from './NextSteps';
@@ -87,7 +88,7 @@ export const OverviewSection: React.FC<{
   // those of kits not installed (ADR-0070 §7); the shell's answer is asked
   // too, so a kit removed since the read offers no dead button.
   const reach: Reach = (target, key, kit) => {
-    const route = routeFor(target, key);
+    const route = availability.projectTab(target, key);
     return route && availability.route(route) && availability.kit(kit) ? route : null;
   };
   // Kept a minute per project: the server reads every gear behind it, and a
@@ -157,7 +158,7 @@ export const OverviewSection: React.FC<{
         t={t}
         open={open}
         reach={reach}
-        ideRefused={availability.refusal(routeFor('ide')) !== null}
+        ideRefused={availability.refusal(availability.projectTab('ide')) !== null}
         computed={
           status.computed_at ? (
             <span className={styles.computed} data-status-computed>
