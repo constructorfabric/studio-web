@@ -3,8 +3,9 @@
 /**
  * Dynamic dev:all orchestrator
  *
- * Scans src-app/mfe_packages/ and ../kits/<slug>/mfe for MFE packages and automatically starts
- * all found packages in parallel with the main app.
+ * Takes the MFE packages listMfePackages finds (scripts/lib/kits-layout.mjs:
+ * src-app/mfe_packages/, a kit's ../kits/<slug>/mfe and mfe-<part>) and
+ * starts them all in parallel with the main app.
  *
  * Port discovery: reads each package's package.json preview (or dev) script
  * for a --port NNNN argument. No separate registry file required.

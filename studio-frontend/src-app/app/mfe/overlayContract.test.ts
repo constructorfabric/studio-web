@@ -147,7 +147,7 @@ const SHELL_SCREENS: Record<string, readonly string[]> = {
   fixture: ['/fixture/frame'],
 };
 
-/** studio-frontend: its src-app/mfe_packages, a kit's ../kits/<slug>/mfe, the kits' kit.json. */
+/** studio-frontend: where listMfePackages finds the MFE packages and listKitManifests the kits' kit.json. */
 const FRONTEND = path.resolve(__dirname, '../../..');
 
 /** The built-in kits' slugs, from their manifests (`studio-backend/src/kit_registry/builtin`, `kits/<slug>/kit.json`). */

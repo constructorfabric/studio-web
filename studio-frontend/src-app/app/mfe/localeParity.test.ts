@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
 import { listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
 import { LANGUAGE_CHOICES } from '../preferences/language';
 
-/** studio-frontend: its src-app/mfe_packages and a kit's ../kits/<slug>/mfe. */
+/** studio-frontend: where listMfePackages finds the MFE packages. */
 const FRONTEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /** The shell's own dictionary, held to the same rule. */

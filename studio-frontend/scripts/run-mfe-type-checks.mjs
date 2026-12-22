@@ -96,8 +96,10 @@ function parseTimeoutValue(raw) {
 }
 
 async function discoverMfeProjects() {
-  // src-app/mfe_packages/<name>, a kit's ../kits/<slug>/mfe, and a kit's
-  // library packages (../kits/<slug>/shell), which no MFE build checks.
+  // Every MFE package (listMfePackages: src-app/mfe_packages/<name>, a kit's
+  // ../kits/<slug>/mfe and mfe-<part>) and every kit library package
+  // (listKitLibraries: ../kits/<slug>/shell and shared), which no MFE build
+  // checks.
   const entries = [...listMfePackages(repoRoot), ...listKitLibraries(repoRoot)];
   const projects = [];
   const missingTypeCheckScript = [];
