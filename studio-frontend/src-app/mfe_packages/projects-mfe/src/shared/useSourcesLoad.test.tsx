@@ -5,7 +5,7 @@ import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/ty
 
 /** The Sources rows and the load the table calls (#685, DoD `...-sources-reads`). */
 
-type Query = { data?: unknown; isLoading: boolean; isError: boolean };
+type Query = { data?: unknown; isLoading: boolean; isError: boolean; error?: unknown };
 type Key = 'config' | 'nodes' | 'connections' | 'activity' | 'specs' | 'documents' | 'clones' | 'runs';
 
 const { queries, asked, config, lines, studio, invalidate, triggerLoad } = vi.hoisted(() => ({
@@ -57,6 +57,9 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   useProjectConfig: () => config.current,
   projectConfigQuery: (accounts: { getTenantMetadata: (params: unknown) => unknown }, tenantId: string) =>
     accounts.getTenantMetadata({ tenantId, metadataType: 'project-config' }),
+  kitAbsent: (e: { notInstalled?: boolean } | undefined) =>
+    e?.notInstalled ? { kit: null, reason: 'not_installed', detail: null } : null,
+  responseStatus: (e: { status?: number } | undefined) => e?.status ?? null,
 }));
 vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
 vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: class {} }));
@@ -268,6 +271,22 @@ describe('useSourcesLoad', () => {
     config.current = { config: null, loading: false, unset: false, failed: true };
     sources.rerender();
     expect(sources.view.failed).toBe(true);
+  });
+
+  it.each([
+    ['its kit does not apply', { notInstalled: true }],
+    ['its gear does not run', { status: 404 }],
+  ])('lists the sources with no activity, and does not fail, where the sync is not here: %s', (_why, error) => {
+    queries.current.nodes = { ...failedQuery, error };
+    queries.current.activity = { ...failedQuery, error };
+    queries.current.clones = { ...failedQuery, error };
+    const { view } = mount();
+    expect(view.failed).toBe(false);
+    expect(view.rows).toHaveLength(3);
+    expect(view.rows[0]).toMatchObject({ activity: null });
+
+    queries.current.nodes = { ...failedQuery, error: { status: 503 } };
+    expect(mount().view.failed).toBe(true);
   });
 
   it('with no config written yet, is ready with no rows and does not fail', () => {
