@@ -584,6 +584,111 @@ impl TenantReach for CoreReach {
             .await
             .map_err(|e| NotReached::Unavailable(format!("{e:#}")))
     }
+
+    async fn answer_approval(
+        &self,
+        ctx: &SecurityContext,
+        kind: &str,
+        organization: Uuid,
+        key: &str,
+    ) -> Result<studio_kit_ports::reach::ApprovalAnswer, NotReached> {
+        // A kind a switched-on kit's platform privilege answers; its holder,
+        // a platform administrator or a person the core's own list names
+        // (written for a platform administrator only), never a kit's list;
+        // and a request the core holds open.
+        use crate::organizations::platform_contributors;
+        let root = studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+        let Some(privilege) = platform_contributors::answering(kind) else {
+            return Err(NotReached::Refused(root));
+        };
+        if !platform_administrator(self.hub.as_deref(), ctx).await {
+            let named = platform_contributors::read(&self.am)
+                .await
+                .map_err(|e| NotReached::Unavailable(format!("{e:#}")))?;
+            let person = person_of(self.hub.as_deref(), ctx).await;
+            if !platform_contributors::admitted(false, &named, &person) {
+                return Err(NotReached::Refused(root));
+            }
+        }
+        if organization == root || !self.approval_open(kind, organization, key).await? {
+            return Err(NotReached::Refused(organization));
+        }
+        Ok(studio_kit_ports::reach::ApprovalAnswer::vouch(
+            voucher(),
+            ctx,
+            privilege.id,
+            kind,
+            organization,
+            key,
+        ))
+    }
+
+    async fn reach_answering(
+        &self,
+        answer: &studio_kit_ports::reach::ApprovalAnswer,
+        gear: &str,
+        tenant: Uuid,
+    ) -> Result<Reached, NotReached> {
+        // The answering kit's own gear, as itself, in the organization that
+        // asked or a tenant under it, while the request is open: never the
+        // caller, and never the platform's root.
+        let root = studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+        let organization = answer.organization();
+        let declared_by = crate::organizations::platform_contributors::answering(answer.kind())
+            .filter(|p| p.id == answer.privilege())
+            .map(|p| p.kit);
+        let gear_of = inventory::iter::<studio_kit_ports::composition::KitGear>
+            .into_iter()
+            .find(|g| g.gear == gear)
+            .map(|g| g.kit);
+        if tenant == root || declared_by.is_none() || gear_of != declared_by {
+            return Err(NotReached::Refused(tenant));
+        }
+        if tenant != organization {
+            match crate::organizations::kit_records::at_or_under(
+                self.am.as_ref(),
+                tenant,
+                organization,
+            )
+            .await
+            {
+                Ok(true) => {}
+                Ok(false) => return Err(NotReached::Refused(tenant)),
+                Err(e) => return Err(NotReached::Unavailable(format!("{e:#}"))),
+            }
+        }
+        if !self
+            .approval_open(answer.kind(), organization, answer.key())
+            .await?
+        {
+            return Err(NotReached::Refused(organization));
+        }
+        let acting = crate::organizations::kit_records::gear_context(gear, tenant)
+            .map_err(|e| NotReached::Unavailable(format!("{e:#}")))?;
+        vouched(&acting, tenant)
+    }
+}
+
+impl CoreReach {
+    /// Whether the platform's approval queue holds `organization`'s request
+    /// of `kind` for `key` open, as the core keeps it (the domain model on
+    /// the hub); none without the model.
+    async fn approval_open(
+        &self,
+        kind: &str,
+        organization: Uuid,
+        key: &str,
+    ) -> Result<bool, NotReached> {
+        let Some(objects) = self.hub.as_deref().and_then(|hub| {
+            hub.get::<dyn crate::domain_model::port::DomainObjects>()
+                .ok()
+        }) else {
+            return Ok(false);
+        };
+        crate::domain_model::port::approval_open(objects.as_ref(), kind, organization, key)
+            .await
+            .map_err(|e| NotReached::Unavailable(format!("{e:#}")))
+    }
 }
 
 /// The context a request works in, given the organization it names.

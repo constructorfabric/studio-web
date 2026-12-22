@@ -115,6 +115,33 @@ pub fn admitted(platform_administrator: bool, named: &[String], person: &str) ->
     platform_administrator || named.iter().any(|n| n == person)
 }
 
+/// The platform privilege a switched-on kit declares for answering `kind`
+/// of the platform's approval queue (`access::PlatformPrivilege`), which the
+/// people this list names hold beside the platform's administrators; `None`
+/// when no switched-on kit's answers it, and then nobody answers it but on
+/// a proof of the requesting organization.
+pub fn answering(kind: &str) -> Option<&'static studio_kit_ports::access::PlatformPrivilege> {
+    answering_among(
+        studio_kit_ports::access::declared_platform_privileges(),
+        crate::composition::kit_on,
+        kind,
+    )
+}
+
+/// [`answering`] among `declared`, with `kit_on` saying which kit is on: the
+/// first, by id, of the switched-on kits' declarations that answers `kind`.
+fn answering_among(
+    declared: impl Iterator<Item = &'static studio_kit_ports::access::PlatformPrivilege>,
+    kit_on: impl Fn(&str) -> bool,
+    kind: &str,
+) -> Option<&'static studio_kit_ports::access::PlatformPrivilege> {
+    let mut on: Vec<_> = declared
+        .filter(|p| kit_on(p.kit) && p.answers.contains(&kind))
+        .collect();
+    on.sort_by(|a, b| (a.id, a.kit).cmp(&(b.id, b.kit)));
+    on.into_iter().next()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,5 +166,44 @@ mod tests {
             !admitted(false, &[], curator),
             "nobody named, nobody but administrators"
         );
+    }
+
+    static CURATE: studio_kit_ports::access::PlatformPrivilege =
+        studio_kit_ports::access::PlatformPrivilege {
+            kit: "fixture-kit",
+            id: "widget.curate",
+            answers: &["widget-publication"],
+            label: "Answer the platform's widget requests",
+        };
+
+    /// A kind is answered on the platform privilege of a switched-on kit
+    /// that names it; a switched-off kit's, or a kind nobody names, is
+    /// answered on none.
+    #[test]
+    fn a_kind_is_answered_on_a_switched_on_kits_platform_privilege_only() {
+        let declared = || std::iter::once(&CURATE);
+        let on = |_: &str| true;
+        let off = |kit: &str| kit != "fixture-kit";
+        assert_eq!(
+            answering_among(declared(), on, "widget-publication").map(|p| p.id),
+            Some("widget.curate")
+        );
+        assert!(answering_among(declared(), off, "widget-publication").is_none());
+        assert!(answering_among(declared(), on, "gadget-publication").is_none());
+    }
+
+    /// The linked kits' platform privileges each answer a kind of their own,
+    /// named, and none answers a kind another declared.
+    #[test]
+    fn the_linked_kits_answer_kinds_of_their_own() {
+        let mut kinds = std::collections::BTreeMap::new();
+        for p in studio_kit_ports::access::declared_platform_privileges() {
+            assert!(!p.id.is_empty() && !p.label.is_empty() && !p.answers.is_empty());
+            for kind in p.answers {
+                if let Some(other) = kinds.insert(*kind, p.kit) {
+                    assert_eq!(other, p.kit, "{kind} is answered by two kits");
+                }
+            }
+        }
     }
 }

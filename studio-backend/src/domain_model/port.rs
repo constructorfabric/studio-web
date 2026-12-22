@@ -383,6 +383,26 @@ fn approval_writer() -> anyhow::Result<SecurityContext> {
         .map_err(|e| anyhow::anyhow!("cannot build the approval queue's writer: {e}"))
 }
 
+/// Whether the platform's approval queue holds the request of `kind` for
+/// `key` of `organization` open, read as the core that wrote it
+/// ([`approval_writer`]): what the core's word that a curator answers it
+/// stands on (`reach::TenantReach::answer_approval`).
+pub(crate) async fn approval_open(
+    objects: &dyn DomainObjects,
+    kind: &str,
+    organization: uuid::Uuid,
+    key: &str,
+) -> anyhow::Result<bool> {
+    use studio_kit_ports::objects::{APPROVAL_REQUEST, approval_id};
+    let id = approval_id(kind, organization, key);
+    match objects.list(&approval_writer()?, APPROVAL_REQUEST).await {
+        Ok(open) => Ok(open.iter().any(|o| o.instance_id == id)),
+        // The queue's type not in the root's model: nothing was ever asked.
+        Err(e) if type_absence(&e).is_some() => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 fn kit_error(e: anyhow::Error) -> anyhow::Error {
     match type_absence(&e) {
         Some(absence) => anyhow::Error::new(absence.clone()),
@@ -493,6 +513,28 @@ impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
                 &approval_writer()?,
                 APPROVAL_REQUEST,
                 vec![approval_id(kind, organization, key)],
+            )
+            .await
+            .map_err(kit_error)?;
+        Ok(())
+    }
+
+    async fn close_answered(
+        &self,
+        answer: &studio_kit_ports::reach::ApprovalAnswer,
+    ) -> anyhow::Result<()> {
+        use studio_kit_ports::objects::{APPROVAL_REQUEST, approval_id};
+        // The core's word that the caller answers this request: the one
+        // request it names, removed as the core wrote it, and nothing else.
+        self.0
+            .remove_objects(
+                &approval_writer()?,
+                APPROVAL_REQUEST,
+                vec![approval_id(
+                    answer.kind(),
+                    answer.organization(),
+                    answer.key(),
+                )],
             )
             .await
             .map_err(kit_error)?;

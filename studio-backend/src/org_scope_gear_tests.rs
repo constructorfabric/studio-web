@@ -34,7 +34,8 @@ const OTHER_PROJECT: Uuid = Uuid::from_u128(0x0f62);
 
 /// Account-management that answers only where a tenant hangs (the
 /// platform's root, two organizations, a workspace and a project under
-/// each); every other decision here is made before it is asked.
+/// each) and whom the platform named its curator ([`CURATOR`]); every other
+/// decision here is made before it is asked.
 struct Unasked;
 
 fn tenant(id: Uuid, parent: Option<Uuid>) -> Tenant {
@@ -179,10 +180,19 @@ impl AccountManagementClient for Unasked {
     async fn get_metadata(
         &self,
         _: &SecurityContext,
-        _: Uuid,
-        _: GtsTypeId,
+        tenant: Uuid,
+        type_id: GtsTypeId,
     ) -> Result<MetadataEntry, CanonicalError> {
-        unimplemented!("account-management is not asked here")
+        // The core's own list of the platform's curators: one person named.
+        use crate::organizations::platform_contributors::PLATFORM_CONTRIBUTORS_METADATA_TYPE;
+        assert_eq!(tenant, ROOT, "the list is the root's");
+        assert_eq!(type_id, GtsTypeId::new(PLATFORM_CONTRIBUTORS_METADATA_TYPE));
+        Ok(MetadataEntry::new(
+            type_id,
+            serde_json::json!({ "people": [CURATOR.to_string()] }),
+            time::OffsetDateTime::now_utc(),
+            1,
+        ))
     }
     async fn resolve_metadata(
         &self,
@@ -389,6 +399,191 @@ async fn a_run_nobody_asked_for_reaches_no_other_organization() {
     assert_eq!(platform.kept_for(), None);
     assert_eq!(
         core().reach_for_run(&platform, ORG).await.err(),
+        Some(NotReached::Refused(ORG))
+    );
+}
+
+/// The person the platform named its curator, a member of no organization
+/// here.
+const CURATOR: Uuid = Uuid::from_u128(0xc0a7);
+/// A platform administrator.
+const PLATFORM_ADMIN: Uuid = Uuid::from_u128(0xad);
+/// The kind of request the components kit's curators answer.
+const KIND: &str = "gear-publication";
+
+struct PlatformAdmins;
+
+#[async_trait]
+impl studio_kit_ports::org::OrgAuthority for PlatformAdmins {
+    async fn may_administer(&self, _: &SecurityContext, _: Uuid, _: &str) -> bool {
+        false
+    }
+    async fn may_dispose(&self, _: &SecurityContext, _: Uuid) -> bool {
+        false
+    }
+    async fn may_administer_platform(&self, ctx: &SecurityContext) -> bool {
+        ctx.subject_id() == PLATFORM_ADMIN
+    }
+}
+
+fn someone(subject: Uuid, home: Uuid) -> SecurityContext {
+    SecurityContext::builder()
+        .subject_id(subject)
+        .subject_type("user")
+        .subject_tenant_id(home)
+        .build()
+        .unwrap()
+}
+
+/// The core's check with the platform's administrators and its approval
+/// queue (the domain model, in memory), and the queue's port.
+async fn core_with_queue() -> (CoreReach, Arc<dyn studio_kit_ports::objects::OrgObjects>) {
+    use studio_kit_ports::objects::{APPROVAL_REQUEST, OrgObjects, TypeNeed};
+    let hub = Arc::new(toolkit::client_hub::ClientHub::new());
+    hub.register_scoped::<dyn studio_kit_ports::org::OrgAuthority>(
+        toolkit::client_hub::ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
+        Arc::new(PlatformAdmins),
+    );
+    let objects = crate::domain_model::port::in_memory_without_grants();
+    hub.register::<dyn crate::domain_model::port::DomainObjects>(Arc::clone(&objects));
+    let port: Arc<dyn OrgObjects> =
+        Arc::new(crate::domain_model::port::KitObjectsPort(objects, None));
+    let need = TypeNeed {
+        declared_by: GEAR.to_owned(),
+        id: APPROVAL_REQUEST.to_owned(),
+        fields: vec![
+            ("kind".into(), "string".into(), String::new()),
+            ("organization_id".into(), "string".into(), String::new()),
+            ("name".into(), "string".into(), String::new()),
+        ],
+        ..TypeNeed::default()
+    };
+    port.ensure_type(&kit_records::root_reader_context(GEAR).unwrap(), &need)
+        .await
+        .unwrap();
+    (core().with_platform(hub), port)
+}
+
+/// The organization asks the platform, on its own proof.
+async fn asked(port: &dyn studio_kit_ports::objects::OrgObjects) {
+    let org = Reached::vouch(voucher(), &person(ORG), ORG).unwrap();
+    port.submit_approval(
+        &org,
+        KIND,
+        "Ledger",
+        serde_json::json!({ "name": "ledger" }),
+    )
+    .await
+    .unwrap();
+}
+
+/// The core's word that a caller answers an organization's request: a
+/// named curator who reaches no organization, or a platform administrator,
+/// and only while the core holds the request open; anybody else, a kind no
+/// switched-on kit answers, and the root are refused.
+#[tokio::test]
+async fn a_curator_answers_an_open_request_on_the_cores_word() {
+    let (core, port) = core_with_queue().await;
+    let curator = someone(CURATOR, OTHER_ORG);
+    assert_eq!(
+        core.answer_approval(&curator, KIND, ORG, "ledger")
+            .await
+            .err(),
+        Some(NotReached::Refused(ORG)),
+        "nothing asked yet"
+    );
+    asked(port.as_ref()).await;
+
+    let answer = core
+        .answer_approval(&curator, KIND, ORG, "ledger")
+        .await
+        .unwrap();
+    assert_eq!(answer.organization(), ORG);
+    assert_eq!((answer.kind(), answer.key()), (KIND, "ledger"));
+    assert_eq!(answer.caller().subject_id(), CURATOR);
+    assert!(!answer.privilege().is_empty());
+    let admin = someone(PLATFORM_ADMIN, OTHER_ORG);
+    assert!(
+        core.answer_approval(&admin, KIND, ORG, "ledger")
+            .await
+            .is_ok()
+    );
+
+    let nobody = someone(Uuid::from_u128(0x0b0d), ORG);
+    assert_eq!(
+        core.answer_approval(&nobody, KIND, ORG, "ledger")
+            .await
+            .err(),
+        Some(NotReached::Refused(ROOT)),
+        "a member of the organization is no curator"
+    );
+    assert_eq!(
+        core.answer_approval(&curator, "widget-publication", ORG, "ledger")
+            .await
+            .err(),
+        Some(NotReached::Refused(ROOT)),
+        "a kind no switched-on kit answers"
+    );
+    assert_eq!(
+        core.answer_approval(&curator, KIND, OTHER_ORG, "ledger")
+            .await
+            .err(),
+        Some(NotReached::Refused(OTHER_ORG)),
+        "another organization asked nothing"
+    );
+    assert!(
+        core.answer_approval(&curator, KIND, ROOT, "ledger")
+            .await
+            .is_err()
+    );
+}
+
+/// What a curator's answer reaches: the answering kit's own gear, as
+/// itself, in the organization that asked and the tenants under it, while
+/// the request is open; never the curator, another organization, the root,
+/// or a gear of no kit. Once the core takes the request out, nothing.
+#[tokio::test]
+async fn an_answer_reaches_the_asking_organization_as_the_gear_and_nothing_else() {
+    let (core, port) = core_with_queue().await;
+    asked(port.as_ref()).await;
+    let curator = someone(CURATOR, OTHER_ORG);
+    let answer = core
+        .answer_approval(&curator, KIND, ORG, "ledger")
+        .await
+        .unwrap();
+
+    let reached = core.reach_answering(&answer, GEAR, ORG).await.unwrap();
+    assert_eq!(reached.tenant(), ORG);
+    assert_eq!(
+        reached.acting().subject_id(),
+        kit_records::gear_subject(GEAR)
+    );
+    assert_ne!(reached.caller().subject_id(), CURATOR);
+    assert!(core.reach_answering(&answer, GEAR, PROJECT).await.is_ok());
+    for tenant in [OTHER_ORG, OTHER_PROJECT, ROOT] {
+        assert_eq!(
+            core.reach_answering(&answer, GEAR, tenant).await.err(),
+            Some(NotReached::Refused(tenant)),
+            "{tenant}"
+        );
+    }
+    assert!(
+        core.reach_answering(&answer, "studio-organizations", ORG)
+            .await
+            .is_err(),
+        "a gear of no kit"
+    );
+
+    port.close_answered(&answer).await.unwrap();
+    assert_eq!(
+        core.reach_answering(&answer, GEAR, ORG).await.err(),
+        Some(NotReached::Refused(ORG)),
+        "answered: the request is closed"
+    );
+    assert_eq!(
+        core.answer_approval(&curator, KIND, ORG, "ledger")
+            .await
+            .err(),
         Some(NotReached::Refused(ORG))
     );
 }
