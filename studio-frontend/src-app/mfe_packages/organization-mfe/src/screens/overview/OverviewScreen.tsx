@@ -350,6 +350,14 @@ interface FailedRunProps {
   workspaces: OrgWorkspace[];
 }
 
+/**
+ * What a run's environment (`payload.environment_id`) is opened as: the name
+ * a kit's tab claims to hold (`presentation.holds`), on the project's level
+ * and the organization's, and the view it is opened on (`environment-<id>`).
+ * The Overview names no kit's route.
+ */
+const RUN_ENVIRONMENT = 'environment';
+
 function FailedRun(props: FailedRunProps) {
   const { run, language } = props;
   const [open, setOpen] = useState(false);
@@ -376,11 +384,18 @@ function FailedRunDetails({ run, language, organizationId, workspaces }: FailedR
       ? payload.environment_id : null;
     const workspace = workspaces.find((place) => place.projects.some((project) => project.id === projectId));
     const project = workspace?.projects.find((place) => place.id === projectId);
-    const route = environmentId && availability.route('/releases')
-      ? '/releases'
-      : run.task_type.startsWith('connector.') && availability.route('/projects/sources')
+    // Where the run's environment is shown: the tabs whose kit claims to hold an environment.
+    const claimed = (level: string) => {
+      const tab = environmentId ? availability.claimedTab(level, RUN_ENVIRONMENT) : null;
+      return tab && availability.route(tab) ? tab : null;
+    };
+    const environmentTab = claimed('project');
+    const environmentScreen = claimed('organization');
+    const environmentView = environmentId ? `${RUN_ENVIRONMENT}-${environmentId}` : undefined;
+    const route = environmentTab
+      ?? (run.task_type.startsWith('connector.') && availability.route('/projects/sources')
         ? '/projects/sources'
-        : '/projects/overview';
+        : '/projects/overview');
     const repo = typeof payload.repo_full_path === 'string' ? payload.repo_full_path : null;
     const firstLine = last_error?.split(/\r?\n/).find((line) => line.trim())?.trim();
     const reason = firstLine && firstLine.length > 240 ? `${firstLine.slice(0, 237)}…` : firstLine;
@@ -391,14 +406,14 @@ function FailedRunDetails({ run, language, organizationId, workspaces }: FailedR
         {workspace && project && (
           <button type="button" className={styles.tileOpen} onClick={() => openPlace(bridge, {
             organizationId, workspaceId: workspace.id, projectId, route,
-            view: environmentId && route === '/releases' ? `environment-${environmentId}` : undefined,
+            view: route === environmentTab ? environmentView : undefined,
           })}>
             {overviewText('run_open_project', { project: project.name })}
           </button>
         )}
-        {environmentId && !(project && route === '/releases') && availability.route('/infrastructure') && (
+        {environmentScreen && !(project && environmentTab) && (
           <button type="button" className={styles.tileOpen}
-            onClick={() => openScreen(bridge, '/infrastructure', `environment-${environmentId}`)}>
+            onClick={() => openScreen(bridge, environmentScreen, environmentView)}>
             {overviewText('run_open_environment')}
           </button>
         )}

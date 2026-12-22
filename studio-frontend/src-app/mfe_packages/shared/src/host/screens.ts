@@ -53,6 +53,21 @@ export interface AvailableScreens {
 export type ScreenRefusal = 'construct_browser';
 
 /**
+ * The browser a screen asks for (`presentation.requiresBrowser`), by the
+ * refusal the shell gives where it is not this one: `construct`, a screen
+ * that opens an editor session, which the deployment may open only in
+ * Construct Browser. The kit that brings the screen says so in its manifest,
+ * so the shell names no kit's route.
+ */
+export const REQUIRED_BROWSERS = { construct: 'construct_browser' } as const satisfies Record<string, ScreenRefusal>;
+
+/**
+ * The name the project tab that holds the editor claims (`presentation.holds`):
+ * the Overview's Open IDE finds it by this, so the core names no kit's tab.
+ */
+export const EDITOR_TAB = 'editor';
+
+/**
  * The moments a project frame brings the person to a tab, which a kit claims
  * for its tab in its manifest (`presentation.landing`) and the shell publishes
  * (`ShellTab.landing`). The one list: the shell keeps only these, and the
@@ -170,6 +185,18 @@ export function projectTabRoute(
   return tab?.route ?? null;
 }
 
+/**
+ * The route of the tab on `level` whose kit claims to hold `name`
+ * (`presentation.holds`), or null: none claims it, or the tabs are not
+ * published yet. A screen opens what a record names on the tab that claims
+ * it (a run's environment where the environment's kit shows it), so it
+ * names no kit's route. Whether it may be opened is `routeAvailable`'s
+ * question.
+ */
+export function claimedTabRoute(tabs: readonly ShellTab[] | null, level: string, name: string): string | null {
+  return tabs?.find((tab) => tab.level === level && tab.holds?.includes(name))?.route ?? null;
+}
+
 /** Why `route` may not be opened from here, or null: unknown refuses nothing. */
 export function routeRefusal(available: AvailableScreens | null, route: string | null | undefined): ScreenRefusal | null {
   if (!route || !available?.refused) return null;
@@ -222,6 +249,12 @@ export interface ScreenAvailability {
    * `route`'s question.
    */
   projectTab: (name: string | null | undefined, key?: string | null) => string | null;
+  /**
+   * The route of the tab on `level` whose kit claims to hold `name`
+   * (`claimedTabRoute`); null where none does or the tabs are not known yet.
+   * Whether it may be opened is `route`'s question.
+   */
+  claimedTab: (level: string, name: string) => string | null;
 }
 
 /** The shell's answer, as two questions a screen asks before drawing a button. */
@@ -234,11 +267,8 @@ export function useScreenAvailability(options?: { bridge?: ChildMfeBridge }): Sc
         kits: value.kits,
         types: value.types ?? null,
         refused: value.refused,
-        // What a project tab is found by: the rest of a tab does not change an answer here.
-        tabs:
-          shellTabsOf(value)
-            ?.filter((tab) => tab.level === 'project')
-            .map(({ level, route, modelTab, holds }) => ({ level, route, modelTab, holds })) ?? null,
+        // What a tab is found by: the rest of a tab does not change an answer here.
+        tabs: shellTabsOf(value)?.map(({ level, route, modelTab, holds }) => ({ level, route, modelTab, holds })) ?? null,
       })
     : '';
   return useMemo(() => {
@@ -250,6 +280,7 @@ export function useScreenAvailability(options?: { bridge?: ChildMfeBridge }): Sc
       type: (gts) => typeAvailable(available, gts),
       refusal: (route) => routeRefusal(available, route),
       projectTab: (name, key) => projectTabRoute(tabs, name, key),
+      claimedTab: (level, name) => claimedTabRoute(tabs, level, name),
     };
   }, [key]);
 }
