@@ -19,6 +19,7 @@ import {
   KitContentSlot,
   openPlace,
   useOrganization,
+  useScreenAvailability,
   AccountsApiService,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   TenantRemovalApiService,
@@ -34,6 +35,12 @@ import { WorkspacesToolbar } from "./components/WorkspacesToolbar";
 import { WorkspacesGrid } from "./components/WorkspacesGrid";
 import { healthOf, projectCountOf } from "./model";
 import styles from "./WorkspacesScreen.module.css";
+
+/**
+ * The name the project tab that lists failing specs claims (`presentation.holds`),
+ * and the view it opens them on: a row's failing specs open there.
+ */
+const FAILING_SPECS = "failing-specs";
 
 /** A sum in the reader's language and the overview's currency. */
 function money(value: number, currency: string, language: string): string {
@@ -52,6 +59,7 @@ const WorkspaceList: React.FC<{
   translationsPending: boolean;
 }> = ({ organization, translationsPending }) => {
   const bridge = useMfeBridge();
+  const availability = useScreenAvailability();
   const accounts = apiRegistry.getService(AccountsApiService);
   const removal = apiRegistry.getService(TenantRemovalApiService);
   const t = useWorkspacesText();
@@ -114,12 +122,14 @@ const WorkspaceList: React.FC<{
     },
     [bridge, organization.id],
   );
+  // Failing specs open on the project tab whose kit claims them, on that view; the core names no kit's tab.
+  const failingSpecsTab = availability.projectTab(null, FAILING_SPECS);
   const openProject = useCallback(
     (workspaceId: string, projectId: string, failingSpecs = false) => openPlace(bridge, {
       organizationId: organization.id, workspaceId, projectId,
-      ...(failingSpecs ? { route: '/projects/specs', view: 'failing-specs' } : {}),
+      ...(failingSpecs && failingSpecsTab ? { route: failingSpecsTab, view: FAILING_SPECS } : {}),
     }),
-    [bridge, organization.id],
+    [bridge, organization.id, failingSpecsTab],
   );
 
   const rename = async (name: string) => {

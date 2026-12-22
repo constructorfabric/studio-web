@@ -1104,6 +1104,7 @@ fn a_stored_shelf_kit_with_a_granted_project_type_still_reads() {
             shelf: crate::kit_registry::service::SHELF_ORGANIZATION.into(),
             levels: vec!["organization".into(), "project".into()],
             icon: None,
+            category: None,
         },
         origin,
         manifest,

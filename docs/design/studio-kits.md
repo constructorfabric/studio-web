@@ -357,12 +357,17 @@ catalogue reads gear repositories through), a directory in it and a ref.
 
 **`kit.json`** is Studio's interim manifest until `kit.gdl` (ADR-0068 §3)
 exists. It declares the kit (`slug`, `name`, `description`, `publisher`,
-`version`, `levels`) and the sections a kit brings, under the names
+`version`, `levels`, and `category`, the kit library's section it is shown
+under: `planning`, `product`, `delivery`, `research`, `reporting` or
+`studio`; absent, `other`) and the sections a kit brings, under the names
 `kit.gdl` will take: `screens` (`{kind: tab|section, level, label, route?,
 slot?}`), `model` (the overlay, §3.10), `rules` and `services` and
 `mcp_tools` (`{name, description?}`), `functions` (`{name, runtime:
 wasm|agent, description?}`), `inbox` (`{id, label, kind?: query|endpoint,
-query?, path?, title?, workspace_field?}`, §3.11), `permissions` (`{reads,
+query?, path?, title?, workspace_field?, moves_on?}`, §3.11; `moves_on`
+names the studio-events subject types whose events may change what the
+source holds, and the portal reads the Inbox count again on one),
+`permissions` (`{reads,
 writes, listens}`), `material` (`{path, description?}`), `kinds`, `docs`,
 `requires` (ADR-0071 §5: the slugs of the kits it cannot work without), and
 `gears` (ADR-0071 §2): per gear, `{gear, types?, mcp_tools?, routes?,
@@ -412,7 +417,10 @@ carry **`project_creation`**: `mode` (`greenfield` | `modernize`, what
 `project.config` starts with), `steps` (the optional creation steps it takes,
 of `repository`, `sources`, `scaffold` — which needs `repository` — and
 `prd`; absent section: all) and `next_steps` (at most 8, in order: `{id,
-label, description?, route, done_when?}`, `id` lowercase with `-`, `route` a
+label, labels?, description?, descriptions?, route, done_when?}`, `labels`
+and `descriptions` the same words in other languages by language code
+(`{"ru": …, "ar": …}`), as a screen's `mfe.json` carries its own
+(`presentation.labels`), `id` lowercase with `-`, `route` a
 shell screen's route, `done_when` a step of the project path that
 `project-status` answers — the shell's own `repos`, or a step a kit linked
 into the build declares in its `ProjectKitParts` (today `types`, `model`,

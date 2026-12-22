@@ -22,9 +22,16 @@ import {
   DomainModelApiService,
   PROJECT_CONFIG_TYPE,
   errorMessage,
+  useScreenLanguage,
   type ProjectConfig,
 } from '@constructor-studio/mfe-shared';
-import { PROJECT_OBJECT_TYPE, fieldsAwaited, pendingNextSteps, withDismissed } from '../../../../model/nextSteps';
+import {
+  PROJECT_OBJECT_TYPE,
+  fieldsAwaited,
+  pendingNextSteps,
+  stepWords,
+  withDismissed,
+} from '../../../../model/nextSteps';
 import type { ProjectPathStep } from '../../../../model/projectStatus';
 import { projectConfigQuery } from '@constructor-studio/mfe-shared';
 import { useProjectType } from './useProjectType';
@@ -89,6 +96,7 @@ export const NextSteps: React.FC<{
   open: (route: string | null) => void;
 }> = ({ projectId, orgId = null, path, t, reachRoute, open }) => {
   const { type, config } = useProjectType(projectId, orgId);
+  const language = useScreenLanguage();
   const cache = useQueryCache();
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -127,11 +135,12 @@ export const NextSteps: React.FC<{
       <ul className={styles.list}>
         {pending.map((step) => {
           const route = reachRoute(step.route);
+          const words = stepWords(step, language);
           return (
             <li key={step.id} className={`${styles.row} ${styles.info}`} data-next-step-row={step.id}>
               <span className={styles.rowText}>
-                <b>{step.label}</b>
-                {step.description && <span className={styles.muted}>{step.description}</span>}
+                <b>{words.label}</b>
+                {words.description && <span className={styles.muted}>{words.description}</span>}
               </span>
               {route && (
                 <Button variant="outline" size="sm" onClick={() => open(route)}>

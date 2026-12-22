@@ -266,9 +266,10 @@ describe('HomeScreen', () => {
   });
 
   it('groups visible tiles and keeps the category filter when switching to the table', async () => {
+    // Each kit's section is the one its manifest names; one that names none is other.
     const kits = [
-      SDLC,
-      { ...SDLC, slug: 'compete', name: 'Competitive Analysis' },
+      { ...SDLC, category: 'planning' },
+      { ...SDLC, slug: 'compete', name: 'Competitive Analysis', category: 'research' },
       { ...SDLC, slug: 'team-notes', name: 'Team Notes', shelf: 'organization' },
     ];
     useApiQueryMock.mockReturnValue({ isLoading: false, isError: false, data: { items: kits, total: kits.length } });

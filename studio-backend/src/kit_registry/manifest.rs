@@ -44,6 +44,68 @@ pub const ORGANIZATION_LEVELS: [&str; 3] = ["organization", "workspace", "projec
 /// The most a manifest file may weigh: a description, not a payload.
 pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 
+/// The sections of the kit library a kit may file itself under
+/// ([`KitManifest::category`]), in the order the library shows them. A kit
+/// that names none is shown under `other`.
+pub const KIT_CATEGORIES: [&str; 6] = [
+    "planning",
+    "product",
+    "delivery",
+    "research",
+    "reporting",
+    "studio",
+];
+
+/// The most studio-events subject types an Inbox source names in
+/// `moves_on`.
+pub const MAX_MOVES_ON: usize = 8;
+
+/// The most languages a word carries beside its own (`labels`).
+pub const MAX_TRANSLATIONS: usize = 16;
+
+/// Whether `language` is a language code a manifest's translations are
+/// keyed by: `ru`, `ar`, `pt-BR` (two or three lowercase letters, then
+/// optionally `-` and a region of two uppercase letters or three digits).
+pub fn language_code_ok(language: &str) -> bool {
+    let (lang, region) = match language.split_once('-') {
+        Some((lang, region)) => (lang, Some(region)),
+        None => (language, None),
+    };
+    let lang_ok = (2..=3).contains(&lang.len()) && lang.chars().all(|c| c.is_ascii_lowercase());
+    let region_ok = region.is_none_or(|r| {
+        (r.len() == 2 && r.chars().all(|c| c.is_ascii_uppercase()))
+            || (r.len() == 3 && r.chars().all(|c| c.is_ascii_digit()))
+    });
+    lang_ok && region_ok
+}
+
+/// A word's translations (`{"ru": …, "ar": …}`): each keyed by a language
+/// code ([`language_code_ok`]), none blank, none longer than `max`
+/// characters. `what` names the word for the diagnostic.
+fn check_translations(
+    words: &std::collections::BTreeMap<String, String>,
+    max: usize,
+    what: &str,
+) -> Result<(), String> {
+    if words.len() > MAX_TRANSLATIONS {
+        return Err(format!("{what}: at most {MAX_TRANSLATIONS} languages"));
+    }
+    for (language, word) in words {
+        if !language_code_ok(language) {
+            return Err(format!(
+                "{what}: `{language}` is not a language code (`ru`, `ar`, `pt-BR`)"
+            ));
+        }
+        let n = word.trim().chars().count();
+        if n == 0 || n > max {
+            return Err(format!(
+                "{what}: the `{language}` word is 1..={max} characters"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The kit API this Studio offers a kit loaded at run time (#1155): the
 /// shell's contract with a kit's bundles (the shared modules the shell
 /// provides, the shared properties and slots it passes) and the manifest
@@ -131,6 +193,12 @@ pub struct KitManifest {
     /// ([`kit_icon`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The section of the kit library the kit is shown under, one of
+    /// [`KIT_CATEGORIES`] (`planning`, `delivery`, ...). Absent: `other`.
+    /// The library reads it from the catalogue (`KitDto::category`), so the
+    /// portal names no kit to place one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
     /// Deprecated (#1222): whether a built-in kit is a base kit by default
     /// is its level in the edition's file (`optional`: installed only where
     /// someone asks for it, ADR-0068 §7). Read, not heeded, and warned about
@@ -398,6 +466,14 @@ pub struct ManifestNextStep {
     pub label: String,
     #[serde(default)]
     pub description: String,
+    /// `label` in other languages, by language code (`{"ru": …, "ar": …}`),
+    /// as a screen's `mfe.json` carries its own (`presentation.labels`):
+    /// the portal shows the person's, else `label`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub labels: std::collections::BTreeMap<String, String>,
+    /// `description` in other languages, as `labels`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub descriptions: std::collections::BTreeMap<String, String>,
     /// The shell route of the screen where it is done, a screen's
     /// `presentation.route` (`/projects/sources`, `/product`, `/releases`).
     pub route: String,
@@ -580,6 +656,14 @@ fn check_creation(
                 n.id
             )));
         }
+        check_translations(&n.labels, 120, &format!("next step `{}`: `labels`", n.id))
+            .map_err(&at)?;
+        check_translations(
+            &n.descriptions,
+            400,
+            &format!("next step `{}`: `descriptions`", n.id),
+        )
+        .map_err(&at)?;
         let route_ok = n.route.starts_with('/')
             && n.route.len() <= 200
             && !n.route.contains(['?', '#'])
@@ -1294,6 +1378,12 @@ pub struct ManifestInboxSource {
     /// kit's workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination: Option<ManifestInboxDestination>,
+    /// The studio-events subject types (`review_request`) whose events may
+    /// change what this source holds: the portal reads its Inbox count
+    /// again on one, so the core names no kit's event. Lowercase letters,
+    /// digits and `_`; at most [`MAX_MOVES_ON`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves_on: Vec<String>,
 }
 
 /// Where an Inbox item is answered.
@@ -1662,6 +1752,14 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
         kit_icon(icon, &m.mfe)
             .map_err(|why| format!("{KIT_JSON}: icon \"{icon}\" is not {why}"))?;
     }
+    if let Some(category) = m.category.as_deref()
+        && !KIT_CATEGORIES.contains(&category)
+    {
+        return Err(format!(
+            "{KIT_JSON}: category `{category}` is none of {}",
+            KIT_CATEGORIES.join(", ")
+        ));
+    }
     for f in &m.functions {
         if !matches!(f.runtime.as_str(), "wasm" | "agent") {
             return Err(format!(
@@ -1676,6 +1774,25 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
         return Err(format!("{KIT_JSON}: two inbox sources share an id"));
     }
     for s in &m.inbox {
+        if s.moves_on.len() > MAX_MOVES_ON {
+            return Err(format!(
+                "{KIT_JSON}: inbox source `{}`: at most {MAX_MOVES_ON} subject types in `moves_on`",
+                s.id
+            ));
+        }
+        if let Some(subject) = s.moves_on.iter().find(|subject| {
+            subject.is_empty()
+                || subject.len() > 64
+                || !subject
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        }) {
+            return Err(format!(
+                "{KIT_JSON}: inbox source `{}`: `moves_on` `{subject}` is not a studio-events \
+                 subject type (lowercase letters, digits and `_`)",
+                s.id
+            ));
+        }
         if let Some(d) = &s.destination {
             if let Some(route) = d.route.as_deref()
                 && !m.screens.iter().any(|x| x.route.as_deref() == Some(route))

@@ -31,6 +31,11 @@ export interface CatalogKit {
   /** Where a bundled `icon` is served (the kit bundle route); null for a lucide one. */
   icon_url?: string | null;
   /**
+   * The library's section the kit files itself under (`kit.json` `category`): `planning`, `product`,
+   * `delivery`, `research`, `reporting` or `studio`. Null or absent: `other`.
+   */
+  category?: string | null;
+  /**
    * The kit's type, computed by the server from what it brings: `runtime` (its own code runs in
    * Studio), `gears` (built on Studio's gears), `model` (types and rules only) or `material`
    * (files for a checkout only). Absent from a backend before it.

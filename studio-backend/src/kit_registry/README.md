@@ -14,7 +14,7 @@ This README is what you need to work in the directory.
   JSON array of kits (`slug`, `name`, `repository_url`, `default_version`
   required; `description`, `publisher`, `visibility` = `public`, `source` =
   `github`, `manifest_path` = `.cf-studio-kit.toml`, `shelf` = `official`,
-  `levels`, `icon` optional). Unset, it is the official shelf Studio ships:
+  `levels`, `icon`, `category` optional). Unset, it is the official shelf Studio ships:
   [`studio-backend/shelves/official.json`](../../shelves/official.json), in
   the same form, compiled in and read once (`official_catalogue()` in
   `service.rs`; a file that does not read stops the gear at start). Moving a

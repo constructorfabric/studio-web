@@ -204,18 +204,18 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 |---|---|---|---|---|
 | `fe/kits/ide/*`, `fe/kits/project-git/shell.ts:12`, glob `fe/app/main.tsx:74` | kit shell code in the shell tree | A | **done (wave 6a)**: `kits/ide/shell`, `kits/project-git/shell`, globbed as `kits/*/shell`; port types in `@constructor-studio/shell-sdk/ports` | M |
 | `fe/app/config/ideLayout.ts:1-31` | Theia `studioLayout` | A | **done (wave 6a)**: the `editor.url` port, filled by the ide kit | S |
-| `fe/app/layout/useInboxEntry.ts:66-67`; `fe/app/i18n/{en,ru,ar}.json:183-252,126-144` | `review_request`; kit screen labels; clone codes | B | `moves_on` in kit.json; labels from kit.json/mfe.json. **Labels done (wave 6b)**: a screen's mfe.json carries its label in the other languages (`presentation.labels`), and the 34 labels only kits used left the shell's dictionaries; the clone codes are the `CloneCause` port's own words (class C). Open: `moves_on` and the labels of kit.json's next steps need a kit.json field, which the server reads (`deny_unknown_fields`) | M |
+| `fe/app/layout/useInboxEntry.ts:66-67`; `fe/app/i18n/{en,ru,ar}.json:183-252,126-144` | `review_request`; kit screen labels; clone codes | B | `moves_on` in kit.json; labels from kit.json/mfe.json. **Labels done (wave 6b)**: a screen's mfe.json carries its label in the other languages (`presentation.labels`), and the 34 labels only kits used left the shell's dictionaries; the clone codes are the `CloneCause` port's own words (class C). **Done (wave 6d)**: an Inbox source names the studio-events subjects that move it (`kit.json` `inbox[].moves_on`, project-specs' `review_request`), which `GET /studio-kits/v1/inbox-sources` answers and the top bar reads; a next step carries its words in other languages (`labels`, `descriptions`), which `project-creation-types` answers and the Overview and the New project wizard show (`stepWords`) | M |
 | `M/shared/src/host/hostProperties.ts:38-39`, `schemas/shared_property_space_frame_url.v1.json` | `…space.mfe.frame_url` | B | neutral `editor.frame_url` plus a migration. **Done (wave 6b)**: `…editor.session.frame_url.v1~`; the shell still registers and publishes the old id for a bundle built before, whose constant is a class C line | S-M |
 | `M/shared/src/path/stages.ts:80-99`, `M/projects-mfe/src/model/projectStatus.ts:78-90` | stage/tab → kit route maps | B | resolve through kit.json screens. **Done (wave 6b)**: a stage's tab and a step's target are found among the shell's project tabs (`projectTabRoute`), by a name the kit claims (`presentation.holds`), the tab's name in the model or its route; stage ids, numbers and shapes are the server's and the kits' (`StageShape`) | M |
 | `M/shared/src/{documents,assembly,builds,components,llm}/**` | kits' API code in mfe-shared | A | **done (wave 6a)**: `kits/<slug>/shared` packages (project-specs, project-product, project-git, components, assistant) and the import rule (`kitImports.test.ts`); `builds/projectArtifacts.ts` went to `artifacts/`, with the sync code it serves; the core MFEs' imports are class B lines of the rule's list | M-L |
-| `M/shared/src/artifacts/**`, `people/types.ts:78-156`, projects-mfe `useSources*` | artifact-ingest sync used by Sources, Search, People and Inbox | A (was D) | the project-git kit's; the core offers neutral ports: work signals, a search provider, inbox rows; without the kit, Sources lists the sources with no activity (§2.5). **Partly done** (wave 3e): the ports are there and Search and People use them; Inbox already reads kits' rows through `InboxSource`; Sources lists the sources with no activity where the sync is not here. The sync code itself stays in mfe-shared until the Sources slot (wave 6): moved now, every core import of it would be a new class B line | L |
+| `M/shared/src/artifacts/**`, `people/types.ts:78-156`, projects-mfe `useSources*` | artifact-ingest sync used by Sources, Search, People and Inbox | A (was D) | the project-git kit's; the core offers neutral ports: work signals, a search provider, inbox rows; without the kit, Sources lists the sources with no activity (§2.5). **Partly done** (wave 3e): the ports are there and Search and People use them; Inbox already reads kits' rows through `InboxSource`; Sources lists the sources with no activity where the sync is not here. The sync code itself stays in mfe-shared until the Sources slot (wave 6): moved now, every core import of it would be a new class B line. **Left open (wave 6d)**: the Sources slot is the screen's own rework, not a move. projects-mfe's Sources is built on the sync (its rows, columns, row actions, refusals, runs, the connect dialog's attempts, the project frame's artifact count and the Overview's repositories), and on the project-specs kit's uploads and hand-off (14 class B lines of the import rule); a slot needs the core's Sources to draw a plain list of sources and the kit to bring each part it adds | L |
 | `M/admin-mfe/src/api/AdminApiService.ts:341-345,464-493`, `ObjectsSection.tsx:48-117`, `ProfileSection.tsx:513-551` | llm keys; components lens; environments "Used by" | A/B | slots. **Done (wave 6c)**: Profile › Your connections draws `admin.profile.connections`, Objects `admin.objects.content` and Connections `admin.connections.content`; the assistant, components and delivery kits contribute the model keys, the types grid and what deploys with each cluster and registry, with their reads, clients and words; `AdminApiService` lost their calls, and the admin MFE imports no kit package. The repository browser's catalogue sync stays a class B line | M |
-| `M/kits-mfe/src/model/kitCategories.ts:13-41`, `HomeScreen.tsx:44-45` | slug → category | B | a `category` field in kit.json; a previews port. Open (wave 6b): neither kit.json nor the shelf carries a category, and kit.json is the server's to widen | S |
-| `M/organization-mfe/src/inbox/**`, `OverviewScreen.tsx:379-402`, `WorkspacesGrid.tsx:67-324`, `settings/model.ts:83` | inbox rows, delivery routes, columns, `gitea-actions` | A/B | slots per source; contributed columns; CI options from kits | L |
+| `M/kits-mfe/src/model/kitCategories.ts:13-41`, `HomeScreen.tsx:44-45` | slug → category | B | a `category` field in kit.json; a previews port. **Category done (wave 6d)**: `kit.json` `category` (checked against the library's sections), on the catalogue as `KitDto.category`, the official shelf's kits in `shelves/official.json`; the library files a kit by it and names none. Open: the previews port: the screen previews are the components kit's catalogue read (`PREVIEWS_KIT`, `/studio-components-catalog/v1/screen-previews`), which needs a core route a kit fills | S |
+| `M/organization-mfe/src/inbox/**`, `OverviewScreen.tsx:379-402`, `WorkspacesGrid.tsx:67-324`, `settings/model.ts:83` | inbox rows, delivery routes, columns, `gitea-actions` | A/B | slots per source; contributed columns; CI options from kits. **Delivery routes done (wave 6d)**: a failed run's environment opens on the tab a kit claims to hold an `environment`, the project's and the organization's (`claimedTab`), and a row's failing specs on the project tab that claims `failing-specs`. Open: the review and pull request rows and their chips (slots per source), the columns, `gitea-actions` | L |
 | `M/people-mfe/src/api/WorkSignalsApiService.ts:17-45`; `M/search-mfe/**` | project-git and insight signals; artifact search | B | **done** (wave 3e) for project-git: the work-signals and search ports (`GET /studio-user/v1/me/{work-signals,search}`, `studio_kit_ports::{signals,search}`); Insight's figures stay a kit-named read (`insight`) until the metrics rename | M |
 | `M/projects-mfe/src/api/ProjectStatusApiService.ts:28-60,163-183` | dead phase and delivery services | A | **done (wave 6a)**: deleted | S |
-| `M/projects-mfe/src/shared/projectPhase.ts`, `ProjectsGrid.tsx:52-156`, `ProjectSettingsApiService.ts:85-165` | phase column; build setup | B | slots | M |
-| `fe/app/layout/AvailableScreens.tsx:98-99`, `studio-frontend/scripts/generate-ide-theme-tokens.ts` | `/space`; Theia tokens | B | a `requires_browser` property; the script moves to the ide kit (**done, wave 6a**: `kits/ide/shell/scripts`) | S |
+| `M/projects-mfe/src/shared/projectPhase.ts`, `ProjectsGrid.tsx:52-156`, `ProjectSettingsApiService.ts:85-165` | phase column; build setup | B | slots. Open (wave 6d): the projects list's phase and issues columns want contributed columns (the grid has no slot for one), and Settings' build setup (`CiSettings`, the delivery kit's `studio-environments` reads and its Build tab) a settings slot the delivery kit fills, with its words; each is a change of its own | M |
+| `fe/app/layout/AvailableScreens.tsx:98-99`, `studio-frontend/scripts/generate-ide-theme-tokens.ts` | `/space`; Theia tokens | B | a `requires_browser` property; the script moves to the ide kit (**done, wave 6a**: `kits/ide/shell/scripts`). **Done (wave 6d)**: a screen asks for Construct Browser in its `mfe.json` (`presentation.requiresBrowser`), and the Overview's Open IDE finds the tab that claims the `editor` (`EDITOR_TAB`); an older editor bundle is read as both (`withLegacyEditorClaims`) | S |
 
 ### 2.5 The owner's decisions
 
@@ -622,6 +622,36 @@ Taken on 2026-12-21; each D item above shows what it became.
    value of the screen's own). A `connection.*` event on the
    organization's channel would let the card refresh as other screens
    do (`useStudioEventRefresh`).
+
+   Landed on 2026-12-22 (6d): `kit.json` took three fields, read by the
+   server with `deny_unknown_fields` and checked there
+   (`kit_registry/manifest.rs`): `category`, the kit library's section,
+   one of `planning`, `product`, `delivery`, `research`, `reporting` and
+   `studio` (absent: `other`), answered on the catalogue as
+   `KitDto.category`; an Inbox source's `moves_on`, the studio-events
+   subject types that may change it, answered by
+   `GET /studio-kits/v1/inbox-sources`; and a next step's `labels` and
+   `descriptions` in other languages, answered by `project-creation-types`.
+   The 22 built-in kits the library placed by slug name their category,
+   and the official shelf's two theirs (audit, gitea, quotas and
+   vm-sessions name none and stay under `other`, as before);
+   project-specs' review source moves on `review_request`, and the four
+   project types' next steps have Russian and Arabic words. The library
+   files a kit by its category, the top bar's Inbox count reads again on
+   the events its sources name, and the Overview and the New project
+   wizard show a step in the person's language. A screen asks for
+   Construct Browser itself (`presentation.requiresBrowser`), Open IDE
+   finds the tab that claims the `editor`, and the Organization Overview
+   opens a failed run's environment, and the Workspaces list a project's
+   failing specs, on the tab a kit claims for it (`presentation.holds`, on
+   any level: `claimedTab`). The names allowlist went from 70 lines (90
+   hits) to 44 (54); the imports allowlist is unchanged (27 lines). Left:
+   the Sources slot with the repository sync and the project-specs uploads
+   (a rework of the screen, the import rule's 14 projects-mfe lines), the
+   Inbox's per-source rows and chips, the projects list's phase and
+   issues columns, Settings' build setup (a slot the delivery kit fills),
+   the kit library's previews port, the admin MFE's catalogue sync and API
+   docs link, and Insight's metrics read.
 7. **Make the proof jobs blocking** and drop the allowlists.
 
 ### 3.1 What blocks the proof today

@@ -101,7 +101,12 @@
           "items": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
           "minItems": 1,
           "uniqueItems": true,
-          "$comment": "Names a project's status gives what this tab holds, beyond the tab's own name (modelTab, else its route's last segment): a tab the status names by another word ('ide' for the IDE's tab), or a step or signal whose evidence is here rather than on the tab the status names ('findings', decided on the open questions' tab). The kit that brings the tab claims them, so the project frame and the path strip name no kit's tab. The shell publishes them in the screens-available property (tabs[].holds). A bundle built before this property claims nothing: the shell reads a project tab whose frame entry names the editor's frame property by its old id as holding its kit's slug, and infers nothing else."
+          "$comment": "Names a project's status, or a record a core screen shows, gives what this tab holds, beyond the tab's own name (modelTab, else its route's last segment): a tab the status names by another word ('editor' for the IDE's tab), a step or signal whose evidence is here rather than on the tab the status names ('findings', decided on the open questions' tab), or what a record names that this tab shows, on any level ('environment', a run's environment; 'failing-specs', a project's failing specs, opened on the view of that name). The kit that brings the tab claims them, so the project frame and the path strip name no kit's tab. The shell publishes them in the screens-available property (tabs[].holds). A bundle built before this property claims nothing: the shell reads a project tab whose frame entry names the editor's frame property by its old id as holding its kit's slug, and infers nothing else."
+        },
+        "requiresBrowser": {
+          "type": "string",
+          "enum": ["construct"],
+          "$comment": "The browser the screen asks for: construct, a screen that opens an editor session, which the deployment may open only in Construct Browser (the backend's DEVICE_NOT_TRUSTED). Where it does and this is another browser, the shell publishes the screen's route as refused (construct_browser) and screens show its actions disabled with the reason. The kit that brings the screen says so here, so the shell names no kit's route."
         },
         "opens": {
           "type": "object",

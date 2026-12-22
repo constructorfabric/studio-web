@@ -104,7 +104,7 @@ const TABS: ShellTab[] = [
   tab('/issues', 'project-domain-model', { holds: ['findings'] }),
   tab('/product', 'project-product', { modelTab: 'components' }),
   tab('/releases', 'delivery'),
-  tab('/space', 'ide', { holds: ['ide'] }),
+  tab('/space', 'ide', { holds: ['ide', 'editor'] }),
 ];
 /** What the shell publishes where every tab shows and the installed kits are not known yet. */
 const EVERY_TAB = { routes: TABS.map((t) => t.route), kits: null, tabs: TABS };

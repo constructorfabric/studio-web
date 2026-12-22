@@ -7,6 +7,7 @@ import {
   isAvailableScreens,
   kitAvailable,
   projectTabRoute,
+  claimedTabRoute,
   routeAvailable,
   routeRefusal,
   shellTabsOf,
@@ -97,7 +98,20 @@ const TABS: ShellTab[] = [
   tab('/shipping', 'ship-kit'),
   tab('/assembly', 'parts-kit', { modelTab: 'parts' }),
   tab('/notes', 'notes-kit', { level: 'organization', modelTab: 'notes' }),
+  tab('/hosts', 'ship-kit', { level: 'organization', holds: ['environment'] }),
+  tab('/rollouts', 'ship-kit', { holds: ['environment'] }),
 ];
+
+describe('claimedTabRoute', () => {
+  it("finds the tab on a level whose kit claims a name, and none on another level's claim", () => {
+    expect(claimedTabRoute(TABS, 'organization', 'environment')).toBe('/hosts');
+    expect(claimedTabRoute(TABS, 'project', 'environment')).toBe('/rollouts');
+    expect(claimedTabRoute(TABS, 'workspace', 'environment')).toBeNull();
+    // A tab's own name is no claim.
+    expect(claimedTabRoute(TABS, 'organization', 'notes')).toBeNull();
+    expect(claimedTabRoute(null, 'project', 'environment')).toBeNull();
+  });
+});
 
 describe('projectTabRoute', () => {
   it('finds a project tab by its name in the model, else by its route', () => {

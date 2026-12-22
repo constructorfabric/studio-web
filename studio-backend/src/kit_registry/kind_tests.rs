@@ -92,6 +92,7 @@ fn shelf_kit(json: &str) -> KitDetail {
             shelf: SHELF_ORGANIZATION.to_owned(),
             levels: m.levels.clone(),
             icon: None,
+            category: None,
         },
         contents: contents_of(&m),
         manifest: Some("kit.json"),

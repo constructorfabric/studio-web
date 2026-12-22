@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { screenDomain } from '@gears-frontx/react';
 import {
+  EDITOR_TAB,
   STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
   STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
   projectTabRoute,
@@ -11,7 +12,7 @@ import {
 import { listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
 import { withLegacyEditorClaims, type MfeManifestConfig } from '@/app/mfe/bootstrap';
 import type { StudioScreenExtension } from '@/app/mfe/screenLevels';
-import { availableScreens, IDE_ROUTE, shellTabs } from './AvailableScreens';
+import { availableScreens, shellTabs } from './AvailableScreens';
 
 function screen(route: string, kit?: string, more: Record<string, unknown> = {}): StudioScreenExtension {
   return {
@@ -64,13 +65,16 @@ describe('availableScreens', () => {
     expect(none.types).toEqual([]);
   });
 
-  it('refuses the IDE only where this browser may not open it', () => {
-    const withIde = [...screens, screen('/space')];
-    expect(availableScreens(withIde, null).refused).toBeUndefined();
-    const refused = availableScreens(withIde, null, null, true);
-    // The IDE still shows: refused names why it cannot be opened from here.
-    expect(refused.routes).toContain(IDE_ROUTE);
-    expect(refused.refused).toEqual({ [IDE_ROUTE]: 'construct_browser' });
+  it('refuses a screen that asks for Construct Browser only where this browser may not open it', () => {
+    const withEditor = [...screens, screen('/editor', 'some-editor', { requiresBrowser: 'construct' })];
+    expect(availableScreens(withEditor, null).refused).toBeUndefined();
+    const refused = availableScreens(withEditor, null, null, true);
+    // The editor still shows: refused names why it cannot be opened from here.
+    expect(refused.routes).toContain('/editor');
+    expect(refused.refused).toEqual({ '/editor': 'construct_browser' });
+    // A screen that asks for nothing is never refused, nor one that does not show.
+    expect(availableScreens(screens, null, null, true).refused).toBeUndefined();
+    expect(availableScreens(withEditor, new Set(), null, true).refused).toBeUndefined();
   });
 
   it("lists every level's tabs, installed or not, for a kit's page", () => {
@@ -157,7 +161,7 @@ describe("the project tab a project's status names, from the kits' own manifests
 
   it('answers every tab, stage and step name the status and the Overview use', () => {
     const answers = Object.fromEntries(
-      ['sources', 'specs', 'model', 'issues', 'components', 'product', 'releases', 'activity', 'ide'].map((name) => [
+      ['sources', 'specs', 'model', 'issues', 'components', 'product', 'releases', 'activity', 'ide', EDITOR_TAB].map((name) => [
         name,
         projectTabRoute(tabs, name),
       ])
@@ -172,6 +176,7 @@ describe("the project tab a project's status names, from the kits' own manifests
       releases: '/releases',
       activity: '/projects/activity',
       ide: '/space',
+      [EDITOR_TAB]: '/space',
     });
   });
 
@@ -200,6 +205,7 @@ describe("the project tab a project's status names, from the kits' own manifests
       } as MfeManifestConfig;
     });
     expect(projectTabRoute(tabsOf(older), 'ide')).toBe('/space');
+    expect(projectTabRoute(tabsOf(older), EDITOR_TAB)).toBe('/space');
     // Without the shell's reading, such a bundle's tab answers nothing for it.
     const unread = shellTabs(
       older.flatMap((config) => config.extensions ?? []).filter((e) => e.domain === screenDomain.id) as unknown as StudioScreenExtension[]
@@ -219,13 +225,23 @@ describe('withLegacyEditorClaims', () => {
   });
   const tab = (presentation: Record<string, unknown>, domain = screenDomain.id) =>
     ({ id: 'ext.editor', domain, entry: 'entry.editor', presentation: { label: 'Editor', route: '/editor', ...presentation } }) as never;
-  const holdsOf = (config: MfeManifestConfig) =>
-    (withLegacyEditorClaims(config).extensions?.[0] as unknown as { presentation: { holds?: string[] } }).presentation.holds;
+  const presentationOf = (config: MfeManifestConfig) =>
+    (withLegacyEditorClaims(config).extensions?.[0] as unknown as { presentation: { holds?: string[]; requiresBrowser?: string } })
+      .presentation;
+  const holdsOf = (config: MfeManifestConfig) => presentationOf(config).holds;
 
-  it("reads a project tab of an entry that names the old frame property as holding its kit's slug", () => {
-    expect(holdsOf({ entries: [frame(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY)], extensions: [tab({ level: 'project', kit: 'some-editor' })] })).toEqual([
-      'some-editor',
-    ]);
+  it("reads a project tab of an entry that names the old frame property as the editor's, asking for Construct Browser", () => {
+    const legacy = { entries: [frame(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY)], extensions: [tab({ level: 'project', kit: 'some-editor' })] };
+    expect(holdsOf(legacy)).toEqual(['some-editor', EDITOR_TAB]);
+    expect(presentationOf(legacy).requiresBrowser).toBe('construct');
+    // Refused where this browser may not open an editor, as its route was before.
+    const refused = availableScreens(
+      (withLegacyEditorClaims(legacy).extensions ?? []) as unknown as StudioScreenExtension[],
+      null,
+      null,
+      true
+    ).refused;
+    expect(refused).toEqual({ '/editor': 'construct_browser' });
   });
 
   it('reads nothing into a tab that claims names, of the new property, of no kit, or off the project level', () => {

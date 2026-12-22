@@ -249,7 +249,15 @@ describe('OverviewScreen', () => {
     query.mockImplementation((request) => request.detail
       ? { data: { ...recent, last_error: 'Registry refused the push\nFull diagnostics', payload: { environment_id: environment } } }
       : { data });
-    available.value = { routes: ['/releases'], kits: [] };
+    // The tabs a kit claims an environment for: the project's and the organization's.
+    const tab = (level: string, route: string) => ({
+      level, route, label: route, entry: 'entry', modelTab: route.slice(1), holds: ['environment'],
+    });
+    available.value = {
+      routes: ['/releases', '/infrastructure'],
+      kits: [],
+      tabs: [tab('project', '/releases'), tab('organization', '/infrastructure')],
+    };
     render(<OverviewScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'show_recent_failures' }));
     const run = screen.getByText(/^environments\.build/).closest('details')!;
@@ -260,6 +268,28 @@ describe('OverviewScreen', () => {
     expect(openPlace).toHaveBeenCalledWith(null, {
       organizationId: 'o1', workspaceId: 'w1', projectId: 'p1', route: '/releases', view: `environment-${environment}`,
     });
+    // Its project opens it in context: the organization's screen is not offered beside it.
+    expect(screen.queryByRole('button', { name: 'run_open_environment' })).toBeNull();
+  });
+
+  it("opens a run's environment on the organization's screen that claims it where no project tab does", () => {
+    const environment = 'fb8aa971-8f7b-437d-b007-d3ce83d15099';
+    const recent = { id: 'r1', tenant_id: 'p1', task_type: 'environments.build', created_at: '2026-11-18T00:00:00Z' };
+    query.mockImplementation((request) => request.detail
+      ? { data: { ...recent, last_error: 'Refused', payload: { environment_id: environment } } }
+      : { data: { ...overview, needs: [{ kind: 'runs', tone: 'danger', projects: [], runs: 1 }], blocks: [], recent_failures: [recent] } });
+    available.value = {
+      routes: ['/infrastructure'],
+      kits: [],
+      tabs: [{ level: 'organization', route: '/infrastructure', label: 'x', entry: 'e', modelTab: 'x', holds: ['environment'] }],
+    };
+    render(<OverviewScreen />);
+    fireEvent.click(screen.getByRole('button', { name: 'show_recent_failures' }));
+    const run = screen.getByText(/^environments\.build/).closest('details')!;
+    run.open = true;
+    fireEvent(run, new Event('toggle'));
+    fireEvent.click(screen.getByRole('button', { name: 'run_open_environment' }));
+    expect(openScreen).toHaveBeenCalledWith(null, '/infrastructure', `environment-${environment}`);
   });
 
   it('names the refused connection and the workspaces, and counts what needs attention', () => {

@@ -7,6 +7,7 @@ import {
   isStepDone,
   pendingNextSteps,
   stepField,
+  stepWords,
   typeOf,
   withDismissed,
 } from './nextSteps';
@@ -130,5 +131,26 @@ describe("a project type's next steps", () => {
     expect(withDismissed(undefined, 'a')).toEqual(['a']);
     expect(withDismissed(['a'], 'a')).toEqual(['a']);
     expect(withDismissed(['a'], 'b')).toEqual(['a', 'b']);
+  });
+});
+
+describe('stepWords', () => {
+  const step = {
+    id: 'connect',
+    label: 'Connect your repositories',
+    description: 'Attach them',
+    labels: { ru: 'Подключите репозитории', pt: 'Conecte' },
+    descriptions: { ar: 'أرفقها' },
+    route: '/projects/sources',
+  };
+
+  it("takes the manifest's word for the person's language, else its own", () => {
+    expect(stepWords(step, 'ru')).toEqual({ label: 'Подключите репозитории', description: 'Attach them' });
+    expect(stepWords(step, 'ar')).toEqual({ label: 'Connect your repositories', description: 'أرفقها' });
+    expect(stepWords(step, 'en')).toEqual({ label: 'Connect your repositories', description: 'Attach them' });
+    // A regional code falls back to its language.
+    expect(stepWords(step, 'pt-BR').label).toBe('Conecte');
+    // An older server sends no translations.
+    expect(stepWords({ ...step, labels: undefined, descriptions: undefined }, 'ru').label).toBe('Connect your repositories');
   });
 });

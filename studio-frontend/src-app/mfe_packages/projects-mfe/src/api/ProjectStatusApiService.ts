@@ -58,6 +58,10 @@ export interface ProjectNextStep {
   id: string;
   label: string;
   description: string;
+  /** `label` in other languages, by language code (`ru`, `ar`), from the kit's manifest; absent from an older server. */
+  labels?: Record<string, string>;
+  /** `description` in other languages, as `labels`. */
+  descriptions?: Record<string, string>;
   /** The shell route of the screen where it is done. */
   route: string;
   /**
