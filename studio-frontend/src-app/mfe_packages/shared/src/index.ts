@@ -34,6 +34,7 @@ export {
   type ShellTab,
 } from './host/screens';
 export { STUDIO_MFE_ENTRY_IFRAME } from './host/hostTypes';
+export { projectPlaceOf, pullRequestAddress, type ProjectPlace } from './host/addresses';
 export {
   STUDIO_ACTION_CONTEXT_PUBLISH,
   STUDIO_ACTION_WORKSPACES_PUBLISH,

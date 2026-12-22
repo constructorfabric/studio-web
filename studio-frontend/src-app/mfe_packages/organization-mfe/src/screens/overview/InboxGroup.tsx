@@ -30,6 +30,7 @@ import { Badge, Button } from '@gears-frontx/ui-kit';
 import {
   errorMessage,
   openScreen,
+  pullRequestAddress,
   reportInboxCount,
   responseStatus,
   useScreenAvailability,
@@ -318,9 +319,14 @@ function InboxRow({
 }) {
   const review = reviewOf(item);
   const pull = pullOf(item);
-  const pullLink = kitHere && pull?.project_id && pull.repo && pull.number
-    ? `?screen=projects;org=${encodeURIComponent(organizationId)};workspace=${encodeURIComponent(item.workspace_id)};project=${encodeURIComponent(pull.project_id)};section=pull-requests&repo=${encodeURIComponent(pull.repo)}&number=${pull.number}`
-    : item.url;
+  // A pull request of a known project opens for review in it; one without a project, on its provider.
+  const pullLink =
+    kitHere && item.workspace_id && pull?.project_id && pull.repo && pull.number
+      ? pullRequestAddress(
+          { organizationId, workspaceId: item.workspace_id, projectId: pull.project_id },
+          { repo: pull.repo, number: pull.number }
+        )
+      : item.url;
   return (
     <li
       className={`${styles.row} ${styles.inboxRow} ${item.overdue ? styles.warn : styles.info}`}

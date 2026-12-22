@@ -32,7 +32,14 @@ import {
   type DataGridLoadContext,
   type DataGridTableColumn,
 } from '@gears-frontx/ui-kit';
-import { errorMessage, readListState, refusalText, type ScreenText } from '@constructor-studio/mfe-shared';
+import {
+  errorMessage,
+  projectPlaceOf,
+  pullRequestAddress,
+  readListState,
+  refusalText,
+  type ScreenText,
+} from '@constructor-studio/mfe-shared';
 import {
   GridAddress,
   GridClearFilters,
@@ -181,10 +188,12 @@ const DocumentName: React.FC<{ doc: ActivityDocument; fallback: string }> = ({ d
       {title && <span className={styles.docTitle}>{title}</span>}
     </>
   );
-  const place = window.location.search.split('&')[0].replace(/;section=[^;]*/, '');
-  const url = doc.kind === 'pull_request' && doc.repo && doc.number && place.includes(';project=')
-    ? `${place};section=pull-requests&repo=${encodeURIComponent(doc.repo)}&number=${doc.number}`
-    : doc.url;
+  // A pull request opens for review in the project on screen; anything else where it lives.
+  const place = projectPlaceOf(window.location.search);
+  const url =
+    doc.kind === 'pull_request' && doc.repo && doc.number && place
+      ? pullRequestAddress(place, { repo: doc.repo, number: doc.number })
+      : doc.url;
   return url ? (
     <a className={styles.docLink} href={url} target="_blank" rel="noreferrer noopener" title={title || number} data-activity-document={doc.id}>
       {text}
