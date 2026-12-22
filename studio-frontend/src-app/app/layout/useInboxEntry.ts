@@ -3,8 +3,11 @@
  * `inbox-view.tsx`): the Inbox screen (organization-mfe, route `/inbox`) and
  * how many items wait on the person (`GET /me/inbox/count`). The count is
  * read when the button appears, every two minutes while the tab is shown (at
- * once when it is shown again, nothing while it is hidden), when a review
- * moves (studio-events, `review_request`), as the prototype did — and when the person moves to
+ * once when it is shown again, nothing while it is hidden), on an event one
+ * of the Inbox's sources says moves it (studio-events; a kit names the
+ * subject types in `kit.json` `inbox[].moves_on`, read from
+ * `GET /studio-kits/v1/inbox-sources`, so the shell names no kit's event) —
+ * and when the person moves to
  * another screen, so a mark made on the Inbox shows here at once (leaving the
  * Inbox or an Overview, or with a count older than {@link INBOX_FRESH_MS}; a
  * click between two other tabs asks nothing); `null` while
@@ -23,6 +26,7 @@ import { apiRegistry, eventBus, useAppSelector, useDomainExtensions, FRONTX_SCRE
 import { APP_CONTEXT_SLICE_KEY, type AppContextState } from '@/app/slices/appContextSlice';
 import { usePollWhileVisible, type StudioEvent } from '@constructor-studio/mfe-shared';
 import { InboxCountApiService } from '@/app/api/InboxCountApiService';
+import { InstalledKitsApiService, type KitInboxSource } from '@/app/api/InstalledKitsApiService';
 import { lastInboxCountReport, onInboxCountReport } from '@/app/mfe/inboxCountActions';
 import type { StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { useStudioEvents } from '@/app/live/useLiveChannel';
@@ -62,9 +66,17 @@ export function placeInAddress(search: string): { section: string | null; projec
   return { section: params.get('section') ?? null, projectId: params.get('project') ?? null };
 }
 
-/** Whether an event may change what waits on the person. */
-export function movesInbox(event: StudioEvent): boolean {
-  return event.subject_type === 'review_request';
+/** No subject moves the Inbox: before the sources are read, or where they cannot be. */
+const NO_SUBJECTS: ReadonlySet<string> = new Set();
+
+/** The studio-events subject types the Inbox's sources say move them (`moves_on`). */
+export function subjectsMovingInbox(sources: readonly Pick<KitInboxSource, 'moves_on'>[]): ReadonlySet<string> {
+  return new Set(sources.flatMap((source) => source.moves_on ?? []));
+}
+
+/** Whether an event may change what waits on the person: its subject is one a source names. */
+export function movesInbox(event: StudioEvent, subjects: ReadonlySet<string>): boolean {
+  return subjects.has(event.subject_type);
 }
 
 export interface InboxEntry {
@@ -100,6 +112,22 @@ export function useInboxEntry(): InboxEntry {
     screenReads.current = screenReadsInbox(place.section, place.projectId);
   }, [section, projectId]);
   const again = useCallback(() => setTick((n) => n + 1), []);
+
+  // Which events move the Inbox, by its sources in the organization on screen.
+  const [moving, setMoving] = useState<ReadonlySet<string>>(NO_SUBJECTS);
+  useEffect(() => {
+    if (!screenId) return;
+    let live = true;
+    apiRegistry
+      .getService(InstalledKitsApiService)
+      .inboxSources({ organizationId })
+      .fetch()
+      .then((answer) => live && setMoving(subjectsMovingInbox(answer?.items ?? [])))
+      .catch(() => live && setMoving(NO_SUBJECTS));
+    return () => {
+      live = false;
+    };
+  }, [screenId, organizationId]);
 
   // When the count was last asked for, and the section the person was on.
   const readAt = useRef(0);
@@ -165,9 +193,9 @@ export function useInboxEntry(): InboxEntry {
   useStudioEvents(
     useCallback(
       (event: StudioEvent) => {
-        if (movesInbox(event)) again();
+        if (movesInbox(event, moving)) again();
       },
-      [again]
+      [again, moving]
     )
   );
 

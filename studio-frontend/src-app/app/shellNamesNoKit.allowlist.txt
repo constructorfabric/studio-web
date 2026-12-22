@@ -22,28 +22,7 @@ src-app/mfe_packages/admin-mfe/src/screens/admin/ProfileSection.tsx /api-docs   
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts gitea                                       1
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts model                                         1  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts studio-components-catalog                   1
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts assistant                                    1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts components                                   1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts constructor-research                         1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery                                     6  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts dependency-map                               1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts gears-matcher                                1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts gears-project                                1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts ide                                          1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts insight                                      1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts mna                                          1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts org-costs                                    1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts org-reports                                  1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-domain-model                         1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-git                                  1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-lifecycle                            1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-product                              1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-specs                                1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-tests                                1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts spec-graph                                   1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts spec-mapping                                 1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts studio-api-docs                              1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts vendor-code                                  1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery                                     1  # C: the kit library's section `delivery`, a value of kit.json's `category`, not the delivery kit
 src-app/mfe_packages/kits-mfe/src/model/kitPage.ts model                                              4  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/kits-mfe/src/screens/home/HomeScreen.tsx components                            1
 src-app/mfe_packages/kits-mfe/src/screens/home/KitDetailView.tsx model                                2  # C: a kit manifest's own section, not the assistant's type
