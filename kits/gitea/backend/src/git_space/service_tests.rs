@@ -595,7 +595,12 @@ async fn approving_makes_the_space_and_the_organizations_connection() {
             .unwrap();
         assert_eq!(
             g.bodies[asked]["scopes"],
-            json!(["write:repository", "write:organization", "read:user"])
+            json!([
+                "write:repository",
+                "write:organization",
+                "read:user",
+                "write:issue"
+            ])
         );
         token
     };

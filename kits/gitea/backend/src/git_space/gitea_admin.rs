@@ -20,6 +20,7 @@ use super::super::driver::instance_root;
 /// `write:organization` because Gitea checks that category on
 /// `POST /orgs/{org}/repos`; the user is a team member, not an owner, so it
 /// cannot change the organization's settings or teams with it.
+/// `write:issue` because a preview's address is a comment on its pull request.
 pub const SERVICE_TOKEN_SCOPES: [&str; 4] = [
     "write:repository",
     "write:organization",
