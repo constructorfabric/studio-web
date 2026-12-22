@@ -308,3 +308,65 @@ describe("each organization's runner", () => {
     await waitFor(() => expect(count('readyGitSpaces')).toBeGreaterThan(before));
   });
 });
+
+describe('runner actions', () => {
+  const row = async (id: string) => {
+    await shown(`[data-runner-row="${id}"] [data-runner-state]`);
+    return within(await shown(`[data-runner-row="${id}"]`));
+  };
+
+  it('provisions one space, shows progress and renders the returned registration', async () => {
+    let finish!: (value: unknown) => void;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    const provisionRunner = vi.fn(() => mutation('provision', pending));
+    serve({ provisionRunner });
+    render(<Runners />);
+    const target = await row('o2');
+    fireEvent.click(target.getByText('provision'));
+    expect(provisionRunner).toHaveBeenCalledWith('o2');
+    expect(target.getByRole('status').textContent).toBe('provisioning');
+    expect((await row('o1')).getByText('reprovision')).toBeTruthy();
+    finish({ namespace: 'new', ready: false, registered: 1 });
+    await target.findByText('state_starting');
+    expect(target.getByText('reprovision')).toBeTruthy();
+    expect(count('provision')).toBe(1);
+  });
+
+  it('removes only after confirmation and refreshes the affected row', async () => {
+    const removeRunner = vi.fn(() => mutation('remove', { namespace: 'old', ready: false, registered: 0 }));
+    serve({ removeRunner });
+    render(<Runners />);
+    const target = await row('o1');
+    fireEvent.click(target.getByText('remove'));
+    expect(target.getByRole('alertdialog').textContent).toContain('Acme');
+    fireEvent.click(target.getByText('cancel'));
+    expect(removeRunner).not.toHaveBeenCalled();
+    fireEvent.click(target.getByText('remove'));
+    fireEvent.click(target.getByText('remove_yes'));
+    await target.findByText('state_absent');
+    expect(removeRunner).toHaveBeenCalledWith('o1');
+    expect(target.queryByText('remove')).toBeNull();
+    expect(target.getByText('provision')).toBeTruthy();
+  });
+
+  it('keeps a re-provision refusal in its row and preserves the previous status', async () => {
+    serve({ provisionRunner: () => mutation('provision', refusal(400, 'CI provider is not Gitea Actions')) });
+    render(<Runners />);
+    const target = await row('o1');
+    fireEvent.click(target.getByText('reprovision'));
+    expect((await target.findByRole('alert')).textContent).toBe('CI provider is not Gitea Actions');
+    expect(target.getByText('state_ready')).toBeTruthy();
+    expect((await row('o2')).queryByRole('alert')).toBeNull();
+  });
+
+  it('disables provisioning without settings and allows environment settings', async () => {
+    serve({ runnerSettings: read('runnerSettings', NOTHING) });
+    const first = render(<Runners />);
+    expect((await row('o2')).getByText('provision').closest('button')?.disabled).toBe(true);
+    expect(screen.getByText('settings_needed')).toBeTruthy();
+    first.unmount();
+    serve({ runnerSettings: read('runnerSettings', { ...NOTHING, source: 'environment', environment: true }) });
+    render(<Runners />);
+    expect((await row('o2')).getByText('provision').closest('button')?.disabled).toBe(false);
+  });
+});

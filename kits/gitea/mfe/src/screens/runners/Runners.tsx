@@ -19,7 +19,7 @@
  *   nothing else.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, Input, Textarea } from '@gears-frontx/ui-kit';
 import {
@@ -111,7 +111,11 @@ function Section({ t, language }: { t: ScreenText; language: string }) {
   return (
     <>
       <SettingsCard key={version} settings={settings} t={t} language={language} onChanged={reread} />
-      <RunnerList t={t} revision={tick + changes} />
+      <RunnerList
+        t={t}
+        revision={version + changes}
+        configured={settings.source === 'environment' || (settings.source === 'stored' && settings.token_set)}
+      />
     </>
   );
 }
@@ -318,7 +322,13 @@ function SettingsCard({
 }
 
 /** Each organization with a ready Git space, and its runner. */
-function RunnerList({ t, revision }: { t: ScreenText; revision: number }) {
+interface RunnerListProps {
+  t: ScreenText;
+  revision: number;
+  configured: boolean;
+}
+
+function RunnerList({ t, revision, configured }: RunnerListProps) {
   const api = apiRegistry.getService(GiteaApiService);
   const [rows, setRows] = useState<RunnerRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -346,6 +356,8 @@ function RunnerList({ t, revision }: { t: ScreenText; revision: number }) {
     <Card data-runner-states>
       <CardContent className={styles.cardBody}>
         <h3 className={styles.subtitle}>{t('state_title')}</h3>
+        <p className={styles.muted}>{t('provision_hint')}</p>
+        {!configured && <p className={styles.muted}>{t('settings_needed')}</p>}
         {rows === null ? (
           <p className={styles.muted}>{t('reading')}</p>
         ) : error ? (
@@ -359,7 +371,7 @@ function RunnerList({ t, revision }: { t: ScreenText; revision: number }) {
         ) : (
           <ul className={styles.rows}>
             {rows.map((row) => (
-              <RunnerItem key={row.organizationId} row={row} t={t} revision={revision} />
+              <RunnerItem key={row.organizationId} row={row} t={t} revision={revision} configured={configured} />
             ))}
           </ul>
         )}
@@ -370,32 +382,55 @@ function RunnerList({ t, revision }: { t: ScreenText; revision: number }) {
 
 const STATE_TONE = { ready: 'success', starting: 'info', absent: 'outline' } as const;
 
-function RunnerItem({ row, t, revision }: { row: RunnerRow; t: ScreenText; revision: number }) {
+function RunnerItem({ row, t, revision, configured }: RunnerListProps & { row: RunnerRow }) {
   const api = apiRegistry.getService(GiteaApiService);
   const [status, setStatus] = useState<RunnerStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState<'provision' | 'remove' | null>(null);
+  const [retry, setRetry] = useState(0);
+  // A read started before a mutation must never overwrite its returned status.
+  const sequence = useRef(0);
+  const writing = useRef(false);
 
   useEffect(() => {
+    if (writing.current) return;
     let live = true;
-    api
-      .runner({ organizationId: row.organizationId })
-      .fetch({ staleTime: 0 })
-      .then(
-        (s) => {
-          if (!live) return;
-          setStatus(s);
-          setError(null);
-        },
-        (e: unknown) => {
-          if (!live) return;
-          setStatus(null);
-          setError(errText(e));
-        }
-      );
+    const request = ++sequence.current;
+    api.runner({ organizationId: row.organizationId }).fetch({ staleTime: 0 }).then(
+      (s) => {
+        if (!live || request !== sequence.current) return;
+        setStatus(s);
+        setError(null);
+      },
+      (e: unknown) => {
+        if (!live || request !== sequence.current) return;
+        setStatus(null);
+        setError(errText(e));
+      }
+    );
     return () => {
       live = false;
     };
-  }, [api, row.organizationId, revision]);
+  }, [api, row.organizationId, revision, retry]);
+
+  async function change(action: 'provision' | 'remove') {
+    if (writing.current || (action === 'provision' ? !configured : !confirming)) return;
+    writing.current = true;
+    sequence.current++;
+    setBusy(action);
+    setError(null);
+    setConfirming(false);
+    try {
+      const endpoint = action === 'provision' ? api.provisionRunner(row.organizationId) : api.removeRunner(row.organizationId);
+      setStatus(await endpoint.fetch(undefined));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      writing.current = false;
+      setBusy(null);
+    }
+  }
 
   const state = status ? runnerState(status) : null;
   return (
@@ -412,11 +447,42 @@ function RunnerItem({ row, t, revision }: { row: RunnerRow; t: ScreenText; revis
         </>
       )}
       {error && (
-        <span className={styles.error} data-runner-row-error>
+        <span role="alert" className={styles.error} data-runner-row-error>
           {error}
         </span>
       )}
-      {!status && !error && <span className={styles.muted}>{t('reading')}</span>}
+      {!status && !error && !busy && <span className={styles.muted}>{t('reading')}</span>}
+      <div className={styles.actions} aria-busy={busy !== null}>
+        {busy ? (
+          <span role="status">{t(busy === 'provision' ? 'provisioning' : 'removing')}</span>
+        ) : confirming ? (
+          <div role="alertdialog" aria-label={t('remove')} className={styles.inline}>
+            <span>{t('remove_confirm', { name: row.name })}</span>
+            <Button size="sm" variant="destructive" onClick={() => void change('remove')}>
+              {t('remove_yes')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+              {t('cancel')}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <Button size="sm" variant="outline" disabled={!configured || (!status && !error)} onClick={() => void change('provision')}>
+              {t(state && state !== 'absent' ? 'reprovision' : 'provision')}
+            </Button>
+            {state && state !== 'absent' && (
+              <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
+                {t('remove')}
+              </Button>
+            )}
+            {error && (
+              <Button size="sm" variant="ghost" onClick={() => setRetry((n) => n + 1)}>
+                {t('retry')}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
     </li>
   );
 }

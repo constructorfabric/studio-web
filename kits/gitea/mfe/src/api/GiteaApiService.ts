@@ -89,4 +89,18 @@ export class GiteaApiService extends BaseApiService {
   readonly runner = this.protocol(RestEndpointProtocol).queryWith<RunnerStatus, { organizationId: string }>(
     ({ organizationId }) => `/studio-gitea/v1/runners?${q({ organization_id: organizationId })}`
   );
+
+  provisionRunner(organizationId: string) {
+    return this.protocol(RestEndpointProtocol).mutation<RunnerStatus, void>(
+      'POST',
+      '/studio-gitea/v1/runners?' + q({ organization_id: organizationId })
+    );
+  }
+
+  removeRunner(organizationId: string) {
+    return this.protocol(RestEndpointProtocol).mutation<RunnerStatus, void>(
+      'DELETE',
+      '/studio-gitea/v1/runners?' + q({ organization_id: organizationId })
+    );
+  }
 }

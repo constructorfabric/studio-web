@@ -41,5 +41,14 @@
   "state_starting": "зарегистрирован, ещё не запущен",
   "state_absent": "не создан",
   "state_registered": "зарегистрировано: {count}",
-  "state_namespace": "пространство имён {namespace}"
+  "state_namespace": "пространство имён {namespace}",
+  "provision_hint": "Создать раннер можно только для организаций, использующих Gitea Actions (gitea-actions) для CI.",
+  "settings_needed": "Чтобы создать раннер, задайте его настройки выше.",
+  "provision": "Создать",
+  "reprovision": "Создать заново",
+  "provisioning": "Создание…",
+  "remove": "Удалить",
+  "remove_confirm": "Удалить раннер организации «{name}» и отозвать его регистрации?",
+  "remove_yes": "Удалить раннер",
+  "removing": "Удаление…"
 }
