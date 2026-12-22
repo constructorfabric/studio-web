@@ -31,6 +31,7 @@ import {
   type AccessConfig,
   type AccessModel,
   type GrantDef,
+  type KitPrivilege,
   type RoleDef,
 } from '../../model/access';
 import { byName, fromColleagues, fromMembers, type Member } from '../../model/members';
@@ -50,6 +51,7 @@ interface Loaded {
   version: number;
   defaultRoles: RoleDef[];
   privileges: string[];
+  kitPrivileges: KitPrivilege[];
   tenant: Tenant | null;
 }
 
@@ -85,7 +87,13 @@ function Access({ org }: { org: OrganizationRef }) {
       ([entry, catalogue, tenant]) => {
         if (!live) return;
         const normalized = normalizeAccessConfig(entry.document, catalogue.default_roles);
-        setLoaded({ version: entry.version, defaultRoles: catalogue.default_roles, privileges: catalogue.privileges, tenant });
+        setLoaded({
+          version: entry.version,
+          defaultRoles: catalogue.default_roles,
+          privileges: catalogue.privileges,
+          kitPrivileges: catalogue.kit_privileges ?? [],
+          tenant,
+        });
         setCfg(normalized);
       },
       (e: unknown) => live && setError(errText(e))
@@ -213,7 +221,7 @@ function Access({ org }: { org: OrganizationRef }) {
     }
   }
 
-  const groups = privilegesByGroup(privileges);
+  const groups = privilegesByGroup(privileges, loaded?.kitPrivileges ?? []);
 
   return (
     <>

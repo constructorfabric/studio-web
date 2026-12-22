@@ -243,6 +243,21 @@ describe('Access', () => {
       .toEqual([{ parentId: 'o1' }, { parentId: 'w1' }]);
   });
 
+  it("names a kit's privilege in the words its kit declared in the catalogue", async () => {
+    serve({
+      accessConfig: read('accessConfig', { version: 4, document: { model: 'roles' } }),
+      accessCatalogue: read('accessCatalogue', {
+        privileges: ['people.view', 'widget.manage'],
+        default_roles: [{ key: 'owner', name: 'Owner', privileges: ['people.view', 'widget.manage'], system: true }],
+        kit_privileges: [{ id: 'widget.manage', kit: 'widgets', group: 'Widgets', label: 'Manage widgets' }],
+      }),
+    });
+    render(<AccessSection />);
+    expect(await screen.findByText('Manage widgets')).toBeTruthy();
+    expect(screen.getByText('Widgets')).toBeTruthy();
+    expect(screen.queryByText('widget.manage')).toBeNull();
+  });
+
   it('requires the organization to already have an owner before enabling roles', async () => {
     render(<AccessSection />);
     await screen.findByText('access_owner_required');

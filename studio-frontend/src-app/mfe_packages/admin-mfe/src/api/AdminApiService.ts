@@ -73,7 +73,7 @@ import type {
   StudioProfile,
   TypeCount,
 } from './types';
-import type { AccessConfig, RoleDef } from '../model/access';
+import type { AccessConfig, KitPrivilege, RoleDef } from '../model/access';
 
 type AccessConfigSnapshot = { version: number; document: Partial<AccessConfig> };
 import type { LooseQuery, LooseResult } from '../model/views-model';
@@ -274,10 +274,12 @@ export class AdminApiService extends BaseApiService {
 
   /* ── studio-organizations ── */
 
-  /** The privilege catalogue and the seeded role ladder, from the side that evaluates them. */
+  /** The privilege catalogue and the seeded role ladder, from the side that evaluates them;
+   *  the switched-on kits' privileges with their kits' words. */
   readonly accessCatalogue = this.protocol(RestEndpointProtocol).query<{
     privileges: string[];
     default_roles: RoleDef[];
+    kit_privileges?: KitPrivilege[];
   }>('/studio-organizations/v1/access-catalogue');
 
   readonly accessConfig = this.protocol(RestEndpointProtocol).queryWith<AccessConfigSnapshot, { orgId: string }>(
