@@ -353,8 +353,11 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
 
 ### Linking a kit's backend into Studio
 
-A kit's crate registers its `kit.json` beside its gears, so Studio needs
-nothing of the kit but the crate:
+Studio's backend is one Cargo workspace (`studio-backend/Cargo.toml`). The
+core, `cf-studio-backend`, depends on no kit's crate; the assembly,
+`studio-backend/assembly`, is the crate that builds the `studio-backend`
+binary and links the kits. A kit's crate registers its `kit.json` beside
+its gears, so Studio needs nothing of the kit but the crate:
 
 ```rust
 inventory::submit! {
@@ -362,21 +365,42 @@ inventory::submit! {
 }
 ```
 
-A Studio build takes it with one dependency in `studio-backend/Cargo.toml`,
-named `*-kit` and pinned to the kit's release tag, and the patch that makes
-the kit's `studio-kit-ports` Studio's own:
+Every kit's crate does this, the ones in Studio's tree too: the core
+compiles no `kit.json` in, so a kit is a built-in kit exactly when the
+assembly links its crate.
+
+A Studio build takes a kit from its own repository with one dependency in
+`studio-backend/assembly/Cargo.toml`, named `*-kit` and pinned to the kit's
+release tag, and the patch, in the workspace's manifest, that makes the
+kit's `studio-kit-ports` Studio's own (it is there, commented out, until
+the first such kit):
 
 ```toml
+# studio-backend/assembly/Cargo.toml
 [dependencies]
 partner-kit = { git = "https://github.com/<owner>/<repo>", tag = "partner-kit-v1.2.0" }
 
+# studio-backend/Cargo.toml
 [patch."https://github.com/constructorfabric/studio-web"]
 studio-kit-ports = { path = "crates/studio-kit-ports" }
 ```
 
-then `cargo update -p partner-kit` records the commit in `Cargo.lock`.
-`build.rs` links every `*-kit` dependency (`build/kit_crates.rs`); the kit
-is then a built-in kit, and `vendor.studio.kits` (`edition`, `enabled`,
-`disabled`) decides at start whether it runs. A kit whose `studio` range
-does not admit the Studio it is built into does not run. The build fetches
-the kit's repository, so CI and the docker build need access to it.
+then `cargo update -p partner-kit` records the commit in `Cargo.lock`. The
+assembly's `build.rs` links every `*-kit` dependency
+(`assembly/build/kit_crates.rs`) and registers the order the kit library
+lists them in: the order `Cargo.toml` names the kits in `kits/` by path,
+whose `kit.json` it reads beside the crate, then a kit at a git tag, by
+slug. The kit is then a built-in kit, and `vendor.studio.kits`
+(`edition`, `enabled`, `disabled`) decides at start whether it runs. A kit
+whose `studio` range does not admit the Studio it is built into does not
+run. The build fetches the kit's repository, so CI and the docker build
+(`Dockerfile.src`'s cargo-chef stages) need access to it.
+
+A kit's crate in Studio's tree is a member of the workspace
+(`package.workspace = "../../../studio-backend"`); `cargo test --workspace`
+tests it with the test features its own dev-dependencies turn on. A kit's
+crate at a git tag is a dependency, not a member: it is tested in its own
+repository. What else still ties a kit in Studio's tree to it (its config
+blocks in the core's profiles, its chart values, an edition that requires
+it, the portal's build of its screens) is listed in
+`docs/design/core-names-no-kit.md` §3 (wave 5).

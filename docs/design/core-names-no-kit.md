@@ -79,16 +79,17 @@ reason is kept:
 
 ```sh
 # studio-backend/
-UPDATE_KIT_ALLOWLIST=1 cargo test --features theia-bridge,github-mirror --lib assembly::core_kit
+UPDATE_KIT_ALLOWLIST=1 cargo test -p cf-studio-backend --lib assembly::core_kit
 # the same from the repository root, where cargo cannot link on the host:
 # the check container writes the lists back into the working tree
-scripts/backend-gate.sh --raw "UPDATE_KIT_ALLOWLIST=1 cargo test --features theia-bridge,github-mirror --lib assembly::core_kit"
+scripts/backend-gate.sh --raw "UPDATE_KIT_ALLOWLIST=1 cargo test -p cf-studio-backend --lib assembly::core_kit"
 # studio-frontend/
 UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
 ```
 
-The scan reads the files, not the compiled code, so the features do not
-change what it finds; they only spare a second build.
+The scan reads the files, not the compiled code. Since wave 5a the core
+links no kit and has no kit features, so the command takes none; the gate's
+own feature set (`theia-bridge,github-mirror`) reaches only the assembly.
 
 A rewrite that adds a line is a new reference: review it as one.
 
@@ -116,10 +117,21 @@ On 2026-12-21 the core boots with every kit off: no kit REST domain
 answers, `tools/list` holds 70 tools and none of a kit, and the core's
 routes answer. The proof fails on two things: `studio-dependency-map`
 does not say in the log that it stands down, and mini-chat logs an error
-because its thread-summary model is not in the model catalogue. The compile proof (`cargo test -p <core>` with no `-kit`
-crate in `cargo tree`) and the frontend proof (a build without the
-`kits/*/mfe` workspaces, the shell's and core MFEs' tests, an e2e smoke)
-come with waves 5 and 6. Wave 7 makes the proofs blocking and drops the
+because its thread-summary model is not in the model catalogue.
+
+The compile proof is half in place since wave 5a: the core
+(`cf-studio-backend`) depends on no kit's crate, so no build of the binary
+links a kit through it, and `cargo tree -p cf-studio-backend -e
+normal,build` names no `-kit` crate
+(`assembly::core_kit_tests::the_core_depends_on_no_kit_crate` checks the
+manifest). Its tests still link every kit the assembly links, as
+dev-dependencies in the same order
+(`the_core_tests_link_the_kits_the_assembly_links`): 85 of them read a
+real kit's registrations or check the whole product (§3, wave 5a). When
+they run on fixtures or move to the assembly, `cargo test -p
+cf-studio-backend` runs with no kit linked. The frontend proof (a build without the `kits/*/mfe`
+workspaces, the shell's and core MFEs' tests, an e2e smoke) comes with wave
+6. Wave 7 makes the proofs blocking and drops the
 allowlists.
 
 ## 2. The baseline (2026-12-21)
@@ -143,7 +155,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | ~~`sb/src/connectors/research.rs`, `research_account.rs`, `plugins/research/`, `gts.rs:68`~~ | Research driver | A (was A/D) | **done** (wave 2c): the driver, its two calls of Research and `research-connector-plugin` are the kit's crate's; the kit registers the driver under its slot and stands it down with the kit off; its sign-in comes through the connector-driver port (`ProviderDriver`, `studio_kit_ports::oauth`); delivery reads the connections through `ConnectionCatalog` (§2.5) | M | – |
 | `sb/src/connectors/gts.rs:46`, `mod.rs:191-197`, `gts_inventory.rs:187` | Gitea instance id as source host | B | Gitea kit submits a `DriverSlot` marked as a source host | S | – |
 | `sb/src/connectors/assembly_service.rs:7-10,147` | `gears-matcher/v1` contract | B | from the kit's `assembly_strategy` | S | – |
-| `sb/src/registered_gears.rs:26-48` | `use <kit>_kit as _;` ×20 | B | delete (`linked_kits.rs` already links them) | S | – |
+| ~~`sb/src/registered_gears.rs:26-48`~~ | `use <kit>_kit as _;` ×20 | B | **done** (wave 1, then 5a): the kits' crates are linked by the assembly (`sb/assembly/build.rs`, `linked_kits.rs`), which the core does not include | S | – |
 | `sb/src/studio_session/service.rs:638-645` | assistant's `/studio-llm/...` route and env | B | a "session env" port filled by the assistant kit | S | – |
 | ~~`sb/src/access_config.rs:53-84`, `organizations/ci.rs:39`, `M/admin-mfe/src/model/access.ts:76-87`~~ | `document.*`, `component.registry`, `environment.manage`, `cost.*` | B | **done** (wave 3a): each kit declares the privileges its gears ask (`studio_kit_ports::access::Privilege`); the core composes the catalogue and the seeded ladder from its own and the switched-on kits' declarations, and a switched-off kit contributes nothing; who may choose the CI is the delivery kit's registration (`org::CiPrivilege`); the admin MFE names a kit's privilege in the words the access catalogue's `kit_privileges` carry | M | – |
 | ~~`sb/src/organizations/status.rs:178-430,634-720`, `project_path.rs:50-60,350-380`, `rest.rs:1846-1890`, `kit_registry/manifest.rs:234`~~ | path steps, signals and stages of 5 kits | B (was D→B) | **done** (wave 3b): each kit words its steps, signals, unread sources and stages from the facts read once (`studio_kit_ports::status::StatusWords`, on its `ProjectKitParts`) and gives each stage its place (`PathStage::number`); the core keeps the shell's own (repositories, a refused connection, Sources) and only assembles; a next step's `done_when` is `repos` or a step a linked kit declares (§2.5) | L | – |
@@ -152,7 +164,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `sb/src/organizations/ci.rs:46-57`, `mcp.rs:186`, `rest.rs:2212-2241` | `gitea-actions` | B (was B/D) | CI options registered by kits, in line with [ADR-0090](../adr/0090-gitea-is-a-kit-and-an-organization-chooses-its-ci.md) (§2.5) | S | – |
 | `sb/src/tasks/service.rs:52` | `SOLO_TASK_TYPES=["catalog.sync"]` | B | a `solo` flag on the handler registration | S | – |
 | `sb/src/kit_registry/manifest.rs:1231`, `user_profile/service.rs:461`, `user_profile/mcp.rs:51-79` | inbox `review-requests`, `pull-requests`, `review_request` | B | the `InboxSource` registration carries its id and `moves_on` | S | – |
-| `sb/src/kit_registry/manifest.rs:1287-1383` | `include_str!` of 25 kit.json files | B | build.rs generates the list | M | – |
+| ~~`sb/src/kit_registry/manifest.rs:1287-1383`~~ | `include_str!` of 25 kit.json files | B | **done** (wave 5a): every kit's crate registers its own `kit.json` (`composition::LinkedKit`; four manifest-only kits got a crate that does no more), and the library lists the linked ones in the order the assembly's `build.rs` writes from its `Cargo.toml` (`cf_studio_backend::LibraryOrder`), then by slug | M | – |
 | ~~`sb/src/kit_registry/service.rs:779-820`, `contents.rs:274-287`, `manifests/*.toml`~~ | official shelf `sdlc`, `compete` | B | **done** (wave 3c): the shelf is `sb/shelves/official.json`, compiled in, with the manifest copies beside it (`shelves/official/`, listed by `build.rs`); the deployment's `kitCatalogue` (`STUDIO_KIT_CATALOGUE`) takes its place; the backend ratchet reads the file's slugs as kit names | M | – |
 | `sb/src/kit_registry/project_types.rs:36-49` | `SHELL_ROUTES` `/projects/artifacts`, `/projects/activity` | B | drop after the Artifacts move | S | Artifacts move |
 | `sb/src/catalog_graph/sink.rs`, `model_sink.rs:117-143,367-440` | component, snapshot and preview vocabulary; v1→v2 marker | A (was D); the store C | **done (wave 3d)**: a neutral held-records store stays in the core; the vocabulary goes into a shared `catalog-graph` crate (`kits/shared/catalog-graph`) that components and product link; the v1→v2 markers stay, so old ids stay readable (C) (§2.5) | M-L | – |
@@ -172,18 +184,18 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | ~~`lib.rs:520-621` (`REST_MODULES`)~~ | `include_str!` of 22 kit `rest.rs` | B | **done** (wave 4b): the operation checks walk `kits_layout::rust_source_roots` for every file that starts an operation | S |
 | ~~`mcp/tools_order.txt`, `mcp/mod.rs:274,304`~~ | about 150 kit tools | B | **done** (wave 4b): the list holds the core's tools; each kit's served tools are its `kit.json` claims (`gears[].mcp_tools`); the kits' pipeline steps are the kits' tests | S |
 | ~~`studio_authz_plugin/mod.rs:2041`, `organizations/kit_records.rs:250-274`, `connectors/gts.rs:274`, `connectors/service.rs:3285`, `domain_model/core_layer.rs:835`~~, `gts_inventory.rs:560-580` | kit constants in core tests | B | **done** but one (`access_config.rs`'s in wave 3a, the rest in wave 4a): fixture ids, an id taken from the registrations, or the check in the kit's crate (the Gitea kit's default host and ledger, the Costs and Product kits' held documents). Left: `gts_inventory.rs`'s `DATABASE_OMISSIONS`, which the core's config profiles make name kit gears (it goes with per-kit config, wave 5) | S |
-| ~~about 40 files (`composition_tests.rs:22-40`, `kit_registry/*_tests.rs`, `user_profile/inbox_tests.rs`, `model_sink_tests.rs`, golden `*.kit.gdl`)~~ | the real built-in kit set | B | **done** (wave 4a): the fake kits of `kit_registry::testing` (`fake_kits()`), which the library, the claims, the owners, the composition switch, the editions and the official shelf read on the test's thread; checks of the real set as a whole name no kit. Left, all assembly-level: `requires_allowlist.txt` (the kits' reads of each other's gears, the check's own data, passed over for a kit not linked), `portal_reads_tests.rs` (a kit's reads over the core's read model), `ontology.core.json`'s `activity` (the model's own type, a kit's tab by the same name) | L |
-| `sb/Cargo.toml:360-389` | eight kits' test-support as dev-dependencies | B | each kit tests itself (workspace). Wave 4a moved no test that needs them: they carry the kits' own test features into the one `cargo test`, which a package outside a workspace cannot take on the command line | S |
+| ~~about 40 files (`composition_tests.rs:22-40`, `kit_registry/*_tests.rs`, `user_profile/inbox_tests.rs`, `model_sink_tests.rs`, golden `*.kit.gdl`)~~ | the real built-in kit set | B | **done** (wave 4a): the fake kits of `kit_registry::testing` (`fake_kits()`), which the library, the claims, the owners, the composition switch, the editions and the official shelf read on the test's thread; checks of the real set as a whole name no kit. Left, all assembly-level: `requires_allowlist.txt` (the kits' reads of each other's gears, the check's own data, passed over for a kit not linked), `portal_reads_tests.rs` (a kit's reads over the core's read model; in the assembly's tests since wave 5a, `sb/assembly/tests/portal_reads.rs`), `ontology.core.json`'s `activity` (the model's own type, a kit's tab by the same name) | L |
+| ~~`sb/Cargo.toml:360-389`~~ | eight kits' test-support as dev-dependencies | B | **done** (wave 5a): each kit's crate is a workspace member and turns its own test feature on for its tests (a dev-dependency on itself); the portal's reads test, the one core test that ran a kit's code, is the assembly's (`sb/assembly/tests/`, over the core's `assembly-tests` feature) | S |
 
 ### 2.3 Config, chart, CI
 
 | where | what | class | change | size |
 |---|---|---|---|---|
 | `sb/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml` | kit config blocks | B | `kits/<slug>/config/<profile>.yaml` overlays | M-L |
-| `sb/Cargo.toml:66-78` | `graph` turns on kit features; `theia-bridge` / `theia-event-broker` forward to the ide kit's (wave 2b) | B | to the assembly crate | S |
+| ~~`sb/Cargo.toml:66-78`~~ | `graph` turns on kit features; `theia-bridge` / `theia-event-broker` forward to the ide kit's (wave 2b) | B | **done** (wave 5a): the assembly crate (`sb/assembly/Cargo.toml`) owns `theia-bridge`, `theia-event-broker`, `github-mirror` and the kits' part of `graph`; the same flags reach it | S |
 | `deploy/helm/studio-web/values.yaml`, `templates/backend/deployment.yaml`, `templates/{research-emulator,spec-graph}/` | kit env and values | B | per-kit fragments; templates under `kits/<slug>/deploy` | L |
 | `deploy/helm/{gears-matcher,spec-graph}`, `deploy/glasshouse/gitea`, `deploy/k8s/studio-environments` | kit charts outside `kits/` | B | move under the kit | M |
-| `.github/workflows/studio-delivery.yml:290-307,850` | hand-written kit crate lists | B | a Cargo workspace plus `cargo test --workspace` | S |
+| ~~`.github/workflows/studio-delivery.yml:290-307,850`~~ | hand-written kit crate lists | B | **done** (wave 5a): one Cargo workspace; CI and the gate lint and test `--workspace`, the paths filter takes `kits/**`, and `Dockerfile.src`'s cargo-chef stages take the members from `cargo metadata` | S |
 | `.github/workflows/gears-matcher.yml`, root `gears-matcher/`, `theia/`, `ide-bridge/` | kit code outside `kits/` | C now | when kits get their own repositories | – |
 
 ### 2.4 Frontend
@@ -464,6 +476,62 @@ Taken on 2026-12-21; each D item above shows what it became.
    - `BUILTIN_MANIFESTS` generated by build.rs;
    - per-kit config and chart fragments;
    - workflow kit lists derived from the workspace.
+
+   Landed on 2026-12-22 (5a): the build no longer hard-wires the kits.
+   - One Cargo workspace, rooted at `studio-backend/Cargo.toml`, so the one
+     `Cargo.lock` and `target/` stay where they were and the binary is still
+     `studio-backend/target/<profile>/studio-backend`. Its members are found
+     by glob: `assembly`, `crates/*`, `plugins/*`, `../kits/*/backend`,
+     `../kits/*/e2e` and `../kits/shared/*`; a kit's crate points back with
+     `package.workspace`. The default members are the core and the
+     assembly, so plain `cargo build`, `cargo run` and `cargo test`, and the
+     flags CI, the gate, `backend-check.sh`, `Dockerfile.src` and
+     docker-compose pass (`--features theia-bridge,github-mirror`), work as
+     before. The kits' and the ports' crates, never linted before (a path
+     dependency outside a workspace has its warnings capped), pass clippy.
+   - The core, `cf-studio-backend`, keeps its name, its library and its
+     gears; it depends on no kit's crate and has no kit feature. The
+     assembly, `studio-backend/assembly` (package `studio-backend`), builds
+     the binary: it links every `*-kit` dependency of its `Cargo.toml`
+     (`assembly/build.rs`, `build/kit_crates.rs`, moved from the core) and
+     owns `theia-bridge`, `theia-event-broker`, `github-mirror` and the
+     kits' part of `graph`.
+   - The built-in manifests come from the linked kits. Every kit's crate
+     registers its own `kit.json` (`composition::LinkedKit`); the four kits
+     with no backend (`project-tests`, `studio-api-docs`,
+     `project-domain-model`, `gears-project`) got a crate that does only
+     that. The library lists them in the order the assembly's `Cargo.toml`
+     names them, which its `build.rs` registers
+     (`cf_studio_backend::LibraryOrder`), then any other by slug.
+     `kit_registry/manifest.rs` compiles no `kit.json` in.
+   - Each kit's crate tests itself with its own test features (a
+     dev-dependency on itself); the portal's reads test, which ran the
+     Project Git kit's reads over the core's read model, is the assembly's
+     (`assembly/tests/portal_reads.rs`, over the core's `assembly-tests`
+     feature).
+   - CI and the gate lint and test `--workspace`, with no crate list; the
+     backend's paths filter takes `kits/**`; `Dockerfile.src`'s planner
+     copies `kits/` and cargo-chef takes the members from `cargo metadata`,
+     so no stage lists a kit.
+   - The production allowlist went from 58 lines and 108 hits to 33 and
+     83 (the 25 `kit_registry/manifest.rs` lines); the tests' from 53 lines
+     and 286 hits to 52 and 284 (the portal's reads). `--list-gears` on the
+     dev, postgres and k8s profiles and the API contract are byte-identical.
+   - Left: the core's tests still link every kit the assembly links, as
+     dev-dependencies in its order
+     (`assembly::core_kit_tests::the_core_tests_link_the_kits_the_assembly_links`).
+     85 of them read a real kit's registrations or check the whole
+     product, and fail with no kit linked: the organization status's words
+     (19), the project path's stages (9), the rollups' rows (9), the
+     model's kit lifecycle (8), the editions' files (8), the approval
+     queue's answers (4), the aliases (4), the Inbox's sources (4), the
+     claims (3), the kit records (3), the API contract (2), and one each in
+     the GTS inventory, the declared-types snapshot, `product.gdl`, the MCP
+     instructions, the catalogue's root reader, the kit kinds, the platform
+     shelf, the portal's MFEs, the organization blocks, the grants, the
+     PDP's service rules and the sources' MCP round trip. Each runs on
+     fixtures or moves to the assembly; then the core drops the
+     dev-dependencies. Per-kit config and chart fragments are wave 5b.
 6. **Frontend:** move `src-app/kits` and the kit code in mfe-shared
    (repository sync with it, behind the ports of 3e); slots; i18n from
    kit.json; stages and projectStatus from kit.json; `kitCategories`.
@@ -518,13 +586,10 @@ Taken on 2026-12-21; each D item above shows what it became.
 
 ### 3.1 What blocks the proof today
 
-- non-optional kit dependencies, features and dev-dependencies in
-  `sb/Cargo.toml`;
-- `registered_gears.rs`;
-- `include_str!` of kit.json;
-- the core's test dependencies on the kits' crates (the kits' own
-  test features, and the assembly-level checks of §2.2);
-- the CI crate lists;
+- the core's dev-dependencies on every kit's crate, for the 85 tests
+  that read a real kit's registrations or check the whole product (wave 5,
+  "Left"); its normal dependencies, features, `registered_gears.rs`, the
+  `include_str!` of kit.json and the CI crate lists went in wave 5a;
 - kit config in the core profiles;
 - the repository sync code in mfe-shared, and the core MFEs' imports of
   kit packages (`kitImports.allowlist.txt`).

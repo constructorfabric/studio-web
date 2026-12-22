@@ -2,7 +2,7 @@
 
 The Constructor Studio backend service, assembled from [CF/Gears](https://github.com/constructorfabric/gears-rust). First milestone: the users + multi-tenancy layer, demonstrated end-to-end on the **account-management** gear (capability review: `../../REVIEW-account-management-for-studio.md`).
 
-**What it is.** A single HTTP API service — the CF/Gears analogue of an ASP.NET Core WebAPI host. It contains almost no code of its own (~150 lines): gears are linked in as library crates and discovered at link time (`src/registered_gears.rs`). The crate is a library (`src/lib.rs`: the gear modules and the command line) with a thin `studio-backend` binary over it (`src/main.rs`), so a Gearbox product can link the Studio gears it names. All functionality comes from the gears. The frontend consumes it via REST + OpenAPI (`/cf/docs`, ready for TS client codegen) and SSE for streaming.
+**What it is.** A single HTTP API service — the CF/Gears analogue of an ASP.NET Core WebAPI host. It contains almost no code of its own (~150 lines): gears are linked in as library crates and discovered at link time (`src/registered_gears.rs`). The crate is a library (`src/lib.rs`: the gear modules and the command line), so a Gearbox product can link the Studio gears it names; the `studio-backend` binary is the assembly's (`assembly/`, the Cargo workspace's default member), a thin main over it that links the kits' crates (`kits/*/backend`). All functionality comes from the gears. The frontend consumes it via REST + OpenAPI (`/cf/docs`, ready for TS client codegen) and SSE for streaming.
 
 ## Studio as a Gearbox product
 
