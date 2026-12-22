@@ -7,6 +7,11 @@
 //! requests and repositories into a count, a sparkline and one line. Read
 //! whole, that was every such object of every project, several thousand rows
 //! per request; read as the fold uses them, it is the few that count.
+//!
+//! A project's Activity feed (`GET /studio-artifact-ingest/v1/activity`) was
+//! every finding and comment the project ever had, and every pull request,
+//! issue and repository to name what the comments are on; it is now read a
+//! page at a time, and a page reads about the page.
 
 use std::sync::Arc;
 
@@ -99,6 +104,7 @@ fn project_artifacts(project: &str, workspace: &str) -> Vec<(&'static str, Strin
             at(json!({
                 "author": "dev",
                 "number": n % PULLS + 1,
+                "target_number": n % PULLS + 1,
                 "body": "A comment on the change, a sentence or two long. ".repeat(3),
                 "created_at": days_ago(2 * n + 1, n % 24),
                 "updated_at": days_ago(2 * n, n % 24),
@@ -320,4 +326,74 @@ async fn the_open_pull_requests_are_read_not_every_pull_request() {
     assert!(after.statements <= 2, "statements: {after}");
     assert!(after.rows <= open, "rows: {after}");
     assert!(after.rows * 10 <= before.rows, "{after} against {before}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_activity_feed_is_read_a_page_at_a_time() {
+    const LIMIT: usize = 30;
+    let f = Fixture::new("portal_reads_activity").await;
+    let project = &f.projects[0];
+    let events = COMMENTS + FINDINGS;
+    let page = |cursor: Option<String>, whole: bool| {
+        let reads = &f.reads;
+        let ctx = &f.ctx;
+        async move {
+            reads
+                .activity_page(ctx, project, cursor.as_deref(), LIMIT, whole)
+                .await
+                .expect("a page of the feed")
+        }
+    };
+
+    // Before #1077: the whole feed, and what every comment is on, at once.
+    let (all, before) = f
+        .measure(|| async {
+            f.reads
+                .activity_page(&f.ctx, project, None, events, true)
+                .await
+                .expect("the whole feed")
+        })
+        .await;
+    assert_eq!(all.ids.len(), events);
+    assert_eq!(all.total, events as u64);
+    assert!(all.next_cursor.is_none());
+    println!("feed read whole (before #1077): {before}");
+
+    // Walked a page at a time, narrowed: every event once, in the whole
+    // feed's order, each page what the reference cuts at the same place,
+    // and each read about the page.
+    let (mut walked, mut cursor, mut pages, mut widest) = (Vec::new(), None, 0, 0);
+    loop {
+        let (narrowed, cost) = f.measure(|| page(cursor.clone(), false)).await;
+        let reference = page(cursor.clone(), true).await;
+        assert_eq!(narrowed, reference, "page {pages}");
+        assert_eq!(
+            narrowed.total, events as u64,
+            "every page says the feed's total"
+        );
+        assert!(narrowed.ids.len() <= LIMIT);
+        if pages == 0 {
+            println!("first page read narrowed: {cost}");
+        }
+        // Each of the three reads of events `LIMIT + 1` rows at most (one
+        // of them, the comments with no `created_at`, empty here), a pull
+        // request or issue per comment on the page and its repositories, and
+        // the counts: a bound set by the page, not by the feed's 240 events
+        // and 120 pull requests.
+        assert!(cost.rows <= (4 * LIMIT + 16) as u64, "page {pages}: {cost}");
+        assert!(cost.statements <= 16, "page {pages}: {cost}");
+        widest = widest.max(cost.rows);
+        walked.extend(narrowed.ids);
+        pages += 1;
+        match narrowed.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(walked, all.ids, "every event once, in order");
+    assert_eq!(pages, events.div_ceil(LIMIT));
+    assert!(
+        widest * 2 <= before.rows,
+        "a page reads at most half of what the whole feed did: {widest} against {before}"
+    );
 }
