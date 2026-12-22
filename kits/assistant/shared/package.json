@@ -19,7 +19,7 @@
     "react": "19.2.4"
   },
   "devDependencies": {
-    "@constructor-studio/shell-sdk": "0.1.1",
+    "@constructor-studio/shell-sdk": "0.2.0",
     "@testing-library/react": "16.3.2",
     "@types/react": "19.2.18",
     "@vitejs/plugin-react": "4.3.4",

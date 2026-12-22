@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@constructor-studio/mfe-shared": "0.1.0",
-    "@constructor-studio/shell-sdk": "0.1.1",
+    "@constructor-studio/shell-sdk": "0.2.0",
     "@gears-frontx/react": "0.2.0-alpha.15"
   },
   "devDependencies": {

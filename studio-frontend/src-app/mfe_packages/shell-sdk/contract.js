@@ -18,7 +18,8 @@
 // Each range covers one line of compatible versions: a major, or for 0.x a
 // minor. The build check holds that, and that the version the shell is built
 // with is inside it. Changing a line is a breaking change of the SDK: a new
-// major of `@constructorfabric/studio-shell-sdk` (README.md, "Versions").
+// major of `@constructorfabric/studio-shell-sdk`, or a new minor while it is
+// 0.x (README.md, "Versions").
 
 /** Raised when the shape of this contract changes (a field, not a range). */
 export const CONTRACT_VERSION = 1;

@@ -115,7 +115,10 @@ All are published at the SDK's version, whatever the workspace packages'
 own versions; a version is published once, so a fix is a new tag. Which
 part to raise is the shell SDK's versioning policy (its README, "Versions"):
 a major when a kit built against the previous one may break (a singleton on
-a new line, an export removed), a minor for additions, a patch for fixes. A
+a new line, an export removed), a minor for additions, a patch for fixes.
+While the SDK is on 0.x each moves down one place: a break raises the minor
+(0.1.1 to 0.2.0), an addition or a fix the patch. What each version changed
+and how a kit moves to it is the SDK's `CHANGELOG.md`, beside its README. A
 pre-release version goes to the `next` dist-tag. GitHub Packages asks for a
 token even for a public package, so the kit's `mfe/.npmrc` reads one from
 the environment:

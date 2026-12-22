@@ -96,6 +96,14 @@ hand. It is semver on what a kit built against the SDK may assume:
   the same line.
 - **Patch.** Fixes that change no surface.
 
+While the version is 0.x, as it is now, each rule moves down one place, as
+npm's caret and Cargo read 0.x: a change a kit may break on raises the minor
+(0.1.1 to 0.2.0), and an addition or a fix raises the patch.
+
+What each version changed, and how a kit moves to it, is
+[CHANGELOG.md](CHANGELOG.md), beside this README. A PR that raises the
+version adds its section there.
+
 Each SDK version comes from one Studio commit. Its `kit-sdk.json` names that
 Studio's `studio_version` and `kit_api`, and a kit built against it names
 `studio_range` in its `kit.json`. A Studio release whose shell changes the
