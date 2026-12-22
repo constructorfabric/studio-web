@@ -38,10 +38,14 @@ export interface ActivityDocument {
   state?: string | null;
 }
 
-/** `GET /studio-artifact-ingest/v1/activity` (`ActivityFeedListDto`). */
+/** `GET /studio-artifact-ingest/v1/activity` (`ActivityFeedListDto`): one page of the feed. */
 export interface ActivityFeed {
+  /** The page's events, newest first. */
   items: ActivityEvent[];
+  /** Every event of the feed, as its first page counted them. */
   total: number;
   /** What the items refer to; absent from a server older than the field. */
   included?: { documents?: ActivityDocument[] };
+  /** Where the next, older page starts; absent on the last page (and from a server that does not page). */
+  next_cursor?: string | null;
 }

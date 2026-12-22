@@ -51,7 +51,11 @@ export function RecentActivity({ projectId }: { projectId: string }) {
   const bridge = useMfeBridge();
   const { t, loading } = useActivityTranslations();
   const language = useScreenLanguage();
-  const feed = useApiQuery(apiRegistry.getService(ActivityApiService).activity({ projectId }), { staleTime: 60_000 });
+  // The card's few rows are the feed's first page, asked that small.
+  const feed = useApiQuery(
+    apiRegistry.getService(ActivityApiService).activity({ projectId, limit: RECENT_COUNT }),
+    { staleTime: 60_000 }
+  );
   if (loading || feed.isLoading) return <Skeleton />;
   if (feed.isError || !feed.data?.items?.length) return null;
 

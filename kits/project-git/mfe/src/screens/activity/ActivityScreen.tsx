@@ -19,12 +19,18 @@
  * The list is the kit's DataGrid, the way Specs draws its list (#1076):
  * search, the kind and bots filters, header sort, pages, its own empty
  * states. The search, the kind and the sort live in the address (`act.`).
+ *
+ * The gear answers the feed a page at a time, newest first (#1077). The
+ * screen reads pages until they cover the summary's week, then shows what it
+ * holds of the feed's total and reads older pages on "Show older"; the
+ * counts, the filters and the search are over what it holds.
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import {
   Badge,
+  Button,
   filterTagGroup,
   filterToggle,
   useDataGrid,
@@ -54,7 +60,7 @@ import {
   writeGridAddress,
 } from '@constructor-studio/mfe-shared/grid';
 import { ActivityApiService } from '../../api/ActivityApiService';
-import type { ActivityDocument, ActivityEvent } from '../../api/types';
+import type { ActivityDocument, ActivityEvent, ActivityFeed } from '../../api/types';
 import {
   KIND_CHOICES,
   PEOPLE_SHOWN,
@@ -347,6 +353,35 @@ const DefaultKind: React.FC<{ kind: KindChoice }> = ({ kind }) => {
 interface Feed {
   events: ActivityEvent[];
   documents: Map<string, ActivityDocument>;
+  /** Where the next, older page starts; null when the feed is all here. */
+  next: string | null;
+  /** Every event of the feed, as its first page counted them. */
+  total: number;
+}
+
+const NO_FEED: Feed = { events: [], documents: new Map(), next: null, total: 0 };
+
+/** The most pages a visit reads on its own to cover the summary's week: a busier week is summed over what they hold. */
+const WEEK_PAGES = 20;
+
+/** `feed` with the page after it: the page's events after its own, the documents of both. */
+function withPage(feed: Feed | null, page: ActivityFeed): Feed {
+  const documents = new Map(feed?.documents ?? []);
+  for (const d of page.included?.documents ?? []) documents.set(d.id, d);
+  const events = [...(feed?.events ?? []), ...(page.items ?? [])];
+  return {
+    events,
+    documents,
+    next: page.next_cursor ?? null,
+    // The first page counts the feed; a gear that does not page counts what it sent.
+    total: feed?.total || Math.max(page.total ?? 0, events.length),
+  };
+}
+
+/** Whether the events held, newest first, end inside the summary's window: the next page may still be in it. */
+function endsInWindow(events: readonly ActivityEvent[], now = Date.now(), days = SUMMARY_DAYS): boolean {
+  const last = events[events.length - 1];
+  return !!last && recordedAt(last) >= now - days * 86_400_000;
 }
 
 const ActivityGrid: React.FC<{ feed: Feed; t: ScreenText; language: string }> = ({ feed, t, language }) => {
@@ -534,32 +569,59 @@ export const ActivityScreen: React.FC<{ projectId: string; t: ScreenText; langua
 }) => {
   const [feed, setFeed] = useState<Feed | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [older, setOlder] = useState<{ loading: boolean; error: string | null }>({ loading: false, error: null });
+  // The read an older page belongs to: one that comes back after the
+  // project changed, or after Try again, is dropped.
+  const visit = useRef(0);
 
   // Bumped by Try again: the same read, once more.
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
-    apiRegistry
-      .getService(ActivityApiService)
-      .activity({ projectId })
-      .fetch()
-      .then((answer) => {
+    visit.current += 1;
+    const api = apiRegistry.getService(ActivityApiService);
+    (async () => {
+      // The first page, and the pages after it while they are still inside
+      // the summary's week: the summary and the chips say the whole week.
+      let read: Feed | null = null;
+      for (let pages = 0; pages < WEEK_PAGES; pages++) {
+        const answer = await api.activity({ projectId, cursor: read?.next }).fetch();
         if (!alive) return;
-        setError(null);
-        setFeed({
-          events: answer.items ?? [],
-          documents: new Map((answer.included?.documents ?? []).map((d) => [d.id, d])),
-        });
-      })
-      .catch((e: unknown) => {
-        if (!alive) return;
-        setError(errText(e));
-        setFeed({ events: [], documents: new Map() });
-      });
+        read = withPage(read, answer);
+        if (!read.next || !endsInWindow(read.events)) break;
+      }
+      setError(null);
+      setOlder({ loading: false, error: null });
+      setFeed(read ?? NO_FEED);
+    })().catch((e: unknown) => {
+      if (!alive) return;
+      setError(errText(e));
+      setFeed(NO_FEED);
+    });
     return () => {
       alive = false;
     };
   }, [projectId, attempt]);
+
+  const showOlder = useCallback(() => {
+    const cursor = feed?.next;
+    if (!cursor) return;
+    const at = visit.current;
+    setOlder({ loading: true, error: null });
+    apiRegistry
+      .getService(ActivityApiService)
+      .activity({ projectId, cursor })
+      .fetch()
+      .then((answer) => {
+        if (visit.current !== at) return;
+        setFeed((held) => withPage(held, answer));
+        setOlder({ loading: false, error: null });
+      })
+      .catch((e: unknown) => {
+        if (visit.current !== at) return;
+        setOlder({ loading: false, error: errText(e) });
+      });
+  }, [feed, projectId]);
 
   const summary = useMemo(() => (feed ? summaryOf(feed.events, feed.documents) : null), [feed]);
 
@@ -590,6 +652,21 @@ export const ActivityScreen: React.FC<{ projectId: string; t: ScreenText; langua
         <>
           {summary && <Summary summary={summary} t={t} />}
           <ActivityGrid feed={feed} t={t} language={language} />
+          {(feed.next || feed.events.length < feed.total) && (
+            <div className={styles.older} data-activity-older>
+              <span className={styles.sub}>{t('shown_of', { shown: feed.events.length, total: feed.total })}</span>
+              {feed.next && (
+                <Button variant="outline" size="sm" onClick={showOlder} disabled={older.loading}>
+                  {older.loading ? t('loading') : t('show_older')}
+                </Button>
+              )}
+              {older.error && (
+                <span className={styles.error} role="alert">
+                  {t('activity_failed', { error: older.error })}
+                </span>
+              )}
+            </div>
+          )}
         </>
       )}
     </ProjectPage>

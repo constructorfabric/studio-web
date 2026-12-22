@@ -60,6 +60,18 @@ const pr = {
 const onPr = (id: string, by: string, extra: Record<string, unknown> = {}) =>
   comment(id, { subject: '#7', by, document_id: 'pr7', recorded: '2026-11-01T12:00:00Z', text: `words of ${id}`, ...extra });
 
+/** A feed answered a page at a time: each answer by the cursor it is asked with (`first` for none), and the cursors asked. */
+const paged = (answers: Record<string, unknown>) => {
+  const asked: (string | null)[] = [];
+  const read = ({ cursor }: { cursor?: string | null }) => ({
+    fetch: () => {
+      asked.push(cursor ?? null);
+      return Promise.resolve(answers[cursor ?? 'first']);
+    },
+  });
+  return { read, asked };
+};
+
 /** Chooses a kind in the grid's filter. */
 async function chooseKind(name: string) {
   fireEvent.click(screen.getByRole('button', { name: /which_events/ }));
@@ -192,6 +204,56 @@ describe('Project › Activity', () => {
     // Clear search drops the kind too: everything shows.
     expect(await screen.findByText('README.md')).toBeTruthy();
     expect(screen.getByText('checks_run:2')).toBeTruthy();
+  });
+
+  it('holds the first page, says how much of the feed that is, and reads older pages on Show older', async () => {
+    const { read, asked } = paged({
+      first: { items: [onPr('c2', 'bob')], total: 2, included: { documents: [pr] }, next_cursor: 'k1' },
+      k1: { items: [onPr('c1', 'ann')], total: 2, included: { documents: [pr] } },
+    });
+    service.activity = read;
+    render(<ActivityScreen projectId="p1" t={t} language="en" />);
+    expect(await screen.findByText('comments:1 ▾')).toBeTruthy();
+    expect(screen.getByText('shown_of {"shown":1,"total":2}')).toBeTruthy();
+    expect(asked).toEqual([null]);
+    fireEvent.click(screen.getByRole('button', { name: 'show_older' }));
+    expect(await screen.findByText('comments:2 ▾')).toBeTruthy();
+    expect(asked).toEqual([null, 'k1']);
+    expect(screen.getByText('comments:2')).toBeTruthy();
+    // Everything is here: nothing older to offer.
+    expect(screen.queryByRole('button', { name: 'show_older' })).toBeNull();
+    expect(document.querySelector('[data-activity-older]')).toBeNull();
+  });
+
+  it('reads on by itself while the pages are still inside the summary’s week', async () => {
+    const recent = new Date(Date.now() - 86_400_000).toISOString();
+    const { read, asked } = paged({
+      first: { items: [onPr('c3', 'bob', { recorded: recent })], total: 4, included: { documents: [pr] }, next_cursor: 'k1' },
+      k1: { items: [onPr('c2', 'ann', { recorded: recent })], total: 4, included: { documents: [pr] }, next_cursor: 'k2' },
+      k2: { items: [onPr('c1', 'ann')], total: 4, included: { documents: [pr] }, next_cursor: 'k3' },
+    });
+    service.activity = read;
+    render(<ActivityScreen projectId="p1" t={t} language="en" />);
+    await waitFor(() => expect(document.querySelector('[data-activity-summary]')).toBeTruthy());
+    // The third page ends before the week: the reading stops there.
+    expect(asked).toEqual([null, 'k1', 'k2']);
+    expect((document.querySelector('[data-activity-summary]') as HTMLElement).textContent).toContain('comments:2');
+    expect(screen.getByText('shown_of {"shown":3,"total":4}')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'show_older' })).toBeTruthy();
+  });
+
+  it('says older pages could not be read, and keeps what it holds', async () => {
+    const { read } = paged({
+      first: { items: [onPr('c2', 'bob')], total: 2, included: { documents: [pr] }, next_cursor: 'k1' },
+    });
+    service.activity = (params: { cursor?: string | null }) =>
+      params.cursor ? { fetch: () => Promise.reject(new Error('ingest is down')) } : read(params);
+    render(<ActivityScreen projectId="p1" t={t} language="en" />);
+    await screen.findByText('comments:1 ▾');
+    fireEvent.click(screen.getByRole('button', { name: 'show_older' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('ingest is down'));
+    expect(screen.getByText('comments:1 ▾')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'show_older' })).toBeTruthy();
   });
 
   it('says nothing is recorded yet, and where records come from', async () => {

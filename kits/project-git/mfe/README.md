@@ -27,8 +27,11 @@ Its entries, one realm each:
   document on one day (a day's checks are one row), bots left out unless
   asked for, and the last week's summary.
 - `src/api/ActivityApiService.ts` — the activity feed and open pull
-  requests (`studio-artifact-ingest`).
-- `src/screens/activity` (`ActivityRoot`) — the section.
+  requests (`studio-artifact-ingest`). The feed comes a page at a time
+  (`limit`, `cursor`, `next_cursor`).
+- `src/screens/activity` (`ActivityRoot`) — the section. It reads pages
+  until they cover the last week's summary, then older ones on "Show older";
+  the Overview card asks for a page of five.
 
 Activity needs nothing but its kit. Its entries and the Overview's widgets
 share `src/init.ts`, an app with no slices.

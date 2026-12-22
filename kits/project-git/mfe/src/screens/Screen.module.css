@@ -169,6 +169,15 @@ a.docLink:focus-visible .docTitle {
   gap: var(--space-3);
 }
 
+/* What the screen holds of the feed, and the older pages, under the list. */
+.older {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+}
+
 /* The last week, above the list. */
 .summary {
   display: grid;

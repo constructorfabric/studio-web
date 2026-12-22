@@ -48,6 +48,8 @@
   "empty_body": "Run a check on the Specs tab, or sync a repository to pull its comments.",
   "no_matches": "Nothing matches the search.",
   "activity_failed": "The activity could not be read: {error}",
+  "shown_of": "Events shown: {shown} of {total}",
+  "show_older": "Show older",
   "retry": "Try again",
   "today": "today",
   "clear_search": "Clear search",
