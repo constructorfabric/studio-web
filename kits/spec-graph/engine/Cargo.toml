@@ -1,0 +1,24 @@
+# The Spec graph kit's engine: documents into a typed graph, rules over it.
+#
+# It knows nothing of Studio: no gear, no ports crate, no HTTP. The kit's gear
+# (`../backend`) gives it files, a store and models. So the same engine runs
+# linked into the backend today and in a kit gear beside it later (ADR-0077).
+# `tests/independence.rs` holds this.
+[package]
+name = "spec-graph-engine"
+description = "The Spec graph kit's engine: a project's documents as a typed graph, and the rules over it"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+# Rules are written by people for a backtracking engine (look-around, back-references).
+fancy-regex = "0.19"
+serde_json = "1"
+
+# Built alone until the gear links it.
+[workspace]
