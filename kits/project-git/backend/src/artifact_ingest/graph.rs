@@ -22,6 +22,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use toolkit_security::SecurityContext;
 
+use super::activity::FeedKey;
 use super::gts;
 use super::port::IngestedFile;
 
@@ -398,6 +399,153 @@ pub trait GraphStore: Send + Sync {
     ) -> anyhow::Result<NodePage> {
         let nodes = self.list(ctx, query.type_filter).await?;
         Ok(page_of_nodes(&nodes, query))
+    }
+
+    /// One page of a project's activity feed (`GET /activity`): the first
+    /// `limit` of its findings and comments after `after`, in the feed's
+    /// order ([`FeedKey`]).
+    ///
+    /// Defaulted to every finding and comment of the scope, cut here
+    /// ([`whole_feed_page`]): the reference. The domain model reads the
+    /// page instead, `limit + 1` of each kind (studio-web#1077).
+    async fn feed_page(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+        after: Option<&FeedKey>,
+        limit: usize,
+    ) -> anyhow::Result<FeedPage> {
+        whole_feed_page(self, ctx, scope, after, limit).await
+    }
+
+    /// The pull requests, issues and repositories the `comments` of a feed
+    /// page are on, by their repository and number.
+    ///
+    /// Defaulted to every pull request, issue and repository of the scope
+    /// ([`whole_feed_targets`]); the domain model reads only those the
+    /// comments name.
+    async fn feed_targets(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+        comments: &[GtsNode],
+    ) -> anyhow::Result<FeedTargets> {
+        let _ = comments;
+        Ok(whole_feed_targets(self, ctx, scope).await)
+    }
+}
+
+/// One page of a project's activity feed, as the store read it.
+#[derive(Debug, Default)]
+pub struct FeedPage {
+    /// The page's events: its findings and its comments, at most the limit
+    /// between them.
+    pub findings: Vec<GtsNode>,
+    pub comments: Vec<GtsNode>,
+    /// The page's last event, when more follow it: where the next page
+    /// starts. `None` on the last page.
+    pub next: Option<FeedKey>,
+    /// How many events there are from this page's first on, this page's
+    /// among them: the whole feed for a first page.
+    pub total: u64,
+}
+
+/// What the comments of a feed page are on.
+#[derive(Debug, Default)]
+pub struct FeedTargets {
+    pub pulls: Vec<GtsNode>,
+    pub issues: Vec<GtsNode>,
+    pub repos: Vec<GtsNode>,
+}
+
+/// Cut a page out of `findings` and `comments`: the first `limit` of those
+/// after `after`, in the feed's order. Each may hold more than the page
+/// (the whole scope, or `limit + 1` read past `after`), never fewer of the
+/// page's events than it has. `total` is handed through.
+pub fn cut_feed(
+    findings: Vec<GtsNode>,
+    comments: Vec<GtsNode>,
+    after: Option<&FeedKey>,
+    limit: usize,
+    total: u64,
+) -> FeedPage {
+    let mut keyed: Vec<(FeedKey, bool, GtsNode)> = findings
+        .into_iter()
+        .map(|n| (FeedKey::of_finding(&n.instance_id, &n.value), true, n))
+        .chain(
+            comments
+                .into_iter()
+                .map(|n| (FeedKey::of_comment(&n.instance_id, &n.value), false, n)),
+        )
+        .filter(|(key, _, _)| after.is_none_or(|after| key > after))
+        .collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    let more = keyed.len() > limit;
+    keyed.truncate(limit);
+    let next = if more {
+        keyed.last().map(|(key, _, _)| key.clone())
+    } else {
+        None
+    };
+    let mut page = FeedPage {
+        next,
+        total,
+        ..FeedPage::default()
+    };
+    for (_, finding, node) in keyed {
+        if finding {
+            page.findings.push(node);
+        } else {
+            page.comments.push(node);
+        }
+    }
+    page
+}
+
+/// [`GraphStore::feed_page`] from every finding and comment of the scope:
+/// the reference, and what a store without a narrower read answers.
+pub async fn whole_feed_page<S: GraphStore + ?Sized>(
+    store: &S,
+    ctx: &SecurityContext,
+    scope: &str,
+    after: Option<&FeedKey>,
+    limit: usize,
+) -> anyhow::Result<FeedPage> {
+    let (findings, comments) = tokio::try_join!(
+        store.list_in_scope(ctx, Some("spec_finding"), scope),
+        store.list_in_scope(ctx, Some("comment"), scope),
+    )?;
+    let total = findings
+        .iter()
+        .map(|n| FeedKey::of_finding(&n.instance_id, &n.value))
+        .chain(
+            comments
+                .iter()
+                .map(|n| FeedKey::of_comment(&n.instance_id, &n.value)),
+        )
+        .filter(|key| after.is_none_or(|after| key > after))
+        .count();
+    let total = u64::try_from(total).unwrap_or(u64::MAX);
+    Ok(cut_feed(findings, comments, after, limit, total))
+}
+
+/// [`GraphStore::feed_targets`] from every pull request, issue and
+/// repository of the scope. Each is best-effort, as the feed always took
+/// them: one that cannot be read leaves comments reading by number.
+pub async fn whole_feed_targets<S: GraphStore + ?Sized>(
+    store: &S,
+    ctx: &SecurityContext,
+    scope: &str,
+) -> FeedTargets {
+    let (pulls, issues, repos) = tokio::join!(
+        store.list_in_scope(ctx, Some("pull_request"), scope),
+        store.list_in_scope(ctx, Some("issue"), scope),
+        store.list_in_scope(ctx, Some("repo"), scope),
+    );
+    FeedTargets {
+        pulls: pulls.unwrap_or_default(),
+        issues: issues.unwrap_or_default(),
+        repos: repos.unwrap_or_default(),
     }
 }
 
@@ -931,5 +1079,168 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(again, 0);
+    }
+
+    fn event(type_id: &'static str, id: &str, value: Value) -> GtsNode {
+        GtsNode {
+            type_id,
+            instance_id: id.to_string(),
+            value,
+        }
+    }
+
+    /// A project's feed: findings and comments, a few sharing a time, a
+    /// comment dated only by its edit, a few undated, and another project's.
+    fn feed_nodes() -> Vec<GtsNode> {
+        let mut out = Vec::new();
+        for n in 0..7 {
+            out.push(event(
+                gts::SPEC_FINDING_TYPE,
+                &format!("f{n}"),
+                json!({ "project_id": "p", "subject": format!("d{n}"),
+                        "recorded_at": format!("2026-12-{:02}T10:00:00Z", 10 + n % 4) }),
+            ));
+        }
+        for n in 0..9 {
+            out.push(event(
+                gts::COMMENT_TYPE,
+                &format!("c{n}"),
+                json!({ "project_id": "p", "target_number": n,
+                        "created_at": format!("2026-12-{:02}T10:00:00Z", 9 + n % 5) }),
+            ));
+        }
+        out.push(event(
+            gts::COMMENT_TYPE,
+            "edited",
+            json!({ "project_id": "p", "updated_at": "2026-12-12T11:00:00Z" }),
+        ));
+        out.push(event(
+            gts::SPEC_FINDING_TYPE,
+            "undated-1",
+            json!({ "project_id": "p" }),
+        ));
+        out.push(event(
+            gts::COMMENT_TYPE,
+            "undated-2",
+            json!({ "project_id": "p" }),
+        ));
+        out.push(event(
+            gts::COMMENT_TYPE,
+            "elsewhere",
+            json!({ "project_id": "q", "created_at": "2026-12-20T10:00:00Z" }),
+        ));
+        out
+    }
+
+    fn page_ids(page: &FeedPage) -> Vec<FeedKey> {
+        let mut keys: Vec<FeedKey> = page
+            .findings
+            .iter()
+            .map(|n| FeedKey::of_finding(&n.instance_id, &n.value))
+            .chain(
+                page.comments
+                    .iter()
+                    .map(|n| FeedKey::of_comment(&n.instance_id, &n.value)),
+            )
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    /// Walked a page at a time, the feed is every event of the project once,
+    /// in the order of the feed read whole, and each page says how many
+    /// events there are from it on.
+    #[tokio::test]
+    async fn the_feed_paged_is_every_event_once_in_order() {
+        let ctx = ctx();
+        let store = InMemoryGraphStore::default();
+        store.upsert_nodes(&ctx, &feed_nodes()).await.unwrap();
+
+        let whole = store.feed_page(&ctx, "p", None, 1000).await.unwrap();
+        assert!(whole.next.is_none());
+        assert_eq!(whole.total, 19);
+        let all = page_ids(&whole);
+        assert_eq!(all.len(), 19);
+        let first: Vec<&str> = all.iter().take(3).map(|k| k.id.as_str()).collect();
+        assert_eq!(
+            first,
+            ["c4", "f3", "edited"],
+            "the newest first, ties by id"
+        );
+        assert_eq!(
+            all.iter()
+                .rev()
+                .take(2)
+                .map(|k| k.id.as_str())
+                .collect::<Vec<_>>(),
+            ["undated-2", "undated-1"],
+            "the undated last"
+        );
+        assert!(all.iter().any(|k| k.id == "edited"));
+
+        for limit in [1, 2, 3, 5, 18, 19] {
+            let (mut walked, mut after, mut pages) = (Vec::new(), None::<FeedKey>, 0);
+            loop {
+                let page = store
+                    .feed_page(&ctx, "p", after.as_ref(), limit)
+                    .await
+                    .unwrap();
+                let keys = page_ids(&page);
+                assert!(keys.len() <= limit);
+                assert_eq!(
+                    usize::try_from(page.total).unwrap(),
+                    19 - walked.len(),
+                    "limit {limit}"
+                );
+                walked.extend(keys);
+                pages += 1;
+                match page.next {
+                    Some(next) => {
+                        assert_eq!(Some(&next), walked.last());
+                        after = Some(next);
+                    }
+                    None => break,
+                }
+            }
+            assert_eq!(walked, all, "limit {limit}");
+            assert_eq!(pages, 19usize.div_ceil(limit), "limit {limit}");
+        }
+    }
+
+    /// The feed's order is the key's: time as text, newest first; undated
+    /// last; ties by id. A cursor travels as text and comes back the same.
+    #[test]
+    fn a_feed_key_orders_and_a_cursor_round_trips() {
+        let key = |at: Option<&str>, id: &str| FeedKey {
+            at: at.map(str::to_owned),
+            id: id.to_owned(),
+        };
+        let mut keys = vec![
+            key(None, "b"),
+            key(Some("2026-12-01T00:00:00Z"), "z"),
+            key(None, "a"),
+            key(Some("2026-12-02T00:00:00Z"), "y"),
+            key(Some("2026-12-01T00:00:00Z"), "a"),
+        ];
+        keys.sort();
+        let ids: Vec<&str> = keys.iter().map(|k| k.id.as_str()).collect();
+        assert_eq!(ids, ["y", "a", "z", "a", "b"]);
+
+        for after in [key(Some("2026-12-01T00:00:00Z"), "x"), key(None, "u")] {
+            let cursor = super::super::activity::FeedCursor { after, total: 42 };
+            let token = cursor.encode();
+            assert!(!token.contains('=') && !token.contains('+') && !token.contains('/'));
+            assert_eq!(
+                super::super::activity::FeedCursor::decode(&token),
+                Some(cursor)
+            );
+        }
+        for junk in ["", "not a cursor", "e30", "eyJpZCI6MX0"] {
+            assert_eq!(
+                super::super::activity::FeedCursor::decode(junk),
+                None,
+                "{junk}"
+            );
+        }
     }
 }

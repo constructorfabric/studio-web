@@ -4131,6 +4131,29 @@ impl IngestService {
         self.graph.list_in_scope(ctx, type_filter, scope).await
     }
 
+    /// One page of a project's activity feed (`GET /activity`): its first
+    /// `limit` findings and comments after `after`, and what those comments
+    /// are on. What the comments are on is best-effort, as it always was:
+    /// losing it leaves comments reading by number.
+    pub async fn feed_page(
+        &self,
+        ctx: &SecurityContext,
+        project: &str,
+        after: Option<&super::activity::FeedKey>,
+        limit: usize,
+    ) -> anyhow::Result<(super::graph::FeedPage, super::graph::FeedTargets)> {
+        let ctx = &self.read_ctx(ctx, Some(project)).await;
+        let page = self.graph.feed_page(ctx, project, after, limit).await?;
+        let targets = match self.graph.feed_targets(ctx, project, &page.comments).await {
+            Ok(targets) => targets,
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: what the activity page's comments are on could not be read");
+                super::graph::FeedTargets::default()
+            }
+        };
+        Ok((page, targets))
+    }
+
     /// The pull requests of `scope` that may be open, read in the
     /// organization they live in ([`GraphStore::open_pulls_in_scope`]).
     pub async fn open_pulls_in_scope(

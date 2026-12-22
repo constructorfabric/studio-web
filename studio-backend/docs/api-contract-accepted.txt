@@ -1784,6 +1784,7 @@ response	GET /studio-artifact-ingest/v1/activity	items.severity	String	optional
 response	GET /studio-artifact-ingest/v1/activity	items.subject	String	always
 response	GET /studio-artifact-ingest/v1/activity	items.text	String	optional
 response	GET /studio-artifact-ingest/v1/activity	items.url	String	optional
+response	GET /studio-artifact-ingest/v1/activity	next_cursor	String	optional
 response	GET /studio-artifact-ingest/v1/activity	total	u32	always
 response	GET /studio-artifact-ingest/v1/edges	edges	Vec<{}>	always
 response	GET /studio-artifact-ingest/v1/edges	edges.from	String	always

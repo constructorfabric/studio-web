@@ -1365,10 +1365,20 @@ pub struct SourceActivityQuery {
     pub days: Option<u32>,
 }
 
+/// Events on a page of the feed when the caller does not say.
+const FEED_PAGE_DEFAULT: usize = 100;
+
 #[derive(Debug, serde::Deserialize)]
 pub struct FeedQuery {
     /// The project whose feed this is.
     pub project_id: String,
+    /// Events on the page: 100 when not given, clamped to
+    /// `1..=`[`studio_kit_ports::pagination::MAX_LIMIT`].
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// Where the page starts: the `next_cursor` of the page before it.
+    #[serde(default)]
+    pub cursor: Option<String>,
 }
 
 /// One repository's movement over the window.
@@ -1462,10 +1472,17 @@ pub struct ActivityFeedIncludedDto {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct ActivityFeedListDto {
+    /// One page of the feed, newest first.
     pub items: Vec<ActivityEventDto>,
+    /// Every event of the feed across every page, as the first page counted
+    /// it: the pages after it carry the same number.
     pub total: u32,
     /// What the items refer to: their documents.
     pub included: ActivityFeedIncludedDto,
+    /// Present when older events follow: send it back as `cursor`, unchanged,
+    /// for the next page. Absent on the last page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 /// GET /studio-artifact-ingest/v1/source-activity — a week per repository.
@@ -1526,7 +1543,47 @@ async fn source_activity(
     }))
 }
 
-/// GET /studio-artifact-ingest/v1/activity — what was checked and what was said.
+/// A page of the feed as `GET /activity` answers it, from what the store
+/// read: its events and their documents, the feed's `total`, and the
+/// `next_cursor`.
+pub(super) fn feed_of_page(
+    page: super::graph::FeedPage,
+    targets: super::graph::FeedTargets,
+    cursor: Option<&super::activity::FeedCursor>,
+    name_of: &dyn Fn(&str) -> Option<String>,
+) -> (super::activity::ActivityFeed, u64, Option<String>) {
+    let entries = |nodes: Vec<super::graph::GtsNode>| -> Vec<(String, Value)> {
+        nodes
+            .into_iter()
+            .map(|n| (n.instance_id, n.value))
+            .collect()
+    };
+    let (findings, comments) = (entries(page.findings), entries(page.comments));
+    let (pulls, issues, repos) = (
+        entries(targets.pulls),
+        entries(targets.issues),
+        entries(targets.repos),
+    );
+    // The first page counts the feed; the cursor carries that count on.
+    let total = cursor.map_or(page.total, |c| c.total);
+    let next_cursor = page
+        .next
+        .map(|after| super::activity::FeedCursor { after, total }.encode());
+    let feed = super::activity::activity_feed_with_documents(
+        &findings,
+        &comments,
+        name_of,
+        super::activity::FeedSources {
+            pulls: &pulls,
+            issues: &issues,
+            repos: &repos,
+        },
+    );
+    (feed, total, next_cursor)
+}
+
+/// GET /studio-artifact-ingest/v1/activity — what was checked and what was said,
+/// a page at a time.
 async fn activity_feed(
     Extension(ctx): Extension<SecurityContext>,
     Extension(ingest): Extension<Ingest>,
@@ -1538,44 +1595,39 @@ async fn activity_feed(
             .with_field_violation("project_id", "must name a project".to_owned(), "INVALID")
             .create());
     }
+    let limit = query
+        .limit
+        .unwrap_or(FEED_PAGE_DEFAULT)
+        .clamp(1, studio_kit_ports::pagination::MAX_LIMIT);
+    let cursor = match query.cursor.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(token) => Some(super::activity::FeedCursor::decode(token).ok_or_else(|| {
+            StudioArtifactIngestError::invalid_argument()
+                .with_field_violation(
+                    "cursor",
+                    "is not one this feed gave out: send back a `next_cursor` unchanged".to_owned(),
+                    "INVALID",
+                )
+                .create()
+        })?),
+    };
     let service = ingest.get()?;
 
-    // Three independent reads, at once: one after another they were three
-    // round trips through the model and the documents gear on every open of
-    // the feed.
+    // The page, and the names the bindings gave its documents, at once. The
+    // page reads at most `limit + 1` events of each kind and what its
+    // comments are on (studio-web#1077): it used to be every finding,
+    // comment, pull request, issue and repository of the project.
     //
-    // The names the bindings gave these files are best-effort on purpose:
-    // losing them leaves rows reading by path, which is worse than a name and
-    // very much better than no feed.
-    //
-    // The pull requests, issues and repositories name what each comment is
-    // on; losing them leaves comments reading by number, as before.
-    let (findings, comments, names, pulls, issues, repos) = tokio::join!(
-        scoped_entries(service, &ctx, "spec_finding", project_id),
-        scoped_entries(service, &ctx, "comment", project_id),
+    // The names are best-effort on purpose: losing them leaves rows reading
+    // by path, which is worse than a name and very much better than no feed.
+    let after = cursor.as_ref().map(|c| &c.after);
+    let (read, names) = tokio::join!(
+        service.feed_page(&ctx, project_id, after, limit),
         ingest.binding_names(&ctx, project_id),
-        scoped_entries(service, &ctx, "pull_request", project_id),
-        scoped_entries(service, &ctx, "issue", project_id),
-        scoped_entries(service, &ctx, "repo", project_id),
     );
-    let (findings, comments) = (findings?, comments?);
-    let (pulls, issues, repos) = (
-        pulls.unwrap_or_default(),
-        issues.unwrap_or_default(),
-        repos.unwrap_or_default(),
-    );
+    let (page, targets) = read.map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let name_of = |id: &str| names.get(id).cloned();
-
-    let feed = super::activity::activity_feed_with_documents(
-        &findings,
-        &comments,
-        &name_of,
-        super::activity::FeedSources {
-            pulls: &pulls,
-            issues: &issues,
-            repos: &repos,
-        },
-    );
+    let (feed, total, next_cursor) = feed_of_page(page, targets, cursor.as_ref(), &name_of);
     let items: Vec<ActivityEventDto> = feed
         .events
         .into_iter()
@@ -1607,9 +1659,10 @@ async fn activity_feed(
         })
         .collect();
     Ok(Json(ActivityFeedListDto {
-        total: u32::try_from(items.len()).unwrap_or(u32::MAX),
+        total: u32::try_from(total).unwrap_or(u32::MAX),
         items,
         included: ActivityFeedIncludedDto { documents },
+        next_cursor,
     }))
 }
 
@@ -2564,14 +2617,39 @@ pub fn register_routes(
              (sent once however many items name it): a comment's pull request or issue -- its \
              number, title, state, address and repository -- and a check's document. `by_bot` \
              marks an automation account (a CI bot, an app, a project access token), read off \
-             its login; a comment carries its opening words as `text` and its address as `url`.",
+             its login; a comment carries its opening words as `text` and its address as `url`.\n\n\
+             ONE PAGE AT A TIME. `limit` events (100 when not given; a larger value than 200 \
+             is clamped to 200), and `next_cursor` when older ones follow: send it back as \
+             `cursor`, unchanged, for the next page. It is absent on the last page. The cursor \
+             is the page's last event, not a position: what arrives while a reader pages lands \
+             ahead of it, and the pages after it neither skip nor repeat an event (a check run \
+             again moves to the head, as a new event does). `total` \
+             counts the whole feed as its first page found it, and the pages after it say the \
+             same number. A page reads at most `limit + 1` events of each kind, and what its \
+             comments are on. The order is by the event's time as text (RFC 3339, so newest \
+             first), then by `id`; the time is a check's `recorded_at` and a comment's \
+             `created_at`, else its `updated_at`.",
         )
         .tag("StudioArtifactIngest")
         .authenticated()
         .require_license_features::<License>([])
         .query_param("project_id", true, "The project whose feed to read")
+        .query_param(
+            "limit",
+            false,
+            "Events on the page, newest first: 100 when not given, at most 200",
+        )
+        .query_param(
+            "cursor",
+            false,
+            "Where the page starts: the previous page's `next_cursor`, unchanged",
+        )
         .handler(activity_feed)
-        .json_response_with_schema::<ActivityFeedListDto>(openapi, StatusCode::OK, "The feed")
+        .json_response_with_schema::<ActivityFeedListDto>(
+            openapi,
+            StatusCode::OK,
+            "A page of the feed",
+        )
         .error_400(openapi)
         .error_401(openapi)
         .error_500(openapi)

@@ -40,9 +40,11 @@ use toolkit_security::SecurityContext;
 use tracing::{info, warn};
 use uuid::Uuid;
 
+use super::activity::FeedKey;
 use super::graph::{
-    GraphStore, GtsEdge, GtsEdgeView, GtsNode, NodePage, NodePageQuery, PageStart, RowInputs,
-    ingested_file, page_of_nodes, whole_row_inputs,
+    FeedPage, FeedTargets, GraphStore, GtsEdge, GtsEdgeView, GtsNode, NodePage, NodePageQuery,
+    PageStart, RowInputs, cut_feed, ingested_file, page_of_nodes, whole_feed_page,
+    whole_feed_targets, whole_row_inputs,
 };
 use super::gts;
 use super::port::IngestedFile;
@@ -992,6 +994,133 @@ impl ModelGraphStore {
             pulls_known: Some(pulls_known),
         })
     }
+
+    /// [`GraphStore::feed_page`] read as the page needs it: `limit + 1` of
+    /// each kind of event past `after`, newest first, ordered and cut by the
+    /// model, and the page cut from their merge ([`cut_feed`]). A project's
+    /// feed was every finding and comment it ever had, read whole on every
+    /// open of the Activity screen (studio-web#1077).
+    ///
+    /// Three reads, because a comment is dated by one of two fields
+    /// ([`super::activity::comment_time`]): those with `created_at` by it,
+    /// those without by `updated_at`. The second is almost always empty.
+    async fn feed_page_narrowed(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+        after: Option<&FeedKey>,
+        limit: usize,
+    ) -> anyhow::Result<FeedPage> {
+        let take = limit.saturating_add(1);
+        let read = |type_leaf: &'static str, field: &'static str, among: Option<Value>| {
+            let mut all = vec![scope_where(scope)];
+            all.extend(among);
+            all.extend(after.map(|after| after_where(field, after)));
+            let where_ = json!({ "_and": all });
+            let order = json!([{ "field": field, "direction": "desc" }]);
+            self.query_types(ctx, Some(type_leaf), move |entity| {
+                json!({ "type": entity, "where": where_.clone(), "order_by": order.clone(), "limit": take })
+            })
+        };
+        let (findings, written, unwritten) = tokio::try_join!(
+            read("spec_finding", "recorded_at", None),
+            read(
+                "comment",
+                "created_at",
+                Some(json!({ "created_at": { "_is_null": false } }))
+            ),
+            read(
+                "comment",
+                "updated_at",
+                Some(json!({ "created_at": { "_is_null": true } }))
+            ),
+        )?;
+        // Each read counts its matches past `after`, so together they count
+        // the feed from this page on.
+        let mut total = 0usize;
+        let mut nodes = |answers: Vec<(&'static str, Vec<GtsNode>, usize)>| {
+            let mut out = Vec::new();
+            for (_, read, n) in answers {
+                total = total.saturating_add(n);
+                out.extend(read);
+            }
+            out
+        };
+        let findings = nodes(findings);
+        let mut comments = nodes(written);
+        comments.extend(nodes(unwritten));
+        let total = u64::try_from(total).unwrap_or(u64::MAX);
+        Ok(cut_feed(findings, comments, after, limit, total))
+    }
+
+    /// [`GraphStore::feed_targets`] read by what `comments` name: the pull
+    /// requests and issues of their repositories and numbers, and those
+    /// repositories, where the feed used to read every one of the scope.
+    async fn feed_targets_narrowed(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+        comments: &[GtsNode],
+    ) -> anyhow::Result<FeedTargets> {
+        let mut numbers: std::collections::BTreeMap<&str, std::collections::BTreeSet<i64>> =
+            std::collections::BTreeMap::new();
+        for c in comments {
+            let repo = c.value.get("repo").and_then(Value::as_str);
+            let number = c.value.get("target_number").and_then(Value::as_i64);
+            if let (Some(repo), Some(number)) = (repo, number) {
+                numbers.entry(repo).or_default().insert(number);
+            }
+        }
+        if numbers.is_empty() {
+            return Ok(FeedTargets::default());
+        }
+        let on: Vec<Value> = numbers
+            .iter()
+            .map(|(repo, ns)| json!({ "_and": [{ "repo": { "_eq": repo } }, { "number": { "_in": ns } }] }))
+            .collect();
+        let items = json!({ "_and": [scope_where(scope), { "_or": on }] });
+        let ids: Vec<Value> = numbers
+            .keys()
+            .map(|repo| Value::String(object_id(repo)))
+            .collect();
+        let repos = json!({ "_and": [scope_where(scope), { "id": { "_in": ids } }] });
+        let (pulls, issues, repos) = tokio::try_join!(
+            self.read(ctx, Some("pull_request"), Some(items.clone())),
+            self.read(ctx, Some("issue"), Some(items)),
+            self.read(ctx, Some("repo"), Some(repos)),
+        )?;
+        Ok(FeedTargets {
+            pulls,
+            issues,
+            repos,
+        })
+    }
+}
+
+/// The events of one field's order that come after `after` in the feed's
+/// ([`FeedKey`]): an earlier time, the same time and a later id, or no time
+/// at all; past an undated event, only undated ones with a later id. Times
+/// compare as text, as the model orders them, and the ids as the objects'
+/// (the artifact's behind one prefix, so in the same order).
+fn after_where(field: &str, after: &FeedKey) -> Value {
+    let id = json!({ "id": { "_gt": object_id(&after.id) } });
+    let mut absent = serde_json::Map::new();
+    absent.insert(field.to_owned(), json!({ "_is_null": true }));
+    let absent = Value::Object(absent);
+    match &after.at {
+        Some(at) => {
+            let mut earlier = serde_json::Map::new();
+            earlier.insert(field.to_owned(), json!({ "_lt": at }));
+            let mut same = serde_json::Map::new();
+            same.insert(field.to_owned(), json!({ "_eq": at }));
+            json!({ "_or": [
+                Value::Object(earlier),
+                { "_and": [Value::Object(same), id] },
+                absent,
+            ] })
+        }
+        None => json!({ "_and": [absent, id] }),
+    }
 }
 
 /// `nodes` under each of `projects` whose scope they name
@@ -1397,6 +1526,47 @@ impl GraphStore for ModelGraph {
             Err(e) => {
                 warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the rows' artifacts could not be read narrowed; reading them whole");
                 whole_row_inputs(self, ctx, projects).await
+            }
+        }
+    }
+
+    async fn feed_page(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+        after: Option<&FeedKey>,
+        limit: usize,
+    ) -> anyhow::Result<FeedPage> {
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.feed_page(ctx, scope, after, limit).await;
+        }
+        match s.feed_page_narrowed(ctx, scope, after, limit).await {
+            Ok(page) => Ok(page),
+            // A model whose types do not declare the fields the page is
+            // ordered by yet (the sweep declares them) still answers, whole.
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the activity page could not be read narrowed; reading the feed whole");
+                whole_feed_page(self, ctx, scope, after, limit).await
+            }
+        }
+    }
+
+    async fn feed_targets(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+        comments: &[GtsNode],
+    ) -> anyhow::Result<FeedTargets> {
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.feed_targets(ctx, scope, comments).await;
+        }
+        match s.feed_targets_narrowed(ctx, scope, comments).await {
+            Ok(targets) => Ok(targets),
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: what the activity page's comments are on could not be read narrowed; reading it whole");
+                Ok(whole_feed_targets(self, ctx, scope).await)
             }
         }
     }

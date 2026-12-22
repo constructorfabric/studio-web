@@ -256,6 +256,127 @@ pub struct FeedSources<'a> {
     pub repos: &'a [(String, Value)],
 }
 
+// ── where an event stands in the feed ────────────────────────────────────────
+
+/// An event's place in the feed: its time, newest first and undated last,
+/// then its id. The feed's order, and what a page of it starts after
+/// (`GET /activity?cursor=`, studio-web#1077).
+///
+/// The time is the node's own text, compared as text, because that is how
+/// the domain model orders and compares a timestamp: a page the model cuts
+/// is the page cut here. For what the sync writes -- RFC 3339 in UTC, each
+/// host at its own precision -- text order is time order, except that two
+/// hosts writing different precisions can swap two events of the same second,
+/// and a time with an offset other than `Z` sorts by its local clock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeedKey {
+    /// A finding's `recorded_at`; a comment's `created_at`, else its
+    /// `updated_at`. `None`: the node carries no such text.
+    pub at: Option<String>,
+    pub id: String,
+}
+
+impl FeedKey {
+    /// A finding's place: by when its check ran.
+    #[must_use]
+    pub fn of_finding(id: &str, value: &Value) -> Self {
+        Self {
+            at: finding_time(value).map(str::to_owned),
+            id: id.to_owned(),
+        }
+    }
+
+    /// A comment's place: by when it was written, else last edited.
+    #[must_use]
+    pub fn of_comment(id: &str, value: &Value) -> Self {
+        Self {
+            at: comment_time(value).map(str::to_owned),
+            id: id.to_owned(),
+        }
+    }
+}
+
+impl Ord for FeedKey {
+    /// `Less` comes first in the feed.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        match (&self.at, &other.at) {
+            (Some(a), Some(b)) if a != b => b.cmp(a),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            _ => self.id.cmp(&other.id),
+        }
+    }
+}
+
+impl PartialOrd for FeedKey {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// The time a finding sorts by: its `recorded_at`, when it is text.
+pub(super) fn finding_time(value: &Value) -> Option<&str> {
+    value.get("recorded_at").and_then(Value::as_str)
+}
+
+/// The time a comment sorts by: its `created_at` when it is text, else its
+/// `updated_at`. Two fields, so the model reads the two kinds of comment
+/// apart (`model_store`), each ordered by its own.
+pub(super) fn comment_time(value: &Value) -> Option<&str> {
+    match value.get("created_at") {
+        Some(Value::String(at)) => Some(at),
+        _ => value.get("updated_at").and_then(Value::as_str),
+    }
+}
+
+/// Where the next page of the feed starts, as the answer hands it out
+/// (`next_cursor`) and takes it back (`cursor`): the last event of the page
+/// before, and the feed's `total` as the first page counted it, so the pages
+/// after it say the same number without counting the feed again.
+///
+/// Opaque to a caller: base64url of a small JSON object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeedCursor {
+    pub after: FeedKey,
+    pub total: u64,
+}
+
+impl FeedCursor {
+    #[must_use]
+    pub fn encode(&self) -> String {
+        use base64::Engine as _;
+        let body = serde_json::json!({
+            "at": self.after.at,
+            "id": self.after.id,
+            "total": self.total,
+        });
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(body.to_string())
+    }
+
+    /// `None` for anything [`FeedCursor::encode`] did not write.
+    #[must_use]
+    pub fn decode(token: &str) -> Option<Self> {
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(token.trim())
+            .ok()?;
+        let body: Value = serde_json::from_slice(&bytes).ok()?;
+        let at = match body.get("at")? {
+            Value::Null => None,
+            Value::String(at) => Some(at.clone()),
+            _ => return None,
+        };
+        Some(Self {
+            after: FeedKey {
+                at,
+                id: body.get("id")?.as_str()?.to_owned(),
+            },
+            total: body.get("total")?.as_u64()?,
+        })
+    }
+}
+
 /// An account that is automation rather than a person, read off its login.
 ///
 /// The providers' own conventions: GitHub apps are `name[bot]`, GitLab's
@@ -347,7 +468,8 @@ pub fn activity_feed_with_documents(
     name_of: &dyn Fn(&str) -> Option<String>,
     sources: FeedSources<'_>,
 ) -> ActivityFeed {
-    let mut out: Vec<ActivityEvent> = Vec::with_capacity(findings.len() + comments.len());
+    let mut out: Vec<(FeedKey, ActivityEvent)> =
+        Vec::with_capacity(findings.len() + comments.len());
     let mut documents: BTreeMap<String, ActivityDocument> = BTreeMap::new();
 
     let repo_path: HashMap<&str, &str> = sources
@@ -378,19 +500,22 @@ pub fn activity_feed_with_documents(
                 repo: None,
                 state: None,
             });
-        out.push(ActivityEvent {
-            id: id.clone(),
-            kind: EventKind::Check,
-            event: "Document checked".to_owned(),
-            subject: named,
-            by: field_str(value, "detector").unwrap_or("Studio").to_owned(),
-            recorded: field_str(value, "recorded_at").map(str::to_owned),
-            severity: field_str(value, "severity").map(str::to_owned),
-            document: Some(document),
-            by_bot: false,
-            text: None,
-            url: None,
-        });
+        out.push((
+            FeedKey::of_finding(id, value),
+            ActivityEvent {
+                id: id.clone(),
+                kind: EventKind::Check,
+                event: "Document checked".to_owned(),
+                subject: named,
+                by: field_str(value, "detector").unwrap_or("Studio").to_owned(),
+                recorded: field_str(value, "recorded_at").map(str::to_owned),
+                severity: field_str(value, "severity").map(str::to_owned),
+                document: Some(document),
+                by_bot: false,
+                text: None,
+                url: None,
+            },
+        ));
     }
 
     for (id, value) in comments {
@@ -442,45 +567,40 @@ pub fn activity_feed_with_documents(
             }
             _ => None,
         };
-        out.push(ActivityEvent {
-            id: id.clone(),
-            kind: EventKind::Comment,
-            event: "Comment".to_owned(),
-            // The comment's own text is its title; what it is ON is the number.
-            subject: match number {
-                Some(n) => format!("#{n}"),
-                None => field_str(value, "title")
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| id.clone()),
+        out.push((
+            FeedKey::of_comment(id, value),
+            ActivityEvent {
+                id: id.clone(),
+                kind: EventKind::Comment,
+                event: "Comment".to_owned(),
+                // The comment's own text is its title; what it is ON is the number.
+                subject: match number {
+                    Some(n) => format!("#{n}"),
+                    None => field_str(value, "title")
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| id.clone()),
+                },
+                by_bot: is_bot_login(&by),
+                by,
+                recorded: field_str(value, "created_at")
+                    .or_else(|| field_str(value, "updated_at"))
+                    .map(str::to_owned),
+                severity: None,
+                document,
+                text: field_str(value, "title").map(str::to_owned),
+                url: url.map(str::to_owned),
             },
-            by_bot: is_bot_login(&by),
-            by,
-            recorded: field_str(value, "created_at")
-                .or_else(|| field_str(value, "updated_at"))
-                .map(str::to_owned),
-            severity: None,
-            document,
-            text: field_str(value, "title").map(str::to_owned),
-            url: url.map(str::to_owned),
-        });
+        ));
     }
 
     // Newest first, and everything undated LAST rather than first: a missing
     // timestamp sorting to the top would put the least informative rows where
     // the most recent ones belong. Findings written before `recorded_at`
-    // existed are exactly that case.
-    out.sort_by(|a, b| {
-        let at = a.recorded.as_deref().and_then(parse_rfc3339_ms);
-        let bt = b.recorded.as_deref().and_then(parse_rfc3339_ms);
-        match (at, bt) {
-            (Some(x), Some(y)) if x != y => y.cmp(&x),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            _ => a.id.cmp(&b.id),
-        }
-    });
+    // existed are exactly that case. The order is [`FeedKey`]'s, which a page
+    // of the feed is cut by.
+    out.sort_by(|(a, _), (b, _)| a.cmp(b));
     ActivityFeed {
-        events: out,
+        events: out.into_iter().map(|(_, event)| event).collect(),
         documents: documents.into_values().collect(),
     }
 }

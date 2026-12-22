@@ -102,6 +102,50 @@ impl Reads {
         };
         Ok(nodes.into_iter().map(|n| n.instance_id).collect())
     }
+
+    /// One page of a project's activity feed, as `GET /activity` answers it
+    /// without the documents gear's names: `cursor` is a page's
+    /// `next_cursor`, `None` for the first.
+    pub async fn activity_page(
+        &self,
+        ctx: &SecurityContext,
+        project: &str,
+        cursor: Option<&str>,
+        limit: usize,
+        whole: bool,
+    ) -> anyhow::Result<ActivityPage> {
+        let cursor = cursor
+            .map(|c| {
+                super::activity::FeedCursor::decode(c).ok_or_else(|| anyhow::anyhow!("no cursor"))
+            })
+            .transpose()?;
+        let (page, targets) = self
+            .service(whole)
+            .feed_page(ctx, project, cursor.as_ref().map(|c| &c.after), limit)
+            .await?;
+        let (feed, total, next_cursor) =
+            super::rest::feed_of_page(page, targets, cursor.as_ref(), &|_| None);
+        Ok(ActivityPage {
+            ids: feed.events.iter().map(|e| e.id.clone()).collect(),
+            events: feed.events.iter().map(|e| format!("{e:?}")).collect(),
+            documents: feed.documents.iter().map(|d| format!("{d:?}")).collect(),
+            total,
+            next_cursor,
+        })
+    }
+}
+
+/// A page of the activity feed ([`Reads::activity_page`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivityPage {
+    /// The events' ids, in the page's order.
+    pub ids: Vec<String>,
+    /// The events, whole, in the page's order.
+    pub events: Vec<String>,
+    /// The documents they name.
+    pub documents: Vec<String>,
+    pub total: u64,
+    pub next_cursor: Option<String>,
 }
 
 /// The model's store with the rows' inputs read whole (the trait's default).
