@@ -22,7 +22,6 @@ api_contract.rs tests                                    1  # C: a file name's e
 api_contract/schema_names.rs tests                       1  # C: a directory name, not the tests kit's tab
 assembly/rest.rs openapi.json                            1  # C: each gear's own OpenAPI document
 connectors/driver.rs build_log                           1  # C: a lint reason's prose
-connectors/git_space/rest/events.rs artifact.ingest      1  # B: repository sync is the project-git kit's; the webhook reaches it through a port (wave 3e)
 connectors/github.rs /issues                             1  # C: GitHub's API path, not the kit's route
 connectors/gitlab/mod.rs /issues                         1  # C: GitLab's API path, not the kit's route
 connectors/gitlab/mod.rs /releases                       2  # C: GitLab's API path, not the kit's route

@@ -63,8 +63,6 @@ src-app/mfe_packages/organization-mfe/src/screens/overview/OverviewScreen.tsx /i
 src-app/mfe_packages/organization-mfe/src/screens/overview/OverviewScreen.tsx /releases             4
 src-app/mfe_packages/organization-mfe/src/screens/workspaces/WorkspacesScreen.tsx /projects/specs   1
 src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts insight                            1
-src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts project-git                        1
-src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts studio-artifact-ingest             2
 src-app/mfe_packages/projects-mfe/src/api/ProjectSettingsApiService.ts studio-environments          2
 src-app/mfe_packages/projects-mfe/src/model/projectSources.ts gitea                                 1
 src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /domain-model                            1  # B: stage to kit route map, from kit.json screens (wave 6)
@@ -86,10 +84,6 @@ src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/SourceRow
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/sourceColumns.tsx specs      1
 src-app/mfe_packages/projects-mfe/src/screens/sources-connect/SourcesConnectDialog.tsx repositories 1
 src-app/mfe_packages/projects-mfe/src/shared/useSourceRowActions.ts /projects/specs                 1
-src-app/mfe_packages/search-mfe/src/api/SearchApiService.ts studio-artifact-ingest                  1
-src-app/mfe_packages/search-mfe/src/model/search.ts comment                                         2
-src-app/mfe_packages/search-mfe/src/model/search.ts pullRequest                                     2
-src-app/mfe_packages/search-mfe/src/screens/search/SearchScreen.tsx project-git                     1
 src-app/mfe_packages/search-mfe/src/screens/search/i18n/en.json comment                             1
 src-app/mfe_packages/shared/src/artifacts/ArtifactIngestApiService.ts studio-artifact-ingest        1
 src-app/mfe_packages/shared/src/artifacts/projectArtifacts.ts studio-artifact-ingest                  1  # A: the repository sync's read of a project's artifacts, moved from builds/ beside the sync code (owner's decision 2, wave 3e)
