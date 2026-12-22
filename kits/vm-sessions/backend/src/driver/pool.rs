@@ -205,7 +205,7 @@ pub(super) fn start(driver: &Arc<Driver>, runtime: &'static IdeRuntime) {
 
 #[tokio::test]
 async fn only_one_opener_can_claim_a_ready_guest() {
-    let pool = Pool::default();
+    let pool = Arc::new(Pool::default());
     pool.0.lock().await.insert(
         "standard".into(),
         vec![Guest {
@@ -220,6 +220,20 @@ async fn only_one_opener_can_claim_a_ready_guest() {
             created: Instant::now(),
         }],
     );
-    let (a, b) = tokio::join!(pool.take("standard"), pool.take("standard"));
-    assert_ne!(a.is_some(), b.is_some());
+    let barrier = Arc::new(tokio::sync::Barrier::new(32));
+    let mut openers = tokio::task::JoinSet::new();
+    for _ in 0..32 {
+        let pool = pool.clone();
+        let barrier = barrier.clone();
+        openers.spawn(async move {
+            barrier.wait().await;
+            pool.take("standard").await.map(|g| g.machine.handle)
+        });
+    }
+    let mut claimed = Vec::new();
+    while let Some(result) = openers.join_next().await {
+        claimed.extend(result.unwrap());
+    }
+    assert_eq!(claimed, ["guest"]);
+    assert!(pool.take("standard").await.is_none());
 }

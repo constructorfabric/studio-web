@@ -477,3 +477,39 @@ async fn cinder_creates_a_workspace_disk_and_waits_for_available() {
     assert_eq!(seen[1].2["volume"]["metadata"]["owner"], "owner");
     assert_eq!(seen[2].0, Method::GET);
 }
+
+#[tokio::test]
+async fn mismatched_linux_or_windows_pin_stops_before_provisioning() {
+    let (local, requests) = crate::fake::server().await;
+    let mut settings = crate::fake::settings();
+    settings.provider = Provider::OpenStack {
+        auth_url: "https://keystone.example.com".into(),
+        project: Uuid::from_u128(1),
+        network: Uuid::from_u128(2),
+        security_group: Uuid::from_u128(3),
+        image: Uuid::from_u128(4),
+        sha512: "b".repeat(128),
+    };
+    let mut size = settings.sizes["standard"].clone();
+    let mut api = CloudApi {
+        settings,
+        http: client().build().unwrap(),
+        credential: Default::default(),
+        local: Some(local),
+    };
+    let spec = crate::fake::launch();
+    assert!(api.create(&spec, &size, Uuid::nil()).await.is_err());
+    if let Provider::OpenStack { sha512, .. } = &mut api.settings.provider {
+        *sha512 = "a".repeat(128);
+    }
+    size.windows_image = Some(Uuid::from_u128(9).to_string());
+    size.windows_sha512 = Some("b".repeat(128));
+    assert!(api.create(&spec, &size, Uuid::nil()).await.is_err());
+    let seen = requests.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert!(
+        seen.iter()
+            .all(|r| r.0 == Method::GET && r.1.starts_with("/v2/images/"))
+    );
+    assert!(seen[2].1.ends_with(&Uuid::from_u128(9).to_string()));
+}

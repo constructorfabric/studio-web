@@ -329,3 +329,53 @@ impl KitRoutes for Admin {
             .layer(Extension(self.clone()))
     }
 }
+
+#[tokio::test]
+async fn settings_get_and_registered_mcp_tools_only_disclose_credential_presence() {
+    use studio_kit_ports::mcp::Api;
+    let stored = Stored {
+        settings: crate::fake::settings(),
+        credential: Some(Default::default()),
+    };
+    let expected = json!({"settings":stored.settings,"credential_set":true});
+    assert_eq!(json!(view(Some(&stored))), expected);
+    assert_eq!(
+        json!(view(None)),
+        json!({"settings":null,"credential_set":false})
+    );
+    let stored = Arc::new(stored);
+    let router = Router::new().route(
+        PATH,
+        axum::routing::get(move || {
+            let stored = stored.clone();
+            async move { Json(view(Some(&stored))) }
+        })
+        .put({
+            let response = expected.clone();
+            move || {
+                let response = response.clone();
+                async move { Json(response) }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let api = Api::new(crate::driver::client().build().unwrap(), &base, None);
+    assert_eq!(api.get(PATH, &[]).await.unwrap(), expected);
+    for name in ["ide_session_settings", "ide_session_settings_set"] {
+        let tool = inventory::iter::<ToolSet>
+            .into_iter()
+            .flat_map(|set| (set.tools)())
+            .find(|t| t.name == name)
+            .unwrap();
+        let Run::Custom(run) = tool.run else {
+            panic!("expected custom settings tool")
+        };
+        let mut args = serde_json::Map::new();
+        if name.ends_with("_set") {
+            args.insert("settings".into(), expected["settings"].clone());
+        }
+        assert_eq!(run(api.clone(), args).await.unwrap(), expected);
+    }
+}

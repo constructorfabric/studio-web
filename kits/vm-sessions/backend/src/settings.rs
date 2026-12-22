@@ -203,3 +203,30 @@ fn gpu_grants_are_organization_specific_and_images_immutable() {
     }
     assert!(settings.validate().is_err());
 }
+
+#[test]
+fn container_disk_pins_are_required_for_both_guest_systems() {
+    let mut settings = crate::fake::settings();
+    let size = settings.sizes.get_mut("standard").unwrap();
+    size.windows_image = Some(format!(
+        "registry.example.com/windows@sha256:{}",
+        "b".repeat(64)
+    ));
+    settings.validate().unwrap();
+    for pin in [
+        "latest".to_owned(),
+        "a".repeat(63),
+        "z".repeat(64),
+        "A".repeat(64),
+    ] {
+        let invalid = format!("registry.example.com/guest@sha256:{pin}");
+        let mut linux = settings.clone();
+        if let Provider::KubeVirt { image, .. } = &mut linux.provider {
+            *image = invalid.clone();
+        }
+        assert!(linux.validate().is_err());
+        settings.sizes.get_mut("standard").unwrap().windows_image = Some(invalid);
+        assert!(settings.validate().is_err());
+        settings.sizes.get_mut("standard").unwrap().windows_image = None;
+    }
+}

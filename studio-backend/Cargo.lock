@@ -8853,6 +8853,7 @@ dependencies = [
  "tokio",
  "uuid",
  "vendor-code-kit",
+ "vm-sessions-kit",
 ]
 
 [[package]]
