@@ -1,5 +1,5 @@
 /**
- * Admin › Objects' types on the kit's DataGrid, the way Specs draws its list
+ * The Objects types on the ui-kit's DataGrid, the way Specs draws its list
  * (#1076): whether a type is a component (ticked in its cell), its name, how
  * many objects it has, its namespace, its page and its id; the lenses (the
  * components, the described ones, the families) as a quick filter with their
@@ -20,8 +20,8 @@ import {
   useLocalGridLoad,
 } from '@constructor-studio/mfe-shared/grid';
 import type { CatalogType, TypeCount } from '../../api/types';
-import { COMPANION_TYPES, LENSES, byComponentThenId, familyOf, inLens, type Lens } from '../../model/objects';
-import styles from './Admin.module.css';
+import { COMPANION_TYPES, LENSES, byComponentThenId, familyOf, inLens, type Lens } from '../../model/object-types';
+import styles from './ObjectTypes.module.css';
 
 /** The lens filter's key in the grid's filters. */
 export const LENS_FILTER_KEY = 'lens';
@@ -51,9 +51,9 @@ const ComponentCell: React.FC<{ item: TypeRow }> = ({ item }) => {
         checked={item.component}
         // An abstract type is a family: never instantiated, so a page of it would stay empty.
         disabled={item.is_abstract || companion || busy === item.leaf_id}
-        title={companion ? t('objects_companion') : undefined}
+        title={companion ? t('companion') : undefined}
         onCheckedChange={() => onToggle(item)}
-        aria-label={t('objects_treat_as_component', { name: nameOf(item) })}
+        aria-label={t('treat_as_component', { name: nameOf(item) })}
       />
     </span>
   );
@@ -64,10 +64,10 @@ const TypeCell: React.FC<{ item: TypeRow }> = ({ item }) => {
   return (
     <span>
       <span className={styles.name}>{nameOf(item)}</span>{' '}
-      {item.is_abstract && <Badge variant="secondary">{t('objects_family')}</Badge>}{' '}
+      {item.is_abstract && <Badge variant="secondary">{t('family')}</Badge>}{' '}
       {!item.type_id && (
-        <Badge variant="warning" title={t('objects_no_nodes_hint')}>
-          {t('objects_no_nodes')}
+        <Badge variant="warning" title={t('no_nodes_hint')}>
+          {t('no_nodes')}
         </Badge>
       )}
     </span>
@@ -84,7 +84,7 @@ const ObjectsCell: React.FC<{ item: TypeRow }> = ({ item }) => {
       ) : count.count === 0 ? (
         <span className={styles.sub}>0</span>
       ) : (
-        <span title={count.capped ? t('objects_capped', { count: count.count }) : undefined}>
+        <span title={count.capped ? t('capped', { count: count.count }) : undefined}>
           {count.count.toLocaleString(language)}
           {count.capped && '+'}
         </span>
@@ -99,7 +99,7 @@ const NamespaceCell: React.FC<{ item: TypeRow }> = ({ item }) => (
 
 const PageCell: React.FC<{ item: TypeRow }> = ({ item }) => (
   <Badge variant={item.schema === 'tenant' ? 'info' : 'secondary'}>
-    {useTypeCells().t(`objects_schema_${item.schema}`)}
+    {useTypeCells().t(`schema_${item.schema}`)}
   </Badge>
 );
 
@@ -112,9 +112,9 @@ const TypesEmpty: React.FC = () => {
   return (
     <GridEmpty
       icon={<Shapes />}
-      title={t('objects_empty')}
-      note={t('objects_empty_hint')}
-      noMatches={t('objects_no_match')}
+      title={t('empty')}
+      note={t('empty_hint')}
+      noMatches={t('no_match')}
       noMatchesActions={<GridClearFilters label={t('clear_search')} />}
     />
   );
@@ -150,12 +150,12 @@ export function ObjectTypesGrid({ types, counts, ...cellProps }: ObjectTypesGrid
 
   const columns = useMemo<DataGridTableColumn<TypeRow>[]>(
     () => [
-      { id: 'component', label: t('objects_col_component'), component: ComponentCell, width: 112 },
-      { id: 'type', label: t('objects_col_type'), component: TypeCell },
-      { id: 'objects', label: t('objects_col_objects'), component: ObjectsCell, width: 104 },
-      { id: 'namespace', label: t('objects_col_namespace'), component: NamespaceCell },
-      { id: 'page', label: t('objects_col_page'), component: PageCell, width: 120 },
-      { id: 'id', label: t('objects_col_id'), component: IdCell },
+      { id: 'component', label: t('col_component'), component: ComponentCell, width: 112 },
+      { id: 'type', label: t('col_type'), component: TypeCell },
+      { id: 'objects', label: t('col_objects'), component: ObjectsCell, width: 104 },
+      { id: 'namespace', label: t('col_namespace'), component: NamespaceCell },
+      { id: 'page', label: t('col_page'), component: PageCell, width: 120 },
+      { id: 'id', label: t('col_id'), component: IdCell },
     ],
     [t]
   );
@@ -165,10 +165,10 @@ export function ObjectTypesGrid({ types, counts, ...cellProps }: ObjectTypesGrid
     return [
       filterTagGroup({
         id: LENS_FILTER_KEY,
-        label: t('objects_lens'),
+        label: t('lens'),
         mode: 'radio',
         options: LENSES.flatMap((l, at) =>
-          l === 'all' ? [] : [{ value: l, label: `${t(`objects_lens_${l}`)} (${counted[at]})` }]
+          l === 'all' ? [] : [{ value: l, label: `${t(`lens_${l}`)} (${counted[at]})` }]
         ),
       }),
     ];
@@ -182,10 +182,10 @@ export function ObjectTypesGrid({ types, counts, ...cellProps }: ObjectTypesGrid
     <TypeCellsProvider value={cells}>
       <ListGrid<TypeRow>
         name="object_types"
-        label={t('objects_title')}
+        label={t('title')}
         columns={columns}
         load={load}
-        search={t('objects_search')}
+        search={t('search')}
         filters={filters}
         empty={TypesEmpty}
         unsortable={['page']}

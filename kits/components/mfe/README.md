@@ -33,4 +33,13 @@ extension the shell mounted (`scopeOf`):
   provides, needs, where it is used, quality and lifecycle; the field
   profile (`ComponentPage.tsx`) is the page's Profile tab.
 
+A second entry, `./objectTypesLifecycle`: the kit's section of the Objects
+screen, a contribution to the shell's `admin.objects.content` slot
+(`…components.slots.object_types.v1`). It draws every type the graph holds for
+the organization and which of them are components (`src/screens/object-types/`,
+`src/model/object-types.ts`), with its reads (`GET /types`, `GET /types/counts`,
+`PUT /types/{id}/component` on `studio-components-catalog`, and the types'
+titles from `types-registry`) and its own words. Where the kit is not installed
+the screen shows its title only.
+
 What is not carried over yet is listed in `docs/parity.md`.

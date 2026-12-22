@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gatewayKey, organizationVendorPath } from '@constructor-studio/mfe-shared';
-import type { CatalogType, OrgMember, PlatformIdentity } from '../../api/types';
+import type { OrgMember, PlatformIdentity } from '../../api/types';
 
 // The kit's DataGrid measures its table.
 stubResizeObserver();
@@ -125,10 +125,6 @@ function serve(over: Record<string, unknown> = {}) {
     createTenant: { fetch: (body: unknown) => (calls.push({ what: 'createTenant', body }), Promise.resolve({})) },
     connections: read('connections', { items: [{ id: 'c1', secret_ref: 'gh-token' }] }),
     secret: read('secret', {}),
-    catalogTypes: read('catalogTypes', { types: [] }),
-    typeCounts: read('typeCounts', { counts: [] }),
-    gtsTypeTitles: read('gtsTypeTitles', { entities: [] }),
-    setTypeComponent: write('setTypeComponent'),
     vendor: read('vendor', { vendor: false }),
     setVendor: write('setVendor', { vendor: true }),
     ...over,
@@ -347,16 +343,22 @@ describe('All identities and Project tenants', () => {
 });
 
 describe('Objects', () => {
-  it('marks a type as a component and reads the list back', async () => {
-    const t: CatalogType = { type_id: 'gts.cf.studio.x.thing.v1~', leaf_id: 'gts.cf.studio.x.thing.v1~', is_abstract: false, component: false, schema: 'none' };
-    serve({ catalogTypes: read('catalogTypes', { types: [t] }) });
+  it('leaves the types to a kit: an anchor below the title, and no read of its own', async () => {
     render(<ObjectsSection />);
-    const row = (await screen.findByText('Thing')).closest('tr') as HTMLElement;
-    fireEvent.click(within(row).getByRole('checkbox'));
-    await waitFor(() => expect(calls.find((c) => c.what === 'setTypeComponent')).toBeTruthy());
-    const set = calls.find((c) => c.what === 'setTypeComponent');
-    expect(set?.arg).toEqual(['o1', t.leaf_id]);
-    expect(set?.body).toEqual({ component: true });
+    expect(screen.getByText('objects_title')).toBeTruthy();
+    const section = await shown('[data-objects-section]');
+    const anchor = section.querySelector('[data-kit-content-anchor]') as HTMLElement;
+    expect(anchor.dataset.kitContentAnchor).toBe('admin.objects.content');
+    // Nothing is drawn in it until a kit contributes.
+    expect(anchor.childElementCount).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  it('asks for an organization when none is in scope, and draws no anchor', () => {
+    org.value = null;
+    render(<ObjectsSection />);
+    expect(screen.getByText('no_org')).toBeTruthy();
+    expect(document.querySelector('[data-kit-content-anchor]')).toBeNull();
   });
 });
 

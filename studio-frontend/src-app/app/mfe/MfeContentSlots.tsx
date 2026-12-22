@@ -12,6 +12,7 @@ const slots = {
   'organization.inbox.content': SHELL_SLOTS.organizationInboxContent,
   'workspace.projects.content': SHELL_SLOTS.workspaceProjectsContent,
   'admin.profile.connections': SHELL_SLOTS.adminProfileConnections,
+  'admin.objects.content': SHELL_SLOTS.adminObjectsContent,
 } satisfies Record<KitContentSlotName, (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS]>;
 
 export function MfeContentSlots({ screens }: { screens: RefObject<HTMLDivElement | null> }) {

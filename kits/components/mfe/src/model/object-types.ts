@@ -1,6 +1,8 @@
 /**
- * How a graph type reads at a glance — the pure part of the prototype's
- * `object-types.tsx` at 00828880, lifted out of the screen so it is tested.
+ * How a graph type reads at a glance in Objects (the kit's section of the
+ * Objects screen, the shell's `admin.objects.content` slot): the pure part of
+ * the prototype's `object-types.tsx` at 00828880, lifted out of the screen so
+ * it is tested.
  */
 
 import type { CatalogType } from '../api/types';

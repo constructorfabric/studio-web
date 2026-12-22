@@ -583,3 +583,26 @@ export interface ComponentDetail {
   readiness?: ComponentReadiness | null;
   engine: ComponentEngineGear[];
 }
+
+/* ── The graph's types: the kit's section of Objects (`admin.objects.content`) ── */
+
+/** How many nodes of a type the graph holds; `capped` means "at least". */
+export interface TypeCount {
+  leaf_id: string;
+  count: number;
+  capped: boolean;
+}
+
+/** One GTS type the graph holds, and what this organization says about it. */
+export interface CatalogType {
+  type_id: string;
+  leaf_id: string;
+  is_abstract: boolean;
+  component: boolean;
+  schema: 'builtin' | 'tenant' | 'none';
+}
+
+/** The types-registry's entities, for their titles. */
+export interface GtsEntityPage {
+  entities?: { gts_id: string; content?: { title?: string } }[];
+}

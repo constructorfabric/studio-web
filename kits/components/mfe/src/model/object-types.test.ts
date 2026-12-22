@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogType } from '../api/types';
-import { byComponentThenId, familyOf, inLens, shortName, titleize } from './objects';
+import { byComponentThenId, familyOf, inLens, shortName, titleize } from './object-types';
 
 const type = (leaf_id: string, patch: Partial<CatalogType> = {}): CatalogType => ({
   type_id: leaf_id,

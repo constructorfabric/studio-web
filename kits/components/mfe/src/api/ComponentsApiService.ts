@@ -4,8 +4,9 @@
  * organization's registry and catalogue, the field schemas a component page
  * is drawn against, the platform's sources and its publication requests —
  * plus what it borrows: GitHub connections (`studio-connector`), the kit
- * registry (`studio-kits`), people's names (`studio-user`) and the one
- * `studio-tasks` run a sync is waited on through.
+ * registry (`studio-kits`), people's names (`studio-user`), the one
+ * `studio-tasks` run a sync is waited on through, and the types' titles
+ * (`types-registry`) for the kit's section of Objects.
  *
  * Every catalogue route names the organization on screen (`organization_id`)
  * when there is one: a caller's home tenant need not be it — a platform
@@ -16,12 +17,14 @@ import { BaseApiService, RestEndpointProtocol, RestPlugin, RestProtocol, type Re
 import type {
   CatalogNode,
   CatalogRepoSource,
+  CatalogType,
   Colleague,
   ComponentDetail,
   ComponentValues,
   Connection,
   FieldSchema,
   GearCurator,
+  GtsEntityPage,
   OrgMember,
   Page,
   PlatformSources,
@@ -36,6 +39,7 @@ import type {
   StudioKit,
   StudioProfile,
   TaskRun,
+  TypeCount,
 } from './types';
 import { fetchAllPages, readColleagues, readOrgMembers, type ScreenPreview } from '@constructor-studio/mfe-shared';
 import type { ComponentSnapshot } from '../model/field-trend';
@@ -148,6 +152,29 @@ export class ComponentsApiService extends BaseApiService {
   sync(org: string | null) {
     return this.rest.mutation<{ run_id: string; status: string }, SyncBody | undefined>('POST', orgScoped(`${CATALOG}/sync`, org));
   }
+
+  /* ── the graph's types: the kit's section of Objects (the shell's `admin.objects.content` slot) ── */
+
+  /** Every node type the graph holds, and which of them this organization treats as components. */
+  readonly catalogTypes = this.protocol(RestEndpointProtocol).queryWith<{ types?: CatalogType[] }, { orgId: string }>(
+    ({ orgId }) => orgScoped(`${CATALOG}/types`, orgId)
+  );
+
+  /** How many nodes of each type the organization's graph holds. */
+  readonly typeCounts = this.protocol(RestEndpointProtocol).queryWith<{ counts?: TypeCount[] }, { orgId: string }>(
+    ({ orgId }) => orgScoped(`${CATALOG}/types/counts`, orgId)
+  );
+
+  /** Mark a type a component, or not, for this organization. */
+  setTypeComponent(orgId: string, typeId: string) {
+    return this.rest.mutation<CatalogType, { component: boolean }>(
+      'PUT',
+      orgScoped(`${CATALOG}/types/${encodeURIComponent(typeId)}/component`, orgId)
+    );
+  }
+
+  /** The types-registry's entities, for the types' titles. */
+  readonly gtsTypeTitles = this.protocol(RestEndpointProtocol).query<GtsEntityPage>('/types-registry/v1/entities');
 
   /* ── the catalogue ── */
 

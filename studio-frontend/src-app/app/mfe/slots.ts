@@ -65,6 +65,7 @@
  * | Slot | Where |
  * |---|---|
  * | `admin.profile.connections` | Profile › Your connections, before each organization's (a person's own keys, such as model keys) |
+ * | `admin.objects.content` | Objects, below its title (the graph's types and which of them are components) |
  *
  * A placement is a slot of its own rather than a field on the contribution:
  * a slot domain mounts its contributions into one container, so two places
@@ -91,6 +92,7 @@ export const SHELL_SLOTS = {
   organizationInboxContent: { name: 'organization.inbox.content', domainId: slotDomain('organization_inbox_content') },
   workspaceProjectsContent: { name: 'workspace.projects.content', domainId: slotDomain('workspace_projects_content') },
   adminProfileConnections: { name: 'admin.profile.connections', domainId: slotDomain('admin_profile_connections') },
+  adminObjectsContent: { name: 'admin.objects.content', domainId: slotDomain('admin_objects_content') },
 } as const;
 
 export type ShellSlot = (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS];

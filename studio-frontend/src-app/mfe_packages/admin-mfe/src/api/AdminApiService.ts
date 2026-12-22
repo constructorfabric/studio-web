@@ -5,9 +5,10 @@
  * people (`studio-user`), the identity directory (`studio-identity`), teams
  * (`resource-group`), the access catalogue and the logo
  * (`studio-organizations`), secrets (`credstore`), connections
- * (`studio-connector`), the type catalogue (`studio-components-catalog`,
- * `types-registry`) and the Studio domain model (`studio-domain-model`). Each
- * route names its gear behind the gateway prefix.
+ * (`studio-connector`), the registered GTS entities (`types-registry`) and
+ * the Studio domain model (`studio-domain-model`). Each route names its gear
+ * behind the gateway prefix. The graph's types and which of them are
+ * components are a kit's section of Objects, read by that kit.
  *
  * Reads the shared `AccountsApiService` already has (me, a tenant, children,
  * tenant metadata) are taken from there, not repeated here.
@@ -33,7 +34,6 @@ import type {
   SecretSharing,
   AliasConfirmReport,
   AliasWrite,
-  CatalogType,
   Colleague,
   Connection,
   ConnectionTest,
@@ -48,7 +48,6 @@ import type {
   DomainTypeCounts,
   DomainTypesResponse,
   EnvironmentUse,
-  GtsEntityPage,
   Group,
   MemberDirectory,
   MemberIdentities,
@@ -69,7 +68,6 @@ import type {
   SentMessage,
   StoredConnection,
   StudioProfile,
-  TypeCount,
 } from './types';
 import type { AccessConfig, KitPrivilege, RoleDef } from '../model/access';
 
@@ -470,26 +468,6 @@ export class AdminApiService extends BaseApiService {
     );
   }
 
-  /* ── studio-components-catalog, types-registry ── */
-
-  /** Every node type the graph holds, and which of them this organization treats as components. */
-  readonly catalogTypes = this.protocol(RestEndpointProtocol).queryWith<{ types?: CatalogType[] }, { orgId: string }>(
-    ({ orgId }) => `/studio-components-catalog/v1/types?${q({ organization_id: orgId })}`
-  );
-
-  readonly typeCounts = this.protocol(RestEndpointProtocol).queryWith<{ counts?: TypeCount[] }, { orgId: string }>(
-    ({ orgId }) => `/studio-components-catalog/v1/types/counts?${q({ organization_id: orgId })}`
-  );
-
-  setTypeComponent(orgId: string, typeId: string) {
-    return this.rest.mutation<CatalogType, { component: boolean }>(
-      'PUT',
-      `/studio-components-catalog/v1/types/${e(typeId)}/component?${q({ organization_id: orgId })}`
-    );
-  }
-
-  readonly gtsTypeTitles = this.protocol(RestEndpointProtocol).query<GtsEntityPage>('/types-registry/v1/entities');
-
   /* ── System: the platform's raw state (the prototype's `SystemView`) ── */
 
   /**
@@ -501,7 +479,7 @@ export class AdminApiService extends BaseApiService {
   /** The outbound API gateway's upstreams (`oagw`), raw. */
   readonly oagwUpstreams = this.protocol(RestEndpointProtocol).query<unknown>('/oagw/v1/upstreams');
 
-  /** Every registered GTS entity, raw (the same read as `gtsTypeTitles`, kept whole). */
+  /** Every registered GTS entity, raw. */
   readonly gtsEntities = this.protocol(RestEndpointProtocol).query<unknown>('/types-registry/v1/entities');
 
   /* ── studio-presence ── */

@@ -19,6 +19,18 @@
       ],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.components.mfe.manifest.v1",
       "exposedModule": "./lifecycle"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.components.mfe.object_types.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.components.mfe.manifest.v1",
+      "exposedModule": "./objectTypesLifecycle"
     }
   ],
   "extensions": [
@@ -81,6 +93,17 @@
         "kit": "components",
         "modelTab": "gears",
         "sidebar": true
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.components.slots.object_types.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.admin_objects_content.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.components.mfe.object_types.v1",
+      "presentation": {
+        "label": "Object types",
+        "labels": { "ru": "Типы объектов", "ar": "أنواع الكائنات" },
+        "kit": "components",
+        "order": 10
       }
     }
   ]

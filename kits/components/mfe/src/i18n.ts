@@ -14,3 +14,13 @@ export const useComponentsTranslations = createScreenTranslations(
   modules,
   './screens/components/i18n'
 );
+
+const objectTypesModules = import.meta.glob('./screens/object-types/i18n/*.json') as TranslationModules;
+
+/** The kit's section of Objects (the shell's `admin.objects.content` slot): its own words. */
+export const useObjectTypesTranslations = createScreenTranslations(
+  'components',
+  'object_types',
+  objectTypesModules,
+  './screens/object-types/i18n'
+);

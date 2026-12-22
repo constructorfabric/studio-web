@@ -260,27 +260,6 @@ export interface Connection {
   secret_ref?: string | null;
 }
 
-/** How many nodes of a type the graph holds; `capped` means "at least". */
-export interface TypeCount {
-  leaf_id: string;
-  count: number;
-  capped: boolean;
-}
-
-/** One GTS type the graph holds, and what this organization says about it. */
-export interface CatalogType {
-  type_id: string;
-  leaf_id: string;
-  is_abstract: boolean;
-  component: boolean;
-  schema: 'builtin' | 'tenant' | 'none';
-}
-
-/** The types-registry's entities, for their titles. */
-export interface GtsEntityPage {
-  entities?: { gts_id: string; content?: { title?: string } }[];
-}
-
 /** credstore sharing a write may ask for: `tenant` for workspace credentials, `private` for a person's own. */
 export type SecretSharing = 'tenant' | 'private';
 

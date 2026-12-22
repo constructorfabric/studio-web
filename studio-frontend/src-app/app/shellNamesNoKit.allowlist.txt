@@ -17,9 +17,8 @@
 #   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
 
 src-app/app/layout/AvailableScreens.tsx /space                                                        1  # B: a requires_browser property (wave 6)
-src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-components-catalog                 4
+src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-components-catalog                 1  # B: Integrations' repository browser syncs a project's catalogue (a later wave)
 src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-environments                       1
-src-app/mfe_packages/admin-mfe/src/model/objects.ts components                                      3
 src-app/mfe_packages/admin-mfe/src/screens/admin/ProfileSection.tsx /api-docs                       1
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts gitea                                       1
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts model                                         1  # C: a kit manifest's own section, not the assistant's type
