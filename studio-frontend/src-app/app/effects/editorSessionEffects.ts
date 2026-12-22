@@ -14,6 +14,7 @@
 // @cpt-dod:cpt-studiofrontend-dod-editor-bridge-file:p1
 // @cpt-dod:cpt-studiofrontend-dod-editor-bridge-component:p1
 
+import { chooseSize, cancelSizeChoice } from '@/app/mfe/sessionSizeChoice';
 import { apiRegistry, eventBus, type AuthSession, type FrontXApp } from '@gears-frontx/react';
 import {
   AccountsApiService,
@@ -403,7 +404,11 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     try {
       // @cpt-dod:cpt-studiofrontend-dod-editor-session-per-project:p1
       // The session is the project's (backend, 2026-09-29): its tenant id is the workspace id.
-      session = await sessions().launch.fetch({ workspace_id: projectId, repos: read.repos });
+      const sizes = await sessions().sizes?.({ id: projectId }).fetch({ staleTime: 0 });
+      if (superseded()) return null;
+      const size = sizes?.items.length ? await chooseSize(sizes.items) : undefined;
+      if (superseded()) return null;
+      session = await sessions().launch.fetch({ workspace_id: projectId, repos: read.repos, ...(size ? { size } : {}) });
     } catch (error) {
       return { ready: false, failure: launchRefusal(error) };
     }
@@ -563,6 +568,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
 
   const abandon = (): void => {
     generation += 1;
+    cancelSizeChoice();
     inFlight = false;
     runPhase = () => undefined;
     stopWait?.();
@@ -588,6 +594,8 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     void (async () => {
       try {
         const { repos } = await readSources(projectId, orgId);
+        const sizes = await sessions().sizes?.({ id: projectId }).fetch({ staleTime: 0 });
+        if (sizes?.items.length) return;
         await sessions().launch.fetch({ workspace_id: projectId, repos });
       } catch (error) {
         console.info('[editor-session] background start skipped:', errorMessage(error));
