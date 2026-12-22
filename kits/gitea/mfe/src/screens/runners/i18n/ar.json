@@ -41,5 +41,14 @@
   "state_starting": "مسجَّل، لم يبدأ العمل بعد",
   "state_absent": "غير منشأ",
   "state_registered": "المسجَّل: {count}",
-  "state_namespace": "مساحة الأسماء {namespace}"
+  "state_namespace": "مساحة الأسماء {namespace}",
+  "provision_hint": "يمكن توفير مشغّل فقط للمؤسسات التي تستخدم Gitea Actions (gitea-actions) للتكامل المستمر.",
+  "settings_needed": "اضبط إعدادات المشغّل أعلاه لتفعيل التوفير.",
+  "provision": "توفير",
+  "reprovision": "إعادة التوفير",
+  "provisioning": "جارٍ التوفير…",
+  "remove": "إزالة",
+  "remove_confirm": "هل تريد إزالة مشغّل مؤسسة {name} وإلغاء تسجيلاته؟",
+  "remove_yes": "إزالة المشغّل",
+  "removing": "جارٍ الإزالة…"
 }

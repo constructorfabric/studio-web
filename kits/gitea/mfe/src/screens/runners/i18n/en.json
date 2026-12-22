@@ -41,5 +41,14 @@
   "state_starting": "registered, not running yet",
   "state_absent": "not provisioned",
   "state_registered": "registered: {count}",
-  "state_namespace": "namespace {namespace}"
+  "state_namespace": "namespace {namespace}",
+  "provision_hint": "Only organizations that use Gitea Actions (gitea-actions) for CI can provision a runner.",
+  "settings_needed": "Configure runner settings above to enable provisioning.",
+  "provision": "Provision",
+  "reprovision": "Re-provision",
+  "provisioning": "Provisioning…",
+  "remove": "Remove",
+  "remove_confirm": "Remove the runner for {name} and revoke its registrations?",
+  "remove_yes": "Remove runner",
+  "removing": "Removing…"
 }
