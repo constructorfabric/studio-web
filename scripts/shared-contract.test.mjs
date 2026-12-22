@@ -69,7 +69,7 @@ test("the shell is built with a version of each singleton inside the contract's 
     assert.ok(
       satisfies(version, SHARED_SINGLETONS[module]),
       `the shell is built with ${module} ${version}, outside the contract's ${SHARED_SINGLETONS[module]}: ` +
-        'move the range to the new line in shell-sdk/contract.js (a new major of the shell SDK) or pin the old version',
+        'move the range to the new line in shell-sdk/contract.js (a new major of the shell SDK, or a new minor while 0.x) or pin the old version',
     );
   }
 });

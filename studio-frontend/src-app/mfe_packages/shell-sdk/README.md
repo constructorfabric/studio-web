@@ -107,5 +107,6 @@ version adds its section there.
 Each SDK version comes from one Studio commit. Its `kit-sdk.json` names that
 Studio's `studio_version` and `kit_api`, and a kit built against it names
 `studio_range` in its `kit.json`. A Studio release whose shell changes the
-contract publishes a new major of the SDK. A kit moves to that major and
-widens or moves its `studio` range in the same change.
+contract publishes a new major of the SDK (a new minor while 0.x). A kit
+moves to that version and widens or moves its `studio` range in the same
+change.
