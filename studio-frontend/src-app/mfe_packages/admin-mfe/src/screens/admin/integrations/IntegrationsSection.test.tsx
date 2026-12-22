@@ -166,17 +166,16 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Integrations: the list', () => {
-  it('leaves what deploys with a cluster to a kit: an anchor below the list, and no read of its own', async () => {
+  it('leaves what deploys with a cluster to a kit: no Used by column of dashes, an anchor below the list', async () => {
     serve({
       storedConnections: read('storedConnections', {
         items: [connection({}), connection({ id: 'k1', provider: 'kubernetes', label: 'Prod cluster' })],
       }),
     });
     render(<IntegrationsSection />);
-    const cluster = await row('Prod cluster');
-    // The core says nothing of a cluster's environments: the kit does, below the list.
-    expect(within(cluster).getAllByText('—').length).toBeGreaterThan(0);
-    expect(cluster.textContent).not.toContain('int_used');
+    await row('Prod cluster');
+    // Nothing listed is a kind the core says what uses: no column at all.
+    expect(screen.queryByText('int_col_used')).toBeNull();
     const below = document.querySelector('[data-connections-content]') as HTMLElement;
     const anchor = below.querySelector('[data-kit-content-anchor]') as HTMLElement;
     expect(anchor.dataset.kitContentAnchor).toBe('admin.connections.content');
@@ -184,6 +183,25 @@ describe('Integrations: the list', () => {
     const table = document.querySelector('table') as HTMLElement;
     expect(table.compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(calls.some((c) => c.what === 'environments')).toBe(false);
+  });
+
+  it('draws Used by where a gear repository is listed, with a dash for the rest', async () => {
+    serve({
+      connectorProviders: read('connectorProviders', {
+        items: [...PROVIDERS, provider({ provider: 'gear-repo', display_name: 'Gear repository', category: 'gears' })],
+      }),
+      storedConnections: read('storedConnections', {
+        items: [
+          connection({ id: 'g1', provider: 'gear-repo', label: 'Platform gears' }),
+          connection({ id: 'k1', provider: 'kubernetes', label: 'Prod cluster' }),
+        ],
+      }),
+    });
+    render(<IntegrationsSection />);
+    const gears = await row('Platform gears');
+    expect(await screen.findByText('int_col_used')).toBeTruthy();
+    expect(within(gears).getByText('int_used_gear_repos')).toBeTruthy();
+    expect(within(await row('Prod cluster')).queryByText('int_used_gear_repos')).toBeNull();
   });
 
   it('lists the organization’s shared connections, never a person’s own, with each one’s answer', async () => {

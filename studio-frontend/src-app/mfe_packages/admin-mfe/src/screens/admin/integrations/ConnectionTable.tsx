@@ -441,6 +441,8 @@ export function ConnectionTable({
     },
     [categoryOf, t]
   );
+  // Used by is drawn only where the core has something to say in it: a column of dashes says nothing.
+  const usesSaid = connections.some((c) => usedByKind(categoryOf(c.provider)) !== null);
 
   const remove = useCallback(
     (c: StoredConnection) =>
@@ -485,10 +487,10 @@ export function ConnectionTable({
       { id: 'connection', label: t('int_col_connection'), component: ConnectionCell },
       { id: 'kind', label: t('int_col_kind'), component: KindCell, width: 120 },
       { id: 'answers', label: t('int_col_answers'), component: AnswerCell, width: 200 },
-      { id: 'used', label: t('int_col_used'), component: UsedCell, width: 150 },
+      ...(usesSaid ? [{ id: 'used', label: t('int_col_used'), component: UsedCell, width: 150 }] : []),
       { id: 'scope', label: t('int_col_scope'), component: ScopeCell, width: 130 },
     ],
-    [t]
+    [t, usesSaid]
   );
   const filters = useMemo(() => {
     const kinds = kindsPresent ? kindsPresent.split(',') : [];
