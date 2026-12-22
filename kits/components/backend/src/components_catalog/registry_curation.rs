@@ -55,7 +55,24 @@ pub enum RequestStorage {
 }
 
 const REQUEST_TYPE: &str = APPROVAL_REQUEST;
-const REQUEST_KIND: &str = "gear-publication";
+pub(super) const REQUEST_KIND: &str = "gear-publication";
+
+/// The platform's privilege of answering an organization's publication
+/// request (ADR-0042 §4): what the core proves for a curator who answers it
+/// (`reach::answer_approval`), held by the platform's administrators and
+/// the gear curators a platform administrator named, the core's own list
+/// this kit's is handed to (`reach::set_platform_contributors`).
+pub const CURATE_PRIVILEGE: &str = "component.curate";
+
+// The kit declares it (ADR-0079 §4); the core answers for who holds it.
+inventory::submit! {
+    studio_kit_ports::access::PlatformPrivilege {
+        kit: "components",
+        id: CURATE_PRIVILEGE,
+        answers: &[REQUEST_KIND],
+        label: "Answer the organizations' requests to publish a gear",
+    }
+}
 
 pub(super) fn request_need() -> TypeNeed {
     let f = |n: &str, t: &str| (n.to_string(), t.to_string(), String::new());
@@ -227,6 +244,12 @@ impl CatalogService {
         am.get_tenant(ctx, tenant).await.ok().map(|t| t.name)
     }
 
+    /// Whether the queue is the core's, kept in the model: the one a
+    /// curator answers on the core's word (`reach::answer_approval`).
+    pub(super) fn queue_in_model(&self) -> bool {
+        self.request_port().is_some()
+    }
+
     /// The model's port when the queue is kept there.
     fn request_port(&self) -> Option<std::sync::Arc<dyn OrgObjects>> {
         if self.request_storage.get().copied().unwrap_or_default() != RequestStorage::Model {
@@ -354,10 +377,12 @@ impl CatalogService {
     /// Take one entry's request out of the queue; `false` when it had none,
     /// and finding none writes nothing. In the model, on the core's proof
     /// that the caller reaches the requesting organization
-    /// (`OrgObjects::withdraw_approval`): its administrator, or a curator
-    /// answering in it; the caller reaching another organization takes
-    /// nothing out. In the settings record, a write in the root, on a
-    /// platform administrator's proof ([`Self::root_writer`]).
+    /// (`OrgObjects::withdraw_approval`), its administrator's; the caller
+    /// reaching another organization takes nothing out. In a curator's
+    /// answer to that request, on the core's word that they answer it
+    /// (`OrgObjects::close_answered`), the one request it names. In the
+    /// settings record, a write in the root, on a platform administrator's
+    /// proof ([`Self::root_writer`]).
     pub async fn drop_publication_request(
         &self,
         ctx: &SecurityContext,
@@ -368,6 +393,14 @@ impl CatalogService {
             let queue = self.model_requests(ctx, port.as_ref()).await?;
             if !queue.iter().any(|r| same_request(r, organization_id, name)) {
                 return Ok(false);
+            }
+            if let Some(answer) = super::service::answer()
+                && answer.kind() == REQUEST_KIND
+                && answer.organization() == organization_id
+                && answer.key().eq_ignore_ascii_case(name)
+            {
+                port.close_answered(&answer).await?;
+                return Ok(true);
             }
             let organization = self.acting_in(ctx, organization_id).await?;
             port.withdraw_approval(&organization, REQUEST_KIND, name)

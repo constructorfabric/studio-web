@@ -3164,8 +3164,11 @@ pub(super) async fn decide_as(
 ) -> ApiResult<RegistryEntryDto> {
     use super::registry_decisions::Action;
     let action = Action::parse(&input.action);
+    // In a curator's answer, `ctx` is this gear's in the organization that
+    // asked; who decides is the curator (`service::asker`).
+    let asker = super::service::asker(ctx);
     if is_curators_action(action) {
-        if !catalog.may_curate(ctx).await {
+        if !catalog.may_curate(&asker).await {
             return Err(curator_refusal());
         }
     } else if !may_decide(catalog.authority().as_deref(), ctx).await {
@@ -3221,7 +3224,7 @@ pub(super) async fn decide_as(
         }
         return Ok(published);
     }
-    let by = catalog.decider(ctx).await;
+    let by = catalog.decider(&asker).await;
     let (entry, decisions) = match catalog
         .service
         .decide_registry(ctx, name, &input, &by)

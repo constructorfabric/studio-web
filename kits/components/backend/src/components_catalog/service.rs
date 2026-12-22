@@ -24,7 +24,7 @@ use super::gts::{self, GtsEdge, GtsNode};
 use super::registry::RepoWalk;
 use super::repo_enrich::{RepoEnricher, RepoGear, RepoMode};
 use super::roadmap::{self, RoadmapSource};
-use studio_kit_ports::reach::{Reached, RunReach};
+use studio_kit_ports::reach::{ApprovalAnswer, Reached, RunReach};
 use studio_kit_ports::repositories::Repositories;
 use studio_kit_ports::tasks::SyncReporter;
 
@@ -459,6 +459,36 @@ pub(super) async fn as_run<F: std::future::Future>(run: Option<RunReach>, work: 
     }
 }
 
+tokio::task_local! {
+    /// The curator's answer this work is done for, when it answers an open
+    /// request of the platform's queue: the core's word that the caller
+    /// answers it (`reach::answer_approval`). What it reads and writes in the
+    /// organization that asked is this gear's, as itself
+    /// (`reach::reach_answering`), never the curator's; what it does in the
+    /// platform's tier is the curator's own.
+    static ANSWERING: ApprovalAnswer;
+}
+
+/// Do `work` as the answer `answer` ([`CatalogService::acting_in`]).
+pub(super) async fn answering<F: std::future::Future>(
+    answer: ApprovalAnswer,
+    work: F,
+) -> F::Output {
+    ANSWERING.scope(answer, work).await
+}
+
+/// The answer this work is done for, if it is one.
+pub(super) fn answer() -> Option<ApprovalAnswer> {
+    ANSWERING.try_with(Clone::clone).ok()
+}
+
+/// Who asks for this work: the curator answering, else `ctx`. The platform's
+/// tier is read and written as them; the organization that asked, as this
+/// gear ([`CatalogService::acting_in`]).
+pub(super) fn asker(ctx: &SecurityContext) -> SecurityContext {
+    answer().map_or_else(|| ctx.clone(), |a| a.caller().clone())
+}
+
 pub struct CatalogService {
     crates: CratesIoClient,
     pub(super) sink: Arc<dyn CatalogSink>,
@@ -545,6 +575,11 @@ impl CatalogService {
     ///   for and its projects).
     /// - In the platform's root, a platform administrator's
     ///   (`reach::reach_platform`): what writes the platform's tier.
+    /// - In a curator's answer to an organization's request ([`answering`]),
+    ///   for the work done as this gear there: in that organization and the
+    ///   tenants under it, this gear as itself while the request is open
+    ///   (`reach::reach_answering`); in the root, the curator's own proof, a
+    ///   platform administrator's.
     /// - Otherwise `tenant` reached as `ctx` (`reach::reach`).
     ///
     /// A refusal stays one (`NotReached::Refused` in the error's chain): no
@@ -566,6 +601,23 @@ impl CatalogService {
                 .map_err(anyhow::Error::new);
         }
         let hub = hub.ok_or_else(not_running)?;
+        // The curator's own context (`asker`) reaches as theirs does.
+        if let Some(answer) = answer()
+            && ctx.subject_id() != answer.caller().subject_id()
+        {
+            let reached = if tenant == super::tiers::PLATFORM_TENANT {
+                studio_kit_ports::reach::reach_platform(hub, answer.caller()).await
+            } else {
+                studio_kit_ports::reach::reach_answering(
+                    hub,
+                    &answer,
+                    super::model_types::GEAR,
+                    tenant,
+                )
+                .await
+            };
+            return reached.map_err(anyhow::Error::new);
+        }
         let reached = if tenant == super::tiers::PLATFORM_TENANT {
             studio_kit_ports::reach::reach_platform(hub, ctx).await
         } else {
@@ -696,7 +748,10 @@ impl CatalogService {
             .hub
             .get()
             .ok_or_else(|| anyhow::anyhow!("the core's reachability check is not running"))?;
-        let within = self.reach(ctx).await?;
+        // In a curator's answer, on the curator's own proof of where they
+        // are: the organization that asked is this gear's, not theirs.
+        let asker = asker(ctx);
+        let within = self.reach(&asker).await?;
         studio_kit_ports::reach::as_gear_reading_root(hub, &within, super::model_types::GEAR)
             .await
             .map_err(anyhow::Error::new)

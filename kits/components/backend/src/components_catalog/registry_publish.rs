@@ -92,6 +92,11 @@ pub enum PublishError {
     /// named, writes into the platform's gear repositories
     /// (`reach::contribute_to_platform`, ADR-0079 Amendment 4).
     NotAContributor,
+    /// The platform has no gear repository, and its catalogue source is
+    /// written through the root's own connection, on the root's proof: a
+    /// platform administrator's (`reach::reach_platform`). A curator who is
+    /// not one contributes into a gear repository only.
+    SourceIsTheAdministrators,
     /// The directory holds no file to give.
     Empty {
         path: String,
@@ -137,6 +142,10 @@ impl std::fmt::Display for PublishError {
             Self::NotAContributor => write!(
                 f,
                 "only a platform administrator, or a gear curator a platform administrator named, writes into the platform's gear repositories"
+            ),
+            Self::SourceIsTheAdministrators => write!(
+                f,
+                "the platform has no gear repository a curator contributes to: a platform administrator publishes through its catalogue source, or adds a gear repository on Platform › Sources"
             ),
             Self::Empty { path } => write!(f, "`{path}` holds no file to give"),
             Self::TooLarge { files, bytes } => write!(
@@ -805,10 +814,11 @@ impl CatalogService {
     }
 }
 
-/// The core's word that the caller (`ctx`) contributes to the platform's
-/// gear repositories: a platform administrator, or a gear curator in the
-/// core's own list (`reach::contribute_to_platform`, ADR-0079 Amendment 4).
-/// Anybody else is refused, not failed.
+/// The core's word that the caller (`ctx`, or the curator whose answer this
+/// is: `service::asker`) contributes to the platform's gear repositories: a
+/// platform administrator, or a gear curator in the core's own list
+/// (`reach::contribute_to_platform`, ADR-0079 Amendment 4). Anybody else is
+/// refused, not failed.
 async fn platform_contribution(
     service: &CatalogService,
     ctx: &SecurityContext,
@@ -819,7 +829,7 @@ async fn platform_contribution(
             "the core's reachability check is not running"
         ))
     })?;
-    studio_kit_ports::reach::contribute_to_platform(hub, ctx)
+    studio_kit_ports::reach::contribute_to_platform(hub, &super::service::asker(ctx))
         .await
         .map_err(|e| match e {
             NotReached::Refused(_) => PublishFailure::Refused(PublishError::NotAContributor),
@@ -861,20 +871,29 @@ async fn contribute_to(
     })
 }
 
-/// The core's proof of the platform's root for the caller (`ctx`): a
-/// platform administrator's (`reach::reach_platform`, ADR-0079 Amendment 4),
-/// for the platform's catalogue source. Anybody else is refused, not failed.
+/// The core's proof of the platform's root for the caller (`ctx`, or the
+/// curator whose answer this is: `service::asker`): a platform
+/// administrator's (`reach::reach_platform`, ADR-0079 Amendment 4), for the
+/// platform's catalogue source. Anybody else is refused, not failed: a
+/// curator answering a request, who contributes into a gear repository only
+/// ([`PublishError::SourceIsTheAdministrators`]), and anybody else as not a
+/// contributor.
 async fn platform_reached(
     service: &CatalogService,
     ctx: &SecurityContext,
 ) -> Result<studio_kit_ports::reach::Reached, PublishFailure> {
+    let refused = if super::service::answer().is_some() {
+        PublishError::SourceIsTheAdministrators
+    } else {
+        PublishError::NotAContributor
+    };
     service
-        .acting_in(ctx, super::tiers::PLATFORM_TENANT)
+        .acting_in(&super::service::asker(ctx), super::tiers::PLATFORM_TENANT)
         .await
         .map_err(
             |e| match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
                 Some(studio_kit_ports::reach::NotReached::Refused(_)) => {
-                    PublishFailure::Refused(PublishError::NotAContributor)
+                    PublishFailure::Refused(refused)
                 }
                 _ => PublishFailure::Failed(e),
             },

@@ -107,7 +107,7 @@ pub(super) async fn list_publication_requests(
 }
 
 /// The requesting organization. Not `OrgCtx`: a curator need not be one of
-/// its members, and acts in it for this one answer only.
+/// its members, and never acts in it; the answer is this gear's there.
 #[derive(Debug, serde::Deserialize)]
 pub(super) struct RequestingOrganization {
     pub(super) organization_id: Uuid,
@@ -136,42 +136,87 @@ pub(super) async fn decide_publication_request(
     if !catalog.may_curate(&ctx).await {
         return Err(curator_refusal());
     }
-    if catalog
+    let no_request = || {
+        StudioComponentsCatalogError::not_found(format!(
+            "no open publication request for `{name}` from organization {organization_id}"
+        ))
+        .with_resource(name.clone())
+        .create()
+    };
+    let Some(request) = catalog
         .service
         .publication_request(&ctx, organization_id, &name)
         .await
         .map_err(internal)?
-        .is_none()
-    {
-        return Err(StudioComponentsCatalogError::not_found(format!(
-            "no open publication request for `{name}` from organization {organization_id}"
-        ))
-        .with_resource(name)
-        .create());
-    }
-    // Recorded on the organization's own entry, as the decisions route
-    // would: the curator acts in the organization for this one answer, on
-    // the core's proof that they reach it (ADR-0079 Amendment 3).
-    let org_ctx = match catalog.service.acting_in(&ctx, organization_id).await {
-        Ok(reached) => reached.acting().clone(),
-        Err(e) => {
-            return Err(
-                match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
-                    Some(studio_kit_ports::reach::NotReached::Refused(_)) => {
-                        StudioComponentsCatalogError::not_found(format!(
-                            "there is no organization {organization_id} for this caller"
-                        ))
-                        .with_resource(organization_id.to_string())
-                        .create()
-                    }
-                    _ => internal(e),
-                },
-            );
-        }
+    else {
+        return Err(no_request());
     };
-    decide_as(&catalog, &org_ctx, &name, decision_input(body))
-        .await
-        .map(Json)
+    // A queue kept in the platform's settings record (`RequestStorage::
+    // Settings`) is not the core's: answered on the caller's own proof of
+    // the organization, as before (a platform administrator's).
+    if !catalog.service.queue_in_model() {
+        let org_ctx = match catalog.service.acting_in(&ctx, organization_id).await {
+            Ok(reached) => reached.acting().clone(),
+            Err(e) => {
+                return Err(
+                    match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
+                        Some(studio_kit_ports::reach::NotReached::Refused(_)) => {
+                            StudioComponentsCatalogError::not_found(format!(
+                                "there is no organization {organization_id} for this caller"
+                            ))
+                            .with_resource(organization_id.to_string())
+                            .create()
+                        }
+                        _ => internal(e),
+                    },
+                );
+            }
+        };
+        return decide_as(&catalog, &org_ctx, &name, decision_input(body))
+            .await
+            .map(Json);
+    }
+    // The core's word that the caller answers this open request (ADR-0079
+    // Amendment 3): a platform administrator, or a curator a platform
+    // administrator named, on the platform privilege this kit declares
+    // (`CURATE_PRIVILEGE`). The curator need not reach the organization:
+    // the answer is recorded on the organization's own entry by this gear,
+    // as itself, while the request is open (`reach::reach_answering`), and
+    // the core takes the request out of the queue.
+    let answer = match studio_kit_ports::reach::answer_approval(
+        &catalog.hub,
+        &ctx,
+        super::super::registry_curation::REQUEST_KIND,
+        organization_id,
+        &request.name,
+    )
+    .await
+    {
+        Ok(answer) => answer,
+        Err(studio_kit_ports::reach::NotReached::Refused(tenant)) if tenant == organization_id => {
+            return Err(no_request());
+        }
+        Err(studio_kit_ports::reach::NotReached::Refused(_)) => return Err(curator_refusal()),
+        Err(e) => return Err(internal(anyhow::Error::new(e))),
+    };
+    let org_ctx = match studio_kit_ports::reach::reach_answering(
+        &catalog.hub,
+        &answer,
+        super::super::model_types::GEAR,
+        organization_id,
+    )
+    .await
+    {
+        Ok(reached) => reached.acting().clone(),
+        Err(studio_kit_ports::reach::NotReached::Refused(_)) => return Err(no_request()),
+        Err(e) => return Err(internal(anyhow::Error::new(e))),
+    };
+    super::super::service::answering(
+        answer,
+        decide_as(&catalog, &org_ctx, &name, decision_input(body)),
+    )
+    .await
+    .map(Json)
 }
 
 pub(super) async fn list_curators(

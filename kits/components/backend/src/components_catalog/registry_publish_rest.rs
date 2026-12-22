@@ -119,6 +119,10 @@ pub(super) fn publish_problem(e: PublishError) -> CanonicalError {
         PublishError::NotAContributor => StudioComponentsCatalogError::permission_denied()
             .with_reason("PLATFORM_CONTRIBUTOR_REQUIRED")
             .create(),
+        PublishError::SourceIsTheAdministrators => precondition(
+            "platform".to_owned(),
+            "PLATFORM_NO_GEAR_REPOSITORY_FOR_CURATORS",
+        ),
         PublishError::Empty { path } => precondition(path, "REGISTRY_NOTHING_TO_GIVE"),
         PublishError::TooLarge { .. } => {
             precondition("occurrence".to_owned(), "REGISTRY_GEAR_TOO_LARGE")
@@ -158,7 +162,9 @@ pub(super) async fn publish(
         return Ok(Json(dto));
     }
     let contributions = catalog.contributions()?;
-    let by = catalog.decider(ctx).await;
+    let by = catalog
+        .decider(&crate::components_catalog::service::asker(ctx))
+        .await;
     match catalog
         .service
         .publish_registry(ctx, name, input, &by, &files, contributions.as_ref())
