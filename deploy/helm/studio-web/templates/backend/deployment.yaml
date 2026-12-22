@@ -298,30 +298,7 @@ spec:
             # Private-network hosts a connection may name (a self-hosted GitLab).
             - name: STUDIO_CONNECTOR_PRIVATE_HOSTS
               value: {{ join "," ((.Values.backend.connections).privateHosts | default list) | quote }}
-            {{- with .Values.backend.installationGit }}
-            {{- if .enabled }}
-            {{- if not .existingSecret }}
-            {{- fail "backend.installationGit.existingSecret is required when backend.installationGit.enabled" }}
-            {{- end }}
-            # The installation Git, seeded from its Secret at every start
-            # (ADR-0087). Every key optional: the backend seeds nothing
-            # without an address and a token.
-            - name: STUDIO_INSTALLATION_GIT_KIND
-              value: {{ .kind | default "gitea" | quote }}
-            - name: STUDIO_INSTALLATION_GIT_URL
-              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: {{ .urlKey | default "url" }}, optional: true } }
-            - name: STUDIO_INSTALLATION_GIT_TOKEN
-              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: {{ .tokenKey | default "token" }}, optional: true } }
-            - name: STUDIO_INSTALLATION_GIT_USERNAME
-              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: {{ .usernameKey | default "username" }}, optional: true } }
-            - name: STUDIO_INSTALLATION_GIT_PASSWORD
-              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: {{ .passwordKey | default "password" }}, optional: true } }
-            - name: STUDIO_INSTALLATION_GIT_ADMIN_TOKEN
-              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: {{ .adminTokenKey | default "admin_token" }}, optional: true } }
-            - name: STUDIO_INSTALLATION_GIT_ORG
-              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: {{ .orgKey | default "org" }}, optional: true } }
-            {{- end }}
-            {{- end }}
+            {{- include "studio-web.kitEnv" (list . "connections") }}
             - name: STUDIO_EMBEDDING_PROVIDER
               value: {{ .Values.backend.embedding.provider | quote }}
             - name: STUDIO_EMBED_BASE_URL
@@ -360,57 +337,7 @@ spec:
             - name: STUDIO_SERVICE_SUBJECT
               value: {{ . | quote }}
             {{- end }}
-            {{- if .Values.backend.artifactClone.enabled }}
-            # The root of the project checkouts when STUDIO_WORKSPACES_ROOT
-            # is unset (`{root}/{project_id}/{dir}`, whole history), and of
-            # the legacy shallow clones. Unset too, a sync falls back to the
-            # connector's tree API — metadata with no file content.
-            - name: STUDIO_ARTIFACT_WORKDIR
-              value: {{ .Values.backend.artifactClone.mountPath | quote }}
-            {{- end }}
-            {{- with .Values.backend.gearbox }}
-            {{- if .enabled }}
-            # Turns on the Gearbox engine (product/gearbox.rs): the
-            # gear catalogue, product previews and the corpus relay.
-            - name: STUDIO_GEARBOX_WORKDIR
-              value: {{ .mountPath | quote }}
-            - name: STUDIO_GEARBOX_CORPUS_URL
-              value: {{ required "backend.gearbox.corpusUrl: name the platform's gear corpus (ADR-0042)" .corpusUrl | quote }}
-            {{- with .corpusRef }}
-            - name: STUDIO_GEARBOX_CORPUS_REF
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with .corpusId }}
-            - name: STUDIO_GEARBOX_CORPUS_ID
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with .refreshSecs }}
-            - name: STUDIO_GEARBOX_REFRESH_SECS
-              value: {{ . | quote }}
-            {{- end }}
-            {{- end }}
-            {{- end }}
-            # Where a product's frontend starts (product/frontx.rs); unset is
-            # FrontX's own templates.
-            {{- with .Values.backend.frontx.shellTemplate }}
-            - name: STUDIO_FRONTX_SHELL_TEMPLATE
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with .Values.backend.frontx.source }}
-            - name: STUDIO_FRONTX_SOURCE
-              value: {{ . | quote }}
-            {{- end }}
-            # A model gateway's hosts; unset offers none.
-            {{- with .Values.backend.llmGateway.hosts }}
-            - name: STUDIO_LLM_GATEWAY_HOSTS
-              value: {{ . | quote }}
-            {{- end }}
-            # The installation's OpenAI-compatible gateways (llm_proxy); unset
-            # offers none.
-            {{- if .Values.backend.llmGateways }}
-            - name: STUDIO_LLM_GATEWAYS
-              value: {{ include "studio-web.llmGateways" . | quote }}
-            {{- end }}
+            {{- include "studio-web.kitEnv" (list . "identity") }}
             # The kit catalogue (kit_registry); unset is the official shelf
             # Studio ships (studio-backend/shelves/official.json).
             {{- with .Values.backend.kitCatalogue }}
@@ -439,10 +366,7 @@ spec:
             - name: STUDIO_NODE_NAME
               valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
             {{- end }}
-            # Repository syncs at once; config/k8s.yaml expands it into the
-            # artifact-ingest gear's `ingest.parallel`.
-            - name: STUDIO_INGEST_PARALLEL
-              value: {{ .Values.backend.ingest.parallel | default 1 | quote }}
+            {{- include "studio-web.kitEnv" (list . "workspaces") }}
             # OpenTelemetry switches. The backend config expands these textually
             # into its `opentelemetry` block before parsing the YAML, so "true"
             # here becomes a real boolean there — which is why they are plain
@@ -457,34 +381,7 @@ spec:
             # so each backend process pushes its own metric series.
             - name: STUDIO_POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
-            # The builder by digest (ADR-0062 §1), never this server's image:
-            # empty takes the one the backend image was published with
-            # (STUDIO_BUILDER_IMAGE_BUILT, baked by CI).
-            - name: STUDIO_BUILDER_IMAGE
-              value: {{ .Values.backend.builds.builderImage | quote }}
-            - name: STUDIO_BUILDKIT_IMAGE
-              value: {{ .Values.backend.builds.buildkitImage | quote }}
-            {{- /* The build Job's BuildKit container: each rendered only when
-                   set, so an installation that sets none keeps the backend's
-                   defaults (2 CPU / 4Gi asked, 6 CPU / 10Gi at most). */}}
-            {{- with .Values.backend.builds.resources }}
-            {{- with (.requests | default dict).cpu }}
-            - name: STUDIO_BUILD_CPU_REQUEST
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with (.requests | default dict).memory }}
-            - name: STUDIO_BUILD_MEMORY_REQUEST
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with (.limits | default dict).cpu }}
-            - name: STUDIO_BUILD_CPU_LIMIT
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with (.limits | default dict).memory }}
-            - name: STUDIO_BUILD_MEMORY_LIMIT
-              value: {{ . | quote }}
-            {{- end }}
-            {{- end }}
+            {{- include "studio-web.kitEnv" (list . "telemetry") }}
             - name: STUDIO_SESSION_ENABLED
               value: {{ .Values.backend.sessions.enabled | quote }}
             # IDE only from Construct Browser (backend.sessions.requireConstructBrowser),
@@ -493,18 +390,7 @@ spec:
               value: {{ or .Values.backend.sessions.requireConstructBrowser .Values.backend.requireConstructBrowser | default false | quote }}
             - name: STUDIO_REQUIRES_CONSTRUCT
               value: {{ .Values.backend.requireConstructBrowser | default false | quote }}
-            {{- with .Values.backend.tokenFactory }}
-            {{- if .baseUrl }}
-            # DEPRECATED values (backend.tokenFactory): read by the backend as
-            # one llmGateways entry of id token-factory. Use llmGateways.
-            - name: STUDIO_TOKEN_FACTORY_BASE_URL
-              value: {{ .baseUrl | quote }}
-            - name: STUDIO_TOKEN_FACTORY_MODEL
-              value: {{ .model | default "" | quote }}
-            - name: STUDIO_TOKEN_FACTORY_STAGING_TLS
-              value: {{ .stagingTls | default false | quote }}
-            {{- end }}
-            {{- end }}
+            {{- include "studio-web.kitEnv" (list . "browser") }}
             # The session Pods pull with the release's first pull secret.
             - name: STUDIO_SESSION_IMAGE_PULL_SECRET
               value: {{ (first (default (list) .Values.imagePullSecrets) | default dict).name | default "" | quote }}
@@ -616,57 +502,7 @@ spec:
             # each call on the person's own key (profile or AI connection).
             - name: STUDIO_LLM_API_KEY
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: llm_api_key } }
-            # External spec-quality detector bearer secret. Optional keeps the
-            # backend bootable in environments where analysis is intentionally
-            # disabled; the gear returns a clear configuration error instead.
-            - name: STUDIO_SPEC_QUALITY_API_KEY
-              valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: spec_quality_api_key, optional: true } }
-            # Its address (backend.specQuality.baseUrl). Unset, the detectors
-            # are off, whatever the Secret holds.
-            {{- with (.Values.backend.specQuality | default dict).baseUrl }}
-            - name: STUDIO_SPEC_QUALITY_BASE_URL
-              value: {{ . | quote }}
-            {{- end }}
-            # Constructor Insight instance token (analytics over its ClickHouse
-            # warehouse — the Components page reads per-gear delivery metrics
-            # through it). Optional in the same way: without it the gear reports
-            # itself unconfigured and every call answers 503, rather than the
-            # pod failing to start. The host is in config/k8s.yaml, so only the
-            # credential comes from the Secret.
-            - name: STUDIO_INSIGHT_API_KEY
-              valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: insight_api_key, optional: true } }
-            # The gears-matcher service (gear matches, studio-product): its
-            # in-cluster address and the shared secret it takes. Both optional:
-            # without either, gear matches answer 503 and nothing else changes.
-            - name: STUDIO_GEARS_MATCHER_URL
-              value: {{ .Values.backend.gearsMatcher.url | default "" | quote }}
-            - name: STUDIO_GEARS_MATCHER_SECRET
-              valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: gears_matcher_secret, optional: true } }
-            # The spec-graph service (studio-spec-graph): its address, its key
-            # (secret key spec_graph_secret), and the gateway address it clones
-            # projects' sources through. With specGraph.enabled the service runs
-            # in this release and each one defaults to it (templates/spec-graph).
-            {{- $sg := .Values.specGraph | default dict }}
-            {{- $sgUrl := "" }}{{ $sgGit := "" }}{{ $sgSubject := "" }}
-            {{- if $sg.enabled }}
-            {{- $sgUrl = include "studio-web.specGraphUrl" . }}
-            {{- $sgGit = include "studio-web.specGraphGatewayUrl" . }}
-            {{- $sgSubject = $sg.serviceSubject | default "" }}
-            {{- end }}
-            - name: STUDIO_SPEC_GRAPH_URL
-              value: {{ .Values.backend.specGraph.url | default $sgUrl | quote }}
-            - name: STUDIO_SPEC_GRAPH_GIT_URL
-              value: {{ .Values.backend.specGraph.gitUrl | default $sgGit | quote }}
-            - name: STUDIO_SPEC_GRAPH_SUBJECT
-              value: {{ .Values.backend.specGraph.serviceSubject | default $sgSubject | quote }}
-            {{- if $sg.enabled }}
-            # The same key the service checks: its own Secret's NS_API_KEY.
-            - name: STUDIO_SPEC_GRAPH_SECRET
-              valueFrom: { secretKeyRef: { name: {{ $sg.existingSecret }}, key: NS_API_KEY } }
-            {{- else }}
-            - name: STUDIO_SPEC_GRAPH_SECRET
-              valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: spec_graph_secret, optional: true } }
-            {{- end }}
+            {{- include "studio-web.kitEnv" (list . "keys") }}
             - name: GITHUB_TOKEN
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: github_token, optional: true } }
             - name: STUDIO_LLM_HOST
@@ -710,37 +546,7 @@ spec:
             # which is all of them.
             - name: STUDIO_CREDSTORE_KEY
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: credstore_key, optional: true } }
-            # Constructor Research (ADR-0049). Without api_url the driver is not
-            # registered; without a client id it takes pasted rk- keys only, so the
-            # secret is optional.
-            {{- if .Values.researchEmulator.enabled }}
-            # The Research emulator stands in (docs/research-emulator.md); its
-            # client secret guards nothing, so it is a plain value.
-            {{- $emu := include "studio-web.researchEmulatorUrl" . }}
-            - name: STUDIO_RESEARCH_ISSUER
-              value: {{ printf "%s/idp" $emu | quote }}
-            - name: STUDIO_RESEARCH_CLIENT_ID
-              value: "constructor-studio"
-            - name: STUDIO_RESEARCH_REDIRECT_URI
-              value: {{ include "studio-web.researchRedirectUri" . | quote }}
-            - name: STUDIO_RESEARCH_API_URL
-              value: {{ printf "%s/api/platform-account/v1" $emu | quote }}
-            - name: STUDIO_RESEARCH_CLIENT_SECRET
-              value: {{ .Values.researchEmulator.clientSecret | quote }}
-            {{- else }}
-            {{- with .Values.backend.research }}
-            - name: STUDIO_RESEARCH_ISSUER
-              value: {{ .issuer | default "" | quote }}
-            - name: STUDIO_RESEARCH_CLIENT_ID
-              value: {{ .clientId | default "" | quote }}
-            - name: STUDIO_RESEARCH_REDIRECT_URI
-              value: {{ .redirectUri | default "" | quote }}
-            - name: STUDIO_RESEARCH_API_URL
-              value: {{ .apiUrl | default "" | quote }}
-            {{- end }}
-            - name: STUDIO_RESEARCH_CLIENT_SECRET
-              valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: research_client_secret, optional: true } }
-            {{- end }}
+            {{- include "studio-web.kitEnv" (list . "credstore") }}
             # Keycloak Admin API for invites (keycloak-idp-plugin). Optional:
             # without the secret the plugin self-deprioritizes (invites off).
             {{- if .Values.backend.idpAdmin.baseUrl }}
