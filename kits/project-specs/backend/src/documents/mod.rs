@@ -110,10 +110,22 @@ pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     out
 }
 
-/// The `review_request.*` kinds this gear publishes on `studio-events`, for
-/// the core's check against the events catalogue (`docs/events-catalog.md`).
-pub fn review_event_kinds() -> Vec<&'static str> {
+/// The `review_request.*` kinds this gear publishes on `studio-events`.
+fn review_event_kinds() -> Vec<String> {
     rest::review_event_kinds()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+// Registered for the core's check against the events catalogue
+// (`docs/events-catalog.md`), which names no producer.
+inventory::submit! {
+    studio_kit_ports::events::PublishedKinds {
+        gear: "studio-documents",
+        prefix: "review_request.",
+        kinds: review_event_kinds,
+    }
 }
 
 /// `gears.studio-documents.config`.

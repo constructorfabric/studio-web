@@ -71,7 +71,9 @@
 //!   reads;
 //! - [`events`]: a studio event ([`events::StudioEvent`]) and the
 //!   `studio-events` channel it is published on
-//!   ([`events::StudioEventPublisher`]);
+//!   ([`events::StudioEventPublisher`]); the kinds a kit's gear publishes,
+//!   which it registers for the core's check of the events catalogue
+//!   ([`events::PublishedKinds`]);
 //! - [`derived`]: the derived-view port -- what a gear computes from a
 //!   project's synced repositories and keeps ([`derived::ViewSpec`],
 //!   [`derived::Derive`]), registered, queued and read through the core's

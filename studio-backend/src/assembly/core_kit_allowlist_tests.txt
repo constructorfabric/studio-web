@@ -20,9 +20,6 @@
 #
 #   UPDATE_KIT_ALLOWLIST=1 cargo test --lib assembly::core_kit
 
-api_contract/events.rs ide_kit                                                         3  # B: kits register their event kinds (wave 4)
-api_contract/events.rs project_specs_kit                                               1  # B: kits register their event kinds (wave 4)
-api_contract/events.rs studio-documents                                                2  # B: kits register their event kinds (wave 4)
 assembly/product_tests.rs studio-documents                                             2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 composition_editions_tests.rs assistant                                               13  # C: an edition's kit set
 composition_editions_tests.rs audit                                                   15  # C: an edition's kit set

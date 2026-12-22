@@ -214,8 +214,8 @@ mod tests {
         assert!(succeeded.fields.contains("run_id"), "{succeeded:?}");
         assert_eq!(succeeded.publisher.as_deref(), Some("studio-tasks"));
         assert!(!succeeded.when.is_empty());
-        let decided = &catalogue.kinds["review_request.decided"];
-        assert_eq!(decided.publisher.as_deref(), Some("studio-documents"));
+        let installed = &catalogue.kinds["kit.installed"];
+        assert_eq!(installed.publisher.as_deref(), Some("studio-kits"));
     }
 
     #[test]
@@ -248,55 +248,52 @@ mod tests {
     }
 }
 
-/// The IDE kit's crate (`kits/ide/backend/`, #1201) publishes kinds this
-/// catalogue lists: the ones its sink republishes and the command it sends a
-/// desktop, compiled whatever its features. Its crate cannot read the
-/// catalogue's parser, so the check is here, where the catalogue is.
+/// A kit's crate cannot read the catalogue's parser, so its kinds are checked
+/// here, where the catalogue is: each registers what it publishes under each
+/// prefix (`studio_kit_ports::events::PublishedKinds`), and the catalogue
+/// lists exactly those, each in a section published by the gear that
+/// registers it, whichever kits the build links.
 #[cfg(test)]
-mod ide_kit_tests {
-    use super::{BTreeSet, documented_kinds};
+mod published_kinds_tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
 
-    fn prefixed(prefix: &str, kinds: &[&str]) -> BTreeSet<String> {
-        kinds.iter().map(|k| format!("{prefix}{k}")).collect()
-    }
+    use super::{BTreeSet, documented_kinds, read};
 
     #[test]
-    fn the_ide_kits_kinds_are_the_ones_the_catalogue_lists() {
-        assert_eq!(
-            prefixed("theia.", ide_kit::kinds::REPUBLISHED_KINDS),
-            documented_kinds("theia."),
-            "docs/events-catalog.md and the Theia sink disagree on the `theia.*` kinds"
-        );
-        assert_eq!(
-            prefixed("ide.", ide_kit::kinds::REPUBLISHED_KINDS_V2),
-            documented_kinds("ide."),
-            "docs/events-catalog.md and the IDE sink disagree on the `ide.*` kinds"
-        );
-        assert_eq!(
-            documented_kinds("desktop_session."),
-            BTreeSet::from([ide_kit::kinds::COMMAND_SENT.to_owned()]),
-        );
-    }
-}
-
-/// The Specs kit's crate (`kits/project-specs/backend/`, #1201): its
-/// studio-documents publishes the `review_request.*` kinds this catalogue
-/// lists. Its crate cannot read the catalogue's parser, so the check is
-/// here, where the catalogue is.
-#[cfg(test)]
-mod specs_kit_tests {
-    use super::{BTreeSet, documented_kinds};
-
-    #[test]
-    fn the_review_kinds_are_the_ones_the_catalogue_lists() {
-        let published: BTreeSet<String> = project_specs_kit::documents::review_event_kinds()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        assert_eq!(
-            published,
-            documented_kinds("review_request."),
-            "docs/events-catalog.md and studio-documents disagree on the `review_request.*` kinds"
-        );
+    fn the_kinds_a_kit_registers_are_the_ones_the_catalogue_lists() {
+        let mut by_prefix: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<String>)> = BTreeMap::new();
+        for registered in studio_kit_ports::events::published_kinds() {
+            let (gears, kinds) = by_prefix.entry(registered.prefix).or_default();
+            gears.insert(registered.gear);
+            kinds.extend((registered.kinds)());
+        }
+        let catalogue =
+            read(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap_or_else(|e| panic!("{e}"));
+        for registered in studio_kit_ports::events::published_kinds() {
+            for kind in (registered.kinds)() {
+                let publisher = catalogue
+                    .kinds
+                    .get(&kind)
+                    .and_then(|k| k.publisher.as_deref());
+                assert_eq!(
+                    publisher,
+                    Some(registered.gear),
+                    "docs/events-catalog.md and `{}` disagree on who publishes `{kind}`",
+                    registered.gear
+                );
+            }
+        }
+        for (prefix, (gears, kinds)) in by_prefix {
+            assert!(
+                prefix.ends_with('.') && kinds.iter().all(|k| k.starts_with(prefix)),
+                "{gears:?} register under `{prefix}` a kind that does not start with it: {kinds:?}"
+            );
+            assert_eq!(
+                kinds,
+                documented_kinds(prefix),
+                "docs/events-catalog.md and {gears:?} disagree on the `{prefix}*` kinds"
+            );
+        }
     }
 }
