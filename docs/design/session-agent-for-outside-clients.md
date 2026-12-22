@@ -18,7 +18,9 @@ lifecycle, the audit and the MCP tools. The decision is
 [ADR-0094](../adr/0094-an-outside-client-drives-the-sessions-agent-through-studio.md).
 
 Facts about OpenCode and ACP carry the version and the source they were read
-from; facts about Studio carry the file. Nothing here was run on a stand.
+from; facts about Studio carry the file. Nothing here was run on a stand,
+except the locked shell of [§3.4](#34-the-boundary-around-the-agent), which
+was tried on a local Compose stack running the glasshouse edition.
 
 ## Table of Contents
 
@@ -154,7 +156,32 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
 - the guard plugin (`theia/studio/opencode/glasshouse-guard/index.js`), which
   re-checks every tool call in code, refuses chained shell commands, keeps
   `package.json` scripts, strips secret-looking variables from the shell, and
-  tells the model in the system context what is blocked.
+  tells the model in the system context what is blocked;
+- the locked shell: an allowed command still runs the project's own scripts,
+  so where the kernel has Landlock (5.13+) and the image has Python 3, the
+  guard sets OpenCode's `SHELL` to `glasshouse-guard/shell/bash`, which runs
+  `landlock.py --shell`. The launcher restricts itself, then runs bash:
+  - a command may write ordinary files in the workspace, a private scratch
+    folder (`TMPDIR`, `XDG_CACHE_HOME` and npm's cache point there) and
+    `/dev`; the protected paths, `.git`, `/app`, the home folder and `/tmp`
+    are read-only for it and for everything it starts;
+  - the launcher is a child subreaper, and ends every process the command
+    started when it ends;
+  - if the lock cannot be applied, the command does not run (exit 126);
+  - Landlock grants rights per folder, so a new protected file in a folder
+    that had none (`src/AGENTS.md`) can still be created. After each command
+    the guard moves such entries to `glasshouse-quarantine/` beside the audit
+    file and tells the agent; nothing is deleted;
+  - commands cannot create or remove entries at the workspace's top level,
+    which holds protected files; the guard makes the usual output folders
+    (`node_modules`, `dist`, `build`, `out`, `coverage`, `target`) before a
+    command and removes those left empty;
+  - without Landlock, the guard copies the protected paths before a command
+    and puts them back after it, keeping the changed version in the
+    quarantine, and tells the agent that they are restored, not locked;
+  - the lock covers files. Network access and signals need newer Landlock
+    versions (Linux 6.7 and 6.12); the IDE's and the server's processes run as
+    the same user in the same container.
 
 The boundary governs what the **agent** may do. It does not govern what a
 **client of the agent's server** may ask the server for: the server's own
@@ -597,7 +624,9 @@ effort — it finds spans that match files, not paraphrases — and the audit
 
 **The loopback server.** The server OpenChamber starts for the IDE listens on
 loopback, and so would the fallback driver's, in a Pod where an allowed script
-runs the project's own code. `opencode acp` opens no port of its own (OpenCode
+runs the project's own code; the locked shell of
+[§3.4](#34-the-boundary-around-the-agent) limits that code's writes, not its
+connections. `opencode acp` opens no port of its own (OpenCode
 2's documentation; checked in [spike S3](#102-spikes)). The fallback driver's
 server always has a password only the host knows; [spike S1](#102-spikes)
 confirms the IDE's server is started the same way.
@@ -834,6 +863,8 @@ Listed apart, for Construct's own repository.
   `theia/studio/src/node/agent-runs.ts`,
   `theia/studio/src/common/glasshouse-boundary.ts`,
   `theia/studio/opencode/glasshouse-guard/index.js`,
+  `theia/studio/opencode/glasshouse-guard/landlock.py`,
+  `theia/studio/opencode/glasshouse-guard/shell/bash`,
   `deploy/helm/editions/glasshouse.yaml`,
   `deploy/helm/studio-web/templates/backend/sessions-netpol.yaml`,
   `studio-backend/src/studio_session/` (`proxy.rs`, `rest.rs`, `service.rs`,
