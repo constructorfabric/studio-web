@@ -105,6 +105,12 @@ export interface LeveledPresentation {
    */
   landing?: readonly string[];
   /**
+   * The label in the other languages, by language code (`{ ru, ar }`): a
+   * kit's screen brings its own words, so the shell's dictionary names no
+   * kit's screen (`useScreenLabel`).
+   */
+  labels?: Readonly<Record<string, string>>;
+  /**
    * Names a project's status gives what this tab holds beyond the tab's own
    * (`modelTab`, else its route's last segment): a tab the status names by
    * another word, or a step or signal whose evidence is here rather than on

@@ -13,6 +13,8 @@ type TextParams = Record<string, string | number | boolean>;
 export type ScreenText = ((key: string, params?: TextParams) => string) & {
   /** `key_one`, `key_few` or `key_many` by the language's rule, `{count}` filled. */
   count: (key: string, count: number, params?: TextParams) => string;
+  /** The language the text is in, as FrontX's registry set it; absent from a stand-in. */
+  language?: string | null;
 };
 
 const TRANSLATED_LANGUAGES: ReadonlySet<string> = new Set(['en', 'ru', 'ar']);
@@ -41,6 +43,7 @@ export function screenText(
   language: string | null | undefined
 ): ScreenText {
   const text = ((key: string, params?: TextParams) => translate(key, params)) as ScreenText;
+  text.language = language ?? null;
   text.count = (key, count, params) => {
     const values = { ...params, count };
     if (language && FULL_PLURAL_LANGUAGES.has(language)) {

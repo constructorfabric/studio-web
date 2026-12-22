@@ -18,6 +18,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~constructor_studio.mfes.mfe.entry_iframe.v1~constructor_studio.space.mfe.main.v1",
       "presentation": {
         "label": "IDE",
+        "labels": { "ru": "IDE", "ar": "IDE" },
         "icon": "lucide:file-code",
         "route": "/space",
         "order": 25,

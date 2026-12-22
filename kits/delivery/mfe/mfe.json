@@ -40,6 +40,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.infrastructure.mfe.main.v1",
       "presentation": {
         "label": "Infrastructure",
+        "labels": { "ru": "Инфраструктура", "ar": "البنية التحتية" },
         "icon": "lucide:server",
         "route": "/infrastructure",
         "order": 50,
@@ -54,6 +55,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.infrastructure.mfe.research.v1",
       "presentation": {
         "label": "Constructor Research",
+        "labels": { "ru": "Constructor Research", "ar": "Constructor Research" },
         "icon": "lucide:flask-conical",
         "route": "/constructor-research",
         "order": 55,

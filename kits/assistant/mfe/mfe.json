@@ -27,6 +27,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.assistant.mfe.main.v1",
       "presentation": {
         "label": "Studio AI",
+        "labels": { "ru": "Studio AI", "ar": "Studio AI" },
         "icon": "lucide:sparkles",
         "order": 10,
         "kit": "assistant"

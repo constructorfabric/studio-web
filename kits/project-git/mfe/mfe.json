@@ -83,6 +83,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_path.v1",
       "presentation": {
         "label": "Project path",
+        "labels": { "ru": "Путь проекта", "ar": "مسار المشروع" },
         "kit": "project-git",
         "level": "project",
         "order": 5
@@ -94,6 +95,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_languages.v1",
       "presentation": {
         "label": "Languages",
+        "labels": { "ru": "Языки", "ar": "اللغات" },
         "kit": "project-git",
         "level": "project",
         "order": 20
@@ -105,6 +107,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview.v1",
       "presentation": {
         "label": "Recent activity",
+        "labels": { "ru": "Недавняя активность", "ar": "النشاط الأخير" },
         "kit": "project-git",
         "level": "project",
         "order": 30
@@ -116,6 +119,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.main.v1",
       "presentation": {
         "label": "Activity",
+        "labels": { "ru": "Активность", "ar": "النشاط" },
         "icon": "lucide:history",
         "route": "/projects/activity",
         "order": 40,
@@ -130,6 +134,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.artifacts.v1",
       "presentation": {
         "label": "Artifacts",
+        "labels": { "ru": "Артефакты", "ar": "المخرجات" },
         "icon": "lucide:files",
         "route": "/projects/artifacts",
         "order": 20,

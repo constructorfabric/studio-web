@@ -26,6 +26,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.spec_graph.mfe.main.v1",
       "presentation": {
         "label": "Spec graph",
+        "labels": { "ru": "Граф спецификаций", "ar": "رسم المواصفات البياني" },
         "route": "/spec-graph",
         "order": 32,
         "level": "project",

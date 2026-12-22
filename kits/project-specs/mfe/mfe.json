@@ -43,6 +43,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.document_types.mfe.main.v1",
       "presentation": {
         "label": "Document types",
+        "labels": { "ru": "Типы документов", "ar": "أنواع المستندات" },
         "icon": "lucide:file-text",
         "route": "/document-types",
         "order": 50,
@@ -57,6 +58,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.document_types.mfe.specs.v1",
       "presentation": {
         "label": "Specs",
+        "labels": { "ru": "Спецификации", "ar": "المواصفات" },
         "icon": "lucide:file-text",
         "route": "/projects/specs",
         "order": 30,

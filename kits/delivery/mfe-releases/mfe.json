@@ -39,6 +39,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.releases.mfe.main.v1",
       "presentation": {
         "label": "Releases",
+        "labels": { "ru": "Релизы", "ar": "الإصدارات" },
         "icon": "lucide:rocket",
         "route": "/releases",
         "order": 36,
@@ -52,6 +53,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.releases.mfe.overview_deployments.v1",
       "presentation": {
         "label": "Deployments",
+        "labels": { "ru": "Развёртывания", "ar": "عمليات النشر" },
         "kit": "delivery",
         "level": "project",
         "order": 30

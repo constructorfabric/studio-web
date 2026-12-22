@@ -28,6 +28,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.issues.mfe.main.v1",
       "presentation": {
         "label": "Open questions",
+        "labels": { "ru": "Открытые вопросы", "ar": "أسئلة مفتوحة" },
         "icon": "lucide:triangle-alert",
         "route": "/issues",
         "order": 15,

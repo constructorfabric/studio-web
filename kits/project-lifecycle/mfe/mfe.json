@@ -52,6 +52,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.project_templates.mfe.main.v1",
       "presentation": {
         "label": "Project templates",
+        "labels": { "ru": "Шаблоны проектов", "ar": "قوالب المشاريع" },
         "icon": "lucide:layers",
         "route": "/project-templates",
         "order": 40,
@@ -66,6 +67,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.project_templates.mfe.timeline.v1",
       "presentation": {
         "label": "Timeline",
+        "labels": { "ru": "Хронология", "ar": "الخط الزمني" },
         "icon": "lucide:calendar-days",
         "route": "/projects/timeline",
         "order": 50,
@@ -80,6 +82,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.project_templates.mfe.overview_phase.v1",
       "presentation": {
         "label": "Project phase",
+        "labels": { "ru": "Фаза проекта", "ar": "مرحلة المشروع" },
         "kit": "project-lifecycle",
         "level": "project",
         "order": 1

@@ -43,6 +43,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.product.mfe.main.v1",
       "presentation": {
         "label": "Product",
+        "labels": { "ru": "Продукт", "ar": "المنتج" },
         "icon": "lucide:package",
         "route": "/product",
         "order": 34,
@@ -58,6 +59,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.product.mfe.main.v1",
       "presentation": {
         "label": "Components",
+        "labels": { "ru": "Компоненты", "ar": "المكوّنات" },
         "icon": "lucide:boxes",
         "route": "/project-components",
         "order": 35,
@@ -73,6 +75,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.product.mfe.overview.v1",
       "presentation": {
         "label": "What the product is",
+        "labels": { "ru": "Что за продукт", "ar": "ما هو المنتج" },
         "kit": "project-product",
         "level": "project",
         "order": 10

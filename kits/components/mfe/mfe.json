@@ -28,6 +28,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.components.mfe.main.v1",
       "presentation": {
         "label": "Components",
+        "labels": { "ru": "Компоненты", "ar": "المكوّنات" },
         "icon": "lucide:layers",
         "route": "/platform/components",
         "order": 20,
@@ -42,6 +43,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.components.mfe.main.v1",
       "presentation": {
         "label": "Repositories",
+        "labels": { "ru": "Репозитории", "ar": "المستودعات" },
         "icon": "lucide:plug",
         "route": "/platform/repositories",
         "order": 30,
@@ -56,6 +58,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.components.mfe.main.v1",
       "presentation": {
         "label": "Publication requests",
+        "labels": { "ru": "Запросы на публикацию", "ar": "طلبات النشر" },
         "icon": "lucide:package",
         "route": "/platform/publication-requests",
         "order": 40,
@@ -70,6 +73,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.components.mfe.main.v1",
       "presentation": {
         "label": "Components",
+        "labels": { "ru": "Компоненты", "ar": "المكوّنات" },
         "icon": "lucide:package",
         "route": "/components",
         "order": 65,

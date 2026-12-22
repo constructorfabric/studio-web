@@ -13,6 +13,12 @@
           "type": "string",
           "$comment": "Accessible name of the control that opens this surface (e.g. the top bar's search button)"
         },
+        "labels": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "propertyNames": { "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$" },
+          "$comment": "The label in the other languages, by language code ({ \"ru\": …, \"ar\": … }): a kit's screen brings its own words, so the shell's dictionary names no kit's screen. The shell shows the person's language from here, else its own dictionary, else the label as declared."
+        },
         "icon": {
           "type": "string",
           "$comment": "Icon identifier for that control (Iconify name with prefix)"

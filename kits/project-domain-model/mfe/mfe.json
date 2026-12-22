@@ -28,6 +28,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.domain_model.mfe.main.v1",
       "presentation": {
         "label": "Project domain model",
+        "labels": { "ru": "Доменная модель проекта", "ar": "نموذج مجال المشروع" },
         "icon": "lucide:layers",
         "route": "/domain-model",
         "order": 31,

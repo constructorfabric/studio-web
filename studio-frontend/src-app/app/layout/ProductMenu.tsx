@@ -97,7 +97,7 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
               onClick={() => eventBus.emit('app/context/screen/requested', { extensionId: screen.id })}
             >
               <ManifestIcon declared={screen.presentation.icon} />
-              {screenLabel(screen.presentation.label)}
+              {screenLabel(screen.presentation)}
               {mounted?.id === screen.id && <Check className="ml-auto" aria-hidden="true" />}
             </DropdownMenuItem>
           );

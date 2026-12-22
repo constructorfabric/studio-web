@@ -30,6 +30,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.gears_matcher.mfe.main.v1",
       "presentation": {
         "label": "Gear match",
+        "labels": { "ru": "Подбор gear'ов", "ar": "مطابقة gear" },
         "icon": "lucide:scan-search",
         "route": "/gear-match",
         "order": 37,
@@ -44,6 +45,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.gears_matcher.mfe.main.v1",
       "presentation": {
         "label": "Gears matcher",
+        "labels": { "ru": "Подбор gear'ов", "ar": "Gears matcher" },
         "icon": "lucide:scan-search",
         "route": "/gears-matcher",
         "order": 56,

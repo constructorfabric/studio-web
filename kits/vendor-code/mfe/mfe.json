@@ -51,6 +51,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.vendor_code.mfe.main.v1",
       "presentation": {
         "label": "Vendor snapshots",
+        "labels": { "ru": "Снимки кода вендора", "ar": "لقطات شيفرة المورّد" },
         "icon": "lucide:git-fork",
         "route": "/vendor-snapshots",
         "order": 58,
@@ -64,6 +65,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.vendor_code.mfe.shared_with.v1",
       "presentation": {
         "label": "Shared with",
+        "labels": { "ru": "Кому передан", "ar": "تمت مشاركته مع" },
         "icon": "lucide:users",
         "route": "/shared-with",
         "order": 12,

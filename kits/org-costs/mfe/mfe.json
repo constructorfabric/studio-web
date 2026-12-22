@@ -24,6 +24,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.costs.mfe.main.v1",
       "presentation": {
         "label": "Costs",
+        "labels": { "ru": "Расходы", "ar": "التكاليف" },
         "icon": "lucide:coins",
         "route": "/costs",
         "order": 60,
