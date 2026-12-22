@@ -62,7 +62,8 @@ impl GearReads for Reads {
 
 /// The kit's state in memory: where it applies, the project's object, and
 /// its objects by `(type, key)`. The real one is studio-kits' over the
-/// organization's model, tested in the core (`kit_registry/mna_kit_tests.rs`).
+/// organization's model, tested in the core over fixture kits
+/// (`kit_registry/runtime_tests.rs`).
 #[derive(Default)]
 struct Memory {
     installed: bool,
@@ -702,4 +703,174 @@ async fn evidence_without_repositories_says_so() {
     assert_eq!(fact(&e, "specs_checked").value, Some(4.0));
     assert_eq!(fact(&e, "specs_failing").value, Some(1.0));
     assert!(!fact(&e, "spec_findings_open").available, "null is unknown");
+}
+
+/// The kit's `kit.json` as read.
+fn kit_json() -> Value {
+    serde_json::from_str(KIT_JSON).expect("mna's kit.json reads")
+}
+
+/// Each kind of item is one of the kit's own types in its overlay, not a
+/// subtype of another: studio-kits stores it as the kit's own entity, in the
+/// project's scope.
+#[test]
+fn each_kind_of_item_is_one_of_the_kit_s_own_types() {
+    let kit = kit_json();
+    let types = kit["model"]["types"]
+        .as_array()
+        .expect("mna brings a model");
+    for kind in [Kind::Finding, Kind::Risk, Kind::Question] {
+        let own = types.iter().find(|t| t["name"] == kind.name());
+        assert!(
+            own.is_some_and(|t| t.get("extends").is_none()),
+            "`{}` is not one of the kit's own types",
+            kind.name()
+        );
+    }
+}
+
+/// What the deal writes on the project's object is the project subtype's
+/// fields, so the organization's model, which carries the overlay, takes it.
+#[tokio::test]
+async fn the_deal_writes_only_its_project_subtype_s_fields() {
+    let memory = Arc::new(Memory {
+        installed: true,
+        ..Memory::default()
+    });
+    let mna = Mna::new(
+        Arc::clone(&memory) as Arc<dyn KitObjects>,
+        Arc::new(with_config()),
+    );
+    let lead = caller(LEAD);
+    mna.update_deal(
+        &lead,
+        PROJECT,
+        DealPatch {
+            target: Some("Acme Robotics".into()),
+            thesis: Some("Their planner is ahead of ours.".into()),
+            deal_phase: Some("confirmatory_dd".into()),
+            ic_date: Some("2026-12-15".into()),
+            recommendation: Some("proceed_with_conditions".into()),
+            conditions: Some(vec!["Keep the team".into()]),
+        },
+    )
+    .await
+    .unwrap();
+    mna.sign_off(&lead, PROJECT).await.unwrap();
+
+    let kit = kit_json();
+    let subtype = kit["model"]["types"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["name"] == SUBTYPE && t["extends"] == "project")
+        .expect("the kit's project subtype");
+    let fields: Vec<&str> = subtype["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["name"].as_str())
+        .collect();
+    let object = memory.project.lock().unwrap().clone().expect("written");
+    let written: Vec<&String> = object
+        .as_object()
+        .expect("an object")
+        .keys()
+        .filter(|k| k.as_str() != "tenant_id")
+        .collect();
+    assert!(!written.is_empty());
+    for key in written {
+        assert!(
+            fields.contains(&key.as_str()),
+            "`{key}` is no field of the kit's project subtype: {fields:?}"
+        );
+    }
+}
+
+/// The kit's crate registers its function and its `kit.json`, once each.
+#[test]
+fn the_crate_registers_its_function_and_its_kit_json() {
+    assert!(
+        studio_kit_ports::runtime::functions()
+            .iter()
+            .any(|f| f.kit == SLUG)
+    );
+    assert_eq!(
+        studio_kit_ports::composition::linked_kits()
+            .filter(|b| *b == KIT_JSON)
+            .count(),
+        1
+    );
+}
+
+/// Nobody reaches anything: the routes are only registered here.
+struct Unreached;
+
+#[async_trait]
+impl studio_kit_ports::runtime::ProjectAccess for Unreached {
+    async fn reach(
+        &self,
+        _: &SecurityContext,
+        _: Uuid,
+    ) -> Result<studio_kit_ports::reach::Reached, toolkit_canonical_errors::CanonicalError> {
+        unreachable!("no route is called here")
+    }
+}
+
+fn unanswered(r: Refusal) -> toolkit_canonical_errors::CanonicalError {
+    unreachable!("no route is called here: {r:?}")
+}
+
+/// Every route the kit's function serves is one its `kit.json` claims, as
+/// the claimed-route gate studio-kits mounts it through asks: a read
+/// `permissions.reads` names, or a write the kit's claim on studio-kits
+/// lists.
+#[test]
+fn every_route_the_function_serves_is_claimed_in_the_kit_json() {
+    use studio_kit_ports::runtime::{GEAR, KitRoutes};
+
+    let routes = crate::routes(
+        Arc::new(setup(Projects::default(), false)),
+        Arc::new(Unreached),
+        unanswered,
+    );
+    let openapi = toolkit::api::OpenApiRegistryImpl::new();
+    let _router = routes.register_rest(axum::Router::new(), &openapi);
+
+    let kit = kit_json();
+    let listed = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str().map(str::to_owned))
+            .collect()
+    };
+    let reads = listed(&kit["permissions"]["reads"]);
+    let writes: Vec<String> = kit["gears"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["gear"] == GEAR)
+        .flat_map(|c| listed(&c["routes"]))
+        .collect();
+    let served: Vec<String> = openapi
+        .operation_specs
+        .iter()
+        .map(|e| format!("{} {}", e.value().method.as_str(), e.value().path))
+        .collect();
+    assert!(!served.is_empty(), "the function serves routes");
+    let unclaimed: Vec<&String> = served
+        .iter()
+        .filter(|r| {
+            if r.starts_with("GET ") {
+                !reads.contains(r)
+            } else {
+                !writes.contains(r)
+            }
+        })
+        .collect();
+    assert!(
+        unclaimed.is_empty(),
+        "routes the kit.json does not claim: {unclaimed:?}"
+    );
 }

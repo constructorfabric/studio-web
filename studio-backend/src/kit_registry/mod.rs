@@ -21,15 +21,11 @@ pub(crate) mod kit_gdl; // a kit's passport, `kit.gdl`: the registry's, the cata
 mod kit_gears; // GET /studio-kits/v1/kit-gears: the kit-gears host and the kit gears it holds (§3.23 step 2)
 mod manifest;
 mod mcp;
-#[cfg(test)]
-mod mna_kit_tests;
 mod model_port; // the domain-model kit port (studio_kit_ports::model), published on the ClientHub
 mod models;
 mod owners;
 mod platform_sources;
 pub mod port;
-#[cfg(test)]
-mod project_lifecycle_kit_tests; // Project lifecycle's crate over this registry's kit-runtime port (#1201)
 mod project_types;
 mod requires;
 mod rest;
@@ -39,7 +35,7 @@ mod shelf;
 mod shelf_bundles;
 mod sweep;
 #[cfg(test)]
-pub(crate) mod testing; // an installer over memory, for a kit function's tests // M&A due diligence's crate over this registry's kit-runtime port (#1201)
+pub(crate) mod testing; // an installer over memory and fake kits, for the registry's and the kit-runtime port's tests
 
 pub(crate) use installed::KITS_INSTALLED_METADATA_TYPE;
 // What the composition switch reads of the built-in kits.

@@ -11,9 +11,21 @@ use crate::organizations::status::{
     BuildFacts, FindingFacts, ModelFacts, ProductFacts, SpecQueues, StatusFacts, StatusPart,
 };
 
-// The kits as they declare the stages they own.
-const PRODUCT_KIT: &str = "project-product";
-const DELIVERY_KIT: &str = "delivery";
+/// The kit that declares stage `id`, as the kits linked into this build
+/// register it.
+fn kit_of(id: &str) -> &'static str {
+    kit_parts::stage(id)
+        .map(|s| s.kit)
+        .unwrap_or_else(|| panic!("no kit declares the stage `{id}`"))
+}
+
+/// The kits whose screen draws a project's path, as registered.
+fn path_owners() -> Vec<&'static str> {
+    inventory::iter::<kit_parts::ProjectPathOwner>
+        .into_iter()
+        .map(|o| o.kit)
+        .collect()
+}
 
 fn step(id: &'static str, state: D, reason: &str) -> DeliveryStep {
     DeliveryStep {
@@ -63,9 +75,29 @@ fn every_stage_has_its_one_number() {
     let numbers: Vec<u32> = stage_ids().iter().map(|id| number_of(id)).collect();
     assert_eq!(numbers, (1..=9).collect::<Vec<u32>>());
     assert_eq!(Stage::new("product", StageState::Todo, "").number, 5);
-    assert_eq!(Stage::new("deploy", StageState::Todo, "").tab, "releases");
-    assert_eq!(Stage::new("findings", StageState::Todo, "").tab, "issues");
     assert_eq!(number_of("kind"), 0);
+    // Sources is the shell's own; every other stage takes its place, title,
+    // tab and kit as its kit declares them.
+    let sources = Stage::new("sources", StageState::Todo, "");
+    assert_eq!(
+        (sources.number, sources.tab, sources.kit),
+        (1, "sources", None)
+    );
+    for (_, id) in kit_parts::stages() {
+        let declared = kit_parts::stage(id).expect("declared");
+        let s = Stage::new(id, StageState::Todo, "");
+        assert_eq!(
+            (s.number, s.title, s.tab, s.kit),
+            (
+                declared.number,
+                declared.title,
+                declared.tab,
+                Some(declared.kit)
+            ),
+            "{id}"
+        );
+        assert!(!s.tab.is_empty() && !s.title.is_empty(), "{id}");
+    }
 }
 
 #[test]
@@ -234,9 +266,11 @@ fn a_deployment_without_the_kit_that_draws_the_path_has_no_stages() {
         assert!(join(upstream(&steps), down(), &Kits::All).is_empty());
     });
     // Every kit but the one that draws the path: still none.
+    let owners = path_owners();
+    assert!(!owners.is_empty(), "a kit draws the path");
     let others = crate::composition::known_kits()
         .into_iter()
-        .filter(|k| k != "project-git")
+        .filter(|k| !owners.contains(&k.as_str()))
         .collect();
     with(Composition::Only(others), || {
         let steps = status::project_path_for(&facts, &Kits::All);
@@ -248,7 +282,10 @@ fn a_deployment_without_the_kit_that_draws_the_path_has_no_stages() {
 fn a_kit_that_does_not_apply_leaves_its_stages_out_and_the_numbers_stay() {
     let mut facts = status_facts();
     facts.kits.part.findings = Some(FindingFacts { open: 0, high: 0 });
-    let kits = Kits::Only(vec![PRODUCT_KIT.to_owned(), DELIVERY_KIT.to_owned()]);
+    let kits = Kits::Only(vec![
+        kit_of("product").to_owned(),
+        kit_of("deploy").to_owned(),
+    ]);
     let steps = status::project_path_for(&facts, &kits);
     let up = upstream(&steps);
     let down = delivery_stages(&DeliveryFacts {
@@ -295,10 +332,10 @@ fn a_switched_off_kit_decides_none_of_its_stages_and_the_numbers_stay() {
             ..DeliveryFacts::default()
         })
     };
-    with(without(DELIVERY_KIT), || {
+    with(without(kit_of("deploy")), || {
         assert_eq!(ids(&down()), ["product"]);
     });
-    with(without(PRODUCT_KIT), || {
+    with(without(kit_of("product")), || {
         let steps = status::project_path_for(&facts, &Kits::All);
         let all = join(upstream(&steps), down(), &Kits::All);
         assert_eq!(
@@ -329,140 +366,15 @@ fn the_wire_carries_every_stage_as_it_is() {
     assert_eq!(v["title"], "Deploy");
     assert_eq!(v["state"], "running");
     assert_eq!(v["cause"], "Deploying to dev.");
-    assert_eq!(v["tab"], "releases");
+    assert_eq!(v["tab"], s.tab);
+    assert!(!s.tab.is_empty());
     assert_eq!(v["object"], "d-1");
-    assert_eq!(v["kit"], DELIVERY_KIT);
+    assert_eq!(v["kit"], kit_of("deploy"));
     assert_eq!(v["focus"], true);
 }
 
-// ── A project with its own build (ADR-0054 §7) ──────────────────────────────
-//
-// The Overview's stages 5-9 are the delivery path's (path.rs) as Releases
-// draws them: an own build built by a Job in its environment's cluster is
-// counted there, with no CI run and no profile bound (TEST, 2026-12-02).
-
-mod own_build {
-    use super::*;
-    use delivery_kit::path::{self, PathEnvironment, SignInState};
-    use studio_kit_ports::builds::BuildRecord;
-
-    const ENV: Uuid = Uuid::from_u128(0xe1);
-
-    fn cluster_build(id: &str, status: &str) -> BuildRecord {
-        BuildRecord::of(&json!({
-            "build_id": id,
-            "where": "studio",
-            "status": status,
-            "images": [{"app": "web", "image": "registry.example/acme/learn/web:1"}],
-            "chart": {"reference": "oci://registry.example/acme/learn/chart", "version": "0.1.0"},
-        }))
-    }
-
-    /// The environment as `project_path` hands it over for an own build:
-    /// bound by itself (`bound: own_build || ...`), no profile to bind.
-    fn environment(missing: &[&str]) -> PathEnvironment {
-        PathEnvironment {
-            env: serde_json::from_value(json!({
-                "id": ENV,
-                "name": "test",
-                "kind": "kubernetes",
-                "connection_id": Uuid::from_u128(9),
-                "registry": "registry.example/acme",
-                "updated_by": "admin",
-                "updated_at": "2026-11-01T00:00:00Z",
-            }))
-            .expect("an environment"),
-            bound: true,
-            missing_secrets: missing.iter().map(|k| (*k).to_owned()).collect(),
-        }
-    }
-
-    fn facts(builds: Vec<BuildRecord>, missing: &[&str]) -> path::PathFacts {
-        path::PathFacts {
-            // An own build's product is its repository.
-            product_revision: Some(0),
-            builds,
-            environments: vec![environment(missing)],
-            deployments: Vec::new(),
-            research_kit: false,
-            // Read as a gear: the project's status.
-            sign_in: SignInState::NotAsked,
-            tip: None,
-        }
-    }
-
-    /// Stages 5-9 as `project_path` decides them, with no CI run at all.
-    fn stages(f: &path::PathFacts) -> Vec<Stage> {
-        let steps: Vec<DeliveryStep> = path::project_path(f).steps.iter().map(Into::into).collect();
-        delivery_stages(&DeliveryFacts {
-            product: Some(&gears(0)),
-            revision: f.product_revision,
-            check: None,
-            ci: Some(&BuildFacts::Never),
-            path: Some(&steps),
-        })
-    }
-
-    fn stage<'s>(stages: &'s [Stage], id: &str) -> &'s Stage {
-        stages.iter().find(|s| s.id == id).expect("the stage")
-    }
-
-    #[test]
-    fn a_passed_cluster_build_is_built_and_imaged_and_a_ready_environment_is_done() {
-        let all = stages(&facts(vec![cluster_build("b-7", "passed")], &[]));
-        assert_eq!(stage(&all, "product").state, StageState::Done);
-        let build = stage(&all, "build");
-        assert_eq!(build.state, StageState::Done, "{}", build.cause);
-        assert_eq!(build.object.as_deref(), Some("b-7"));
-        assert_eq!(stage(&all, "images").state, StageState::Done);
-        let env = stage(&all, "environment");
-        assert_eq!(env.state, StageState::Done, "{}", env.cause);
-        assert_eq!(env.object, Some(ENV.to_string()));
-        // No profile to bind for an own build: nothing asks for one.
-        assert!(env.action.as_ref().is_none_or(|a| a.kind != "bind_profile"));
-        // What is left is the deploy, as Releases says.
-        let deploy = stage(&all, "deploy");
-        assert_eq!(deploy.state, StageState::Current);
-        assert!(deploy.focus);
-        assert_eq!(all.iter().filter(|s| s.focus).count(), 1);
-    }
-
-    #[test]
-    fn the_cluster_build_counts_where_there_is_no_ci_run() {
-        // The newest build runs; the one before passed and made the images.
-        let all = stages(&facts(
-            vec![
-                cluster_build("b-8", "running"),
-                cluster_build("b-7", "passed"),
-            ],
-            &[],
-        ));
-        assert_eq!(stage(&all, "build").state, StageState::Running);
-        assert_eq!(stage(&all, "images").state, StageState::Done);
-
-        // Nothing built yet: to do now, not unknown.
-        let none = stages(&facts(Vec::new(), &[]));
-        assert_eq!(stage(&none, "build").state, StageState::Current);
-        assert_eq!(stage(&none, "images").state, StageState::Todo);
-    }
-
-    #[test]
-    fn a_missing_secret_blocks_the_environment_and_says_what_to_do() {
-        let all = stages(&facts(
-            vec![cluster_build("b-7", "passed")],
-            &["DB_PASSWORD"],
-        ));
-        assert_eq!(stage(&all, "build").state, StageState::Done);
-        assert_eq!(stage(&all, "images").state, StageState::Done);
-        let env = stage(&all, "environment");
-        assert_eq!(env.state, StageState::Blocked);
-        assert!(env.focus);
-        assert_eq!(
-            env.action.as_ref().map(|a| a.kind.as_str()),
-            Some("provide_secret")
-        );
-    }
-}
+// A project with its own build (ADR-0054 §7): how the delivering kit decides
+// its stages from its path is tested in its crate.
 
 /// A build older than the branch's tip is `stale` on the one path, and the
 /// focus: a new release starts there, with the tip's commit on its button.

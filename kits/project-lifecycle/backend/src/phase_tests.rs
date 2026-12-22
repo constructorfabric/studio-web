@@ -30,8 +30,8 @@ struct NoSuchTenant;
 
 /// The kit's state in memory: whether it applies, the project's object, and
 /// whether a write is refused. The real one is studio-kits' over the
-/// organization's model, tested in the core
-/// (`kit_registry/project_lifecycle_kit_tests.rs`).
+/// organization's model, tested in the core over fixture kits
+/// (`kit_registry/runtime_tests.rs`).
 #[derive(Default)]
 struct Memory {
     installed: bool,
@@ -391,4 +391,126 @@ async fn a_refused_write_is_the_port_s_403(kind: Over) {
 
 fn lifecycle_states() -> Vec<String> {
     lifecycle().states
+}
+
+/// The kit's `kit.json` as read.
+fn kit_json() -> Value {
+    serde_json::from_str(KIT_JSON).expect("the kit.json reads")
+}
+
+/// What the function writes on the project's object is the fields the
+/// kit's overlay adds to Project, so the organization's model, which
+/// carries the overlay, takes it.
+#[tokio::test]
+async fn the_phase_writes_only_the_fields_the_overlay_adds_to_project() {
+    let ports = over(
+        Over::InProcess,
+        Memory {
+            installed: true,
+            ..Memory::default()
+        },
+    )
+    .await;
+    ports
+        .lifecycle
+        .set_project_phase(&caller(ADMIN), PROJECT, "idea", None)
+        .await
+        .unwrap();
+    let kit = kit_json();
+    let fields: Vec<&str> = kit["model"]["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f["on"] == "project")
+        .filter_map(|f| f["name"].as_str())
+        .collect();
+    assert!(fields.contains(&FIELD), "{fields:?}");
+    let object = ports
+        .memory
+        .project
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("written");
+    for key in object
+        .as_object()
+        .expect("an object")
+        .keys()
+        .filter(|k| k.as_str() != "tenant_id")
+    {
+        assert!(
+            fields.contains(&key.as_str()),
+            "`{key}` is no field the overlay adds to Project: {fields:?}"
+        );
+    }
+}
+
+/// The kit's crate registers its function.
+#[test]
+fn the_crate_registers_its_function() {
+    assert!(
+        studio_kit_ports::runtime::functions()
+            .iter()
+            .any(|f| f.kit == SLUG)
+    );
+}
+
+fn unanswered(r: Refusal) -> CanonicalError {
+    unreachable!("no route is called here: {r:?}")
+}
+
+/// Every route the kit's function serves is one its `kit.json` claims, as
+/// the claimed-route gate studio-kits mounts it through asks: a read
+/// `permissions.reads` names, or a write the kit's claim on studio-kits
+/// lists.
+#[test]
+fn every_route_the_function_serves_is_claimed_in_the_kit_json() {
+    use studio_kit_ports::runtime::{GEAR, KitRoutes};
+
+    let routes = crate::routes(
+        Arc::new(ProjectLifecycle::new(
+            Arc::new(Memory::default()) as Arc<dyn KitObjects>
+        )),
+        Arc::new(Members),
+        unanswered,
+    );
+    let openapi = toolkit::api::OpenApiRegistryImpl::new();
+    let _router = routes.register_rest(axum::Router::new(), &openapi);
+
+    let kit = kit_json();
+    let listed = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str().map(str::to_owned))
+            .collect()
+    };
+    let reads = listed(&kit["permissions"]["reads"]);
+    let writes: Vec<String> = kit["gears"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["gear"] == GEAR)
+        .flat_map(|c| listed(&c["routes"]))
+        .collect();
+    let served: Vec<String> = openapi
+        .operation_specs
+        .iter()
+        .map(|e| format!("{} {}", e.value().method.as_str(), e.value().path))
+        .collect();
+    assert!(!served.is_empty(), "the function serves routes");
+    let unclaimed: Vec<&String> = served
+        .iter()
+        .filter(|r| {
+            if r.starts_with("GET ") {
+                !reads.contains(r)
+            } else {
+                !writes.contains(r)
+            }
+        })
+        .collect();
+    assert!(
+        unclaimed.is_empty(),
+        "routes the kit.json does not claim: {unclaimed:?}"
+    );
 }
