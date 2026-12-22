@@ -1,0 +1,360 @@
+use std::time::Duration;
+
+use anyhow::{Result, anyhow, ensure};
+use async_trait::async_trait;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use reqwest::{Client, Method};
+use serde_json::{Value, json};
+use studio_kit_ports::session::{LaunchSpec, LaunchStage, NoCapacity};
+use uuid::Uuid;
+
+use crate::driver::{Cloud, Machine, client, response, user_data};
+use crate::settings::{Provider, Settings, Size};
+
+pub struct CloudApi {
+    settings: Settings,
+    http: Client,
+    credential: (String, String),
+}
+
+struct Catalog<'a> {
+    http: &'a Client,
+    services: Value,
+    token: reqwest::header::HeaderValue,
+}
+
+impl CloudApi {
+    pub fn new(settings: Settings, credential: (String, String)) -> Result<Self> {
+        Ok(Self {
+            settings,
+            credential,
+            http: client().https_only(true).build()?,
+        })
+    }
+    async fn auth(&self) -> Result<Catalog<'_>> {
+        let Provider::OpenStack {
+            auth_url, project, ..
+        } = &self.settings.provider
+        else {
+            anyhow::bail!("expected cloud settings")
+        };
+        let root = auth_url.trim_end_matches('/').trim_end_matches("/v3");
+        let result = self
+            .http
+            .post(format!("{root}/v3/auth/tokens"))
+            .json(&json!({
+                "auth":{"identity":{"methods":["application_credential"],"application_credential":{
+                    "id":self.credential.0,"secret":self.credential.1
+                }}}
+            }))
+            .send()
+            .await
+            .map_err(|_| anyhow!("identity service unavailable"))?;
+        ensure!(
+            result.status().is_success(),
+            "application credential rejected"
+        );
+        let mut token = result
+            .headers()
+            .get("x-subject-token")
+            .ok_or_else(|| anyhow!("missing identity response"))?
+            .clone();
+        token.set_sensitive(true);
+        let body: Value = result.json().await?;
+        ensure!(
+            uuid(&body["token"]["project"]["id"])? == *project,
+            "unexpected project"
+        );
+        Ok(Catalog {
+            http: &self.http,
+            services: body["token"]["catalog"].clone(),
+            token,
+        })
+    }
+}
+
+fn uuid(v: &Value) -> Result<Uuid> {
+    Ok(v.as_str()
+        .ok_or_else(|| anyhow!("missing provider identifier"))?
+        .parse()?)
+}
+
+impl Catalog<'_> {
+    async fn call(
+        &self,
+        kind: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Option<Value>> {
+        let url = self
+            .services
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["type"] == kind || (kind == "volumev3" && s["type"] == "block-storage"))
+            .flat_map(|s| s["endpoints"].as_array().into_iter().flatten())
+            .find(|e| e["interface"] == "public")
+            .and_then(|e| e["url"].as_str())
+            .ok_or_else(|| anyhow!("missing {kind} endpoint"))?;
+        let mut base = url.trim_end_matches('/').to_owned();
+        for (service, version) in [("image", "/v2"), ("network", "/v2.0"), ("compute", "/v2.1")] {
+            if service == kind && !base.contains(version) {
+                base.push_str(version);
+            }
+        }
+        let mut req = self
+            .http
+            .request(method, format!("{base}/{path}"))
+            .header("X-Auth-Token", self.token.clone());
+        if kind == "compute" {
+            req = req.header("OpenStack-API-Version", "compute 2.61");
+        }
+        if let Some(value) = body {
+            req = req.json(&value);
+        }
+        response(req).await
+    }
+    async fn get(&self, kind: &str, path: &str) -> Result<Value> {
+        self.call(kind, Method::GET, path, None)
+            .await?
+            .ok_or_else(|| anyhow!("missing {kind} resource"))
+    }
+    async fn post(&self, kind: &str, path: &str, body: Value) -> Result<Value> {
+        self.call(kind, Method::POST, path, Some(body))
+            .await?
+            .ok_or_else(|| anyhow!("missing {kind} resource"))
+    }
+    async fn volume(&self, spec: &LaunchSpec, gib: u32) -> Result<(Uuid, bool)> {
+        let name = format!("studio-{}", spec.workspace_dir);
+        let listed = self
+            .get("volumev3", &format!("volumes/detail?name={name}"))
+            .await?;
+        let all = listed["volumes"]
+            .as_array()
+            .ok_or_else(|| anyhow!("invalid volume list"))?;
+        let id=match all.as_slice(){
+            []=>uuid(&self.post("volumev3","volumes",json!({"volume":{"name":name,"size":gib,"metadata":{
+                "workspace":spec.labels["cf.studio.workspace_id"],"owner":spec.labels["cf.studio.owner"]
+            }}})).await?["volume"]["id"])?,
+            [v]=>{
+                ensure!(v["name"]==name && v["metadata"]["workspace"]==spec.labels["cf.studio.workspace_id"] && v["metadata"]["owner"]==spec.labels["cf.studio.owner"],"unexpected volume owner");
+                uuid(&v["id"])?
+            }
+            _=>anyhow::bail!("ambiguous workspace volume"),
+        };
+        for _ in 0..30 {
+            let v = self.get("volumev3", &format!("volumes/{id}")).await?;
+            match v["volume"]["status"].as_str() {
+                Some("available") => return Ok((id, all.is_empty())),
+                Some("creating" | "detaching") => tokio::time::sleep(Duration::from_secs(1)).await,
+                _ => anyhow::bail!("workspace volume unavailable"),
+            }
+        }
+        anyhow::bail!("workspace volume timed out")
+    }
+}
+
+fn check_group(rules: &Value, source: &str, port: u16) -> Result<()> {
+    let mut allowed = false;
+    for rule in rules
+        .as_array()
+        .ok_or_else(|| anyhow!("invalid security group"))?
+    {
+        if rule["direction"] == "ingress" {
+            ensure!(
+                rule["protocol"] == "tcp"
+                    && rule["port_range_min"] == port
+                    && rule["port_range_max"] == port
+                    && rule["remote_ip_prefix"] == source
+                    && rule["remote_group_id"].is_null(),
+                "session ingress must be backend only"
+            );
+            allowed = true;
+        } else {
+            let cidr = rule["remote_ip_prefix"]
+                .as_str()
+                .ok_or_else(|| anyhow!("unrestricted egress"))?;
+            let (ip, bits) = cidr
+                .split_once('/')
+                .ok_or_else(|| anyhow!("invalid egress network"))?;
+            let prefix: u32 = bits.parse()?;
+            ensure!((1..=32).contains(&prefix), "invalid egress prefix");
+            let mask = u32::MAX << (32 - prefix);
+            ensure!(
+                u32::from(ip.parse::<std::net::Ipv4Addr>()?) & mask != 0xa9fea9fe & mask,
+                "metadata must be closed"
+            );
+        }
+    }
+    ensure!(allowed, "no session ingress");
+    Ok(())
+}
+
+#[async_trait]
+impl Cloud for CloudApi {
+    async fn available(&self) -> Result<bool> {
+        let Provider::OpenStack { image, sha512, .. } = &self.settings.provider else {
+            return Ok(false);
+        };
+        let info = self
+            .auth()
+            .await?
+            .get("image", &format!("images/{image}"))
+            .await?;
+        Ok(info["status"] == "active"
+            && info["os_hash_algo"] == "sha512"
+            && info["os_hash_value"] == *sha512)
+    }
+    async fn create(&self, spec: &LaunchSpec, size: &Size, launch: Uuid) -> Result<Machine> {
+        let Provider::OpenStack {
+            network,
+            security_group,
+            image,
+            ..
+        } = &self.settings.provider
+        else {
+            anyhow::bail!("expected cloud settings")
+        };
+        ensure!(
+            self.available().await?,
+            "image unavailable or checksum mismatch"
+        );
+        let api = self.auth().await?;
+        let group = api
+            .get("network", &format!("security-groups/{security_group}"))
+            .await?;
+        check_group(
+            &group["security_group"]["security_group_rules"],
+            &format!("{}/32", self.settings.backend_ip),
+            spec.runtime.container_port,
+        )?;
+        let (volume, new) = api.volume(spec, self.settings.workspace_gib).await?;
+        let data = user_data(spec, &self.settings, &volume.to_string()[..20], new)?;
+        let name = format!("studio-{}", launch.simple());
+        let port=api.post("network","ports",json!({"port":{"name":name,"network_id":network,"security_groups":[security_group],"port_security_enabled":true}})).await?;
+        let port_id = uuid(&port["port"]["id"])?;
+        let result:Result<Machine>=async {
+            let fixed:std::net::Ipv4Addr=serde_json::from_value(port["port"]["fixed_ips"][0]["ip_address"].clone())?;
+            ensure!(fixed.is_private(),"private session network required");
+            let server=api.post("compute","servers",json!({"server":{
+                "name":name,"flavorRef":size.flavor,"imageRef":image,"networks":[{"port":port_id}],
+                "config_drive":true,"user_data":STANDARD.encode(data),"tags":["cf-studio-session"],
+                "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,
+                    "cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]},
+                "block_device_mapping_v2":[{"uuid":volume,"source_type":"volume","destination_type":"volume","boot_index":-1,"delete_on_termination":false}]
+            }})).await?;
+            Ok(Machine{handle:format!("{}:{port_id}",uuid(&server["server"]["id"])?),host:fixed.to_string(),launch,live:true})
+        }.await;
+        if result.is_err() {
+            let _ = api
+                .call("network", Method::DELETE, &format!("ports/{port_id}"), None)
+                .await;
+        }
+        result
+    }
+    async fn list(&self) -> Result<Vec<Machine>> {
+        let api = self.auth().await?;
+        let list = api
+            .get("compute", "servers/detail?tags=cf-studio-session")
+            .await?;
+        let mut machines = vec![];
+        for server in list["servers"]
+            .as_array()
+            .ok_or_else(|| anyhow!("invalid server list"))?
+        {
+            let meta = &server["metadata"];
+            let launch = uuid(&meta["cf.studio.launch_id"])?;
+            let port = uuid(&meta["cf.studio.port_id"])?;
+            let fixed: std::net::Ipv4Addr =
+                serde_json::from_value(meta["cf.studio.fixed_ip"].clone())?;
+            ensure!(fixed.is_private(), "invalid session address");
+            machines.push(Machine {
+                handle: format!("{}:{port}", uuid(&server["id"])?),
+                host: fixed.to_string(),
+                launch,
+                live: matches!(server["status"].as_str(), Some("BUILD" | "ACTIVE")),
+            });
+        }
+        Ok(machines)
+    }
+    async fn state(&self, handle: &str) -> Result<Option<LaunchStage>> {
+        let (id, _) = handle
+            .split_once(':')
+            .ok_or_else(|| anyhow!("invalid handle"))?;
+        let Some(body) = self
+            .auth()
+            .await?
+            .call("compute", Method::GET, &format!("servers/{id}"), None)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let server = &body["server"];
+        Ok(match server["status"].as_str() {
+            Some("BUILD") if server["OS-EXT-STS:task_state"] == "block_device_mapping" => {
+                Some(LaunchStage::AttachingVolume)
+            }
+            Some("BUILD") => Some(LaunchStage::Scheduling),
+            Some("ACTIVE") => Some(LaunchStage::Booting),
+            Some("ERROR") => {
+                return Err(NoCapacity {
+                    detail: "server placement failed".into(),
+                }
+                .into());
+            }
+            _ => None,
+        })
+    }
+    async fn delete(&self, handle: &str) -> Result<()> {
+        let (id, port) = handle
+            .split_once(':')
+            .ok_or_else(|| anyhow!("invalid handle"))?;
+        let api = self.auth().await?;
+        let path = format!("servers/{id}");
+        api.call("compute", Method::DELETE, &path, None).await?;
+        for _ in 0..60 {
+            if api
+                .call("compute", Method::GET, &path, None)
+                .await?
+                .is_none()
+            {
+                api.call("network", Method::DELETE, &format!("ports/{port}"), None)
+                    .await?;
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        anyhow::bail!("server deletion still pending")
+    }
+}
+
+#[test]
+fn metadata_and_broad_ingress_are_rejected() {
+    let mut rules = json!([{"direction":"ingress","protocol":"tcp","port_range_min":3003,"port_range_max":3003,"remote_ip_prefix":"10.0.0.1/32"}]);
+    assert!(check_group(&rules, "10.0.0.1/32", 3003).is_ok());
+    assert!(check_group(&rules, "10.0.0.2/32", 3003).is_err());
+    rules
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"direction":"egress","remote_ip_prefix":"169.254.0.0/16"}));
+    assert!(check_group(&rules, "10.0.0.1/32", 3003).is_err());
+}
+
+#[tokio::test]
+async fn cinder_creates_a_workspace_disk_and_waits_for_available() {
+    let (local, requests) = crate::fake::server().await;
+    let http = client().build().unwrap();
+    let api = Catalog {
+        http: &http,
+        services: json!([{"type":"volumev3","endpoints":[{"interface":"public","url":local}]}]),
+        token: reqwest::header::HeaderValue::from_static(""),
+    };
+    let (_, new) = api.volume(&crate::fake::launch(), 20).await.unwrap();
+    assert!(new);
+    let seen = requests.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(seen[1].2["volume"]["size"], 20);
+    assert_eq!(seen[1].2["volume"]["metadata"]["owner"], "owner");
+    assert_eq!(seen[2].0, Method::GET);
+}

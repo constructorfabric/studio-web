@@ -1,4 +1,10 @@
 //! IDE session operations use the caller's access to the session service.
+mod admin;
+mod driver;
+#[cfg(test)]
+mod fake;
+mod kubevirt;
+mod openstack;
 pub mod settings;
 
 use serde_json::{Map, Value, json};
@@ -34,7 +40,12 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "ide_session_open",
             description: "Open or reuse a project's IDE. Follow ready_run_id with task_run.",
-            input_schema: || object(json!({"project_id": project_id()}), &["project_id"]),
+            input_schema: || {
+                object(
+                    json!({"project_id": project_id(), "size":{"type":"string"}}),
+                    &["project_id"],
+                )
+            },
             effect: Effect::Write,
             experimental: true,
             run: Run::Custom(open),
@@ -54,6 +65,20 @@ fn tools() -> Vec<Tool> {
             effect: Effect::Destructive,
             experimental: true,
             run: Run::Custom(stop),
+        },
+        Tool {
+            name: "ide_session_sizes",
+            description: "List IDE sizes allowed for the project's organization.",
+            input_schema: || object(json!({"project_id": project_id()}), &["project_id"]),
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Custom(|api, args| {
+                Box::pin(async move {
+                    let (path, _) =
+                        fill_path("/studio-session/v1/workspaces/{project_id}/sizes", args)?;
+                    api.get(&path, &[]).await
+                })
+            }),
         },
     ]
 }
@@ -83,7 +108,10 @@ fn summary(session: Value) -> Value {
 
 fn open(api: Api, args: Map<String, Value>) -> ToolFuture {
     Box::pin(async move {
-        let body = json!({"workspace_id": required_text(&args, "project_id")?});
+        let mut body = json!({"workspace_id": required_text(&args, "project_id")?});
+        if args.contains_key("size") {
+            body["size"] = json!(required_text(&args, "size")?);
+        }
         let session = api.post("/studio-session/v1/sessions", &[], &body).await?;
         Ok(summary(session))
     })

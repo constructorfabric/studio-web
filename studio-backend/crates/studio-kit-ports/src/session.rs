@@ -113,6 +113,7 @@ pub struct LocalBind {
 /// Everything a driver needs to launch one IDE session. The service builds
 /// this; drivers translate it into a container spec or a Pod spec.
 pub struct LaunchSpec {
+    pub size: Option<SessionSize>,
     /// The IDE image (`config.image`).
     pub image: String,
     /// The IDE the session runs (ADR-0080): the port its gate holds in the
@@ -155,6 +156,7 @@ pub struct LaunchedSession {
 /// so a backend restart does not orphan running IDE sessions.
 #[derive(Debug, Clone)]
 pub struct AdoptedSession {
+    pub size: Option<SessionSize>,
     pub workspace_id: Uuid,
     pub tenant_id: Uuid,
     pub handle: String,
@@ -187,9 +189,24 @@ pub struct AdoptedSession {
     pub sources: Vec<String>,
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct SessionSize {
+    pub id: String,
+    pub vcpus: u16,
+    pub memory_gib: u32,
+    pub gpus: u16,
+    pub default: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<String>,
+}
+
 /// The runtime behind the session service.
 #[async_trait]
 pub trait SessionDriver: Send + Sync {
+    fn sizes(&self, _org: Option<Uuid>) -> Vec<SessionSize> {
+        Vec::new()
+    }
+
     /// Require a separate runtime for each person even if the IDE supports sharing.
     fn per_person(&self) -> bool {
         false
@@ -263,10 +280,16 @@ impl LaunchStage {
     }
 }
 
-/// A kit contributes a factory. An unavailable driver disables sessions only.
-pub struct DriverRegistration {
-    pub name: &'static str,
-    pub connect: fn() -> anyhow::Result<std::sync::Arc<dyn SessionDriver>>,
+/// A configured kit may select a runtime at startup. Without a selection,
+/// the deployment keeps its built-in driver.
+#[async_trait]
+pub trait DriverFactory: Sync {
+    async fn configured(
+        &self,
+        hub: &toolkit::client_hub::ClientHub,
+    ) -> anyhow::Result<Option<(&'static str, std::sync::Arc<dyn SessionDriver>)>>;
 }
+
+pub struct DriverRegistration(pub &'static dyn DriverFactory);
 
 inventory::collect!(DriverRegistration);

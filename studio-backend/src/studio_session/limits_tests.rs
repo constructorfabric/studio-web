@@ -47,6 +47,7 @@ impl SessionDriver for Runtime {
         }
         let label = |k: &str| spec.labels.get(k).and_then(|v| v.parse::<Uuid>().ok());
         self.listed.lock().unwrap().push(AdoptedSession {
+            size: None,
             workspace_id: WS,
             tenant_id: Uuid::nil(),
             handle: spec.name.clone(),

@@ -9941,13 +9941,20 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
  "base64 0.22.1",
+ "cf-gears-credstore-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
  "inventory",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "studio-kit-ports",
  "tokio",
+ "utoipa",
  "uuid",
 ]
 
