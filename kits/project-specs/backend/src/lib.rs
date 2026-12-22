@@ -160,3 +160,26 @@ mod kit_gears_tests {
         );
     }
 }
+
+/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
+/// and tools its gears' claims name.
+#[cfg(test)]
+mod adr_claims_tests {
+    #[test]
+    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
+        let kit: serde_json::Value =
+            serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
+        let claimed = |key: &str| -> Vec<String> {
+            kit["gears"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g[key].as_array().into_iter().flatten())
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        let types = claimed("types");
+        let t = "studio-document";
+        assert!(types.iter().any(|x| x == t), "the type `{t}`: {types:?}");
+    }
+}

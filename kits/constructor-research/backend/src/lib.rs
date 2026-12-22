@@ -1779,3 +1779,29 @@ mod kit_gears_tests {
         assert_eq!(registered, [("research-connector-plugin", super::KIT)]);
     }
 }
+
+/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
+/// and tools its gears' claims name (Research claims its tools only).
+#[cfg(test)]
+mod adr_claims_tests {
+    #[test]
+    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
+        let kit: serde_json::Value =
+            serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
+        let claimed = |key: &str| -> Vec<String> {
+            kit["gears"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g[key].as_array().into_iter().flatten())
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        let mcp_tools = claimed("mcp_tools");
+        let t = "research_projects";
+        assert!(
+            mcp_tools.iter().any(|x| x == t),
+            "the tool `{t}`: {mcp_tools:?}"
+        );
+    }
+}
