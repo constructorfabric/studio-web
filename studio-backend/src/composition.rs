@@ -342,13 +342,15 @@ pub fn configure(config: &toolkit::bootstrap::AppConfig) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+// The switch a test sets for its thread: the core's tests', and the
+// assembly's (`assembly-tests`), which run the core over the linked kits.
+#[cfg(any(test, feature = "assembly-tests"))]
 thread_local! {
     static OVERRIDE: std::cell::RefCell<Option<Composition>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Run `f` with `composition` in place of the process's, on this thread.
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 pub fn with<T>(composition: Composition, f: impl FnOnce() -> T) -> T {
     struct Reset;
     impl Drop for Reset {
@@ -362,7 +364,7 @@ pub fn with<T>(composition: Composition, f: impl FnOnce() -> T) -> T {
 }
 
 fn current_kit_on(slug: &str) -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "assembly-tests"))]
     if let Some(on) = OVERRIDE.with(|o| o.borrow().as_ref().map(|c| c.kit_on(slug))) {
         return on;
     }

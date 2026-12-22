@@ -129,11 +129,22 @@ audit-kit = { path = "../../kits/audit/backend" }
 # The assembly's tests (tests/): a kit's code against the core's, which
 # belongs to neither crate's own tests, since the core depends on no kit. The
 # core's read model over a throwaway PostgreSQL (its `assembly-tests`) under
-# the Project Git kit's reads (its `test-support`).
+# the Project Git kit's reads (its `test-support`). And the core over the
+# kits this binary links (src/core_over_kits/): the core's reads, through
+# its `assembly-tests`, and the fakes they read from.
 cf-studio-backend = { path = "..", default-features = false, features = ["assembly-tests"] }
 project-git-kit = { path = "../../kits/project-git/backend", features = ["test-support"] }
 studio-kit-ports = { path = "../crates/studio-kit-ports" }
+account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
+async-trait = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures-util = "0.3"
+graph_storage_sdk = { package = "cf-gears-graph-storage-sdk", version = "=0.4.2" }
+gts = "0.17.3"
 serde_json = "1"
+time = "0.3"
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0" }
+toolkit-odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
 uuid = { version = "1", features = ["v4"] }

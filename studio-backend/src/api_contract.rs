@@ -55,7 +55,7 @@ mod schema_names; // OpenAPI schema names, one namespace across every gear
 /// makes "new domain or typo?" a review question instead of a runtime surprise.
 /// These are the core's; a kit's gear registers its own domain beside its
 /// routes ([`ApiDomain`], ADR-0079 §4), so the core names no kit.
-pub(crate) const DOMAINS: &[&str] = &[
+pub const DOMAINS: &[&str] = &[
     "studio-assembly",
     "studio-connector",
     "studio-domain-model",
@@ -891,6 +891,71 @@ pub fn print_violations() {
     }
 }
 
+/// The agreed exceptions: one `<rule>\t<METHOD> <path>` line each.
+#[cfg(feature = "assembly-tests")]
+fn baseline(crate_root: &Path) -> BTreeSet<String> {
+    let text =
+        fs::read_to_string(crate_root.join("docs/api-contract-baseline.txt")).unwrap_or_default();
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        // `<rule><whitespace><METHOD> <path>`: the split is on the FIRST
+        // run of whitespace only — the space inside the key is part of it.
+        .map(|line| {
+            let (rule, key) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+            format!("{rule}\t{}", key.trim())
+        })
+        .collect()
+}
+
+/// Every rule in `docs/api-conventions.md`, against every operation, as a
+/// ratchet (see the module docs): the operations that break a rule and are
+/// not in the baseline, and the baseline entries that no longer happen, said
+/// as a failure; empty while the contract holds. The assembly's test asks it
+/// (`assembly/src/core_over_kits/`), where the kits' gears register their API
+/// domains: the core's tests link no kit.
+#[cfg(feature = "assembly-tests")]
+pub fn ratchet() -> String {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let (_, violations) = audit(crate_root);
+    let baseline = baseline(crate_root);
+    let current: BTreeSet<String> = violations.iter().map(Violation::baseline_line).collect();
+
+    let fresh: Vec<&Violation> = violations
+        .iter()
+        .filter(|violation| !baseline.contains(&violation.baseline_line()))
+        .collect();
+    let fixed: Vec<&String> = baseline.difference(&current).collect();
+
+    let mut message = String::new();
+    if !fresh.is_empty() {
+        message.push_str(&report(
+            "These operations break docs/api-conventions.md",
+            &fresh,
+        ));
+        message.push_str(
+            "\nFix them, or — if the break is deliberate and agreed — add the \
+             `<rule><TAB><METHOD> <path>` line to \
+             studio-backend/docs/api-contract-baseline.txt.\n",
+        );
+    }
+    if !fixed.is_empty() {
+        let _ = write!(
+            message,
+            "\nThese baseline entries no longer happen. Delete them from \
+             studio-backend/docs/api-contract-baseline.txt — the baseline only \
+             ever shrinks ({} of them):\n\n{}\n",
+            fixed.len(),
+            fixed
+                .iter()
+                .map(|line| format!("  {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    message
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -946,22 +1011,6 @@ mod tests {
 
     fn crate_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-    }
-
-    /// The agreed exceptions: one `<rule>\t<METHOD> <path>` line each.
-    fn baseline() -> BTreeSet<String> {
-        let text = fs::read_to_string(crate_root().join("docs/api-contract-baseline.txt"))
-            .unwrap_or_default();
-        text.lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            // `<rule><whitespace><METHOD> <path>`: the split is on the FIRST
-            // run of whitespace only — the space inside the key is part of it.
-            .map(|line| {
-                let (rule, key) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-                format!("{rule}	{}", key.trim())
-            })
-            .collect()
     }
 
     /// The scanner still sees the operations that are actually there.
@@ -1092,71 +1141,5 @@ mod tests {
             }
         }
         assert!(problems.is_empty(), "{}", problems.join("\n"));
-    }
-
-    /// The committed snapshot still describes the surface the code declares.
-    ///
-    /// This is what makes an API change visible in a pull request: the diff of
-    /// `docs/api-contract.json` is the diff of the contract, and it is what a
-    /// frontend reviewer reads instead of the whole backend patch.
-    #[test]
-    fn the_snapshot_matches_the_committed_contract() -> anyhow::Result<()> {
-        let committed = include_str!("../docs/api-contract.json");
-        assert_eq!(
-            to_pretty_json()?,
-            committed,
-            concat!(
-                "the API surface changed — regenerate the snapshot with ",
-                "`cargo run --quiet -- api-contract > docs/api-contract.json` ",
-                "and review the diff. If a path, an operation_id or a DTO moved, ",
-                "both portals have to move with it (rule G3): ",
-                "`node scripts/check-api-usage.mjs` says whether they did."
-            )
-        );
-        Ok(())
-    }
-
-    /// Every rule in `docs/api-conventions.md`, against every operation.
-    ///
-    /// See the module docs for why this is a ratchet rather than a gate.
-    #[test]
-    fn the_api_contract_holds() {
-        let (_, violations) = audit(&crate_root());
-        let baseline = baseline();
-        let current: BTreeSet<String> = violations.iter().map(Violation::baseline_line).collect();
-
-        let fresh: Vec<&Violation> = violations
-            .iter()
-            .filter(|violation| !baseline.contains(&violation.baseline_line()))
-            .collect();
-        let fixed: Vec<&String> = baseline.difference(&current).collect();
-
-        let mut message = String::new();
-        if !fresh.is_empty() {
-            message.push_str(&report(
-                "These operations break docs/api-conventions.md",
-                &fresh,
-            ));
-            message.push_str(
-                "\nFix them, or — if the break is deliberate and agreed — add the \
-                 `<rule><TAB><METHOD> <path>` line to \
-                 studio-backend/docs/api-contract-baseline.txt.\n",
-            );
-        }
-        if !fixed.is_empty() {
-            let _ = write!(
-                message,
-                "\nThese baseline entries no longer happen. Delete them from \
-                 studio-backend/docs/api-contract-baseline.txt — the baseline only \
-                 ever shrinks ({} of them):\n\n{}\n",
-                fixed.len(),
-                fixed
-                    .iter()
-                    .map(|line| format!("  {line}"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            );
-        }
-        assert!(message.is_empty(), "{message}");
     }
 }

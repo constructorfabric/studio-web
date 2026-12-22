@@ -4,19 +4,96 @@
 // sources, which registered source an organization's kits turn on -- are
 // checked on items made here, of sources no kit names. The sources the
 // kits' gears register through the Inbox port are read at run time, naming
-// none; what a kit's source makes of its records is its kit's crate's to
-// check.
+// none: here, two the fake kits' gears register; what a kit's source makes of
+// its records is its kit's crate's to check.
 
 use serde_json::json;
 use time::macros::datetime;
 
 use super::*;
 use crate::kit_registry::testing::{BOARD, NOTES};
+use studio_kit_ports::inbox::{InboxSource, RowsFuture, WorkspaceRows};
 
 /// Two sources of Studio's own kind no kit registers: their items never come
 /// first at an equal due date.
 const ASKS: &str = "fx-asks";
 const PULLS: &str = "fx-pulls";
+
+// Two sources the fake kits' gears register, as a kit's crate would: the
+// core's tests link none. The first comes first at an equal due date. Each
+// reads its route in a workspace and makes an item of each record.
+
+fn fx_rows(api: Api, route: &'static str, workspace_id: String) -> RowsFuture {
+    Box::pin(async move {
+        let q = vec![("workspace_id".to_owned(), workspace_id)];
+        match api.get(route, &q).await {
+            Ok(r) => WorkspaceRows {
+                rows: r["items"].as_array().cloned().unwrap_or_default(),
+                ..WorkspaceRows::none()
+            },
+            Err(_) => WorkspaceRows::none(),
+        }
+    })
+}
+
+fn fx_items(source: &str, workspace_id: &str, workspace_name: &str, rows: Vec<Value>) -> Vec<Item> {
+    rows.into_iter()
+        .map(|r| Item {
+            key: format!("{source}:{}", r["id"].as_str().unwrap_or_default()),
+            source: source.to_owned(),
+            kit: None,
+            workspace_id: workspace_id.to_owned(),
+            workspace_name: workspace_name.to_owned(),
+            title: r["title"].as_str().unwrap_or_default().to_owned(),
+            url: None,
+            due_at: None,
+            overdue: false,
+            record: r,
+            destination: None,
+        })
+        .collect()
+}
+
+fn fx_review_rows(api: Api, workspace_id: String) -> RowsFuture {
+    fx_rows(api, "/studio-fx-notes/v1/reviews", workspace_id)
+}
+
+fn fx_review_items(workspace_id: &str, workspace_name: &str, rows: Vec<Value>) -> Vec<Item> {
+    fx_items("fx-note-reviews", workspace_id, workspace_name, rows)
+}
+
+fn fx_card_rows(api: Api, workspace_id: String) -> RowsFuture {
+    fx_rows(api, "/studio-fx-board/v1/cards", workspace_id)
+}
+
+fn fx_card_items(workspace_id: &str, workspace_name: &str, rows: Vec<Value>) -> Vec<Item> {
+    fx_items("fx-board-cards", workspace_id, workspace_name, rows)
+}
+
+inventory::submit! {
+    InboxSource {
+        id: "fx-note-reviews",
+        gear: crate::kit_registry::testing::NOTES_GEAR,
+        describes: "notes waiting for your review",
+        moves_on: None,
+        order: 10,
+        first_at_equal_due: true,
+        read: fx_review_rows,
+        items: fx_review_items,
+    }
+}
+inventory::submit! {
+    InboxSource {
+        id: "fx-board-cards",
+        gear: crate::kit_registry::testing::BOARD_GEAR,
+        describes: "board cards assigned to you",
+        moves_on: None,
+        order: 20,
+        first_at_equal_due: false,
+        read: fx_card_rows,
+        items: fx_card_items,
+    }
+}
 
 /// An item of `source` waiting in workspace `w`, keyed `<source>:<id>`.
 fn item(source: &str, id: &str, due: Option<&str>, overdue: bool) -> Item {

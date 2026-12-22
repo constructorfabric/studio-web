@@ -32,6 +32,29 @@ inventory::submit! {
     OverviewBlock { kit: "test-kit-a", gear: "test", id: "first", order: 1, level: Level::Project, source: &Quiet }
 }
 
+// The organization's blocks of two fake kits, as their gears would register
+// them (`kit_registry::testing`): the core's tests link no kit's crate.
+inventory::submit! {
+    OverviewBlock {
+        kit: crate::kit_registry::testing::BOARD,
+        gear: crate::kit_registry::testing::BOARD_GEAR,
+        id: "fx-board-summary",
+        order: 10,
+        level: Level::Organization,
+        source: &Quiet,
+    }
+}
+inventory::submit! {
+    OverviewBlock {
+        kit: crate::kit_registry::testing::GLASS,
+        gear: crate::kit_registry::testing::GLASS_GEAR,
+        id: "fx-glass-snapshots",
+        order: 20,
+        level: Level::Organization,
+        source: &Quiet,
+    }
+}
+
 fn ids(blocks: &[&'static OverviewBlock]) -> Vec<&'static str> {
     blocks.iter().map(|b| b.id).collect()
 }
@@ -48,7 +71,8 @@ fn blocks_come_in_their_order_and_only_where_their_kit_is_installed() {
     assert!(applicable(Level::Project, &Kits::Only(vec![])).is_empty());
 }
 
-/// The organization's blocks are the kits', whichever kits are linked:
+/// The organization's blocks are the kits', whichever kits are linked (the
+/// fake kits' here):
 /// each of a kit this binary knows, each id once, in their order; a kit that
 /// is not installed has its blocks left out and the rest keep their order.
 #[test]

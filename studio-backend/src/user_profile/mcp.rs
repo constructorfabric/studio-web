@@ -524,10 +524,14 @@ mod tests {
         assert_eq!(all["errors"][0]["source"], "pull");
     }
 
+    /// Each kind of the `inbox` tool once: here the core's own, in their
+    /// order, since the core's tests link no kit. The kinds the product's
+    /// kits bring among them are the assembly's to check
+    /// (`assembly/src/core_over_kits/`).
     #[test]
     fn every_source_has_its_own_kind() {
         let kinds: Vec<&str> = tool_sources().iter().map(|s| s.kind).collect();
-        assert_eq!(kinds, vec!["deploy", "review", "pull", "git-space", "run"]);
+        assert_eq!(kinds, vec!["git-space", "run"]);
     }
 
     #[test]

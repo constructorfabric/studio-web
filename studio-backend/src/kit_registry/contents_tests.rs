@@ -3,7 +3,7 @@ use super::{
     find, read_manifest,
 };
 use crate::kit_registry::service::{builtin_catalogue, official_catalogue};
-use crate::kit_registry::testing::{BOARD, DEAL, DOCS, GLASS, NOTES, fake_kits};
+use crate::kit_registry::testing::{BOARD, DEAL, DOCS, GLASS, NOTES, fake_kits, repository_kits};
 
 #[test]
 fn every_builtin_kit_has_a_detail() {
@@ -375,9 +375,10 @@ type = "directory"
 /// none, the project frame (`projects-mfe`) included. A kit's own package
 /// (`kits/<slug>/mfe`) that only fills a core screen's slot draws no screen,
 /// so its kit lists it nowhere (`gitea-mfe`, the runners in Admin › Git
-/// spaces).
+/// spaces). Both sides as the repository has them, read from disk.
 #[test]
 fn builtin_kits_and_the_portal_s_mfes_name_each_other() {
+    let _kits = repository_kits();
     use std::collections::BTreeSet;
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

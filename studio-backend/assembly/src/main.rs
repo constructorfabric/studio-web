@@ -27,6 +27,13 @@ async fn main() -> anyhow::Result<()> {
 #[path = "../build/kit_crates.rs"]
 #[allow(dead_code)]
 mod kit_crates;
+#[cfg(test)]
+#[path = "../build/kit_crates_tests.rs"]
+mod kit_crates_tests;
+
+// The core over the kits this binary links: the core's tests link none.
+#[cfg(test)]
+mod core_over_kits;
 
 // What each linked kit says of the deployment profiles: the core's tests read
 // the kits' files from disk, since the core links no kit; here, where the

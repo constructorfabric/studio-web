@@ -370,8 +370,9 @@ impl Claims {
             .map(|c| c.kit.as_str())
     }
 
-    /// Every claimed type, with its claim.
-    #[cfg(test)]
+    /// Every claimed type, with its claim: for the assembly's tests, which
+    /// hold each to the gear it names.
+    #[cfg(feature = "assembly-tests")]
     pub fn types(&self) -> impl Iterator<Item = (&str, &Claim)> {
         self.types.iter().map(|(k, v)| (k.as_str(), v))
     }
@@ -496,12 +497,6 @@ pub fn builtin_gear_claims(gear: &str) -> Vec<GearClaims> {
                 .collect::<Vec<_>>()
         })
         .collect()
-}
-
-/// Whether `id` is a core gear type ([`CORE_GEAR_TYPES`]).
-#[cfg(test)]
-pub fn is_core_gear_type(id: &str) -> bool {
-    CORE_GEAR_TYPES.iter().any(|(t, _)| *t == id)
 }
 
 #[cfg(test)]

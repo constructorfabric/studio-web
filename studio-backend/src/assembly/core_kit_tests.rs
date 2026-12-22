@@ -286,30 +286,26 @@ fn the_core_depends_on_no_kit_crate() {
     }
 }
 
-/// The core's own tests still link the kits, until they run with none
-/// (`docs/design/core-names-no-kit.md` §3.1): its dev-dependencies name, of
-/// the kits' crates, exactly the ones the assembly links, in its order, so
-/// they read the product the binary is. A kit's crate that the assembly
-/// drops leaves the core's tests too, and none is added to them alone.
+/// The core's own tests link no kit either (`docs/design/core-names-no-kit.md`
+/// §3.1): they run on fake kits (`kit_registry::testing`) or read the kits'
+/// files from disk, so `cargo test -p cf-studio-backend` passes with no kit
+/// linked. A test of the core over the kits the binary links is the
+/// assembly's (`assembly/src/core_over_kits/`, `assembly/tests/`).
 #[test]
-fn the_core_tests_link_the_kits_the_assembly_links() {
+fn the_core_tests_link_no_kit() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let kits = |deps: Vec<(String, String)>| -> Vec<String> {
-        deps.into_iter()
-            .filter(|(name, path)| name.ends_with("-kit") || path.contains("kits/"))
-            .map(|(name, _)| name)
-            .collect()
-    };
-    let tests = kits(manifest_dependencies(root, &["dev-dependencies"]));
-    let assembly = kits(manifest_dependencies(
-        &root.join("assembly"),
-        &["dependencies"],
-    ));
-    assert!(assembly.len() >= 25, "the assembly's kits: {assembly:?}");
-    assert_eq!(
-        tests, assembly,
-        "the core's dev-dependencies name the kits assembly/Cargo.toml links, in its order"
+    let deps = manifest_dependencies(root, &["dev-dependencies"]);
+    assert!(
+        deps.iter().any(|(name, _)| name == "studio-kit-ports"),
+        "the core's dev-dependencies are read: {deps:?}"
     );
+    for (name, path) in &deps {
+        assert!(
+            !name.ends_with("-kit") && !path.contains("kits/"),
+            "the core's tests link `{name}` ({path}): a kit's crate, or a crate under kits/; \
+             a test that needs the kits the binary links is the assembly's"
+        );
+    }
 }
 
 /// A folder in a kit's `backend/` is a kit's gear: listed in [`KIT_GEARS`],

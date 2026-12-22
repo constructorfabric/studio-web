@@ -4,7 +4,7 @@ use crate::kit_registry::manifest::{contents_of, read_kit_json};
 use crate::kit_registry::service::{
     KitDescriptor, SHELF_ORGANIZATION, builtin_catalogue, official_catalogue,
 };
-use crate::kit_registry::testing::{BOARD, DEAL, NOTES, fake_kits};
+use crate::kit_registry::testing::{BOARD, DEAL, NOTES, fake_kits, repository_kits};
 
 fn kind(detail: &KitDetail) -> (&'static str, Vec<&'static str>) {
     let KitKind { kind, brings } = kind_of(detail);
@@ -35,9 +35,11 @@ fn built_in_kinds() -> Vec<(String, Vec<&'static str>)> {
     seen
 }
 
-/// On the kits this build links, naming none.
+/// On the kits of this repository, read from disk (the core's tests link
+/// none), naming none.
 #[test]
 fn every_built_in_kit_is_built_on_the_gears() {
+    let _kits = repository_kits();
     assert!(!built_in_kinds().is_empty());
 }
 

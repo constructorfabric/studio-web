@@ -1,7 +1,10 @@
-//! The build tests of ADR-0071 §3: every type a gear declares is claimed by
-//! exactly one built-in kit or is core, every MCP tool a gear serves is
-//! claimed by exactly one built-in kit or is the shell's, and every claim
-//! names something real.
+//! The build tests of ADR-0071 §3: every MCP tool a gear serves is claimed
+//! by exactly one built-in kit or is the shell's, and every claim names
+//! something real. The kits' claims are read from their `kit.json` files on
+//! disk (`repository_kits`), since the core's tests link no kit; that every
+//! type a gear declares is claimed by exactly one built-in kit or is core
+//! needs the kits' gears' declarations, and is the assembly's to check
+//! (`assembly/src/core_over_kits/claims.rs`).
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -9,35 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::manifest::read_kit_json;
 use super::*;
-use crate::domain_model::port::TypeNeed;
-use crate::kit_registry::testing::{DEAL, NOTES, NOTES_GEAR, SHARED, TOOLS, fake_kits};
-
-/// `(gear, type id)` of every type a gear declares through its `TypeNeed`,
-/// held or open, read from the gears' own declarations.
-fn declared() -> BTreeSet<(String, String)> {
-    let mut needs: Vec<TypeNeed> = Vec::new();
-    // The kits' gears', as each registers them, in the gears' order.
-    let mut kits: Vec<_> = studio_kit_ports::objects::declared_types().collect();
-    kits.sort_by_key(|k| k.gear);
-    for kit in kits {
-        needs.extend((kit.types)());
-    }
-    // The catalogue's node types, which the catalogue graph declares for each
-    // gear that keeps them.
-    needs.extend(crate::catalog_graph::declared_needs());
-    needs.extend(crate::organizations::declared_view_types());
-    for kinds in [
-        crate::connectors::gts::MODEL_KINDS,
-        super::super::service::MODEL_KINDS,
-        crate::organizations::project_types::MODEL_KINDS,
-    ]
-    .into_iter()
-    .chain(crate::model_metadata::kit_kinds())
-    {
-        needs.extend(crate::model_metadata::declared_types(kinds));
-    }
-    needs.into_iter().map(|n| (n.declared_by, n.id)).collect()
-}
+use crate::kit_registry::testing::{
+    DEAL, NOTES, NOTES_GEAR, SHARED, TOOLS, fake_kits, repository_kits,
+};
 
 /// Every gear's MCP tools, by the gear that serves them.
 fn tools_by_gear() -> BTreeMap<&'static str, &'static str> {
@@ -70,24 +47,9 @@ fn a_gears_claims_name_every_kit_that_stands_for_it() {
     assert!(builtin_gear_claims(" ").is_empty());
 }
 
-/// Studio's running core types: the seed's types no kit owns.
-fn running_core() -> BTreeSet<String> {
-    let seed: serde_json::Value =
-        serde_json::from_str(include_str!("../domain_model/ontology.studio.json")).unwrap();
-    seed["entities"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|e| {
-            e.pointer("/meta/kit")
-                .is_none_or(serde_json::Value::is_null)
-        })
-        .filter_map(|e| e["id"].as_str().map(str::to_owned))
-        .collect()
-}
-
 #[test]
 fn every_built_in_kit_has_a_kit_json_and_the_claims_do_not_conflict() {
+    let _kits = repository_kits();
     for kit in builtin_catalogue() {
         assert!(
             builtin_manifest(&kit.slug).is_some(),
@@ -99,48 +61,8 @@ fn every_built_in_kit_has_a_kit_json_and_the_claims_do_not_conflict() {
 }
 
 #[test]
-fn every_type_a_gear_declares_is_claimed_once_or_core() {
-    let claims = Claims::builtin();
-    let core = running_core();
-    let mut unclaimed = Vec::new();
-    for (gear, id) in declared() {
-        match claims.type_claim(&id) {
-            Some(_) => assert!(
-                !is_core_gear_type(&id),
-                "`{id}` is claimed and listed as core"
-            ),
-            None if is_core_gear_type(&id) || core.contains(&id) => {}
-            None => unclaimed.push(format!("{gear}: {id}")),
-        }
-    }
-    assert!(
-        unclaimed.is_empty(),
-        "types a gear declares that no built-in kit claims and the core list does not \
-         name (ADR-0071 §3, §7): {unclaimed:?}"
-    );
-}
-
-#[test]
-fn every_claimed_type_is_one_the_claimed_gear_declares() {
-    let declared = declared();
-    for (id, claim) in Claims::builtin().types() {
-        assert!(
-            declared.contains(&(claim.gear.clone(), id.to_owned())),
-            "`{}` claims `{id}` of `{}`, which does not declare it",
-            claim.kit,
-            claim.gear
-        );
-    }
-    for (id, _) in CORE_GEAR_TYPES {
-        assert!(
-            declared.iter().any(|(_, t)| t == id),
-            "the core gear type `{id}` is declared by no gear"
-        );
-    }
-}
-
-#[test]
 fn a_type_moved_out_of_the_core_is_claimed_by_the_kit_it_moved_to() {
+    let _kits = repository_kits();
     let seed: serde_json::Value =
         serde_json::from_str(include_str!("../domain_model/ontology.studio.json")).unwrap();
     for (key, kit) in seed["moved_to_kits"].as_object().unwrap() {
@@ -187,6 +109,7 @@ fn every_tool_a_gear_serves_is_claimed_once_or_the_shells() {
 
 #[test]
 fn every_claimed_route_is_a_write_route_the_backend_serves() {
+    let _kits = repository_kits();
     let contract: serde_json::Value =
         serde_json::from_str(include_str!("../../docs/api-contract.json")).unwrap();
     let served: BTreeSet<String> = contract["operations"]

@@ -10,10 +10,9 @@
 //!
 //! The columns are the kits' (`studio_kit_ports::rollups::RowContributor`):
 //! the fakes stand on the ClientHub where the kits' gears publish their
-//! counters, and the contributors of the kits linked into this build read
-//! them, so a contributor that read per project fails here too.
-
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+//! counters, and the contributors of the kits linked into this binary read
+//! them, so a contributor that read per project fails here too. Here rather
+//! than in the core's tests, which link no kit.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,11 +32,12 @@ use toolkit_odata::{ODataQuery, Page, PageInfo};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::{
-    ORGANIZATION_TENANT_TYPE, PROJECT_TENANT_TYPE, Rollup, RollupScope, Sources,
-    WORKSPACE_TENANT_TYPE,
+use cf_studio_backend::assembly_tests::composition;
+use cf_studio_backend::assembly_tests::rollups::{
+    FlightCache, ORGANIZATION_TENANT_TYPE, PROJECT_TENANT_TYPE, ROLLUPS_KEPT_FOR, Rollup,
+    RollupScope, Sources, WORKSPACE_TENANT_TYPE,
 };
-use crate::organizations::port::{
+use studio_kit_ports::rollups::{
     ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowSignalSource, RowSignals,
     SpecSummary,
 };
@@ -383,7 +383,7 @@ fn sources_with(
         am: Arc::new(Tree),
         hub: Arc::new(hub),
         roster: None,
-        kept: crate::flight_cache::FlightCache::new(super::ROLLUPS_KEPT_FOR),
+        kept: FlightCache::new(ROLLUPS_KEPT_FOR),
     }
 }
 
@@ -609,7 +609,7 @@ async fn phases_that_cannot_be_read_leave_the_rest_of_the_row() {
 /// are not asked; the row is still there. Here every kit is off.
 #[test]
 fn a_switched_off_kits_columns_are_unknown_and_not_read() {
-    use crate::composition::{Composition, with};
+    use composition::{Composition, with};
     let counted = Arc::new(Counted::default());
     let phases = Arc::new(Phases::default());
     let sources = sources_with(&counted, Some(phases.clone()));
