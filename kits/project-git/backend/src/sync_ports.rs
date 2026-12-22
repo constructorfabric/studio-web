@@ -201,12 +201,80 @@ async fn list(api: &Api, route: &str, project: &str) -> Result<Vec<Value>, Strin
     Ok(items_of(answer.body))
 }
 
+/// How far back People shows a project's feed (its `FEED_DAYS`), and so
+/// how far a read of the feed for People walks. A day more, so a time with an
+/// offset never cuts an event People keeps.
+const FEED_DAYS: i64 = 90;
+/// Events a page of that walk asks for: the route's largest page.
+const FEED_PAGE: usize = 200;
+/// The most pages one walk reads: a guard against a feed that never ends,
+/// twenty thousand events, far past any project's ninety days.
+const FEED_PAGES: usize = 100;
+
+/// The first day a read of the feed for People keeps, `YYYY-MM-DD`.
+fn feed_since(now: time::OffsetDateTime) -> String {
+    let day = (now - time::Duration::days(FEED_DAYS + 1)).date();
+    format!(
+        "{:04}-{:02}-{:02}",
+        day.year(),
+        u8::from(day.month()),
+        day.day()
+    )
+}
+
+/// The cursor of the page after `page`, while the walk still wants it: the
+/// feed runs newest first and undated last, so once a page ends before
+/// `since` (or undated) nothing after it is in People's window. People
+/// counts no undated event, and lists one among a person's latest only
+/// after their dated ones; those past the page that reached them are not
+/// worth the rest of the feed.
+fn next_page(page: &Value, since: &str) -> Option<String> {
+    let next = page["next_cursor"].as_str()?;
+    let last = page["items"].as_array().and_then(|items| items.last());
+    let past = last.is_some_and(|e| e["recorded"].as_str().is_none_or(|at| at < since));
+    (!past).then(|| next.to_owned())
+}
+
+/// A project's feed as far back as People shows it, as the person reads it.
+/// The route answers a page at a time (studio-web#1077), so this walks the
+/// pages, newest first, until one reaches past [`FEED_DAYS`] or the feed
+/// ends: what the one whole read of the feed used to hand People.
+async fn feed(api: &Api, project: &str) -> Result<Vec<Value>, String> {
+    let since = feed_since(time::OffsetDateTime::now_utc());
+    let mut events = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..FEED_PAGES {
+        let mut query = vec![
+            ("project_id".to_owned(), project.to_owned()),
+            ("limit".to_owned(), FEED_PAGE.to_string()),
+        ];
+        if let Some(cursor) = cursor.take() {
+            query.push(("cursor".to_owned(), cursor));
+        }
+        let answer = api
+            .get_answer(ACTIVITY_ROUTE, &query)
+            .await
+            .map_err(|ToolError(why)| why)?;
+        if absent(&answer) {
+            return Ok(events);
+        }
+        if !answer.ok() {
+            return Err(answer.refusal().0);
+        }
+        let next = next_page(&answer.body, &since);
+        events.extend(items_of(answer.body));
+        match next {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    Ok(events)
+}
+
 fn signals(api: Api, project: String) -> SignalsFuture {
     Box::pin(async move {
-        let (open_pull_requests, events) = tokio::join!(
-            list(&api, OPEN_PULLS_ROUTE, &project),
-            list(&api, ACTIVITY_ROUTE, &project)
-        );
+        let (open_pull_requests, events) =
+            tokio::join!(list(&api, OPEN_PULLS_ROUTE, &project), feed(&api, &project));
         ProjectSignals {
             open_pull_requests,
             events,
@@ -227,6 +295,42 @@ inventory::submit! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_s_feed_reaches_back_ninety_days_and_one() {
+        // 2026-12-22T09:30:00Z.
+        let now = time::OffsetDateTime::UNIX_EPOCH + time::Duration::seconds(1_797_931_800);
+        assert_eq!(feed_since(now), "2026-09-22");
+    }
+
+    #[test]
+    fn people_s_feed_walks_on_until_a_page_reaches_past_its_window() {
+        let page = |next: Option<&str>, last: Value| json!({ "items": [{ "id": "a", "recorded": "2026-12-20T10:00:00Z" }, last], "next_cursor": next });
+        let dated = |at: &str| json!({ "id": "b", "recorded": at });
+        let since = "2026-09-22";
+        assert_eq!(
+            next_page(&page(Some("c1"), dated("2026-10-01T00:00:00Z")), since).as_deref(),
+            Some("c1")
+        );
+        assert_eq!(
+            next_page(&page(Some("c1"), dated("2026-09-21T23:00:00Z")), since),
+            None,
+            "the page ends before the window"
+        );
+        assert_eq!(
+            next_page(
+                &page(Some("c1"), json!({ "id": "b", "recorded": null })),
+                since
+            ),
+            None,
+            "undated events come after every dated one: past People's window"
+        );
+        assert_eq!(
+            next_page(&page(None, dated("2026-10-01T00:00:00Z")), since),
+            None,
+            "the last page"
+        );
+    }
     use studio_kit_ports::repository_events::EventConnection;
     use uuid::Uuid;
 

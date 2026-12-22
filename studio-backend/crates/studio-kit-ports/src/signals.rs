@@ -45,7 +45,9 @@ use crate::mcp::Api;
 pub struct ProjectSignals {
     /// The project's open pull requests.
     pub open_pull_requests: Result<Vec<Value>, String>,
-    /// What happened in the project: checks and comments, newest first.
+    /// What happened in the project: checks and comments, newest first. As
+    /// far back as People shows it (90 days) at least; a registration whose
+    /// feed is paged may stop reading there.
     pub events: Result<Vec<Value>, String>,
 }
 
