@@ -155,6 +155,20 @@ describe('SearchScreen', () => {
     expect(document.querySelector('[data-artifacts-failed]')?.textContent).toBe('artifacts_failed:tracker: the host refused');
   });
 
+  it('says a refused provider failed, not that nothing matches, when it is all there is', async () => {
+    search.mockImplementation(async (params: { text?: string }) =>
+      params.text
+        ? { items: [], total: 0, providers: ['sources'], unread: ['sources: the host refused'] }
+        : { items: [], total: 0, providers: ['sources'], unread: [] }
+    );
+    render(<SearchScreen bridge={bridge} />);
+    typeIn('portal');
+    await waitFor(() =>
+      expect(document.querySelector('[data-artifacts-failed]')?.textContent).toBe('artifacts_failed:sources: the host refused')
+    );
+    expect(document.querySelector('[data-no-artifacts]')).toBeNull();
+  });
+
   it('says so when a workspace’s projects could not be read, instead of passing them over', async () => {
     accounts.projects.mockRejectedValueOnce(new Error('nope'));
     render(<SearchScreen bridge={bridge} />);

@@ -267,6 +267,58 @@ describe('Organization › People', () => {
     expect(calls.filter((c) => c.what === 'workSignals').map((c) => c.arg)).toEqual([{ organizationId: 'o1', projectIds: ['p1', 'p2'] }]);
   });
 
+  it('asks about forty projects a read, and places the pull requests every read answers', async () => {
+    const projects = Array.from({ length: 41 }, (_, i) => tenant(`p${i + 1}`, `Project ${i + 1}`));
+    const byBob = (projectId: string) => ({
+      id: `pr-${projectId}`,
+      repo: 'acme/web',
+      number: 1,
+      title: 'Fix login',
+      url: null,
+      author: { login: 'bob-gh', user_id: 'u2' },
+      waiting: 'nobody',
+      waiting_on: [],
+      reviewers: [],
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+      days_open: 1,
+    });
+    serve({
+      getProjects: fetching('getProjects', { items: projects }),
+      workSignals: signalsFrom(['sources'], (id) => (id === 'p1' || id === 'p41' ? { open_pull_requests: [byBob(id)] } : {})),
+    });
+    render(<PeopleScreen bridge={bridge} />);
+    expect(await screen.findByRole('button', { name: 'Bob' })).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.what === 'presenceOnline')).toBe(true));
+    expect(calls.filter((c) => c.what === 'workSignals').map((c) => (c.arg as { projectIds: string[] }).projectIds)).toEqual([
+      projects.slice(0, 40).map((p) => p.id),
+      ['p41'],
+    ]);
+    // Bob's pull request in each read's projects puts him to work there.
+    for (const id of ['p1', 'p41']) {
+      const mark = await waitFor(() => {
+        const found = rowOf('u2')?.querySelector(`[data-person-project="${id}"]`);
+        if (!found) throw new Error(`no mark for ${id}`);
+        return found;
+      });
+      expect(mark.getAttribute('title')).toContain('chip_active');
+    }
+    expect(document.querySelector('[data-people-unread]')).toBeNull();
+  });
+
+  it("names every project of a work-signals read that failed as lost, rather than as quiet", async () => {
+    serve({ workSignals: fetching('workSignals', new Error('Request failed with status code 502')) });
+    render(<PeopleScreen bridge={bridge} />);
+    expect(await screen.findByRole('button', { name: 'Ann' })).toBeTruthy();
+    const unread = await waitFor(() => {
+      const badge = document.querySelector('[data-people-unread]');
+      if (!badge) throw new Error('no badge');
+      return badge.getAttribute('title') ?? '';
+    });
+    expect(unread).toContain('missing_pulls:2');
+    expect(unread).toContain('missing_feeds:2');
+  });
+
   it('says a project\'s pull requests were not read where a registration could not read them', async () => {
     serve({
       workSignals: signalsFrom(['sources'], (id) =>

@@ -14,7 +14,10 @@ import type { ActivityEvent, OpenPullRequest } from '@constructor-studio/mfe-sha
 
 const q = (params: Record<string, string>) => new URLSearchParams(params).toString();
 
-/** The most projects one read of the work signals asks about (the port's bound). */
+/**
+ * The most projects one read of the work signals asks about: this page's own
+ * batch size, under the port's limit of 50 projects a read (it refuses more).
+ */
 export const SIGNALS_PROJECTS = 40;
 
 /** The kit name Insight's figures come with, for the absent state. */
