@@ -118,17 +118,36 @@ as "this project has no repositories". A backend built without the
 
 - [x] `p2` - **ID**: `cpt-studio-constraint-kits-static-catalogue`
 
-`official_catalogue()` holds two kits: `sdlc`
+The official shelf is data, not code (wave 3c of
+[core-names-no-kit](core-names-no-kit.md)). Studio ships it as
+`studio-backend/shelves/official.json`, compiled in as an edition's file is:
+a JSON array of kits in the form `STUDIO_KIT_CATALOGUE` takes, in the
+library's order. It holds two kits today: `sdlc`
 (`constructorfabric/studio-kit-sdlc`) and `compete`
 (`constructorfabric/studio-kits-pm`, a multi-kit repository whose root manifest
 lists one `[[kits]]` entry per kit, so the slug names the kit and not the
 repository). Each pins a default commit and the manifest path
-`.cf-studio-kit.toml`. That is the default; a deployment names its own kits
-in `STUDIO_KIT_CATALOGUE`, a JSON array of the same fields (see the gear's
-README), read once at start; the service refuses to start when it fails to parse.
-The IDE's installer keeps its own allow-list, slug to repository, so the
-catalogue may drop, re-describe or re-pin those kits but not add one or move
-one to another repository: such an entry is refused at start too.
+`.cf-studio-kit.toml`. The copies of their manifests, which describe them in
+the library, are beside it, `shelves/official/<slug>.cf-studio-kit.toml`,
+listed by `build.rs`; a copy is used only while the kit is offered from the
+repository and at the commit the file pins. The core's code names none of
+these kits: moving a pin or adding a kit is a change to the file (and to the
+IDE's installer), and the backend ratchet reads the file's slugs as kit
+names (§3.31), so code that names one fails it.
+
+That file is the default, in layers:
+
+| Layer | Where | Read |
+|---|---|---|
+| Studio's official shelf | `studio-backend/shelves/official.json` | once; a file that does not read stops the gear at start |
+| The deployment's catalogue | `STUDIO_KIT_CATALOGUE`, Helm `backend.kitCatalogue` (empty by default) | once at start, in place of the file; a value that does not read stops the gear |
+
+A deployment names its own kits in `STUDIO_KIT_CATALOGUE`, a JSON array of
+the same fields (see the gear's README); the shipped file is a value it can
+copy. The IDE's installer keeps its own allow-list, slug to repository, which
+is the shipped file's list, so the catalogue may drop, reorder, re-describe or
+re-pin those kits but not add one or move one to another repository: such an
+entry is refused at start too.
 
 ## 3. Technical Architecture
 
@@ -2745,9 +2764,11 @@ from growing until the waves below empty it.
 
 - **The ratchets.** They read the kits' names from the kits themselves:
   every `kit.json` (slug, gears, routes, MCP tools, inbox sources,
-  screens), every kit MFE's `mfe.json`, and the kit crates (crate name,
+  screens), every kit MFE's `mfe.json`, the kit crates (crate name,
   `#[toolkit::gear]` names, `ApiDomain`, task types, privileges, driver
-  instance ids). A kit added later is looked for without editing a list.
+  instance ids) and, in the backend's, the official shelf's file
+  (`shelves/official.json`, its slugs). A kit added later is looked for
+  without editing a list.
   A name is matched inside strings in the form that cannot be an
   ordinary word: `/studio-<x>/`, `<slug>_kit`, `cf.studio.<kit>.`, a
   quoted slug, a route. The backend's ratchet reads the core's production
@@ -2825,7 +2846,9 @@ The waves, in short (the details are in
      privileges its gears ask through `studio_kit_ports::access::Privilege`,
      and the core composes the catalogue and the seeded ladder from its own
      and the switched-on kits'; a switched-off kit contributes nothing);
-     the official shelf as data; CI options
+     the official shelf as data (done, 3c:
+     `studio-backend/shelves/official.json` and the manifest copies beside
+     it, overridden by the deployment's `kitCatalogue`, §2.2); CI options
      such as `gitea-actions` registered by kits (ADR-0090); the metrics
      field `insight` renamed to `repository_metrics`, the old name kept as
      an alias.

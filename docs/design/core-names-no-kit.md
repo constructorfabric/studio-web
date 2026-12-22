@@ -28,7 +28,7 @@ reference), and so does a count below it or a line the code no longer has
 
 | ratchet | reads | vocabulary from | allowlist |
 |---|---|---|---|
-| backend, production | `studio-backend/src/**` outside `#[cfg(test)]` items and test files, and the data files production code compiles in | every `kits/*/kit.json` and `kit_registry/builtin/*.kit.json`; every kit crate's `Cargo.toml` and its production code | `studio-backend/src/assembly/core_kit_allowlist.txt` |
+| backend, production | `studio-backend/src/**` outside `#[cfg(test)]` items and test files, and the data files production code compiles in | every `kits/*/kit.json` and `kit_registry/builtin/*.kit.json`; every kit crate's `Cargo.toml` and its production code; the official shelf's slugs (`studio-backend/shelves/official.json`) | `studio-backend/src/assembly/core_kit_allowlist.txt` |
 | backend, tests | test files, `#[cfg(test)]` items, the data files only tests read (`mcp/tools_order.txt`, `kit_registry/golden/*`) | the same | `studio-backend/src/assembly/core_kit_allowlist_tests.txt` |
 | frontend | `src-app/app/**`, `src-app/mfe_packages/*` (generated `*.gen.ts` aside), `scripts/**`, tests and comments aside | every `kit.json`, every kit MFE's `mfe.json`, the core's `api_contract::DOMAINS` | `studio-frontend/src-app/app/shellNamesNoKit.allowlist.txt` |
 | frontend imports | every import in the core's frontend, tests included, and in each kit's packages (`kits/<slug>/{mfe,mfe-*,shell,shared}`) | the kits' package names; each `kit.json` `requires` | `studio-frontend/src-app/app/kitImports.allowlist.txt` |
@@ -50,7 +50,7 @@ lists.
 
 | name | read from | looked for as |
 |---|---|---|
-| slug (`project-git`, `ide`) | `kit.json` `slug` | a token inside a string; a one-word slug only as a whole string, and as `kits/<slug>/` or `<slug>.kit.` |
+| slug (`project-git`, `ide`) | `kit.json` `slug`; backend only, each `slug` of the official shelf's file | a token inside a string; a one-word slug only as a whole string, and as `kits/<slug>/` or `<slug>.kit.` |
 | gear and REST domain (`studio-llm`, `studio-environments`) | the crates' `#[toolkit::gear(name = …)]` and `ApiDomain(…)`, `kit.json` gears, routes, permissions and inbox paths, minus the core's gears and `api_contract::DOMAINS` | a token inside a string (`/studio-llm/v1/…`; not inside `studio-llm-proxy`) |
 | crate (`ide_kit`, `ide-kit`) | the kit crate's `[package] name` | an identifier in code; a token inside a string |
 | task type (`catalog.sync`) | the crates' `const …TASK_TYPE: &str` and `task_type: "…"` | a token inside a string, not inside a longer dotted name |
@@ -153,7 +153,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `sb/src/tasks/service.rs:52` | `SOLO_TASK_TYPES=["catalog.sync"]` | B | a `solo` flag on the handler registration | S | – |
 | `sb/src/kit_registry/manifest.rs:1231`, `user_profile/service.rs:461`, `user_profile/mcp.rs:51-79` | inbox `review-requests`, `pull-requests`, `review_request` | B | the `InboxSource` registration carries its id and `moves_on` | S | – |
 | `sb/src/kit_registry/manifest.rs:1287-1383` | `include_str!` of 25 kit.json files | B | build.rs generates the list | M | – |
-| `sb/src/kit_registry/service.rs:779-820`, `contents.rs:274-287`, `manifests/*.toml` | official shelf `sdlc`, `compete` | B | a data file or the deployment's `kitCatalogue` | M | – |
+| ~~`sb/src/kit_registry/service.rs:779-820`, `contents.rs:274-287`, `manifests/*.toml`~~ | official shelf `sdlc`, `compete` | B | **done** (wave 3c): the shelf is `sb/shelves/official.json`, compiled in, with the manifest copies beside it (`shelves/official/`, listed by `build.rs`); the deployment's `kitCatalogue` (`STUDIO_KIT_CATALOGUE`) takes its place; the backend ratchet reads the file's slugs as kit names | M | – |
 | `sb/src/kit_registry/project_types.rs:36-49` | `SHELL_ROUTES` `/projects/artifacts`, `/projects/activity` | B | drop after the Artifacts move | S | Artifacts move |
 | `sb/src/catalog_graph/sink.rs`, `model_sink.rs:117-143,367-440` | component, snapshot and preview vocabulary; v1→v2 marker | A (was D); the store C | a neutral held-records store stays in the core; the vocabulary goes into a shared `catalog-graph` crate that components and product link; the v1→v2 markers stay, so old ids stay readable (C) (§2.5) | M-L | – |
 | `sb/Cargo.toml:79,326`, `registered_gears.rs:99`, `studio_authz_plugin/mod.rs:1118-1354` | GitHub mirror gear and its PDP rule | A (was D) | the project-git kit's: linked from the kit, its rule through the access-rules port (§2.5) | M | – |
@@ -297,7 +297,22 @@ Taken on 2026-12-21; each D item above shows what it became.
      So the Glasshouse edition, which runs neither components nor
      project-product, no longer offers `component.registry`.
    - 3b: status, path and rollups contributed by kits;
-   - 3c: the official shelf as data;
+   - 3c: the official shelf as data. Landed on 2026-12-22: the shelf is
+     `studio-backend/shelves/official.json`, compiled in as an edition's
+     file is, in the form the deployment's `STUDIO_KIT_CATALOGUE` (Helm
+     `backend.kitCatalogue`) takes, and that value still takes its place;
+     the copies of the kits' manifests are beside it,
+     `shelves/official/<slug>.cf-studio-kit.toml`, listed by `build.rs`.
+     The core reads the file once and refuses to start when it does not
+     read, as with an edition's; the core's production code names no
+     official kit, and the backend ratchet now reads the file's slugs as kit names.
+     The production allowlist has no line for them (66 lines, 122 hits,
+     unchanged), so a new one fails; the tests' allowlist lists the core's
+     tests that still name them, 15 class B lines and 76 hits for wave 4
+     (755 lines, 1732 hits), names that were not looked for before. With no
+     `kitCatalogue`, the library, its order, the kits' descriptions,
+     contents and manifests, and the REST and MCP answers are unchanged; the
+     API contract has no diff;
    - 3d: catalog_graph split into the core's neutral store and a shared
      `catalog-graph` crate; the GitHub mirror into project-git; CI options
      registered by kits; the metrics field renamed with its alias;
