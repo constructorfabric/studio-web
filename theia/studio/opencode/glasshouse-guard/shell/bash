@@ -1,0 +1,9 @@
+#!/bin/sh
+# The shell the Glasshouse guard gives OpenCode: locks the protected paths with Landlock, then runs bash.
+# Named bash so that OpenCode accepts it as a shell; see ../landlock.py.
+here=$(dirname "$0")
+for python in /usr/local/bin/python3 /usr/bin/python3; do
+  [ -x "$python" ] && exec "$python" -I "$here/../landlock.py" --shell "$@"
+done
+echo "Glasshouse boundary: no python3 to lock the protected files, so the command was not run." >&2
+exit 126

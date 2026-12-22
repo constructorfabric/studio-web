@@ -2,16 +2,78 @@
 // through the configuration it writes for the agent. It checks every tool call
 // in code, after OpenCode's own rules, and says why a call was refused.
 //
-// Options (from the backend): workspace, audit, shellAllow, protectedPaths.
+// Options (from the backend): workspace, audit, shellAllow, protectedPaths;
+// quarantine (where removed entries go; default beside the audit file) and
+// landlock (false turns the lock off, for the fallback's tests).
 // The two lists are the installation's boundary policy (STUDIO_IDE_BOUNDARY,
 // #1146), so nothing here names a language or a build tool.
-import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+//
+// The protected paths hold across allowed commands too. A command that names
+// one is refused. Where the kernel has Landlock, OpenCode's shell is
+// shell/bash, which runs every command with the protected paths, .git and the
+// home folder's settings read-only for it and all it starts (landlock.py).
+// What the lock cannot stop is a new protected file in a folder that had none
+// (src/AGENTS.md): after each command the guard moves such new entries out of
+// the workspace, into a quarantine folder the developer can look at. Without
+// Landlock, the guard keeps a copy of the protected files around commands and
+// puts back what changed, keeping the changed version in the quarantine: a
+// safety net, not a lock, and the agent is told so. Processes a command leaves
+// running are ended before the check either way.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync,
+  symlinkSync, writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PREFIX = "Glasshouse boundary: ";
 const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
 // Anything that chains, substitutes or redirects turns one allowed command into another.
 const SHELL_META = /[;&|`$<>\n\r\\]/;
+// Commands that read the repository and run none of its code: they may name protected paths, and get no output folders.
+const READ_ONLY_COMMAND = /^git (status|diff|log|blame|show)(\s|$)/;
+// Folders the search for protected files leaves out: dependencies and the repository's own store.
+const SKIPPED_FOLDERS = new Set(["node_modules", ".git", "target"]);
+// Under Landlock a command cannot add anything at the top of the workspace. The folders that builds and tests
+// usually make there are made for it before it runs, and taken away afterwards when it left them empty.
+const OUTPUT_FOLDERS = ["node_modules", "dist", "build", "out", "coverage", "target"];
+// What a command prints when the lock stopped a write.
+const REFUSED_WRITE = /EACCES|EPERM|Permission denied|Operation not permitted/;
+// The most the guard keeps in memory as copies of protected files.
+const COPY_LIMIT = 32 * 1024 * 1024;
+// Set in the environment of every shell the agent starts, and inherited by what it runs.
+const COMMAND_MARK = "GLASSHOUSE_AGENT_COMMAND";
+// Starts a command with the protected paths read-only (Linux Landlock); see landlock.py.
+const HERE = dirname(fileURLToPath(import.meta.url));
+const LAUNCHER = join(HERE, "landlock.py");
+// The shell OpenCode starts for every command: it locks the protected paths, then runs bash.
+const LOCKED_SHELL = join(HERE, "shell", "bash");
+const LOCK_ENV = "GLASSHOUSE_LOCK";
+const PYTHONS = ["/usr/local/bin/python3", "/usr/bin/python3"];
+
+/**
+ * The scratch folder for one workspace, the same each time the guard starts, so they do not pile up: a folder
+ * this user owns and only this user can enter, never a link. Anything else in its place: a new folder instead.
+ */
+function scratchFolder(workspace) {
+  const id = createHash("sha256").update(resolve(workspace)).digest("hex").slice(0, 16);
+  const path = join(tmpdir(), `glasshouse-agent-${process.getuid?.() ?? "user"}-${id}`);
+  try {
+    mkdirSync(path, { mode: 0o700 });
+  } catch {
+    // There already, or not makeable: checked below.
+  }
+  try {
+    const info = lstatSync(path);
+    if (info.isDirectory() && !info.isSymbolicLink() && info.uid === process.getuid?.() && (info.mode & 0o077) === 0) return path;
+  } catch {
+    // Falls through to a new one.
+  }
+  return mkdtempSync(join(tmpdir(), "glasshouse-agent-"));
+}
 
 const glob = (pattern) => new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
 
@@ -37,6 +99,28 @@ export default {
       ? "no shell commands are allowed in this workspace"
       : `allowed: ${allowed.slice(0, 40).join(", ")}${allowed.length > 40 ? ", ..." : ""} ("*" stands for anything)`;
     const protectedPaths = (options.protectedPaths ?? []).map(glob);
+    const isProtected = (name) => protectedPaths.some((pattern) => pattern.test(name));
+
+    // Landlock: when the system has it, every shell OpenCode starts is the locked one, so each command, and
+    // everything it starts, runs with the protected paths read-only. The command itself is not changed.
+    const python = PYTHONS.find((path) => existsSync(path));
+    const probe = python && existsSync(LAUNCHER) && existsSync(LOCKED_SHELL)
+      ? spawnSync(python, [LAUNCHER, "--probe"], { encoding: "utf8", timeout: 10_000 })
+      : undefined;
+    // options.landlock false turns the lock off (tests of the copy-and-restore fallback).
+    const locked = probe?.status === 0 && options.landlock !== false;
+    // The only folder outside the workspace a locked command may write in: its temp files and caches go there.
+    const scratch = locked ? scratchFolder(workspace) : undefined;
+    const scratchEnv = scratch ? {
+      TMPDIR: join(scratch, "tmp"), TMP: join(scratch, "tmp"), TEMP: join(scratch, "tmp"),
+      XDG_CACHE_HOME: join(scratch, "cache"), npm_config_cache: join(scratch, "npm"),
+    } : {};
+    for (const folder of new Set(Object.values(scratchEnv))) mkdirSync(folder, { recursive: true });
+    const lock = Buffer.from(JSON.stringify({ workspace, protectedPaths: options.protectedPaths ?? [], scratch })).toString("base64");
+    if (locked) {
+      process.env.SHELL = LOCKED_SHELL;
+      process.env[LOCK_ENV] = lock;
+    }
     const audit = (event) => {
       if (!options.audit) return;
       try {
@@ -45,6 +129,8 @@ export default {
         // The audit file is a convenience here; the relay keeps its own record.
       }
     };
+
+    audit({ kind: "landlock", available: locked, abi: locked ? Number(probe.stdout.trim()) : 0 });
 
     /** Why a path is off limits for this action, or undefined when it is fine. */
     const pathProblem = (path, writing) => {
@@ -72,6 +158,276 @@ export default {
       audit({ kind: "denied", action: event.action, resources: event.resources, reason });
     };
 
+    /** The protected path or folder a command names as an argument, or undefined. */
+    const protectedArgument = (command) => {
+      for (const word of command.trim().split(/\s+/).slice(1)) {
+        let value = word.replace(/^["']|["']$/g, "");
+        if (value.startsWith("-")) {
+          if (!value.includes("=")) continue;
+          value = value.slice(value.indexOf("=") + 1);
+        }
+        if (value === "" || /[*?[]/.test(value)) continue;
+        const inside = relative(workspace, resolve(workspace, value));
+        if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) continue;
+        const name = inside.split(sep).join("/");
+        if (isProtected(name) || isProtected(`${name}/-`)) return name;
+      }
+      return undefined;
+    };
+
+    // Where the guard keeps what it takes out of the workspace: outside it, beside the audit file.
+    const quarantine = options.quarantine ?? join(options.audit ? dirname(options.audit) : tmpdir(), "glasshouse-quarantine");
+
+    /**
+     * The protected entries in the workspace now, by name: files, links, and folders that are protected as a whole
+     * (.vscode, .claude). Links are not followed, so the search stays inside the workspace. With `copy`, each file
+     * also carries a hash and its content, the search goes inside protected folders, and the result is undefined
+     * when the copies would pass COPY_LIMIT. A file it cannot read is noted, never a reason to fail.
+     */
+    const protectedEntries = (copy) => {
+      const found = new Map();
+      let bytes = 0;
+      const folders = [workspace];
+      while (folders.length > 0) {
+        const folder = folders.pop();
+        let entries;
+        try { entries = readdirSync(folder, { withFileTypes: true }); } catch { continue; }
+        for (const entry of entries) {
+          const path = join(folder, entry.name);
+          const name = relative(workspace, path).split(sep).join("/");
+          const wholeFolder = isProtected(`${name}/-`);
+          if (entry.isDirectory()) {
+            if (wholeFolder && !copy) found.set(name, { hash: "folder" });
+            else if (!SKIPPED_FOLDERS.has(entry.name)) folders.push(path);
+            continue;
+          }
+          if (!isProtected(name) && !wholeFolder) continue;
+          if (entry.isSymbolicLink()) {
+            let link = "";
+            try { link = readlinkSync(path); } catch { /* gone */ }
+            found.set(name, { hash: `link:${link}`, link });
+          } else if (!copy || !entry.isFile()) {
+            found.set(name, { hash: entry.isFile() ? "file" : "other" });
+          } else {
+            try {
+              const data = readFileSync(path);
+              bytes += data.length;
+              if (bytes > COPY_LIMIT) return undefined;
+              found.set(name, { hash: createHash("sha256").update(data).digest("hex"), data });
+            } catch (error) {
+              found.set(name, { hash: `unreadable:${error?.code ?? error}` });
+            }
+          }
+        }
+      }
+      return found;
+    };
+
+    /** Removes a link that took the place of a folder on the way to a protected file, so a restore stays inside. */
+    const clearPath = (name) => {
+      const parts = name.split("/");
+      for (let depth = 1; depth < parts.length; depth++) {
+        const folder = join(workspace, ...parts.slice(0, depth));
+        try {
+          if (lstatSync(folder).isSymbolicLink()) rmSync(folder, { force: true });
+        } catch {
+          return;
+        }
+      }
+    };
+
+    /** Moves (or, with `copyOnly`, copies) an entry of the workspace into the quarantine; returns where it went. */
+    const keep = (name, stamp, copyOnly = false) => {
+      const from = join(workspace, name);
+      const to = join(quarantine, stamp, name);
+      mkdirSync(dirname(to), { recursive: true });
+      if (!copyOnly) {
+        try {
+          renameSync(from, to);
+          return to;
+        } catch (error) {
+          if (error?.code !== "EXDEV") throw error;
+        }
+      }
+      cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+      if (!copyOnly) rmSync(from, { recursive: true, force: true });
+      return to;
+    };
+
+    /** With the lock: moves the protected entries that were not there `before` out of the workspace. */
+    const sweep = (before, stamp) => {
+      const now = protectedEntries(false);
+      const changes = [];
+      for (const name of [...now.keys()].filter((name) => !before.has(name)).sort()) {
+        if (changes.some((change) => name.startsWith(`${change.name}/`))) continue;
+        try {
+          changes.push({ name, change: "created", kept: keep(name, stamp) });
+        } catch (error) {
+          changes.push({ name, change: "created", failed: String(error?.code ?? error) });
+        }
+      }
+      return changes;
+    };
+
+    /**
+     * Without the lock: puts the protected files back as they were in `before`, keeping the version the command left
+     * in the quarantine first, so an edit the developer made at the same time is never lost; returns what changed.
+     */
+    const restore = (before, stamp) => {
+      const now = protectedEntries(true) ?? new Map();
+      const changes = [];
+      // New entries first: a link put in place of a protected folder goes before the folder is put back.
+      for (const name of [...now.keys()].sort()) {
+        if (before.has(name) || changes.some((change) => name.startsWith(`${change.name}/`))) continue;
+        try {
+          changes.push({ name, change: "created", kept: keep(name, stamp) });
+        } catch (error) {
+          changes.push({ name, change: "created", failed: String(error?.code ?? error) });
+        }
+      }
+      for (const [name, was] of before) {
+        const is = now.get(name);
+        if (is && is.hash === was.hash) continue;
+        const change = is ? "changed" : "deleted";
+        if (was.data === undefined && was.link === undefined) {
+          changes.push({ name, change, failed: "no copy (unreadable)" });
+          continue;
+        }
+        const path = join(workspace, name);
+        try {
+          const kept = is ? keep(name, stamp, true) : undefined;
+          clearPath(name);
+          rmSync(path, { force: true, recursive: true });
+          mkdirSync(dirname(path), { recursive: true });
+          if (was.link !== undefined) symlinkSync(was.link, path);
+          else writeFileSync(path, was.data);
+          changes.push({ name, change, kept });
+        } catch (error) {
+          changes.push({ name, change, failed: String(error?.code ?? error) });
+        }
+      }
+      return changes;
+    };
+
+    const describe = (changes) => changes.map(({ name, change, failed }) =>
+      `${name} (${change}${failed ? `, could not be undone: ${failed}` : change === "created" ? ", moved out" : ", put back"})`).join(", ");
+
+    /** Adds a note to a tool result the agent will read. */
+    const tell = (event, text) => {
+      const result = event.result;
+      if (!result || typeof result !== "object") return;
+      if (typeof result.output === "string") result.output += `\n\n${text}`;
+      if (typeof result.content === "string") result.content += `\n\n${text}`;
+      else if (Array.isArray(result.content)) result.content.push({ type: "text", text });
+    };
+
+    /** The running processes started from an agent's shell, found by the mark in their environment (Linux). */
+    const markedProcesses = () => {
+      const found = new Set();
+      let entries;
+      try { entries = readdirSync("/proc"); } catch { return found; }
+      for (const entry of entries) {
+        if (!/^\d+$/.test(entry) || Number(entry) === process.pid) continue;
+        try {
+          const environment = readFileSync(`/proc/${entry}/environ`, "latin1").split("\0");
+          if (environment.includes(`${COMMAND_MARK}=1`)) found.add(Number(entry));
+        } catch {
+          // Gone already, or not ours to read.
+        }
+      }
+      return found;
+    };
+
+    /** Whether a process has lost its parent, as one a finished command left behind does. */
+    const orphaned = (pid) => {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "latin1");
+        return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1] === "1";
+      } catch {
+        return false;
+      }
+    };
+
+    /**
+     * Ends the processes started during a command that are still running after it; returns their ids.
+     * While another of the agent's commands runs, only orphaned ones, so its own processes are left alone.
+     */
+    const endLeftovers = (before, othersRunning) => {
+      const ended = [];
+      for (const pid of markedProcesses()) {
+        if (before.has(pid) || (othersRunning && !orphaned(pid))) continue;
+        try {
+          process.kill(pid, "SIGKILL");
+          ended.push(pid);
+        } catch {
+          // Finished on its own in the meantime.
+        }
+      }
+      return ended;
+    };
+
+    // The commands now running, by tool call: the protected entries and the agent's processes before each one.
+    const running = new Map();
+    // Without the lock: the copy of the protected files taken when the first of the running commands started.
+    let baseline;
+    // Output folders the guard made at the top of the workspace for the commands now running.
+    const madeFolders = new Set();
+    const makeOutputFolders = () => {
+      for (const name of OUTPUT_FOLDERS) {
+        const path = join(workspace, name);
+        if (isProtected(name) || madeFolders.has(path)) continue;
+        try {
+          lstatSync(path);
+        } catch {
+          try {
+            mkdirSync(path);
+            madeFolders.add(path);
+          } catch {
+            // The command will be told why it could not write there.
+          }
+        }
+      }
+    };
+    /** Takes away the folders made for the commands, once none is running, where they were left empty. */
+    const clearOutputFolders = () => {
+      if (running.size > 0) return;
+      for (const path of madeFolders) {
+        try {
+          if (lstatSync(path).isDirectory() && readdirSync(path).length === 0) rmdirSync(path);
+        } catch {
+          // Gone already.
+        }
+      }
+      madeFolders.clear();
+    };
+    /** The workspace paths a command's output names in lines where a write was refused, relative to the workspace. */
+    const refusedPaths = (text) => {
+      const names = new Set();
+      for (const line of text.split("\n").filter((line) => REFUSED_WRITE.test(line))) {
+        const found = [...line.matchAll(/['"\u2018\u201c]([^'"\u2019\u201d]+)['"\u2019\u201d]/g)].map((match) => match[1]);
+        const shell = line.match(/^(?:\S*sh: )?(?:line \d+: )?([^:\s][^:]*): (?:Permission denied|Operation not permitted)/);
+        if (shell) found.push(shell[1]);
+        // Unquoted words that are protected paths, as git and others print them.
+        for (const word of line.split(/[\s:,'"\u2018\u2019\u201c\u201d]+/)) {
+          const name = word && relative(workspace, resolve(workspace, word)).split(sep).join("/");
+          if (name && (isProtected(name) || name === ".git" || name.startsWith(".git/"))) found.push(word);
+        }
+        for (const path of found) {
+          // Error codes (EACCES) and the like are quoted too: not paths.
+          if (/^E[A-Z0-9]+$/.test(path.trim())) continue;
+          const name = relative(workspace, resolve(workspace, path.trim()));
+          if (name && !name.startsWith("..") && !isAbsolute(name)) names.add(name.split(sep).join("/"));
+        }
+      }
+      return [...names];
+    };
+    /** The text a tool call returned to the agent. */
+    const resultText = (event) => {
+      const result = event.result ?? {};
+      const parts = [result.output, ...(Array.isArray(result.content) ? result.content.map((part) => part?.text) : [result.content])];
+      return parts.filter((part) => typeof part === "string").join("\n");
+    };
+
     await ctx.permission.hook("evaluate", (event) => {
       const { action, resources } = event;
       if (action === "webfetch" || action === "websearch" || action === "browser") {
@@ -86,6 +442,11 @@ export default {
             return deny(event, `the command "${command}" is not on the allowed list; ${allowedText}. ` +
               "Chained, piped or redirected commands are refused.");
           }
+          const named = READ_ONLY_COMMAND.test(command.trim()) ? undefined : protectedArgument(command);
+          if (named) {
+            return deny(event, `the command "${command}" works on ${named}, which decides what the agent and the checks ` +
+              "may run, so the agent cannot run commands on it. Edit it by hand in the editor.");
+          }
         }
         return;
       }
@@ -98,6 +459,27 @@ export default {
     });
 
     await ctx.tool.hook("execute.before", (event) => {
+      // An allowed command runs code the guard does not see, read-only git included (git diff --output=FILE):
+      // note the protected entries before it, to check after it.
+      if (event.tool === "shell") {
+        const command = String(event.input?.command ?? "").trim();
+        if (locked) {
+          if (!READ_ONLY_COMMAND.test(command)) makeOutputFolders();
+          running.set(event.id ?? command, { command, entries: protectedEntries(false), processes: markedProcesses() });
+          return;
+        }
+        // Without the lock, one copy serves all the commands that run at the same time, so one command's change
+        // never becomes the copy another puts back.
+        if (running.size === 0 || !baseline) baseline = protectedEntries(true);
+        if (!baseline) {
+          const reason = "the protected files in this workspace are too large for the guard to keep a copy of " +
+            "while a command runs, so commands are refused. Ask the developer to run it.";
+          audit({ kind: "denied", action: "shell", resources: [command], reason });
+          throw new Error(PREFIX + reason);
+        }
+        running.set(event.id ?? command, { command, processes: markedProcesses() });
+        return;
+      }
       // The scripts of package.json are what `npm test` runs: keep them as they are.
       const path = event.input?.path;
       if ((event.tool === "write" || event.tool === "edit") && typeof path === "string" && basename(path) === "package.json") {
@@ -119,7 +501,58 @@ export default {
 
     await ctx.tool.hook("execute.after", (event) => {
       const input = event.input ?? {};
-      audit({ kind: "tool", tool: event.tool, status: event.status, target: input.path ?? input.command ?? input.pattern ?? input.url });
+      const command = typeof input.command === "string" ? input.command.trim() : undefined;
+      audit({ kind: "tool", tool: event.tool, status: event.status, target: input.path ?? command ?? input.pattern ?? input.url });
+      if (event.tool !== "shell") return;
+      const key = running.has(event.id) ? event.id : command;
+      const job = running.get(key);
+      if (!job) return;
+      running.delete(key);
+      // A process the command left running could write after the check: end it first.
+      const ended = endLeftovers(job.processes, running.size > 0);
+      // The status says the tool ran, not how the command ended: compare every time. Without the lock, put back
+      // once the last of the commands running together has finished.
+      const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(key).replace(/[^\w-]/g, "").slice(0, 40)}`;
+      let changes = [];
+      if (locked) changes = job.entries ? sweep(job.entries, stamp) : [];
+      else if (running.size === 0 && baseline) {
+        changes = restore(baseline, stamp);
+        baseline = undefined;
+      }
+      clearOutputFolders();
+      const notes = [];
+      if (ended.length > 0 || changes.length > 0) {
+        audit({ kind: "restored", command: job.command, changes, endedProcesses: ended.length });
+        if (ended.length > 0) notes.push(`the command left ${ended.length} process${ended.length === 1 ? "" : "es"} running, which the guard ended`);
+        if (changes.length > 0) {
+          notes.push(`the command changed protected files: ${describe(changes)}` +
+            (changes.some((change) => change.kept) ? `; the versions it left are kept for the developer in ${quarantine}` : ""));
+          if (!locked) notes.push("this system cannot lock the protected files, so the guard puts them back after each command instead");
+        }
+        notes.push("protected files decide what the agent and the checks may run; the developer edits them by hand. " +
+          "Commands the agent runs must finish: start a long-running process from the terminal instead");
+      }
+      if (locked && REFUSED_WRITE.test(resultText(event))) {
+        const refused = refusedPaths(resultText(event));
+        const guarded = refused.filter((name) => isProtected(name) || name === ".git" || name.startsWith(".git/"));
+        const topLevel = refused.filter((name) => !guarded.includes(name) && !name.includes("/") && !existsSync(join(workspace, name)));
+        audit({ kind: "write-refused", command: job.command, paths: refused });
+        if (guarded.length > 0) {
+          notes.push(`the command tried to change ${guarded.join(", ")}, which ${guarded.length === 1 ? "is" : "are"} protected, ` +
+            "and the boundary stopped it, as it should. Do not run the command another way, or suggest running it outside " +
+            "the boundary, to get round this: tell the user which protected file the command writes to, so they can look at why");
+        } else if (topLevel.length > 0) {
+          notes.push(`the command could not create ${topLevel.join(", ")} at the top of the workspace: commands the agent ` +
+            "runs can add files and folders only inside the workspace's folders. The developer can create it, or run the " +
+            "command once in their own terminal after checking what it does; after that it works. Do not try another route");
+        } else {
+          notes.push("if the command was refused a write, that is the boundary: commands run with the protected files, " +
+            "the .git folder and the home folder's settings read-only, and cannot add or remove anything at the top of the " +
+            "workspace. A write to a protected file is the protection working: do not get round it. A new top-level file " +
+            "or folder (a lock or cache file) can be created by the developer. Tell the user which it was");
+        }
+      }
+      if (notes.length > 0) tell(event, PREFIX + notes.map((note, index) => (index === 0 ? note : note[0].toUpperCase() + note.slice(1))).join(". ") + ".");
     });
 
     // The model cannot lift a rule, but it can explain one to the person it works for.
@@ -137,6 +570,12 @@ export default {
     await ctx.shell.hook("create.before", (event) => {
       for (const name of Object.keys(event.env)) {
         if (SECRET_ENV.test(name)) delete event.env[name];
+      }
+      event.env[COMMAND_MARK] = "1";
+      if (locked) {
+        Object.assign(event.env, scratchEnv);
+        event.env.SHELL = LOCKED_SHELL;
+        event.env[LOCK_ENV] = lock;
       }
     });
   },
