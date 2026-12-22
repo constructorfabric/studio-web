@@ -404,9 +404,11 @@ of `repository`, `sources`, `scaffold` — which needs `repository` — and
 `prd`; absent section: all) and `next_steps` (at most 8, in order: `{id,
 label, description?, route, done_when?}`, `id` lowercase with `-`, `route` a
 shell screen's route, `done_when` a step of the project path that
-`project-status` answers — `repos`, `types`, `model`, `findings`, `kind`,
-`product`, `build` — or `field:<name>`, a field of the kit's own project type,
-done once the project's object in the model has it set). The built-in project types' overlays are carried by every
+`project-status` answers — the shell's own `repos`, or a step a kit linked
+into the build declares in its `ProjectKitParts` (today `types`, `model`,
+`findings`, `kind`, `product`, `build`) — or `field:<name>`, a field of the
+kit's own project type, done once the project's object in the model has it
+set). The built-in project types' overlays are carried by every
 organization's model, so installing one in a single project is not
 `MODEL_KIT_NOT_FOR_PROJECT`.
 
@@ -688,8 +690,9 @@ ADR-0070's phases:
 (idea → discovery → build → run, back from discovery or build to idea and
 from run to build). It brings no project tab: the phase is a field of the
 project, shown as the Phase column of the workspace's projects list (each
-rollup row carries it, `GET /studio-organizations/v1/rollups`, through
-studio-kits' `ProjectPhases` port), beside a project's name in the
+rollup row carries it, `GET /studio-organizations/v1/rollups`, filled by
+the kit's row contributor, `studio_kit_ports::rollups::RowContributor`),
+beside a project's name in the
 organization's Workspaces tree, and moved on the project's Overview. The
 `phases` tab it once brought listed the `phase` type's objects, which nothing
 writes; an organization's model that still carries it loses it at its next
@@ -701,7 +704,8 @@ crate `project-lifecycle-kit` (`kits/project-lifecycle/backend/`, on
 (`studio_kit_ports::runtime`, answered by `kit_registry/runtime.rs`). It
 reads a project's object through `KitObjects`, every project's phase in an
 organization through `KitObjects::projects_where`, and registers the
-`ProjectPhases` port (`studio_kit_ports::project`) the rollups read:
+`ProjectPhases` port (`studio_kit_ports::project`) its row contributor reads
+once per workspace for the rollups' Phase column:
 
 | Method | Path | Who |
 | --- | --- | --- |
@@ -2831,8 +2835,9 @@ The waves, in short (the details are in
 3. Ports, as the owner decided them:
    - path steps, signals, stages and the rollup columns (`spec_finding`,
      `open_findings`, `phase`) are contributed by the kits through
-     `StatusContributor` and `ProjectKitParts`; the core only assembles
-     them;
+     `StatusContributor` and `ProjectKitParts` (done: the kits' words,
+     `StatusWords`, and their row contributors, `RowContributor`); the
+     core only assembles them;
    - repository sync (artifact ingest behind Sources, Search, People and
      Inbox) and the GitHub mirror gear with its PDP rule belong to the
      project-git kit; the core offers neutral ports (work signals, a

@@ -146,8 +146,8 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `sb/src/registered_gears.rs:26-48` | `use <kit>_kit as _;` ×20 | B | delete (`linked_kits.rs` already links them) | S | – |
 | `sb/src/studio_session/service.rs:638-645` | assistant's `/studio-llm/...` route and env | B | a "session env" port filled by the assistant kit | S | – |
 | ~~`sb/src/access_config.rs:53-84`, `organizations/ci.rs:39`, `M/admin-mfe/src/model/access.ts:76-87`~~ | `document.*`, `component.registry`, `environment.manage`, `cost.*` | B | **done** (wave 3a): each kit declares the privileges its gears ask (`studio_kit_ports::access::Privilege`); the core composes the catalogue and the seeded ladder from its own and the switched-on kits' declarations, and a switched-off kit contributes nothing; who may choose the CI is the delivery kit's registration (`org::CiPrivilege`); the admin MFE names a kit's privilege in the words the access catalogue's `kit_privileges` carry | M | – |
-| `sb/src/organizations/status.rs:178-430,634-720`, `project_path.rs:50-60,350-380`, `rest.rs:1846-1890`, `kit_registry/manifest.rs:234` | path steps, signals and stages of 5 kits | B (was D→B) | kits contribute step, signal and stage through `StatusContributor`/`ProjectKitParts`; the core only assembles them (§2.5) | L | – |
-| `sb/src/organizations/rollups.rs:64,176,429-470`, `overview.rs:215-331`, `rest.rs:1204-1513` | `spec_finding`, `open_findings`, `phase` columns | B | kit-contributed columns (`RowSignals`), as the path steps (§2.5) | M | – |
+| ~~`sb/src/organizations/status.rs:178-430,634-720`, `project_path.rs:50-60,350-380`, `rest.rs:1846-1890`, `kit_registry/manifest.rs:234`~~ | path steps, signals and stages of 5 kits | B (was D→B) | **done** (wave 3b): each kit words its steps, signals, unread sources and stages from the facts read once (`studio_kit_ports::status::StatusWords`, on its `ProjectKitParts`) and gives each stage its place (`PathStage::number`); the core keeps the shell's own (repositories, a refused connection, Sources) and only assembles; a next step's `done_when` is `repos` or a step a linked kit declares (§2.5) | L | – |
+| ~~`sb/src/organizations/rollups.rs:64,176,429-470`, `overview.rs:215-331`, `rest.rs:1204-1513`~~ | `spec_finding`, `open_findings`, `phase` columns | B | **done** (wave 3b): each kit fills its columns of a project's row (`studio_kit_ports::rollups::RowContributor`), asked once per workspace inside the kept rollups: the documents and specs project-specs', the findings and signals project-git's, the phase project-lifecycle's; the wire keeps its columns, null where no running kit fills them (C) (§2.5) | M | – |
 | `sb/src/organizations/metrics.rs:308-330,528` | DTO field `insight`; costs | B (was D) | rename `insight` to `repository_metrics`, keeping `insight` as an alias (C) (§2.5) | S | – |
 | `sb/src/organizations/ci.rs:46-57`, `mcp.rs:186`, `rest.rs:2212-2241` | `gitea-actions` | B (was B/D) | CI options registered by kits, in line with [ADR-0090](../adr/0090-gitea-is-a-kit-and-an-organization-chooses-its-ci.md) (§2.5) | S | – |
 | `sb/src/tasks/service.rs:52` | `SOLO_TASK_TYPES=["catalog.sync"]` | B | a `solo` flag on the handler registration | S | – |
@@ -296,7 +296,26 @@ Taken on 2026-12-21; each D item above shows what it became.
      when the kit is switched on, as with a privilege a later release adds.
      So the Glasshouse edition, which runs neither components nor
      project-product, no longer offers `component.registry`.
-   - 3b: status, path and rollups contributed by kits;
+   - 3b: status, path and rollups contributed by kits. Landed on
+     2026-12-22: each kit words its own parts of a project's status from
+     the facts every contributor read once
+     (`studio_kit_ports::status::StatusWords`, attached to its
+     `ProjectKitParts`, ports 0.3.0, not yet tagged): its steps of the
+     status path, its signals, the sources it could not read and its
+     stages from the product to running, each stage with its place on the
+     path (`PathStage::number`). The core keeps the shell's own (the
+     repositories step, a refused connection, the Sources stage, the
+     organization's health) and assembles the rest: the steps in their
+     stages' order, the signals by level and each kit's order, the
+     verdict, the focus. A project's row is filled the same way: every
+     running kit's `RowContributor` is asked once per workspace for all
+     its projects (project-specs the documents and specs, project-git the
+     findings and its signals, project-lifecycle the phase), inside the
+     rollups the core keeps for 30 s, so the read budgets hold. A next
+     step's `done_when` is `repos` or a step a linked kit declares. With
+     every kit on, the REST and MCP answers are unchanged. A switched-off
+     kit says no step, signal, unread source or stage, and the other
+     stages keep their numbers; its row columns are null, a fixed shape.
    - 3c: the official shelf as data. Landed on 2026-12-22: the shelf is
      `studio-backend/shelves/official.json`, compiled in as an edition's
      file is, in the form the deployment's `STUDIO_KIT_CATALOGUE` (Helm

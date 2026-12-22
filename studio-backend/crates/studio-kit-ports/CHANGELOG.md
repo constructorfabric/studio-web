@@ -23,10 +23,16 @@ kit pins too.
 - Shared `admission` with delivery for `studio.previews.running`. Added branch protection to `GitSpaceProvider` and PR status and link operations to `CiHost`.
 - Added `ci::CiHost`, runner operations on `GitSpaceProvider` and registration token storage on `SpaceCatalogue` (ADR-0097).
 - Added `merge_policy` inventory entries for principal kinds and independent merge conditions (ADR-0097).
+- Added `status::StatusWords`, with `StatusFacts`, `Health`, `Level`, `StatusSignal`, `PathStep` and `Unread`: a kit words its own steps of a project's status path, its signals, the sources it could not read and its stages from the product to running, from the facts every contributor read once. Attached to the kit's parts as `project::ProjectKitParts::words`; the core assembles what the switched-on kits that apply say.
+- Added `path::StageState`, `path::KitStage` and `path::DeliveryFacts`, moved from the core's `project_path`: a stage as its kit decides it and what it is decided from.
+- Added `rollups::RowContributor`, `rollups::RowSource` and `rollups::RowPart`: a kit fills its columns of a project's row in the portfolio and the projects table, asked once per workspace for all its projects. A column no running kit fills is unknown.
+- Changed `project::ProjectKitParts`: a new field `words` (`None` for a kit that words nothing), and `project::PathStage`: a new field `number`, the stage's place on the path (Sources, the shell's own, is 1). A kit that builds either as a struct literal adds the field.
 
 This release raises the minor. A port that acts in a tenant as Studio takes
 the core's proof that the request's subject reaches that tenant instead of
 a bare id (below, first), and every kit that calls one adapts.
+`project::ProjectKitParts` and `project::PathStage` gain a field each, so a
+kit that declares its parts of a project's status adds them.
 `runtime::Refusal` gains a variant, `TypeAbsent`, and `Refusal` is not
 `#[non_exhaustive]`, so a kit matching it exhaustively has to add an arm;
 `audit::AuditEvent` becomes `#[non_exhaustive]`, so a kit that built one as
