@@ -180,6 +180,24 @@ inventory::submit! {
 }
 inventory::submit! { composition::ApiDomain("studio-usage") }
 
+#[cfg(test)]
+mod held_tests {
+    /// The price list and the budgets are written by this gear alone: the
+    /// PDP refuses a member's own write of either through the generic
+    /// metadata route. What the PDP decides is the core's test over every
+    /// registration.
+    #[test]
+    fn prices_and_budgets_are_written_by_this_gear_alone() {
+        let held: Vec<&str> = inventory::iter::<super::access::GearHeldMetadata>
+            .into_iter()
+            .flat_map(|h| h.type_ids.iter().copied())
+            .collect();
+        for type_id in [super::PRICES_METADATA_TYPE, super::BUDGETS_METADATA_TYPE] {
+            assert!(held.contains(&type_id), "{type_id} is not gear-held");
+        }
+    }
+}
+
 /// The kit gears this crate registers (ADR-0079 §7): the gears the core's
 /// composition switch starts and stops with the kit, held here, beside their
 /// registrations, rather than in a list of every kit's in the core.

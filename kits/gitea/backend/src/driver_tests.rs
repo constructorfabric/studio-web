@@ -1028,3 +1028,17 @@ async fn ci_run_requires_the_blob_recorded_by_studio() {
     run.proposal.blob = "different".into();
     assert!(d.verified(&auth(&base), &run).await.is_err());
 }
+
+/// A Gitea is the installation's own: gitea.com unless an address is given,
+/// under a git host's address rule (any public host; plain http only where a
+/// stand lists it). The rule itself is the port's, and how the core forwards
+/// a kit's driver is the core's test on a fixture host.
+#[test]
+fn a_gitea_is_self_hosted_with_gitea_com_by_default() {
+    let d = driver();
+    assert_eq!(d.default_base_url(), "https://gitea.com");
+    assert_eq!(
+        d.base_url_rule(),
+        studio_kit_ports::connectors::HostRule::GitHost
+    );
+}

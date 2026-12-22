@@ -800,3 +800,16 @@ async fn the_provisioning_token_is_made_as_the_administrator() {
     );
     assert!(gitea.lock().unwrap().calls.is_empty());
 }
+
+/// The ledger is the gear's alone: the PDP refuses anybody's own write of it
+/// through the generic metadata route. What the PDP decides is the core's
+/// test over every registration.
+#[test]
+fn the_ledger_is_written_by_its_gear_alone() {
+    assert!(
+        inventory::iter::<studio_kit_ports::access::GearHeldMetadata>
+            .into_iter()
+            .any(|h| h.type_ids.contains(&super::GIT_SPACES_METADATA_TYPE)),
+        "the Git space ledger is not gear-held"
+    );
+}

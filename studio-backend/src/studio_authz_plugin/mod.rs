@@ -2036,31 +2036,30 @@ mod tests {
         }
     }
 
-    /// Environments, deployment records and a project's bindings are written
-    /// by their gear alone: a member's write is refused, the gear's (a
-    /// service token) goes through, and reading them stays a member's right.
+    /// Gear-held documents -- environments, deployment records, a project's
+    /// bindings -- are written by their gear alone: a member's write is
+    /// refused, the gear's (a service token) goes through, and reading them
+    /// stays a member's right.
     #[test]
-    fn environments_and_deployments_are_written_by_their_gear_alone() {
-        // Every document that was gear-held before the access-rules port
-        // (ADR-0079 §4), whether the core or a kit's gear registers it now,
-        // and a project's bindings, which the delivery kit's gear writes as
-        // the service once it has checked the caller reaches the project.
-        let held = [
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.list.v1~",
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.bindings.v1~",
-            // The Costs kit's price list and budgets (`kits/org-costs`).
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.prices.v1~",
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.budgets.v1~",
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.deployments.v1~",
+    fn gear_held_documents_are_written_by_their_gear_alone() {
+        // The core's own gear-held documents, and every one a linked gear
+        // registers through the access-rules port (ADR-0079 §4): a kit's
+        // gear's (a project's bindings, which a kit's gear writes as the
+        // service once it has checked the caller reaches the project, a
+        // price list, a ledger) is one of these while its kit is linked.
+        // That a kit registers its own documents is the kit's crate's test.
+        let core = [
             crate::organizations::LOGO_METADATA_TYPE,
             crate::organizations::VENDOR_METADATA_TYPE,
             crate::organizations::PLATFORM_CONTRIBUTORS_METADATA_TYPE,
             crate::organizations::CI_METADATA_TYPE,
             crate::organizations::ARCHIVE_METADATA_TYPE,
-            gitea_kit::GIT_SPACES_METADATA_TYPE,
-            project_product_kit::product::EXPLANATIONS_METADATA_TYPE,
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
         ];
+        let registered = inventory::iter::<GearHeldMetadata>
+            .into_iter()
+            .flat_map(|h| h.type_ids.iter().copied());
+        let held: Vec<&str> = core.into_iter().chain(registered).collect();
         for type_id in held {
             for action in ["write", "delete"] {
                 assert_eq!(

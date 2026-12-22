@@ -2398,9 +2398,9 @@ mod tests {
         async fn repo(State((_, fx)): State<FakeState>) -> Json<Value> {
             Json(json!({
                 "id": 1,
-                "name": "specs",
-                "full_name": "acme/specs",
-                "clone_url": "https://example.test/acme/specs.git",
+                "name": "handbook",
+                "full_name": "acme/handbook",
+                "clone_url": "https://example.test/acme/handbook.git",
                 "default_branch": fx.default_branch,
                 "private": true,
             }))
@@ -2610,7 +2610,7 @@ mod tests {
         let written = driver
             .put_file(
                 &auth,
-                "acme/specs",
+                "acme/handbook",
                 None,
                 "docs/prd.md",
                 "# PRD\n",
@@ -2649,7 +2649,7 @@ mod tests {
         let written = driver
             .put_file(
                 &auth,
-                "acme/specs",
+                "acme/handbook",
                 Some("main"),
                 "docs/prd.md",
                 "# PRD v2\n",
@@ -2679,7 +2679,7 @@ mod tests {
         .await;
         let (driver, auth) = driver_and_auth(base);
         assert_eq!(
-            driver.default_branch(&auth, "acme/specs").await.unwrap(),
+            driver.default_branch(&auth, "acme/handbook").await.unwrap(),
             "trunk"
         );
     }
@@ -2693,7 +2693,7 @@ mod tests {
 
         assert_eq!(
             driver
-                .branch_head(&auth, "acme/specs", "main")
+                .branch_head(&auth, "acme/handbook", "main")
                 .await
                 .unwrap()
                 .as_deref(),
@@ -2701,7 +2701,7 @@ mod tests {
         );
         assert!(
             driver
-                .branch_head(&auth, "acme/specs", "docs/prd")
+                .branch_head(&auth, "acme/handbook", "docs/prd")
                 .await
                 .unwrap()
                 .is_none()
@@ -2715,7 +2715,7 @@ mod tests {
         let (driver, auth) = driver_and_auth(base);
 
         driver
-            .create_branch(&auth, "acme/specs", "docs/prd", "sha-main")
+            .create_branch(&auth, "acme/handbook", "docs/prd", "sha-main")
             .await
             .unwrap();
 
@@ -2737,7 +2737,7 @@ mod tests {
         let pr = driver
             .open_pull_request(
                 &auth,
-                "acme/specs",
+                "acme/handbook",
                 "docs/prd",
                 "main",
                 "Publish the PRD",
@@ -2774,7 +2774,7 @@ mod tests {
         let (driver, auth) = driver_and_auth(base);
 
         let pr = driver
-            .open_pull_request(&auth, "acme/specs", "docs/prd", "main", "Publish", None)
+            .open_pull_request(&auth, "acme/handbook", "docs/prd", "main", "Publish", None)
             .await
             .unwrap();
 
@@ -2849,7 +2849,7 @@ mod tests {
         let (driver, auth) = driver_and_auth(base);
 
         let got = driver
-            .open_review_threads(&auth, "acme/specs", 200)
+            .open_review_threads(&auth, "acme/handbook", 200)
             .await
             .expect("the query succeeds")
             .expect("GitHub reports threads");
@@ -2896,7 +2896,7 @@ mod tests {
         assert_eq!(seen.graphql_bodies[0]["variables"]["after"], Value::Null);
         assert_eq!(seen.graphql_bodies[1]["variables"]["after"], "cursor-1");
         assert_eq!(seen.graphql_bodies[0]["variables"]["owner"], "acme");
-        assert_eq!(seen.graphql_bodies[0]["variables"]["name"], "specs");
+        assert_eq!(seen.graphql_bodies[0]["variables"]["name"], "handbook");
     }
 
     /// The listing already says who owes a review, who it is assigned to and
@@ -2924,7 +2924,7 @@ mod tests {
         let (driver, auth) = driver_and_auth(base);
 
         let got = driver
-            .list_pull_requests(&auth, "acme/specs", None, 1, 100)
+            .list_pull_requests(&auth, "acme/handbook", None, 1, 100)
             .await
             .unwrap();
 
@@ -2947,7 +2947,7 @@ mod tests {
         let (driver, auth) = driver_and_auth(base);
 
         let got = driver
-            .open_review_threads(&auth, "acme/specs", 2)
+            .open_review_threads(&auth, "acme/handbook", 2)
             .await
             .unwrap()
             .unwrap();
@@ -2972,7 +2972,7 @@ mod tests {
         let (driver, auth) = driver_and_auth(format!("http://{addr}"));
 
         let err = driver
-            .open_review_threads(&auth, "acme/specs", 10)
+            .open_review_threads(&auth, "acme/handbook", 10)
             .await
             .expect_err("a GraphQL error is not a successful read");
         assert!(err.to_string().contains("Bad credentials"), "{err}");

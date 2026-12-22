@@ -758,7 +758,7 @@ mod tests {
             "project",
             "target_at",
             "kit",
-            json!("project-lifecycle"),
+            json!(crate::kit_registry::testing::DEAL),
         );
         set(
             &mut o,
@@ -799,12 +799,17 @@ mod tests {
         assert!(change.adopted);
         assert_eq!(entities(&o), before);
         // The upload's `report` extends the kit's type (ADR-0070 §7,
-        // decision 9): handed over to org-reports, not taken as the core's.
+        // decision 9): handed over to the kit the core moved it to, not
+        // taken as the core's.
+        let moves = Ontology::running_moves();
+        let took_it = moves
+            .get("report")
+            .expect("the core moved `report` to a kit");
         moved
-            .sync_core_layer(&Ontology::running_core(), &Ontology::running_moves())
+            .sync_core_layer(&Ontology::running_core(), &moves)
             .unwrap()
             .unwrap();
-        assert_eq!(moved.left_by("report"), Some("org-reports"));
+        assert_eq!(moved.left_by("report"), Some(took_it.as_str()));
         o.sync_core_layer(&next_core(), &BTreeMap::new())
             .unwrap()
             .unwrap();
@@ -832,29 +837,69 @@ mod tests {
         assert_eq!(o.document(), &before);
     }
 
-    const REPORTS_KIT: &str = include_str!("../../../kits/org-reports/kit.json");
+    /// A type that moved out of the core into a kit, as `report` did: a
+    /// fixture's, moved to a fixture kit, with the organization's tab of it.
+    const LEDGER: &str = "fx-ledger";
+    const LEDGER_TAB: &str = "fx_ledgers";
+    const LEDGER_KIT: &str = crate::kit_registry::testing::BOARD;
 
-    fn reports_overlay() -> crate::domain_model::kit_overlay::KitOverlay {
-        let kit: Value = serde_json::from_str(REPORTS_KIT).unwrap();
-        serde_json::from_value(kit["model"].clone()).unwrap()
+    /// The ledger as the old core wrote it, which the kit writes the same.
+    fn ledger_entity() -> Value {
+        json!({
+            "id": LEDGER,
+            "bucket": "automation",
+            "name": "Ledger",
+            "kind": "record",
+            "description": "What an organization keeps account of.",
+            "meta": {},
+            "properties": [
+                {"name": "id", "type": "EntityId", "required": true, "description": "", "override": true},
+                {"name": "title", "type": "string", "required": true, "description": "", "override": true},
+                {"name": "status", "type": "open | closed", "required": true, "description": ""},
+                {"name": "closed_at", "type": "timestamp?", "description": ""}
+            ]
+        })
     }
 
-    /// A model from before `report` left the core: the type and the
-    /// organization's Reports tab, as the old core wrote them.
-    fn with_old_report(mut o: Ontology) -> (Ontology, Vec<Value>) {
-        let kit: Value = serde_json::from_str(REPORTS_KIT).unwrap();
-        let mut report = kit["model"]["types"][0]["entity"].clone();
-        report["meta"]["kit"] = json!("org-reports");
-        let tab = json!({"name": "reports", "type": "report", "relation": "report",
-            "extends": "edge", "relationType": "shows", "relationLabel": "Reports",
-            "description": "A tab of the organization: what it shows."});
-        o.entities_mut().unwrap().push(report.clone());
+    fn ledger_tab() -> Value {
+        json!({"name": LEDGER_TAB, "type": LEDGER, "relation": LEDGER,
+            "extends": "edge", "relationType": "shows", "relationLabel": "Ledgers",
+            "description": "A tab of the organization: what it keeps account of."})
+    }
+
+    /// The kit's model: the moved type by its id, whole, and the tab.
+    fn ledger_overlay() -> crate::domain_model::kit_overlay::KitOverlay {
+        serde_json::from_value(json!({
+            "types": [{"name": LEDGER, "id": LEDGER, "label": "Ledger",
+                "description": "What an organization keeps account of.",
+                "entity": ledger_entity()}],
+            "properties": [{"on": "organization", "property": ledger_tab()}]
+        }))
+        .unwrap()
+    }
+
+    /// What has moved out of the core: the running core's moves, and the
+    /// ledger and the organization's tab of it to their kit.
+    fn moves_with_ledger() -> BTreeMap<String, String> {
+        let mut moves = Ontology::running_moves();
+        moves.insert(LEDGER.into(), LEDGER_KIT.into());
+        moves.insert("organization.fx_ledgers".into(), LEDGER_KIT.into());
+        moves
+    }
+
+    /// A model from before the ledger left the core: the type and the
+    /// organization's tab of it, as the old core wrote them.
+    fn with_old_ledger(mut o: Ontology) -> (Ontology, Vec<Value>) {
+        let mut ledger = ledger_entity();
+        ledger["meta"]["kit"] = json!(LEDGER_KIT);
+        let tab = ledger_tab();
+        o.entities_mut().unwrap().push(ledger.clone());
         o.entity_mut("organization").unwrap()["properties"]
             .as_array_mut()
             .unwrap()
             .push(tab.clone());
         let mut old_core = Ontology::running_core();
-        old_core.push(report);
+        old_core.push(ledger);
         old_core
             .iter_mut()
             .find(|e| e["id"] == "organization")
@@ -869,66 +914,54 @@ mod tests {
     fn a_type_that_moved_to_a_kit_is_handed_over_and_the_kit_adopts_it_as_the_organization_had_it()
     {
         use crate::domain_model::kit_overlay::sync;
-        let moves = Ontology::running_moves();
-        assert_eq!(moves.get("report").map(String::as_str), Some("org-reports"));
+        let moves = moves_with_ledger();
         assert!(
-            !Ontology::load().has_entity("report"),
+            !Ontology::load().has_entity(LEDGER),
             "the core no longer has it"
         );
 
-        // An organization already on the layer, whose old core had `report`;
-        // it changed the type's description.
-        let (mut layered, old_core) = with_old_report(legacy(Ontology::load()));
+        // An organization already on the layer, whose old core had the
+        // ledger; it changed the type's description.
+        let (mut layered, old_core) = with_old_ledger(legacy(Ontology::load()));
         layered
             .sync_core_layer(&old_core, &BTreeMap::new())
             .unwrap();
-        layered.entity_mut("report").unwrap()["description"] = json!("ours");
+        layered.entity_mut(LEDGER).unwrap()["description"] = json!("ours");
         // And a legacy organization that never had the layer.
-        let (legacy_org, _) = with_old_report(legacy(Ontology::load()));
+        let (legacy_org, _) = with_old_ledger(legacy(Ontology::load()));
 
         for mut o in [layered, legacy_org] {
             let change = o
                 .sync_core_layer(&Ontology::running_core(), &moves)
                 .unwrap()
                 .unwrap();
-            assert!(
-                change
-                    .moved
-                    .contains(&("report".into(), "org-reports".into()))
-            );
+            assert!(change.moved.contains(&(LEDGER.into(), LEDGER_KIT.into())));
             assert_eq!(
-                o.left_by("report"),
-                Some("org-reports"),
+                o.left_by(LEDGER),
+                Some(LEDGER_KIT),
                 "dormant until the kit adopts it"
             );
             assert_eq!(
-                property(&o, "organization", "reports").unwrap()["left_by"]["kit"],
-                "org-reports"
+                property(&o, "organization", LEDGER_TAB).unwrap()["left_by"]["kit"],
+                LEDGER_KIT
             );
-            let fields_before = o.entity("report").unwrap()["properties"].clone();
-            let description = o.entity("report").unwrap()["description"].clone();
+            let fields_before = o.entity(LEDGER).unwrap()["properties"].clone();
+            let description = o.entity(LEDGER).unwrap()["description"].clone();
 
-            sync(
-                &mut o,
-                "org-reports",
-                "1",
-                Some(&reports_overlay()),
-                &|_| true,
-            )
-            .unwrap();
-            assert_eq!(o.left_by("report"), None, "adopted");
-            let report = o.entity("report").unwrap();
-            assert_eq!(report["meta"]["origin"], "kit");
-            assert_eq!(report["meta"]["kit"], "org-reports");
-            assert_eq!(report["meta"]["gts"], "gts.cf.studio.domain.report.v1~");
+            sync(&mut o, LEDGER_KIT, "1", Some(&ledger_overlay()), &|_| true).unwrap();
+            assert_eq!(o.left_by(LEDGER), None, "adopted");
+            let ledger = o.entity(LEDGER).unwrap();
+            assert_eq!(ledger["meta"]["origin"], "kit");
+            assert_eq!(ledger["meta"]["kit"], LEDGER_KIT);
+            assert_eq!(ledger["meta"]["gts"], "gts.cf.studio.domain.fx_ledger.v1~");
             assert_eq!(
-                report["properties"], fields_before,
+                ledger["properties"], fields_before,
                 "the organization's fields stay"
             );
-            assert_eq!(report["description"], description);
-            let tab = property(&o, "organization", "reports").unwrap();
+            assert_eq!(ledger["description"], description);
+            let tab = property(&o, "organization", LEDGER_TAB).unwrap();
             assert!(tab.get("left_by").is_none());
-            assert_eq!(tab["kit"], "org-reports");
+            assert_eq!(tab["kit"], LEDGER_KIT);
             assert_eq!(tab["relationType"], "shows");
             // The next start finds it the kit's and hands nothing over again.
             assert!(
@@ -992,74 +1025,80 @@ mod tests {
     fn a_new_organization_gets_the_moved_type_whole_from_its_kit_and_loses_it_with_the_kit() {
         use crate::domain_model::kit_overlay::sync;
         let mut o = Ontology::load();
-        sync(
-            &mut o,
-            "org-reports",
-            "1",
-            Some(&reports_overlay()),
-            &|_| false,
-        )
-        .unwrap();
-        let kit: Value = serde_json::from_str(REPORTS_KIT).unwrap();
-        let written = &kit["model"]["types"][0]["entity"];
-        let report = o.entity("report").unwrap();
-        assert_eq!(report["properties"], written["properties"]);
-        assert_eq!(report["bucket"], written["bucket"]);
-        assert_eq!(report["meta"]["kit"], "org-reports");
-        assert!(property(&o, "organization", "reports").is_some());
+        sync(&mut o, LEDGER_KIT, "1", Some(&ledger_overlay()), &|_| false).unwrap();
+        let written = ledger_entity();
+        let ledger = o.entity(LEDGER).unwrap();
+        assert_eq!(ledger["properties"], written["properties"]);
+        assert_eq!(ledger["bucket"], written["bucket"]);
+        assert_eq!(ledger["meta"]["kit"], LEDGER_KIT);
+        assert!(property(&o, "organization", LEDGER_TAB).is_some());
         // Without objects, uninstalling takes it away: absent.
-        sync(&mut o, "org-reports", "1", None, &|_| false).unwrap();
-        assert!(!o.has_entity("report"));
-        assert!(property(&o, "organization", "reports").is_none());
+        sync(&mut o, LEDGER_KIT, "1", None, &|_| false).unwrap();
+        assert!(!o.has_entity(LEDGER));
+        assert!(property(&o, "organization", LEDGER_TAB).is_none());
     }
+
+    /// The documents a fixture kit's gear keeps in the model, as a kit's
+    /// gear registers its kinds: their type, `fx-note`, is one the fixture
+    /// kit claims.
+    static NOTE_KINDS: &[crate::model_metadata::Kind] = &[crate::model_metadata::Kind {
+        type_id: "gts.cf.core.am.tenant_metadata.v1~cf.studio.fx_notes.notes.v1~",
+        gear: crate::kit_registry::testing::NOTES_GEAR,
+        parts: &[crate::model_metadata::Part {
+            field: "notes",
+            entity: "fx-note",
+            name: "Note",
+            description: "A note on a project.",
+            key: &["id"],
+        }],
+    }];
 
     #[test]
     fn the_equality_check_does_not_count_a_kit_a_claim_set() {
+        use crate::kit_registry::testing::{BOARD, NOTES, fake_kits};
+        let _kits = fake_kits();
         // ADR-0071 step 1: an organization with every base kit reads the same
         // model apart from the `meta.kit` the claims set on gear types.
-        let budget = crate::model_metadata::kit_kinds()
+        let note = crate::model_metadata::declared_types(NOTE_KINDS)
             .into_iter()
-            .flat_map(crate::model_metadata::declared_types)
-            .find(|n| n.id == "budget")
+            .find(|n| n.id == "fx-note")
             .unwrap();
         let mut before = Ontology::load();
-        before.declare_gear_type(&budget).unwrap();
+        before.declare_gear_type(&note).unwrap();
         let mut after = before.clone();
         before
-            .entity_mut("budget")
+            .entity_mut("fx-note")
             .unwrap()
             .get_mut("meta")
             .and_then(Value::as_object_mut)
             .unwrap()
             .remove("kit");
-        assert_eq!(after.entity("budget").unwrap()["meta"]["kit"], "org-costs");
+        assert_eq!(after.entity("fx-note").unwrap()["meta"]["kit"], NOTES);
         assert!(differing(&before, &after).is_empty());
         // Any other kit is a difference.
-        after.entity_mut("budget").unwrap()["meta"]["kit"] = json!("org-reports");
-        assert_eq!(differing(&before, &after), ["budget"]);
+        after.entity_mut("fx-note").unwrap()["meta"]["kit"] = json!(BOARD);
+        assert_eq!(differing(&before, &after), ["fx-note"]);
     }
 
     #[test]
     fn a_gear_type_created_before_its_claim_is_marked_with_the_claiming_kit() {
-        // The delivery kit's gear, studio-environments, registers its kinds
-        // from its own crate (`delivery-kit`).
-        let kinds = crate::model_metadata::kit_kinds()
-            .into_iter()
-            .find(|k| k.iter().any(|k| k.gear == "studio-environments"))
-            .expect("the delivery kit's kinds are registered");
-        let declared = crate::model_metadata::declared_types(kinds);
+        use crate::kit_registry::testing::{NOTES, fake_kits};
+        let _kits = fake_kits();
+        // A kit's gear registers its kinds from its own crate; the kit
+        // claims their type.
+        let declared = crate::model_metadata::declared_types(NOTE_KINDS);
         let need = |id: &str| declared.iter().find(|n| n.id == id).unwrap().clone();
         let mut o = Ontology::load();
-        o.declare_gear_type(&need("deployment")).unwrap();
-        assert_eq!(o.entity("deployment").unwrap()["meta"]["kit"], "delivery");
+        o.declare_gear_type(&need("fx-note")).unwrap();
+        assert_eq!(o.entity("fx-note").unwrap()["meta"]["kit"], NOTES);
         // As an organization's model had it before the claims.
-        o.entity_mut("deployment").unwrap()["meta"]
+        o.entity_mut("fx-note").unwrap()["meta"]
             .as_object_mut()
             .unwrap()
             .remove("kit");
-        assert!(o.declare_gear_type(&need("deployment")).unwrap());
-        assert_eq!(o.entity("deployment").unwrap()["meta"]["kit"], "delivery");
-        assert!(!o.declare_gear_type(&need("deployment")).unwrap(), "once");
+        assert!(o.declare_gear_type(&need("fx-note")).unwrap());
+        assert_eq!(o.entity("fx-note").unwrap()["meta"]["kit"], NOTES);
+        assert!(!o.declare_gear_type(&need("fx-note")).unwrap(), "once");
         // A core gear type has no kit.
         o.declare_gear_type(&need("tenant-document")).unwrap();
         assert!(o.entity("tenant-document").unwrap()["meta"]["kit"].is_null());

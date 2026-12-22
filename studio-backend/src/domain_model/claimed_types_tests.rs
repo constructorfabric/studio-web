@@ -15,6 +15,7 @@ use super::ontology::Ontology;
 use super::port::{DomainObjects, Objects, OwnedObject, TypeNeed};
 use super::service::DomainModelService;
 use super::store::InMemoryDomainStore;
+use crate::kit_registry::testing::{NOTES, NOTES_GEAR, SHARED, fake_kits};
 
 fn ctx() -> SecurityContext {
     SecurityContext::builder()
@@ -25,12 +26,26 @@ fn ctx() -> SecurityContext {
         .expect("test security context")
 }
 
-/// What studio-usage declares: the price list and the budgets.
-fn usage_needs() -> Vec<TypeNeed> {
-    crate::model_metadata::kit_kinds()
+/// The documents a fixture kit's gear keeps in the model, as a kit's gear
+/// registers its kinds: their type, `fx-note`, is one its kit ([`NOTES`])
+/// claims.
+static NOTE_KINDS: &[crate::model_metadata::Kind] = &[crate::model_metadata::Kind {
+    type_id: "gts.cf.core.am.tenant_metadata.v1~cf.studio.fx_notes.notes.v1~",
+    gear: NOTES_GEAR,
+    parts: &[crate::model_metadata::Part {
+        field: "notes",
+        entity: "fx-note",
+        name: "Note",
+        description: "A note on a project.",
+        key: &["id"],
+    }],
+}];
+
+/// What the fixture kit's gear declares.
+fn note_needs() -> Vec<TypeNeed> {
+    crate::model_metadata::declared_types(NOTE_KINDS)
         .into_iter()
-        .flat_map(crate::model_metadata::declared_types)
-        .filter(|n| n.declared_by == "studio-usage")
+        .filter(|n| n.declared_by == NOTES_GEAR)
         .collect()
 }
 
@@ -46,55 +61,52 @@ fn entity(doc: &Value, id: &str) -> Value {
 
 #[tokio::test]
 async fn a_claimed_gear_type_names_its_kit_and_sleeps_without_it() {
+    let _kits = fake_kits();
     let service = Arc::new(DomainModelService::new(Arc::new(
         InMemoryDomainStore::default(),
     )));
     let port = Objects(service.clone());
-    for need in usage_needs() {
+    for need in note_needs() {
         port.ensure_type(&ctx(), &need).await.unwrap();
     }
     let doc = service.ontology_document(&ctx()).await.unwrap();
-    for id in ["budget", "model-price"] {
-        let e = entity(&doc, id);
-        assert_eq!(e["meta"]["origin"], "gear", "{id}");
-        assert_eq!(e["meta"]["kit"], "org-costs", "{id}: the claiming kit");
-        assert!(e["meta"]["left_by"].is_null(), "{id}");
-    }
+    let e = entity(&doc, "fx-note");
+    assert_eq!(e["meta"]["origin"], "gear");
+    assert_eq!(e["meta"]["kit"], NOTES, "the claiming kit");
+    assert!(e["meta"]["left_by"].is_null());
     // The kits' reconciliation sees the claiming kit, so it syncs it.
     assert!(
         service
             .kit_models(&ctx())
             .await
             .unwrap()
-            .contains_key("org-costs")
+            .contains_key(NOTES)
     );
 
-    // Uninstalled: dormant, left by Costs, still the gear's.
+    // Uninstalled: dormant, left by its kit, still the gear's.
     let change = service
-        .sync_kit_model(&ctx(), "org-costs", "", None)
+        .sync_kit_model(&ctx(), NOTES, "", None)
         .await
         .unwrap();
-    assert!(change.kept.contains(&"budget".to_owned()), "{change:?}");
+    assert!(change.kept.contains(&"fx-note".to_owned()), "{change:?}");
     let doc = service.ontology_document(&ctx()).await.unwrap();
-    for id in ["budget", "model-price"] {
-        let e = entity(&doc, id);
-        assert_eq!(e["meta"]["left_by"]["kit"], "org-costs", "{id}");
-        assert!(e["meta"]["kit"].is_null(), "{id}");
-        assert_eq!(e["meta"]["held_by"], "studio-usage", "{id}");
-    }
+    let e = entity(&doc, "fx-note");
+    assert_eq!(e["meta"]["left_by"]["kit"], NOTES);
+    assert!(e["meta"]["kit"].is_null());
+    assert_eq!(e["meta"]["held_by"], NOTES_GEAR);
     let installed = Ontology::without_dormant(&doc);
     assert!(
         installed["entities"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|e| e["id"] != "budget"),
+            .all(|e| e["id"] != "fx-note"),
         "a member does not see a dormant type"
     );
     // The gear goes on writing (ADR-0070 §7, decision 7).
     port.put_objects(
         &ctx(),
-        "budget",
+        "fx-note",
         vec![OwnedObject {
             id: "b-1".into(),
             scope: String::new(),
@@ -104,66 +116,62 @@ async fn a_claimed_gear_type_names_its_kit_and_sleeps_without_it() {
     .await
     .unwrap();
     // A repeated declaration does not wake it up.
-    for need in usage_needs() {
+    for need in note_needs() {
         port.ensure_type(&ctx(), &need).await.unwrap();
     }
     let again = service.ontology_document(&ctx()).await.unwrap();
-    assert_eq!(
-        entity(&again, "budget")["meta"]["left_by"]["kit"],
-        "org-costs"
-    );
+    assert_eq!(entity(&again, "fx-note")["meta"]["left_by"]["kit"], NOTES);
 
-    // Installed again: Costs' once more.
+    // Installed again: its kit's once more.
     let change = service
-        .sync_kit_model(&ctx(), "org-costs", "1", Some(&KitOverlay::default()))
+        .sync_kit_model(&ctx(), NOTES, "1", Some(&KitOverlay::default()))
         .await
         .unwrap();
     assert!(
-        change.updated.contains(&"type budget".to_owned()),
+        change.updated.contains(&"type fx-note".to_owned()),
         "{change:?}"
     );
     let doc = service.ontology_document(&ctx()).await.unwrap();
-    let e = entity(&doc, "budget");
-    assert_eq!(e["meta"]["kit"], "org-costs");
+    let e = entity(&doc, "fx-note");
+    assert_eq!(e["meta"]["kit"], NOTES);
     assert!(e["meta"]["left_by"].is_null());
 }
 
-/// What studio-artifact-ingest declares for a member's mapping decision.
-fn mapping_decision_need() -> TypeNeed {
+/// What the fixture kit's gear declares for a record people search: a
+/// type its kit claims, of a gear another kit ([`SHARED`]) brings too.
+fn searchable_note_need() -> TypeNeed {
     TypeNeed {
-        declared_by: "studio-artifact-ingest".into(),
-        id: "mapping-decision".into(),
-        name: "Mapping Decision".into(),
-        description: "A member's decision on which gear covers a capability.".into(),
+        declared_by: NOTES_GEAR.into(),
+        id: "fx-note".into(),
+        name: "Note".into(),
+        description: "A note on a project.".into(),
         extends: Some("record".into()),
         bucket: Some("content".into()),
         fields: vec![("title".into(), "string".into(), "What it is called".into())],
         relations: Vec::new(),
-        held_by: Some("studio-artifact-ingest".into()),
+        held_by: Some(NOTES_GEAR.into()),
         searchable: true,
     }
 }
 
-/// ADR-0074 as amended: the decisions are Spec mapping's. Uninstalling it
-/// leaves them dormant, kept and readable; uninstalling Product does not
-/// touch them.
+/// ADR-0074 as amended: a claimed type's records are the claiming kit's.
+/// Uninstalling it leaves them dormant, kept and readable; uninstalling
+/// another kit, even one that brings the same gear, does not touch them.
 #[tokio::test]
-async fn mapping_decisions_sleep_with_spec_mapping_and_stay_readable() {
+async fn claimed_records_sleep_with_their_kit_and_stay_readable() {
+    let _kits = fake_kits();
     let service = Arc::new(DomainModelService::new(Arc::new(
         InMemoryDomainStore::default(),
     )));
     let port = Objects(service.clone());
-    port.ensure_type(&ctx(), &mapping_decision_need())
+    port.ensure_type(&ctx(), &searchable_note_need())
         .await
         .unwrap();
     let doc = service.ontology_document(&ctx()).await.unwrap();
-    assert_eq!(
-        entity(&doc, "mapping-decision")["meta"]["kit"],
-        "spec-mapping"
-    );
+    assert_eq!(entity(&doc, "fx-note")["meta"]["kit"], NOTES);
     port.put_objects(
         &ctx(),
-        "mapping-decision",
+        "fx-note",
         vec![OwnedObject {
             id: "d-1".into(),
             scope: String::new(),
@@ -173,40 +181,31 @@ async fn mapping_decisions_sleep_with_spec_mapping_and_stay_readable() {
     .await
     .unwrap();
 
-    // Product uninstalled: the decisions are not its own any more.
+    // The other kit uninstalled: the records are not its own.
     service
-        .sync_kit_model(&ctx(), "project-product", "", None)
+        .sync_kit_model(&ctx(), SHARED, "", None)
         .await
         .unwrap();
     let doc = service.ontology_document(&ctx()).await.unwrap();
-    assert!(entity(&doc, "mapping-decision")["meta"]["left_by"].is_null());
+    assert!(entity(&doc, "fx-note")["meta"]["left_by"].is_null());
 
-    // Spec mapping uninstalled: dormant, and the rows are still there.
+    // The claiming kit uninstalled: dormant, and the rows are still there.
     service
-        .sync_kit_model(&ctx(), "spec-mapping", "", None)
+        .sync_kit_model(&ctx(), NOTES, "", None)
         .await
         .unwrap();
     let doc = service.ontology_document(&ctx()).await.unwrap();
-    assert_eq!(
-        entity(&doc, "mapping-decision")["meta"]["left_by"]["kit"],
-        "spec-mapping"
-    );
-    let kept = port.list(&ctx(), "mapping-decision").await.unwrap();
-    assert_eq!(kept.len(), 1, "the decisions outlive the kit");
+    assert_eq!(entity(&doc, "fx-note")["meta"]["left_by"]["kit"], NOTES);
+    let kept = port.list(&ctx(), "fx-note").await.unwrap();
+    assert_eq!(kept.len(), 1, "the records outlive the kit");
     assert_eq!(kept[0].payload["title"], "auth → authn-resolver");
 
-    // Installed again: Spec mapping's once more, the same rows.
+    // Installed again: its kit's once more, the same rows.
     service
-        .sync_kit_model(&ctx(), "spec-mapping", "1", Some(&KitOverlay::default()))
+        .sync_kit_model(&ctx(), NOTES, "1", Some(&KitOverlay::default()))
         .await
         .unwrap();
     let doc = service.ontology_document(&ctx()).await.unwrap();
-    assert_eq!(
-        entity(&doc, "mapping-decision")["meta"]["kit"],
-        "spec-mapping"
-    );
-    assert_eq!(
-        port.list(&ctx(), "mapping-decision").await.unwrap().len(),
-        1
-    );
+    assert_eq!(entity(&doc, "fx-note")["meta"]["kit"], NOTES);
+    assert_eq!(port.list(&ctx(), "fx-note").await.unwrap().len(), 1);
 }

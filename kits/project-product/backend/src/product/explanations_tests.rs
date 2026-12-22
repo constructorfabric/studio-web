@@ -168,3 +168,16 @@ fn the_explain_privilege_is_declared_for_administrators_only() {
         [studio_kit_ports::access::SeededRole::Admin]
     );
 }
+
+/// The explanations are written by this gear alone: the PDP refuses a
+/// caller's own write through the generic metadata route. What the PDP
+/// decides is the core's test over every registration.
+#[test]
+fn the_explanations_are_written_by_this_gear_alone() {
+    assert!(
+        inventory::iter::<studio_kit_ports::access::GearHeldMetadata>
+            .into_iter()
+            .any(|h| h.type_ids.contains(&EXPLANATIONS_METADATA_TYPE)),
+        "the explanations are not gear-held"
+    );
+}

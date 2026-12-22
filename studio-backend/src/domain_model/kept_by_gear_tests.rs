@@ -17,8 +17,15 @@ use super::service::DomainModelService;
 use super::store::InMemoryDomainStore;
 
 const ORG: Uuid = Uuid::from_u128(7);
-/// A kit's gear, which the kits' records know: the one these tests name.
-const KIT_GEAR: &str = "studio-components-catalog";
+/// A kit's gear, which the kits' records know (`KitGear`, read from what
+/// the build links): any linked one, none named. A build that links no kit
+/// has none to read the root as, and the tests that need one end there.
+fn kit_gear() -> Option<&'static str> {
+    inventory::iter::<studio_kit_ports::composition::KitGear>
+        .into_iter()
+        .map(|g| g.gear)
+        .next()
+}
 const PROJECT: Uuid = Uuid::from_u128(70);
 
 /// A member of the organization on the `roles` model with no grant here.
@@ -120,7 +127,9 @@ async fn a_member_without_a_grant_gets_a_gears_records_through_the_gear() {
 async fn a_kit_gears_reader_of_the_root_reads_and_writes_nothing() {
     use crate::organizations::kit_records;
     use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
-    let gear = KIT_GEAR;
+    let Some(gear) = kit_gear() else {
+        return;
+    };
     let policy = GearsKeepTheirOwn(Arc::new(NoGrant));
 
     let reader = kit_records::root_reader_context(gear).unwrap();
@@ -272,9 +281,12 @@ async fn an_organization_asks_the_platform_through_the_core_and_writes_nothing_e
     let admin = member();
     let org = Reached::vouch(crate::org_scope::voucher(), &admin, ORG).unwrap();
     let other = Reached::vouch(crate::org_scope::voucher(), &admin, OTHER).unwrap();
-    let reader = kit_records::root_reader_context(KIT_GEAR).unwrap();
+    let Some(gear) = kit_gear() else {
+        return;
+    };
+    let reader = kit_records::root_reader_context(gear).unwrap();
     let need = TypeNeed {
-        declared_by: KIT_GEAR.to_owned(),
+        declared_by: gear.to_owned(),
         id: APPROVAL_REQUEST.to_owned(),
         fields: vec![
             ("kind".into(), "string".into(), String::new()),

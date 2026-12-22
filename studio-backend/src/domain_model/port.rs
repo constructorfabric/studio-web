@@ -1288,7 +1288,7 @@ mod kit_error_tests {
     fn a_type_its_kit_left_reaches_a_kit_crate_as_the_ports_refusal() {
         let dormant = TypeAbsence::Dormant {
             entity: "team".into(),
-            kit: "org-reports".into(),
+            kit: crate::kit_registry::testing::BOARD.into(),
         };
         let refused =
             anyhow::Error::from(super::super::access::AccessError::Absent(dormant.clone()))
