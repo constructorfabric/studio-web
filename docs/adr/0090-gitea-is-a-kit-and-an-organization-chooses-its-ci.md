@@ -24,7 +24,7 @@ Today it is not a kit. It is spread over the core:
   (`connectors/git_space`), which provisions one Gitea organization, service
   user, team, token and organization connection per Studio organization;
 - Gitea itself, deployed beside Studio by scripts
-  (`deploy/glasshouse/gitea/gitea.yaml`, `scripts/glasshouse/test-gitea.sh`,
+  (`deploy/glasshouse/gitea/gitea.template.yaml`, `scripts/glasshouse/test-gitea.sh`,
   `scripts/glasshouse/local-cluster.sh gitea`), not by the chart.
 
 The Glasshouse plan recorded on 2026-11-27 that "builds are Studio's": CI runs

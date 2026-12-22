@@ -17,7 +17,9 @@ IDE session image: `cf-studio-theia` for `studio`, `cf-studio-theia-glasshouse`
 
 - `editions/glasshouse.yaml`: what every environment needs: the edition
   (`backend.kits.edition: glasshouse`, nothing else about kits), IDE sessions
-  on, the glasshouse session image, the IDE only in Construct Browser.
+  on, the glasshouse session image, the IDE only in Construct Browser, and the
+  installation Git from the Secret `gitea-admin` (`backend.installationGit`;
+  the Gitea and the Secret come with the infrastructure deploy, below).
 - [`editions/glasshouse-test.yaml`](../../deploy/helm/editions/glasshouse-test.yaml):
   what only TEST needs: the image TEST pulls, pre-pull, egress on 443, session
   size within `studio-test`'s LimitRange, a 30Gi workspace, BuildKit size. It
@@ -87,6 +89,48 @@ An **Infrastructure** deploy upgrades the same release, so it takes the
 `edition` too and refuses one that is not the release's: without the overlay
 it would turn a Glasshouse release back into `studio`. It keeps the running
 session image.
+
+## Gitea, with the infrastructure (edition `glasshouse`)
+
+The glasshouse edition's installation Git (ADR-0087; the vendor-code kit
+works in it) is a Gitea beside Studio, in the environment's namespace, at
+`https://<the portal's host>/gitea/`. "3. Deploy Infrastructure" with edition
+`glasshouse` installs or upgrades it in whichever environment runs the
+edition (TEST today; DEV the same way once it does), after Keycloak: it
+runs [`scripts/glasshouse/test-gitea.sh up`](../../scripts/glasshouse/test-gitea.sh)
+with the job's own kube context, the namespace `studio-<env>` and that host.
+
+- **Manifests**:
+  [`deploy/glasshouse/gitea/gitea.template.yaml`](../../deploy/glasshouse/gitea/gitea.template.yaml),
+  filled in with the namespace and the host and applied with `kubectl apply`.
+  Not a Helm release: neither a `helm rollback` nor an uninstall of
+  `studio` may reach Gitea's claim. The objects keep the names Gitea was
+  first made with (`gitea`, `gitea-data`, `gitea-proxy`, Secret
+  `gitea-admin`), so a Gitea already there is adopted as it is, its data kept.
+- **Bootstrap, in the cluster**: the Secret `gitea-admin` (url, org,
+  username, password, token) is made by the deploy itself, never by hand and
+  never from a GitHub secret or variable. An existing Secret is kept. The
+  administrator `glasshouse-admin` is made by Gitea's init container from the
+  Secret, and the token and the private organization `glasshouse` through
+  Gitea's API; no `kubectl exec`, which the deployer may not do. Nothing
+  secret is printed.
+- **The backend**: `editions/glasshouse.yaml` points it at that Secret, with
+  every key optional, so a backend starts on a namespace without Gitea yet,
+  only without an installation Git. It reads the Secret at its start: when
+  the deploy changed the Secret, it restarts the backend.
+- **Rights**: nothing beyond the deployer's base Role
+  ([deployer.template.yaml](../../deploy/k8s/studio-deployer/deployer.template.yaml):
+  ConfigMaps, Secrets, Services, claims, Deployments, Ingresses), on top of
+  what the infrastructure deploy already needs.
+
+**Order, for a first glasshouse deploy of an environment**: Services first
+(edition `glasshouse`), then Infrastructure (edition `glasshouse`). The
+infrastructure deploy reads the running backend and refuses an edition the
+release does not run, so it cannot go first. Until it has run, the backend
+runs without an installation Git (Admin › Git spaces says none is
+connected); the infrastructure deploy brings Gitea and restarts the backend
+onto it. After that, either deploy runs in any order: a Services deploy does
+not touch Gitea, an Infrastructure deploy keeps it and its Secret.
 
 ## Registry and secrets
 
