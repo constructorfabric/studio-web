@@ -37,6 +37,10 @@
 //! that the enqueue has to be part of the transaction that caused it.
 
 mod dispatch;
+/// What the dispatcher hands a run as its proof, and the worker it runs as:
+/// for the core's tests of what a run reaches (ADR-0079 Amendment 3).
+#[cfg(test)]
+pub(crate) use dispatch::{SERVICE_SUBJECT_ID as WORKER_SUBJECT_ID, run_reach};
 mod entity;
 mod mcp;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).

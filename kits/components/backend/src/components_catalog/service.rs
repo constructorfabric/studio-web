@@ -540,7 +540,9 @@ impl CatalogService {
     /// - In one of the catalogue's runs, the run's own proof: its tenant (an
     ///   organization, or the root for the platform's catalogue), and another
     ///   only where the core proves it for the run (`reach::reach_for_run`:
-    ///   the person who asked for the run reaches it now).
+    ///   the person who asked for the run reaches it now; for a run a
+    ///   schedule fired or handed on, the organization the schedule is kept
+    ///   for and its projects).
     /// - In the platform's root, a platform administrator's
     ///   (`reach::reach_platform`): what writes the platform's tier.
     /// - Otherwise `tenant` reached as `ctx` (`reach::reach`).
@@ -581,7 +583,9 @@ impl CatalogService {
     /// asked for, that person's, on the core's proof that they reach it now
     /// (`reach::reach_asker`), so the follow-up is asked for by them too and
     /// is proven what they reach; otherwise [`Self::acting_in`] (a run nobody
-    /// asked for queues on its own, and its follow-up reaches no more).
+    /// asked for queues on its own, and its follow-up reaches no more: a
+    /// schedule's run queues as the schedule, whose follow-up reaches the
+    /// schedule's organization and its projects).
     pub(super) async fn queuing_in(
         &self,
         ctx: &SecurityContext,

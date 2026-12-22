@@ -170,10 +170,12 @@ impl RunReach {
         }
     }
 
-    /// The core's word for a run a schedule fired, which nobody asked for:
-    /// `home`, the schedule's own tenant, and `kept_for`, the tenant the
-    /// schedule is kept for (`tasks::SCHEDULE_TENANT_KEY`), the one other
-    /// tenant such a run is handed to ([`TenantReach::reach_for_run`]).
+    /// The core's word for a run a schedule fired or handed on, which nobody
+    /// asked for: `home`, the run's own tenant reached as the schedule
+    /// itself, and `kept_for`, the tenant the schedule is kept for
+    /// (`tasks::SCHEDULE_TENANT_KEY`): such a run is handed to it and to the
+    /// tenants under it, and to no other ([`TenantReach::reach_for_run`]).
+    /// What it queues on its proofs is the schedule's too.
     pub fn vouch_scheduled(voucher: &Voucher, home: Reached, kept_for: Uuid) -> Self {
         let _ = voucher;
         Self {
@@ -183,8 +185,8 @@ impl RunReach {
         }
     }
 
-    /// The tenant the schedule that fired this run is kept for, when a
-    /// schedule fired it.
+    /// The tenant the schedule that fired this run (or handed it on) is
+    /// kept for, when a schedule did.
     pub fn kept_for(&self) -> Option<Uuid> {
         self.kept_for
     }
@@ -246,7 +248,8 @@ pub trait TenantReach: Send + Sync + 'static {
     /// is shown to reach it now, the run's worker acting there. Its own
     /// tenant answers [`RunReach::home`]; a run nobody asked for reaches
     /// nothing else, but a scheduled run the tenant its schedule is kept for
-    /// ([`RunReach::kept_for`]).
+    /// and the ones under it (an organization's workspaces and projects,
+    /// [`RunReach::kept_for`]), as the schedule itself.
     async fn reach_for_run(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached>;
 
     /// `tenant` for the person who asked for `run`, as that person: the

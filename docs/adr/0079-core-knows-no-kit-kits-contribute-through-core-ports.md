@@ -412,8 +412,10 @@ caller and ids").
   (`TaskQueue`, `RecentRuns`); a derived view's run is queued on the proof
   (`derived::request`); `Schedules::find` finds only a schedule kept for the proven
   tenant (`kept_for`, `SCHEDULE_TENANT_KEY`), and a run a schedule fired, which nobody
-  asked for, is handed by `reach_for_run` to the tenant its schedule is kept for and to
-  no other (`RunReach::kept_for`). Where a kit picks the tenant of an audit
+  asked for, is handed by `reach_for_run` to the tenant its schedule is kept for and the
+  ones under it, and to no other (`RunReach::kept_for`). Such a run acts as the schedule
+  (the scheduler's subject), so what it queues on its proofs, the walk it hands to its
+  organization and what that walk queues, is the schedule's and reaches as far. Where a kit picks the tenant of an audit
   or usage record, it is the proof's: `AuditEvent::in_reached`, the IDE agent's noted
   question in the project the core proves, the assistant's usage in the tenant its
   proof acts in. A CI check (`scripts/check-kit-identity.mjs`) fails when a kit's
@@ -472,10 +474,11 @@ caller and ids").
   one of its runs, the run's own tenant, or another the core proves for the run
   (`reach_for_run`); the platform's root on a platform administrator's proof
   (`reach_platform`); any other tenant as the caller reaches it (`reach`). A refusal
-  stays one, with no other tenant acted in instead: a run nobody asked for (the
-  hourly registry walk) reads no project, and a project's own catalogue sync that a
-  walk queues is queued on the proof of the person who asked for the walk
-  (`reach_asker`), so it is proven the project as they reach it. The platform's
+  stays one, with no other tenant acted in instead. The hourly registry walk, which
+  nobody asks for, reads the projects of the organization its schedule is kept for
+  and no other's; a project's own catalogue sync that a walk a person asked for
+  queues is queued on that person's proof (`reach_asker`), so it is proven the
+  project as they reach it. The platform's
   tier (its sources, its gear curators, the publication queue, a publish through its
   catalogue source) is written only by a platform administrator; every organization
   reads it as the catalogue's reader of the root, which writes nothing. `registry::in_tenant` is gone, and with it the

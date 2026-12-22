@@ -395,6 +395,41 @@ impl CoreReach {
         }
         Ok(person)
     }
+
+    /// `tenant` for a run nobody asked for, other than its own. A run a
+    /// schedule fired or handed on ([`RunReach::kept_for`]) reaches the
+    /// tenant its schedule is kept for and the ones under it (that
+    /// organization's workspaces and projects, which its maker reached when
+    /// the schedule was ensured on the organization's proof), as the schedule
+    /// itself (its home's caller); no other tenant. The schedule is kept for
+    /// the run's own tenant, or for one under the root, where the scheduler
+    /// files what it fires. The root's own schedule reaches the root only;
+    /// any other run nobody asked for, nothing but its own tenant.
+    async fn reach_for_schedule(
+        &self,
+        run: &RunReach,
+        tenant: Uuid,
+    ) -> Result<Reached, NotReached> {
+        let root = studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+        let home = run.home().tenant();
+        let Some(kept_for) = run
+            .kept_for()
+            .filter(|k| *k == home || home == root)
+            .filter(|k| *k != root)
+        else {
+            return Err(NotReached::Refused(tenant));
+        };
+        if tenant != kept_for {
+            match crate::organizations::kit_records::at_or_under(self.am.as_ref(), tenant, kept_for)
+                .await
+            {
+                Ok(true) => {}
+                Ok(false) => return Err(NotReached::Refused(tenant)),
+                Err(e) => return Err(NotReached::Unavailable(format!("{e:#}"))),
+            }
+        }
+        vouched(run.home().caller(), tenant)
+    }
 }
 
 #[async_trait::async_trait]
@@ -433,12 +468,7 @@ impl TenantReach for CoreReach {
         // the run reaches now, read as that person (their memberships, not
         // the worker's home), and then the run's worker acting there.
         let Some(asker) = run.asked_by() else {
-            // Nobody asked for it: a schedule fired it, and it is handed to
-            // the tenant its schedule is kept for, and to no other.
-            if run.kept_for() == Some(tenant) {
-                return vouched(run.home().caller(), tenant);
-            }
-            return Err(NotReached::Refused(tenant));
+            return self.reach_for_schedule(run, tenant).await;
         };
         self.person_in(asker, tenant).await?;
         vouched(run.home().caller(), tenant)

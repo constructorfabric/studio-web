@@ -11,7 +11,10 @@
 //!   payload (`{ "organization_id": "…" }`) and a run that fires elsewhere
 //!   hands itself to that organization, as `reports.refresh` does. It is
 //!   ensured when the organization saves its sources or its excluded projects
-//!   ([`schedule_spec`]).
+//!   ([`schedule_spec`]), on the organization's proof. Nobody asks for its
+//!   runs: the core hands the run to the organization as the schedule
+//!   itself, and the handed run, and the project syncs it queues, reach the
+//!   organization's projects and no other tenant (ADR-0079 Amendment 3).
 //! - **A push.** `studio-git` queues a run naming the pushed project
 //!   (`project_ids`), through `port::Registry::queue_refresh`.
 //!

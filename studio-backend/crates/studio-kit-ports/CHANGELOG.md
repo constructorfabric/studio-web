@@ -148,7 +148,13 @@ id to a port.
   context, and refuses a board whose tenant is not the one it proves.
 - `reach::RunReach::vouch_scheduled` and `kept_for` (new): a run a
   schedule fired, which nobody asked for, carries the tenant its schedule
-  is kept for, and `reach_for_run` proves that tenant for it, and no other.
+  is kept for, and `reach_for_run` proves that tenant and the ones under it
+  (its workspaces and projects) for it, and no other. Its proofs are the
+  schedule's own subject, so a run it queues on them (the hourly walk
+  handed on to its organization, the project syncs that walk queues) is
+  the schedule's too and reaches as far: a scheduled registry walk reads
+  its organization's projects with nobody asking, and no other
+  organization's.
 - `derived::request` (and `DerivedViews::request`) take a `Reached` in place
   of a context and a tenant: the view's run is queued in the tenant proven.
 - `audit::AuditEvent::in_reached` (new): an act recorded in the tenant a

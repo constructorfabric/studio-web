@@ -85,18 +85,20 @@ fn announce(hub: &ClientHub, tenant: Uuid, run_id: Uuid, kind: &str, payload: Va
     );
 }
 
-/// Whether a run was started by a person rather than by Studio itself.
-///
-/// Studio's own work is enqueued under the two service identities: the
-/// scheduler's, for what runs on a timer, and this worker's, for what a run
-/// queues after itself (a delivery). Everything else was asked for by
-/// somebody -- through the portal, the IDE or the API -- and its ending is
-/// something they may be waiting on.
-/// The tenant a scheduled run's schedule is kept for: a run the scheduler
-/// queued whose payload names one (`tasks::SCHEDULE_TENANT_KEY`).
-fn scheduled_for(requested_by: Uuid, payload: &serde_json::Value) -> Option<Uuid> {
+/// The tenant a scheduled run's schedule is kept for. The scheduler's own
+/// subject queued it: in the platform's root, where the scheduler files what
+/// it fires, the tenant its payload names (`tasks::SCHEDULE_TENANT_KEY`,
+/// checked when the schedule was ensured); in any other tenant, that tenant
+/// itself, whatever the payload says. A run is queued there as the scheduler
+/// only on a scheduled run's own proof (`RunReach::home`, and what
+/// `reach_for_run` hands it): the schedule's walk handed on to its
+/// organization, and what that run queues after itself, stay the schedule's.
+fn scheduled_for(requested_by: Uuid, tenant: Uuid, payload: &serde_json::Value) -> Option<Uuid> {
     if requested_by != crate::scheduler::SERVICE_SUBJECT_ID {
         return None;
+    }
+    if tenant != studio_kit_ports::connectors::PLATFORM_ROOT_TENANT {
+        return Some(tenant);
     }
     payload
         .get(studio_kit_ports::tasks::SCHEDULE_TENANT_KEY)
@@ -104,6 +106,46 @@ fn scheduled_for(requested_by: Uuid, payload: &serde_json::Value) -> Option<Uuid
         .and_then(|t| Uuid::parse_str(t).ok())
 }
 
+/// The run's proof for the kits' ports (ADR-0079 Amendment 3). A run a
+/// person asked for: its worker in the run's tenant, and the person, whom
+/// the core asks again before the run acts in any other tenant. A run a
+/// schedule fired or handed on ([`scheduled_for`]): the schedule itself, the
+/// scheduler's subject, in the run's tenant, handed on to the tenant the
+/// schedule is kept for and the ones under it, and to no other
+/// (`TenantReach::reach_for_run`); what it queues is the schedule's too.
+/// Anything else: its worker, in its own tenant only.
+pub(crate) fn run_reach(
+    security: &SecurityContext,
+    tenant: Uuid,
+    requested_by: Uuid,
+    payload: &serde_json::Value,
+) -> Option<studio_kit_ports::reach::RunReach> {
+    use studio_kit_ports::reach::{Reached, RunReach};
+    let voucher = crate::org_scope::voucher();
+    match scheduled_for(requested_by, tenant, payload) {
+        Some(kept_for) => {
+            let schedule = crate::scheduler::service_identity(tenant).ok()?;
+            let home = Reached::vouch(voucher, &schedule, tenant).ok()?;
+            Some(RunReach::vouch_scheduled(voucher, home, kept_for))
+        }
+        None => {
+            let home = Reached::vouch(voucher, security, tenant).ok()?;
+            Some(RunReach::vouch(
+                voucher,
+                home,
+                asked_by_person(requested_by).then_some(requested_by),
+            ))
+        }
+    }
+}
+
+/// Whether a run was started by a person rather than by Studio itself.
+///
+/// Studio's own work is enqueued under the two service identities: the
+/// scheduler's, for what runs on a timer, and this worker's, for what a run
+/// queues after itself (a delivery). Everything else was asked for by
+/// somebody -- through the portal, the IDE or the API -- and its ending is
+/// something they may be waiting on.
 fn asked_by_person(requested_by: Uuid) -> bool {
     requested_by != SERVICE_SUBJECT_ID && requested_by != crate::scheduler::SERVICE_SUBJECT_ID
 }
@@ -686,27 +728,8 @@ impl LeasedMessageHandler for TaskDispatcher {
             })
         };
 
-        // The run's proof for the kits' ports (ADR-0079 Amendment 3): its
-        // worker in the run's tenant, and the person who asked for it, whom
-        // the core asks again before the run acts in any other tenant.
-        let reach =
-            studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), &security, tenant)
-                .ok()
-                .map(|home| {
-                    let voucher = crate::org_scope::voucher();
-                    // A schedule's run is handed on to the tenant the schedule
-                    // is kept for (its payload names it), and only that one.
-                    match scheduled_for(row.requested_by, &row.payload) {
-                        Some(kept_for) => studio_kit_ports::reach::RunReach::vouch_scheduled(
-                            voucher, home, kept_for,
-                        ),
-                        None => studio_kit_ports::reach::RunReach::vouch(
-                            voucher,
-                            home,
-                            asked_by_person(row.requested_by).then_some(row.requested_by),
-                        ),
-                    }
-                });
+        // The run's proof for the kits' ports (ADR-0079 Amendment 3).
+        let reach = run_reach(&security, tenant, row.requested_by, &row.payload);
         let ctx = TaskContext {
             tenant,
             run_id,

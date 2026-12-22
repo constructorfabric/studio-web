@@ -2430,9 +2430,10 @@ impl CatalogService {
             // the organization's tenant, every workspace connection answers
             // "not readable". The registry's own nodes stay the organization's.
             // On the core's proof of the project (ADR-0079 Amendment 3): in a
-            // run, one the person who asked for it reaches now; a project the
-            // run is not proven to reach is not read, and what was found in it
-            // before is kept.
+            // run, one the person who asked for it reaches now, or, in the
+            // hourly walk nobody asked for, one under the organization its
+            // schedule is kept for; a project the run is not proven to reach
+            // is not read, and what was found in it before is kept.
             let (reached, pctx) = match self.acting_in(ctx, project.id).await {
                 Ok(reached) => {
                     let pctx = reached.acting().clone();
