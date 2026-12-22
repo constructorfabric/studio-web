@@ -75,6 +75,8 @@ studio-organizations project_archive_set
 studio-user inbox
 studio-user me_inbox
 studio-user inbox_mark
+studio-user me_search
+studio-user me_work_signals
 studio-spec-quality spec_check
 studio-spec-quality spec_check_result
 studio-organizations project_sources

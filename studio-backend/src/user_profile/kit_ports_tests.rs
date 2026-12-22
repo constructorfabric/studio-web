@@ -190,3 +190,147 @@ fn the_projects_asked_about_are_read_once_each_and_bounded() {
         .join(",");
     assert!(project_list(Some(&many)).is_err());
 }
+
+// ── The MCP tools (`super::super::mcp`) ─────────────────────────────────────
+
+/// The kits that apply in the gateway's organization.
+async fn only_test_search() -> ApiResult<Option<Vec<String>>> {
+    Ok(Some(kits(&["test-search"])))
+}
+
+/// A gateway answering the two routes as studio-user does, through the
+/// routes' own answers, over the test's registrations where only the
+/// `test-search` kit applies: what `me_search` and `me_work_signals` reach.
+/// Counts the requests it was sent.
+async fn gateway() -> (Api, Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (searched, signalled) = (Arc::clone(&calls), Arc::clone(&calls));
+    let app = axum::Router::new()
+        .route(
+            "/studio-user/v1/me/search",
+            axum::routing::get(move |Query(params): Query<SearchParams>| async move {
+                searched.fetch_add(1, Ordering::SeqCst);
+                search_answer(
+                    vec![&FINDS, &REFUSES],
+                    only_test_search(),
+                    || Ok(api()),
+                    params,
+                )
+                .await
+                .map(Json)
+            }),
+        )
+        .route(
+            "/studio-user/v1/me/work-signals",
+            axum::routing::get(move |Query(params): Query<WorkSignalsParams>| async move {
+                signalled.fetch_add(1, Ordering::SeqCst);
+                signals_answer(
+                    vec![&READS, &READS_HALF],
+                    only_test_search(),
+                    || Ok(api()),
+                    params,
+                )
+                .await
+                .map(Json)
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let api = Api::new(reqwest::Client::new(), &format!("http://{addr}"), None);
+    (api, calls)
+}
+
+/// Calls the tool `name` of studio-user's with `args`, as the MCP endpoint
+/// does.
+async fn call(
+    api: &Api,
+    name: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, ToolError> {
+    let tools = super::super::mcp::tools();
+    let tool = tools.iter().find(|t| t.name == name).unwrap();
+    crate::mcp::sdk::call(tool, api.clone(), args.as_object().cloned().unwrap()).await
+}
+
+#[tokio::test]
+async fn me_search_answers_as_the_route_and_a_kit_that_does_not_apply_adds_nothing() {
+    let (api, _) = gateway().await;
+    let found = call(&api, "me_search", json!({ "text": "lib", "limit": 5 }))
+        .await
+        .unwrap();
+    // The refusing provider's kit does not apply: it is neither named nor
+    // asked, so its refusal is not in `unread` either.
+    assert_eq!(found["providers"], json!(["finds"]));
+    assert_eq!(found["unread"], json!([]));
+    assert_eq!(found["total"], 2);
+    let hits: Vec<(&str, &str)> = found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| (h["provider"].as_str().unwrap(), h["id"].as_str().unwrap()))
+        .collect();
+    assert_eq!(hits, [("finds", "a"), ("finds", "b")]);
+    assert_eq!(found["items"][0]["title"], "a for lib");
+    assert_eq!(found["items"][0]["path"], "src/lib.rs");
+    // No text: who would be asked, and nobody is.
+    let who = call(&api, "me_search", json!({})).await.unwrap();
+    assert_eq!(who["providers"], json!(["finds"]));
+    assert_eq!(who["items"], json!([]));
+}
+
+#[tokio::test]
+async fn me_work_signals_answers_as_the_route_and_a_kit_that_does_not_apply_adds_nothing() {
+    let (api, _) = gateway().await;
+    let signals = call(
+        &api,
+        "me_work_signals",
+        json!({ "project_ids": ["p2", "p1", "p2"] }),
+    )
+    .await
+    .unwrap();
+    // The half-reading registration's kit does not apply: no record of it,
+    // and nothing it could not read.
+    assert_eq!(signals["providers"], json!(["reads"]));
+    let projects = signals["projects"].as_array().unwrap();
+    let ids: Vec<&str> = projects
+        .iter()
+        .map(|p| p["project_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["p2", "p1"]);
+    assert_eq!(
+        projects[0]["open_pull_requests"],
+        json!([{ "id": "p2#1", "waiting": "review" }])
+    );
+    assert_eq!(
+        projects[0]["events"],
+        json!([{ "id": "e1", "kind": "check" }])
+    );
+    assert_eq!(projects[0]["unread"], json!([]));
+    // No projects: who would be read, and nothing is.
+    let who = call(&api, "me_work_signals", json!({})).await.unwrap();
+    assert_eq!(who, json!({ "providers": ["reads"], "projects": [] }));
+}
+
+#[tokio::test]
+async fn me_work_signals_is_refused_more_than_50_projects_as_the_route_is() {
+    let (api, calls) = gateway().await;
+    let ids = |n: usize| (0..n).map(|i| format!("p{i}")).collect::<Vec<_>>();
+    assert_eq!(MAX_PROJECTS, 50);
+    let refused = call(&api, "me_work_signals", json!({ "project_ids": ids(51) }))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.0.starts_with("Studio answered 400"),
+        "{}",
+        refused.0
+    );
+    // Asked once, refused by the route before anything was read.
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let fifty = call(&api, "me_work_signals", json!({ "project_ids": ids(50) }))
+        .await
+        .unwrap();
+    assert_eq!(fifty["projects"].as_array().unwrap().len(), 50);
+}

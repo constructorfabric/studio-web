@@ -70,7 +70,8 @@ pub const CORE_GEAR_TYPES: &[(&str, &str)] = &[
 
 /// The gears' MCP tools that are the shell's, not a kit's (ADR-0071 §6): the
 /// kit library, the Studio domain model, a project's creation, status and
-/// sources, connections, the Inbox and background runs.
+/// sources, connections, the Inbox, Search and People's reads of the kits,
+/// and background runs.
 pub const SHELL_MCP_TOOLS: &[&str] = &[
     // studio-kits: the library and the installer.
     "kits_catalog",
@@ -148,10 +149,13 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "git_space_decide",
     "git_space_settings",
     "git_space_settings_set",
-    // studio-user: the Inbox.
+    // studio-user: the Inbox, and what Search and People find through the
+    // kits (the search and work-signals ports).
     "inbox",
     "me_inbox",
     "inbox_mark",
+    "me_search",
+    "me_work_signals",
     // studio-tasks: background runs.
     "task_run",
     "task_retry",

@@ -13,6 +13,11 @@
 //!
 //! Each item says how to act on it (`act`): the tool to call and its
 //! arguments, so an agent goes from the list to the action.
+//!
+//! What Search and People find through the kits (`super::kit_ports`) is
+//! here too: `me_search` and `me_work_signals` send the portal's requests
+//! of `GET /me/search` and `GET /me/work-signals` as the caller, so an agent
+//! is answered what the screens are, within the same limits.
 
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
@@ -20,8 +25,11 @@ use time::format_description::well_known::Rfc3339;
 
 use super::port::{InboxScope, InboxToolSource, ToolItemsFuture, list_or_none, text, tool_sources};
 use crate::mcp::sdk::{
-    Api, Effect, Run, Tool, ToolError, ToolFuture, fill_path, object, required_text,
+    Api, Effect, Run, Tool, ToolError, ToolFuture, fill_path, object, optional_text, required_text,
 };
+
+/// The route `me_work_signals` reads.
+const WORK_SIGNALS: &str = "/studio-user/v1/me/work-signals";
 
 const WORKSPACE_TYPE: &str = "gts.cf.core.am.tenant_type.v1~cf.studio.tenant.workspace.v1~";
 
@@ -166,7 +174,99 @@ pub fn tools() -> Vec<Tool> {
                 query: &[],
             },
         },
+        Tool {
+            name: "me_search",
+            description: "What the kits' searches find for your words in one organization, as \
+                the portal's Search lists it below the workspaces and projects it finds by name \
+                (`GET /studio-user/v1/me/search`): every search provider whose kit applies to \
+                the organization is asked for `text`, as you, and the hits come back together, \
+                each provider's most relevant first. Each hit names its `provider`, its `kind` \
+                (`repository`, `file`, `issue`, `pull_request`, `commit`, `comment`, `person`), \
+                its `title` and `detail`, its `url` on its host, and the `project_id` and \
+                `path` where it opens. Text of fewer than two letters asks nobody, so a call \
+                without `text` says which providers apply (`providers`; none: no kit there \
+                searches). `unread` names a provider that could not be read: what it holds is \
+                not known, never nothing.",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string",
+                            "description": "The organization: the id in the portal's address of it. Absent: your home organization." },
+                        "text": { "type": "string",
+                            "description": "What to look for, at least two letters." },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 200,
+                            "description": "The most hits each provider answers. Default 20." }
+                    }),
+                    &[],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-user/v1/me/search"),
+        },
+        Tool {
+            name: "me_work_signals",
+            description: "Where people work on an organization's projects, as the kits that \
+                apply there know it and the portal's People shows it \
+                (`GET /studio-user/v1/me/work-signals`): for each project in `project_ids`, \
+                in the order given, its open pull requests (`open_pull_requests`, each with \
+                whom it waits on) and what happened in it (`events`: checks and comments, \
+                newest first), from every registration whose kit applies to the organization, \
+                read as you. At most 50 projects in one call; more is refused. Without \
+                `project_ids` nothing is read and `providers` says which registrations apply \
+                (none: no kit there knows). A part that could not be read is in the \
+                project's `unread`: what it holds is not known, never nothing.",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string",
+                            "description": "The organization: the id in the portal's address of it. Absent: your home organization." },
+                        "project_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 50,
+                            "description": "The projects, each by the id in the portal's address of it; at most 50." }
+                    }),
+                    &[],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Custom(work_signals),
+        },
     ]
+}
+
+/// `me_work_signals`: the route's one request, the ids sent as the portal
+/// sends them.
+fn work_signals(api: Api, args: Map<String, Value>) -> ToolFuture {
+    Box::pin(async move {
+        let query = work_signals_query(&args)?;
+        api.get(WORK_SIGNALS, &query).await
+    })
+}
+
+/// The query of `me_work_signals`: the organization as given, the projects
+/// comma-separated, as the route reads them and the portal sends them. The
+/// route trims them, drops repeats and refuses more than 50.
+fn work_signals_query(args: &Map<String, Value>) -> Result<Vec<(String, String)>, ToolError> {
+    let not_a_list = || ToolError::new("`project_ids` is a list of project ids");
+    let ids: Vec<&str> = match args.get("project_ids") {
+        None | Some(Value::Null) => Vec::new(),
+        // Comma-separated, as the route takes it.
+        Some(Value::String(s)) => vec![s.as_str()],
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|v| v.as_str().ok_or_else(not_a_list))
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err(not_a_list()),
+    };
+    let mut query = Vec::new();
+    if let Some(organization_id) = optional_text(args, "organization_id") {
+        query.push(("organization_id".to_owned(), organization_id));
+    }
+    let projects = ids.join(",");
+    if !projects.trim().is_empty() {
+        query.push(("project_ids".to_owned(), projects));
+    }
+    Ok(query)
 }
 
 fn inbox(api: Api, args: Map<String, Value>) -> ToolFuture {
@@ -435,6 +535,53 @@ mod tests {
         let r = request_of(&tools(), "me_inbox", json!({ "view": "hidden" }));
         assert_eq!(r.path, "/studio-user/v1/me/inbox");
         assert_eq!(r.query, vec![("view".to_owned(), "hidden".to_owned())]);
+    }
+
+    #[test]
+    fn search_is_the_route_s_request_and_reads_nothing_else() {
+        let r = request_of(
+            &tools(),
+            "me_search",
+            json!({ "organization_id": "o1", "text": "lib", "limit": 5 }),
+        );
+        assert_eq!(r.path, "/studio-user/v1/me/search");
+        assert_eq!(
+            r.query,
+            vec![
+                ("limit".to_owned(), "5".to_owned()),
+                ("organization_id".to_owned(), "o1".to_owned()),
+                ("text".to_owned(), "lib".to_owned()),
+            ]
+        );
+        let read_only = |name: &str| {
+            tools()
+                .iter()
+                .find(|t| t.name == name)
+                .is_some_and(|t| t.effect == Effect::Read)
+        };
+        assert!(read_only("me_search") && read_only("me_work_signals"));
+    }
+
+    #[test]
+    fn the_projects_asked_about_are_sent_as_the_portal_sends_them() {
+        let query = |args: Value| work_signals_query(args.as_object().unwrap());
+        assert_eq!(
+            query(json!({ "organization_id": "o1", "project_ids": ["p1", "p2"] })).unwrap(),
+            vec![
+                ("organization_id".to_owned(), "o1".to_owned()),
+                ("project_ids".to_owned(), "p1,p2".to_owned()),
+            ]
+        );
+        // As the route takes them, comma-separated.
+        assert_eq!(
+            query(json!({ "project_ids": "p1,p2" })).unwrap(),
+            vec![("project_ids".to_owned(), "p1,p2".to_owned())]
+        );
+        // None: the route says which registrations apply and reads nothing.
+        assert!(query(json!({ "project_ids": [] })).unwrap().is_empty());
+        assert!(query(json!({})).unwrap().is_empty());
+        assert!(query(json!({ "project_ids": [1] })).is_err());
+        assert!(query(json!({ "project_ids": { "id": "p1" } })).is_err());
     }
 
     #[test]

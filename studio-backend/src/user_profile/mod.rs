@@ -164,7 +164,8 @@ mod uuid_text {
 }
 
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
-// What waits on the person: the Inbox.
+// What waits on the person: the Inbox; and what Search and People find
+// through the kits.
 inventory::submit! {
     crate::mcp::sdk::ToolSet {
         gear: "studio-user",

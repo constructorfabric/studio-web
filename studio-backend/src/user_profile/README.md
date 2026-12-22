@@ -46,6 +46,15 @@ README is what you need to work in the directory.
   (docs/design/studio-kits.md §3.11). MCP tools `inbox` and `inbox_mark` ([`mcp.rs`](mcp.rs)).
   The ordering and the marks are unit tests in `inbox_tests.rs`, ported from
   the portal's.
+- What Search and People find through the kits ([`kit_ports.rs`](kit_ports.rs)):
+  `GET /studio-user/v1/me/search` asks every search provider
+  (`studio_kit_ports::search`) whose kit applies to the organization, and
+  `GET /studio-user/v1/me/work-signals` every work-signals registration
+  (`studio_kit_ports::signals`), up to 50 projects a read; each as the
+  caller through the kit's own routes, naming no kit. Each answer names the
+  `providers` that apply and what could not be read (`unread`). MCP tools
+  `me_search` and `me_work_signals` ([`mcp.rs`](mcp.rs)) send the same
+  requests. Tests in `kit_ports_tests.rs`, on registrations of their own.
 
 ## Working here
 

@@ -14,7 +14,12 @@
 //! Each answer names the providers that apply (`providers`), so a screen
 //! shows a kit's part only where one does, and what could not be read
 //! (`unread`): what such a provider holds is not known, never nothing.
+//!
+//! An agent reads the same through the MCP tools `me_search` and
+//! `me_work_signals` (`super::mcp`), which send these routes' requests as
+//! the caller: the same answer, the same limits.
 
+use std::future::Future;
 use std::sync::Arc;
 
 use axum::{Extension, Router, extract::Query};
@@ -306,6 +311,28 @@ pub(crate) async fn search_with(
     }
 }
 
+/// What `GET /me/search` answers for `params`: the providers of `all` whose
+/// kit applies (`effective`, as [`applying`] reads it), asked as the caller
+/// (`api`, taken only when someone is asked). The route passes the
+/// registered providers; a test passes its own.
+pub(crate) async fn search_answer(
+    all: Vec<&'static SearchProvider>,
+    effective: impl Future<Output = ApiResult<Option<Vec<String>>>>,
+    api: impl FnOnce() -> ApiResult<Api>,
+    params: SearchParams,
+) -> ApiResult<SearchFoundDto> {
+    let effective = effective.await?;
+    let providers = applying(all.into_iter(), effective.as_deref());
+    let text = params.text.unwrap_or_default();
+    let api = if providers.is_empty() || !worth_asking(&text) {
+        None
+    } else {
+        Some(api()?)
+    };
+    let limit = params.limit.unwrap_or(DEFAULT_HITS);
+    Ok(search_with(&providers, api, &text, limit).await)
+}
+
 async fn search_my_organization(
     Extension(ctx): Extension<SecurityContext>,
     Extension(service): Extension<Option<Arc<IdentityService>>>,
@@ -313,16 +340,15 @@ async fn search_my_organization(
     Query(params): Query<SearchParams>,
 ) -> ApiResult<JsonBody<SearchFoundDto>> {
     let service = configured(service)?;
-    let effective = effective_kits(&service, &ctx, params.organization_id).await?;
-    let providers = applying(studio_kit_ports::search::providers(), effective.as_deref());
-    let text = params.text.unwrap_or_default();
-    let api = if providers.is_empty() || !worth_asking(&text) {
-        None
-    } else {
-        Some(api_for(&headers)?)
-    };
-    let limit = params.limit.unwrap_or(DEFAULT_HITS);
-    Ok(Json(search_with(&providers, api, &text, limit).await))
+    let effective = effective_kits(&service, &ctx, params.organization_id);
+    let found = search_answer(
+        studio_kit_ports::search::providers().collect(),
+        effective,
+        || api_for(&headers),
+        params,
+    )
+    .await?;
+    Ok(Json(found))
 }
 
 // ── Work signals ────────────────────────────────────────────────────────────
@@ -411,6 +437,28 @@ fn project_list(project_ids: Option<&str>) -> ApiResult<Vec<String>> {
     Ok(out)
 }
 
+/// What `GET /me/work-signals` answers for `params`: more than
+/// [`MAX_PROJECTS`] is refused before anything is read; otherwise the
+/// registrations of `all` whose kit applies (`effective`), each asked as the
+/// caller (`api`, taken only when something is read). The route passes the
+/// registered ones; a test passes its own.
+pub(crate) async fn signals_answer(
+    all: Vec<&'static WorkSignals>,
+    effective: impl Future<Output = ApiResult<Option<Vec<String>>>>,
+    api: impl FnOnce() -> ApiResult<Api>,
+    params: WorkSignalsParams,
+) -> ApiResult<WorkSignalsDto> {
+    let projects = project_list(params.project_ids.as_deref())?;
+    let effective = effective.await?;
+    let registrations = applying(all.into_iter(), effective.as_deref());
+    let api = if registrations.is_empty() || projects.is_empty() {
+        None
+    } else {
+        Some(api()?)
+    };
+    Ok(signals_with(&registrations, api, projects).await)
+}
+
 async fn get_my_work_signals(
     Extension(ctx): Extension<SecurityContext>,
     Extension(service): Extension<Option<Arc<IdentityService>>>,
@@ -418,18 +466,15 @@ async fn get_my_work_signals(
     Query(params): Query<WorkSignalsParams>,
 ) -> ApiResult<JsonBody<WorkSignalsDto>> {
     let service = configured(service)?;
-    let projects = project_list(params.project_ids.as_deref())?;
-    let effective = effective_kits(&service, &ctx, params.organization_id).await?;
-    let registrations = applying(
-        studio_kit_ports::signals::registrations(),
-        effective.as_deref(),
-    );
-    let api = if registrations.is_empty() || projects.is_empty() {
-        None
-    } else {
-        Some(api_for(&headers)?)
-    };
-    Ok(Json(signals_with(&registrations, api, projects).await))
+    let effective = effective_kits(&service, &ctx, params.organization_id);
+    let signals = signals_answer(
+        studio_kit_ports::signals::registrations().collect(),
+        effective,
+        || api_for(&headers),
+        params,
+    )
+    .await?;
+    Ok(Json(signals))
 }
 
 // ── Routes ──────────────────────────────────────────────────────────────────

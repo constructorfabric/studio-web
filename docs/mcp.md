@@ -356,6 +356,19 @@ A deploy is answered with `deployment_decide`, a failed run read with
 in `src/user_profile/mcp.rs`; a new kind is one more source there and one in
 the portal's `inbox-sources.ts`.
 
+**Search and People.** What the kits that apply to an organization find and
+know, as the portal's Search and People read it: the same routes, as you,
+within the same limits.
+
+| Tool | What it answers |
+| --- | --- |
+| `me_search` | what the kits' searches find for `text` in an organization (`GET /studio-user/v1/me/search`): every search provider whose kit applies is asked, and each hit names its `provider`, `kind`, `title`, `url`, and the `project_id` and `path` where it opens; fewer than two letters asks nobody, so a call without `text` names the providers that apply (`providers`); `unread` names one that could not be read |
+| `me_work_signals` | for each of up to 50 `project_ids`, its open pull requests and what happened in it (checks, comments), from every work-signals registration whose kit applies (`GET /studio-user/v1/me/work-signals`); more than 50 is refused; without `project_ids` only `providers`; a part that could not be read is in the project's `unread` |
+
+Without a kit that brings one, `providers` is empty: Search finds places
+only and People draws from what the core knows. Both are the core's
+(`src/user_profile/kit_ports.rs`) and name no kit.
+
 `product_check` composes the description from the picked gears and keeps its
 verdict in `product_record`; `product_description_check` checks a revision
 already saved, as a build lays it down, and keeps nothing.
