@@ -6,8 +6,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpecRowDto, SpecRowListDto, SpecRowsSourcesDto } from '@constructor-studio/project-specs-shared/documents/types';
 
-const { state, handoffs, workspace, dispatched, specRows, translations, requestOpenSpec, openOverlay } = vi.hoisted(() => ({
+const { state, reduce, handoffs, workspace, dispatched, specRows, translations, requestOpenSpec, openOverlay } = vi.hoisted(() => ({
   state: { current: {} as Record<string, unknown> },
+  /** What the realm's store does with an action: set below to the filter slice's reducer. */
+  reduce: { current: (_action: { type: string; payload?: unknown }) => {} },
   /** The shared query cache's entries, by key. */
   handoffs: new Map<string, unknown>(),
   workspace: { current: { workspace: null as { id: string; name: string } | null, loading: false } },
@@ -32,7 +34,10 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
     set: (key: readonly unknown[], value: unknown) => handoffs.set(JSON.stringify(key), value),
     remove: (key: readonly unknown[]) => handoffs.delete(JSON.stringify(key)),
   }),
-  useAppDispatch: () => (action: { type: string; payload?: unknown }) => dispatched.push(action),
+  useAppDispatch: () => (action: { type: string; payload?: unknown }) => {
+    dispatched.push(action);
+    reduce.current(action);
+  },
   useMfeBridge: () => 'the-bridge',
   useFormatters: () => ({ formatPercent: (value: number) => `${Math.round(value * 100)}%` }),
 }));
@@ -63,6 +68,13 @@ import { eventBus } from '@gears-frontx/react';
 import { STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT } from '@constructor-studio/mfe-shared';
 import { specRowDto } from '../../model/specRows.fixture';
 import { SpecsSection } from './SpecsSection';
+import specsFilterReducer, { SPECS_FILTER_SLICE_KEY, type SpecsFilterState } from '../../slices/specsFilterSlice';
+
+// The store keeps what the section writes to the filter's slice: the next table (a Retry) starts from it.
+reduce.current = (action) => {
+  const filter = state.current[SPECS_FILTER_SLICE_KEY] as SpecsFilterState;
+  state.current = { ...state.current, [SPECS_FILTER_SLICE_KEY]: specsFilterReducer(filter, action) };
+};
 
 const ALL_READ: SpecRowsSourcesDto = { files_known: true, reviews_known: true, repos_known: true, counts: [] };
 
@@ -338,6 +350,22 @@ describe('the Specs section', () => {
     await waitFor(() => expect(lastPayload('setSpecsFilter')).toBe('type_confirmed'));
     expect(lastPayload('setSpecsDocumentType')).toBeNull();
     expect(handoffs.size).toBe(0);
+  });
+
+  it('keeps the source Sources handed off for a Retry after the first read failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    specRows.mockRejectedValueOnce(new Error('503')).mockResolvedValue(answer([PRD, API, ADR]));
+    handoffs.set(JSON.stringify(['studio-documents', 'specs-handoff', 'p-1']), { source: 'acme/api' });
+    renderSection();
+
+    expect(await screen.findByText('read_failed')).toBeTruthy();
+    expect(handoffs.size).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+
+    expect(await screen.findByText('api.md')).toBeTruthy();
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('acme/api');
+    await waitFor(() => expect(screen.queryByText('prd.md')).toBeNull());
+    expect(lastPayload('setSpecsFilter')).toBe('type_confirmed');
   });
 
   it("starts from the slice's filter and document type, so Sources opens it on confirmed types", async () => {

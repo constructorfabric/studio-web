@@ -20,7 +20,7 @@ import { FileText, Plug } from 'lucide-react';
 import { useSpecsText } from '../../i18n';
 import { requestOpenSpec } from '../../actions/specActions';
 import { documentTypeOptions, specsFooter, type SpecRow } from '../../model/specRows';
-import { isSpecsFilter, sourceSpecsFilter, SPECS_FILTERS } from '../../model/specsFilter';
+import { isSpecsFilter, sourceSpecsFilter, SPECS_FILTERS, type SpecsFilterSeed } from '../../model/specsFilter';
 import { useSpecsHandoff } from '@constructor-studio/project-specs-shared/documents/specs-handoff';
 import {
   GRID_PAGE_LIMITS,
@@ -59,7 +59,9 @@ const checkable = (row: SpecRow): boolean => row.checkable;
  * so they survive a switch of section. The kit's plugins take no initial value: seeding them is
  * more loads. Those wait for the first good read and answer from memory: a load
  * the search starts that fails escapes the kit as an unhandled rejection. Until
- * the seed is in, nothing is written back, so a Retry starts from it again.
+ * the seed is in, the plugins' changes are not written back, so a Retry starts
+ * from the slice again. The hand-off leaves the cache once taken, so it is
+ * written to the slice at once: a Retry after a failed first read starts from it.
  */
 const FiltersFromSlice: React.FC<{ projectId: string; read: boolean }> = ({ projectId, read }) => {
   const grid = useDataGrid();
@@ -72,10 +74,21 @@ const FiltersFromSlice: React.FC<{ projectId: string; read: boolean }> = ({ proj
   const saved = useAppSelector((state) => state[SPECS_FILTER_SLICE_KEY]);
   // Sources' "Open specs" left its source in the shared query cache: it wins over what this realm kept.
   const handoff = useSpecsHandoff(projectId);
-  const [seed] = useState(() => screenView(window.location.search) === 'failing-specs'
-    ? { search: '', filter: 'failing' as const, documentType: null }
-    : handoff ? sourceSpecsFilter(handoff.source) : saved);
+  const [{ seed, handedOff }] = useState((): { seed: SpecsFilterSeed; handedOff: boolean } => {
+    if (screenView(window.location.search) === 'failing-specs') {
+      return { seed: { search: '', filter: 'failing', documentType: null }, handedOff: false };
+    }
+    return handoff
+      ? { seed: sourceSpecsFilter(handoff.source), handedOff: true }
+      : { seed: saved, handedOff: false };
+  });
   const seeding = useRef(seed.search !== '' || seed.filter !== 'all' || seed.documentType !== null);
+  useEffect(() => {
+    if (!handedOff) return;
+    dispatch(setSpecsSearch(seed.search));
+    dispatch(setSpecsFilter(seed.filter));
+    dispatch(setSpecsDocumentType(seed.documentType));
+  }, [dispatch, handedOff, seed]);
   const query = search.useQuery();
   const filter = tagGroupChoice(filters.useState(SPECS_FILTER_KEYS.filter));
   const documentType = tagGroupChoice(filters.useState(SPECS_FILTER_KEYS.documentType));
