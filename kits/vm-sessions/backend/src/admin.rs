@@ -1,11 +1,7 @@
 use std::sync::Arc;
 
-use anyhow::{Result, anyhow, ensure};
 use axum::{Extension, Router};
-use credstore_sdk::{CredStoreClientV1, SecretRef, SecretValue, SharingMode, WritePrecondition};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
 use studio_kit_ports::mcp::{Effect, Run, Tool, ToolError, ToolSet, object, required_text};
 use studio_kit_ports::org::OrgAuthority;
 use studio_kit_ports::runtime::{GEAR, KitFunction, KitHost, KitRoutes, Refusal};
@@ -14,9 +10,9 @@ use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseF
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
 use crate::settings::{Provider, Settings};
+use studio_kit_ports::session::{CredentialChange, PlatformSettings, SettingsStore};
 
 const PATH: &str = "/studio-kits/v1/session-settings";
 
@@ -26,6 +22,7 @@ inventory::submit! {
         order: 85,
         start: |host: &KitHost| Ok(Arc::new(Admin {
             hub: host.hub.clone(),
+            storage: host.settings.clone().ok_or_else(|| anyhow::anyhow!("platform settings unavailable"))?,
             refused: host.refused,
         })),
     }
@@ -101,13 +98,8 @@ fn pool_targets(view: &Value) -> Value {
 #[derive(Clone)]
 struct Admin {
     hub: Arc<ClientHub>,
+    storage: Arc<dyn SettingsStore>,
     refused: fn(Refusal) -> CanonicalError,
-}
-
-#[derive(Serialize, Deserialize)]
-pub(crate) struct Stored {
-    pub settings: Settings,
-    pub credential: Option<(String, String)>,
 }
 
 #[toolkit_macros::api_dto(request)]
@@ -123,98 +115,21 @@ struct View {
     credential_set: bool,
 }
 
-fn view(record: Option<&Stored>) -> View {
+fn view(record: Option<&PlatformSettings>) -> View {
     View {
         settings: record.map(|r| json!(r.settings)),
-        credential_set: record.is_some_and(|r| r.credential.is_some()),
+        credential_set: record.is_some_and(|r| r.credential_set),
     }
 }
-
-pub(crate) struct Vault {
-    client: Arc<dyn CredStoreClientV1>,
-    ctx: SecurityContext,
-}
-
-impl Vault {
-    pub async fn remove(&self, name: &str) -> Result<()> {
-        let key = SecretRef::new(name).map_err(|_| anyhow!("invalid storage key"))?;
-        self.client
-            .delete(&self.ctx, &key, WritePrecondition::Exists)
-            .await
-            .map_err(|_| anyhow!("cannot remove launch data"))?;
-        Ok(())
-    }
-
-    pub fn new(hub: &ClientHub) -> Result<Self> {
-        let ctx = SecurityContext::builder()
-            .subject_id(Uuid::from_u128(0x4268_7602_7b66_4a40_8e45_9646_9d14_dc54))
-            .subject_type("service")
-            .subject_tenant_id(PLATFORM_ROOT_TENANT)
-            .token_scopes(vec!["*".to_owned()])
-            .build()
-            .map_err(|_| anyhow!("session service identity unavailable"))?;
-        Ok(Self {
-            client: hub
-                .get::<dyn CredStoreClientV1>()
-                .map_err(|_| anyhow!("credential storage unavailable"))?,
-            ctx,
-        })
-    }
-
-    pub async fn read<T: serde::de::DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
-        let key = SecretRef::new(name).map_err(|_| anyhow!("invalid storage key"))?;
-        let Some(secret) = self
-            .client
-            .get(&self.ctx, &key)
-            .await
-            .map_err(|_| anyhow!("session settings unavailable"))?
-        else {
-            return Ok(None);
-        };
-        ensure!(
-            secret.sharing == SharingMode::Private,
-            "unexpected sharing mode"
-        );
-        Ok(Some(
-            serde_json::from_slice(secret.value.as_bytes())
-                .map_err(|_| anyhow!("unreadable session settings"))?,
-        ))
-    }
-
-    pub async fn write<T: Serialize>(&self, name: &str, value: &T, replace: bool) -> Result<()> {
-        let key = SecretRef::new(name).map_err(|_| anyhow!("invalid storage key"))?;
-        let data = SecretValue::new(serde_json::to_vec(value)?);
-        if replace {
-            self.client
-                .put(
-                    &self.ctx,
-                    &key,
-                    data,
-                    SharingMode::Private,
-                    WritePrecondition::Exists,
-                )
-                .await
-                .map_err(|_| anyhow!("cannot replace session settings"))?;
-        } else {
-            self.client
-                .create(&self.ctx, &key, data, SharingMode::Private)
-                .await
-                .map_err(|_| anyhow!("cannot create session settings"))?;
-        }
-        Ok(())
-    }
-}
-
-pub(crate) const CONFIG: &str = "studio-vm-settings";
 
 impl Admin {
-    async fn authorize(&self, ctx: &SecurityContext) -> Result<Vault, CanonicalError> {
+    async fn authorize(&self, ctx: &SecurityContext) -> Result<&dyn SettingsStore, CanonicalError> {
         let denied = || (self.refused)(Refusal::Forbidden("PLATFORM_ADMIN_REQUIRED"));
         let authority = self.hub.get::<dyn OrgAuthority>().map_err(|_| denied())?;
         if !authority.may_administer_platform(ctx).await {
             return Err(denied());
         }
-        Vault::new(&self.hub).map_err(|e| (self.refused)(e.into()))
+        Ok(self.storage.as_ref())
     }
 }
 
@@ -224,7 +139,7 @@ async fn get(
 ) -> ApiResult<JsonBody<View>> {
     let vault = admin.authorize(&ctx).await?;
     let current = vault
-        .read(CONFIG)
+        .current(&ctx)
         .await
         .map_err(|e| (admin.refused)(e.into()))?;
     Ok(Json(view(current.as_ref())))
@@ -245,21 +160,20 @@ async fn put(
     settings
         .validate()
         .map_err(|e| (admin.refused)(Refusal::Invalid(e.to_string())))?;
-    let current: Option<Stored> = vault
-        .read(CONFIG)
+    let current: Option<PlatformSettings> = vault
+        .current(&ctx)
         .await
         .map_err(|e| (admin.refused)(e.into()))?;
-    let replace = current.is_some();
     let credential = match (
         &settings.provider,
         body.application_credential_id,
         body.application_credential_secret,
     ) {
-        (Provider::KubeVirt { .. }, None, None) => None,
+        (Provider::KubeVirt { .. }, None, None) => CredentialChange::Clear,
         (Provider::OpenStack { .. }, Some(id), Some(secret))
             if !id.trim().is_empty() && !secret.trim().is_empty() =>
         {
-            Some((id, secret))
+            CredentialChange::Replace(id, secret)
         }
         (
             Provider::OpenStack {
@@ -269,20 +183,19 @@ async fn put(
             None,
         ) => {
             let old = current.ok_or_else(invalid)?;
-            if !matches!(old.settings.provider, Provider::OpenStack { auth_url: ref url, project: ref id, .. } if url == auth_url && id == project)
+            let previous: Settings =
+                serde_json::from_value(old.settings.clone()).map_err(|_| invalid())?;
+            if !old.credential_set
+                || !matches!(previous.provider, Provider::OpenStack { auth_url: ref url, project: ref id, .. } if url == auth_url && id == project)
             {
                 return Err(invalid());
             }
-            Some(old.credential.ok_or_else(invalid)?)
+            CredentialChange::Retain(old.settings)
         }
         _ => return Err(invalid()),
     };
-    let record = Stored {
-        settings,
-        credential,
-    };
-    vault
-        .write(CONFIG, &record, replace)
+    let record = vault
+        .save(&ctx, json!(settings), credential)
         .await
         .map_err(|e| (admin.refused)(e.into()))?;
     Ok(Json(view(Some(&record))))
@@ -333,9 +246,9 @@ impl KitRoutes for Admin {
 #[tokio::test]
 async fn settings_get_and_registered_mcp_tools_only_disclose_credential_presence() {
     use studio_kit_ports::mcp::Api;
-    let stored = Stored {
-        settings: crate::fake::settings(),
-        credential: Some(Default::default()),
+    let stored = PlatformSettings {
+        settings: json!(crate::fake::settings()),
+        credential_set: true,
     };
     let expected = json!({"settings":stored.settings,"credential_set":true});
     assert_eq!(json!(view(Some(&stored))), expected);

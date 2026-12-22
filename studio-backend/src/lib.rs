@@ -44,6 +44,7 @@ mod model_sweep; // moves every tenant's records into (or back out of) the domai
 // keycloak-idp-plugin is the official cf-gears-keycloak-idp-plugin (linked in
 // registered_gears.rs). The former in-crate implementation was removed once the
 // official plugin went green — see docs/keycloak-idp-migration.md.
+mod kit_storage;
 mod mcp; // studio-mcp: Studio's functions as MCP tools for a developer's own agent (docs/mcp.md)
 mod notify; // studio-notify: durable delivery queue for notifications (toolkit-db outbox)
 mod org_scope; // `?organization_id=`: a request acts in the organization it names, once the caller reaches it
