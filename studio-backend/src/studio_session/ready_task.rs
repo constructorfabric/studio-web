@@ -129,6 +129,9 @@ impl TaskHandler for SessionReadyTask {
                     // The step the portal's loader shows: how far the Pod has
                     // come, where the driver can tell, else plain `starting`.
                     // Written only when it changes — one UPDATE and one event each.
+                    if let Some(reason) = self.service.launch_fault(payload.session_id).await {
+                        return TaskOutcome::Failed(reason);
+                    }
                     let phase = starting_phase(self.service.launch_stage(payload.session_id).await);
                     if announced != Some(phase) {
                         announced = Some(phase);
@@ -167,9 +170,10 @@ impl TaskHandler for SessionReadyTask {
 mod tests {
     use super::{LaunchStage, starting_phase};
 
-    /// The portal words these four; renaming one silently drops its step.
+    /// The portal words these five; renaming one silently drops its step.
     #[test]
     fn the_phase_is_the_drivers_stage_or_plain_starting() {
+        assert_eq!(starting_phase(Some(LaunchStage::Booting)), "booting");
         assert_eq!(starting_phase(None), "starting");
         assert_eq!(starting_phase(Some(LaunchStage::Scheduling)), "scheduling");
         assert_eq!(

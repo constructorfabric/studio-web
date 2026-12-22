@@ -980,7 +980,8 @@ impl SessionService {
         // the session is keyed by (workspace, person) instead of the
         // workspace alone.
         let runtime = crate::ide_runtime::resolve(self.cfg.ide.as_deref())?;
-        let owner = (!runtime.can(crate::ide_runtime::Capability::SharedSession))
+        let owner = (self.driver.per_person()
+            || !runtime.can(crate::ide_runtime::Capability::SharedSession))
             .then(|| ctx.subject_id().to_string());
         // Until this create has reused or launched: a second one for the same
         // session waits here, then finds this one's session (`launching`).
@@ -1702,9 +1703,14 @@ impl SessionService {
         }
     }
 
+    /// A terminal provider error the readiness run can show to the caller.
+    pub async fn launch_fault(&self, id: Uuid) -> Option<String> {
+        let handle = self.snapshot().await.get(&id)?.handle.clone();
+        self.driver.launch_fault(&handle).await
+    }
+
     /// How far a starting session's runtime has come, for the readiness run's
     /// phase; `None` when the session is unknown or its driver cannot say.
-    /// Like [`Self::probe`], no access decision: only that run asks.
     pub async fn launch_stage(&self, id: Uuid) -> Option<super::driver::LaunchStage> {
         let handle = self.snapshot().await.get(&id)?.handle.clone();
         self.driver.launch_stage(&handle).await

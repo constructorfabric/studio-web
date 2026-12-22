@@ -113,10 +113,22 @@ impl Gear for StudioSessionGear {
                 }
             },
             other => {
-                warn!(
-                    "studio-session: unknown driver '{other}' — sessions disabled (use 'docker' or 'kubernetes')"
-                );
-                return Ok(());
+                let mut factories = inventory::iter::<super::driver::DriverRegistration>
+                    .into_iter()
+                    .filter(|entry| entry.name == other);
+                let Some(factory) = factories.next() else {
+                    warn!("studio-session: unknown driver '{other}' — sessions disabled");
+                    return Ok(());
+                };
+                if factories.next().is_some() {
+                    warn!("studio-session: ambiguous driver '{other}' — sessions disabled");
+                    return Ok(());
+                }
+                let Ok(driver) = (factory.connect)() else {
+                    warn!("studio-session: driver '{other}' unavailable — sessions disabled");
+                    return Ok(());
+                };
+                driver
             }
         };
         let service = SessionService::new(cfg, driver);

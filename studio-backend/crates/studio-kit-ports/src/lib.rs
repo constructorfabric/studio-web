@@ -321,6 +321,7 @@ pub mod rollups;
 pub mod runtime;
 pub mod runtime_api;
 pub mod search;
+pub mod session;
 pub mod signals;
 pub mod source_roles;
 pub mod sources;
