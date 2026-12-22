@@ -24,6 +24,7 @@ use account_management_sdk::{AccountManagementClient, UpsertMetadataRequest};
 use anyhow::{Context, Result};
 use gts::GtsTypeId;
 use serde::Deserialize;
+use studio_kit_ports::access::{Privilege, SeededRole};
 use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -43,45 +44,114 @@ pub const ROLE_OWNER: &str = "owner";
 /// The role key an organization's administrator holds.
 pub const ROLE_ADMIN: &str = "admin";
 
-/// The Studio privilege catalogue (ADR-0019 §2).
+/// The core's own privileges (ADR-0019 §2): each `(resource type, action)`
+/// question the PDP can be asked about what the core does, with where it
+/// stands in the catalogue and the seeded roles that hold it besides the
+/// owner. What a kit's gears ask, the kit declares
+/// (`studio_kit_ports::access::Privilege`), and [`catalogue`] composes the
+/// two.
 ///
-/// Each entry is one `(resource type, action)` question the PDP can be asked.
 /// `project.*` and `work.*` from the prototype's older catalogue are absent on
 /// purpose: projects are account-management tenants (ADR-0010), so reaching one
 /// is membership rather than a privilege, and an entry that must be granted to
 /// everybody in order not to break them is worse than no entry.
-pub const PRIVILEGES: [&str; 19] = [
-    "people.view",
-    "people.invite",
-    "people.manage",
-    "access.manage",
-    "connector.view",
-    "connector.manage",
-    "secret.view",
-    "secret.manage",
-    "document.view",
-    "document.edit",
-    "session.open",
-    // The domain model (ADR-0035): reading and writing its objects are row
-    // questions the PDP answers; changing the model is administration.
-    "domain.view",
-    "domain.edit",
-    "domain.model",
-    // The organization's component registry (ADR-0041 P2): moving an entry
-    // through its lifecycle is administration, asked of studio-user.
-    "component.registry",
-    // Deployment environments (ADR-0043): changing them, and deciding about a
-    // deploy to a protected one, is administration asked of studio-user.
-    "environment.manage",
-    // An organization's costs (issue #781): reading them and its budgets, and
-    // changing the price list they are priced with and the budgets, is
-    // administration asked of studio-user.
-    "cost.view",
-    "cost.manage",
-    // Kits an organization installs for itself (ADR-0069 §4): administration
-    // asked of studio-user.
-    "kit.manage",
-];
+const CORE_PRIVILEGES: [(&str, u16, &[SeededRole]); 13] = {
+    use SeededRole::{Admin, Editor, Viewer};
+    [
+        ("people.view", 100, &[Admin, Editor, Viewer]),
+        ("people.invite", 110, &[Admin]),
+        ("people.manage", 120, &[Admin]),
+        // Redefining the roles themselves: the owner's alone (ADR-0019 §2).
+        ("access.manage", 200, &[]),
+        ("connector.view", 300, &[Admin, Editor, Viewer]),
+        ("connector.manage", 310, &[Admin]),
+        ("secret.view", 400, &[Admin, Editor, Viewer]),
+        ("secret.manage", 410, &[Admin]),
+        ("session.open", 600, &[Admin, Editor]),
+        // The domain model (ADR-0035): reading and writing its objects are row
+        // questions the PDP answers; changing the model is administration.
+        ("domain.view", 700, &[Admin, Editor, Viewer]),
+        ("domain.edit", 710, &[Admin, Editor]),
+        ("domain.model", 720, &[Admin]),
+        // Kits an organization installs for itself (ADR-0069 §4): administration
+        // asked of studio-user.
+        ("kit.manage", 1000, &[Admin]),
+    ]
+};
+
+/// One privilege of the catalogue: the core's own, or one a switched-on kit
+/// declares.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Entry {
+    /// `<resource>.<action>`.
+    pub id: &'static str,
+    /// Where it stands, lowest first.
+    order: u16,
+    /// The seeded roles that hold it, besides the owner.
+    roles: &'static [SeededRole],
+    /// The kit's declaration, for a kit's privilege; `None` for the core's.
+    pub declared: Option<&'static Privilege>,
+}
+
+/// The privilege catalogue: the core's own privileges and those the kits
+/// that are switched on in this deployment declare, in catalogue order.
+///
+/// A switched-off kit contributes nothing. A privilege two kits declare is
+/// one entry while either is on; a kit's declaration of a core privilege
+/// changes nothing.
+pub(crate) fn catalogue() -> Vec<Entry> {
+    compose(
+        studio_kit_ports::access::declared_privileges(),
+        crate::composition::kit_on,
+    )
+}
+
+fn compose(
+    declared: impl IntoIterator<Item = &'static Privilege>,
+    kit_on: impl Fn(&str) -> bool,
+) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = CORE_PRIVILEGES
+        .iter()
+        .map(|&(id, order, roles)| Entry {
+            id,
+            order,
+            roles,
+            declared: None,
+        })
+        .collect();
+    let mut kits: Vec<&'static Privilege> =
+        declared.into_iter().filter(|p| kit_on(p.kit)).collect();
+    // Which of two declarations of one id stands for it does not depend on
+    // the order the linker put them in.
+    kits.sort_by_key(|p| (p.order, p.id, p.kit));
+    for p in kits {
+        if entries.iter().any(|e| e.id == p.id) {
+            continue;
+        }
+        entries.push(Entry {
+            id: p.id,
+            order: p.order,
+            roles: p.roles,
+            declared: Some(p),
+        });
+    }
+    entries.sort_by_key(|e| (e.order, e.id));
+    entries
+}
+
+/// Every privilege the policy decision point understands in this deployment,
+/// in catalogue order (ADR-0019 §2).
+#[must_use]
+pub fn privileges() -> Vec<&'static str> {
+    catalogue().into_iter().map(|e| e.id).collect()
+}
+
+/// The kits' declarations of the privileges in the catalogue, in catalogue
+/// order: what a screen calls each, in its kit's words.
+#[must_use]
+pub(crate) fn kit_privileges() -> Vec<&'static Privilege> {
+    catalogue().into_iter().filter_map(|e| e.declared).collect()
+}
 
 /// Does a role with `privileges` carry `wanted`?
 ///
@@ -113,24 +183,32 @@ pub(crate) fn carries(privileges: &[String], wanted: &str) -> bool {
 ///
 /// `owner` is seeded for editing, not for deciding: an owner's authority does
 /// not depend on this array (ADR-0019 §7).
+///
+/// Composed from [`catalogue`], so it holds the switched-on kits' privileges
+/// and no other kit's. An organization seeded while a kit is off keeps a
+/// ladder without that kit's privileges when the kit is switched on later,
+/// as it does a privilege a later release adds: its roles are its own to
+/// edit.
 pub(crate) fn default_roles() -> serde_json::Value {
-    let except = |missing: &[&str]| -> Vec<&str> {
-        PRIVILEGES
+    ladder(&catalogue())
+}
+
+/// The seeded ladder over `catalogue`: the owner holds every privilege, each
+/// other role those its entries name.
+fn ladder(catalogue: &[Entry]) -> serde_json::Value {
+    let every: Vec<&'static str> = catalogue.iter().map(|e| e.id).collect();
+    let held_by = |role: SeededRole| -> Vec<&'static str> {
+        catalogue
             .iter()
-            .copied()
-            .filter(|p| !missing.contains(p))
+            .filter(|e| e.roles.contains(&role))
+            .map(|e| e.id)
             .collect()
     };
     serde_json::json!([
-        { "key": ROLE_OWNER, "name": "Owner", "system": true, "privileges": PRIVILEGES },
-        { "key": ROLE_ADMIN, "name": "Admin", "system": true, "privileges": except(&["access.manage"]) },
-        { "key": "editor", "name": "Editor", "system": true, "privileges": [
-            "people.view", "document.view", "document.edit",
-            "connector.view", "secret.view", "session.open",
-            "domain.view", "domain.edit",
-        ] },
-        { "key": "viewer", "name": "Viewer", "system": true, "privileges":
-            PRIVILEGES.iter().filter(|p| p.ends_with(".view")).collect::<Vec<_>>() },
+        { "key": ROLE_OWNER, "name": "Owner", "system": true, "privileges": every },
+        { "key": ROLE_ADMIN, "name": "Admin", "system": true, "privileges": held_by(SeededRole::Admin) },
+        { "key": SeededRole::Editor.key(), "name": "Editor", "system": true, "privileges": held_by(SeededRole::Editor) },
+        { "key": SeededRole::Viewer.key(), "name": "Viewer", "system": true, "privileges": held_by(SeededRole::Viewer) },
     ])
 }
 
@@ -629,10 +707,10 @@ mod tests {
     #[test]
     fn a_role_that_sees_or_changes_any_records_reaches_the_domain_model() {
         let p = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        assert!(carries(&p(&["environment.manage"]), "domain.view"));
-        assert!(carries(&p(&["environment.manage"]), "domain.edit"));
-        assert!(carries(&p(&["cost.view"]), "domain.view"));
-        assert!(!carries(&p(&["cost.view"]), "domain.edit"));
+        assert!(carries(&p(&["widget.manage"]), "domain.view"));
+        assert!(carries(&p(&["widget.manage"]), "domain.edit"));
+        assert!(carries(&p(&["widget.view"]), "domain.view"));
+        assert!(!carries(&p(&["widget.view"]), "domain.edit"));
         assert!(!carries(&p(&["domain.model"]), "domain.edit"));
         assert!(!carries(&p(&["session.open"]), "domain.view"));
         assert!(!carries(&p(&["people.view"]), "access.manage"));
@@ -767,7 +845,7 @@ mod tests {
             "roles": [],
             "grants": [grant("ada", "owner", "org")],
         }));
-        for privilege in PRIVILEGES {
+        for privilege in privileges() {
             assert!(
                 cfg.grants_privilege_to(&one("ada"), privilege),
                 "an owner was denied {privilege} because the document omits the role"
@@ -871,7 +949,7 @@ mod tests {
     #[test]
     fn admin_holds_everything_except_redefining_access() {
         let roles = default_roles();
-        let privileges = |key: &str| -> Vec<String> {
+        let held = |key: &str| -> Vec<String> {
             roles
                 .as_array()
                 .unwrap()
@@ -885,25 +963,28 @@ mod tests {
                 .collect()
         };
 
-        let owner = privileges(ROLE_OWNER);
+        let owner = held(ROLE_OWNER);
         assert_eq!(
             owner.len(),
-            PRIVILEGES.len(),
+            privileges().len(),
             "the owner ladder is the whole catalogue"
         );
 
-        let admin = privileges("admin");
+        let admin = held("admin");
         assert!(!admin.contains(&"access.manage".to_owned()));
         assert!(admin.contains(&"people.manage".to_owned()));
-        assert_eq!(admin.len(), PRIVILEGES.len() - 1);
+        assert_eq!(admin.len(), privileges().len() - 1);
 
-        let viewer = privileges("viewer");
-        assert!(
-            viewer.iter().all(|p| p.ends_with(".view")),
-            "a viewer holds only reads, got {viewer:?}"
-        );
+        let viewer = held("viewer");
+        let reads: Vec<String> = privileges()
+            .into_iter()
+            .filter(|p| p.ends_with(".view"))
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(viewer, reads, "a viewer holds the reads and nothing else");
         assert!(!viewer.is_empty());
     }
+
     /// Both guards below were a TypeScript test that PARSED THIS FILE with a
     /// regular expression, because the portal kept a second copy of the
     /// catalogue. The copy is gone — the portal reads
@@ -919,7 +1000,7 @@ mod tests {
             for privilege in role["privileges"].as_array().expect("an array") {
                 let id = privilege.as_str().expect("a privilege is a string");
                 assert!(
-                    PRIVILEGES.contains(&id),
+                    privileges().contains(&id),
                     "role {key} names unknown privilege {id}"
                 );
             }
@@ -932,7 +1013,7 @@ mod tests {
         // is membership; `studio-project` — the gear "Works" belonged to — is
         // gone. A privilege for either would have to be granted to everybody
         // in order not to break them, which is worse than no privilege.
-        for id in PRIVILEGES {
+        for id in privileges() {
             assert!(
                 !id.starts_with("project.") && !id.starts_with("work."),
                 "{id} names a retired resource"
@@ -944,7 +1025,7 @@ mod tests {
     fn every_privilege_is_a_resource_and_an_action() {
         // The shape the PDP splits on. An id with no dot, or with two, is not
         // a question anybody can be asked.
-        for id in PRIVILEGES {
+        for id in privileges() {
             assert_eq!(
                 id.split('.').count(),
                 2,
@@ -986,27 +1067,185 @@ mod tests {
         assert!(legacy.projected_role_carries(ROLE_OWNER, "access.manage"));
     }
 
-    /// The Project product kit changes an organization's explanations of
-    /// gears under a privilege the ladder knows, held by administrators only.
+    /* ── The kits' privileges (ADR-0079 §4) ── */
+
+    static WIDGET_VIEW: Privilege = Privilege {
+        kit: "fixture-kit",
+        id: "widget.view",
+        order: 950,
+        roles: &[SeededRole::Admin, SeededRole::Viewer],
+        group: "Widgets",
+        label: "View widgets",
+    };
+    static WIDGET_MANAGE: Privilege = Privilege {
+        kit: "fixture-kit",
+        id: "widget.manage",
+        order: 960,
+        roles: &[SeededRole::Admin],
+        group: "Widgets",
+        label: "Manage widgets",
+    };
+    static WIDGET_MANAGE_TOO: Privilege = Privilege {
+        kit: "another-fixture-kit",
+        id: "widget.manage",
+        order: 960,
+        roles: &[SeededRole::Admin],
+        group: "Widgets",
+        label: "Manage widgets",
+    };
+    static GADGET_EDIT: Privilege = Privilege {
+        kit: "another-fixture-kit",
+        id: "gadget.edit",
+        order: 150,
+        roles: &[SeededRole::Admin, SeededRole::Editor],
+        group: "Gadgets",
+        label: "Edit gadgets",
+    };
+    static PEOPLE_VIEW_AGAIN: Privilege = Privilege {
+        kit: "fixture-kit",
+        id: "people.view",
+        order: 5,
+        roles: &[],
+        group: "People",
+        label: "See everybody",
+    };
+
+    fn ids(catalogue: &[Entry]) -> Vec<&'static str> {
+        catalogue.iter().map(|e| e.id).collect()
+    }
+
+    fn held_by(ladder: &serde_json::Value, key: &str) -> Vec<String> {
+        ladder
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["key"] == key)
+            .unwrap()["privileges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_str().unwrap().to_owned())
+            .collect()
+    }
+
     #[test]
-    fn the_product_kits_explain_privilege_is_one_the_ladder_knows_and_admins_hold() {
-        use project_product_kit::product::EXPLAIN_PRIVILEGE;
-        assert!(PRIVILEGES.contains(&EXPLAIN_PRIVILEGE));
-        let roles = default_roles();
-        let holds = |key: &str| {
-            roles
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|r| r["key"] == key)
-                .unwrap()["privileges"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|p| p == EXPLAIN_PRIVILEGE)
-        };
-        assert!(holds("admin"));
-        assert!(!holds("editor"));
-        assert!(!holds("viewer"));
+    fn the_core_alone_has_its_own_privileges_and_no_kits() {
+        let core = compose(std::iter::empty(), |_| true);
+        assert_eq!(ids(&core).len(), CORE_PRIVILEGES.len());
+        assert!(core.iter().all(|e| e.declared.is_none()));
+        let ladder = ladder(&core);
+        assert_eq!(held_by(&ladder, ROLE_OWNER).len(), CORE_PRIVILEGES.len());
+        assert_eq!(
+            held_by(&ladder, ROLE_ADMIN).len(),
+            CORE_PRIVILEGES.len() - 1,
+            "the admin holds every core privilege but access.manage"
+        );
+    }
+
+    #[test]
+    fn a_switched_on_kits_privileges_stand_where_it_says_held_by_the_roles_it_names() {
+        let catalogue = compose([&WIDGET_VIEW, &WIDGET_MANAGE, &GADGET_EDIT], |_| true);
+        let ids = ids(&catalogue);
+        let at = |id: &str| ids.iter().position(|i| *i == id).unwrap();
+        assert!(at("people.manage") < at("gadget.edit") && at("gadget.edit") < at("access.manage"));
+        assert!(at("domain.model") < at("widget.view") && at("widget.view") < at("widget.manage"));
+        assert!(at("widget.manage") < at("kit.manage"));
+        assert_eq!(ids.len(), CORE_PRIVILEGES.len() + 3);
+
+        let ladder = ladder(&catalogue);
+        assert!(held_by(&ladder, ROLE_OWNER).contains(&"widget.manage".to_owned()));
+        assert!(held_by(&ladder, ROLE_ADMIN).contains(&"widget.manage".to_owned()));
+        assert!(held_by(&ladder, "viewer").contains(&"widget.view".to_owned()));
+        assert!(!held_by(&ladder, "viewer").contains(&"widget.manage".to_owned()));
+        assert!(held_by(&ladder, "editor").contains(&"gadget.edit".to_owned()));
+        assert!(!held_by(&ladder, "editor").contains(&"widget.view".to_owned()));
+        let declared: Vec<&str> = catalogue
+            .iter()
+            .filter_map(|e| e.declared)
+            .map(|p| p.label)
+            .collect();
+        assert_eq!(declared, ["Edit gadgets", "View widgets", "Manage widgets"]);
+    }
+
+    #[test]
+    fn a_switched_off_kit_contributes_nothing() {
+        let catalogue = compose([&WIDGET_VIEW, &WIDGET_MANAGE, &GADGET_EDIT], |kit| {
+            kit != "fixture-kit"
+        });
+        let ids = ids(&catalogue);
+        assert!(!ids.contains(&"widget.view") && !ids.contains(&"widget.manage"));
+        assert!(ids.contains(&"gadget.edit"));
+        let ladder = ladder(&catalogue);
+        for role in [ROLE_OWNER, ROLE_ADMIN, "editor", "viewer"] {
+            assert!(
+                held_by(&ladder, role)
+                    .iter()
+                    .all(|p| !p.starts_with("widget.")),
+                "{role} holds a switched-off kit's privilege"
+            );
+        }
+    }
+
+    #[test]
+    fn a_privilege_two_kits_declare_is_one_entry_while_either_is_on() {
+        let both = compose([&WIDGET_MANAGE, &WIDGET_MANAGE_TOO], |_| true);
+        assert_eq!(
+            ids(&both).iter().filter(|i| **i == "widget.manage").count(),
+            1
+        );
+        let one = compose([&WIDGET_MANAGE, &WIDGET_MANAGE_TOO], |kit| {
+            kit == "another-fixture-kit"
+        });
+        assert!(ids(&one).contains(&"widget.manage"));
+        let none = compose([&WIDGET_MANAGE, &WIDGET_MANAGE_TOO], |_| false);
+        assert!(!ids(&none).contains(&"widget.manage"));
+    }
+
+    #[test]
+    fn a_kit_does_not_redeclare_a_core_privilege() {
+        let catalogue = compose([&PEOPLE_VIEW_AGAIN], |_| true);
+        assert_eq!(ids(&catalogue), ids(&compose(std::iter::empty(), |_| true)));
+        assert!(held_by(&ladder(&catalogue), "viewer").contains(&"people.view".to_owned()));
+        assert!(catalogue.iter().all(|e| e.declared.is_none()));
+    }
+
+    /// What the linked kits declare, checked where the core composes it.
+    #[test]
+    fn the_linked_kits_declare_their_privileges_alike_and_none_of_the_cores() {
+        let linked = crate::composition::known_kits();
+        let declared: Vec<&Privilege> = studio_kit_ports::access::declared_privileges().collect();
+        for p in &declared {
+            assert!(
+                linked.contains(p.kit),
+                "{} is declared by {}, which this build does not link",
+                p.id,
+                p.kit
+            );
+            assert!(
+                CORE_PRIVILEGES.iter().all(|(id, _, _)| *id != p.id),
+                "{} redeclares the core's {}",
+                p.kit,
+                p.id
+            );
+            assert!(
+                !p.label.is_empty() && !p.group.is_empty(),
+                "{} has no words",
+                p.id
+            );
+            for q in &declared {
+                if p.id == q.id {
+                    assert!(
+                        p.order == q.order
+                            && p.roles == q.roles
+                            && p.group == q.group
+                            && p.label == q.label,
+                        "{} and {} declare {} differently",
+                        p.kit,
+                        q.kit,
+                        p.id
+                    );
+                }
+            }
+        }
     }
 }

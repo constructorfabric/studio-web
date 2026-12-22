@@ -6267,6 +6267,11 @@ response	GET /studio-mcp/v1/oauth-protected-resource	resource	String	always
 response	GET /studio-mcp/v1/oauth-protected-resource	resource_name	String	always
 response	GET /studio-mcp/v1/oauth-protected-resource	scopes_supported	Vec<String>	always
 response	GET /studio-organizations/v1/access-catalogue	default_roles	Value	always
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges	Vec<{}>	optional
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges.group	String	optional
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges.id	String	optional
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges.kit	String	optional
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges.label	String	optional
 response	GET /studio-organizations/v1/access-catalogue	privileges	Vec<String>	always
 response	GET /studio-organizations/v1/access-config	document	Value	always
 response	GET /studio-organizations/v1/access-config	version	i64	always

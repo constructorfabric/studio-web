@@ -2264,7 +2264,7 @@ mod tests {
             serde_json::json!([]),
             serde_json::json!([org_grant("ada", "owner")]),
         );
-        for privilege in crate::access_config::PRIVILEGES {
+        for privilege in crate::access_config::privileges() {
             assert_eq!(
                 decide(&one("ada"), &cfg, &[], privilege),
                 RoleDecision::Tenant,

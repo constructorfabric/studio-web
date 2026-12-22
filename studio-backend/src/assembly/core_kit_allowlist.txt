@@ -18,10 +18,6 @@
 #
 #   UPDATE_KIT_ALLOWLIST=1 cargo test --lib assembly::core_kit
 
-access_config.rs component.*                             1  # B: kits declare their privileges; the ladder is composed from them (wave 3a)
-access_config.rs cost.*                                  2  # B: kits declare their privileges; the ladder is composed from them (wave 3a)
-access_config.rs document.*                              4  # B: kits declare their privileges; the ladder is composed from them (wave 3a)
-access_config.rs environment.*                           1  # B: kits declare their privileges; the ladder is composed from them (wave 3a)
 api_contract.rs tests                                    1  # C: a file name's ending, not the tests kit's tab
 api_contract/schema_names.rs tests                       1  # C: a directory name, not the tests kit's tab
 assembly/rest.rs openapi.json                            1  # C: each gear's own OpenAPI document
@@ -80,7 +76,6 @@ kit_registry/manifest.rs studio-api-docs                 1  # B: the built-in ma
 kit_registry/manifest.rs vendor-code                     1  # B: the built-in manifests, listed by build.rs (wave 5)
 mcp/mod.rs ide_agent_ask                                 1  # B: per-tool rate limits, from the kits that own the tools (wave 3)
 mcp/mod.rs spec_check                                    1  # B: per-tool rate limits, from the kits that own the tools (wave 3)
-organizations/ci.rs environment.*                        1  # B: kits declare their privileges (wave 3a)
 organizations/rest.rs deployments                        1  # B: path steps and stages contributed by the kits (wave 3b)
 organizations/rest.rs releases                           1  # B: path steps and stages contributed by the kits (wave 3b)
 organizations/rest.rs repositories                       1  # B: path steps and stages contributed by the kits (wave 3b)

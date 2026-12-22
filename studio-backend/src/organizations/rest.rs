@@ -1159,11 +1159,16 @@ async fn delete_project(
 /// the writing side and not on the evaluating side is written into a role and
 /// then carries nothing.
 ///
-/// Identifiers and the ladder are served; LABELS ARE NOT. What a privilege is
-/// called belongs to whoever draws the screen — the portal with i18n has its
-/// own strings, and a backend that shipped English here would be handing it a
-/// second set to ignore. What cannot differ is the set of ids, and that is what
-/// this carries.
+/// Identifiers and the ladder are served; the core's LABELS ARE NOT. What a
+/// core privilege is called belongs to whoever draws the screen — the portal
+/// with i18n has its own strings, and a backend that shipped English here
+/// would be handing it a second set to ignore. What cannot differ is the set
+/// of ids, and that is what this carries. A kit's privilege is the exception:
+/// the portal names no kit, so the kit's own words come with it
+/// (`kit_privileges`), as its screens' labels come from its `kit.json`.
+///
+/// The catalogue and the ladder are composed from the core's privileges and
+/// those the switched-on kits declare (`studio_kit_ports::access::Privilege`).
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct AccessCatalogueDto {
@@ -1172,15 +1177,42 @@ pub struct AccessCatalogueDto {
     pub privileges: Vec<String>,
     /// The role ladder seeded into a fresh organization, as stored.
     pub default_roles: serde_json::Value,
+    /// The privileges among `privileges` a switched-on kit declares, with the
+    /// kit's words for each, in catalogue order. Absent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kit_privileges: Vec<KitPrivilegeDto>,
+}
+
+/// A kit's privilege, as the kit declares it.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitPrivilegeDto {
+    /// The privilege, as `privileges` lists it.
+    pub id: String,
+    /// The kit that declares it, by slug.
+    pub kit: String,
+    /// The group a screen lists it under, in the kit's words.
+    pub group: String,
+    /// What a screen calls it, in the kit's words.
+    pub label: String,
 }
 
 async fn access_catalogue() -> ApiResult<JsonBody<AccessCatalogueDto>> {
     Ok(Json(AccessCatalogueDto {
-        privileges: crate::access_config::PRIVILEGES
-            .iter()
-            .map(|p| (*p).to_string())
+        privileges: crate::access_config::privileges()
+            .into_iter()
+            .map(str::to_owned)
             .collect(),
         default_roles: crate::access_config::default_roles(),
+        kit_privileges: crate::access_config::kit_privileges()
+            .into_iter()
+            .map(|p| KitPrivilegeDto {
+                id: p.id.to_owned(),
+                kit: p.kit.to_owned(),
+                group: p.group.to_owned(),
+                label: p.label.to_owned(),
+            })
+            .collect(),
     }))
 }
 
@@ -2626,9 +2658,11 @@ The prototype kept its own copy of both, under \
              made them — a privilege named where the document is WRITTEN but not where it is \
              READ goes into a role and carries nothing, silently.
 
-Labels are deliberately \
-             absent: what a privilege is called belongs to whoever draws the screen. What \
-             cannot differ between them is the set of identifiers.",
+Labels of the core's \
+             privileges are deliberately absent: what a privilege is called belongs to whoever \
+             draws the screen. What cannot differ between them is the set of identifiers. A \
+             privilege a switched-on kit declares comes with the kit's own words \
+             (`kit_privileges`).",
         )
         .tag("StudioOrganizations")
         .authenticated()

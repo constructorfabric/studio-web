@@ -33,10 +33,17 @@ use super::logo::SERVICE_SUBJECT_ID;
 pub const CI_METADATA_TYPE: &str =
     "gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.ci.v1~";
 
-/// The privilege that lets an organization's role choose its CI: the one
-/// that manages its environments and builds (`environments::MANAGE_PRIVILEGE`).
-/// Its owner and a platform administrator may without it.
-pub const CI_PRIVILEGE: &str = "environment.manage";
+/// The privileges that let an organization's role choose its CI: those the
+/// switched-on kits that administer its builds and environments register
+/// (`studio_kit_ports::org::CiPrivilege`), sorted. Its owner and a platform
+/// administrator may without one; while there is none, only they may.
+pub fn ci_privileges() -> Vec<&'static str> {
+    studio_kit_ports::org::ci_privileges()
+        .into_iter()
+        .filter(|c| crate::composition::kit_on(c.kit))
+        .map(|c| c.privilege)
+        .collect()
+}
 
 /// Where an organization's builds and pipelines run: Studio's own CI, or one
 /// a linked kit registered (`studio_kit_ports::org::CiKit`), by the value it
