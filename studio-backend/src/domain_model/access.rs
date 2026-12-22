@@ -124,7 +124,7 @@ impl ObjectPolicy for GearsKeepTheirOwn {
         entity: Option<&str>,
     ) -> Result<Access, AccessError> {
         if is_gear_itself(ctx) {
-            if action != READ && crate::organizations::kit_records::reads_root_only(ctx) {
+            if action != READ && crate::organizations::reads_root_only(ctx) {
                 return Err(AccessError::Denied);
             }
             return TenantOnly.access(ctx, action, entity).await;

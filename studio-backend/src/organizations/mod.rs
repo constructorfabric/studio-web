@@ -36,6 +36,10 @@ pub(crate) mod kit_parts;
 /// A project a kit creates as Studio (ADR-0086 Amendment 1).
 mod kit_project_create;
 pub(crate) mod kit_records; // the kits' records and organization directory (studio_kit_ports)
+/// Whether a context is a kit gear's reader of the platform's root, which
+/// the core's stores refuse any write (ADR-0079 Amendment 3): what the domain
+/// model's policy and its objects port ask.
+pub(crate) use kit_records::reads_root_only;
 pub mod logo;
 mod mcp;
 /// The cost metering port: what kits meter of an organization's spend (ADR-0079).

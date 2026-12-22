@@ -924,7 +924,7 @@ const GEAR_SUBJECT: uuid::Uuid = uuid::Uuid::from_u128(0x5ee7_0000_0000_4000_800
 pub fn as_gear(ctx: &SecurityContext) -> anyhow::Result<SecurityContext> {
     // A kit gear's reader of the platform's root stays the reader: re-made
     // as the gear, it could write the platform's tier it only reads.
-    if crate::organizations::kit_records::reads_root_only(ctx) {
+    if crate::organizations::reads_root_only(ctx) {
         return Ok(ctx.clone());
     }
     SecurityContext::builder()
