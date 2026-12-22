@@ -107,44 +107,75 @@ const REQUEST_FROM_HOST_ENTRIES: Record<string, string[]> = {
 };
 
 /**
- * The screens the shell keeps (ADR-0068 §1), by route, under the row of §1
- * that keeps each. Every other screen arrives with a kit and names it in
- * `presentation.kit`, which is what the shell shows it by: the shell's own
- * always, a kit's where its kit is installed (`screenShows`). A screen that
- * forgets its kit therefore shows in every organization, whatever it
- * installed. Keep this short: a screen only some organizations need is a kit's.
+ * The screens the shell keeps, by route, under the row that keeps each: a row
+ * of ADR-0068 §1, or the decision the row names (`why`). Every other screen
+ * arrives with a kit and names it in `presentation.kit`, which is what the
+ * shell shows it by: the shell's own always, a kit's where its kit is
+ * installed (`screenShows`). A screen that forgets its kit therefore shows in
+ * every organization, whatever it installed. Keep this short: a screen only
+ * some organizations need is a kit's.
+ *
+ * Each route is one kit-less screen's, and the failures below name its row,
+ * so the row says what to drop when a screen moves to its kit.
  */
-const SHELL_SCREENS: Record<string, readonly string[]> = {
-  // Organization → workspace → project, and the platform above them: every kit hangs off a level.
-  levels: ['/admin/organizations', '/admin/tenants', '/organization/workspaces', '/projects'],
-  // Membership, roles and the PDP: every kit's objects are authorized alike.
-  people: ['/people', '/manage/people', '/manage/access', '/admin/identities', '/projects/team'],
-  // The person's own: the profile, and the Inbox, which takes its items from kits (§6).
-  'the person and the Inbox': ['/profile', '/inbox'],
-  // Repositories and connections and their secrets (ADR-0079 §1); a Git space is a connection (ADR-0090).
-  sources: ['/connections', '/admin/integrations', '/manage/secrets', '/admin/git-spaces', '/projects/sources'],
-  // Settings, the kit library and the installer: how kits arrive.
-  settings: ['/organization/settings', '/projects/settings', '/kits', '/organization-kits', '/project-kits'],
-  // A level's Overview, made of the blocks kits contribute (ADR-0079 §4).
-  overview: ['/organization/overview', '/projects/overview'],
-  // Tasks and their runs, whichever kit started them (ADR-0079 §1).
-  'background work': ['/organization/tasks'],
-  // The model's core and the generic screens a kit fills with data, not a copy (ADR-0066, ADR-0067 §7).
-  'domain model': [
-    '/manage/domain-model',
-    '/manage/objects',
-    '/manage/views',
-    '/model-organization/attributes',
-    '/model-organization/types',
-    '/model-workspace/attributes',
-    '/model-workspace/types',
-    '/model-project/attributes',
-    '/model-project/types',
-  ],
-  // Admin's System: who is here and a test notification (ADR-0079 §1, notifications and presence).
-  'notifications and presence': ['/admin/system'],
-  // No feature at all: the frame entry's fixture (ADR-0021), hidden, proving the loader end to end.
-  fixture: ['/fixture/frame'],
+const SHELL_SCREENS: Record<string, { why: string; routes: readonly string[] }> = {
+  levels: {
+    why: 'ADR-0068 §1: organization → workspace → project, and the platform above them; every kit hangs off a level',
+    routes: ['/admin/organizations', '/admin/tenants', '/organization/workspaces', '/projects'],
+  },
+  people: {
+    why: "ADR-0068 §1: membership, roles and the PDP; every kit's objects are authorized alike",
+    routes: ['/people', '/manage/people', '/manage/access', '/admin/identities', '/projects/team'],
+  },
+  'the person and the Inbox': {
+    why: 'ADR-0068 §1: the profile, and the Inbox, which takes its items from kits (§6)',
+    routes: ['/profile', '/inbox'],
+  },
+  sources: {
+    why: 'ADR-0068 §1 and ADR-0079 §1: repositories and connections and their secrets; a Git space is a connection (ADR-0090)',
+    routes: ['/connections', '/admin/integrations', '/manage/secrets', '/admin/git-spaces', '/projects/sources'],
+  },
+  settings: {
+    why: 'ADR-0068 §1: settings, the kit library and the installer, how kits arrive',
+    routes: ['/organization/settings', '/projects/settings', '/kits', '/organization-kits', '/project-kits'],
+  },
+  overview: {
+    why: "ADR-0079 §4: a level's Overview, made of the blocks kits contribute",
+    routes: ['/organization/overview', '/projects/overview'],
+  },
+  'background work': {
+    why: 'ADR-0079 §1: tasks and their runs, whichever kit started them',
+    routes: ['/organization/tasks'],
+  },
+  'generic screens': {
+    why:
+      "ADR-0068 §1, the generic mechanisms (ADR-0066, ADR-0067 §7): a level's attributes and its types' tabs, " +
+      'the objects and the saved views over them, which a kit fills with data, not a copy',
+    routes: [
+      '/manage/objects',
+      '/manage/views',
+      '/model-organization/attributes',
+      '/model-organization/types',
+      '/model-workspace/attributes',
+      '/model-workspace/types',
+      '/model-project/attributes',
+      '/model-project/types',
+    ],
+  },
+  'the model editor': {
+    why:
+      "until the Domain model kit takes the editor (ADR-0068 §7); the model itself, the core and its journal, " +
+      "stays the shell's (§1)",
+    routes: ['/manage/domain-model'],
+  },
+  'notifications and presence': {
+    why: "ADR-0079 §1: Admin's System, who is here and a test notification",
+    routes: ['/admin/system'],
+  },
+  fixture: {
+    why: "ADR-0021: no feature at all, the frame entry's fixture, hidden, proving the loader end to end",
+    routes: ['/fixture/frame'],
+  },
 };
 
 /** studio-frontend: where listMfePackages finds the MFE packages and listKitManifests the kits' kit.json. */
@@ -271,7 +302,10 @@ describe('generated MFE manifest', () => {
 
   describe('screens the shell keeps (ADR-0068 §1)', () => {
     const screens = extensions.filter((ext) => ext.domain === screenDomain.id);
-    const shellRoutes = Object.values(SHELL_SCREENS).flat();
+    const rows = Object.entries(SHELL_SCREENS).flatMap(([row, { why, routes }]) =>
+      routes.map((route) => ({ row, why, route }))
+    );
+    const shellRoutes = rows.map(({ route }) => route);
 
     it('names a kit on every screen the shell does not keep', () => {
       const unclaimed = screens.filter(
@@ -282,7 +316,8 @@ describe('generated MFE manifest', () => {
           (ext) => `"${ext.presentation?.label ?? ext.id}" (${ext.presentation?.route}, ${ext.id.split('~').pop()})`
         ),
         "these screens name no kit: give each `presentation.kit`, its kit's slug, in its mfe.json — " +
-          "or, only if ADR-0068 §1 makes it the shell's, add its route to SHELL_SCREENS under the row that keeps it"
+          "or, only if ADR-0068 §1 or the decision a row names makes it the shell's, add its route to " +
+          'SHELL_SCREENS under the row that keeps it'
       ).toEqual([]);
     });
 
@@ -291,10 +326,17 @@ describe('generated MFE manifest', () => {
         shellRoutes.filter((route, index) => shellRoutes.indexOf(route) !== index),
         'a route on two rows of SHELL_SCREENS'
       ).toEqual([]);
-      const kitless = new Set(screens.filter((ext) => !ext.presentation?.kit).map((ext) => ext.presentation?.route));
+      const kitless = (route: string) =>
+        screens.filter((ext) => !ext.presentation?.kit && ext.presentation?.route === route).length;
       expect(
-        shellRoutes.filter((route) => !kitless.has(route)),
+        rows.filter(({ route }) => kitless(route) === 0).map(({ row, why, route }) => `${route}, under ${row} (${why})`),
         'SHELL_SCREENS names a route no kit-less screen has: the screen moved to a kit, changed its route or left — drop or fix it'
+      ).toEqual([]);
+      expect(
+        rows
+          .filter(({ route }) => kitless(route) > 1)
+          .map(({ row, route }) => `${route}, under ${row}: ${kitless(route)} kit-less screens`),
+        "the shell keeps one screen at each of these routes: give the others their kit's `presentation.kit`"
       ).toEqual([]);
     });
   });

@@ -375,8 +375,9 @@ decisions taken on 2026-12-15 bear on it:
 - Kits in their own folder (`kits/<slug>/`: `kit.json`, `backend/`, `mfe/`):
   `vendor-code`, `spec-graph`, `mna` and `dependency-map`.
 - Every screen the shell does not keep names its kit: `overlayContract.test.ts`
-  holds the shell's screens by the rows of §1 and fails any other screen
-  without `presentation.kit` (#1010).
+  holds the shell's screens by the rows of §1, or of the decision a row names, and
+  fails any other screen without `presentation.kit` (#1010). The model editor is
+  held there too, on a row of its own, until the Domain model kit of §7 takes it.
 
 **Pending:** `kit.gdl` (#1007); WebAssembly functions (#1008); signed artifacts, install
 by digest, upgrade and rollback (#1009, #1159); built-in kits out of
