@@ -29,16 +29,18 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 gate=${1:-all}
 shift || true
 
+# Every crate of the workspace (studio-backend/Cargo.toml), but `build` and
+# `features`: those build the binary, the workspace's default member.
 case "$gate" in
-    fmt)    cmd='cargo fmt --check' ;;
-    clippy) cmd='cargo clippy --locked --all-targets -- -D warnings' ;;
+    fmt)    cmd='cargo fmt --all --check' ;;
+    clippy) cmd='cargo clippy --locked --workspace --all-targets -- -D warnings' ;;
     build)  cmd='cargo build --locked' ;;
     # The compose stack builds the backend with a feature set no other gate
     # compiles: `theia-bridge`. A change can pass every gate above and still
     # fail `docker compose up`.
     features) cmd='cargo check --locked --features theia-bridge' ;;
-    test)   cmd='cargo test --locked' ;;
-    all)    cmd='cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo build --locked && cargo check --locked --features theia-bridge && cargo test --locked' ;;
+    test)   cmd='cargo test --locked --workspace' ;;
+    all)    cmd='cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo build --locked && cargo check --locked --features theia-bridge && cargo test --locked --workspace' ;;
     *)
         echo "usage: $(basename "$0") [fmt|clippy|build|features|test|all] [extra cargo args]" >&2
         exit 2

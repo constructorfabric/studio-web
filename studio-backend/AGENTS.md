@@ -146,7 +146,10 @@ does what such a run would need to do by hand:
   of ~25.
 - **Touches the changed sources** inside the container, so stale mtimes
   through the bind mount cannot make it pass on an old binary.
-- **Builds CI's feature set** (`theia-bridge,github-mirror`).
+- **Builds CI's feature set** (`theia-bridge,github-mirror`) and **covers
+  the whole Cargo workspace**: fmt with `--all`, clippy and the tests with
+  `--workspace`, so every kit's crate is linted and tested with its own test
+  features, and a kit's crate added under `kits/` needs no list edited.
 
 Times on this machine (24 cores, 20 GB WSL), measured 2026-11-16:
 
