@@ -96,6 +96,18 @@ describe('createSlotMounts', () => {
     expect(mountFailed).toHaveBeenCalledWith(broken.id, 'chunk 404');
   });
 
+  it("keeps a failed contribution's words in other languages, for the slot to name it by", async () => {
+    const [broken] = known(contribution('broken', { labels: { ru: 'Сломанный', ar: 'معطل' } }));
+    mounts.reconcile([broken]);
+    await vi.waitFor(() => expect(mounts.failures()).toHaveLength(1));
+    expect(mounts.failures()[0]).toEqual({
+      id: broken.id,
+      label: 'broken',
+      labels: { ru: 'Сломанный', ar: 'معطل' },
+      reason: 'chunk 404',
+    });
+  });
+
   it('does not try a failed contribution again while its registration is the same', async () => {
     const [broken] = known(contribution('broken'));
     mounts.reconcile([broken]);

@@ -12,6 +12,7 @@ import { runtimeKitsOf } from '@/app/mfe/runtimeKits';
 import { SHELL_SLOTS, slotContributions, type ShellSlot, type SlotContribution } from '@/app/mfe/slots';
 import { slotMountsOf } from '@/app/mfe/slotMounts';
 import { useShellText } from '@/app/i18n/shellTranslations';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { cn } from '@/app/lib/utils';
 import { useInstalledKits } from './useInstalledKits';
 import { useScreenLevel } from './useScreenLevel';
@@ -27,6 +28,8 @@ export interface KitSlotProps {
 
 function KitSlotIn({ slot, direction = 'row', className, insideScreen, registry }: KitSlotProps & { registry: MfeRegistry }) {
   const t = useShellText();
+  // A contribution is named in the person's language where its kit brings the word.
+  const screenLabel = useScreenLabel();
   const registered = useDomainExtensions(slot.domainId) as SlotContribution[];
   const installed = useInstalledKits();
   const level = useScreenLevel();
@@ -78,7 +81,7 @@ function KitSlotIn({ slot, direction = 'row', className, insideScreen, registry 
           className="inline-flex items-center gap-1 self-start rounded-md border border-destructive/40 px-2 py-0.5 text-label text-muted-foreground"
         >
           <AlertTriangle className="size-3.5 text-destructive" aria-hidden="true" />
-          {t('kit_slot_failed', { label: failure.label })}
+          {t('kit_slot_failed', { label: screenLabel(failure) || failure.label })}
         </span>
       ))}
     </div>

@@ -101,6 +101,8 @@ export type ShellSlot = (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS];
 
 export interface SlotPresentation extends ExtensionPresentation {
   label: string;
+  /** The label in other languages, by language code: what the slot names it by when it does not come up. */
+  labels?: Readonly<Record<string, string>>;
   kit?: string;
   level?: string;
   /** The route of the screen the contribution goes with. */

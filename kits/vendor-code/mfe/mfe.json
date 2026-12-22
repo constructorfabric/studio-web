@@ -78,7 +78,13 @@
       "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.vendor_code.slots.share_invitations.v1",
       "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.workspace_projects_content.v1",
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.vendor_code.mfe.share_invitations.v1",
-      "presentation": { "label": "Invitations from vendors", "kit": "vendor-code", "level": "workspace", "order": 10 }
+      "presentation": {
+        "label": "Invitations from vendors",
+        "labels": { "ru": "Приглашения от вендоров", "ar": "دعوات من المورّدين" },
+        "kit": "vendor-code",
+        "level": "workspace",
+        "order": 10
+      }
     }
   ]
 }

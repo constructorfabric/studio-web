@@ -30,6 +30,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.pull_requests.mfe.main.v1",
       "presentation": {
         "label": "Pull requests",
+        "labels": { "ru": "Запросы на слияние", "ar": "طلبات الدمج" },
         "icon": "lucide:git-pull-request",
         "route": "/projects/pull-requests",
         "order": 38,

@@ -85,13 +85,19 @@ describe("the kits' screen labels", () => {
     expect(named).toEqual([]);
   });
 
-  it('bring their own words for every language the shell speaks, where they bring any', () => {
+  it('bring their own words for every language the shell speaks', () => {
     const shellLanguages = ['ru', 'ar'];
     // The shell's own labels stay in its dictionaries, in each language.
     const own = Object.keys(en).filter((key) => key.startsWith('screen_label_'));
     expect(own.filter((key) => !(key in ru) || !(key in ar))).toEqual([]);
+    // The shell's dictionary names no kit's screen: a kit's label is its own
+    // to translate, unless a screen of the core's shares it and the shell's
+    // word covers both. A screen of the core's that brings words brings all.
+    const core = new Set(screens.filter((s) => s.kit === null).map((s) => screenLabelKey(s.label)));
+    const coveredByShell = (s: (typeof screens)[number]) =>
+      s.labels === undefined && core.has(screenLabelKey(s.label)) && screenLabelKey(s.label) in en;
     const short = screens
-      .filter((s) => s.labels !== undefined)
+      .filter((s) => (s.kit !== null && !coveredByShell(s)) || s.labels !== undefined)
       .filter((s) => shellLanguages.some((language) => !declaredLabel(s.labels, language)))
       .map((s) => `${s.pkg}: ${s.label}`);
     expect(short).toEqual([]);
