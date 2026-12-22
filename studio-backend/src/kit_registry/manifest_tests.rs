@@ -1,5 +1,5 @@
 use super::*;
-use crate::kit_registry::testing::{DEAL, DOCS, GLASS, NOTES, fake_kits};
+use crate::kit_registry::testing::{DEAL, DOCS, GLASS, NOTES, fake_kits, repository_kits};
 
 const OPS: &str = r#"{
   "slug": "ops-runbooks",
@@ -397,8 +397,8 @@ fn ops_with(key: &str, value: &str) -> Result<KitManifest, String> {
 #[test]
 fn a_kit_files_itself_under_one_of_the_library_s_categories() {
     // The library's sections, read from the kit, so the portal names none.
-    let m = ops_with("category", r#""delivery""#).unwrap();
-    assert_eq!(m.category.as_deref(), Some("delivery"));
+    let m = ops_with("category", r#""planning""#).unwrap();
+    assert_eq!(m.category.as_deref(), Some("planning"));
     assert_eq!(read_kit_json(OPS).unwrap().category, None);
     for bad in [r#""Delivery""#, r#""other""#, r#""""#, r#""ops""#] {
         let why = ops_with("category", bad).unwrap_err();
@@ -408,6 +408,7 @@ fn a_kit_files_itself_under_one_of_the_library_s_categories() {
 
 #[test]
 fn the_catalogue_carries_each_built_in_kit_s_category() {
+    let _kits = repository_kits();
     let catalogue = crate::kit_registry::service::builtin_catalogue();
     let manifests = builtin_manifests_ref();
     // The built-in kits file themselves: the library has sections to show.

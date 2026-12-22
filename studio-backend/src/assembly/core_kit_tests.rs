@@ -59,6 +59,9 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
     ("aliases.rs", "project-git"),
     ("aliases.rs", "project-lifecycle"),
     ("aliases.rs", "project-product"),
+    // Not the kit: `delivery` is also one of the library's sections a kit
+    // files itself under (`KIT_CATEGORIES`, wave 6d).
+    ("manifest.rs", "delivery"),
 ];
 
 /// The folders under `src/` that are kits' gears (ADR-0079 §7). The built-in
