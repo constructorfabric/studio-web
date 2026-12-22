@@ -89,3 +89,7 @@ tokio-postgres = { version = "0.7", optional = true }
 # The crate's own tests take its `test-support`: a member of the workspace
 # tests itself (`cargo test -p delivery-kit`, or with the rest, `--workspace`).
 delivery-kit = { path = ".", features = ["test-support"] }
+# The ports' test constructors its tests use: the MCP tools' requests
+# (`mcp::request_of`), so `cargo test -p delivery-kit` builds alone, not only
+# beside crates that turn them on.
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports", features = ["test-support"] }

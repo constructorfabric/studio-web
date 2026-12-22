@@ -112,3 +112,7 @@ tokio-postgres = { version = "0.7", optional = true }
 # tests itself (`cargo test -p project-git-kit`, or with the rest,
 # `--workspace`).
 project-git-kit = { path = ".", features = ["test-support"] }
+# The ports' test constructors its tests use: a progress reporter nobody reads
+# (`tasks::SyncReporter::detached`), so `cargo test -p project-git-kit` builds
+# alone, not only beside crates that turn them on.
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports", features = ["test-support"] }
