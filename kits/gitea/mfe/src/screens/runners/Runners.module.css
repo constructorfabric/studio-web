@@ -1,0 +1,125 @@
+/*
+ * The Gitea kit's section of Admin › Git spaces over ui-kit semantic tokens,
+ * drawn below the installation Git's settings as the admin screens draw a
+ * card. No Tailwind: inside the shadow root the re-anchored kit tokens shadow
+ * the shell's HSL triplets.
+ */
+
+.root {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--foreground);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* The kit's theme.css paints `[data-theme]`; the section keeps its own. */
+.root[data-theme] {
+  background: transparent;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: var(--text-heading-2-size);
+  font-weight: var(--text-heading-2-weight);
+  line-height: var(--text-heading-2-line-height);
+}
+
+.about {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-line-height);
+}
+
+.hint,
+.sub,
+.muted {
+  color: var(--muted-foreground);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.ca {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-size);
+}
+
+.error {
+  color: var(--destructive);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+}
+
+.problems {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.rows > li:last-child {
+  border-bottom: 0;
+}
+
+.name {
+  font-weight: var(--text-label-weight);
+}

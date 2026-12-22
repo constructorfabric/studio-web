@@ -14,6 +14,7 @@ const slots = {
   'admin.profile.connections': SHELL_SLOTS.adminProfileConnections,
   'admin.objects.content': SHELL_SLOTS.adminObjectsContent,
   'admin.connections.content': SHELL_SLOTS.adminConnectionsContent,
+  'admin.git-spaces.content': SHELL_SLOTS.adminGitSpacesContent,
 } satisfies Record<KitContentSlotName, (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS]>;
 
 export function MfeContentSlots({ screens }: { screens: RefObject<HTMLDivElement | null> }) {

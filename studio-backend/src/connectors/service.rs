@@ -2458,6 +2458,26 @@ impl ConnectorService {
             .await
     }
 
+    /// Remove a secret of the platform's root, as this gear; done when none
+    /// is kept.
+    pub(crate) async fn forget_platform_secret(&self, reference: &str) -> anyhow::Result<()> {
+        let key = SecretRef::new(reference).map_err(|e| anyhow!("bad secret reference: {e}"))?;
+        let ctx = platform_context()?;
+        let present = self
+            .credstore
+            .get(&ctx, &key)
+            .await
+            .map_err(|e| anyhow!("credstore: {e}"))?
+            .is_some();
+        if present {
+            self.credstore
+                .delete(&ctx, &key, WritePrecondition::Exists)
+                .await
+                .map_err(|e| anyhow!("cannot remove the secret: {e}"))?;
+        }
+        Ok(())
+    }
+
     /// The connections `org` holds itself, read as this gear.
     pub(crate) async fn own_connections_of(&self, org: Uuid) -> anyhow::Result<Vec<Connection>> {
         Ok(self.load_own(&gear_context(org)?, org).await?.items)

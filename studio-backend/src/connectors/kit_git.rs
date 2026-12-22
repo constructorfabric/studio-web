@@ -24,7 +24,8 @@ use studio_kit_ports::git_host::{
     SourceHosts, WrittenFile,
 };
 use studio_kit_ports::git_space::{
-    CatalogueConnection, GitSpaceProvider, LEDGER_TYPE, PROVISIONER_SECRET_REF, SpaceCatalogue,
+    CatalogueConnection, GitSpaceProvider, LEDGER_TYPE, PROVISIONER_SECRET_REF,
+    RUNNER_CLUSTER_SECRET_REF, SpaceCatalogue,
 };
 use studio_kit_ports::reach::Reached;
 use studio_kit_ports::references::ReferenceSyntax;
@@ -307,7 +308,9 @@ impl GitSpaces for ServiceSpaces {
 ///
 /// What it reaches is a provider's need and no more (ADR-0079 Amendment 3):
 /// nothing while no provider is registered or its kit does not run here; one
-/// ledger, one platform secret; the platform's connections of the
+/// ledger, the provider's platform secrets (its provisioning token, the
+/// runner cluster's token, each organization's runner registration and hook
+/// secret); the platform's connections of the
 /// provider's kind; an organization only through the core's proof.
 struct ServiceCatalogue {
     service: Arc<ConnectorService>,
@@ -441,6 +444,29 @@ impl SpaceCatalogue for ServiceCatalogue {
         self.service
             .keep_platform_secret(PROVISIONER_SECRET_REF, value)
             .await
+    }
+
+    async fn runner_cluster_token(&self) -> anyhow::Result<Option<String>> {
+        self.provider_kind()?;
+        self.service
+            .platform_secret(RUNNER_CLUSTER_SECRET_REF)
+            .await
+    }
+
+    async fn keep_runner_cluster_token(&self, value: Option<&str>) -> anyhow::Result<()> {
+        self.provider_kind()?;
+        match value {
+            Some(token) => {
+                self.service
+                    .keep_platform_secret(RUNNER_CLUSTER_SECRET_REF, token)
+                    .await
+            }
+            None => {
+                self.service
+                    .forget_platform_secret(RUNNER_CLUSTER_SECRET_REF)
+                    .await
+            }
+        }
     }
 
     async fn organization_name(&self, reached: &Reached) -> anyhow::Result<Option<String>> {

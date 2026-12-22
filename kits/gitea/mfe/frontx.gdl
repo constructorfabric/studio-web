@@ -1,0 +1,28 @@
+# This micro-frontend's passport: everything a tool that assembles a product
+# from FrontX packages (Gearbox, Constructor Studio) needs to know about it, in
+# one file. It restates what package.json and mfe.json say, and those tools
+# check that they agree, so keep them in step when either changes.
+#
+# The Gitea kit, `gitea` (the installation's own Git, ADR-0090): a built-in
+# kit, a base kit at organization level. It has no screen of its own: its one
+# entry is its section of Admin › Git spaces (the shell's
+# `admin.git-spaces.content` slot), the runners organizations' Gitea Actions
+# run on (ADR-0090 §5).
+gdl_version = "1.5"
+
+mfe(
+    name = "@constructor-studio/gitea-mfe",
+    version = "0.2.0-alpha.0",
+
+    # The backend gears its section calls, by gear id.
+    requires = ["studio-gitea", "studio-connector"],
+
+    screens = [],
+    mounts = [],
+
+    frontx = "0.2.0-alpha.15",
+
+    roles = [],
+
+    preview = [],
+)

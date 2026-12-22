@@ -242,6 +242,7 @@ describe("the admin screens' anchors", () => {
     { slot: SHELL_SLOTS.adminProfileConnections, kit: 'assistant' },
     { slot: SHELL_SLOTS.adminObjectsContent, kit: 'components' },
     { slot: SHELL_SLOTS.adminConnectionsContent, kit: 'delivery' },
+    { slot: SHELL_SLOTS.adminGitSpacesContent, kit: 'gitea' },
   ])('$slot.name has the contribution of the $kit kit', ({ slot, kit }) => {
     expect(contributed(slot.domainId), slot.name).toEqual([{ package: kit, kit, entry: true }]);
   });
