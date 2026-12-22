@@ -22,16 +22,55 @@ vi.mock('@gears-frontx/react', async (importOriginal) => {
   };
 });
 
+import type { ShellTab } from '../host/screens';
 import { ProjectPath } from './ProjectPath';
 import {
   joinStages,
-  stageOf,
+  stageOf as shaped,
   stagesFromDelivery,
-  stagesFromStatus,
   stagesOf,
   withFocus,
   type PathStage,
+  type StageShape,
+  type StageState,
 } from './stages';
+
+/** The stages of a fixture path, in the shapes the kits that bring them would declare. */
+const SHAPES: Record<string, StageShape> = {
+  sources: { number: 1, tab: 'sources', kit: null },
+  documents: { number: 2, tab: 'notes', kit: 'notes-kit' },
+  model: { number: 3, tab: 'model', kit: 'graph-kit' },
+  findings: { number: 4, tab: 'questions', kit: 'graph-kit' },
+  product: { number: 5, tab: 'assembly', kit: 'parts-kit' },
+  build: { number: 6, tab: 'shipping', kit: 'ship-kit' },
+  images: { number: 7, tab: 'shipping', kit: 'ship-kit' },
+  environment: { number: 8, tab: 'shipping', kit: 'ship-kit' },
+  deploy: { number: 9, tab: 'shipping', kit: 'ship-kit' },
+};
+const stageOf = (id: string, state: StageState, cause: string, more: Partial<PathStage> = {}) =>
+  shaped(id, SHAPES[id], state, cause, more);
+
+/** The project tabs the shell publishes for those kits: the tab a stage names is found by its name in the model. */
+const tab = (route: string, kit: string | null, modelTab: string): ShellTab => ({
+  level: 'project',
+  route,
+  label: route,
+  icon: null,
+  placement: 'main',
+  order: 10,
+  kit,
+  modelTab,
+  entry: 'entry',
+});
+const TABS: ShellTab[] = [
+  tab('/projects/sources', null, 'sources'),
+  tab('/projects/notes', 'notes-kit', 'notes'),
+  tab('/graph', 'graph-kit', 'model'),
+  tab('/questions', 'graph-kit', 'questions'),
+  tab('/assembly', 'parts-kit', 'assembly'),
+  tab('/shipping', 'ship-kit', 'shipping'),
+];
+const EVERY_TAB = { routes: TABS.map((t) => t.route), kits: null, tabs: TABS };
 
 afterEach(cleanup);
 
@@ -54,7 +93,7 @@ const chips = () => [...document.querySelectorAll('[data-stage]')].map((b) => b.
 
 describe('the project path', () => {
   beforeEach(() => {
-    available.value = null;
+    available.value = EVERY_TAB;
   });
 
   it('numbers every stage by its place on the whole path, wherever it is drawn', () => {
@@ -80,17 +119,34 @@ describe('the project path', () => {
     expect(document.querySelector('[data-stage="build"]')?.getAttribute('title')).toContain('Build b-7 failed');
   });
 
-  it('opens the tab that holds the evidence', () => {
+  it('opens the tab that holds the evidence, found among the tabs the shell publishes', () => {
     const onOpen = vi.fn();
     render(<ProjectPath stages={whole} onOpen={onOpen} />);
     fireEvent.click(document.querySelector('[data-stage="documents"]')!);
-    expect(onOpen).toHaveBeenLastCalledWith('/projects/specs');
+    expect(onOpen).toHaveBeenLastCalledWith('/projects/notes');
+    fireEvent.click(document.querySelector('[data-stage="model"]')!);
+    expect(onOpen).toHaveBeenLastCalledWith('/graph');
     fireEvent.click(document.querySelector('[data-stage="deploy"]')!);
-    expect(onOpen).toHaveBeenLastCalledWith('/releases');
+    expect(onOpen).toHaveBeenLastCalledWith('/shipping');
+  });
+
+  it('opens nothing where no kit brings the tab, or before the shell publishes its tabs, and still draws the path', () => {
+    const onOpen = vi.fn();
+    available.value = { ...EVERY_TAB, tabs: TABS.filter((t) => t.kit !== 'ship-kit') };
+    const { unmount } = render(<ProjectPath stages={whole} onOpen={onOpen} />);
+    fireEvent.click(document.querySelector('[data-stage="deploy"]')!);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-stage-detail]')?.getAttribute('data-stage-detail')).toBe('deploy');
+    unmount();
+    available.value = null;
+    render(<ProjectPath stages={whole} onOpen={onOpen} />);
+    expect(chips()).toHaveLength(9);
+    fireEvent.click(document.querySelector('[data-stage="documents"]')!);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('gives no dead navigation to a tab whose kit is not here', () => {
-    available.value = { routes: ['/projects/sources', '/releases'], kits: ['delivery'] };
+    available.value = { routes: ['/projects/sources', '/shipping'], kits: ['ship-kit'], tabs: TABS };
     const onOpen = vi.fn();
     render(<ProjectPath stages={whole} onOpen={onOpen} />);
     fireEvent.click(document.querySelector('[data-stage="documents"]')!);
@@ -101,7 +157,7 @@ describe('the project path', () => {
 
   it('lets the screen keep its own stages as tabs', () => {
     const onOpen = vi.fn();
-    const onSelect = vi.fn((s: PathStage) => s.tab === 'releases');
+    const onSelect = vi.fn((s: PathStage) => s.tab === 'shipping');
     render(
       <ProjectPath
         stages={whole}
@@ -135,34 +191,18 @@ describe('the project path', () => {
   });
 });
 
-describe('stages from an older server', () => {
-  it('reads the status path as stages 1-6', () => {
-    const stages = stagesFromStatus([
-      { step: 'repos', state: 'done', flow: 'done', status: '1 repository attached.', action: 'Open Sources' },
-      { step: 'types', state: 'current', flow: 'current', status: '74 of 75 typed.', action: 'Open Specs' },
-      { step: 'findings', state: 'todo', flow: 'warn', status: '2 open findings, 1 high.', action: 'Open findings' },
-      { step: 'product', state: 'todo', flow: 'failed', status: '2 gears, does not resolve.', action: 'Open Product' },
-      { step: 'build', state: 'unknown', flow: 'later', status: 'Could not read the CI runs.', action: 'Open Releases' },
-      { step: 'kind', state: 'todo', flow: 'todo', status: 'Decide.', action: 'Open Product' },
-    ]);
-    expect(stages.map((s) => [s.id, s.number, s.state])).toEqual([
-      ['sources', 1, 'done'],
-      ['documents', 2, 'todo'],
-      ['findings', 4, 'blocked'],
-      ['product', 5, 'failed'],
-      ['build', 6, 'unknown'],
-    ]);
-    expect(stages[1].action).toEqual({ kind: 'open', label: 'Open Specs' });
-  });
-
-  it('reads the delivery path as stages 5-9 and joins it after the status', () => {
-    const delivery = stagesFromDelivery([
+describe('stages from the delivery path', () => {
+  it('reads the delivery path as stages 5-9, in the shapes its caller names, and joins it after other stages', () => {
+    const delivery = stagesFromDelivery(
+      [
       { id: 'product', state: 'done', reason: 'The product is described (revision 2).' },
       { id: 'build', state: 'active', reason: 'Build b-2 is running.', build_id: 'b-2' },
       { id: 'image', state: 'later', reason: 'Waits for a build that passes.' },
       { id: 'environment', state: 'blocked', reason: 'No environment takes this project yet.' },
       { id: 'running', state: 'later', reason: 'Waits for the steps before it.' },
-    ]);
+      ],
+      SHAPES
+    );
     expect(delivery.map((s) => [s.id, s.number, s.state])).toEqual([
       ['product', 5, 'done'],
       ['build', 6, 'running'],
@@ -171,10 +211,8 @@ describe('stages from an older server', () => {
       ['deploy', 9, 'todo'],
     ]);
     expect(delivery[1].object).toBe('b-2');
-    const path = joinStages(
-      stagesFromStatus([{ step: 'repos', state: 'done', flow: 'done', status: 'ok' }]),
-      delivery
-    );
+    expect(delivery[1]).toMatchObject({ tab: 'shipping', kit: 'ship-kit' });
+    const path = joinStages([stageOf('sources', 'done', 'ok')], delivery);
     expect(path.map((s) => s.id)).toEqual(['sources', 'product', 'build', 'images', 'environment', 'deploy']);
     expect(path.filter((s) => s.focus).map((s) => s.id)).toEqual(['build']);
   });
@@ -184,11 +222,24 @@ describe('stages from an older server', () => {
     expect(path.map((s) => s.state)).toEqual(['done', 'current', 'todo']);
   });
 
-  it('takes the server stages only when it sent some', () => {
+  it('leaves out a step whose stage the caller names no shape for', () => {
+    const steps = [
+      { id: 'product', state: 'done', reason: 'Described.' },
+      { id: 'build', state: 'active', reason: 'Running.' },
+      { id: 'constructor', state: 'done', reason: 'Not a step.' },
+    ];
+    expect(stagesFromDelivery(steps, { build: SHAPES.build }).map((s) => s.id)).toEqual(['build']);
+    expect(stagesFromDelivery(steps, {})).toEqual([]);
+    expect(stagesFromDelivery(null, SHAPES)).toEqual([]);
+  });
+
+  it('takes the server stages only when it sent some, a stage no kit here knows included', () => {
     expect(stagesOf(undefined)).toBeNull();
     expect(stagesOf([])).toBeNull();
     expect(stagesOf([{ id: 'nonsense' }])).toBeNull();
     expect(stagesOf([stageOf('build', 'done', '')])?.map((s) => s.id)).toEqual(['build']);
+    const brought = { id: 'review', number: 10, state: 'todo', cause: '', tab: 'reviews', kit: 'review-kit', focus: false };
+    expect(stagesOf([brought])?.map((s) => s.id)).toEqual(['review']);
   });
 });
 
@@ -226,6 +277,6 @@ describe('a release older than the code', () => {
   });
 
   it('reads an older server\'s stale step as a stale stage', () => {
-    expect(stagesFromDelivery([{ id: 'build', state: 'stale', reason: 'r' }])[0].state).toBe('stale');
+    expect(stagesFromDelivery([{ id: 'build', state: 'stale', reason: 'r' }], SHAPES)[0].state).toBe('stale');
   });
 });

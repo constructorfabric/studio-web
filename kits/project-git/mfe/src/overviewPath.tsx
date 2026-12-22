@@ -5,7 +5,8 @@
  * brings the repositories brings it (2026-12-01).
  *
  * The stages are the server's (`GET /studio-organizations/v1/project-status`,
- * `project_path.rs`); a status from a server before them says its own steps.
+ * `project_path.rs`): each with its number, its tab and its kit, as the kit
+ * that brings it declares them. A status with no stages has no path to draw.
  */
 
 import React from 'react';
@@ -17,7 +18,7 @@ import {
   StudioMfeLifecycle,
   useStudioEventRefresh,
 } from '@constructor-studio/mfe-shared';
-import { ProjectPath, stagesFromStatus, stagesOf } from '@constructor-studio/mfe-shared/path';
+import { ProjectPath, stagesOf } from '@constructor-studio/mfe-shared/path';
 import kitTheme from '@gears-frontx/ui-kit/theme.css?inline';
 import { ProjectPathApiService } from './api/ProjectPathApiService';
 import { mfeApp } from './init';
@@ -31,8 +32,8 @@ export function OverviewPath({ projectId }: { projectId: string }) {
   });
   useStudioEventRefresh(isRunEndingFor(projectId), () => void read.refetch());
   if (!read.data) return null;
-  const stages = stagesOf(read.data.stages) ?? stagesFromStatus(read.data.path);
-  if (stages.length === 0) return null;
+  const stages = stagesOf(read.data.stages);
+  if (!stages) return null;
   return (
     <div data-overview-path>
       <ProjectPath stages={stages} />

@@ -17,6 +17,7 @@
  * Pure, so it is tested without a backend; the screen reads the facts and
  * draws them. */
 
+import type { StageShape } from "@constructor-studio/mfe-shared/path";
 import type { Deployment, DeployEnvironment } from "../api/types";
 import { isLost, type IdeBuild } from "@constructor-studio/project-git-shared";
 import { targetKindOf, type TargetKind } from "./environment-targets";
@@ -25,6 +26,19 @@ import type { LadderStep } from "./releases";
 
 export const STAGES = ["build", "images", "environment", "deploy"] as const;
 export type StageId = (typeof STAGES)[number];
+
+/** Where Product to Deploy sit on the project's one path, and the tab that
+ *  holds each one's evidence, as the kits that bring them declare them (each
+ *  kit's `ProjectKitParts` in studio-backend; the server's stages carry the
+ *  same). The strip draws these from the screen's own reads, or from a path
+ *  that answered only its steps: Product too, which the focus counts. */
+export const PATH_STAGES: Readonly<Record<string, StageShape>> = {
+  product: { number: 5, tab: "product", kit: "project-product" },
+  build: { number: 6, tab: "releases", kit: "delivery" },
+  images: { number: 7, tab: "releases", kit: "delivery" },
+  environment: { number: 8, tab: "releases", kit: "delivery" },
+  deploy: { number: 9, tab: "releases", kit: "delivery" },
+};
 
 /** A stage's state as the map draws it: `blocked` is a stage that cannot go
  *  on as chosen (images the environment does not take, no product yet). */

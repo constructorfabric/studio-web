@@ -38,19 +38,17 @@ describe('OverviewPath', () => {
     expect(document.querySelector('[data-stage-detail]')?.textContent).toContain('build says so.');
   });
 
-  it("says an older status's own steps when the server sends no stages", () => {
-    query.mockReturnValue(
-      ok({ path: [{ step: 'repos', state: 'done', flow: 'done', status: '1 repository, synced.' }] })
-    );
+  it('draws a stage a kit it does not know brings, by what the server sends', () => {
+    query.mockReturnValue(ok({ stages: [stage('sources', 1, 'done'), stage('review', 10, 'failed', true)] }));
     render(<OverviewPath projectId="p1" />);
-    expect(document.querySelector('[data-stage="sources"]')).toBeTruthy();
+    expect(document.querySelector('[data-stage="review"]')?.textContent).toContain('10.');
   });
 
   it('draws nothing before the status is read, or with no path at all', () => {
     query.mockReturnValue({ data: undefined, isLoading: true, isError: false, isFetching: true, refetch: vi.fn() });
     const view = render(<OverviewPath projectId="p1" />);
     expect(document.querySelector('[data-overview-path]')).toBeNull();
-    query.mockReturnValue(ok({ stages: [], path: [] }));
+    query.mockReturnValue(ok({ stages: [] }));
     view.rerender(<OverviewPath projectId="p1" />);
     expect(document.querySelector('[data-overview-path]')).toBeNull();
   });

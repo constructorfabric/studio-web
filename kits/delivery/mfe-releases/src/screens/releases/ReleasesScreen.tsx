@@ -27,7 +27,6 @@ import {
 } from '@constructor-studio/mfe-shared';
 import {
   ProjectPath as PathStrip,
-  RELEASE_STAGES,
   joinStages,
   stageOf,
   stagesFromDelivery,
@@ -43,6 +42,7 @@ import { ROUTES, codeMovedOn, deploymentFromSearch, intentOf, shortSha, type Int
 import { anyRunning, ideBuildsOf, type IdeBuild } from '@constructor-studio/project-git-shared';
 import { ladderSteps } from '../../model/releases';
 import {
+  PATH_STAGES,
   STAGES,
   attentionStage,
   fitGap,
@@ -163,8 +163,8 @@ function replaceSearch(search: string): void {
 export function releaseStages(path: ProjectPath | null, map: ReleaseMap): PathStage[] {
   const server = stagesOf(path?.stages);
   if (server) return server;
-  const read = STAGES.map((id) => stageOf(id, map[id].state, ''));
-  return joinStages(read, stagesFromDelivery(path?.steps));
+  const read = STAGES.map((id) => stageOf(id, PATH_STAGES[id], map[id].state, ''));
+  return joinStages(read, stagesFromDelivery(path?.steps, PATH_STAGES));
 }
 
 /** How often the page reads again while a build runs or a deploy goes. */
@@ -555,7 +555,7 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
       {(targets || unavailable) && (
         <PathStrip
           stages={releaseStages(path, map)}
-          only={RELEASE_STAGES}
+          only={STAGES}
           selected={stage}
           tabIdPrefix="release-stage-"
           panelId="release-stage-panel"

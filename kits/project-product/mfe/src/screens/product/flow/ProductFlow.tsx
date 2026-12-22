@@ -20,7 +20,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button } from '@gears-frontx/ui-kit';
 import { openScreen } from '@constructor-studio/mfe-shared';
 import {
-  PRODUCT_STAGES,
   ProjectPath,
   joinStages,
   stageOf,
@@ -28,6 +27,7 @@ import {
   stagesOf,
   type DeliveryPathStep,
   type PathStage,
+  type StageShape,
   type StageState,
 } from '@constructor-studio/mfe-shared/path';
 import { type ArtifactNode, type Deployment, type ProductDescriptionRevision, type ProductPreview, type ProjectConfig, type ProjectProduct, type ProjectTargets } from '../../../api/client';
@@ -52,6 +52,24 @@ import styles from './flow.module.css';
 
 type Text = ReturnType<typeof useFlowTranslations>['t'];
 
+/** Product to Deploy: what this page's strip shows. */
+const PRODUCT_STAGES = ['product', 'build', 'images', 'environment', 'deploy'];
+
+/**
+ * Where those stages sit on the project's one path, and the tab that holds
+ * each one's evidence, as the kits that bring them declare them (each kit's
+ * `ProjectKitParts` in studio-backend; the server's stages carry the same):
+ * for the stages this page draws from its own flow, or from a path that
+ * answered only its steps.
+ */
+const PATH_STAGES: Readonly<Record<string, StageShape>> = {
+  product: { number: 5, tab: 'product', kit: 'project-product' },
+  build: { number: 6, tab: 'releases', kit: 'delivery' },
+  images: { number: 7, tab: 'releases', kit: 'delivery' },
+  environment: { number: 8, tab: 'releases', kit: 'delivery' },
+  deploy: { number: 9, tab: 'releases', kit: 'delivery' },
+};
+
 /** A flow state as a stage's. */
 const STAGE_STATE: Record<FlowState, StageState> = { done: 'done', todo: 'todo', failed: 'failed', unknown: 'unknown', none: 'todo' };
 
@@ -64,12 +82,12 @@ export function productStageOf(steps: readonly FlowStep[], gears: number): PathS
   const save = steps.find((s) => s.id === 'save');
   if (!configure || !save) return null;
   if (configure.state === 'failed') {
-    return stageOf('product', 'failed', configure.status, { action: { kind: 'open_product', label: 'Fix the product' } });
+    return stageOf('product', PATH_STAGES.product, 'failed', configure.status, { action: { kind: 'open_product', label: 'Fix the product' } });
   }
-  if (save.state === 'done' || save.state === 'unknown') return stageOf('product', STAGE_STATE[save.state], save.status);
+  if (save.state === 'done' || save.state === 'unknown') return stageOf('product', PATH_STAGES.product, STAGE_STATE[save.state], save.status);
   return gears > 0
-    ? stageOf('product', 'todo', save.status, { action: { kind: 'save_product', label: 'Save to product.gdl' } })
-    : stageOf('product', 'todo', configure.status, { action: { kind: 'open_product', label: 'Compose the product' } });
+    ? stageOf('product', PATH_STAGES.product, 'todo', save.status, { action: { kind: 'save_product', label: 'Save to product.gdl' } })
+    : stageOf('product', PATH_STAGES.product, 'todo', configure.status, { action: { kind: 'open_product', label: 'Compose the product' } });
 }
 
 /** Stages 5-9: the server's, else an older server's steps with the flow's Product, else the flow's own. */
@@ -81,10 +99,10 @@ export function productStages(
   const server = stagesOf(path?.stages);
   if (server) return server;
   const product = productStageOf(steps, gears);
-  const delivery = stagesFromDelivery(path?.steps);
+  const delivery = stagesFromDelivery(path?.steps, PATH_STAGES);
   const flow = delivery.length
     ? []
-    : steps.flatMap((s) => (s.id === 'build' || s.id === 'deploy' ? [stageOf(s.id, STAGE_STATE[s.state], s.status)] : []));
+    : steps.flatMap((s) => (s.id === 'build' || s.id === 'deploy' ? [stageOf(s.id, PATH_STAGES[s.id], STAGE_STATE[s.state], s.status)] : []));
   return joinStages(delivery, flow, product ? [product] : []);
 }
 

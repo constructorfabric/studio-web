@@ -8,7 +8,9 @@
  * moves it on. A click goes to the tab that holds the stage's evidence
  * through the shell (`openScreen`), unless the screen keeps that stage
  * itself (`onSelect`): Releases shows a stage under the strip, Product opens
- * its save. A tab that is not here, or whose kit is not installed, gets no
+ * its save. The tab is found among the project tabs the shell publishes, by
+ * its name in the model (`projectTabRoute`), so the strip names no kit's
+ * tab. A tab that is not here, or whose kit is not installed, gets no
  * navigation rather than a dead one.
  */
 
@@ -19,7 +21,7 @@ import { openScreen } from '../host/hostActions';
 import { useScreenAvailability } from '../host/screens';
 import { createScreenTranslations } from '../i18n/screenText';
 import type { TranslationModules } from '../i18n/screenTranslations';
-import { STAGE_TAB_ROUTE, type PathStage, type StageState } from './stages';
+import type { PathStage, StageState } from './stages';
 import styles from './ProjectPath.module.css';
 
 const useText = createScreenTranslations(
@@ -92,7 +94,7 @@ export const ProjectPath: React.FC<ProjectPathProps> = ({
     return has(v, key) ? v : String(s.state);
   };
   const routeOf = (s: PathStage) => {
-    const route = STAGE_TAB_ROUTE[s.tab] ?? null;
+    const route = screens.projectTab(s.tab);
     return route && screens.route(route) && screens.kit(s.kit ?? null) ? route : null;
   };
   const open = (route: string) => (onOpen ? onOpen(route) : openScreen(bridge, route));

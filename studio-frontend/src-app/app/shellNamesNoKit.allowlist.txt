@@ -83,19 +83,6 @@ src-app/mfe_packages/shared/src/artifacts/sync/syncRequest.ts gitea             
 src-app/mfe_packages/shared/src/connector/ConnectorsApiService.ts repositories                      1
 src-app/mfe_packages/shared/src/frames/frameMessages.ts message                                       2  # C: the DOM's message event, not the assistant's type
 src-app/mfe_packages/shared/src/host/hostProperties.ts constructor_studio.space.                      1  # C: the editor frame property's id before 2026-12-22, kept readable for a kit bundle built then
-src-app/mfe_packages/shared/src/path/stages.ts /domain-model                                          1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts /issues                                                1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts /product                                               1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts /projects/specs                                        1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts /releases                                              1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts delivery                                               4  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts issues                                                 1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts model                                                  4  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts project-domain-model                                   2  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts project-product                                        1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts project-specs                                          1  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts releases                                               4  # B: stage to kit route map, from kit.json screens (wave 6)
-src-app/mfe_packages/shared/src/path/stages.ts specs                                                  1  # B: stage to kit route map, from kit.json screens (wave 6)
 src-app/mfe_packages/shared/src/people/activity.ts model                                              1  # C: the access config's field, not the assistant's type
 src-app/mfe_packages/shared/src/people/types.ts check                                               1
 src-app/mfe_packages/shared/src/people/types.ts comment                                             1

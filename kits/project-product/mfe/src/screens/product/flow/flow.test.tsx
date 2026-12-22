@@ -2,7 +2,26 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChildMfeBridge } from '@gears-frontx/react';
 
-const { openScreen } = vi.hoisted(() => ({ openScreen: vi.fn() }));
+const { openScreen, available } = vi.hoisted(() => {
+  /** A project tab as the shell publishes it (`AvailableScreens.tabs`). */
+  const tab = (route: string, kit: string, modelTab: string) => ({
+    level: 'project',
+    route,
+    label: route,
+    icon: null,
+    placement: 'main',
+    order: 10,
+    kit,
+    modelTab,
+    entry: 'entry',
+  });
+  const tabs = [tab('/product', 'project-product', 'components'), tab('/releases', 'delivery', 'releases')];
+  return {
+    openScreen: vi.fn(),
+    // The Product and Releases tabs, as the shell publishes them where both kits are on.
+    available: { value: { routes: tabs.map((t) => t.route), kits: null, tabs } as unknown },
+  };
+});
 
 vi.mock('../../../i18n', () => ({
   useFlowTranslations: () => ({
@@ -23,7 +42,7 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   useMfeBridge: () => null,
-  useSharedProperty: () => null,
+  useSharedProperty: (id: string) => (id.includes('screens.available') ? available.value : null),
   useScreenTranslations: () => ({ isLoaded: true }),
   useTranslation: () => ({ language: 'en', t: (key: string) => `path.${key.split(':').pop()}` }),
 }));
@@ -118,6 +137,19 @@ describe('ProductFlow', () => {
     expect(onOpen).toHaveBeenCalledWith('save');
     fireEvent.click(document.querySelector('[data-stage="build"]')!);
     expect(openScreen).toHaveBeenCalledWith(bridge, '/releases');
+  });
+
+  it('opens nothing for Build where no kit brings a Releases tab, and still draws the strip', async () => {
+    const shown = available.value;
+    available.value = { routes: ['/product'], kits: null, tabs: [] };
+    try {
+      wrap(<ProductFlow round={0} open={null} onOpen={() => undefined} onSection={() => undefined} onSaved={() => undefined} />);
+      await waitFor(() => expect(document.querySelector('[data-stage="build"]')).not.toBeNull());
+      fireEvent.click(document.querySelector('[data-stage="build"]')!);
+      expect(openScreen).not.toHaveBeenCalled();
+    } finally {
+      available.value = shown;
+    }
   });
 
   it('says the product unsaved when an older server knows of no description', async () => {
