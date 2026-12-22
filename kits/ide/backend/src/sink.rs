@@ -158,15 +158,13 @@ impl TheiaEventSink for StudioEventsSink {
 /// the platform team before registering.
 #[cfg(feature = "theia-event-broker")]
 mod broker {
-    use std::borrow::Cow;
     use std::collections::HashMap;
     use std::sync::Arc;
 
     use async_trait::async_trait;
     use event_broker_sdk::{
-        DirectDeduplication, EventBrokerApi, Producer, ProducerIdentity, TypedEvent,
+        Ack, DirectProducer, EventBrokerApi, EventBrokerError, EventV1, GtsTypeId,
     };
-    use serde::{Deserialize, Serialize};
     use studio_kit_ports::reach::Reached;
     use tokio::sync::RwLock;
     use toolkit::client_hub::ClientHub;
@@ -178,49 +176,53 @@ mod broker {
     const EB_TOPIC: &str = "gts.cf.core.events.topic.v1~studio.theia.forwarded.v1";
     const EB_TYPE_ID: &str = "gts.cf.core.events.event_type.v1~studio.theia.forwarded.v1";
     const EB_SUBJECT_TYPE: &str = "gts.cf.core.events.subject.v1~studio.workspace.v1";
+    const SOURCE: &str = "studio-theia";
     const CLIENT_AGENT: &str = concat!("studio-theia/", env!("CARGO_PKG_VERSION"));
     // The gear the producer acts as, in each tenant: its own identity, which
     // the core makes (`reach::as_gear`), not any one session's.
     const GEAR: &str = "studio-theia";
 
-    /// The typed event the bridge republishes: the verbatim Theia callback
-    /// (`event`) plus the trusted coordinates the ingress reverse-resolved.
-    #[derive(Debug, Clone, Serialize, Deserialize)]
-    struct TheiaForwardedTypedEvent {
-        tenant_id: Uuid,
-        workspace_id: Uuid,
-        session_id: Uuid,
-        kind: String,
-        sequence: Option<i64>,
-        event: serde_json::Value,
+    /// The proof an event is published on: the core's proof of the event's
+    /// own tenant, and none for an event without one or with another's.
+    pub(super) fn proof_of(event: &TheiaForwardedEvent) -> Option<&Reached> {
+        event
+            .within
+            .as_ref()
+            .filter(|w| w.tenant() == event.tenant_id)
     }
 
-    // event-broker-sdk 0.2.6 moved the topic and the partition key out of the
-    // producer and into the event type's GTS traits: the type registered as
-    // `EB_TYPE_ID` names its topic (`EB_TOPIC`) and keys partitions on the
-    // subject -- the workspace -- which keeps a workspace's events in order.
-    // Both identifiers are still placeholders pending that registration.
-    impl TypedEvent for TheiaForwardedTypedEvent {
-        const TYPE_ID: &'static str = EB_TYPE_ID;
-        const SUBJECT_TYPE: &'static str = EB_SUBJECT_TYPE;
-        const SOURCE: &'static str = "studio-theia";
-
-        fn subject(&self) -> Cow<'_, str> {
-            Cow::Owned(self.workspace_id.to_string())
-        }
-
-        fn tenant_id(&self) -> Option<Uuid> {
-            Some(self.tenant_id)
-        }
+    /// The event the bridge republishes, of the type registered as
+    /// `EB_TYPE_ID` (event-broker-sdk 0.7: an untyped `EventV1` whose type
+    /// names its topic, `EB_TOPIC`, and keys partitions on the subject): the
+    /// verbatim Theia callback (`event`) plus the trusted coordinates the
+    /// ingress reverse-resolved. Its subject is the workspace, which keeps a
+    /// workspace's events in order; its tenant the one the core proved.
+    pub(super) fn forwarded_event(event: TheiaForwardedEvent) -> Result<EventV1, EventBrokerError> {
+        EventV1::builder_for(
+            GtsTypeId::new(EB_TYPE_ID),
+            serde_json::json!({
+                "tenant_id": event.tenant_id,
+                "workspace_id": event.workspace_id,
+                "session_id": event.session_id,
+                "kind": event.kind,
+                "sequence": event.sequence,
+                "event": event.payload,
+            }),
+        )
+        .subject_tenant(event.tenant_id)
+        .source(SOURCE)
+        .subject(event.workspace_id.to_string())
+        .subject_type_of(GtsTypeId::new(EB_SUBJECT_TYPE))
+        .build()
     }
 
     /// Republishes forwarded Theia events onto `event-broker`, tenant-scoped by
-    /// the reverse-resolved identity. Producers are prepared lazily and cached
-    /// per tenant: `prepare_all` registers the producer and validates the
-    /// event-type schema against the topic, so it must not run per event.
+    /// the reverse-resolved identity. Producers are built lazily and cached
+    /// per tenant: building one prepares the topic and the event type and
+    /// registers the producer with the broker, so it must not run per event.
     pub struct EventBrokerEventSink {
         hub: Arc<ClientHub>,
-        producers: RwLock<HashMap<Uuid, Arc<Producer>>>,
+        producers: RwLock<HashMap<Uuid, Arc<DirectProducer>>>,
     }
 
     impl EventBrokerEventSink {
@@ -231,10 +233,10 @@ mod broker {
             }
         }
 
-        /// Get-or-prepare the cached producer for one tenant. `None` when the
-        /// broker client is not yet in ClientHub or `prepare_all` fails (both
+        /// Get-or-build the cached producer for one tenant. `None` when the
+        /// broker client is not yet in ClientHub or building fails (both
         /// logged); the event is then dropped best-effort.
-        async fn producer_for(&self, within: &Reached) -> Option<Arc<Producer>> {
+        async fn producer_for(&self, within: &Reached) -> Option<Arc<DirectProducer>> {
             let tenant_id = within.tenant();
             if let Some(existing) = self.producers.read().await.get(&tenant_id) {
                 return Some(existing.clone());
@@ -253,26 +255,22 @@ mod broker {
                     return None;
                 }
             };
-            let prepared = Producer::builder()
+            let built = DirectProducer::builder()
                 .broker(broker)
                 .security_context(ctx)
-                .identity(
-                    ProducerIdentity::new()
-                        .source("studio-theia")
-                        .client_agent(CLIENT_AGENT),
-                )
-                .deduplication(DirectDeduplication::stateless())
+                .source(SOURCE)
+                .client_agent(CLIENT_AGENT)
                 .topics([EB_TOPIC])
                 .event_type_patterns([EB_TYPE_ID])
-                .prepare_all()
+                .build()
                 .await;
-            let producer = match prepared {
+            let producer = match built {
                 Ok(producer) => Arc::new(producer),
                 Err(error) => {
                     tracing::warn!(
                         %error,
                         tenant = %tenant_id,
-                        "studio-theia: event-broker producer prepare failed"
+                        "studio-theia: event-broker producer build failed"
                     );
                     return None;
                 }
@@ -289,26 +287,21 @@ mod broker {
     impl TheiaEventSink for EventBrokerEventSink {
         async fn accept(&self, event: TheiaForwardedEvent) {
             // Only on the core's proof of the event's tenant.
-            let Some(within) = event
-                .within
-                .as_ref()
-                .filter(|w| w.tenant() == event.tenant_id)
-            else {
+            let Some(within) = proof_of(&event).cloned() else {
                 tracing::warn!(tenant = %event.tenant_id, "studio-theia: an event with no proof of its tenant is not published");
                 return;
             };
-            let Some(producer) = self.producer_for(within).await else {
-                return; // broker unavailable / prepare failed — already logged
+            let Some(producer) = self.producer_for(&within).await else {
+                return; // broker unavailable / build failed — already logged
             };
-            let typed = TheiaForwardedTypedEvent {
-                tenant_id: event.tenant_id,
-                workspace_id: event.workspace_id,
-                session_id: event.session_id,
-                kind: event.kind,
-                sequence: event.sequence,
-                event: event.payload,
+            let typed = match forwarded_event(event) {
+                Ok(typed) => typed,
+                Err(error) => {
+                    tracing::warn!(%error, "studio-theia: the event is not one the broker takes");
+                    return;
+                }
             };
-            match producer.publish(typed).await {
+            match producer.publish(typed, Ack::Accepted).await {
                 Ok(outcome) => {
                     tracing::debug!(?outcome, "studio-theia: event published to broker")
                 }
@@ -316,6 +309,76 @@ mod broker {
                     tracing::warn!(%error, "studio-theia: event-broker publish failed")
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use studio_kit_ports::reach::{Reached, Voucher};
+        use toolkit_security::SecurityContext;
+        use uuid::Uuid;
+
+        use super::super::TheiaForwardedEvent;
+        use super::{EB_SUBJECT_TYPE, EB_TYPE_ID, SOURCE, forwarded_event, proof_of};
+
+        const TENANT: Uuid = Uuid::from_u128(0x7e);
+        const WORKSPACE: Uuid = Uuid::from_u128(0x3a);
+
+        /// This test binary's voucher: what the core holds in Studio.
+        fn voucher() -> &'static Voucher {
+            static V: std::sync::OnceLock<&'static Voucher> = std::sync::OnceLock::new();
+            V.get_or_init(|| Voucher::take().expect("nothing else in this binary takes it"))
+        }
+
+        fn proof(tenant: Uuid) -> Reached {
+            let session = SecurityContext::builder()
+                .subject_id(Uuid::from_u128(0x5e55))
+                .subject_type("service")
+                .subject_tenant_id(tenant)
+                .build()
+                .expect("context");
+            Reached::vouch(voucher(), &session, tenant).expect("proof")
+        }
+
+        fn event(within: Option<Reached>) -> TheiaForwardedEvent {
+            TheiaForwardedEvent {
+                tenant_id: TENANT,
+                within,
+                workspace_id: WORKSPACE,
+                session_id: Uuid::from_u128(0x5e),
+                runtime: "container",
+                protocol: 1,
+                ide: None,
+                kind: "operation".to_owned(),
+                sequence: Some(7),
+                payload: serde_json::json!({ "operationId": "op-1" }),
+            }
+        }
+
+        /// An event is published only on the core's proof of its own
+        /// tenant: none without a proof, none on another tenant's.
+        #[test]
+        fn an_event_is_published_only_on_a_proof_of_its_tenant() {
+            assert!(proof_of(&event(None)).is_none());
+            assert!(proof_of(&event(Some(proof(Uuid::from_u128(0xbad))))).is_none());
+            let proven = event(Some(proof(TENANT)));
+            assert_eq!(proof_of(&proven).map(Reached::tenant), Some(TENANT));
+        }
+
+        /// What goes onto the broker: the placeholder type, the proven
+        /// tenant, the workspace as the subject, the callback as the data.
+        #[test]
+        fn the_republished_event_is_the_workspaces_in_its_tenant() {
+            let typed = forwarded_event(event(Some(proof(TENANT)))).expect("a valid event");
+            assert_eq!(*typed.event_type(), EB_TYPE_ID);
+            assert_eq!(typed.subject_tenant(), TENANT);
+            assert_eq!(typed.subject(), WORKSPACE.to_string());
+            assert_eq!(*typed.subject_type(), EB_SUBJECT_TYPE);
+            assert_eq!(typed.source(), Some(SOURCE));
+            let data = typed.data().expect("data");
+            assert_eq!(data["kind"], "operation");
+            assert_eq!(data["sequence"], 7);
+            assert_eq!(data["event"]["operationId"], "op-1");
         }
     }
 }
