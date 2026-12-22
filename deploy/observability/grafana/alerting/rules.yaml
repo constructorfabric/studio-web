@@ -301,12 +301,12 @@ groups:
       # rather than a ratio: the exporter's settings family
       # (`cnpg_pg_settings_setting`, which carries max_connections) is dropped
       # at the collector as static dead weight, so there is nothing to divide
-      # by. The threshold, 80, was set when the ceiling was 100 and was not
-      # moved when max_connections went to 160; it is half the ceiling now.
-      # Move it with a baseline of the backends a stand holds, not from the
-      # ceilings.
+      # by. The threshold, 120, is three quarters of the ceiling (raised from
+      # 80, set when the ceiling was 100): both backend replicas near their
+      # pools (136) cross it, one does not. Move it with a baseline of the
+      # backends a stand holds, not from the ceilings.
       - uid: studio-pg-connections
-        title: Postgres backends above 80
+        title: Postgres backends above 120
         condition: C
         for: 10m
         labels:
@@ -351,4 +351,4 @@ groups:
               expression: B
               refId: C
               conditions:
-                - evaluator: { type: gt, params: [80] }
+                - evaluator: { type: gt, params: [120] }

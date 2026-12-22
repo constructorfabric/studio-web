@@ -130,7 +130,7 @@ operate.
 | `studio-backend-latency` | Backend p95 (streams excluded) above 2 s for 10 min | ticket |
 | `studio-restart-loop` | A container restarts more than 3 times in an hour | page |
 | `studio-oomkilled` | A container was OOMKilled and restarted in the last 15 min | page |
-| `studio-pg-connections` | Postgres holds more than 80 backends for 10 min | page |
+| `studio-pg-connections` | Postgres holds more than 120 backends for 10 min | page |
 
 Every query but one is lifted from a dashboard panel in `grafana/dashboards`,
 so it runs against a metric this cluster is known to produce. The exception is
@@ -242,9 +242,10 @@ reason to have none.
 (`cnpg_pg_settings_setting`) is dropped at the collector as static dead weight,
 so there is nothing to divide by. `max_connections` is 160, against at most
 two backend replicas of 68 connections each and about 23 for everything else
-([the connection budget](../k8s/cloudnative-pg/README.md)). The threshold, 80,
-was set when the ceiling was 100 and was not moved when it went to 160; move
-it with a baseline of the backends a stand holds, not from the ceilings.
+([the connection budget](../k8s/cloudnative-pg/README.md)). The threshold, 120,
+is three quarters of the ceiling (it was 80 while the ceiling was 100): both
+backend replicas near their pools (136) cross it, one does not. Move it with a
+baseline of the backends a stand holds, not from the ceilings.
 
 ## Access: SSO over a port-forward
 
