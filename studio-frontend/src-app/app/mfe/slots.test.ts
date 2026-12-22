@@ -177,6 +177,20 @@ describe('createSlotMounts', () => {
   });
 });
 
+interface PackageManifest {
+  /** The kit whose folder the package is in; null for the shell's own. */
+  kit: string | null;
+  entries?: Array<{ id: string }>;
+  extensions?: Array<{ id: string; domain: string; entry: string; presentation: { label: string; kit?: string } }>;
+}
+
+// Every MFE package's manifest, wherever listMfePackages finds it: the
+// shell's own and a kit's.
+const manifests: PackageManifest[] = listMfePackages(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'))
+  .map(({ dir, kit }) => ({ file: path.join(dir, 'mfe.json'), kit }))
+  .filter(({ file }) => existsSync(file))
+  .map(({ file, kit }) => ({ ...(JSON.parse(readFileSync(file, 'utf8')) as Omit<PackageManifest, 'kit'>), kit }));
+
 /**
  * Project › Overview's columns are slots of their own (a slot domain mounts
  * into one container): where a kit's block goes is the domain its manifest
@@ -184,17 +198,6 @@ describe('createSlotMounts', () => {
  */
 describe("the Overview's placements", () => {
   const overview = [SHELL_SLOTS.projectOverviewLead, SHELL_SLOTS.projectOverviewContent, SHELL_SLOTS.projectOverviewSide];
-  // Every MFE package's manifest, wherever listMfePackages finds it: the
-  // shell's own and a kit's.
-  const manifests = listMfePackages(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'))
-    .map(({ dir }) => path.join(dir, 'mfe.json'))
-    .filter((file) => existsSync(file))
-    .map(
-      (file) =>
-        JSON.parse(readFileSync(file, 'utf8')) as {
-          extensions?: Array<{ domain: string; presentation: { label: string } }>;
-        }
-    );
   const placed = (label: string) =>
     manifests
       .flatMap((m) => m.extensions ?? [])
@@ -212,5 +215,34 @@ describe("the Overview's placements", () => {
     expect(placed('Languages')).toEqual(['project.overview.side']);
     expect(placed('Deployments')).toEqual(['project.overview.side']);
     expect(placed('Team')).toEqual(['project.overview.side']);
+  });
+});
+
+/**
+ * The admin screens draw no kit's section themselves: each section is the
+ * contribution a kit's manifest makes to the screen's anchor. The domain id
+ * in that manifest is the only link, so a typo in it, or a contribution
+ * dropped from it, would take the section away with the screens' tests
+ * still green.
+ */
+describe("the admin screens' anchors", () => {
+  /** Each anchor's contributions: the kit whose package makes it, the kit it shows for, and whether its entry is the package's. */
+  const contributed = (domainId: string) =>
+    manifests.flatMap((m) =>
+      (m.extensions ?? [])
+        .filter((e) => e.domain === domainId)
+        .map((e) => ({
+          package: m.kit,
+          kit: e.presentation.kit,
+          entry: (m.entries ?? []).some((entry) => entry.id === e.entry),
+        }))
+    );
+
+  it.each([
+    { slot: SHELL_SLOTS.adminProfileConnections, kit: 'assistant' },
+    { slot: SHELL_SLOTS.adminObjectsContent, kit: 'components' },
+    { slot: SHELL_SLOTS.adminConnectionsContent, kit: 'delivery' },
+  ])('$slot.name has the contribution of the $kit kit', ({ slot, kit }) => {
+    expect(contributed(slot.domainId), slot.name).toEqual([{ package: kit, kit, entry: true }]);
   });
 });
