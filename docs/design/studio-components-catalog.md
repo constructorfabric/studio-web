@@ -1120,11 +1120,13 @@ reference.
 ### 3.7 Database schemas & tables
 
 This gear has no database: the catalogue is the graph (§3.1). Without the
-`graph` feature it is held in memory. The graph code — the node vocabulary
-(`catalog_graph/gts.rs`) and the store (`catalog_graph/sink.rs`) — is a shared
-root module, not part of this gear: studio-product keeps its two records in
-the same graph, each gear building its own sink and touching only its own node
-types.
+`graph` feature it is held in memory. The graph code is not part of this
+gear: the node vocabulary is the kits' shared crate
+(`kits/shared/catalog-graph`, `catalog_graph::gts`), and the store is the
+core's neutral one behind the catalogue-graph port
+(`studio-backend/src/catalog_graph`, `studio_kit_ports::catalog_graph`).
+studio-product keeps its two records in the same graph, each gear asking for
+its own store and touching only its own node types.
 
 ### 3.8 Deployment Topology
 

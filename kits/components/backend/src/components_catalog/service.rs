@@ -32,6 +32,9 @@ use studio_kit_ports::tasks::SyncReporter;
 /// ~1 request/second. One gear = one detail call, so this paces the whole sync.
 const THROTTLE: Duration = Duration::from_millis(250);
 
+// A component's snapshots go through the store's calls for records kept
+// apart from the catalogue, as the catalogue graph's vocabulary describes them.
+use catalog_graph::SnapshotsAndPreviews;
 pub(crate) use studio_kit_ports::catalog_graph::{CatalogNodeView, CatalogSink};
 #[cfg(test)]
 use studio_kit_ports::catalog_graph::{GraphNodeType, MemorySink};

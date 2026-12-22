@@ -13,7 +13,7 @@ mod admission; // organization limits: the admission port a creating gear asks, 
 mod api_contract; // the mechanical half of docs/api-conventions.md, as a ratchet
 mod assembly; // studio-assembly: the gears this process linked, its build, its session image
 mod audit; // the audit port: who did what, where and when, recorded through the audit kit's recorder
-mod catalog_graph; // the catalogue graph: node vocabulary + store, shared by the catalogue and the product
+mod catalog_graph; // the catalogue graph's stores, neutral: the kits' registrations name the types
 mod clone_outcomes; // how a clone of a project's source went: a core port its writers record through (#1071)
 mod composition; // which kits run in this deployment: the composition switch (ADR-0079 §5)
 mod config_overlay; // `--overlay <name>`: a file laid over the profile at start, e.g. `kit-gears` (ADR-0077 §2)

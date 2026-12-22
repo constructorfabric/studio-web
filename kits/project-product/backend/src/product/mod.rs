@@ -52,16 +52,16 @@ inventory::submit! {
 inventory::submit! {
     studio_kit_ports::catalog_graph::HeldNodeTypes {
         gear: "studio-product",
-        type_ids: &studio_kit_ports::catalog_graph::gts::PRODUCT_NODE_TYPES,
+        type_ids: &catalog_graph::gts::PRODUCT_NODE_TYPES,
         entities: &[
             (
-                studio_kit_ports::catalog_graph::gts::PROJECT_GEAR_REPO_TYPE,
+                catalog_graph::gts::PROJECT_GEAR_REPO_TYPE,
                 "project-gear-repository",
                 "Project Gear Repository",
                 "Where a project's gears live and new ones are written.",
             ),
             (
-                studio_kit_ports::catalog_graph::gts::PROJECT_PRODUCT_TYPE,
+                catalog_graph::gts::PROJECT_PRODUCT_TYPE,
                 "project-product",
                 "Project Product",
                 "The product a project composes out of gears, and what the engine said of it.",
@@ -73,7 +73,7 @@ inventory::submit! {
 /// This gear's documents as the inventory records them.
 fn inventory_entries() -> Vec<serde_json::Value> {
     use studio_kit_ports::gts_inventory::{BOOT_FAILS, TYPES_REGISTRY, entry};
-    studio_kit_ports::catalog_graph::gts::product_type_schemas()
+    catalog_graph::gts::product_type_schemas()
         .into_iter()
         .map(|s| entry(TYPES_REGISTRY, "studio-product", BOOT_FAILS, s))
         .collect()
@@ -206,7 +206,7 @@ impl Gear for StudioProductGear {
         }
         let registry = ctx.client_hub().get::<dyn TypesRegistryClient>()?;
         let results = registry
-            .register(studio_kit_ports::catalog_graph::gts::product_type_schemas())
+            .register(catalog_graph::gts::product_type_schemas())
             .await?;
         RegisterResult::ensure_all_ok(&results)?;
 

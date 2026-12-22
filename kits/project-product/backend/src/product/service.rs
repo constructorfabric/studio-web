@@ -27,8 +27,8 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::port::RepositoryTarget;
+use catalog_graph::gts::{self, GtsNode};
 use studio_kit_ports::catalog_graph::CatalogSink;
-use studio_kit_ports::catalog_graph::gts::{self, GtsNode};
 use studio_kit_ports::git_host::CreatedRepository;
 use studio_kit_ports::reach::Reached;
 use studio_kit_ports::repositories::{Repositories, RepositoryAccess};

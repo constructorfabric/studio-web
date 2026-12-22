@@ -2,8 +2,10 @@
 //! (ADR-0066 §8a), and how they move there: registered here, so the core's
 //! store names none of them
 //! (`studio_kit_ports::catalog_graph::{HeldNodeTypes, HeldRelations, HeldMoves}`).
+//! The types, the snapshots kept by day and what the first move left behind
+//! are the catalogue graph's vocabulary (`catalog_graph`).
 
-use studio_kit_ports::catalog_graph::gts as cgts;
+use catalog_graph::gts as cgts;
 use studio_kit_ports::catalog_graph::{
     HeldMoves, HeldNodeTypes, HeldRelations, ModelEntity, ModelRelation,
 };
@@ -175,18 +177,14 @@ inventory::submit! {
     }
 }
 
-/// The node types the first move into the model did not map: services were
-/// added to the catalogue after it, so a tenant it finished still has them in
-/// the graph store.
-const MOVED_ON_UPGRADE: [&str; 1] = [cgts::SERVICE_TYPE];
-
 inventory::submit! {
     HeldMoves {
         gear: GEAR,
-        // A component's daily field values go through the store's snapshot
-        // calls, read by component and day, not listed with the catalogue.
-        snapshot_type: Some(cgts::COMPONENT_SNAPSHOT_TYPE),
-        moved_on_upgrade: &MOVED_ON_UPGRADE,
+        // A component's daily field values are kept apart from the catalogue,
+        // read by component and day, not listed with it.
+        daily: Some(&cgts::SNAPSHOTS),
+        // Services were added after the first move into the model.
+        moved_on_upgrade: &catalog_graph::moves::MOVED_ON_UPGRADE,
     }
 }
 
@@ -205,9 +203,9 @@ mod tests {
         for s in SEARCHABLE {
             assert!(ENTITIES.iter().any(|e| e.1 == s), "{s}");
         }
-        for t in MOVED_ON_UPGRADE
+        for t in catalog_graph::moves::MOVED_ON_UPGRADE
             .into_iter()
-            .chain([cgts::COMPONENT_SNAPSHOT_TYPE])
+            .chain([cgts::SNAPSHOTS.type_id])
         {
             assert!(TYPE_IDS.contains(&t), "{t} is moved, so it is held here");
         }

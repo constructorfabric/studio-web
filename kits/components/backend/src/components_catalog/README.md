@@ -25,10 +25,12 @@ This README is what you need to work in the directory.
   sources stored on the server and walks the registry after them.
 - Repository access is a connection from [`../connectors`](../../../../../studio-backend/src/connectors); the
   graph is the same one the Project Git kit's studio-artifact-ingest ([`kits/project-git/backend/src/artifact_ingest`](../../../../../kits/project-git/backend/src/artifact_ingest)) writes to.
-  The node vocabulary and the store are
-  [`../catalog_graph`](../../../../../studio-backend/src/catalog_graph) (`gts.rs`, `sink.rs`), shared with
-  studio-product; this gear builds its own sink and touches only its own node
-  types. Without the `graph` feature the catalogue is held in memory.
+  The node vocabulary is the catalogue graph's crate
+  [`kits/shared/catalog-graph`](../../../../shared/catalog-graph) (`gts`, `moves`), shared with
+  studio-product; the store is the core's, through the catalogue-graph port
+  (`studio_kit_ports::catalog_graph::store`). This gear asks for its own store
+  and touches only its own node types. Without the `graph` feature the
+  catalogue is held in memory.
 - The Gearbox engine (gear facts from `gear.gdl`, the corpus checkout, the
   engine catalogue for the reference, completion) and a project's gear
   repository (for its code dependencies) are read through

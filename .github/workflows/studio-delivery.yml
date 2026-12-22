@@ -185,6 +185,8 @@ jobs:
               # and its kit.json is compiled in (kits/<slug>/).
               - 'kits/*/kit.json'
               - 'kits/*/backend/**'
+              # The crates the kits share, linked by kits' crates.
+              - 'kits/shared/**'
               - '!studio-backend/docker/graph-postgres/**'
               - 'rust-toolchain.toml'
               # The IDE bridge protocol: the core's ide_runtime_tests and the
@@ -308,7 +310,7 @@ jobs:
       # A kit's own crate keeps its tests (#1158); `cargo test` above runs
       # only the crates it names.
       - name: Test the kit crates
-        run: cargo test --locked -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit
+        run: cargo test --locked -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit -p catalog-graph
       - name: "Smoke: the assembly resolves its gears"
         run: |
           cargo run --locked --features theia-bridge -- --config config/dev.yaml --list-gears | tee gears.txt

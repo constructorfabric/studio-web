@@ -31,7 +31,7 @@ inventory::submit! {
 /// This gear's documents as the inventory records them: the catalogue
 /// graph's, in both registries.
 fn inventory_entries() -> Vec<serde_json::Value> {
-    use studio_kit_ports::catalog_graph::gts;
+    use catalog_graph::gts;
     use studio_kit_ports::gts_inventory::{BOOT_FAILS, GRAPH_STORAGE, TYPES_REGISTRY, entry};
     let gear = "studio-components-catalog";
     let mut out: Vec<serde_json::Value> = gts::type_schemas()
@@ -122,8 +122,9 @@ pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     out
 }
 
-/// The catalogue's node vocabulary lives beside the store it is written to.
-pub(crate) use studio_kit_ports::catalog_graph::gts;
+/// The catalogue's node vocabulary: the catalogue graph's, shared with the
+/// Project product kit (`catalog-graph`).
+pub(crate) use catalog_graph::gts;
 
 use std::sync::Arc;
 

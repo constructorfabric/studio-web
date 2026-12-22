@@ -9,7 +9,9 @@
 //! gear repositories), the repositories through `repositories::Repositories`,
 //! the connections through `connectors::ConnectionCatalog`, a roadmap's host
 //! through `git_host::SourceHosts`, its node store through `catalog_graph`,
-//! a kit's passport and the gears' claims through `kit_registry`. It names
+//! a kit's passport and the gears' claims through `kit_registry`. Its node
+//! vocabulary is the catalogue graph's, a crate the kits share
+//! (`kits/shared/catalog-graph`). It names
 //! no other kit's crate (Amendment 4): what it reads of another kit -- the
 //! product's gear writes and engine, the documents' capability vocabulary --
 //! comes through the ports' contracts, and an absent provider is no data.

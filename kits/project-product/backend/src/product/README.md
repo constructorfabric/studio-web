@@ -19,7 +19,8 @@ This README is what you need to work in the directory.
   are read in [`gearbox.rs`](gearbox.rs); Gearbox is off unless
   `STUDIO_GEARBOX_WORKDIR` is set (the chart's `backend.gearbox`).
 - One record per project, `project_product`, kept in the catalogue graph
-  through [`catalog_graph`](../../../../../studio-backend/src/catalog_graph); the old `project_gear_repo`
+  through the catalogue-graph port (`studio_kit_ports::catalog_graph::store`),
+  in the vocabulary of [`kits/shared/catalog-graph`](../../../../shared/catalog-graph); the old `project_gear_repo`
   is still read, and folded into the project's sources (ADR-0060). Their type
   ids keep the `gts.cf.studio.catalog.` prefix, because stored nodes carry them;
   this gear registers them (`catalog_graph::gts::product_type_schemas`).

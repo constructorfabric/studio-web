@@ -1,27 +1,41 @@
-//! The catalogue-graph port (ADR-0079 Amendment 4): the vocabulary every
-//! catalogue node and edge is written in ([`gts`]), the store's contract
-//! ([`CatalogSink`]) and the store a gear asks for ([`store`]).
+//! The catalogue-graph port (ADR-0079 Amendment 4): the store's contract
+//! ([`CatalogSink`]), the shapes it reads and writes ([`GtsNode`],
+//! [`GtsEdge`]), and the store a gear asks for ([`store`]).
 //!
-//! The components catalogue and the product keep their records in the
-//! catalogue graph; each reads and writes only the node types it owns, and
-//! names them with [`HeldNodeTypes`]. The
-//! stores behind the contract are the core's: graph-storage, and the
+//! The kits that keep records in the catalogue graph (the components
+//! catalogue and the product) write them in a vocabulary of their own: the
+//! node and edge types, their deterministic ids and schemas, and the records
+//! they keep apart from their nodes. It is the crate they share
+//! (`kits/shared/catalog-graph`), not this port's, and the stores name none of
+//! it: each gear says what the stores need to know through the registrations
+//! here. [`GraphVocabulary`] gives the graph store the types to register and
+//! list; [`HeldNodeTypes`] and [`HeldRelations`] give the model the types and
+//! relations each gear writes; [`HeldMoves`] says how they move into the model
+//! (which records are kept by day, which types a later version of the move
+//! carries); an [`Apart`] describes a type of records kept beside the nodes.
+//!
+//! The stores behind the contract are the core's: graph-storage, and the
 //! catalogue kept as domain objects and moved there tenant by tenant
-//! (ADR-0066 §8a), which keeps the types and relations each gear registers
-//! ([`HeldNodeTypes`], [`HeldRelations`]) and moves them as the gear says
-//! ([`HeldMoves`]). The core answers [`store`] once, with
+//! (ADR-0066 §8a). The core answers [`store`] once, with
 //! `inventory::submit! { CatalogStoresCore { store } }`; in a build that
 //! links no core it is a [`MemorySink`].
 //!
-//! Moved from the core's `catalog_graph` (which keeps the stores), #1201.
+//! Moved from the core's `catalog_graph` (which keeps the stores), #1201; the
+//! vocabulary moved on to the kits' shared crate in wave 3d of
+//! `docs/design/core-names-no-kit.md`.
 
 use std::sync::Arc;
 
+use serde_json::Value;
 use toolkit::client_hub::ClientHub;
 
-pub mod gts;
+mod nodes;
 mod sink;
 
+pub use nodes::{
+    GtsEdge, GtsNode, OWNED_NODE_FAMILY, STATIC_EDGE_FAMILY, graph_edge_type_id,
+    graph_node_type_id, leaf_type_id,
+};
 pub use sink::{CatalogNodeView, CatalogSink, GraphNodeType, MemorySink};
 
 /// A catalogue node type, the model type it becomes, and how it is named:
@@ -74,11 +88,12 @@ inventory::collect!(HeldRelations);
 /// upgrade.
 pub struct HeldMoves {
     pub gear: &'static str,
-    /// The node type the gear keeps through the store's snapshot calls
-    /// ([`CatalogSink::write_snapshots`], [`CatalogSink::snapshots`]) rather
-    /// than as nodes, if any: a list of nodes leaves it out, and a move
-    /// carries it through those calls.
-    pub snapshot_type: Option<&'static str>,
+    /// The records the gear keeps by day apart from its nodes
+    /// ([`Kept::Daily`]), if any: a list of nodes leaves their type out, and
+    /// a move carries them through the store's calls for records kept apart
+    /// ([`CatalogSink::write_apart`], [`CatalogSink::read_apart`]). Their
+    /// type is one of the gear's [`HeldNodeTypes`].
+    pub daily: Option<&'static Apart>,
     /// Node types the first version of the move left in the graph store. A
     /// tenant that version finished has these, and only these, moved on its
     /// next touch; a copy the model already holds is kept, since it may be
@@ -87,6 +102,61 @@ pub struct HeldMoves {
 }
 
 inventory::collect!(HeldMoves);
+
+/// One type of records a gear keeps beside its catalogue nodes but apart
+/// from them: a list of nodes leaves them out, nothing in one is embedded,
+/// and a read finds them by fields of their payload
+/// ([`CatalogSink::write_apart`], [`CatalogSink::read_apart`],
+/// [`CatalogSink::delete_apart`]). Described by the crate that defines the
+/// type, so the stores name none.
+#[derive(Debug)]
+pub struct Apart {
+    /// Their node type.
+    pub type_id: &'static str,
+    /// The payload field, a string, a read names a record's subject by.
+    pub subject: &'static str,
+    /// Where they are kept, and how a read finds them.
+    pub kept: Kept,
+    /// What the graph store calls one, made from its payload.
+    pub name: fn(&Value) -> String,
+}
+
+/// Where records kept apart live ([`Apart`]).
+#[derive(Debug, Clone, Copy)]
+pub enum Kept {
+    /// One subject's record of one day: a read asks for a range of days, of
+    /// one subject or of every one. Kept where the gear keeps its catalogue,
+    /// in the graph store or the model, and moved with it.
+    Daily {
+        /// The payload field, an integer, that holds the record's day.
+        day: &'static str,
+        /// The id the first version of the move into the model gave a record
+        /// it carried, made from the record's payload. Later versions write a
+        /// record under its own id; the ids the first one wrote stay
+        /// readable.
+        first_move_id: fn(&Value) -> String,
+    },
+    /// Kept in the graph store whatever the gear's storage: a large payload
+    /// (an image, say) that nothing reads through the model. Written one at a
+    /// time, read a small page at a time, and only the reading tenant's own.
+    InGraph,
+}
+
+/// A vocabulary of catalogue node and edge types as graph-storage keeps them,
+/// registered by the crate that defines it (`inventory::submit!`). Before a
+/// write the graph store registers every linked vocabulary's ontology
+/// entries in one batch, and a list of nodes reads every linked
+/// vocabulary's node types; the store names none of them.
+pub struct GraphVocabulary {
+    /// The node types a list of nodes reads: every one but the records kept
+    /// apart ([`Apart`]).
+    pub node_types: &'static [&'static str],
+    /// Its graph-storage ontology entries, every node and edge type, each
+    /// derived from its family ([`OWNED_NODE_FAMILY`], [`STATIC_EDGE_FAMILY`]).
+    pub schemas: fn() -> Vec<Value>,
+}
+
+inventory::collect!(GraphVocabulary);
 
 /// Which store a gear asks for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -134,6 +204,14 @@ mod tests {
             .unwrap()
     }
 
+    fn item(name: &str) -> GtsNode {
+        GtsNode {
+            type_id: "gts.cf.studio.example.item.v1~",
+            instance_id: format!("item-{name}"),
+            value: json!({ "name": name }),
+        }
+    }
+
     #[tokio::test]
     async fn without_a_core_an_own_tenant_store_keeps_tenants_apart() {
         let hub = Arc::new(ClientHub::new());
@@ -145,8 +223,9 @@ mod tests {
                 in_model: true,
             },
         );
-        let node = gts::gear_node("example", json!({ "name": "example" }));
-        sink.upsert(&in_tenant(1), &[node], &[]).await.unwrap();
+        sink.upsert(&in_tenant(1), &[item("example")], &[])
+            .await
+            .unwrap();
         assert_eq!(sink.list(&in_tenant(1), None).await.unwrap().len(), 1);
         assert!(sink.list(&in_tenant(2), None).await.unwrap().is_empty());
     }
@@ -158,8 +237,9 @@ mod tests {
             "studio-example",
             StoreChoice::default(),
         );
-        let node = gts::gear_node("example", json!({ "name": "example" }));
-        sink.upsert(&in_tenant(1), &[node], &[]).await.unwrap();
+        sink.upsert(&in_tenant(1), &[item("example")], &[])
+            .await
+            .unwrap();
         assert_eq!(sink.list(&in_tenant(2), None).await.unwrap().len(), 1);
     }
 }

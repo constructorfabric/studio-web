@@ -27,13 +27,17 @@
 //! - [`claims`]: the core's check of a kit's claimed write routes
 //!   ([`claims::RouteClaims`]), and whether a kit applies where a call acts
 //!   ([`claims::KitGate`]);
-//! - [`catalog_graph`]: the catalogue-graph port -- the vocabulary of
-//!   catalogue nodes ([`catalog_graph::gts`]), the store's contract
-//!   ([`catalog_graph::CatalogSink`]), the node types and relations each
-//!   gear writes ([`catalog_graph::HeldNodeTypes`],
-//!   [`catalog_graph::HeldRelations`]), what the core's model store moves
-//!   for a gear ([`catalog_graph::HeldMoves`]) and the store a gear
-//!   keeps its nodes in ([`catalog_graph::store`]), the core's;
+//! - [`catalog_graph`]: the catalogue-graph port -- the store's contract
+//!   ([`catalog_graph::CatalogSink`]) over the nodes and edges it keeps
+//!   ([`catalog_graph::GtsNode`], [`catalog_graph::GtsEdge`]) and the
+//!   records kept apart from them ([`catalog_graph::Apart`]), the types a
+//!   vocabulary gives the graph store ([`catalog_graph::GraphVocabulary`]),
+//!   the node types and relations each gear writes
+//!   ([`catalog_graph::HeldNodeTypes`], [`catalog_graph::HeldRelations`]),
+//!   what the core's model store moves for a gear
+//!   ([`catalog_graph::HeldMoves`]) and the store a gear keeps its nodes in
+//!   ([`catalog_graph::store`]), the core's. The vocabulary itself is the
+//!   kits' shared crate's (`kits/shared/catalog-graph`);
 //! - [`catalogue`]: the catalogue port -- the components a specification is
 //!   matched against and a project's code ([`catalogue::ComponentCatalog`]),
 //!   and the rule that says which source answers a component's field

@@ -846,6 +846,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "catalog-graph"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "cc"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2979,6 +2993,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "catalog-graph",
  "cf-gears-account-management",
  "cf-gears-account-management-sdk",
  "cf-gears-credstore",
@@ -6853,6 +6868,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "catalog-graph",
  "cf-gears-account-management",
  "cf-gears-account-management-sdk",
  "cf-gears-authn-resolver-sdk",

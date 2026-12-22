@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A kit acts only on the core's proof (ADR-0079 Amendment 3): no kit's
-// backend crate (kits/*/backend) makes an identity of its own. Outside its
+// backend crate (kits/*/backend), nor a crate the kits share (kits/shared/*),
+// makes an identity of its own. Outside its
 // tests a kit's code builds no `SecurityContext` (`SecurityContext::builder`,
 // `::anonymous`, a `SecurityContextBuilder`, a context deserialized from
 // data), takes no `Voucher` and vouches for nothing (`::vouch`): it hands on
@@ -200,9 +201,18 @@ function rsFiles(dir) {
   return out;
 }
 
-const found = new Map();
+// Every kit's backend crate, and every crate the kits share (kits/shared/*,
+// linked by kits' crates and held to the same rule).
+const crates = [];
 for (const kit of readdirSync(join(root, "kits")).sort()) {
-  const crate = join(root, "kits", kit, "backend");
+  if (kit === "shared") continue;
+  crates.push(join(root, "kits", kit, "backend"));
+}
+const shared = join(root, "kits", "shared");
+if (existsSync(shared)) for (const c of readdirSync(shared).sort()) crates.push(join(shared, c));
+
+const found = new Map();
+for (const crate of crates) {
   if (!existsSync(join(crate, "Cargo.toml"))) continue;
   for (const [file, test] of crateFiles(crate)) {
     if (test) continue;

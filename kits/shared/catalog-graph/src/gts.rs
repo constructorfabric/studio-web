@@ -1,12 +1,25 @@
-//! GTS identifiers, type schemas and node/edge model for the catalogue graph.
+//! GTS identifiers, type schemas and nodes of the catalogue graph.
 //!
 //! The catalog mirrors the artifact-ingest graph model but for a different
 //! domain: published crates ("gears") and their versions, pulled from
 //! crates.io. Instance ids are deterministic (uuid5 of a stable key), so a
 //! re-sync upserts the same nodes rather than duplicating them.
+//!
+//! The node and edge shapes and the graph-storage families are the port's
+//! (`studio_kit_ports::catalog_graph`), re-exported here; the types, their
+//! ids and schemas, and the records kept apart from the nodes
+//! ([`SNAPSHOTS`], [`SCREEN_PREVIEWS`]) are this vocabulary's. It registers
+//! itself with the graph store ([`GraphVocabulary`]), so the store names
+//! none of it.
 
 use serde_json::{Value, json};
+use studio_kit_ports::catalog_graph::{
+    Apart, GraphVocabulary, Kept, OWNED_NODE_FAMILY, STATIC_EDGE_FAMILY, graph_edge_type_id,
+    graph_node_type_id,
+};
 use uuid::Uuid;
+
+pub use studio_kit_ports::catalog_graph::{GtsEdge, GtsNode, leaf_type_id};
 
 /// Fixed namespace for uuid5 instance ids (studio gears catalog). Distinct from
 /// the artifact graph's namespace so the two never collide on a key.
@@ -63,7 +76,7 @@ pub const SERVICE_TYPE: &str = "gts.cf.studio.catalog.service.v1~";
 /// A node that describes a TYPE rather than an instance, which is unusual
 /// enough to say why. The types-registry is the catalogue of meaning and its
 /// studio documents are deliberately free-form, so a field schema cannot
-/// become `properties` there (see `super::field_schema`). Graph-storage is
+/// become `properties` there (see the Components kit's `field_schema`). Graph-storage is
 /// tenant-scoped, which is exactly what makes a schema overridable per tenant
 /// without inventing a second overlay mechanism. Keyed on the type it
 /// describes: one schema per type per tenant.
@@ -162,66 +175,25 @@ pub const REL_DECIDED: &str = "gts.cf.studio.catalog.decided.v1~";
 /// Every catalog relation type, for registering in the graph.
 pub const ALL_EDGE_TYPES: [&str; 3] = [REL_HAS_VERSION, REL_FOUND_IN, REL_DECIDED];
 
-/// The graph-storage families the catalog's types derive from. Catalog rows
-/// are *owned* nodes (the graph is where they live) joined by *static* edges
-/// (replaced wholesale by a re-sync).
-const OWNED_NODE_FAMILY: &str = "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~";
-const STATIC_EDGE_FAMILY: &str = "gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~";
-
-/// A GTS node to persist: type id, deterministic instance id, and payload.
-#[derive(Debug, Clone)]
-pub struct GtsNode {
-    pub type_id: &'static str,
-    pub instance_id: String,
-    pub value: Value,
-}
-
-/// A GTS edge to persist: type id and endpoint instance ids.
-#[derive(Debug, Clone)]
-pub struct GtsEdge {
-    pub type_id: &'static str,
-    pub from: String,
-    pub to: String,
-}
-
 /// The type id the graph-storage gear stores this type under.
 ///
 /// Graph-storage requires every producer type to derive from one of its
 /// families, and a derived type carries its ancestry in the identifier: our
 /// `gts.cf.studio.catalog.gear.v1~` becomes
 /// `gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.studio.catalog.gear.v1~`.
+/// Catalog rows are *owned* nodes (the graph is where they live) joined by
+/// *static* edges (replaced wholesale by a re-sync).
 pub fn graph_type_id(our_type: &str) -> String {
-    let leaf = our_type.strip_prefix("gts.").unwrap_or(our_type);
-    let family = if ALL_EDGE_TYPES.contains(&our_type) {
-        STATIC_EDGE_FAMILY
+    if ALL_EDGE_TYPES.contains(&our_type) {
+        graph_edge_type_id(our_type)
     } else {
-        OWNED_NODE_FAMILY
-    };
-    format!("{family}{leaf}")
-}
-
-/// The leaf of a graph-storage type id: the last `~`-segment, back in `gts.`
-/// form.
-///
-/// A derived id carries its ancestry —
-/// `gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.studio.catalog.gear.v1~`
-/// — and the leaf is the type itself, `gts.cf.studio.catalog.gear.v1~`. That
-/// is the id everything outside graph-storage names a type by, and the id the
-/// studio's per-type records are keyed on, so a type listed from the graph and
-/// a schema written for it meet on the same string. Unlike
-/// [`our_type_from_graph`], this works for any type, including the ones other
-/// gears (or another deployment) registered.
-pub fn leaf_type_id(graph_type: &str) -> String {
-    let body = graph_type.strip_prefix("gts.").unwrap_or(graph_type);
-    let leaf = body
-        .split('~')
-        .rfind(|segment| !segment.is_empty())
-        .unwrap_or(body);
-    format!("gts.{leaf}~")
+        graph_node_type_id(our_type)
+    }
 }
 
 /// Reverse of [`graph_type_id`]: map a graph-storage type id back to our
-/// `&'static` constant so a node read back keeps its typed identity.
+/// `&'static` constant so a node read back keeps its typed identity. Unlike
+/// [`leaf_type_id`], only for this vocabulary's node types.
 pub fn our_type_from_graph(graph_type: &str) -> Option<&'static str> {
     ALL_NODE_TYPES
         .into_iter()
@@ -326,7 +298,7 @@ const SCREEN_PREVIEW_DOC: (&str, &str, &str) = (
 
 /// The relation types as catalog entries. Registered alongside the nodes so
 /// the platform registry catalogs everything this gear puts in the graph (see
-/// `crate::gts_inventory`).
+/// the core's `gts_inventory`).
 const EDGE_TYPE_DOCS: [(&str, &str, &str); 3] = [
     (
         REL_HAS_VERSION,
@@ -485,6 +457,66 @@ pub fn graph_screen_preview_type_schema() -> Value {
         ],
     })
 }
+
+/// Every type of this vocabulary as graph-storage ontology entries: the node
+/// types, then the edge types. What the graph store registers in one batch
+/// before a write ([`GraphVocabulary`]).
+pub fn graph_schemas() -> Vec<Value> {
+    graph_node_type_schemas()
+        .into_iter()
+        .chain(graph_edge_type_schemas())
+        .collect()
+}
+
+inventory::submit! {
+    GraphVocabulary {
+        node_types: &ALL_NODE_TYPES,
+        schemas: graph_schemas,
+    }
+}
+
+/// A snapshot's node name: which component, which day.
+fn snapshot_name(value: &Value) -> String {
+    let part = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
+    format!("{} @ {}", part("component"), part("date"))
+}
+
+/// A screen preview's node name: which component, which screen, which commit.
+fn preview_name(value: &Value) -> String {
+    let part = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
+    format!(
+        "{} {} @ {}",
+        part("component"),
+        part("route"),
+        part("commit")
+    )
+}
+
+/// The components' snapshots ([`COMPONENT_SNAPSHOT_TYPE`]), kept apart from
+/// the catalogue's nodes: one component's of one day, read by the component
+/// and a range of days, and kept where the catalogue is (the graph store or
+/// the model), moving with it. The first move into the model gave one it
+/// carried the id [`crate::moves::first_move_snapshot_id`] makes.
+pub static SNAPSHOTS: Apart = Apart {
+    type_id: COMPONENT_SNAPSHOT_TYPE,
+    subject: "component",
+    kept: Kept::Daily {
+        day: "day",
+        first_move_id: crate::moves::first_move_snapshot_id,
+    },
+    name: snapshot_name,
+};
+
+/// The screens' previews ([`SCREEN_PREVIEW_TYPE`]), kept apart from the
+/// catalogue's nodes and in the graph store whatever the catalogue's storage:
+/// a picture is not a catalogue object (nothing reads it through the model,
+/// and it carries its image). Read by the component.
+pub static SCREEN_PREVIEWS: Apart = Apart {
+    type_id: SCREEN_PREVIEW_TYPE,
+    subject: "component",
+    kept: Kept::InGraph,
+    name: preview_name,
+};
 
 /// The relation types as graph-storage ontology entries.
 pub fn graph_edge_type_schemas() -> Vec<Value> {

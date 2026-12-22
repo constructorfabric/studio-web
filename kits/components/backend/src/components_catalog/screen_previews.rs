@@ -22,7 +22,10 @@ use serde_json::{Value, json};
 use toolkit_security::SecurityContext;
 
 use super::gts::{self, GtsNode};
+// A picture is kept apart from the catalogue, as the catalogue graph's
+// vocabulary describes it.
 use super::service::CatalogService;
+use catalog_graph::SnapshotsAndPreviews;
 
 /// The largest picture kept, decoded.
 pub(crate) const MAX_IMAGE_BYTES: usize = 512 * 1024;

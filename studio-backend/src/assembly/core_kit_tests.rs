@@ -184,6 +184,50 @@ fn a_kit_crate_names_only_the_ports() {
     }
 }
 
+/// A crate the kits share (`kits/shared/<crate>`, the catalogue graph's
+/// vocabulary among them) is held to a kit crate's rule: it reaches the core
+/// only through `studio-kit-ports`. The core does not depend on one: what it
+/// needs of one it reads through a port's registrations.
+#[test]
+fn a_crate_the_kits_share_names_only_the_ports_and_the_core_names_none() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let without_comments = |text: &str| -> String {
+        text.lines()
+            .map(|l| l.split('#').next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let core = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(
+        !without_comments(&core).contains("kits/shared/"),
+        "the core depends on no crate the kits share"
+    );
+    let shared = root.join("../kits/shared");
+    let crates: Vec<std::path::PathBuf> = std::fs::read_dir(&shared)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("Cargo.toml").is_file())
+        .collect();
+    assert!(
+        crates.iter().any(|c| c.ends_with("catalog-graph")),
+        "kits/shared/catalog-graph is a crate the kits share"
+    );
+    for krate in crates {
+        let manifest = std::fs::read_to_string(krate.join("Cargo.toml")).unwrap();
+        let manifest = without_comments(&manifest);
+        assert!(
+            !manifest.contains("cf-studio-backend")
+                && !manifest.contains("/backend\"")
+                && manifest.contains("studio-kit-ports"),
+            "{}: a crate the kits share depends on studio-kit-ports, never on \
+             cf-studio-backend nor a kit's crate",
+            krate.display()
+        );
+    }
+}
+
 /// A folder in a kit's `backend/` is a kit's gear: listed in [`KIT_GEARS`],
 /// and declared once, in `lib.rs`, by its path.
 #[test]

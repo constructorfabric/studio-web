@@ -3,8 +3,9 @@
 # #1201).
 #
 # A crate of its own, as the other kits' are: it depends on the kits' ports
-# (`studio-kit-ports`) and on external crates only, never on
-# cf-studio-backend nor on another kit's crate. Until the kit has its own
+# (`studio-kit-ports`), on the catalogue graph's vocabulary the kits share
+# (`catalog-graph`, `kits/shared/catalog-graph`) and on external crates only,
+# never on cf-studio-backend nor on another kit's crate. Until the kit has its own
 # repository the Studio backend links it by path (studio-backend/Cargo.toml,
 # src/registered_gears.rs) and its Cargo.lock records every version this crate
 # resolves to. A path dependency that is not a workspace member gets no
@@ -36,6 +37,8 @@ test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", 
 
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+# The catalogue graph's vocabulary, shared with the Components kit.
+catalog-graph = { path = "../../shared/catalog-graph" }
 
 anyhow = "1"
 async-trait = "0.1"

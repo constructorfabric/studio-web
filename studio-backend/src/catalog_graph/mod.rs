@@ -1,14 +1,20 @@
 //! The catalogue graph's stores: graph-storage and the catalogue kept as
 //! domain objects, behind the catalogue-graph port
-//! (`studio_kit_ports::catalog_graph`), which holds the vocabulary of
-//! catalogue nodes (`gts`), the store's contract and the in-memory store.
+//! (`studio_kit_ports::catalog_graph`), which holds the store's contract and
+//! the in-memory store.
 //!
-//! Shared code, not a gear. `studio-components-catalog` and `studio-product`
-//! both keep records here, each through the port's `store`; each registers
-//! the types-registry schemas of the node types it owns
-//! (`gts::type_schemas`, `gts::product_type_schemas`) and reads and writes
-//! only those.
+//! Shared code, not a gear, and a neutral store: it names no type. A gear
+//! keeps records here through the port's `store`, registers the types-registry
+//! schemas of the node types it owns and reads and writes only those. What
+//! the stores need of the types -- which ones the graph store registers and
+//! lists, which ones the model keeps for which gear, the records kept apart
+//! from the nodes and how they move -- they read from the port's
+//! registrations ([`held`]), which the kits and the vocabulary they share
+//! submit.
 
+#[cfg(test)]
+mod fixtures;
+mod held;
 mod model_sink;
 #[cfg(test)]
 mod model_sink_tests;
