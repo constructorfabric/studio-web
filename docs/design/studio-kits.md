@@ -1597,9 +1597,10 @@ Issue #1201 (wave 3 of #1197). `kits/org-costs/`: `kit.json`, the
   registered one. The vocabulary (`UsageRecord`, `Payer`, `Source`,
   `TokenCounts`, `Runtime`, `SESSION_ITEM`) and the `UsageRecorder` trait are
   the same port's, so switching Costs off keeps the core starting and its
-  gears metering into nothing. The `cost.view` and
-  `cost.manage` privileges and the two metadata types in `config/*.yaml`
-  stay core configuration.
+  gears metering into nothing. The kit declares the `cost.view` and
+  `cost.manage` privileges (`studio_kit_ports::access::Privilege`, §3.31),
+  so the core offers and seeds them only while it is on; the two metadata
+  types in `config/*.yaml` stay core configuration.
 - **What the kit uses of the core**, all through `studio-kit-ports` 0.2.0:
   `metering` (the recorder it registers, the `CostMeter` the metrics board
   reads), `overview` (the Spend block, `OverviewBlock`; moved out of
@@ -2727,11 +2728,12 @@ kit's `mfe/` (§3.24).
   `test-support` feature, turned on from the Studio backend's
   dev-dependencies, so CI tests `project-product-kit` beside the backend.
   The ownership tests answer the rule from a table behind the repository
-  port; the rule is the core's and tested there. Three checks stay in the
+  port; the rule is the core's and tested there. Two checks stay in the
   core and read the crate: the model snapshot and the kits' claims through
-  `catalog_graph::needs_of("studio-product")`, the held metadata through
-  `project_product_kit::product::EXPLANATIONS_METADATA_TYPE`, and the role
-  ladder through `EXPLAIN_PRIVILEGE`.
+  `catalog_graph::needs_of("studio-product")`, and the held metadata through
+  `project_product_kit::product::EXPLANATIONS_METADATA_TYPE`. The role
+  ladder's check went to the kit (wave 3a, §3.31): the kit declares
+  `EXPLAIN_PRIVILEGE` for administrators, and its own test says so.
 
 ### 3.31 The core names no kit
 
@@ -2819,7 +2821,11 @@ The waves, in short (the details are in
      component, snapshot and preview vocabulary goes into a shared
      `catalog-graph` crate that components and product link; the old v1→v2
      ids stay readable;
-   - privileges declared by kits; the official shelf as data; CI options
+   - privileges declared by kits (done, 3a: each kit declares the
+     privileges its gears ask through `studio_kit_ports::access::Privilege`,
+     and the core composes the catalogue and the seeded ladder from its own
+     and the switched-on kits'; a switched-off kit contributes nothing);
+     the official shelf as data; CI options
      such as `gitea-actions` registered by kits (ADR-0090); the metrics
      field `insight` renamed to `repository_metrics`, the old name kept as
      an alias.

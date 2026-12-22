@@ -344,7 +344,7 @@ it exists because the alternative was that composition in every portal.
 | `DELETE` | `/studio-organizations/v1/workspaces?workspace_id=` | Delete a workspace (`people.manage`); `NOT_EMPTY` while it holds projects, unless `cascade=true` | unstable |
 | `DELETE` | `/studio-organizations/v1/projects?project_id=` | Delete a project (`people.manage`): its IDE sessions end, then its tenant; repositories and cluster namespaces stay | unstable |
 | `GET` | `/studio-organizations/v1/capabilities` | Whether a person may create an organization here | stable |
-| `GET` | `/studio-organizations/v1/access-catalogue` | Every privilege id the PDP understands, and the seeded role ladder; no labels | stable |
+| `GET` | `/studio-organizations/v1/access-catalogue` | Every privilege id the PDP understands, the core's and the switched-on kits', and the seeded role ladder; no labels for the core's, the kits' own words for theirs (`kit_privileges`, optional) | stable |
 | `GET` | `/studio-organizations/v1/rollups` | The portfolio, or one workspace or project; every count nullable | stable |
 | `GET` | `/studio-organizations/v1/overview?organization_id=` | One organization for its leaders: needs, spend vs last month, workspaces worst first, money, stuck work, idle people | unstable |
 | `GET` | `/studio-organizations/v1/logo?organization_id=` | Its logo, read as the caller; 404 when none | unstable |

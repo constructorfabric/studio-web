@@ -145,7 +145,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `sb/src/connectors/assembly_service.rs:7-10,147` | `gears-matcher/v1` contract | B | from the kit's `assembly_strategy` | S | – |
 | `sb/src/registered_gears.rs:26-48` | `use <kit>_kit as _;` ×20 | B | delete (`linked_kits.rs` already links them) | S | – |
 | `sb/src/studio_session/service.rs:638-645` | assistant's `/studio-llm/...` route and env | B | a "session env" port filled by the assistant kit | S | – |
-| `sb/src/access_config.rs:53-84`, `M/admin-mfe/src/model/access.ts:76-87` | `document.*`, `component.registry`, `environment.manage`, `cost.*` | B | kits declare privileges; the ladder is composed from them | M | – |
+| ~~`sb/src/access_config.rs:53-84`, `organizations/ci.rs:39`, `M/admin-mfe/src/model/access.ts:76-87`~~ | `document.*`, `component.registry`, `environment.manage`, `cost.*` | B | **done** (wave 3a): each kit declares the privileges its gears ask (`studio_kit_ports::access::Privilege`); the core composes the catalogue and the seeded ladder from its own and the switched-on kits' declarations, and a switched-off kit contributes nothing; who may choose the CI is the delivery kit's registration (`org::CiPrivilege`); the admin MFE names a kit's privilege in the words the access catalogue's `kit_privileges` carry | M | – |
 | `sb/src/organizations/status.rs:178-430,634-720`, `project_path.rs:50-60,350-380`, `rest.rs:1846-1890`, `kit_registry/manifest.rs:234` | path steps, signals and stages of 5 kits | B (was D→B) | kits contribute step, signal and stage through `StatusContributor`/`ProjectKitParts`; the core only assembles them (§2.5) | L | – |
 | `sb/src/organizations/rollups.rs:64,176,429-470`, `overview.rs:215-331`, `rest.rs:1204-1513` | `spec_finding`, `open_findings`, `phase` columns | B | kit-contributed columns (`RowSignals`), as the path steps (§2.5) | M | – |
 | `sb/src/organizations/metrics.rs:308-330,528` | DTO field `insight`; costs | B (was D) | rename `insight` to `repository_metrics`, keeping `insight` as an alias (C) (§2.5) | S | – |
@@ -171,7 +171,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `api_contract/events.rs:256-300` | `ide_kit::kinds` (compiled whatever the kit's features since wave 2b), `project_specs_kit::review_event_kinds` | B | kits register event kinds | S |
 | `lib.rs:520-621` (`REST_MODULES`) | `include_str!` of 22 kit `rest.rs` | B | walk `kits_layout::rust_source_roots` | S |
 | `mcp/tools_order.txt`, `mcp/mod.rs:274,304` | about 150 kit tools | B | core list = core gears; kit tools checked against kit.json `mcp_tools` | S |
-| `access_config.rs:993`, `studio_authz_plugin/mod.rs:2041`, `organizations/kit_records.rs:250-274`, `connectors/gts.rs:274`, `connectors/service.rs:3285`, `domain_model/core_layer.rs:835`, `gts_inventory.rs:560-580` | kit constants in core tests | B | fixture ids, or move to the kit | S |
+| `studio_authz_plugin/mod.rs:2041`, `organizations/kit_records.rs:250-274`, `connectors/gts.rs:274`, `connectors/service.rs:3285`, `domain_model/core_layer.rs:835`, `gts_inventory.rs:560-580` | kit constants in core tests | B | fixture ids, or move to the kit (`access_config.rs`'s are done, wave 3a: fixture ids, and the product kit checks its own privilege) | S |
 | about 40 files (`composition_tests.rs:22-40`, `kit_registry/*_tests.rs`, `user_profile/inbox_tests.rs`, `model_sink_tests.rs`, golden `*.kit.gdl`) | the real built-in kit set | B | fake-kit fixtures (`kit_registry::testing` through `LinkedKit`) | L |
 | `sb/Cargo.toml:345-367` | six kits' test-support as dev-dependencies | B | each kit tests itself (workspace) | S |
 
@@ -275,7 +275,27 @@ Taken on 2026-12-21; each D item above shows what it became.
      end-to-end test of the delivery kit's Research client against the
      emulator is `kits/constructor-research/e2e`. The wire is unchanged.
 3. **Ports for the larger B items** (all decided):
-   - 3a: privileges from kits;
+   - 3a: privileges from kits. Landed on 2026-12-22: each kit declares
+     the privileges its gears ask, with where each stands in the
+     catalogue, the seeded roles that hold it and what a screen calls it
+     (`studio_kit_ports::access::Privilege`, ports 0.3.0, not yet tagged).
+     The core keeps its own thirteen and composes the catalogue and the
+     seeded ladder from them and the declarations of the kits that are
+     switched on; two kits that ask one privilege (`document.edit`:
+     project-specs and ide; `component.registry`: components and
+     project-product) both declare it, alike. Who may choose the
+     organization's CI is the privilege the delivery kit registers
+     (`org::CiPrivilege`); with no such kit on, the owner and a platform
+     administrator. With every kit on, the privilege ids, their order, the
+     seeded roles (the editor's now listed in catalogue order), the PDP's
+     decisions and the CI choice are unchanged; the access catalogue gained
+     an optional `kit_privileges`, the kits' words for their privileges,
+     which the admin MFE shows in place of its own copy. A switched-off kit
+     contributes nothing: its privileges are neither offered nor seeded,
+     and an organization seeded while it was off keeps the roles it has
+     when the kit is switched on, as with a privilege a later release adds.
+     So the Glasshouse edition, which runs neither components nor
+     project-product, no longer offers `component.registry`.
    - 3b: status, path and rollups contributed by kits;
    - 3c: the official shelf as data;
    - 3d: catalog_graph split into the core's neutral store and a shared
