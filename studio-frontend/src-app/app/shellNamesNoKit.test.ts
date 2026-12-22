@@ -38,6 +38,7 @@ import path from "node:path";
 import { listKitManifests, listMfePackages } from "../../scripts/lib/kits-layout.mjs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { stringLiterals } from "@frontx-test-utils/sourceText";
 
 const SRC_APP = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -239,30 +240,16 @@ function coreFiles(): string[] {
   return out.sort();
 }
 
-const blankOut = (s: string): string => s.replace(/[^\n]/g, " ");
-
 /**
- * The file's string literals, comments aside. A template literal gives each
- * part between its `${…}` on its own, so a route after an expression starts
- * a part.
+ * The file's string literals, comments aside: a JSON file's strings, and a
+ * source's as its parser reads them (`stringLiterals`), so a `/*` inside a
+ * string hides none of the code after it. A template literal gives each part
+ * between its `${…}` on its own, so a route after an expression starts a
+ * part.
  */
-function literals(text: string, json: boolean): string[] {
-  let code = text;
-  if (!json) {
-    code = code
-      .replace(/\/\*[\s\S]*?\*\//g, blankOut)
-      .replace(
-        /(^|[^:'"`\\])(\/\/.*)$/gm,
-        (_m, before: string, comment: string) => before + blankOut(comment),
-      );
-  }
-  const out: string[] = [];
-  const re = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g;
-  for (let m = re.exec(code); m; m = re.exec(code)) {
-    if (m[3] !== undefined) out.push(...m[3].split(/\$\{[^}]*\}/));
-    else out.push(m[1] ?? m[2] ?? "");
-  }
-  return out;
+function literals(file: string, text: string): string[] {
+  if (!file.endsWith(".json")) return stringLiterals(file, text);
+  return [...text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((m) => m[1]);
 }
 
 const NAME_PART = /[A-Za-z0-9_-]/;
@@ -297,7 +284,7 @@ function countIn(literal: string, text: string, form: Form): number {
 function scan(names: Map<string, Needle>): Map<string, number> {
   const found = new Map<string, number>();
   for (const file of coreFiles()) {
-    const lits = literals(fs.readFileSync(path.join(FRONTEND, file), "utf8"), file.endsWith(".json"));
+    const lits = literals(file, fs.readFileSync(path.join(FRONTEND, file), "utf8"));
     for (const literal of lits) {
       for (const [text, { form }] of names) {
         const n = countIn(literal, text, form);
@@ -369,8 +356,14 @@ describe("the core's frontend names no kit (ADR-0079)", () => {
     expect(names.has("studio-tasks")).toBe(false);
     // Literals are read, a kit's token in code but not in a comment, and a
     // template's parts apart.
-    expect(literals("const a = 'space'; // 'ide'", false)).toEqual(["space"]);
-    expect(literals("const u = `${base}/space?x`;", false)).toEqual(["", "/space?x"]);
+    expect(literals("a.ts", "const a = 'space'; // 'ide'")).toEqual(["space"]);
+    expect(literals("a.ts", "const u = `${base}/space?x`;")).toEqual(["", "/space?x"]);
+    // A glob's `/*` starts no comment that would hide the code after it, up
+    // to the next `*/` (main.tsx's kit pattern did).
+    expect(
+      literals("a.tsx", "glob('../kits/*/shell/src/index.ts');\nconst k = 'project-git';\nconst p = <p>it's</p>; /** 'ide' */"),
+    ).toEqual(["../kits/*/shell/src/index.ts", "project-git"]);
+    expect(literals("a.json", '{ "route": "/space" }')).toEqual(["route", "/space"]);
     expect(countIn("/studio-llm/x", "studio-llm", "token")).toBe(1);
     expect(countIn("/studio-llm-proxy/v1", "studio-llm", "token")).toBe(0);
     expect(countIn("the ide", "ide", "exact")).toBe(0);

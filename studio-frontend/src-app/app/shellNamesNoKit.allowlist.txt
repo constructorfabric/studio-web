@@ -52,6 +52,7 @@ src-app/mfe_packages/organization-mfe/src/inbox/model.ts review-requests        
 src-app/mfe_packages/organization-mfe/src/inbox/types.ts pull-requests                              1
 src-app/mfe_packages/organization-mfe/src/inbox/types.ts review-requests                            1
 src-app/mfe_packages/organization-mfe/src/overview/model.ts finding                                 1
+src-app/mfe_packages/organization-mfe/src/overview/model.ts repositories                            1  # C: the plural in a sentence ("3 repositories cannot sync"), not the kit's screen
 src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx pull-requests               1
 src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx review-requests             1
 src-app/mfe_packages/organization-mfe/src/screens/overview/OverviewScreen.tsx /infrastructure       2

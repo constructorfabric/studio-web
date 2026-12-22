@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { moduleSpecifiers } from "@frontx-test-utils/sourceText";
 import { listKitLibraries, listMfePackages } from "../../scripts/lib/kits-layout.mjs";
 
 const SRC_APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,21 +50,8 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** The source without its comments, so a doc's example is not an import. */
-const code = (source: string): string =>
-  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
-
-/**
- * What a source imports, by specifier: `from`, a side-effect `import`,
- * `import()`, `require()`, and what a test mocks or reads through
- * (`vi.mock`, `vi.importActual`).
- */
-const specifiersOf = (source: string): string[] =>
-  [
-    ...code(source).matchAll(
-      /\b(?:from|import|require|mock|doMock|importActual|importMock)\s*\(?\s*['"]([^'"\n]+)['"]/g,
-    ),
-  ].map((m) => m[1]);
+/** What a file imports, by specifier, read by a parser: a comment's example is no import. */
+const specifiersOf = (file: string): string[] => moduleSpecifiers(file, fs.readFileSync(file, "utf8"));
 
 /** Every kit's slug and the kits its kit.json requires. */
 function kitRequires(): Map<string, Set<string>> {
@@ -129,7 +117,7 @@ function outOfRule(): string[] {
 
   for (const dir of CORE_DIRS) {
     for (const file of walk(path.join(FRONTEND, dir))) {
-      for (const specifier of specifiersOf(fs.readFileSync(file, "utf8"))) {
+      for (const specifier of specifiersOf(file)) {
         const target = packageOf(specifier, packages)?.name ?? kitFolderOf(specifier, kits);
         if (target) found.add(`${rel(file)} ${target}`);
       }
@@ -139,7 +127,7 @@ function outOfRule(): string[] {
   for (const own of packages) {
     const requires = kits.get(own.kit) ?? new Set<string>();
     for (const file of walk(own.dir)) {
-      for (const specifier of specifiersOf(fs.readFileSync(file, "utf8"))) {
+      for (const specifier of specifiersOf(file)) {
         const target = packageOf(specifier, packages);
         if (!target || target.kit === own.kit || requires.has(target.kit)) continue;
         found.add(`${rel(file)} ${target.name}`);
@@ -155,6 +143,28 @@ describe("who imports a kit's package", () => {
 
   it("finds the kits' packages it holds the imports to", () => {
     expect(kitPackages().length).toBeGreaterThan(0);
+  });
+
+  it("reads every import in code, past a `/*` in a string, and none in a comment", () => {
+    // A glob's `/*` is no comment: a pattern that took it for one dropped
+    // the code after it, up to the next `*/` (main.tsx's kit pattern).
+    expect(moduleSpecifiers("probe.ts", "glob('a/*'); import('x'); /** d */")).toEqual(["x"]);
+    expect(
+      moduleSpecifiers(
+        "probe.tsx",
+        [
+          "contributeKits(import.meta.glob('../../../kits/*/shell/src/index.ts', { eager: true }));",
+          "const re = /['\"]\\/\\*/;",
+          "const el = <p>it's /* not a comment</p>;",
+          "import a from '@constructor-studio/a-mfe';",
+          "export * from './b';",
+          "type C = typeof import('./c');",
+          "vi.mock('./d', async () => ({ ...(await vi.importActual<object>('./e')) }));",
+          "const f = require('./f');",
+          "/** import g from './g'; */ // import('./h')",
+        ].join("\n"),
+      ),
+    ).toEqual(["../../../kits/*/shell/src/index.ts", "@constructor-studio/a-mfe", "./b", "./c", "./d", "./e", "./f"]);
   });
 
   it("imports one only from its own kit, a kit that requires it, or a listed line", () => {
