@@ -37,6 +37,12 @@ pub const LEDGER_TYPE: &str =
 /// [`SpaceCatalogue`] reads and keeps.
 pub const PROVISIONER_SECRET_REF: &str = "studio-installation-git-provisioner";
 
+/// The credstore reference of the token organizations' CI runners are
+/// provisioned with on their cluster (ADR-0090 §5): the bootstrap deployer's,
+/// set by a platform administrator and held by the platform's root. Kept and
+/// read only through [`SpaceCatalogue`], never answered by a route.
+pub const RUNNER_CLUSTER_SECRET_REF: &str = "studio-ci-runner-cluster-token";
+
 /// A request waiting for a platform administrator.
 pub const STATUS_PENDING: &str = "pending";
 /// Approved; the space is being made.
@@ -273,7 +279,9 @@ pub struct CatalogueConnection {
 /// What it reaches is what a Git space provider needs and nothing else. It
 /// answers only while a [`GitSpaceProvider`] is registered and its kit runs
 /// in this deployment; it reads and writes one ledger ([`LEDGER_TYPE`]) and
-/// one platform secret ([`PROVISIONER_SECRET_REF`]); it sees the platform's
+/// the provider's platform secrets ([`PROVISIONER_SECRET_REF`], the runner
+/// cluster's token [`RUNNER_CLUSTER_SECRET_REF`], each organization's runner
+/// registration and hook secret); it sees the platform's
 /// connections of the provider's own kind ([`GitSpaceProvider::provider`])
 /// only; and it reaches an organization only through the core's proof that
 /// the organization was reached ([`Reached`]: the owner's or a platform
@@ -328,6 +336,20 @@ pub trait SpaceCatalogue: Send + Sync + 'static {
 
     /// Keep the provisioning token, replacing it.
     async fn keep_provisioner_secret(&self, value: &str) -> anyhow::Result<()>;
+
+    /// The runner cluster's token ([`RUNNER_CLUSTER_SECRET_REF`]) the
+    /// platform's root keeps in credstore; `None` when none is kept.
+    /// Provided as unavailable.
+    async fn runner_cluster_token(&self) -> anyhow::Result<Option<String>> {
+        anyhow::bail!("the runner cluster's token is unavailable")
+    }
+
+    /// Keep the runner cluster's token, replacing it; `None` removes it (and
+    /// is done when none is kept). Provided as unavailable.
+    async fn keep_runner_cluster_token(&self, value: Option<&str>) -> anyhow::Result<()> {
+        let _ = value;
+        anyhow::bail!("the runner cluster's token is unavailable")
+    }
 
     /// The name of the organization `reached` reached; `None` when it is no
     /// organization.

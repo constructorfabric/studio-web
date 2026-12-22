@@ -55,6 +55,12 @@ impl Backing for ServiceBacking {
     async fn keep_runner_registration(&self, org: &Reached, token: &str) -> anyhow::Result<()> {
         self.catalogue()?.keep_runner_registration(org, token).await
     }
+    async fn runner_cluster_token(&self) -> anyhow::Result<Option<String>> {
+        self.catalogue()?.runner_cluster_token().await
+    }
+    async fn keep_runner_cluster_token(&self, value: Option<&str>) -> anyhow::Result<()> {
+        self.catalogue()?.keep_runner_cluster_token(value).await
+    }
     async fn reconcile_hook(
         &self,
         reached: &Reached,

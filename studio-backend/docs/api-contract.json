@@ -302,6 +302,20 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-gitea/v1/runner-settings",
+      "operation_id": "studio_gitea.delete_ci_runner_settings",
+      "tag": "StudioConnectors",
+      "summary": "Clear the stored runner settings and the runner cluster's token.",
+      "authenticated": true,
+      "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-gitea/v1/runners",
       "operation_id": "studio_gitea.delete_ci_runner",
       "tag": "StudioConnectors",
@@ -3519,6 +3533,22 @@
         "400",
         "401",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-gitea/v1/runner-settings",
+      "operation_id": "studio_gitea.get_ci_runner_settings",
+      "tag": "StudioConnectors",
+      "summary": "Read the cluster and images organizations' CI runners are provisioned with.",
+      "authenticated": true,
+      "responses": [
+        "CiRunnerSettingsDto"
+      ],
+      "errors": [
+        "401",
+        "403",
         "500"
       ]
     },
@@ -10478,6 +10508,24 @@
         "401",
         "403",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-gitea/v1/runner-settings",
+      "operation_id": "studio_gitea.update_ci_runner_settings",
+      "tag": "StudioConnectors",
+      "summary": "Store the cluster and images organizations' CI runners are provisioned with.",
+      "authenticated": true,
+      "request": "CiRunnerSettingsBody",
+      "responses": [
+        "CiRunnerSettingsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "500"
       ]
     },

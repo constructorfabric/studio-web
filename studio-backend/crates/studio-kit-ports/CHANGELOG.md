@@ -13,6 +13,8 @@ kit pins too.
 
 ## [Unreleased]
 
+- Added `git_space::RUNNER_CLUSTER_SECRET_REF` and `SpaceCatalogue::runner_cluster_token` / `SpaceCatalogue::keep_runner_cluster_token` (provided as unavailable): the token of the cluster organizations' CI runners are provisioned on, set by a platform administrator in Studio and kept in credstore by the platform's root, write-only (ADR-0090 §5). An addition.
+
 ## [0.3.0]
 
 - Added `events::PublishedKinds` and `events::published_kinds`: the kinds a kit's gear publishes under one prefix, registered by its crate whatever its features. The core's check of the events catalogue reads every registration and names no producer; nothing reads them at run time.
