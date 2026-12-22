@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 /** Named, single-outlet placements owned by the host. */
 export type KitContentSlotName =
@@ -23,6 +23,13 @@ export const KIT_CONTENT_SLOT_EVENT = 'studio:kit-content-slot';
  */
 export const KIT_CONTENT_CHANGED_EVENT = 'studio:kit-content-changed';
 
+/**
+ * Said by the host at an anchor: how many contributions show there now
+ * (`{ count }`), each time that changes. Not bubbling: only the anchor hears
+ * it, and draws its `empty` where none does.
+ */
+export const KIT_CONTENT_SHOWN_EVENT = 'studio:kit-content-shown';
+
 export interface KitContentSlotProps {
   name: KitContentSlotName;
   /**
@@ -31,22 +38,38 @@ export interface KitContentSlotProps {
    * The first value says nothing: a contribution reads when it mounts.
    */
   revision?: number;
+  /**
+   * What the screen says where no contribution shows at the anchor, as the
+   * host tells it: a line naming no kit. Nothing is drawn while the host has
+   * not said, so a screen outside the shell draws none.
+   */
+  empty?: ReactNode;
 }
 
 /** An anchor inside a screen's shadow root. The host owns the contributions. */
-export function KitContentSlot({ name, revision }: KitContentSlotProps) {
+export function KitContentSlot({ name, revision, empty }: KitContentSlotProps) {
   const anchor = useRef<HTMLDivElement>(null);
   const said = useRef(revision);
+  /** How many contributions show here, as the host said; null until it does. */
+  const [shown, setShown] = useState<number | null>(null);
   useLayoutEffect(() => {
     const node = anchor.current;
     if (!node) return;
+    const told = (event: Event) => {
+      const count = (event as CustomEvent<{ count?: unknown } | null>).detail?.count;
+      if (typeof count === 'number') setShown(count);
+    };
+    node.addEventListener(KIT_CONTENT_SHOWN_EVENT, told);
     const signal = (attached: boolean) => node.dispatchEvent(new CustomEvent(KIT_CONTENT_SLOT_EVENT, {
       bubbles: true,
       composed: true,
       detail: { name, attached },
     }));
     signal(true);
-    return () => { signal(false); };
+    return () => {
+      node.removeEventListener(KIT_CONTENT_SHOWN_EVENT, told);
+      signal(false);
+    };
   }, [name]);
   useEffect(() => {
     if (said.current === revision) return;
@@ -57,7 +80,12 @@ export function KitContentSlot({ name, revision }: KitContentSlotProps) {
       detail: { name },
     }));
   }, [name, revision]);
-  return <div ref={anchor} data-kit-content-anchor={name} style={{ display: 'contents' }} />;
+  return (
+    <>
+      <div ref={anchor} data-kit-content-anchor={name} style={{ display: 'contents' }} />
+      {shown === 0 && empty}
+    </>
+  );
 }
 
 /**

@@ -1,12 +1,21 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { act, render } from '@testing-library/react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { KitContentSlot } from '@constructor-studio/mfe-shared';
 import { MfeContentSlots } from './MfeContentSlots';
 
+/** How many contributions the slot says show at each anchor: one, unless a test says otherwise. */
+const { shownAt } = vi.hoisted(() => ({ shownAt: new Map<string, number>() }));
+
 vi.mock('@/app/layout/KitSlot', () => ({
-  KitSlot: ({ slot }: { slot: { name: string } }) => <span>{slot.name} contribution</span>,
+  KitSlot: ({ slot, onShown }: { slot: { name: string }; onShown?: (count: number) => void }) => {
+    const count = shownAt.get(slot.name) ?? 1;
+    useEffect(() => {
+      onShown?.(count);
+    }, [onShown, count]);
+    return count ? <span>{slot.name} contribution</span> : null;
+  },
 }));
 
 /** A screen's open shadow root inside the shell's screens element, which the slots listen on. */
@@ -97,4 +106,29 @@ it("mounts the admin screens' slots into their anchors, where a kit draws its se
   );
 
   await act(() => screenRoot.unmount());
+});
+
+it('tells an anchor when nothing shows there, and the screen says so in its own line', async () => {
+  const { shadow, screenRoot } = mountScreen();
+  shownAt.set('admin.objects.content', 0);
+  try {
+    await act(() =>
+      screenRoot.render(
+        <>
+          <section data-objects-section>
+            <KitContentSlot name="admin.objects.content" empty={<p data-empty>nothing here yet</p>} />
+          </section>
+          <section data-connections-content>
+            <KitContentSlot name="admin.connections.content" empty={<p data-empty>no uses</p>} />
+          </section>
+        </>
+      )
+    );
+    expect(shadow.querySelector('[data-objects-section] [data-empty]')?.textContent).toBe('nothing here yet');
+    // Where a contribution shows, the screen's line stays out.
+    expect(shadow.querySelector('[data-connections-content] [data-empty]')).toBeNull();
+  } finally {
+    shownAt.clear();
+    await act(() => screenRoot.unmount());
+  }
 });

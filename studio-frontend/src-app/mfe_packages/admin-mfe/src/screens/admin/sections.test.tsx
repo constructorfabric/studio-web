@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { gatewayKey, organizationVendorPath } from '@constructor-studio/mfe-shared';
+import { gatewayKey, KIT_CONTENT_SHOWN_EVENT, organizationVendorPath } from '@constructor-studio/mfe-shared';
 import type { OrgMember, PlatformIdentity } from '../../api/types';
 
 // The kit's DataGrid measures its table.
@@ -352,6 +352,23 @@ describe('Objects', () => {
     // Nothing is drawn in it until a kit contributes.
     expect(anchor.childElementCount).toBe(0);
     expect(calls).toEqual([]);
+  });
+
+  it('says so in a line naming no kit where the shell tells it nothing shows there', async () => {
+    render(<ObjectsSection />);
+    const section = await shown('[data-objects-section]');
+    const anchor = section.querySelector('[data-kit-content-anchor]') as HTMLElement;
+    const told = (count: number) =>
+      act(() => {
+        anchor.dispatchEvent(new CustomEvent(KIT_CONTENT_SHOWN_EVENT, { detail: { name: 'admin.objects.content', count } }));
+      });
+    // Until the shell says, the screen claims nothing.
+    expect(section.querySelector('[data-objects-empty]')).toBeNull();
+    told(0);
+    expect(within(section).getByText('objects_none')).toBeTruthy();
+    // A kit's section came: the line goes.
+    told(1);
+    expect(section.querySelector('[data-objects-empty]')).toBeNull();
   });
 
   it('asks for an organization when none is in scope, and draws no anchor', () => {

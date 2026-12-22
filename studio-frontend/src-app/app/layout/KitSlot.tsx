@@ -24,9 +24,11 @@ export interface KitSlotProps {
   direction?: 'row' | 'column';
   className?: string;
   insideScreen?: boolean;
+  /** Told how many contributions show here, each time that changes (a screen's anchor draws its empty line on 0). */
+  onShown?: (count: number) => void;
 }
 
-function KitSlotIn({ slot, direction = 'row', className, insideScreen, registry }: KitSlotProps & { registry: MfeRegistry }) {
+function KitSlotIn({ slot, direction = 'row', className, insideScreen, onShown, registry }: KitSlotProps & { registry: MfeRegistry }) {
   const t = useShellText();
   // A contribution is named in the person's language where its kit brings the word.
   const screenLabel = useScreenLabel();
@@ -50,6 +52,10 @@ function KitSlotIn({ slot, direction = 'row', className, insideScreen, registry 
     // `wanted` is read through its ids and the registry revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attached, mounts, wantedKey, revision]);
+
+  useEffect(() => {
+    onShown?.(wanted.length);
+  }, [onShown, wanted.length]);
 
   const shownFailures = failures.filter((failure) => wanted.some((extension) => extension.id === failure.id));
   const column = direction === 'column';

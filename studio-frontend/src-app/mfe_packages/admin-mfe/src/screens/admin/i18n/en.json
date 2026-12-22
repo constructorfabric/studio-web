@@ -414,6 +414,7 @@
   "secrets_new_value": "New value, e.g. a fresh PAT",
   "secrets_new_value_for": "New value for {ref}",
   "objects_title": "Objects",
+  "objects_none": "Nothing installed here describes the organization's objects yet.",
   "ids_title": "Identity directory",
   "ids_about": "Everyone whose identity exists in Studio Keycloak, including people waiting for organization access.",
   "ids_about_audit": "This is an identity directory, not an OAuth failure log. A rejected login that never created a Keycloak identity belongs in the security audit instead.",

@@ -103,6 +103,18 @@ describe('KitSlot', () => {
     expect(container.querySelector('[data-kit-slot]')?.className).toContain('hidden');
   });
 
+  it('tells how many contributions show here, each time that changes', () => {
+    const onShown = vi.fn();
+    state.installed = new Set(['beta']);
+    state.registered = [panel('alpha', { kit: 'alpha' })];
+    const view = render(<KitSlot slot={SHELL_SLOTS.screenPanels} insideScreen onShown={onShown} />);
+    expect(onShown).toHaveBeenLastCalledWith(0);
+    state.installed = new Set(['alpha']);
+    view.rerender(<KitSlot slot={SHELL_SLOTS.screenPanels} insideScreen onShown={onShown} />);
+    expect(onShown).toHaveBeenLastCalledWith(1);
+    expect(onShown).toHaveBeenCalledTimes(2);
+  });
+
   it('names a contribution that did not come up, beside the others', () => {
     state.registered = [panel('broken'), panel('fine')];
     render(<KitSlot slot={SHELL_SLOTS.screenPanels} />);

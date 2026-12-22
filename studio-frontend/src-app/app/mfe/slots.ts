@@ -77,6 +77,11 @@
  * `revision` (mfe-shared `KitContentSlot`) says so with a DOM event that
  * leaves the screen's shadow root, and the contribution reads again on it
  * (`useKitContentChanges`). No shell code is involved.
+ *
+ * The other way, the host tells each anchor how many contributions show
+ * there (`KitSlot`'s `onShown`, `MfeContentSlots`), and the anchor draws the
+ * screen's `empty` line where none does: Objects says, naming no kit, that
+ * nothing installed describes the organization's objects.
  */
 
 import type { Extension, ExtensionPresentation } from '@gears-frontx/react';

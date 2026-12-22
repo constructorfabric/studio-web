@@ -74,6 +74,7 @@ export {
   KitContentSlot,
   KIT_CONTENT_SLOT_EVENT,
   KIT_CONTENT_CHANGED_EVENT,
+  KIT_CONTENT_SHOWN_EVENT,
   useKitContentChanges,
   type KitContentSlotName,
   type KitContentSlotProps,

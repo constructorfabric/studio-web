@@ -106,6 +106,9 @@ stage.
   `KIT_CONTENT_CHANGED_EVENT` and `useKitContentChanges`: a screen says that
   what it shows beside an anchor changed, and the contributions there read
   again.
+- `KitContentSlot`'s `empty` and `KIT_CONTENT_SHOWN_EVENT`: the shell tells
+  an anchor how many contributions show there, and the anchor draws the
+  screen's own line where none does.
 - `STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT`: the projects screens' Connect
   source overlay.
 - `useSourceConnections`, `projectConnectionsParams`, `ConnectionsView` and

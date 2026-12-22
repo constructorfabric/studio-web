@@ -2,7 +2,13 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { KIT_CONTENT_CHANGED_EVENT, KitContentSlot, useKitContentChanges, type KitContentSlotName } from './KitContentSlot';
+import {
+  KIT_CONTENT_CHANGED_EVENT,
+  KIT_CONTENT_SHOWN_EVENT,
+  KitContentSlot,
+  useKitContentChanges,
+  type KitContentSlotName,
+} from './KitContentSlot';
 
 afterEach(() => cleanup());
 
@@ -54,5 +60,25 @@ describe('a screen says what it shows beside an anchor changed', () => {
     );
     expect(heard('admin.connections.content')).toBe('1');
     expect(heard('admin.objects.content')).toBe('0');
+  });
+});
+
+describe('where nothing shows at an anchor', () => {
+  it('the screen draws its empty line once the host says so, and takes it away when a contribution comes', () => {
+    render(<KitContentSlot name="admin.objects.content" empty={<p data-empty>nothing here yet</p>} />);
+    const anchor = document.querySelector('[data-kit-content-anchor]') as HTMLElement;
+    const told = (count: number) =>
+      act(() => {
+        anchor.dispatchEvent(new CustomEvent(KIT_CONTENT_SHOWN_EVENT, { detail: { name: 'admin.objects.content', count } }));
+      });
+    // A screen outside the shell, or before it says: nothing claimed.
+    expect(document.querySelector('[data-empty]')).toBeNull();
+    told(0);
+    expect(document.querySelector('[data-empty]')?.textContent).toBe('nothing here yet');
+    told(1);
+    expect(document.querySelector('[data-empty]')).toBeNull();
+    // Not inside the anchor, where the host draws.
+    told(0);
+    expect(anchor.querySelector('[data-empty]')).toBeNull();
   });
 });
