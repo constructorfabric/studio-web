@@ -63,6 +63,11 @@ pub struct KitDescriptor {
     /// ([`super::manifest::kit_icon`]). `None` for a kit that names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The section of the kit library it is shown under, from its manifest's
+    /// `category` ([`super::manifest::KIT_CATEGORIES`]); `None` for a kit
+    /// that names none, shown under `other`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
 }
 
 /// Shipped in Studio's image and versioned with it (ADR-0068 §4). Installed
@@ -861,6 +866,7 @@ pub fn builtin_catalogue() -> Vec<KitDescriptor> {
                 shelf: SHELF_BUILTIN.to_owned(),
                 levels,
                 icon: m.icon.clone(),
+                category: m.category.clone(),
             }
         })
         .collect()

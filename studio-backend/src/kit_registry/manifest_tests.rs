@@ -400,6 +400,90 @@ fn every_registered_studio_source_is_a_built_in_kit_s() {
     }
 }
 
+/// OPS with `key` set to the JSON `value`.
+fn ops_with(key: &str, value: &str) -> Result<KitManifest, String> {
+    let mut v: serde_json::Value = serde_json::from_str(OPS).unwrap();
+    v[key] = serde_json::from_str(value).unwrap();
+    read_kit_json(&v.to_string())
+}
+
+#[test]
+fn a_kit_files_itself_under_one_of_the_library_s_categories() {
+    // The library's sections, read from the kit, so the portal names none.
+    let m = ops_with("category", r#""delivery""#).unwrap();
+    assert_eq!(m.category.as_deref(), Some("delivery"));
+    assert_eq!(read_kit_json(OPS).unwrap().category, None);
+    for bad in [r#""Delivery""#, r#""other""#, r#""""#, r#""ops""#] {
+        let why = ops_with("category", bad).unwrap_err();
+        assert!(why.contains("category"), "{bad}: {why}");
+    }
+}
+
+#[test]
+fn the_catalogue_carries_each_built_in_kit_s_category() {
+    let catalogue = crate::kit_registry::service::builtin_catalogue();
+    let manifests = builtin_manifests_ref();
+    // The built-in kits file themselves: the library has sections to show.
+    assert!(manifests.iter().any(|m| m.category.is_some()));
+    for m in manifests {
+        let listed = catalogue.iter().find(|k| k.slug == m.slug).expect("listed");
+        assert_eq!(listed.category, m.category, "{}", m.slug);
+    }
+}
+
+#[test]
+fn an_inbox_source_names_the_events_that_move_it() {
+    let m = ops_with(
+        "inbox",
+        r#"[{"id": "stale-runbooks", "label": "x", "moves_on": ["review_request", "task_run"]}]"#,
+    )
+    .unwrap();
+    assert_eq!(m.inbox[0].moves_on, ["review_request", "task_run"]);
+    // Not written back when empty, so a stored manifest reads the same.
+    assert!(
+        !serde_json::to_string(&read_kit_json(OPS).unwrap().inbox[0])
+            .unwrap()
+            .contains("moves_on")
+    );
+    for bad in [
+        r#"["Review_Request"]"#,
+        r#"["review-request"]"#,
+        r#"[""]"#,
+        r#"["a","b","c","d","e","f","g","h","i"]"#,
+    ] {
+        let source = format!(r#"[{{"id": "stale-runbooks", "label": "x", "moves_on": {bad}}}]"#);
+        let why = ops_with("inbox", &source).unwrap_err();
+        assert!(why.contains("moves_on"), "{bad}: {why}");
+    }
+}
+
+#[test]
+fn a_next_step_carries_its_words_in_other_languages() {
+    let body = TYPED.replace(
+        r#""label": "Connect the data room","#,
+        r#""label": "Connect the data room",
+                    "labels": {"ru": "Подключите комнату данных", "pt-BR": "Conecte a sala"},
+                    "descriptions": {"ar": "اربط غرفة البيانات"},"#,
+    );
+    let m = read_kit_json(&body).unwrap();
+    let step = &m.project_creation.as_ref().unwrap().next_steps[0];
+    assert_eq!(step.labels["ru"], "Подключите комнату данных");
+    assert_eq!(step.descriptions["ar"], "اربط غرفة البيانات");
+    for (from, to) in [
+        (r#""ru": "Подключите комнату данных""#, r#""russian": "x""#),
+        (r#""ru": "Подключите комнату данных""#, r#""RU": "x""#),
+        (r#""ru": "Подключите комнату данных""#, r#""ru": " ""#),
+    ] {
+        let why = read_kit_json(&body.replace(from, to)).unwrap_err();
+        assert!(why.contains("labels"), "{to}: {why}");
+    }
+    let long = format!(r#""ar": "{}""#, "x".repeat(401));
+    let why = read_kit_json(&body.replace(r#""ar": "اربط غرفة البيانات""#, &long)).unwrap_err();
+    assert!(why.contains("descriptions"), "{why}");
+    assert!(language_code_ok("ru") && language_code_ok("pt-BR") && language_code_ok("es-419"));
+    assert!(!language_code_ok("r") && !language_code_ok("ru-ru") && !language_code_ok("ru_RU"));
+}
+
 /// OPS with `icon` and, when given, the bundles it declares.
 fn with_icon(icon: &str, mfe: &[&str]) -> Result<KitManifest, String> {
     let mut v: serde_json::Value = serde_json::from_str(OPS).unwrap();

@@ -519,6 +519,7 @@ async fn an_organization_s_kit_archive_reads_beside_its_manifest() {
             shelf: SHELF_ORGANIZATION.into(),
             levels: vec!["project".into()],
             icon: None,
+            category: None,
         },
         origin,
         manifest,

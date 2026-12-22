@@ -756,6 +756,7 @@ fn read_kit(root: &Path) -> Result<DirKit> {
             levels: passport.levels.clone(),
             // A passport (`kit.gdl`) has no icon yet; `kit.json` names one.
             icon: None,
+            category: None,
             slug,
         },
         root: root.to_path_buf(),

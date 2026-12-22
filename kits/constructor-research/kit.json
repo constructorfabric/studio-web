@@ -6,6 +6,7 @@
   "name": "Constructor Research",
   "description": "Build a project's product in Constructor Research and run it there as one of its applications: the Research projects, their hardware, and the deploys, rollbacks and addresses of what runs there. For the whole organization, or for one project.",
   "publisher": "Constructor Fabric",
+  "category": "delivery",
   "levels": [
     "organization",
     "project"
@@ -115,12 +116,16 @@
         "id": "connect-research-project",
         "label": "Connect a Research project",
         "description": "Sign in to Constructor Research and connect the Research project the product runs in, with its hardware.",
+        "labels": {"ru": "Подключите проект Research", "ar": "اربط مشروع Research"},
+        "descriptions": {"ru": "Войдите в Constructor Research и подключите проект Research, в котором работает продукт, вместе с его оборудованием.", "ar": "سجّل الدخول إلى Constructor Research واربط مشروع Research الذي يعمل فيه المنتج، مع عتاده."},
         "route": "/constructor-research"
       },
       {
         "id": "build-and-run",
         "label": "Build and run it in Research",
         "description": "Build the product and deploy it to the Research project from Releases.",
+        "labels": {"ru": "Соберите и запустите в Research", "ar": "ابنِه وشغّله في Research"},
+        "descriptions": {"ru": "Соберите продукт и разверните его в проекте Research из раздела «Релизы».", "ar": "ابنِ المنتج وانشره في مشروع Research من «الإصدارات»."},
         "route": "/releases",
         "done_when": "build"
       }

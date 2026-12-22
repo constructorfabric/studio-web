@@ -6,6 +6,7 @@
   "name": "Vendor code",
   "description": "A company's work on its vendor's code, and the vendor's side of it: the company's project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed; an existing product is a project on the organization's existing repositories, which a vendor organization shares with companies as snapshots.",
   "publisher": "Constructor Fabric",
+  "category": "product",
   "levels": [
     "organization",
     "project"
@@ -98,6 +99,8 @@
         "id": "connect-vendor-fork",
         "label": "Connect the company's repository",
         "description": "Attach the company's repository in the installation's Git, which holds the vendor's snapshot, through the organization's connection to it. Studio reads its code and documents from it.",
+        "labels": {"ru": "Подключите репозиторий компании", "ar": "اربط مستودع الشركة"},
+        "descriptions": {"ru": "Подключите репозиторий компании в Git установки, где лежит снимок кода поставщика, через подключение организации к нему. Studio читает из него код и документы.", "ar": "أرفق مستودع الشركة في Git التثبيت، الذي يحفظ لقطة شيفرة المورّد، عبر اتصال المؤسسة به. يقرأ Studio منه الشيفرة والمستندات."},
         "route": "/projects/sources",
         "done_when": "repos"
       },
@@ -105,6 +108,8 @@
         "id": "check-specs",
         "label": "Check the specs",
         "description": "Type the fork's documents and improve the specifications of the gear the work is about before changing its code.",
+        "labels": {"ru": "Проверьте спецификации", "ar": "افحص المواصفات"},
+        "descriptions": {"ru": "Определите типы документов форка и улучшите спецификации гира, над которым идёт работа, прежде чем менять его код.", "ar": "حدّد أنواع مستندات النسخة المتفرّعة وحسّن مواصفات الوحدة (gear) التي يدور حولها العمل قبل تغيير شيفرتها."},
         "route": "/projects/specs",
         "done_when": "types"
       },
@@ -112,6 +117,8 @@
         "id": "build-domain-model",
         "label": "Build the domain model",
         "description": "Read the documents into the project's domain model and decide the open questions they leave.",
+        "labels": {"ru": "Постройте доменную модель", "ar": "ابنِ نموذج المجال"},
+        "descriptions": {"ru": "Прочитайте документы в доменную модель проекта и решите вопросы, которые они оставляют открытыми.", "ar": "اقرأ المستندات إلى نموذج مجال المشروع واحسم الأسئلة المفتوحة التي تتركها."},
         "route": "/domain-model",
         "done_when": "model"
       },
@@ -119,12 +126,16 @@
         "id": "open-ide",
         "label": "Open the IDE",
         "description": "Make the change in the project's IDE, on a branch of the fork.",
+        "labels": {"ru": "Откройте IDE", "ar": "افتح IDE"},
+        "descriptions": {"ru": "Внесите изменение в IDE проекта, в ветке форка.", "ar": "أجرِ التغيير في IDE المشروع، على فرع من النسخة المتفرّعة."},
         "route": "/space"
       },
       {
         "id": "ship-change",
         "label": "Build and deploy the change",
         "description": "Build the fork with the change and deploy it to the project's environment.",
+        "labels": {"ru": "Соберите и разверните изменение", "ar": "ابنِ التغيير وانشره"},
+        "descriptions": {"ru": "Соберите форк с изменением и разверните его в окружении проекта.", "ar": "ابنِ النسخة المتفرّعة مع التغيير وانشرها في بيئة المشروع."},
         "route": "/releases",
         "done_when": "build"
       }
@@ -141,6 +152,8 @@
             "id": "connect-product-repositories",
             "label": "Connect the product's repositories",
             "description": "Attach the product's existing repositories through the organization's Git connections. Studio reads their code and documents from them.",
+            "labels": {"ru": "Подключите репозитории продукта", "ar": "اربط مستودعات المنتج"},
+            "descriptions": {"ru": "Подключите существующие репозитории продукта через Git-подключения организации. Studio читает из них код и документы.", "ar": "أرفق مستودعات المنتج الحالية عبر اتصالات Git في المؤسسة. يقرأ Studio منها الشيفرة والمستندات."},
             "route": "/projects/sources",
             "done_when": "repos"
           },
@@ -148,6 +161,8 @@
             "id": "check-specs",
             "label": "Check the specs",
             "description": "Type the repositories' documents and improve the product's specifications.",
+            "labels": {"ru": "Проверьте спецификации", "ar": "افحص المواصفات"},
+            "descriptions": {"ru": "Определите типы документов репозиториев и улучшите спецификации продукта.", "ar": "حدّد أنواع مستندات المستودعات وحسّن مواصفات المنتج."},
             "route": "/projects/specs",
             "done_when": "types"
           },
@@ -155,6 +170,8 @@
             "id": "build-domain-model",
             "label": "Build the domain model",
             "description": "Read the documents into the project's domain model and decide the open questions they leave.",
+            "labels": {"ru": "Постройте доменную модель", "ar": "ابنِ نموذج المجال"},
+            "descriptions": {"ru": "Прочитайте документы в доменную модель проекта и решите вопросы, которые они оставляют открытыми.", "ar": "اقرأ المستندات إلى نموذج مجال المشروع واحسم الأسئلة المفتوحة التي تتركها."},
             "route": "/domain-model",
             "done_when": "model"
           },
@@ -162,6 +179,8 @@
             "id": "open-ide",
             "label": "Open the IDE",
             "description": "Work on the product's code in the project's IDE.",
+            "labels": {"ru": "Откройте IDE", "ar": "افتح IDE"},
+            "descriptions": {"ru": "Работайте с кодом продукта в IDE проекта.", "ar": "اعمل على شيفرة المنتج في IDE المشروع."},
             "route": "/space"
           }
         ]
