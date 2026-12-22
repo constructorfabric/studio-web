@@ -589,12 +589,29 @@ of the platform's tier. A platform curator -- a platform
 administrator or a person in the platform's gear curators list
 (`platform-gear-curator`, named by a platform administrator) -- answers it
 from `GET /platform/publication-requests`: `publish`, or
-`decline_publication` with a reason, recorded on the organization's entry
-acting in that organization. Either answer, a `deprecate` or a `merge` takes
-the request out of the queue, on the proof of the requesting organization (its
-administrator's, or the curator's acting in it; `withdraw_approval`). `publish` without an open request is refused
-(400 `PUBLICATION_NOT_REQUESTED`); from anyone but a curator, 403
-`PLATFORM_CURATOR_REQUIRED`.
+`decline_publication` with a reason, recorded on the organization's entry. A
+curator need not be a member of the organization: the answer stands on the
+core's word that they answer that open request (`reach::answer_approval`,
+ADR-0079 Amendment 3), on the platform privilege the kit declares for it
+(`component.curate`, `access::PlatformPrivilege`), which the platform's
+administrators and the curators a platform administrator named hold -- the
+core's own list, which the kit's is handed to
+(`reach::set_platform_contributors`), never the kit's list itself. What the
+answer reads and writes in the organization (the entry, the gear's files
+through the organization's own connection, the decision) is this gear's, as
+itself, while the request is open (`reach::reach_answering`), never the
+curator's, and the core takes the request out of the queue
+(`OrgObjects::close_answered`). Nothing of the platform's tier is written on
+it: a publish into a gear repository is on the curator's own word as a
+contributor, and one through the platform's catalogue source stays a
+platform administrator's (412 `PLATFORM_NO_GEAR_REPOSITORY_FOR_CURATORS` for
+a curator). A `deprecate` or a `merge` takes the request out on the proof of
+the requesting organization (its administrator's; `withdraw_approval`). A
+request still in the settings record, not yet moved into the model, is
+answered by a platform administrator only, on their own proof of the
+organization, until one moves it. `publish` without an open request is
+refused (400 `PUBLICATION_NOT_REQUESTED`; 404 from the queue's route); from
+anyone the core does not name a curator, 403 `PLATFORM_CURATOR_REQUIRED`.
 
 `publish` on a `registered` entry gives the gear to the platform
 (`registry_publish.rs`). It goes into one of the platform's gear repositories

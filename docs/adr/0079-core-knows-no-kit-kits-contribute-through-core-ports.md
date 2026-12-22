@@ -485,10 +485,25 @@ caller and ids").
   one write there on an organization's proof, and the core makes it: a request joins
   the platform's approval queue, and leaves it, through the objects port
   (`OrgObjects::submit_approval`, `withdraw_approval`) on the core's proof of the
-  requesting organization (its administrator's when it asks, deprecates or merges, a
-  curator's acting in it when they answer), and the core writes it in the root as its
-  own, under that organization only. `registry::in_tenant` is gone, and with it the
-  check's last allowlist entry: the allowlist is empty.
+  requesting organization (its administrator's when it asks, deprecates or merges),
+  and the core writes it in the root as its own, under that organization only.
+  `registry::in_tenant` is gone, and with it the check's last allowlist entry: the
+  allowlist is empty.
+- A curator answers a request without reaching the organization that asked. A kit
+  declares the platform privilege that answers its kinds of the queue
+  (`access::PlatformPrivilege`: the components kit's `component.curate` answers
+  `gear-publication`); the platform's administrators and the people a platform
+  administrator named (the core's own list, `reach::set_platform_contributors`) hold
+  it, and no kit grants it. The core's word that a caller answers one open request
+  (`reach::ApprovalAnswer`, `TenantReach::answer_approval`) is made only for a kind a
+  switched-on kit's privilege answers, for its holder, while the core holds the
+  request open. On it the answering kit's own gear, as itself, is proven in the
+  organization that asked and the tenants under it (`TenantReach::reach_answering`):
+  what reads the request's subject there and writes the answer onto it, never the
+  curator and never the platform's root. The core takes the request out
+  (`OrgObjects::close_answered`). A curator writes nothing of the platform's tier
+  on it: a publish into a gear repository is on their own word as a contributor, and
+  one through the platform's catalogue source stays a platform administrator's.
 
 Released as `studio-kit-ports` 0.3.0 (a minor: every kit that calls one of these ports
 adapts).
