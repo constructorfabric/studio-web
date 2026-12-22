@@ -36,6 +36,7 @@ pub mod outcome;
 pub mod refresh;
 pub mod rest;
 pub mod sources;
+mod sync_ports; // the sync's part in the core's neutral ports: a Git space's event, Search, People
 
 // The github-mirror gear the sync reads GitHub through, linked with the
 // `github-mirror` feature (the Studio backend forwards its own).

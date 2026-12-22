@@ -1,10 +1,19 @@
 //! Git space events supply a repository name only. Resolve the connection,
 //! tenant, projects, and credential references from Studio's own records.
+//!
+//! What an event is worth to a project is the kits': each run a kit queues
+//! for a project's source is its registration on the repository-event port
+//! (`studio_kit_ports::repository_events`), queued here on the core's proof
+//! of the organization. The core's own part is a CI run's wake and a pull
+//! request's preview, each through its own port (`studio_kit_ports::ci`).
 use super::*;
 use crate::connectors::{rest::Connectors, service::gear_context};
 use aws_lc_rs::hmac;
 use axum::{body::Bytes, http::HeaderMap};
-use serde_json::{Value, json};
+use serde_json::Value;
+use studio_kit_ports::repository_events::{
+    EventConnection, RepositoryEvent, RepositoryEventWork, works,
+};
 use studio_kit_ports::tasks::{NewRun, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 use toolkit::client_hub::ClientScope;
 
@@ -26,6 +35,19 @@ fn verified(secret: &str, signature: &str, body: &[u8]) -> bool {
         )
         .is_ok()
 }
+
+/// The events the core acts on itself: a CI run's event wakes whoever waits on CI,
+/// and a pull request's queues its preview where a kit handles previews.
+const CI_EVENTS: &[&str] = &["workflow_run", "workflow_job"];
+const PULL_EVENTS: &[&str] = &["pull_request", "pull_request_sync"];
+
+/// The registrations that act on `event`, of the gears this deployment runs.
+fn works_on(event: &str) -> Vec<&'static RepositoryEventWork> {
+    works()
+        .filter(|w| crate::composition::contributes(w.gear) && w.acts_on(event))
+        .collect()
+}
+
 fn refused() -> CanonicalError {
     GitSpaceError::permission_denied()
         .with_reason("GIT_SPACE_EVENT_REFUSED")
@@ -65,18 +87,10 @@ pub(super) async fn receive(
         return Err(refused());
     }
     let ack = |queued| Ok(Json(GitSpaceEventReceipt { queued }));
-    match header("x-gitea-event") {
-        "push"
-        | "pull_request"
-        | "pull_request_sync"
-        | "pull_request_review"
-        | "pull_request_review_approved"
-        | "pull_request_review_rejected"
-        | "pull_request_review_comment"
-        | "status"
-        | "workflow_run"
-        | "workflow_job" => (),
-        _ => return ack(0),
+    let event = header("x-gitea-event");
+    let event_works = works_on(event);
+    if event_works.is_empty() && !CI_EVENTS.contains(&event) && !PULL_EVENTS.contains(&event) {
+        return ack(0);
     }
     let provider = spaces.get()?;
     let space = provider
@@ -104,7 +118,7 @@ pub(super) async fn receive(
         .into_iter()
         .find(|c| c.id == space.connection_id && c.provider == provider.provider())
         .ok_or_else(refused)?;
-    if matches!(header("x-gitea-event"), "workflow_run" | "workflow_job") {
+    if CI_EVENTS.contains(&event) {
         studio_kit_ports::ci::WAKE.notify_waiters();
     }
     let queue = spaces
@@ -130,36 +144,45 @@ pub(super) async fn receive(
         }) else {
             continue;
         };
-        let payload = json!({"provider":connection.provider,"base_url":connection.base_url,"secret_ref":connection.secret_ref,"repo_full_path":source.full_path,"project_id":project.id,"workspace_id":project.workspace_id,"organization_id":org});
-        let partition = format!(
-            "{}:{}:{}:{}",
-            connection.provider, connection.secret_ref, project.id, source.full_path
-        );
-        // Bind idempotency to authenticated bytes. Delivery headers alone can be replayed with a different ID.
-        let key = format!("git-hook:{}:{signature}", project.id);
-        queue
-            .enqueue(
-                &reached,
-                NewRun {
-                    tenant: org,
-                    task_type: "artifact.ingest",
-                    payload,
-                    partition_key: Some(&partition),
-                    idempotency_key: Some(&key),
-                    coalesce_queued: true,
-                    notify_workspace_id: Some(project.id),
-                },
-            )
-            .await
-            .map_err(unavailable)?;
-        queued += 1;
-        if matches!(
-            header("x-gitea-event"),
-            "pull_request" | "pull_request_sync"
-        ) && let Some(number) = data["pull_request"]["number"]
-            .as_i64()
-            .or_else(|| data["number"].as_i64())
-            .filter(|n| *n > 0)
+        let on = RepositoryEvent {
+            organization: org,
+            project: project.id,
+            workspace: project.workspace_id,
+            event,
+            repo: &source.full_path,
+            connection: EventConnection {
+                id: connection.id,
+                provider: &connection.provider,
+                base_url: &connection.base_url,
+                secret_ref: &connection.secret_ref,
+            },
+        };
+        for work in &event_works {
+            let run = (work.run)(&on);
+            // Bind idempotency to authenticated bytes. Delivery headers alone can be replayed with a different ID.
+            let key = work.idempotency_key(project.id, signature);
+            queue
+                .enqueue(
+                    &reached,
+                    NewRun {
+                        tenant: org,
+                        task_type: work.task_type,
+                        payload: run.payload,
+                        partition_key: Some(&run.partition_key),
+                        idempotency_key: Some(&key),
+                        coalesce_queued: true,
+                        notify_workspace_id: Some(project.id),
+                    },
+                )
+                .await
+                .map_err(unavailable)?;
+            queued += 1;
+        }
+        if PULL_EVENTS.contains(&event)
+            && let Some(number) = data["pull_request"]["number"]
+                .as_i64()
+                .or_else(|| data["number"].as_i64())
+                .filter(|n| *n > 0)
             && studio_kit_ports::tasks::handler(studio_kit_ports::ci::PREVIEW_TASK).is_some()
         {
             queue
