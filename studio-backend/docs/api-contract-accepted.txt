@@ -7680,6 +7680,19 @@ response	GET /studio-user/v1/me/memberships	items.updated_at_epoch_ms	i64	always
 response	GET /studio-user/v1/me/memberships	items.user_id	String	always
 response	GET /studio-user/v1/me/platform-roles	administrator	bool	always
 response	GET /studio-user/v1/me/platform-roles	roles	Vec<String>	always
+response	GET /studio-user/v1/me/search	items	Vec<{}>	always
+response	GET /studio-user/v1/me/search	items.detail	String	always
+response	GET /studio-user/v1/me/search	items.id	String	always
+response	GET /studio-user/v1/me/search	items.kind	String	always
+response	GET /studio-user/v1/me/search	items.path	String	optional
+response	GET /studio-user/v1/me/search	items.project_id	String	optional
+response	GET /studio-user/v1/me/search	items.provider	String	always
+response	GET /studio-user/v1/me/search	items.title	String	always
+response	GET /studio-user/v1/me/search	items.url	String	optional
+response	GET /studio-user/v1/me/search	items.workspace_id	String	optional
+response	GET /studio-user/v1/me/search	providers	Vec<String>	always
+response	GET /studio-user/v1/me/search	total	u32	always
+response	GET /studio-user/v1/me/search	unread	Vec<String>	always
 response	GET /studio-user/v1/me/terms	items	Vec<{}>	always
 response	GET /studio-user/v1/me/terms	items.audience	String	always
 response	GET /studio-user/v1/me/terms	items.body	String	always
@@ -7689,6 +7702,15 @@ response	GET /studio-user/v1/me/terms	items.title	String	always
 response	GET /studio-user/v1/me/terms	items.version	i32	always
 response	GET /studio-user/v1/me/terms	total	u32	always
 response	GET /studio-user/v1/me/ui-preferences	preferences	BTreeMap<String,String>	always
+response	GET /studio-user/v1/me/work-signals	projects	Vec<{}>	always
+response	GET /studio-user/v1/me/work-signals	projects.events	Vec<Value>	always
+response	GET /studio-user/v1/me/work-signals	projects.open_pull_requests	Vec<Value>	always
+response	GET /studio-user/v1/me/work-signals	projects.project_id	String	always
+response	GET /studio-user/v1/me/work-signals	projects.unread	Vec<{}>	always
+response	GET /studio-user/v1/me/work-signals	projects.unread.detail	String	always
+response	GET /studio-user/v1/me/work-signals	projects.unread.part	String	always
+response	GET /studio-user/v1/me/work-signals	projects.unread.provider	String	always
+response	GET /studio-user/v1/me/work-signals	providers	Vec<String>	always
 response	GET /studio-user/v1/organizations/{}/invitations	items	Vec<{}>	always
 response	GET /studio-user/v1/organizations/{}/invitations	items.accepted_at_epoch_ms	i64	optional
 response	GET /studio-user/v1/organizations/{}/invitations	items.email	String	always
@@ -12739,8 +12761,10 @@ route	GET /studio-user/v1/me/invitations
 route	GET /studio-user/v1/me/logins
 route	GET /studio-user/v1/me/memberships
 route	GET /studio-user/v1/me/platform-roles
+route	GET /studio-user/v1/me/search
 route	GET /studio-user/v1/me/terms
 route	GET /studio-user/v1/me/ui-preferences
+route	GET /studio-user/v1/me/work-signals
 route	GET /studio-user/v1/organizations/{}/invitations
 route	GET /studio-user/v1/organizations/{}/members
 route	GET /studio-user/v1/organizations/{}/members/{}/identities

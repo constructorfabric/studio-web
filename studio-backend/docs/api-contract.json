@@ -5757,6 +5757,22 @@
     },
     {
       "method": "GET",
+      "path": "/studio-user/v1/me/search",
+      "operation_id": "studio_user.search_my_organization",
+      "tag": "StudioUser",
+      "summary": "What the kits' searches find for the caller's words in an organization",
+      "authenticated": true,
+      "responses": [
+        "SearchFoundDto"
+      ],
+      "errors": [
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-user/v1/me/terms",
       "operation_id": "studio_user.list_my_pending_terms",
       "tag": "StudioUser",
@@ -5784,6 +5800,23 @@
       ],
       "errors": [
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/me/work-signals",
+      "operation_id": "studio_user.get_my_work_signals",
+      "tag": "StudioUser",
+      "summary": "Where people work on the organization's projects, as the kits that apply know it",
+      "authenticated": true,
+      "responses": [
+        "WorkSignalsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
         "500"
       ]
     },

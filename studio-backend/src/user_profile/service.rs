@@ -506,6 +506,11 @@ impl IdentityService {
         let _ = self.hub.set(hub);
     }
 
+    /// The hub, once the REST phase handed it over.
+    pub(crate) fn hub(&self) -> Option<&Arc<toolkit::client_hub::ClientHub>> {
+        self.hub.get()
+    }
+
     /// The people the roadmap plan names, with their team and power, as the
     /// reports gear mirrors them into the domain model. Empty when the model
     /// or the plan is not there.
