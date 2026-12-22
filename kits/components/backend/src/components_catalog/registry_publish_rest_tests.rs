@@ -324,6 +324,222 @@ async fn a_curator_answers_the_queue_from_outside_the_organization() {
     assert_eq!(status(gone), StatusCode::NOT_FOUND);
 }
 
+/// Where [`outsider`] calls from.
+const ELSEWHERE: Uuid = Uuid::from_u128(0xb0b);
+/// An organization nobody here reaches.
+const OTHER_ORG: Uuid = Uuid::from_u128(0x0b7);
+
+/// [`catalog`] as production runs it for anybody but a platform
+/// administrator's proof: the queue kept in the model (here the ports'
+/// double), and the core's check proving the organization and the callers'
+/// homes, never the platform's root.
+fn catalog_without_the_root() -> (Catalog, Arc<studio_kit_ports::objects::MemoryObjects>) {
+    use studio_kit_ports::objects::{MemoryObjects, OrgObjects};
+    let hub = crate::components_catalog::test_reach::hub(&[ORG, ELSEWHERE]);
+    hub.register_scoped::<dyn studio_kit_ports::org::OrgAuthority>(
+        ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
+        Arc::new(Authority),
+    );
+    let objects = Arc::new(MemoryObjects::new());
+    let port: Arc<dyn OrgObjects> = objects.clone();
+    hub.register::<dyn OrgObjects>(port);
+    let service = Arc::new(CatalogService::new(
+        Arc::new(MemorySink::tenant_scoped()),
+        "k".to_string(),
+        None,
+    ));
+    service.set_hub(Arc::clone(&hub));
+    (Catalog::new(service, hub, None), objects)
+}
+
+fn refused_tenant(e: &anyhow::Error) -> Option<Uuid> {
+    e.chain().find_map(
+        |c| match c.downcast_ref::<studio_kit_ports::reach::NotReached>() {
+            Some(studio_kit_ports::reach::NotReached::Refused(t)) => Some(*t),
+            _ => None,
+        },
+    )
+}
+
+/// An organization's administrator, who cannot write the platform's root,
+/// asks the platform to take a gear: the request joins the platform's queue
+/// through the core, and nothing else of the platform's tier is written. A
+/// decline, answered on the platform administrator's own proof of the
+/// organization, takes it out again.
+#[tokio::test]
+async fn an_organizations_request_joins_the_queue_and_a_decline_takes_it_out() {
+    use super::super::curation::{RequestingOrganization, decide_publication_request};
+    use studio_kit_ports::objects::{APPROVAL_REQUEST, OrgObjects, approval_id};
+    let (c, objects) = catalog_without_the_root();
+    registered(&c).await;
+    request(&c).await;
+
+    let queue = c
+        .service
+        .publication_requests(&caller(ADMIN))
+        .await
+        .unwrap();
+    assert_eq!(queue.len(), 1, "{queue:?}");
+    assert_eq!(queue[0].organization_id, ORG);
+    assert_eq!(queue[0].name, "ledger");
+    assert_eq!(queue[0].version.as_deref(), Some("1.0.0"));
+
+    // In the root: the one request, and no settings record.
+    let root = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(ADMIN))
+        .subject_tenant_id(crate::components_catalog::tiers::PLATFORM_TENANT)
+        .build()
+        .unwrap();
+    let (kept, total) = objects.query(&root, serde_json::json!({})).await.unwrap();
+    assert_eq!(total, 1, "{kept:?}");
+    assert_eq!(
+        kept[0].instance_id,
+        approval_id("gear-publication", ORG, "ledger")
+    );
+    assert_eq!(
+        objects.list(&root, APPROVAL_REQUEST).await.unwrap().len(),
+        1
+    );
+    assert!(
+        c.service
+            .sink
+            .list(
+                &root,
+                Some(crate::components_catalog::gts::REGISTRY_SETTINGS_TYPE)
+            )
+            .await
+            .unwrap()
+            .is_empty(),
+        "the administrator wrote nothing else in the root"
+    );
+    let e = c
+        .service
+        .set_gear_curators(&caller(ADMIN), Vec::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused_tenant(&e),
+        Some(crate::components_catalog::tiers::PLATFORM_TENANT)
+    );
+
+    let Json(declined) = decide_publication_request(
+        Extension(outsider(PLATFORM_ADMIN)),
+        Extension(c.clone()),
+        Path("ledger".to_owned()),
+        Query(RequestingOrganization {
+            organization_id: ORG,
+        }),
+        Json(decision("decline_publication", Some("not this quarter"))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(declined.state, STATE_REGISTERED);
+    assert!(
+        c.service
+            .publication_requests(&caller(ADMIN))
+            .await
+            .unwrap()
+            .is_empty(),
+        "the decline left the queue"
+    );
+}
+
+/// The organization's administrator deprecating the entry takes its
+/// request out too, on their own proof of the organization.
+#[tokio::test]
+async fn deprecating_an_entry_takes_its_request_out_of_the_queue() {
+    let (c, _) = catalog_without_the_root();
+    registered(&c).await;
+    request(&c).await;
+    assert_eq!(
+        c.service
+            .publication_requests(&caller(ADMIN))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let _deprecated = decide_registry_entry(
+        OrgCtx(caller(ADMIN)),
+        Extension(c.clone()),
+        Path("ledger".to_owned()),
+        Json(decision("deprecate", None)),
+    )
+    .await
+    .unwrap();
+    assert!(
+        c.service
+            .publication_requests(&caller(ADMIN))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// An organization's administrator asks and answers for their own
+/// organization only: a request for another organization's entry is
+/// refused with nothing queued, and another organization's request stays.
+#[tokio::test]
+async fn an_administrator_cannot_ask_or_withdraw_for_another_organization() {
+    use crate::components_catalog::registry_curation::PublicationRequest;
+    use studio_kit_ports::objects::OrgObjects;
+    let (c, objects) = catalog_without_the_root();
+    let theirs = PublicationRequest {
+        organization_id: OTHER_ORG,
+        organization_name: None,
+        name: "ledger".into(),
+        version: None,
+        reason: None,
+        requested_by: "someone".into(),
+        requested_by_name: None,
+        at: "2026-12-22T00:00:00Z".into(),
+    };
+
+    let e = c
+        .service
+        .put_publication_request(&caller(ADMIN), theirs.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(refused_tenant(&e), Some(OTHER_ORG), "{e:#}");
+    assert!(
+        c.service
+            .publication_requests(&caller(ADMIN))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // The other organization's own request, as the core keeps it.
+    let other = studio_kit_ports::reach::Reached::vouch(
+        crate::components_catalog::test_reach::voucher(),
+        &outsider(ADMIN),
+        OTHER_ORG,
+    )
+    .unwrap();
+    objects
+        .submit_approval(
+            &other,
+            "gear-publication",
+            "ledger",
+            serde_json::to_value(&theirs).unwrap(),
+        )
+        .await
+        .unwrap();
+    let e = c
+        .service
+        .drop_publication_request(&caller(ADMIN), OTHER_ORG, "ledger")
+        .await
+        .unwrap_err();
+    assert_eq!(refused_tenant(&e), Some(OTHER_ORG), "{e:#}");
+    let queue = c
+        .service
+        .publication_requests(&caller(ADMIN))
+        .await
+        .unwrap();
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue[0].organization_id, OTHER_ORG);
+}
+
 /// studio-user's answer for the caller: a person with a name.
 struct People;
 

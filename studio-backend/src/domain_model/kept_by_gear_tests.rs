@@ -247,3 +247,116 @@ async fn the_kits_objects_port_refuses_a_held_record_to_the_generic_writes() {
         .unwrap_err();
     assert!(removed.to_string().contains("kept by"), "{removed}");
 }
+
+/// The platform's approval queue (ADR-0079 Amendment 3). An organization's
+/// administrator, whom the model refuses any write of their own in the
+/// platform's root, puts the organization's request there through the core,
+/// on the core's proof of the organization: the core writes it as its own,
+/// under that organization, whatever the payload names. Another
+/// organization's proof neither replaces nor takes it out; the
+/// organization's own takes it out.
+#[tokio::test]
+async fn an_organization_asks_the_platform_through_the_core_and_writes_nothing_else_there() {
+    use crate::organizations::kit_records;
+    use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT as ROOT;
+    use studio_kit_ports::objects::{APPROVAL_REQUEST, OrgObjects, approval_id};
+    use studio_kit_ports::reach::Reached;
+
+    const OTHER: Uuid = Uuid::from_u128(8);
+    let port: Arc<dyn OrgObjects> = Arc::new(super::port::KitObjectsPort(
+        super::port::in_memory_without_grants(),
+        None,
+    ));
+    let admin = member();
+    let org = Reached::vouch(crate::org_scope::voucher(), &admin, ORG).unwrap();
+    let other = Reached::vouch(crate::org_scope::voucher(), &admin, OTHER).unwrap();
+    let reader = kit_records::root_reader_context("studio-components-catalog").unwrap();
+    let need = TypeNeed {
+        declared_by: "studio-components-catalog".to_owned(),
+        id: APPROVAL_REQUEST.to_owned(),
+        fields: vec![
+            ("kind".into(), "string".into(), String::new()),
+            ("organization_id".into(), "string".into(), String::new()),
+            ("name".into(), "string".into(), String::new()),
+        ],
+        ..TypeNeed::default()
+    };
+    port.ensure_type(&reader, &need).await.unwrap();
+
+    // The administrator's own write in the root is refused.
+    let own = crate::org_scope::acting_in(&admin, ROOT).unwrap();
+    let refused = port
+        .put_objects(
+            &own,
+            APPROVAL_REQUEST,
+            vec![OwnedObject {
+                id: "forged".into(),
+                scope: String::new(),
+                payload: json!({ "kind": "gear-publication", "name": "forged" }),
+            }],
+        )
+        .await
+        .unwrap_err();
+    assert!(is_refusal(&refused), "{refused:#}");
+
+    // Through the core, on the organization's proof: its own request.
+    let id = port
+        .submit_approval(
+            &org,
+            "gear-publication",
+            "Ledger",
+            json!({ "name": "ledger", "organization_id": OTHER.to_string() }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(id, approval_id("gear-publication", ORG, "ledger"));
+    let queue = || {
+        let (port, reader) = (&port, &reader);
+        async move {
+            port.query(reader, json!({ "type": APPROVAL_REQUEST }))
+                .await
+                .unwrap()
+                .0
+        }
+    };
+    let rows = queue().await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].instance_id, id);
+    assert_eq!(rows[0].payload["organization_id"], ORG.to_string());
+
+    // Another organization's proof takes nothing of this one's, and writes
+    // its own request only.
+    port.withdraw_approval(&other, "gear-publication", "ledger")
+        .await
+        .unwrap();
+    let rows = queue().await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].instance_id, id);
+    let theirs = port
+        .submit_approval(
+            &other,
+            "gear-publication",
+            "abacus",
+            json!({ "name": "abacus" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(theirs, approval_id("gear-publication", OTHER, "abacus"));
+    assert_eq!(queue().await.len(), 2);
+
+    // The organization's own proof takes its request out.
+    port.withdraw_approval(&org, "gear-publication", "LEDGER")
+        .await
+        .unwrap();
+    let rows = queue().await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].payload["organization_id"], OTHER.to_string());
+
+    // A proof of the root is no organization's.
+    let platform = Reached::vouch(crate::org_scope::voucher(), &admin, ROOT).unwrap();
+    assert!(
+        port.submit_approval(&platform, "gear-publication", "ledger", json!({}))
+            .await
+            .is_err()
+    );
+}

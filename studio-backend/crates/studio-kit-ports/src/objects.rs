@@ -81,6 +81,36 @@ pub struct ObjectGroup {
     pub folds: serde_json::Map<String, Value>,
 }
 
+/// The type of the platform's approval queue (ADR-0042 §4): what an
+/// organization asks of the platform, such as taking one of its gears, kept
+/// as objects of the platform's root, which whoever reads the platform's
+/// tier reads. An organization writes its own requests there only through
+/// [`OrgObjects::submit_approval`] and [`OrgObjects::withdraw_approval`]
+/// (ADR-0079 Amendment 3).
+pub const APPROVAL_REQUEST: &str = "approval-request";
+
+/// The id of `organization`'s approval request of `kind` for `key`:
+/// `<kind>:<organization>:<key>`, the key in lower case, so one key is one
+/// request per organization, and no organization's id is another's.
+pub fn approval_id(kind: &str, organization: Uuid, key: &str) -> String {
+    format!("{kind}:{organization}:{}", key.to_lowercase())
+}
+
+/// `payload` as `organization`'s request of `kind`: those two fields set to
+/// them, whatever the payload said (another organization named in it is
+/// replaced). Refused when the payload is not an object.
+pub fn approval_payload(kind: &str, organization: Uuid, payload: Value) -> anyhow::Result<Value> {
+    let Value::Object(mut fields) = payload else {
+        anyhow::bail!("an approval request is an object");
+    };
+    fields.insert("kind".to_owned(), Value::String(kind.to_owned()));
+    fields.insert(
+        "organization_id".to_owned(),
+        Value::String(organization.to_string()),
+    );
+    Ok(Value::Object(fields))
+}
+
 /// The caller's organization's domain objects, on the ClientHub.
 #[async_trait]
 pub trait OrgObjects: Send + Sync + 'static {
@@ -254,6 +284,40 @@ pub trait OrgObjects: Send + Sync + 'static {
         anyhow::bail!("deletes are not offered here")
     }
 
+    /// Put the request of `kind` for `key` of the organization `org` proves
+    /// in the platform's approval queue ([`APPROVAL_REQUEST`] objects of the
+    /// platform's root; ADR-0079 Amendment 3): what an organization's
+    /// administrator asks of the platform, on the core's proof that the
+    /// caller reaches that organization. That proof writes nothing else of
+    /// the platform's tier. The core writes the request in the root as its
+    /// own, under [`approval_id`], with `kind` and `organization_id` set to
+    /// the organization proven ([`approval_payload`]); a proof of anything
+    /// but an organization is refused (`reach::NotReached::Refused` in the
+    /// error's chain). A second request for the same key replaces the first.
+    /// The type must be in the root's model ([`Self::ensure_type`]). Answers
+    /// the request's id. Provided as not offered.
+    async fn submit_approval(
+        &self,
+        org: &Reached,
+        kind: &str,
+        key: &str,
+        payload: Value,
+    ) -> anyhow::Result<String> {
+        let _ = (org, kind, key, payload);
+        anyhow::bail!("the platform's approval queue is not offered here")
+    }
+
+    /// Take the request of `kind` for `key` of the organization `org`
+    /// proves out of the platform's approval queue, on the core's proof that
+    /// the caller reaches that organization: its administrator's withdrawal,
+    /// or the answer of a curator acting in it. Only that organization's
+    /// request is taken, and one that is not there is no error. Provided as
+    /// not offered.
+    async fn withdraw_approval(&self, org: &Reached, kind: &str, key: &str) -> anyhow::Result<()> {
+        let _ = (org, kind, key);
+        anyhow::bail!("the platform's approval queue is not offered here")
+    }
+
     /// This port reached as the gear itself (ADR-0066 §8a): every call made
     /// as the gear's own identity, in the tenant the caller's context names,
     /// but [`Self::read_access`], which asks what the caller may read. The
@@ -326,7 +390,10 @@ impl KeptByGear {
 ///   `offset`, `limit`, and for [`OrgObjects::aggregate`] `aggregate.group_by`;
 ///   `fields` is ignored (whole payloads are answered). Without `order_by`,
 ///   objects come in the order first written; groups come by their key;
-/// - a link is kept when both its ends are there, and skipped otherwise.
+/// - a link is kept when both its ends are there, and skipped otherwise;
+/// - an approval request ([`OrgObjects::submit_approval`]) is kept in the
+///   platform's root, as the core keeps it, the proof's tenant taken for an
+///   organization.
 #[derive(Default)]
 pub struct MemoryObjects {
     held: Mutex<MemoryHeld>,
@@ -776,6 +843,35 @@ impl OrgObjects for MemoryObjects {
                 &serde_json::json!({"type": entity, "project_ids": [scope.tenant().to_string()]}),
             )
             .0)
+    }
+
+    async fn submit_approval(
+        &self,
+        org: &Reached,
+        kind: &str,
+        key: &str,
+        payload: Value,
+    ) -> anyhow::Result<String> {
+        let id = approval_id(kind, org.tenant(), key);
+        let payload = approval_payload(kind, org.tenant(), payload)?;
+        self.keep(
+            crate::connectors::PLATFORM_ROOT_TENANT,
+            id.clone(),
+            APPROVAL_REQUEST,
+            "",
+            payload,
+            false,
+        );
+        Ok(id)
+    }
+
+    async fn withdraw_approval(&self, org: &Reached, kind: &str, key: &str) -> anyhow::Result<()> {
+        let at = (
+            crate::connectors::PLATFORM_ROOT_TENANT,
+            approval_id(kind, org.tenant(), key),
+        );
+        self.lock().objects.remove(&at);
+        Ok(())
     }
 
     async fn delete(

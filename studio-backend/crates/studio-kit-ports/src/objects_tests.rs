@@ -377,3 +377,63 @@ async fn the_gear_keeps_its_records_through_the_ports_own_reach() {
     let memory: Arc<dyn OrgObjects> = Arc::new(MemoryObjects::new());
     assert!(Arc::ptr_eq(&KeptByGear::wrap(Arc::clone(&memory)), &memory));
 }
+
+/// The platform's approval queue as the double keeps it, as the core does:
+/// in the platform's root, under the proven organization's id, naming that
+/// organization whatever the payload says; another organization's proof
+/// takes nothing out of it.
+#[tokio::test]
+async fn an_approval_request_is_the_proven_organizations_in_the_root() {
+    let model = MemoryObjects::new();
+    let root = crate::connectors::PLATFORM_ROOT_TENANT;
+    let org = reached(&ctx_in(2), 2);
+    let id = model
+        .submit_approval(
+            &org,
+            "gear-publication",
+            "Ledger",
+            json!({"name": "ledger", "organization_id": Uuid::from_u128(3).to_string()}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        id,
+        approval_id("gear-publication", Uuid::from_u128(2), "ledger")
+    );
+    let reader = ctx_in(root.as_u128());
+    let rows = model.list(&reader, APPROVAL_REQUEST).await.unwrap();
+    assert_eq!(ids(&rows), vec![id.as_str()]);
+    assert_eq!(
+        rows[0].payload["organization_id"],
+        Uuid::from_u128(2).to_string()
+    );
+    assert_eq!(rows[0].payload["kind"], "gear-publication");
+    assert!(
+        model
+            .list(&ctx_in(2), APPROVAL_REQUEST)
+            .await
+            .unwrap()
+            .is_empty(),
+        "kept in the root, not in the organization"
+    );
+
+    model
+        .withdraw_approval(&reached(&ctx_in(3), 3), "gear-publication", "ledger")
+        .await
+        .unwrap();
+    assert_eq!(
+        model.list(&reader, APPROVAL_REQUEST).await.unwrap().len(),
+        1
+    );
+    model
+        .withdraw_approval(&org, "gear-publication", "LEDGER")
+        .await
+        .unwrap();
+    assert!(
+        model
+            .list(&reader, APPROVAL_REQUEST)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

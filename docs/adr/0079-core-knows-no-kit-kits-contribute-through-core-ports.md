@@ -479,9 +479,15 @@ caller and ids").
   and no other's; a project's own catalogue sync that a walk a person asked for
   queues is queued on that person's proof (`reach_asker`), so it is proven the
   project as they reach it. The platform's
-  tier (its sources, its gear curators, the publication queue, a publish through its
-  catalogue source) is written only by a platform administrator; every organization
-  reads it as the catalogue's reader of the root, which writes nothing. `registry::in_tenant` is gone, and with it the
+  tier (its sources, its gear curators, a publish through its catalogue source) is
+  written only by a platform administrator; every organization reads it as the
+  catalogue's reader of the root, which writes nothing. The publication queue is the
+  one write there on an organization's proof, and the core makes it: a request joins
+  the platform's approval queue, and leaves it, through the objects port
+  (`OrgObjects::submit_approval`, `withdraw_approval`) on the core's proof of the
+  requesting organization (its administrator's when it asks, deprecates or merges, a
+  curator's acting in it when they answer), and the core writes it in the root as its
+  own, under that organization only. `registry::in_tenant` is gone, and with it the
   check's last allowlist entry: the allowlist is empty.
 
 Released as `studio-kit-ports` 0.3.0 (a minor: every kit that calls one of these ports

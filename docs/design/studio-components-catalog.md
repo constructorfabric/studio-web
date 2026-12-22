@@ -581,14 +581,18 @@ evidence from its best one, the one Declare it picks.
 **Publishing (P4, ADR-0042 §4).** Giving a gear to the platform is two
 people's decision (`registry_curation.rs`). An organization administrator
 asks: `request_publication` is recorded on the entry, and the request
-(organization, entry, version, reason, who, when) joins the platform's queue,
-kept in the root tenant's registry settings. A platform curator -- a platform
+(organization, entry, version, reason, who, when) joins the platform's queue in
+the root tenant: an `approval-request` object the core writes there as its own,
+on its proof that the administrator reaches the organization
+(`OrgObjects::submit_approval`, ADR-0079 Amendment 3), which writes nothing else
+of the platform's tier. A platform curator -- a platform
 administrator or a person in the platform's gear curators list
 (`platform-gear-curator`, named by a platform administrator) -- answers it
 from `GET /platform/publication-requests`: `publish`, or
 `decline_publication` with a reason, recorded on the organization's entry
 acting in that organization. Either answer, a `deprecate` or a `merge` takes
-the request out of the queue. `publish` without an open request is refused
+the request out of the queue, on the proof of the requesting organization (its
+administrator's, or the curator's acting in it; `withdraw_approval`). `publish` without an open request is refused
 (400 `PUBLICATION_NOT_REQUESTED`); from anyone but a curator, 403
 `PLATFORM_CURATOR_REQUIRED`.
 

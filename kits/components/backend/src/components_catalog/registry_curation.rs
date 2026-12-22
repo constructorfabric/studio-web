@@ -12,13 +12,19 @@
 //! core's own list: a platform administrator's change of this list hands
 //! its ids to the core (`registry_curation_rest.rs`).
 //!
-//! Both lists live in the platform's (root) tenant, in its registry settings
-//! record: the queue spans every organization, and the curators are the
-//! platform's. Whoever asks reads them as the catalogue reads the platform's
-//! tier (`CatalogService::platform_reader`); who may ask is the routes'
-//! check. They are written only on the core's proof of the root, a platform
-//! administrator's (`reach::reach_platform`, ADR-0079 Amendment 3): anybody
-//! else's write is refused, and nothing is written.
+//! Both lists live in the platform's (root) tenant: the queue spans every
+//! organization, and the curators are the platform's. Whoever asks reads
+//! them as the catalogue reads the platform's tier
+//! (`CatalogService::platform_reader`); who may ask is the routes' check.
+//! The curators are written only on the core's proof of the root, a
+//! platform administrator's (`reach::reach_platform`, ADR-0079 Amendment 3):
+//! anybody else's write is refused, and nothing is written. A request joins
+//! and leaves the queue through the core (`OrgObjects::submit_approval`,
+//! `withdraw_approval`), on the core's proof that the caller reaches the
+//! requesting organization: its administrator's when it asks, deprecates or
+//! merges the entry, a curator's acting in it when they answer. The core
+//! writes the request in the root as its own, under that organization only,
+//! and that proof writes nothing else of the platform's tier.
 //!
 //! The list rules are pure ([`with_request`], [`without_request`],
 //! [`normalize_curators`], [`is_curator`]) and tested with tables.
@@ -27,14 +33,15 @@
 //! `gears.studio-components-catalog.config.storage.publication_requests`):
 //! `model` keeps each request as an `approval-request` domain object in the
 //! platform's tenant, so the domain query reads the queue; `settings` keeps
-//! the array in the settings record. Under `model`, an array still in the
-//! record moves into the model the first time the queue is touched, and is
+//! the array in the settings record, which only a platform administrator
+//! writes. Under `model`, an array still in the record moves into the model
+//! the first time a platform administrator touches the queue, and is
 //! emptied.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use studio_kit_ports::objects::{OrgObjects, OwnedObject, TypeNeed};
+use studio_kit_ports::objects::{APPROVAL_REQUEST, OrgObjects, OwnedObject, TypeNeed};
 
 /// Where the publication queue is kept.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -47,7 +54,7 @@ pub enum RequestStorage {
     Settings,
 }
 
-const REQUEST_TYPE: &str = "approval-request";
+const REQUEST_TYPE: &str = APPROVAL_REQUEST;
 const REQUEST_KIND: &str = "gear-publication";
 
 pub(super) fn request_need() -> TypeNeed {
@@ -70,8 +77,9 @@ pub(super) fn request_need() -> TypeNeed {
     }
 }
 
+/// The id the core keeps the request under (`objects::approval_id`).
 fn request_object_id(organization_id: Uuid, name: &str) -> String {
-    format!("{REQUEST_KIND}:{organization_id}:{}", name.to_lowercase())
+    studio_kit_ports::objects::approval_id(REQUEST_KIND, organization_id, name)
 }
 
 fn request_object(r: &PublicationRequest) -> anyhow::Result<OwnedObject> {
@@ -308,29 +316,48 @@ impl CatalogService {
             .find(|r| same_request(r, organization_id, name)))
     }
 
-    /// Put a request in the platform's queue: a write in the root, on a
-    /// platform administrator's proof ([`Self::root_writer`]).
+    /// Put a request in the platform's queue, on the core's proof that the
+    /// caller reaches the requesting organization
+    /// ([`CatalogService::acting_in`]); another organization's is refused,
+    /// with nothing written. In the model, the core writes it in the root as
+    /// its own (`OrgObjects::submit_approval`, ADR-0079 Amendment 3): an
+    /// organization's administrator asks the platform and writes nothing else
+    /// of the platform's tier. In the settings record, it is a write in the
+    /// root, a platform administrator's ([`Self::root_writer`]).
     pub async fn put_publication_request(
         &self,
         ctx: &SecurityContext,
         request: PublicationRequest,
     ) -> anyhow::Result<()> {
-        let root = self.root_writer(ctx).await?;
         if let Some(port) = self.request_port() {
-            self.model_requests(&root, port.as_ref()).await?;
-            port.put_objects(&root, REQUEST_TYPE, vec![request_object(&request)?])
-                .await?;
+            let organization = self.acting_in(ctx, request.organization_id).await?;
+            // The queue read first: its type is in the root's model, and what
+            // the settings record still had moves where the caller may.
+            self.model_requests(ctx, port.as_ref()).await?;
+            let key = request.name.clone();
+            port.submit_approval(
+                &organization,
+                REQUEST_KIND,
+                &key,
+                serde_json::to_value(request)?,
+            )
+            .await?;
             return Ok(());
         }
+        let root = self.root_writer(ctx).await?;
         let mut settings = self.settings(&root).await?;
         settings.publication_requests =
             with_request(std::mem::take(&mut settings.publication_requests), request);
         self.save_root_settings(&root, settings).await
     }
 
-    /// Take one entry's request out of the queue; `false` when it had none.
-    /// Taking it out is a write in the root, on a platform administrator's
-    /// proof ([`Self::root_writer`]); finding none writes nothing.
+    /// Take one entry's request out of the queue; `false` when it had none,
+    /// and finding none writes nothing. In the model, on the core's proof
+    /// that the caller reaches the requesting organization
+    /// (`OrgObjects::withdraw_approval`): its administrator, or a curator
+    /// answering in it; the caller reaching another organization takes
+    /// nothing out. In the settings record, a write in the root, on a
+    /// platform administrator's proof ([`Self::root_writer`]).
     pub async fn drop_publication_request(
         &self,
         ctx: &SecurityContext,
@@ -342,15 +369,9 @@ impl CatalogService {
             if !queue.iter().any(|r| same_request(r, organization_id, name)) {
                 return Ok(false);
             }
-            let root = self.root_writer(ctx).await?;
-            // A request still in the settings record moves first.
-            self.model_requests(&root, port.as_ref()).await?;
-            port.remove_objects(
-                &root,
-                REQUEST_TYPE,
-                vec![request_object_id(organization_id, name)],
-            )
-            .await?;
+            let organization = self.acting_in(ctx, organization_id).await?;
+            port.withdraw_approval(&organization, REQUEST_KIND, name)
+                .await?;
             return Ok(true);
         }
         let queue = self.root_settings(ctx).await?.publication_requests;

@@ -340,6 +340,49 @@ impl KitObjectsPort {
     }
 }
 
+impl KitObjectsPort {
+    /// The organization `org` proves, for the platform's approval queue: its
+    /// tenant, once account-management (the second field), read as the
+    /// proof's caller, shows it is an organization -- not a project or a
+    /// workspace under one, nor the platform's root. Without
+    /// account-management, the tenant proven, unless it is the root.
+    async fn organization_proven(
+        &self,
+        org: &studio_kit_ports::reach::Reached,
+    ) -> anyhow::Result<uuid::Uuid> {
+        let tenant = org.tenant();
+        let organization = tenant != studio_kit_ports::connectors::PLATFORM_ROOT_TENANT
+            && match &self.1 {
+                Some(am) => {
+                    crate::org_scope::org_of(am.as_ref(), org.acting(), tenant).await == tenant
+                }
+                None => true,
+            };
+        if !organization {
+            return Err(
+                anyhow::Error::new(studio_kit_ports::reach::NotReached::Refused(tenant)).context(
+                    "the platform's approval queue takes an organization's own requests only",
+                ),
+            );
+        }
+        Ok(tenant)
+    }
+}
+
+/// The core keeping the platform's approval queue
+/// (`OrgObjects::submit_approval`, `withdraw_approval`; ADR-0079 Amendment
+/// 3): the gear's own identity ([`as_gear`]) in the platform's root, made
+/// here for those two writes only, never handed to a kit.
+fn approval_writer() -> anyhow::Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(GEAR_SUBJECT)
+        .subject_type("service")
+        .subject_tenant_id(studio_kit_ports::connectors::PLATFORM_ROOT_TENANT)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow::anyhow!("cannot build the approval queue's writer: {e}"))
+}
+
 fn kit_error(e: anyhow::Error) -> anyhow::Error {
     match type_absence(&e) {
         Some(absence) => anyhow::Error::new(absence.clone()),
@@ -409,6 +452,51 @@ impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
             .remove_objects(ctx, entity, ids)
             .await
             .map_err(kit_error)
+    }
+
+    async fn submit_approval(
+        &self,
+        org: &studio_kit_ports::reach::Reached,
+        kind: &str,
+        key: &str,
+        payload: Value,
+    ) -> anyhow::Result<String> {
+        use studio_kit_ports::objects::{APPROVAL_REQUEST, approval_id, approval_payload};
+        // The organization proven, and its own request only: the id and the
+        // organization the request names are the proof's, never the
+        // payload's. Written as the core in the root, the one write in the
+        // platform's tier an organization's proof makes.
+        let organization = self.organization_proven(org).await?;
+        let id = approval_id(kind, organization, key);
+        let object = OwnedObject {
+            id: id.clone(),
+            scope: String::new(),
+            payload: approval_payload(kind, organization, payload)?,
+        };
+        self.0
+            .put_objects(&approval_writer()?, APPROVAL_REQUEST, vec![object])
+            .await
+            .map_err(kit_error)?;
+        Ok(id)
+    }
+
+    async fn withdraw_approval(
+        &self,
+        org: &studio_kit_ports::reach::Reached,
+        kind: &str,
+        key: &str,
+    ) -> anyhow::Result<()> {
+        use studio_kit_ports::objects::{APPROVAL_REQUEST, approval_id};
+        let organization = self.organization_proven(org).await?;
+        self.0
+            .remove_objects(
+                &approval_writer()?,
+                APPROVAL_REQUEST,
+                vec![approval_id(kind, organization, key)],
+            )
+            .await
+            .map_err(kit_error)?;
+        Ok(())
     }
 
     async fn read_access(

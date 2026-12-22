@@ -191,6 +191,16 @@ id to a port.
   struct: `KeptByGear::wrap` answers the port's own reach as the gear,
   `OrgObjects::kept_by_gear` (new, provided as `None`), which the core's
   port makes, and the port itself where it has none (a test's double).
+- `objects::OrgObjects::submit_approval` and `withdraw_approval`
+  (provided; the defaults refuse), with `objects::APPROVAL_REQUEST`,
+  `approval_id` and `approval_payload` (new): the platform's approval queue
+  (ADR-0042 §4) on the core's proof of the requesting organization. The core
+  writes the organization's request in the platform's root as its own, under
+  an id and an `organization_id` that are the proven organization's whatever
+  the payload says, and takes it out on a proof of the same organization (its
+  administrator's, or a curator's acting in it). That proof writes nothing
+  else of the platform's tier; a proof of anything but an organization is
+  refused. The in-memory double keeps the queue in the root too.
 - `ide::StudioSessionDiscoveryClientV1::reach_control_token` (provided as
   `Ok(None)`): a control token's session with the core's proof of its
   tenant, reached by the session's own subject.
