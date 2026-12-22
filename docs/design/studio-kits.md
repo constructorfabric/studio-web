@@ -2911,6 +2911,12 @@ The waves, in short (the details are in
    the events catalogue's check and the declared types read the kits'
    registrations (`studio_kit_ports::{events::PublishedKinds,
    objects::DeclaredTypes}`).
+   Wave 4a is done: the core's tests run on fake kits
+   (`kit_registry::testing::fake_kits()`: eight fixture kits, both
+   editions and an official shelf, read in place of the built-in kits on
+   the test's thread), checks of the real set name no kit, and a kit's own
+   behaviour (its functions' routes, its `KitGear` registrations, the
+   types the ADR gives it) is tested in its crate.
 5. A Cargo workspace, a core library with no kit dependency, an assembly
    crate that links the kits; per-kit config and chart fragments.
 6. The frontend: `src-app/kits` and the kits' code in `mfe-shared` move

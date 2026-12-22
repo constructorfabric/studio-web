@@ -28,9 +28,9 @@ composition_editions_tests.rs org-costs                           2  # C: an edi
 composition_editions_tests.rs org-reports                         5  # C: an edition's kit set
 composition_editions_tests.rs quotas                              1  # C: an edition's kit set
 composition_editions_tests.rs vendor-code                         7  # C: an edition's kit set
-connectors/github.rs artifacts                                    1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
-connectors/gitlab/outputs.rs artifacts                            2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
-connectors/gitlab/tests.rs artifacts                              2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
+connectors/github.rs artifacts                                    1  # C: a Git host API's own field (`artifacts`), not the kit's word
+connectors/gitlab/outputs.rs artifacts                            2  # C: a Git host API's own field (`artifacts`), not the kit's word
+connectors/gitlab/tests.rs artifacts                              2  # C: a Git host API's own field (`artifacts`), not the kit's word
 domain_model/gear-declared-types.json project-product             2  # B: declared types by registration (wave 4)
 domain_model/gear-declared-types.json studio-artifact-ingest     28  # B: declared types by registration (wave 4)
 domain_model/gear-declared-types.json studio-components-catalog  37  # B: declared types by registration (wave 4)

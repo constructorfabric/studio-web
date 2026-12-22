@@ -166,14 +166,14 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 
 | where | names | class | change | size |
 |---|---|---|---|---|
-| `kit_registry/mna_kit_tests.rs`, `project_lifecycle_kit_tests.rs`, `project_path_tests.rs:400`, ~~`connectors/research_emulator_tests.rs`~~ | kit routes and paths tested in the core | A | move to the kit crates (installer double through the ports' test-support); the Research emulator test is done (wave 2c): a crate of its own, `kits/constructor-research/e2e`, since it needs the delivery kit's client and the Constructor Research kit's emulator and no kit's crate depends on another's | M |
-| ~~`domain_model/gear_types_snapshot_tests.rs:24-32`, `kit_registry/claims_tests.rs:18-26`~~ | `<kit>::declared_types()` by name | B | **done** (wave 4b): each kit registers the types its gear declares (`studio_kit_ports::objects::DeclaredTypes`); the catalogue's are declared for each gear that registers node types (`HeldNodeTypes`); the snapshot is unchanged. The claims test's other kit names (the ADR's type list, the route and conflict cases) are left | M |
+| ~~`kit_registry/mna_kit_tests.rs`, `project_lifecycle_kit_tests.rs`, `project_path_tests.rs:400`, `connectors/research_emulator_tests.rs`~~ | kit routes and paths tested in the core | A | **done**: the Research emulator test in wave 2c (a crate of its own, `kits/constructor-research/e2e`, since it needs the delivery kit's client and the Constructor Research kit's emulator and no kit's crate depends on another's); the rest in wave 4a: the M&A and Project lifecycle kits test their functions in their crates against their own `kit.json` and the crates' in-memory doubles, the delivery kit its path stages; the core keeps the kit-runtime port's side on fixture kits. No installer double was added to the ports: behind `test-support` it would reach mna-kit's normal build through feature unification | M |
+| ~~`domain_model/gear_types_snapshot_tests.rs:24-32`, `kit_registry/claims_tests.rs:18-26`~~ | `<kit>::declared_types()` by name | B | **done** (wave 4b): each kit registers the types its gear declares (`studio_kit_ports::objects::DeclaredTypes`); the catalogue's are declared for each gear that registers node types (`HeldNodeTypes`); the snapshot is unchanged. The claims test's other kit names went in wave 4a: its route and conflict cases run on fixture kits, and the types and tools ADR-0071 §6 gives each kit are checked in that kit's crate against its `kit.json` | M |
 | ~~`api_contract/events.rs:256-300`~~ | `ide_kit::kinds` (compiled whatever the kit's features since wave 2b), `project_specs_kit::review_event_kinds` | B | **done** (wave 4b): each kit registers the kinds it publishes, by prefix (`studio_kit_ports::events::PublishedKinds`), and the catalogue's check reads the registrations | S |
 | ~~`lib.rs:520-621` (`REST_MODULES`)~~ | `include_str!` of 22 kit `rest.rs` | B | **done** (wave 4b): the operation checks walk `kits_layout::rust_source_roots` for every file that starts an operation | S |
 | ~~`mcp/tools_order.txt`, `mcp/mod.rs:274,304`~~ | about 150 kit tools | B | **done** (wave 4b): the list holds the core's tools; each kit's served tools are its `kit.json` claims (`gears[].mcp_tools`); the kits' pipeline steps are the kits' tests | S |
-| `studio_authz_plugin/mod.rs:2041`, `organizations/kit_records.rs:250-274`, `connectors/gts.rs:274`, `connectors/service.rs:3285`, `domain_model/core_layer.rs:835`, `gts_inventory.rs:560-580` | kit constants in core tests | B | fixture ids, or move to the kit (`access_config.rs`'s are done, wave 3a: fixture ids, and the product kit checks its own privilege) | S |
-| about 40 files (`composition_tests.rs:22-40`, `kit_registry/*_tests.rs`, `user_profile/inbox_tests.rs`, `model_sink_tests.rs`, golden `*.kit.gdl`) | the real built-in kit set | B | fake-kit fixtures (`kit_registry::testing` through `LinkedKit`) | L |
-| `sb/Cargo.toml:345-367` | six kits' test-support as dev-dependencies | B | each kit tests itself (workspace) | S |
+| ~~`studio_authz_plugin/mod.rs:2041`, `organizations/kit_records.rs:250-274`, `connectors/gts.rs:274`, `connectors/service.rs:3285`, `domain_model/core_layer.rs:835`~~, `gts_inventory.rs:560-580` | kit constants in core tests | B | **done** but one (`access_config.rs`'s in wave 3a, the rest in wave 4a): fixture ids, an id taken from the registrations, or the check in the kit's crate (the Gitea kit's default host and ledger, the Costs and Product kits' held documents). Left: `gts_inventory.rs`'s `DATABASE_OMISSIONS`, which the core's config profiles make name kit gears (it goes with per-kit config, wave 5) | S |
+| ~~about 40 files (`composition_tests.rs:22-40`, `kit_registry/*_tests.rs`, `user_profile/inbox_tests.rs`, `model_sink_tests.rs`, golden `*.kit.gdl`)~~ | the real built-in kit set | B | **done** (wave 4a): the fake kits of `kit_registry::testing` (`fake_kits()`), which the library, the claims, the owners, the composition switch, the editions and the official shelf read on the test's thread; checks of the real set as a whole name no kit. Left, all assembly-level: `requires_allowlist.txt` (the kits' reads of each other's gears, the check's own data, passed over for a kit not linked), `portal_reads_tests.rs` (a kit's reads over the core's read model), `ontology.core.json`'s `activity` (the model's own type, a kit's tab by the same name) | L |
+| `sb/Cargo.toml:360-389` | eight kits' test-support as dev-dependencies | B | each kit tests itself (workspace). Wave 4a moved no test that needs them: they carry the kits' own test features into the one `cargo test`, which a package outside a workspace cannot take on the command line | S |
 
 ### 2.3 Config, chart, CI
 
@@ -424,6 +424,39 @@ Taken on 2026-12-21; each D item above shows what it became.
      The claims test still names kits in its other tests (ADR-0071's list
      of types and their kits, the route and conflict cases): 19 class B
      lines, for the fake-kit fixtures or the kits' crates.
+
+   Landed on 2026-12-22 (4a): the core's tests run on fake kits, and a
+   kit's own behaviour is tested in its crate.
+   - `kit_registry::testing::fake_kits()` puts a set of eight fixture
+     kits (`fx-notes`, `fx-board`, `fx-shared`, `fx-tools`, `fx-deal`,
+     `fx-glass`, `fx-guard`, `fx-docs`), both editions' files and a
+     two-kit official shelf in place of the built-in kits, for the test's
+     thread, until the guard drops. The library, the claims, the owners,
+     the composition switch's kit gears, the editions and the official
+     shelf with its manifest copies read it, through `#[cfg(test)]` hooks;
+     production reads what it read. A test that needs another shape builds
+     a `FakeKitSet` of its own and puts it in place with `use_kit_set`.
+   - The composition, kit registry, organizations, inbox, tasks, model,
+     connector and access tests run on the fixtures. What a test checked
+     of the real set as a whole (each kit off stops only its gears, which
+     mount no route and keep no table; every kit renders; a retired slug
+     applies with its successors; a kit requires the kits whose gears it
+     reads) is a check over the linked kits that names none, and passes
+     with any kit unlinked.
+   - Into the kits' crates: the M&A and Project lifecycle kits' functions
+     (their routes are their `kit.json`'s claims, they write their own
+     fields), each crate's `KitGear` registrations (ADR-0079 §7, 18
+     crates), the types and tools ADR-0071 §6 gives a kit (10 crates), and
+     the Gitea, Costs, Product, Project Git, Specs, delivery, Matcher,
+     Mapping and Components kits' own facts.
+   - The tests' allowlist went from 546 lines and 1394 hits to 53 lines
+     and 286 hits; the production allowlist is unchanged (58 lines, 108
+     hits). The connectors' `artifacts` is a Git host API's own field,
+     now class C. What is left is class C (an edition's kit set,
+     retired slugs, the old metrics field), the declared-types snapshot,
+     and assembly-level checks:
+     `requires_allowlist.txt`, the portal's reads, `gts_inventory.rs`'s
+     omissions and `ontology.core.json`'s `activity`.
 5. **Build, config, deploy, CI:**
    - a Cargo workspace;
    - a core library with no `*-kit` dependencies, plus an assembly crate
@@ -489,7 +522,8 @@ Taken on 2026-12-21; each D item above shows what it became.
   `sb/Cargo.toml`;
 - `registered_gears.rs`;
 - `include_str!` of kit.json;
-- about 15 plus 40 test files;
+- the core's test dependencies on the kits' crates (the kits' own
+  test features, and the assembly-level checks of §2.2);
 - the CI crate lists;
 - kit config in the core profiles;
 - the repository sync code in mfe-shared, and the core MFEs' imports of
