@@ -26,7 +26,7 @@
         "labels": { "ru": "Виртуальные машины", "ar": "الأجهزة الافتراضية" },
         "icon": "lucide:monitor",
         "route": "/admin/virtual-machines",
-        "order": 85,
+        "order": 102,
         "level": "admin",
         "audience": "platform-admin",
         "section": "virtual-machines",
