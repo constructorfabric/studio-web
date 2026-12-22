@@ -29,6 +29,7 @@ it('streams completions under the current viewer token and disables disconnected
             connection.process(env);
             const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
             expect(config.model).toBe('studio/test-model');
+            expect(config.enabled_providers).toEqual(['studio']);
             expect(config.providers.studio.settings.apiKey).toBe('{env:STUDIO_OPENCODE_RELAY_KEY}');
             return (route = '/chat/completions') => fetch(config.providers.studio.settings.baseURL + route, {
                 method: 'POST',
