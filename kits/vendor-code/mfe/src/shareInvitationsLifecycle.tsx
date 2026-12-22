@@ -1,7 +1,9 @@
 /**
  * The lifecycle of "Invitations from vendors" (ADR-0086 §5, Amendments 2 and
  * 4), a slot contribution, not a screen: the shell mounts it into an anchor a
- * screen draws, and shows it only where this kit is installed. The block is
+ * screen draws, and shows it in every organization while the deployment
+ * runs this kit, installed there or not (`presentation.everyOrganization`: a
+ * company that receives a share has seldom installed the kit). The block is
  * drawn in three places, each its own entry with its own instance of this
  * class, since one lifecycle holds one root:
  *

@@ -217,6 +217,91 @@ pub struct KitManifest {
     /// apply to it provide, and by hand where none does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assembly_strategy: Option<ManifestAssemblyStrategy>,
+    /// What of a built-in kit reaches every organization while the
+    /// deployment runs the kit, whether the organization installed it or
+    /// not: its answer to what another organization sent it (a vendor's
+    /// invitation, ADR-0086 Amendment 4). Absent: nothing; the kit applies
+    /// only where it is installed. Checked by [`check_every_organization`].
+    #[serde(default, skip_serializing_if = "EveryOrganization::is_empty")]
+    pub every_organization: EveryOrganization,
+}
+
+/// A built-in kit's parts that reach every organization of the deployment
+/// ([`KitManifest::every_organization`]). Its micro-frontend's slot
+/// contributions say the same in their own `presentation`
+/// (`everyOrganization`, `studio-frontend/src-app/app/mfe/slots.ts`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EveryOrganization {
+    /// Ids of the kit's `inbox` sources, each an `endpoint` one: listed for
+    /// every organization (`GET /studio-kits/v1/inbox-sources`). Its route
+    /// answers only what is the person's to answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inbox: Vec<String>,
+    /// Names of MCP tools the kit's `gears` claim: called in an
+    /// organization that did not install the kit, they answer instead of
+    /// `KIT_NOT_INSTALLED` (`gate::tool_refusal`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_tools: Vec<String>,
+}
+
+impl EveryOrganization {
+    pub fn is_empty(&self) -> bool {
+        self.inbox.is_empty() && self.mcp_tools.is_empty()
+    }
+}
+
+/// `every_organization` as written: only a built-in kit's (an
+/// organization's own kit reaches no other organization), each Inbox id one
+/// of its `endpoint` sources (a `query` source reads the kit's model, which
+/// an organization without the kit does not have; a `studio` one is turned
+/// on where the kit applies), each tool one its `gears` claim, each once.
+fn check_every_organization(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
+    let every = &m.every_organization;
+    if every.is_empty() {
+        return Ok(());
+    }
+    if shelf != Shelf::Builtin {
+        return Err(format!(
+            "{KIT_JSON}: every_organization: only a kit built into Studio reaches organizations \
+             that did not install it"
+        ));
+    }
+    for id in &every.inbox {
+        match m.inbox.iter().find(|s| &s.id == id) {
+            Some(s) if s.kind() == INBOX_KIND_ENDPOINT => {}
+            Some(s) => {
+                return Err(format!(
+                    "{KIT_JSON}: every_organization: inbox source `{id}` is a `{}`; only an \
+                     `{INBOX_KIND_ENDPOINT}` source reaches an organization without the kit",
+                    s.kind()
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "{KIT_JSON}: every_organization: `{id}` is none of the kit's inbox sources"
+                ));
+            }
+        }
+    }
+    for tool in &every.mcp_tools {
+        if !m.gears.iter().any(|g| g.mcp_tools.contains(tool)) {
+            return Err(format!(
+                "{KIT_JSON}: every_organization: `{tool}` is no MCP tool the kit's `gears` claim"
+            ));
+        }
+    }
+    for (what, list) in [("inbox source", &every.inbox), ("tool", &every.mcp_tools)] {
+        let mut sorted: Vec<&str> = list.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        if let Some(w) = sorted.windows(2).find(|w| w[0] == w[1]) {
+            return Err(format!(
+                "{KIT_JSON}: every_organization: the {what} `{}` is named twice",
+                w[0]
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The optional steps of a project's creation, beyond the tenant, its
@@ -1787,6 +1872,7 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
     }
     check_requires(m)?;
     check_claims(m)?;
+    check_every_organization(m, shelf)?;
     check_run_gears(m)?;
     check_assembly_strategy(m)?;
     // The overlay's own rules (ADR-0067 §6); the organization's model is

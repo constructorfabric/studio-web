@@ -1568,3 +1568,50 @@ async fn a_workspace_another_accept_is_making_asks_to_try_again() {
     assert_eq!(kept.state, ShareState::Invited);
     assert_eq!(w.workspaces.names(), ["Default"]);
 }
+
+/// ADR-0086 Amendment 4: a company that never installed the kit still sees
+/// and answers a share. The kit's `every_organization` names exactly the
+/// company's side, the Inbox source this gear answers and the tools that
+/// read and answer an invitation, each one this gear serves; the vendor's
+/// side keeps applying only where the kit is installed.
+#[test]
+fn the_company_side_reaches_organizations_without_the_kit() {
+    let kit: Value = serde_json::from_str(include_str!("../../kit.json")).unwrap();
+    let every = &kit["every_organization"];
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(names(&every["inbox"]), ["share-invitations"]);
+    let source = kit["inbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "share-invitations")
+        .unwrap();
+    assert_eq!(source["path"], "/studio-vendor-code/v1/share-inbox");
+    let company = [
+        "project_share_invitations",
+        "project_share_workspace",
+        "project_share_accept",
+        "project_share_decline",
+    ];
+    assert_eq!(names(&every["mcp_tools"]), company);
+    let served: Vec<&str> = crate::mcp::tools().iter().map(|t| t.name).collect();
+    for tool in company {
+        assert!(served.contains(&tool), "`{tool}` is this gear's");
+    }
+    for vendor in [
+        "project_share_start",
+        "project_share_publish",
+        "project_share_revoke",
+    ] {
+        assert!(
+            !names(&every["mcp_tools"]).iter().any(|t| t == vendor),
+            "{vendor}"
+        );
+    }
+}

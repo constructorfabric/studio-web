@@ -371,7 +371,17 @@ kit claims. A claimed route is `METHOD /<gear>/v1/…`, never a `GET`, and is
 also in `permissions.writes`; nothing is claimed twice in one manifest, and a
 shelf kit may not claim what a built-in kit claims, a core gear type or a
 shell tool (`KIT_MODEL_CONFLICT`). `kit.gdl` takes the same shape
-(`gears = [kit_gear_claim(gear = …, types = […], …)]`). A platform shelf
+(`gears = [kit_gear_claim(gear = …, types = […], …)]`). A built-in kit may
+name, in `every_organization` (`{inbox?, mcp_tools?}`, ADR-0086 Amendment 4),
+what of it reaches every organization while the deployment runs it, whether
+the organization installed it or not: ids of its own `endpoint` Inbox
+sources, listed for every organization, and tools its `gears` claim, which
+answer there instead of `KIT_NOT_INSTALLED`. It is for the answer to what
+another organization sent (a vendor's invitation); a shelf kit may not carry
+it, and each name is its own and given once. Its micro-frontend marks the
+slot contributions that go with it `presentation.everyOrganization`: the
+shell shows them wherever the deployment runs the kit, and drops the mark
+from a kit's package loaded at run time. A platform shelf
 kit or a built-in kit may also run gears beside Studio, `run_gears`
 (ADR-0077 §3, §3.23): per gear, `{gear, package: {name, version}, image,
 routes?, mcp_tools?: [{name, route}], resources: {memory_mb, cpu_m},
@@ -472,7 +482,17 @@ read and sees nothing. The Inbox keeps its item (kind `endpoint`,
 the Inbox is read for), whose title says where to answer: "… accept or
 decline it in Invitations from vendors, at the top of the Inbox". An Inbox
 item's `destination.route` may name only the kit's own screens, so the item
-opens nothing; the block is above the list it is in.
+opens nothing; the block is above the list it is in. A company need not have
+installed the kit (it is `optional` in Glasshouse): the kit's
+`every_organization` names the `share-invitations` source and the four
+company tools (`project_share_invitations`, `project_share_workspace`,
+`project_share_accept`, `project_share_decline`), and the block's three
+contributions are marked `everyOrganization`, so the item, the header's
+count, the block and the tools reach every organization while the
+deployment runs the kit. The company's project then has the kit as its
+project type (the creation installs it for the project, and brings its
+model into the organization's), so nothing is installed for the
+organization on accept.
 
 The company's project goes to the vendor's workspace in the company (ADR-0086
 Amendment 3), not the first workspace: the one the gear marked as the

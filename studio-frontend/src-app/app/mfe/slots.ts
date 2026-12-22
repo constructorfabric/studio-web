@@ -17,6 +17,12 @@
  *   last), `kit` (shown only where that kit is installed — set by the shell
  *   for a runtime kit), and optionally `level` (only at that level) and
  *   `screen` (only with the screen at that route, e.g. `/projects/overview`).
+ *   A built-in kit's contribution with `everyOrganization` shows wherever
+ *   the deployment runs its kit, installed here or not: the answer to what
+ *   another organization sent this one, such as a vendor's invitation
+ *   (ADR-0086 Amendment 4; the kit's `kit.json` names the Inbox source and
+ *   the MCP tools that go with it in its `every_organization`). The shell
+ *   drops the mark from a kit loaded at run time.
  * - **What a contribution is told**: the slot domains declare the same
  *   shared properties as the overlay domain plus the section and the live
  *   event — theme, language, organization, workspace, project, section,
@@ -117,6 +123,12 @@ export interface SlotPresentation extends ExtensionPresentation {
   /** The label in other languages, by language code: what the slot names it by when it does not come up. */
   labels?: Readonly<Record<string, string>>;
   kit?: string;
+  /**
+   * Shown wherever the deployment runs `kit`, installed here or not: a
+   * built-in kit's answer to what another organization sent this one (an
+   * invitation). Without it a contribution shows only where its kit is installed.
+   */
+  everyOrganization?: boolean;
   level?: string;
   /** The route of the screen the contribution goes with. */
   screen?: string;
@@ -131,6 +143,18 @@ export interface SlotPlace {
   screenRoute: string | null;
   /** The kits installed here; `null` while unknown, which hides nothing. */
   installed: ReadonlySet<string> | null;
+  /**
+   * The kits the deployment runs, for a contribution marked `everyOrganization`;
+   * `null` or absent while unknown, when only the kits installed here count.
+   */
+  running?: ReadonlySet<string> | null;
+}
+
+/** Whether `presentation`'s kit lets it show at `place`. */
+function kitFits(presentation: SlotPresentation | undefined, place: SlotPlace): boolean {
+  const kit = presentation?.kit;
+  if (!kit || place.installed === null || place.installed.has(kit)) return true;
+  return presentation?.everyOrganization === true && !!place.running && place.running.has(kit);
 }
 
 export function orderOf(extension: SlotContribution): number {
@@ -142,7 +166,7 @@ export function slotContributions(extensions: readonly SlotContribution[], place
   return extensions
     .filter((extension) => {
       const presentation = extension.presentation;
-      if (presentation?.kit && place.installed !== null && !place.installed.has(presentation.kit)) return false;
+      if (!kitFits(presentation, place)) return false;
       if (presentation?.level && presentation.level !== place.level) return false;
       if (presentation?.screen && presentation.screen !== place.screenRoute) return false;
       return true;

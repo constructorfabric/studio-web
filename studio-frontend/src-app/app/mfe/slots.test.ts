@@ -45,6 +45,22 @@ describe('slotContributions', () => {
     expect(slotContributions(items, { ...place, installed: null })).toHaveLength(3);
   });
 
+  it('shows a contribution that reaches every organization wherever the deployment runs its kit, installed here or not', () => {
+    const items = [
+      contribution('answer', { kit: 'beta', everyOrganization: true }),
+      contribution('theirs', { kit: 'beta' }),
+      contribution('mine', { kit: 'alpha' }),
+    ];
+    const labels = (at: Parameters<typeof slotContributions>[1]) => slotContributions(items, at).map((ext) => ext.presentation?.label);
+    expect(labels({ ...place, running: new Set(['alpha', 'beta']) })).toEqual(['answer', 'mine']);
+    // Not where the deployment does not run it, nor while that is unknown.
+    expect(labels({ ...place, running: new Set(['alpha']) })).toEqual(['mine']);
+    expect(labels({ ...place, running: null })).toEqual(['mine']);
+    expect(labels(place)).toEqual(['mine']);
+    // Where the kit is installed it shows as any contribution does.
+    expect(labels({ ...place, installed: new Set(['beta']) })).toEqual(['answer', 'theirs']);
+  });
+
   it('keeps a contribution to its level and its screen when it names them', () => {
     const items = [
       contribution('overview', { screen: '/projects/overview' }),
@@ -181,7 +197,12 @@ interface PackageManifest {
   /** The kit whose folder the package is in; null for the shell's own. */
   kit: string | null;
   entries?: Array<{ id: string }>;
-  extensions?: Array<{ id: string; domain: string; entry: string; presentation: { label: string; kit?: string } }>;
+  extensions?: Array<{
+    id: string;
+    domain: string;
+    entry: string;
+    presentation: { label: string; kit?: string; everyOrganization?: boolean };
+  }>;
 }
 
 // Every MFE package's manifest, wherever listMfePackages finds it: the
@@ -260,7 +281,13 @@ describe("the invitation block's anchors", () => {
     manifests.flatMap((m) =>
       (m.extensions ?? [])
         .filter((e) => e.domain === domainId && e.presentation.label === 'Invitations from vendors')
-        .map((e) => ({ package: m.kit, kit: e.presentation.kit, entry: e.entry, own: (m.entries ?? []).some((x) => x.id === e.entry) }))
+        .map((e) => ({
+          package: m.kit,
+          kit: e.presentation.kit,
+          entry: e.entry,
+          own: (m.entries ?? []).some((x) => x.id === e.entry),
+          every: e.presentation.everyOrganization === true,
+        }))
     );
   const anchors = [SHELL_SLOTS.organizationInboxContent, SHELL_SLOTS.organizationWorkspacesContent, SHELL_SLOTS.workspaceProjectsContent];
 
@@ -269,6 +296,19 @@ describe("the invitation block's anchors", () => {
       block(slot.domainId).map((b) => ({ package: b.package, kit: b.kit, own: b.own })),
       slot.name
     ).toEqual([{ package: 'vendor-code', kit: 'vendor-code', own: true }]);
+  });
+
+  // A company that never installed the kit answers too: the block reaches
+  // every organization while the deployment runs the kit.
+  it.each(anchors)('$name has it for organizations without the kit', (slot) => {
+    expect(block(slot.domainId).map((b) => b.every), slot.name).toEqual([true]);
+  });
+
+  it('marks no other contribution of any package as reaching every organization', () => {
+    const marked = manifests.flatMap((m) =>
+      (m.extensions ?? []).filter((e) => e.presentation.everyOrganization === true).map((e) => e.presentation.label)
+    );
+    expect(marked).toEqual(anchors.map(() => 'Invitations from vendors'));
   });
 
   it('mounts it from an entry of its own in each place: one lifecycle holds one root', () => {

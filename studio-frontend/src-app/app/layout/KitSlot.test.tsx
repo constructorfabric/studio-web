@@ -9,6 +9,8 @@ const { state, reconcile, failures } = vi.hoisted(() => {
     state: {
       registered: [] as Array<{ id: string; domain: string; entry: string; presentation: Record<string, unknown> }>,
       installed: null as ReadonlySet<string> | null,
+      running: null as ReadonlySet<string> | null,
+      runningAsked: [] as boolean[],
       level: 'project' as string,
       screenRoute: '/projects/overview' as string | null,
       domains: true,
@@ -45,6 +47,12 @@ vi.mock('@/app/mfe/runtimeKits', () => ({
   runtimeKitsOf: () => ({ subscribe: () => () => undefined, revision: () => 0 }),
 }));
 vi.mock('./useInstalledKits', () => ({ useInstalledKits: () => state.installed }));
+vi.mock('./useOrganizationVendor', () => ({
+  useKitsRunningHere: (enabled: boolean) => {
+    state.runningAsked.push(enabled);
+    return enabled ? state.running : null;
+  },
+}));
 vi.mock('./useScreenLevel', () => ({ useScreenLevel: () => state.level }));
 vi.mock('./useScreenRoute', () => ({ useScreenRoute: () => state.screenRoute }));
 vi.mock('@/app/i18n/shellTranslations', () => ({
@@ -71,6 +79,8 @@ describe('KitSlot', () => {
     failures.set([]);
     state.registered = [];
     state.installed = null;
+    state.running = null;
+    state.runningAsked = [];
     state.level = 'project';
     state.screenRoute = '/projects/overview';
     state.domains = true;
@@ -101,6 +111,32 @@ describe('KitSlot', () => {
     const { container } = render(<KitSlot slot={SHELL_SLOTS.screenPanels} />);
     expect(reconcile.mock.calls[0][0]).toEqual([]);
     expect(container.querySelector('[data-kit-slot]')?.className).toContain('hidden');
+  });
+
+  it('shows a contribution that reaches every organization wherever the deployment runs its kit, installed here or not', () => {
+    state.installed = new Set(['beta']);
+    state.running = new Set(['alpha', 'beta']);
+    state.registered = [panel('answer', { kit: 'alpha', everyOrganization: true }), panel('own', { kit: 'alpha' })];
+    render(<KitSlot slot={SHELL_SLOTS.screenPanels} />);
+    expect(reconcile.mock.calls[0][0].map((ext: { id: string }) => ext.id)).toEqual(['ext.answer']);
+    expect(state.runningAsked.every(Boolean)).toBe(true);
+  });
+
+  it('leaves it out where the deployment does not run its kit, and while that is unknown', () => {
+    state.installed = new Set(['beta']);
+    state.registered = [panel('answer', { kit: 'alpha', everyOrganization: true })];
+    const view = render(<KitSlot slot={SHELL_SLOTS.screenPanels} />);
+    expect(reconcile.mock.lastCall?.[0]).toEqual([]);
+    state.running = new Set(['beta']);
+    view.rerender(<KitSlot slot={SHELL_SLOTS.screenPanels} />);
+    expect(reconcile.mock.lastCall?.[0]).toEqual([]);
+  });
+
+  it('does not ask what the deployment runs while no contribution reaches every organization', () => {
+    state.registered = [panel('own', { kit: 'alpha' })];
+    render(<KitSlot slot={SHELL_SLOTS.screenPanels} />);
+    expect(state.runningAsked.length).toBeGreaterThan(0);
+    expect(state.runningAsked.some(Boolean)).toBe(false);
   });
 
   it('tells how many contributions show here, each time that changes', () => {

@@ -108,6 +108,7 @@
         "label": "Invitations from vendors",
         "labels": { "ru": "Приглашения от вендоров", "ar": "دعوات من المورّدين" },
         "kit": "vendor-code",
+        "everyOrganization": true,
         "level": "workspace",
         "order": 10
       }
@@ -120,6 +121,7 @@
         "label": "Invitations from vendors",
         "labels": { "ru": "Приглашения от вендоров", "ar": "دعوات من المورّدين" },
         "kit": "vendor-code",
+        "everyOrganization": true,
         "order": 10
       }
     },
@@ -131,6 +133,7 @@
         "label": "Invitations from vendors",
         "labels": { "ru": "Приглашения от вендоров", "ar": "دعوات من المورّدين" },
         "kit": "vendor-code",
+        "everyOrganization": true,
         "order": 10
       }
     }

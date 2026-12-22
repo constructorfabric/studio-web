@@ -1321,3 +1321,69 @@ fn a_gear_another_kit_runs_is_taken() {
     assert_eq!(run_gear_taken(&a, [&a]), None);
     assert_eq!(run_gear_taken(&a, [&kit("c", "kit-c")]), None);
 }
+
+/// ADR-0086 Amendment 4: what of a built-in kit reaches the organizations
+/// that did not install it is named in its `every_organization`, and only
+/// there: an `endpoint` Inbox source of its own and tools its `gears` claim,
+/// each once. An organization's own kit reaches no other organization.
+#[test]
+fn every_organization_names_a_built_in_kit_s_endpoint_sources_and_claimed_tools() {
+    let kit = |every: serde_json::Value| {
+        serde_json::json!({
+            "slug": "fx-share", "name": "Share", "levels": ["organization"],
+            "inbox": [
+                {"id": "invites", "label": "Invitations", "kind": "endpoint",
+                 "path": "/studio-fx-share/v1/inbox"},
+                {"id": "stale", "label": "Stale", "query": {"type": "fx-thing"}}
+            ],
+            "permissions": {"reads": ["GET /studio-fx-share/v1/inbox"]},
+            "gears": [{"gear": "studio-fx-share",
+                       "mcp_tools": ["fx_share_accept", "fx_share_start"]}],
+            "every_organization": every,
+        })
+        .to_string()
+    };
+    let builtin = |every: serde_json::Value| read_manifest(&kit(every), Shelf::Builtin);
+    let read = builtin(serde_json::json!({
+        "inbox": ["invites"], "mcp_tools": ["fx_share_accept"]
+    }))
+    .unwrap();
+    assert_eq!(read.every_organization.inbox, ["invites"]);
+    assert_eq!(read.every_organization.mcp_tools, ["fx_share_accept"]);
+    // Absent, or empty, is nothing, and is not written back.
+    let none = builtin(serde_json::json!({})).unwrap();
+    assert!(none.every_organization.is_empty());
+    assert!(
+        serde_json::to_value(&none)
+            .unwrap()
+            .get("every_organization")
+            .is_none()
+    );
+
+    let refused = |every: serde_json::Value, says: &str| {
+        let why = builtin(every).unwrap_err();
+        assert!(why.contains(says), "{why}");
+    };
+    refused(
+        serde_json::json!({"inbox": ["stale"]}),
+        "only an `endpoint` source reaches",
+    );
+    refused(
+        serde_json::json!({"inbox": ["nobody"]}),
+        "none of the kit's inbox sources",
+    );
+    refused(
+        serde_json::json!({"mcp_tools": ["fx_share_other"]}),
+        "no MCP tool the kit's `gears` claim",
+    );
+    refused(
+        serde_json::json!({"mcp_tools": ["fx_share_accept", "fx_share_accept"]}),
+        "named twice",
+    );
+    refused(serde_json::json!({"anything": ["else"]}), "unknown field");
+    // An organization's own kit, or one on the platform's shelf, does not
+    // reach organizations that did not install it.
+    let why = read_kit_json(&kit(serde_json::json!({"inbox": ["invites"]}))).unwrap_err();
+    assert!(why.contains("only a kit built into Studio"), "{why}");
+    read_kit_json(&kit(serde_json::json!({}))).unwrap();
+}

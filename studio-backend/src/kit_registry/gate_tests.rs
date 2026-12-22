@@ -420,3 +420,37 @@ async fn a_write_to_an_archived_project_answers_project_archived_in_any_gear() {
         .unwrap();
     assert_eq!(restored.text().await.unwrap(), "restored");
 }
+
+/// ADR-0086 Amendment 4: a tool its built-in kit names in
+/// `every_organization` (answering a vendor's invitation) answers in an
+/// organization that did not install the kit, wherever the deployment runs
+/// the kit; the kit's other tools keep `KIT_NOT_INSTALLED`.
+#[test]
+fn a_tool_that_reaches_every_organization_answers_wherever_its_kit_runs() {
+    let manifest: crate::kit_registry::manifest::KitManifest = serde_json::from_value(json!({
+        "slug": "fx-share", "name": "Share",
+        "gears": [{"gear": "studio-fx-share",
+                   "mcp_tools": ["fx_share_accept", "fx_share_start"]}],
+        "every_organization": {"mcp_tools": ["fx_share_accept"]}
+    }))
+    .unwrap();
+    let claims = Claims::of(&[manifest]).unwrap();
+    let accept = claims.tool_claim("fx_share_accept").unwrap();
+    let start = claims.tool_claim("fx_share_start").unwrap();
+    assert!(accept.every_organization);
+    assert!(!start.every_organization, "only the tools it names");
+    assert_eq!(accept.kit, "fx-share");
+    assert_eq!(every_organization_refusal(accept), None);
+    // A deployment that does not run the kit has none of it anywhere.
+    crate::composition::with(
+        crate::composition::Composition::Only(Default::default()),
+        || {
+            assert_eq!(
+                every_organization_refusal(accept),
+                Some(KitRefusal::NotInstalled {
+                    kit: "fx-share".into()
+                })
+            );
+        },
+    );
+}

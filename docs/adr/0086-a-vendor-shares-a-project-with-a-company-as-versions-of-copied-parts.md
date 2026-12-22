@@ -36,7 +36,7 @@ Status: **proposed** · Date: 2026-12-15 · Builds on ADR-0073 Amendment 4 (a ve
 - [Amendment 1: one Share project copies every repository and makes the company's project with its map](#amendment-1-one-share-project-copies-every-repository-and-makes-the-companys-project-with-its-map)
 - [Amendment 2: the company answers above its project list](#amendment-2-the-company-answers-above-its-project-list)
 - [Amendment 3: the company's project goes to the vendor's workspace](#amendment-3-the-companys-project-goes-to-the-vendors-workspace)
-- [Amendment 4: the company answers where it lands without a workspace](#amendment-4-the-company-answers-where-it-lands-without-a-workspace)
+- [Amendment 4: the company answers where it lands, without a workspace or the kit](#amendment-4-the-company-answers-where-it-lands-without-a-workspace-or-the-kit)
 - [Open questions](#open-questions)
 - [More Information](#more-information)
 - [Traceability](#traceability)
@@ -490,7 +490,7 @@ Code: `kits/vendor-code/backend/src/workspace.rs`, `kits/vendor-code/backend/src
 `kits/vendor-code/mfe/src/screens/share-invitations/ShareInvitations.tsx`,
 `kits/vendor-code/mfe/src/model/invitations.ts`.
 
-## Amendment 4: the company answers where it lands without a workspace
+## Amendment 4: the company answers where it lands, without a workspace or the kit
 
 Date: 2026-12-22 · Amendment 2 put the answer above a workspace's project list, which is
 drawn only inside a workspace. A company that gets its first vendor's invitation often has
@@ -521,7 +521,30 @@ already makes the vendor's workspace on accept, so answering needs no workspace.
    organization on screen, the same ones the block above it reads; it read the caller's
    home organization before. The header's Inbox count already counted the item: it
    answers from the same read as the Inbox list.
-Code: `studio-frontend/src-app/app/mfe/slots.ts` (`organization.workspaces.content`),
+5. **A company that never installed the kit.** The kit is `optional` in Glasshouse: on,
+   but installed only where somebody asks for it, and a company that receives a share
+   has usually not asked. What a kit brings applies where it is installed, so such a
+   company could neither see the block (a slot contribution shows only where its kit is
+   installed) nor answer through MCP (the kit's tools answered `KIT_NOT_INSTALLED`); its
+   Inbox item came only because the kit may also be a project's, which lists a built-in
+   kit's `endpoint` sources everywhere. The receiving side now reaches every organization
+   while the deployment runs the kit, by a mark the core reads without naming the kit: a
+   built-in kit's `kit.json` names, in `every_organization`, the `endpoint` Inbox sources
+   (`share-invitations`) and the claimed tools (`project_share_invitations`,
+   `project_share_workspace`, `project_share_accept`, `project_share_decline`) that do,
+   and the block's contributions carry `presentation.everyOrganization`, which the shell
+   honours with the kits the deployment runs. A shelf kit may not carry the mark, and the
+   shell drops it from a package loaded at run time. The vendor's side (sharing, Shared
+   with, its other tools) still applies only where the kit is installed. Nothing is
+   installed for the company on accept: its project is the kit's project type, whose
+   creation installs the kit for that project and brings its model into the
+   organization's; the versions that follow land through the vendor's proof, as before.
+
+Code: `studio-frontend/src-app/app/mfe/slots.ts` (`organization.workspaces.content`,
+`everyOrganization`), `studio-frontend/src-app/app/layout/KitSlot.tsx`,
+`studio-backend/src/kit_registry/manifest.rs` (`every_organization`),
+`studio-backend/src/kit_registry/inbox.rs`, `studio-backend/src/kit_registry/gate.rs`
+(`tool_refusal`), `kits/vendor-code/kit.json`,
 `studio-frontend/src-app/mfe_packages/organization-mfe/src/screens/workspaces/WorkspacesScreen.tsx`,
 `kits/vendor-code/mfe/mfe.json`, `kits/vendor-code/mfe/src/shareInvitationsLifecycle.tsx`,
 `kits/vendor-code/mfe/src/screens/share-invitations/ShareInvitations.tsx`,

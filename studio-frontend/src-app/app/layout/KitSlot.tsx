@@ -15,6 +15,7 @@ import { useShellText } from '@/app/i18n/shellTranslations';
 import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { cn } from '@/app/lib/utils';
 import { useInstalledKits } from './useInstalledKits';
+import { useKitsRunningHere } from './useOrganizationVendor';
 import { useScreenLevel } from './useScreenLevel';
 import { useScreenRoute } from './useScreenRoute';
 
@@ -34,6 +35,9 @@ function KitSlotIn({ slot, direction = 'row', className, insideScreen, onShown, 
   const screenLabel = useScreenLabel();
   const registered = useDomainExtensions(slot.domainId) as SlotContribution[];
   const installed = useInstalledKits();
+  // What the deployment runs is read only for a contribution that reaches
+  // every organization (a built-in kit's answer to an invitation).
+  const running = useKitsRunningHere(registered.some((extension) => extension.presentation?.everyOrganization === true));
   const level = useScreenLevel();
   const screenRoute = useScreenRoute();
   const kits = runtimeKitsOf(registry);
@@ -44,7 +48,7 @@ function KitSlotIn({ slot, direction = 'row', className, insideScreen, onShown, 
   const failures = useSyncExternalStore(mounts.subscribe, mounts.failures, mounts.failures);
   const [attached, setAttached] = useState(false);
 
-  const wanted = slotContributions(registered, { level, screenRoute, installed });
+  const wanted = slotContributions(registered, { level, screenRoute, installed, running });
   const wantedKey = wanted.map((extension) => extension.id).join('\n');
 
   useEffect(() => {
