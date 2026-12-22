@@ -286,11 +286,53 @@ impl LaunchStage {
 pub trait DriverFactory: Sync {
     async fn configured(
         &self,
-        hub: &toolkit::client_hub::ClientHub,
+        storage: std::sync::Arc<dyn DriverStorage>,
+        config: Option<DriverConfig>,
         runtime: &'static crate::ide::IdeRuntime,
     ) -> anyhow::Result<Option<(&'static str, std::sync::Arc<dyn SessionDriver>)>>;
 }
 
-pub struct DriverRegistration(pub &'static dyn DriverFactory);
+pub struct DriverRegistration(pub &'static dyn DriverFactory, pub &'static str);
 
 inventory::collect!(DriverRegistration);
+
+/// Public configuration. Only the presence of a stored credential is observable.
+pub struct PlatformSettings {
+    pub settings: serde_json::Value,
+    pub credential_set: bool,
+}
+
+/// Retention is conditional on the exact settings the administrator validated.
+pub enum CredentialChange {
+    Clear,
+    Replace(String, String),
+    Retain(serde_json::Value),
+}
+
+/// Bound to one registered kit by the host. No secret read or arbitrary key.
+#[async_trait]
+pub trait SettingsStore: Send + Sync {
+    async fn current(
+        &self,
+        caller: &toolkit_security::SecurityContext,
+    ) -> anyhow::Result<Option<PlatformSettings>>;
+    async fn save(
+        &self,
+        caller: &toolkit_security::SecurityContext,
+        settings: serde_json::Value,
+        change: CredentialChange,
+    ) -> anyhow::Result<PlatformSettings>;
+}
+
+/// Only the session driver gets the credential at initialization. Launch records
+/// are addressed by UUID, independent of the administrator's settings.
+#[async_trait]
+pub trait DriverStorage: Send + Sync {
+    async fn settings(&self) -> anyhow::Result<Option<serde_json::Value>>;
+    async fn launch(&self, id: Uuid) -> anyhow::Result<Option<Vec<u8>>>;
+    async fn create(&self, id: Uuid, record: Vec<u8>) -> anyhow::Result<()>;
+    async fn remove(&self, id: Uuid) -> anyhow::Result<()>;
+}
+
+/// Configuration and optional application credential supplied once at startup.
+pub type DriverConfig = (serde_json::Value, Option<(String, String)>);

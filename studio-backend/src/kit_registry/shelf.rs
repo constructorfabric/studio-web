@@ -438,6 +438,7 @@ pub fn shelf_kit_on(
             shelf: shelf.to_owned(),
             levels,
             icon: manifest.icon.clone(),
+            category: manifest.category.clone(),
         },
         origin: KitOrigin {
             connection_id: input.connection_id,

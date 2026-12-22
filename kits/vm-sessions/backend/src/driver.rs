@@ -8,10 +8,8 @@ use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use studio_kit_ports::session::*;
-use toolkit::client_hub::ClientHub;
 use uuid::Uuid;
 
-use crate::admin::{CONFIG, Stored, Vault};
 use crate::settings::{Provider, Settings, Size};
 
 pub const READY: &str = "/__studio_session_ready__";
@@ -130,43 +128,31 @@ struct Record {
     control_token: String,
 }
 
-fn key(launch: Uuid) -> String {
-    format!("studio-vm-launch-{launch}")
-}
-
 mod pool;
 
 struct Driver {
     pool: pool::Pool,
     cloud: Box<dyn Cloud>,
-    vault: Vault,
+    vault: Arc<dyn DriverStorage>,
     settings: Settings,
     probe: Client,
 }
 
 struct Factory;
-inventory::submit! { DriverRegistration(&Factory) }
+inventory::submit! { DriverRegistration(&Factory,"vm-sessions") }
 
 #[async_trait]
 impl DriverFactory for Factory {
     async fn configured(
         &self,
-        hub: &ClientHub,
+        vault: Arc<dyn DriverStorage>,
+        config: Option<DriverConfig>,
         runtime: &'static studio_kit_ports::ide::IdeRuntime,
     ) -> Result<Option<(&'static str, Arc<dyn SessionDriver>)>> {
-        if !studio_kit_ports::composition::kit_on("vm-sessions") {
-            return Ok(None);
-        }
-        let Ok(vault) = Vault::new(hub) else {
+        let Some((raw, credential)) = config else {
             return Ok(None);
         };
-        let Some(Stored {
-            settings,
-            credential,
-        }) = vault.read(CONFIG).await?
-        else {
-            return Ok(None);
-        };
+        let settings: Settings = serde_json::from_value(raw)?;
         settings.validate()?;
         let (name, cloud): (_, Box<dyn Cloud>) = match &settings.provider {
             Provider::KubeVirt { .. } => (
@@ -272,11 +258,13 @@ impl SessionDriver for Driver {
         if let Some(guest) = self.pool.take(size_id).await {
             return self.claim(guest, spec, &record).await;
         }
-        self.vault.write(&key(launch), &record, false).await?;
+        self.vault
+            .create(launch, serde_json::to_vec(&record)?)
+            .await?;
         let machine = match self.cloud.create(spec, size, launch).await {
             Ok(machine) => machine,
             Err(error) => {
-                let _ = self.vault.remove(&key(launch)).await;
+                let _ = self.vault.remove(launch).await;
                 return Err(error);
             }
         };
@@ -311,16 +299,17 @@ impl SessionDriver for Driver {
             .map(|m| m.launch);
         self.cloud.delete(handle).await?;
         if let Some(id) = launch {
-            self.vault.remove(&key(id)).await?;
+            self.vault.remove(id).await?;
         }
         Ok(())
     }
     async fn list_adoptable(&self) -> Result<Vec<AdoptedSession>> {
         let mut sessions = Vec::new();
         for m in self.cloud.list().await? {
-            let Some(r): Option<Record> = self.vault.read(&key(m.launch)).await? else {
+            let Some(data) = self.vault.launch(m.launch).await? else {
                 continue;
             };
+            let r: Record = serde_json::from_slice(&data)?;
             sessions.push(AdoptedSession {
                 size: r.size,
                 workspace_id: r.workspace_id,

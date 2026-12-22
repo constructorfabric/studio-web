@@ -84,6 +84,22 @@ export interface KitCatalogList {
   total: number;
 }
 
+/** One Inbox source a kit brings (`GET /studio-kits/v1/inbox-sources`): what the shell reads of it. */
+export interface KitInboxSource {
+  kit_slug: string;
+  id: string;
+  /**
+   * The studio-events subject types whose events may change what the source holds (`kit.json`
+   * `inbox[].moves_on`): the top bar reads its count again on one. Absent from an older server.
+   */
+  moves_on?: string[] | null;
+}
+
+export interface KitInboxSourceList {
+  items: KitInboxSource[];
+  total: number;
+}
+
 /** An organization, or a project in it: the project's read includes its organization's and the base kits. */
 export interface InstalledScope {
   organizationId?: string;
@@ -115,6 +131,19 @@ export class InstalledKitsApiService extends BaseApiService {
    * project or not (ADR-0073 Amendment 4).
    */
   readonly catalog = this.protocol(RestEndpointProtocol).query<KitCatalogList>('/catalog?limit=200');
+
+  /**
+   * The Inbox sources of the kits that apply to the organization (ADR-0068 §6), the caller's home
+   * tenant's without one: the top bar reads which events move them.
+   */
+  readonly inboxSources = this.protocol(RestEndpointProtocol).queryWith<
+    KitInboxSourceList,
+    { organizationId: string | null }
+  >(({ organizationId }) =>
+    organizationId
+      ? `/inbox-sources?${new URLSearchParams({ limit: '200', organization_id: organizationId })}`
+      : '/inbox-sources?limit=200'
+  );
 
   /** The micro-frontends of the kits effective in the scope (ADR-0068 phase 5): `mfe/runtimeKits.ts`. */
   readonly mfeManifests = this.protocol(RestEndpointProtocol).queryWith<KitMfeManifestList, InstalledScope>(

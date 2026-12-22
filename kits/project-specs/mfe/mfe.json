@@ -64,7 +64,8 @@
         "order": 30,
         "level": "project",
         "section": "specs",
-        "kit": "project-specs"
+        "kit": "project-specs",
+        "holds": ["failing-specs"]
       }
     }
   ]

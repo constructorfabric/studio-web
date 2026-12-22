@@ -43,6 +43,7 @@ import { apiRegistry, useApiQuery, useMfeBridge } from '@gears-frontx/react';
 import { Badge, Button, Skeleton } from '@gears-frontx/ui-kit';
 import {
   DerivedViewStrip,
+  EDITOR_TAB,
   errorMessage,
   isRunEndingFor,
   KitContentSlot,
@@ -158,7 +159,7 @@ export const OverviewSection: React.FC<{
         t={t}
         open={open}
         reach={reach}
-        ideRefused={availability.refusal(availability.projectTab('ide')) !== null}
+        ideRefused={availability.refusal(availability.projectTab(EDITOR_TAB)) !== null}
         computed={
           status.computed_at ? (
             <span className={styles.computed} data-status-computed>
@@ -247,7 +248,7 @@ function StatusHead({
   computed: React.ReactNode;
 }) {
   const next = nextStep(status);
-  const ide = reach('ide');
+  const ide = reach(EDITOR_TAB);
   const nextRoute = next ? reach(next.tab, next.step, next.kit) : null;
   // Refused here: shown disabled with the reason as its tooltip, rather than
   // a button the backend fails after the click. A disabled button takes no

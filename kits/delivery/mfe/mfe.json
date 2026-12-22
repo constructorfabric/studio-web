@@ -58,7 +58,8 @@
         "order": 50,
         "level": "organization",
         "kit": "delivery",
-        "modelTab": "environments"
+        "modelTab": "environments",
+        "holds": ["environment"]
       }
     },
     {

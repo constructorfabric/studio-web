@@ -11,7 +11,8 @@
     "manifest_path": ".cf-studio-kit.toml",
     "shelf": "official",
     "levels": ["project"],
-    "icon": "lucide:workflow"
+    "icon": "lucide:workflow",
+    "category": "planning"
   },
   {
     "slug": "compete",
@@ -25,6 +26,7 @@
     "manifest_path": ".cf-studio-kit.toml",
     "shelf": "official",
     "levels": ["project"],
-    "icon": "lucide:scale"
+    "icon": "lucide:scale",
+    "category": "research"
   }
 ]

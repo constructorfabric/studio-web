@@ -6,6 +6,7 @@
   "name": "Docs & API",
   "description": "The backend's API reference, grouped by the gear that serves it, opened from the product menu.",
   "publisher": "Constructor Fabric",
+  "category": "studio",
   "screens": [
     {
       "kind": "section",

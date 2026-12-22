@@ -1,3 +1,9 @@
+/**
+ * The kit library's sections, in the order it shows them. A kit files itself
+ * under one in its manifest (`kit.json` `category`, which the catalogue
+ * answers as `CatalogKit.category`), so the library names no kit; a kit that
+ * names none, or one this portal does not know, is shown under `other`.
+ */
 export const KIT_CATEGORIES = [
   'planning',
   'product',
@@ -10,37 +16,10 @@ export const KIT_CATEGORIES = [
 
 export type KitCategory = (typeof KIT_CATEGORIES)[number];
 
-const catalogCategories = new Map<string, KitCategory>([
-  ['project-lifecycle', 'planning'],
-  ['project-specs', 'planning'],
-  ['project-domain-model', 'planning'],
-  // Extends Project model: the specifications as a graph, checked and judged.
-  ['spec-graph', 'planning'],
-  ['sdlc', 'planning'],
-  // Glasshouse's project type: a fork of a vendor's code, built and deployed.
-  ['vendor-code', 'product'],
-  // A project's map from its own repositories (#1220): what the product is made of.
-  ['dependency-map', 'product'],
-  ['project-product', 'product'],
-  ['components', 'product'],
-  ['gears-project', 'product'],
-  ['gears-matcher', 'product'],
-  ['spec-mapping', 'product'],
-  ['project-git', 'delivery'],
-  ['project-tests', 'delivery'],
-  ['delivery', 'delivery'],
-  ['constructor-research', 'delivery'],
-  ['compete', 'research'],
-  ['mna', 'research'],
-  ['org-costs', 'reporting'],
-  ['org-reports', 'reporting'],
-  // What moved in an organization's repositories, from Constructor Insight.
-  ['insight', 'reporting'],
-  ['assistant', 'studio'],
-  ['studio-api-docs', 'studio'],
-  ['ide', 'studio'],
-]);
+const isCategory = (value: string): value is KitCategory => (KIT_CATEGORIES as readonly string[]).includes(value);
 
-export function kitCategory(slug: string): KitCategory {
-  return catalogCategories.get(slug) ?? 'other';
+/** The section a kit is shown under: the one its manifest names, else `other`. */
+export function kitCategory(kit: { category?: string | null }): KitCategory {
+  const named = kit.category ?? null;
+  return named !== null && isCategory(named) ? named : 'other';
 }

@@ -7,9 +7,10 @@ import type { StudioEvent } from '@constructor-studio/mfe-shared';
  * again on a review event and every two minutes; unknown on a failed read.
  */
 
-const { mockEventBus, screens, channel, fetchCount, countQueries, store } = vi.hoisted(() => ({
+const { mockEventBus, screens, channel, fetchCount, fetchSources, countQueries, store } = vi.hoisted(() => ({
   mockEventBus: { emit: vi.fn() },
   countQueries: [] as unknown[],
+  fetchSources: vi.fn(),
   screens: [] as Array<{ id: string; presentation: { label: string; route: string } }>,
   channel: { listeners: new Set<(event: unknown) => void>() },
   fetchCount: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
         countQueries.push(query);
         return { fetch: fetchCount };
       },
+      inboxSources: () => ({ fetch: fetchSources }),
     }),
   },
 }));
@@ -48,6 +50,7 @@ import {
   movesInbox,
   placeInAddress,
   screenReadsInbox,
+  subjectsMovingInbox,
   useInboxEntry,
 } from './useInboxEntry';
 
@@ -76,6 +79,15 @@ describe('useInboxEntry', () => {
     fetchCount.mockReset();
     countQueries.length = 0;
     fetchCount.mockResolvedValue({ total: 4, unread: [] });
+    // A kit's source says which events move it; the shell names none.
+    fetchSources.mockReset();
+    fetchSources.mockResolvedValue({
+      items: [
+        { kit_slug: 'kit-a', id: 'reviews', moves_on: ['review_request'] },
+        { kit_slug: 'kit-b', id: 'deploys' },
+      ],
+      total: 2,
+    });
     onSection(null);
     resetInboxCountReports();
   });
@@ -114,13 +126,27 @@ describe('useInboxEntry', () => {
     expect(result.current.count).toBeNull();
   });
 
-  it('reads again when a review moves, and not for anything else', async () => {
+  it('reads again on an event a source says moves it, and not for anything else', async () => {
     renderHook(() => useInboxEntry());
     await waitFor(() => expect(fetchCount).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchSources).toHaveBeenCalled());
     hear('task_run');
+    await waitFor(() => {
+      hear('review_request');
+      expect(fetchCount).toHaveBeenCalledTimes(2);
+    });
+    expect(movesInbox({ subject_type: 'workspace' } as StudioEvent, new Set(['review_request']))).toBe(false);
+    expect(subjectsMovingInbox([{ moves_on: ['a'] }, {}, { moves_on: null }])).toEqual(new Set(['a']));
+  });
+
+  it('reads again on no event where the sources cannot be read', async () => {
+    fetchSources.mockRejectedValue(new Error('503'));
+    renderHook(() => useInboxEntry());
+    await waitFor(() => expect(fetchSources).toHaveBeenCalled());
+    await waitFor(() => expect(fetchCount).toHaveBeenCalledTimes(1));
     hear('review_request');
-    await waitFor(() => expect(fetchCount).toHaveBeenCalledTimes(2));
-    expect(movesInbox({ subject_type: 'workspace' } as StudioEvent)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchCount).toHaveBeenCalledTimes(1);
   });
 
   it('reads again on leaving the Inbox, where items are marked', async () => {

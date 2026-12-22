@@ -6,6 +6,7 @@
   "name": "Product",
   "description": "What a project's product is made of in Gears: its composition overview, configurator, description and frontend, and the project's Components. The project's dependency map, read from its repositories, is the Dependency map kit's.",
   "publisher": "Constructor Fabric",
+  "category": "product",
   "levels": [
     "project"
   ],

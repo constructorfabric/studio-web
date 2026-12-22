@@ -9927,7 +9927,6 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
- "cf-gears-credstore-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
  "cf-gears-toolkit-macros",

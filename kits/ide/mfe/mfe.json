@@ -24,7 +24,8 @@
         "order": 25,
         "level": "project",
         "kit": "ide",
-        "holds": ["ide"],
+        "holds": ["ide", "editor"],
+        "requiresBrowser": "construct",
         "opens": {
           "file": "path",
           "document": "workspace"

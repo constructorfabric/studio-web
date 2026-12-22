@@ -13,6 +13,8 @@ kit pins too.
 
 ## [Unreleased]
 
+- The host binds platform settings to each registered kit. Administrators can replace or retain a write-only credential. Session driver factories receive their configuration at startup and a UUID-scoped private launch store instead of the ClientHub.
+
 - `composition::LinkedKit` is how every built-in kit's manifest reaches Studio, not only a kit's at a git tag: the core compiles no `kit.json` in, so a kit's crate that does not register its own is not a built-in kit. The library lists the linked kits in the order Studio's assembly registers, then the others by slug. No item changed.
 - Added `composition::KitConfig` and `composition::kit_configs`: a kit's sections for its gears in the deployment profiles Studio ships (`kits/<slug>/config/<profile>.yaml`), registered by its crate. The core lays a profile over the linked kits' sections for it when it loads the profile; the profiles name no kit's gear.
 - Added `git_space::RUNNER_CLUSTER_SECRET_REF` and `SpaceCatalogue::runner_cluster_token` / `SpaceCatalogue::keep_runner_cluster_token` (provided as unavailable): the token of the cluster organizations' CI runners are provisioned on, set by a platform administrator in Studio and kept in credstore by the platform's root, write-only (ADR-0090 §5). An addition.

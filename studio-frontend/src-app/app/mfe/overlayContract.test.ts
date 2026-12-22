@@ -673,6 +673,9 @@ describe('generated MFE manifest', () => {
         'Workspace tenants',
         // Every organization's Git space (ADR-0087 Amendment 1), platform administrators only.
         'Git spaces',
+        // The vm-sessions kit's settings for sessions in virtual machines
+        // (ADR-0096), platform administrators only.
+        'Virtual machines',
         // The prototype's System (who is here, a test notification, raw types and JSON).
         'System',
       ]);

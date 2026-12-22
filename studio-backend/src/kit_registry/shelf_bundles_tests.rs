@@ -113,6 +113,7 @@ fn shelf_entry(icon: &str) -> super::super::service::KitDescriptor {
         shelf: super::super::service::SHELF_ORGANIZATION.into(),
         levels: vec!["organization".into()],
         icon: Some(icon.into()),
+        category: None,
     }
 }
 
