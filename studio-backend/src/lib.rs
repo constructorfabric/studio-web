@@ -549,6 +549,46 @@ mod config_expansion_tests {
         }
     }
 
+    /// mini-chat resolves its thread-summary model in the static policy
+    /// plugin's catalogue as it starts. A model the catalogue does not list,
+    /// or lists disabled, is an ERROR in the log and every summary task is
+    /// rejected (`model_unavailable`); left empty, the gear asks for a model
+    /// of its own choice, which no profile lists. So a profile that runs the
+    /// summaries names their model, and its catalogue lists it enabled. The
+    /// core boot proof reads the log of `postgres.yaml`; this holds them all.
+    #[test]
+    fn every_profiles_thread_summary_model_is_in_its_catalogue() {
+        for (name, text) in PROFILES {
+            let profile: serde_yaml::Value =
+                serde_yaml::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let gears = &profile["gears"];
+            let summaries = &gears["mini-chat"]["config"]["thread_summary_worker"];
+            if gears.get("mini-chat").is_none() || summaries["enabled"].as_bool() == Some(false) {
+                continue;
+            }
+            let model = summaries["summary_model_id"]
+                .as_str()
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| {
+                    panic!("{name}: mini-chat's thread_summary_worker.summary_model_id is not set")
+                });
+            let catalogue =
+                gears["static-mini-chat-model-policy-plugin"]["config"]["model_catalog"]
+                    .as_sequence()
+                    .unwrap_or_else(|| {
+                        panic!("{name}: the static model policy lists no catalogue")
+                    });
+            assert!(
+                catalogue
+                    .iter()
+                    .any(|entry| entry["id"].as_str() == Some(model)
+                        && entry["enabled"].as_bool() == Some(true)),
+                "{name}: the thread-summary model `{model}` is not an enabled entry of the \
+                 static model policy's catalogue"
+            );
+        }
+    }
+
     #[test]
     fn a_missing_required_variable_fails_naming_it() {
         let _guard = lock();
