@@ -1,8 +1,16 @@
 //! IDE session operations use the caller's access to the session service.
+pub mod settings;
+
 use serde_json::{Map, Value, json};
 use studio_kit_ports::mcp::{
     Api, Effect, Run, Tool, ToolFuture, fill_path, object, project_id, required_text,
 };
+
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
 
 inventory::submit! {
     studio_kit_ports::mcp::ToolSet {

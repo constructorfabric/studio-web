@@ -6,6 +6,13 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
 inventory = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+tokio = { version = "1", features = ["time", "sync", "macros", "rt"] }
+uuid = { version = "1", features = ["serde"] }
