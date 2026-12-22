@@ -467,13 +467,20 @@ Taken on 2026-12-21; each D item above shows what it became.
    and which of them are components) and Connections
    `admin.connections.content` below the list (the delivery kit's
    environments by cluster and registry, which was the Used by column;
-   the column now shows a dash for a cluster or a registry). Without the
+   the column is now drawn only where a listed connection is a gear
+   repository, the one kind the core says what uses). Without the
    kit, the anchor stays empty. The admin MFE lost the kits' calls,
    types and words, and its two imports of the assistant's shared
    package; the names allowlist went from 72 lines (98 hits) to 69
    (89), the imports allowlist from 37 lines to 35. Left: the
    repository browser's catalogue sync and Profile's API docs link, and
-   the server changes above.
+   the server changes above. The delivery kit's card reads when it is
+   drawn, so a cluster added on the page shows in it on the next visit:
+   nothing tells a contribution that the list changed (the connector
+   publishes no studio event for a connection, and a slot passes no
+   value of the screen's own). A `connection.*` event on the
+   organization's channel would let the card refresh as other screens
+   do (`useStudioEventRefresh`).
 7. **Make the proof jobs blocking** and drop the allowlists.
 
 ### 3.1 What blocks the proof today
