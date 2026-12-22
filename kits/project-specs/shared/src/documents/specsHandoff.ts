@@ -43,18 +43,16 @@ export function takeSpecsHandoff(cache: QueryCache, projectId: string): SpecsHan
 
 /**
  * The hand-off left for `projectId` when the calling component mounted, or
- * null. Read once and removed after the first render, so the next opening
- * starts from the tab's own state.
+ * null. Read once and removed after the first render, whatever its shape, so
+ * the next opening starts from the tab's own state.
  */
 export function useSpecsHandoff(projectId: string): SpecsHandoff | null {
   const cache = useQueryCache();
-  // Read in the initializer, removed in an effect: a render twice over (StrictMode) reads it both times.
-  const [handoff] = useState(() => {
-    const value = cache.get<unknown>(specsHandoffKey(projectId));
-    return isSpecsHandoff(value) ? value : null;
-  });
+  // Read in the initializer, removed in an effect: a render React throws away (a mount that suspended,
+  // StrictMode's second call) must leave it for the render it keeps.
+  const [found] = useState(() => cache.get<unknown>(specsHandoffKey(projectId)));
   useEffect(() => {
-    if (handoff) cache.remove(specsHandoffKey(projectId));
-  }, [cache, handoff, projectId]);
-  return handoff;
+    if (found !== undefined) cache.remove(specsHandoffKey(projectId));
+  }, [cache, found, projectId]);
+  return isSpecsHandoff(found) ? found : null;
 }

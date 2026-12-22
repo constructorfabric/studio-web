@@ -1,4 +1,5 @@
-import { renderHook } from '@testing-library/react';
+import { StrictMode, Suspense, createElement } from 'react';
+import { act, render, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 const { entries } = vi.hoisted(() => ({ entries: new Map<string, unknown>() }));
@@ -15,7 +16,13 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 }));
 
 import type { QueryCache } from '@gears-frontx/react';
-import { handOffSourceSpecs, specsHandoffKey, takeSpecsHandoff, useSpecsHandoff } from './specsHandoff';
+import {
+  handOffSourceSpecs,
+  specsHandoffKey,
+  takeSpecsHandoff,
+  useSpecsHandoff,
+  type SpecsHandoff,
+} from './specsHandoff';
 
 const shared = cache as unknown as QueryCache;
 
@@ -31,6 +38,51 @@ describe("the hand-off of a source's specs", () => {
 
     expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(false);
     expect(renderHook(() => useSpecsHandoff('p-1')).result.current).toBeNull();
+  });
+
+  it('is read in a render twice over (StrictMode), and gone after it', () => {
+    handOffSourceSpecs(shared, 'p-1', 'acme/web');
+
+    const { result } = renderHook(() => useSpecsHandoff('p-1'), { wrapper: StrictMode });
+    expect(result.current).toEqual({ source: 'acme/web' });
+    expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(false);
+  });
+
+  it('is still there for a mount React threw away, and taken by the one it keeps', async () => {
+    handOffSourceSpecs(shared, 'p-1', 'acme/web');
+    let ready = false;
+    let resume = () => {};
+    const later = new Promise<void>((resolve) => {
+      resume = () => {
+        ready = true;
+        resolve();
+      };
+    });
+    const seen: (SpecsHandoff | null)[] = [];
+    function Tab() {
+      const handoff = useSpecsHandoff('p-1');
+      // The first mount suspends: React drops it, and mounts the tab again once the promise settles.
+      if (!ready) throw later;
+      seen.push(handoff);
+      return null;
+    }
+
+    render(createElement(Suspense, { fallback: null }, createElement(Tab)));
+    expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(true);
+    await act(async () => {
+      resume();
+      await later;
+    });
+
+    expect(seen[seen.length - 1]).toEqual({ source: 'acme/web' });
+    expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(false);
+  });
+
+  it('is gone once read, even in a shape it does not take', () => {
+    shared.set(specsHandoffKey('p-1'), { source: 7 });
+
+    expect(renderHook(() => useSpecsHandoff('p-1')).result.current).toBeNull();
+    expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(false);
   });
 
   it('is taken outside React too, and only in its shape', () => {
