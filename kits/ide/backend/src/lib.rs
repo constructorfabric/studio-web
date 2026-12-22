@@ -25,6 +25,19 @@ inventory::submit! {
     }
 }
 
+// Its gears' sections in the deployment profiles Studio ships, which name no
+// kit (`kits/<slug>/config/<profile>.yaml`), laid under the profile when the
+// backend loads it (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "ide",
+        profiles: &[
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+        ],
+    }
+}
+
 #[cfg(feature = "theia-bridge")]
 pub mod commands;
 #[cfg(feature = "theia-bridge")]

@@ -85,6 +85,48 @@ pub fn linked_kits() -> impl Iterator<Item = &'static str> {
     inventory::iter::<LinkedKit>.into_iter().map(|k| k.kit_json)
 }
 
+/// A kit's configuration of its gears in the deployment profiles Studio
+/// ships (`studio-backend/config/<profile>.yaml`), which name no kit: the
+/// kit keeps its gears' sections for each profile in its own folder,
+/// `kits/<slug>/config/<profile>.yaml`, and its crate registers them.
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::composition::KitConfig {
+///         kit: "delivery",
+///         profiles: &[
+///             ("dev", include_str!("../../config/dev.yaml")),
+///             ("k8s", include_str!("../../config/k8s.yaml")),
+///         ],
+///     }
+/// }
+/// ```
+///
+/// A file holds `gears:`, the sections, as a profile does. When the core
+/// loads a profile it lays, in this order: the linked kits' sections for that
+/// profile (by its file's name, `k8s` for `config/k8s.yaml`), the profile,
+/// its `APP__` variables, each `--overlay`; a mapping merges key by key, and
+/// anything else replaces. A kit's file is expanded and read as the profile
+/// is, and a gear's section comes from one kit. A file may also say which of
+/// the kit's gears that profile leaves without a database, and why
+/// (`without_database:`, gear to reason), which the core's check of the
+/// profiles reads and the backend does not. A kit this build does not link
+/// configures nothing.
+pub struct KitConfig {
+    /// The kit, by slug.
+    pub kit: &'static str,
+    /// Each profile it configures, by name, with its file's text as written.
+    pub profiles: &'static [(&'static str, &'static str)],
+}
+
+inventory::collect!(KitConfig);
+
+/// Every kit's configuration this build links ([`KitConfig`]), in no fixed
+/// order.
+pub fn kit_configs() -> impl Iterator<Item = &'static KitConfig> {
+    inventory::iter::<KitConfig>.into_iter()
+}
+
 /// What the core answers for a gear, submitted once, by the core:
 /// `inventory::submit! { Composition { gear_on, stands_down, kit_on, guaranteed } }`.
 pub struct Composition {

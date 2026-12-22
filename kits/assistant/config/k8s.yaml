@@ -1,0 +1,13 @@
+# The Assistant kit's gears in Studio's `k8s` profile
+# (studio-backend/config/k8s.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # ── studio-llm-proxy: the agents' and the IDE chat's way to their providers ──
+  # Every call goes out on the CALLER's key: their profile key, else an AI
+  # connection they reach (personal, workspace, organization). No key lives
+  # here and none is seeded from the environment. `providers` (defaults in
+  # kits/assistant/backend/src/providers.rs) may override a provider's chat_model.
+  studio-llm-proxy:
+    config: {}

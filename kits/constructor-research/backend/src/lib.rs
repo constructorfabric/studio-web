@@ -61,6 +61,19 @@ inventory::submit! {
     }
 }
 
+// Its gears' sections in the deployment profiles Studio ships, which name no
+// kit (`kits/<slug>/config/<profile>.yaml`), laid under the profile when the
+// backend loads it (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "constructor-research",
+        profiles: &[
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+        ],
+    }
+}
+
 mod account; // the two calls the Research connector makes of Research itself (ADR-0049 §6)
 mod driver; // the Research connector driver (ADR-0049 §1)
 mod oidc;

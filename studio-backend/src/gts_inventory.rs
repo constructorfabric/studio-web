@@ -498,14 +498,11 @@ mod tests {
     /// is how the fourth entry left: `studio-user` was recorded here as an open
     /// question, the question was answered, and the test demanded the entry go
     /// with it.
-    const DATABASE_OMISSIONS: [(&str, &str, &str); 11] = [
-        (
-            "dev.yaml",
-            "studio-product",
-            "its description table is PostgreSQL only; without a database the \
-             product gear keeps writing a saved description onto a branch, as it \
-             did before ADR-0053, and the description routes say so with a 503",
-        ),
+    ///
+    /// The core's gears only. A kit's gear's section is the kit's
+    /// (`kits/<slug>/config/<profile>.yaml`), and so is its omission, beside
+    /// it: `without_database:`, gear to reason ([`kit_omissions`]).
+    const DATABASE_OMISSIONS: [(&str, &str, &str); 7] = [
         (
             "dev.yaml",
             "studio-domain-model",
@@ -524,12 +521,6 @@ mod tests {
             "postgres.yaml",
             "studio-credstore-pg",
             "same reason as dev.yaml, and stated in the same words there",
-        ),
-        (
-            "dev.yaml",
-            "studio-documents",
-            "its migrations are PostgreSQL only, so a SQLite database \
-             here would fail the gear's init rather than enable it",
         ),
         (
             "dev.yaml",
@@ -555,26 +546,40 @@ mod tests {
         ),
         (
             "dev.yaml",
-            "studio-artifact-ingest",
-            "the artifact index is PostgreSQL only (its ordering is `COLLATE \"C\"`), \
-             and it is an optimisation rather than a store: without it every \
-             listing walks the graph as it did before, and nothing is lost",
-        ),
-        (
-            "dev.yaml",
             "postgres-usage-collector-plugin",
             "its schema is PostgreSQL only and it keeps its own sqlx pool; \
              without a database the plugin stands down and usage is simply \
              not recorded, which loses nothing a developer poking at the API \
              needs",
         ),
-        (
-            "dev.yaml",
-            "github-mirror",
-            "the mirror is linked only with the `github-mirror` feature, which \
-             no default build turns on; it is tried on postgres.yaml first (#895)",
-        ),
     ];
+
+    /// The kits' files for profile `name` (`dev.yaml`): every kit in the
+    /// tree, since these tests link none ([`crate::kit_config::kits_on_disk`]).
+    fn kit_files(name: &str) -> Vec<(&'static str, &'static str)> {
+        let profile = name.trim_end_matches(".yaml");
+        crate::kit_config::files_for(profile, &crate::kit_config::kits_on_disk())
+    }
+
+    /// The gears profile `name` gives a database, with its kits' sections.
+    fn effective_gears_with_a_database(name: &str, text: &str) -> BTreeSet<String> {
+        let mut out = gears_with_a_database(text);
+        for (_, kit_text) in kit_files(name) {
+            out.extend(gears_with_a_database(kit_text));
+        }
+        out
+    }
+
+    /// The kits' omissions in profile `name`: each kit's `without_database:`.
+    fn kit_omissions(name: &str) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        for (kit, text) in kit_files(name) {
+            let read = crate::kit_config::parse(&crate::kit_config::with_placeholders(text))
+                .unwrap_or_else(|e| panic!("kits/{kit}/config/{name}: {e:#}"));
+            out.extend(read.without_database.into_keys().map(|gear| (kit, gear)));
+        }
+        out
+    }
 
     #[test]
     fn every_profile_gives_the_same_gears_a_database_or_records_why_not() {
@@ -584,7 +589,7 @@ mod tests {
         // the first case entirely.
         let everywhere: BTreeSet<String> = PROFILES
             .iter()
-            .flat_map(|(_, text)| gears_with_a_database(text))
+            .flat_map(|(name, text)| effective_gears_with_a_database(name, text))
             .collect();
         assert!(
             everywhere.len() > 5,
@@ -595,36 +600,43 @@ mod tests {
         );
 
         for (name, text) in PROFILES {
-            let present = gears_with_a_database(text);
+            let present = effective_gears_with_a_database(name, text);
             let missing: BTreeSet<&String> = everywhere.difference(&present).collect();
+            let kits_omit = kit_omissions(name);
 
             for gear in &missing {
                 assert!(
                     DATABASE_OMISSIONS
                         .iter()
-                        .any(|(profile, omitted, _)| *profile == name && *omitted == gear.as_str()),
+                        .any(|(profile, omitted, _)| *profile == name && *omitted == gear.as_str())
+                        || kits_omit.iter().any(|(_, omitted)| omitted == *gear),
                     "{name} gives no database to `{gear}`, which every other \
                      profile does. The gear will stand down there and serve \
-                     nothing. Add the section, or record the reason in \
-                     DATABASE_OMISSIONS"
+                     nothing. Add the section, or record the reason: in \
+                     DATABASE_OMISSIONS for a core gear, under the kit's \
+                     `without_database:` for a kit's"
                 );
             }
 
-            for (profile, omitted, _) in DATABASE_OMISSIONS {
-                if profile != name {
-                    continue;
-                }
+            let omissions = DATABASE_OMISSIONS
+                .iter()
+                .filter(|(profile, _, _)| *profile == name)
+                .map(|(_, omitted, _)| ("DATABASE_OMISSIONS", *omitted))
+                .chain(
+                    kits_omit
+                        .iter()
+                        .map(|(kit, omitted)| (*kit, omitted.as_str())),
+                );
+            for (said_by, omitted) in omissions {
                 assert!(
                     !present.contains(omitted),
-                    "{name} now gives `{omitted}` a database, but \
-                     DATABASE_OMISSIONS still claims it deliberately does not. \
-                     Drop that entry"
+                    "{name} now gives `{omitted}` a database, but {said_by} \
+                     still claims it deliberately does not. Drop that entry"
                 );
                 assert!(
                     everywhere.contains(omitted),
-                    "DATABASE_OMISSIONS records `{omitted}` as omitted from \
-                     {name}, but no profile configures it at all — the entry is \
-                     stale"
+                    "{said_by} records `{omitted}` as omitted from {name}, but \
+                     no profile configures it at all — the entry is stale"
                 );
             }
         }

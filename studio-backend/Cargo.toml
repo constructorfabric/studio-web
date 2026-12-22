@@ -124,6 +124,10 @@ regex = "1"
 # (studio-domain-model). Already in the lockfile as a transitive dependency.
 json-patch = "4"
 serde_yaml = "0.9"
+# The YAML reader the toolkit reads a profile with (serde-saphyr, a key twice
+# refused), for the kits' sections of one (kit_config.rs), so a section reads
+# the same in either. Already in the lockfile, the toolkit's.
+serde-saphyr = "1.3"
 # The roadmap workbook is an .xlsx -- a zip of deflated XML parts. Both are
 # already in the lockfile as transitive dependencies.
 flate2 = "1"

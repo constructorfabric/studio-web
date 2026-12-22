@@ -1,0 +1,13 @@
+# The Gitea (Installation Git) kit's gears in Studio's `oidc` profile
+# (studio-backend/config/oidc.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # A self-hosted Gitea: the installation's own Git (Glasshouse). Plain
+  # http only for the exact host:port in STUDIO_PLAIN_HTTP_GIT_HOSTS (a
+  # local stand's, scripts/glasshouse/local-cluster.sh); unset elsewhere.
+  gitea-connector-plugin:
+    config:
+      vendor: "constructorfabric"
+      priority: 100

@@ -1,0 +1,11 @@
+# The IDE kit's gears in Studio's `k8s` profile
+# (studio-backend/config/k8s.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # Authenticated backend-to-Theia control plane. The public browser never
+  # receives its per-session token; studio-session injects it into the Pod.
+  studio-theia:
+    config:
+      enabled: true

@@ -1,0 +1,20 @@
+# The delivery (Builds, releases & environments) kit's gears in Studio's `dev` profile
+# (studio-backend/config/dev.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # ── studio-environments (slugs, namespace assignments, image records, ADR-0062) ──
+  # PostgreSQL like every other profile; without a database the gear stands
+  # down and serves nothing. The database is `studio_environments` on the
+  # compose server, created by `backend-bootstrap` from docker.yaml, as for
+  # the profile's studio-user. One connection: a few rows per build and deploy.
+  studio-environments:
+    database:
+      server: "pg_main"
+      dbname: "studio_environments"
+      pool:
+        max_conns: 1
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"

@@ -34,6 +34,21 @@ inventory::submit! {
     }
 }
 
+// Its gears' sections in the deployment profiles Studio ships, which name no
+// kit (`kits/<slug>/config/<profile>.yaml`), laid under the profile when the
+// backend loads it (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "insight",
+        profiles: &[
+            ("dev", include_str!("../../config/dev.yaml")),
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+            ("oidc", include_str!("../../config/oidc.yaml")),
+        ],
+    }
+}
+
 mod access; // who may use what this gear forwards to Insight
 mod activity;
 mod client;

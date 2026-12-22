@@ -28,6 +28,20 @@ inventory::submit! {
     }
 }
 
+// Its gears' sections in the deployment profiles Studio ships, which name no
+// kit (`kits/<slug>/config/<profile>.yaml`), laid under the profile when the
+// backend loads it (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "assistant",
+        profiles: &[
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+            ("oidc", include_str!("../../config/oidc.yaml")),
+        ],
+    }
+}
+
 pub mod config;
 /// The model providers' connector drivers, contributed through
 /// studio-connector's driver port (ADR-0079).
