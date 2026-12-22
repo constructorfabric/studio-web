@@ -167,10 +167,10 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | where | names | class | change | size |
 |---|---|---|---|---|
 | `kit_registry/mna_kit_tests.rs`, `project_lifecycle_kit_tests.rs`, `project_path_tests.rs:400`, ~~`connectors/research_emulator_tests.rs`~~ | kit routes and paths tested in the core | A | move to the kit crates (installer double through the ports' test-support); the Research emulator test is done (wave 2c): a crate of its own, `kits/constructor-research/e2e`, since it needs the delivery kit's client and the Constructor Research kit's emulator and no kit's crate depends on another's | M |
-| `domain_model/gear_types_snapshot_tests.rs:24-32`, `kit_registry/claims_tests.rs:18-26` | `<kit>::declared_types()` by name | B | registration through inventory | M |
-| `api_contract/events.rs:256-300` | `ide_kit::kinds` (compiled whatever the kit's features since wave 2b), `project_specs_kit::review_event_kinds` | B | kits register event kinds | S |
-| `lib.rs:520-621` (`REST_MODULES`) | `include_str!` of 22 kit `rest.rs` | B | walk `kits_layout::rust_source_roots` | S |
-| `mcp/tools_order.txt`, `mcp/mod.rs:274,304` | about 150 kit tools | B | core list = core gears; kit tools checked against kit.json `mcp_tools` | S |
+| ~~`domain_model/gear_types_snapshot_tests.rs:24-32`, `kit_registry/claims_tests.rs:18-26`~~ | `<kit>::declared_types()` by name | B | **done** (wave 4b): each kit registers the types its gear declares (`studio_kit_ports::objects::DeclaredTypes`); the catalogue's are declared for each gear that registers node types (`HeldNodeTypes`); the snapshot is unchanged. The claims test's other kit names (the ADR's type list, the route and conflict cases) are left | M |
+| ~~`api_contract/events.rs:256-300`~~ | `ide_kit::kinds` (compiled whatever the kit's features since wave 2b), `project_specs_kit::review_event_kinds` | B | **done** (wave 4b): each kit registers the kinds it publishes, by prefix (`studio_kit_ports::events::PublishedKinds`), and the catalogue's check reads the registrations | S |
+| ~~`lib.rs:520-621` (`REST_MODULES`)~~ | `include_str!` of 22 kit `rest.rs` | B | **done** (wave 4b): the operation checks walk `kits_layout::rust_source_roots` for every file that starts an operation | S |
+| ~~`mcp/tools_order.txt`, `mcp/mod.rs:274,304`~~ | about 150 kit tools | B | **done** (wave 4b): the list holds the core's tools; each kit's served tools are its `kit.json` claims (`gears[].mcp_tools`); the kits' pipeline steps are the kits' tests | S |
 | `studio_authz_plugin/mod.rs:2041`, `organizations/kit_records.rs:250-274`, `connectors/gts.rs:274`, `connectors/service.rs:3285`, `domain_model/core_layer.rs:835`, `gts_inventory.rs:560-580` | kit constants in core tests | B | fixture ids, or move to the kit (`access_config.rs`'s are done, wave 3a: fixture ids, and the product kit checks its own privilege) | S |
 | about 40 files (`composition_tests.rs:22-40`, `kit_registry/*_tests.rs`, `user_profile/inbox_tests.rs`, `model_sink_tests.rs`, golden `*.kit.gdl`) | the real built-in kit set | B | fake-kit fixtures (`kit_registry::testing` through `LinkedKit`) | L |
 | `sb/Cargo.toml:345-367` | six kits' test-support as dev-dependencies | B | each kit tests itself (workspace) | S |
@@ -397,6 +397,33 @@ Taken on 2026-12-21; each D item above shows what it became.
 4. **Test decoupling:** fake-kit fixtures; kit tests into kit crates;
    `REST_MODULES` walks the tree; the MCP order holds core tools only;
    events and declared types by registration.
+
+   Landed on 2026-12-22 (4b): the core's test machinery finds kit things
+   by registration or by walking the tree, never by a kit's name.
+   - The REST operation checks (`lib.rs`) walk
+     `kits_layout::rust_source_roots` and read every file that starts an
+     operation, test files aside: 67 files, where the hand-written list
+     read 31 (the 31 among them), and every operation describes itself.
+   - `mcp/tools_order.txt` holds the core's 72 tools. A kit's served tools
+     are the ones its `kit.json` claims of the gear that serves them
+     (`gears[].mcp_tools`), and every tool it claims of a linked gear is
+     served; the delivery and Project product kits' tests hold their steps
+     of the pipeline. The served order never came from the file: it is
+     each `ToolSet`'s `order`. `tools/list` is unchanged, 203 tools in the
+     same order.
+   - The events catalogue's check reads the kinds each kit registers, by
+     prefix (`studio_kit_ports::events::PublishedKinds`), and holds each
+     to the section's publisher. The kits' claims test and the
+     declared-types snapshot read the types each kit's gear registers
+     (`studio_kit_ports::objects::DeclaredTypes`) and the catalogue's node
+     types of each gear that registers them (`HeldNodeTypes`). Both ports
+     are 0.3.0, not yet tagged. `gear-declared-types.json` and the API
+     contract have no diff.
+   - The tests' allowlist went from 754 lines and 1719 hits to 546 lines
+     and 1394; the production allowlist is unchanged (58 lines, 108 hits).
+     The claims test still names kits in its other tests (ADR-0071's list
+     of types and their kits, the route and conflict cases): 19 class B
+     lines, for the fake-kit fixtures or the kits' crates.
 5. **Build, config, deploy, CI:**
    - a Cargo workspace;
    - a core library with no `*-kit` dependencies, plus an assembly crate
@@ -438,9 +465,9 @@ Taken on 2026-12-21; each D item above shows what it became.
 - non-optional kit dependencies, features and dev-dependencies in
   `sb/Cargo.toml`;
 - `registered_gears.rs`;
-- `include_str!` of kit.json and of kits' `rest.rs` files;
+- `include_str!` of kit.json;
 - about 15 plus 40 test files;
-- `tools_order.txt` and the CI crate lists;
+- the CI crate lists;
 - kit config in the core profiles;
 - the repository sync code in mfe-shared, and the core MFEs' imports of
   kit packages (`kitImports.allowlist.txt`).

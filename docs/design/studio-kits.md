@@ -2736,9 +2736,11 @@ the gear itself is [`studio-documents.md`](studio-documents.md).
   tested against the objects port's double (`MemoryObjects`); that the
   core's objects port refuses a gear's record to the generic writes is the
   core's test (`domain_model::kept_by_gear_tests`). Three checks stay in the
-  core and read the crate: the model snapshot and the kits' claims through
-  `project_specs_kit::documents::declared_types()`, and the events
-  catalogue through `review_event_kinds()`.
+  core and read the crate's registrations, naming no kit (§3.31, wave 4b):
+  the model snapshot and the kits' claims read the types it declares
+  (`studio_kit_ports::objects::DeclaredTypes`), and the events catalogue
+  the `review_request.*` kinds it publishes
+  (`studio_kit_ports::events::PublishedKinds`).
 
 ### 3.30 The product gear out of the core
 
@@ -2897,6 +2899,13 @@ The waves, in short (the details are in
      field `insight` renamed to `repository_metrics`, the old name kept as
      an alias.
 4. The core's tests on fake-kit fixtures; kit tests into the kit crates.
+   Wave 4b is done: the core's test machinery finds kit things by
+   registration or by walking the tree. The REST operation checks walk
+   `kits_layout::rust_source_roots`; `mcp/tools_order.txt` holds the
+   core's tools, and each kit's served tools are held to its `kit.json`;
+   the events catalogue's check and the declared types read the kits'
+   registrations (`studio_kit_ports::{events::PublishedKinds,
+   objects::DeclaredTypes}`).
 5. A Cargo workspace, a core library with no kit dependency, an assembly
    crate that links the kits; per-kit config and chart fragments.
 6. The frontend: `src-app/kits` and the kits' code in `mfe-shared` move
