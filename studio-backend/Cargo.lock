@@ -1445,7 +1445,7 @@ dependencies = [
  "dashmap",
  "humantime-serde",
  "opentelemetry 0.33.1",
- "opentelemetry_sdk",
+ "opentelemetry_sdk 0.33.1",
  "parking_lot",
  "percent-encoding",
  "rand 0.10.3",
@@ -2059,7 +2059,7 @@ dependencies = [
  "nix 0.31.3",
  "opentelemetry 0.33.1",
  "opentelemetry-otlp",
- "opentelemetry_sdk",
+ "opentelemetry_sdk 0.33.1",
  "parking_lot",
  "rustls",
  "sea-orm-migration",
@@ -6153,7 +6153,7 @@ dependencies = [
  "opentelemetry 0.33.1",
  "opentelemetry-http",
  "opentelemetry-proto",
- "opentelemetry_sdk",
+ "opentelemetry_sdk 0.33.1",
  "prost",
  "reqwest 0.13.5",
  "thiserror 2.0.21",
@@ -6169,10 +6169,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d576f5dddc3299341bcd85a04be17b2564844c0c9563214f02d85f2524d1afae"
 dependencies = [
  "opentelemetry 0.33.1",
- "opentelemetry_sdk",
+ "opentelemetry_sdk 0.33.1",
  "prost",
  "tonic",
  "tonic-prost",
+]
+
+[[package]]
+name = "opentelemetry_sdk"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b59f80e1ac4d5ff7a2db8fb6c80badb7f0f3f858211fba08dd9aaec750894f9"
+dependencies = [
+ "futures-channel",
+ "futures-executor",
+ "futures-util",
+ "opentelemetry 0.32.0",
+ "percent-encoding",
+ "portable-atomic",
+ "rand 0.9.5",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
 ]
 
 [[package]]
@@ -8801,6 +8819,7 @@ dependencies = [
  "chrono",
  "inventory",
  "opentelemetry 0.32.0",
+ "opentelemetry_sdk 0.32.1",
  "rand 0.10.3",
  "rust_decimal",
  "secrecy",
@@ -8808,6 +8827,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "time",
+ "tokio",
  "tokio-util",
  "tracing",
  "uuid",

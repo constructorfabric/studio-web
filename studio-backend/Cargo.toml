@@ -1,5 +1,6 @@
-# Constructor Studio Backend — assembly of CF/Gears into the Studio backend server.
-# Standalone crate: every gears-rust crate comes from crates.io (see the note on [dependencies]).
+# Constructor Studio Backend — assembly of CF/Gears into the Studio backend server,
+# and the root of the backend's Cargo workspace. Every gears-rust crate comes
+# from crates.io (see the note on [dependencies]).
 
 [package]
 name = "cf-studio-backend"
@@ -20,6 +21,22 @@ doctest = false
 [[bin]]
 name = "studio-backend"
 path = "src/main.rs"
+
+# One workspace, one Cargo.lock and one target/, here: this crate, the kits'
+# ports and the vendored plugin under studio-backend/, and every kit's crate
+# under kits/, which points back with `package.workspace`. Rooted here rather
+# than at the repository's root, so Cargo.lock and target/ stay where every
+# script, Dockerfile and CI step reads them, and the binary stays
+# studio-backend/target/<profile>/studio-backend. A kit's crate added under
+# kits/ is a member by these globs; CI and the gate test `--workspace`.
+[workspace]
+members = [
+    "crates/*",
+    "plugins/*",
+    "../kits/*/backend",
+    "../kits/*/e2e",
+    "../kits/shared/*",
+]
 
 [features]
 # The IDE kit's features (`kits/ide/backend/Cargo.toml`), forwarded under the
