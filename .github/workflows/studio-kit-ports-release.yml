@@ -85,11 +85,10 @@ jobs:
           workspaces: studio-backend
           save-if: false
 
-      # studio-backend is no workspace, so `cargo fmt -p` does not reach the
-      # crate it depends on by path: name its manifest.
+      # A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
       - name: Format
         working-directory: studio-backend
-        run: cargo fmt --manifest-path crates/studio-kit-ports/Cargo.toml --check
+        run: cargo fmt -p studio-kit-ports --check
       - name: Test
         working-directory: studio-backend
         run: cargo test --locked -p studio-kit-ports

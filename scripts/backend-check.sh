@@ -30,7 +30,8 @@ gate=${1:-all}
 shift || true
 
 # Every crate of the workspace (studio-backend/Cargo.toml), but `build` and
-# `features`: those build the binary, the workspace's default member.
+# `features`: those take the default members, the core and the assembly,
+# which builds the binary and owns the kits' features.
 case "$gate" in
     fmt)    cmd='cargo fmt --all --check' ;;
     clippy) cmd='cargo clippy --locked --workspace --all-targets -- -D warnings' ;;
