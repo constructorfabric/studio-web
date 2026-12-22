@@ -13,7 +13,7 @@ kit pins too.
 
 ## [Unreleased]
 
-## [0.3.0] - not yet tagged
+## [0.3.0]
 
 - Added `events::PublishedKinds` and `events::published_kinds`: the kinds a kit's gear publishes under one prefix, registered by its crate whatever its features. The core's check of the events catalogue reads every registration and names no producer; nothing reads them at run time.
 - Added `objects::DeclaredTypes` and `objects::declared_types`: the types a kit's gear declares in the model, registered by its crate for the core's claims test and its declared-types snapshot, which name no kit. Nothing reads them at run time; the gear still declares its types as it starts.

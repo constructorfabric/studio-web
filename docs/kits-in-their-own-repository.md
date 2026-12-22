@@ -301,7 +301,7 @@ tag:
 
 ```toml
 [dependencies]
-studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.2.0" }
+studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.3.0" }
 # The gears-rust versions the release pins (its CHANGELOG says which), exactly:
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }

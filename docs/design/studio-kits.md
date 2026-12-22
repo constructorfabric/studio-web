@@ -1871,8 +1871,9 @@ Dev; 8 needs 5; 9 needs 8.
    `crates/studio-kit-ports`, `kit_registry/rest.rs`, the crate's
    `CHANGELOG.md`. MCP: nothing new (ports only).
 
-   **Implemented** (2026-12-21), not yet tagged (the CHANGELOG's 0.3.0 stays
-   `not yet tagged`; the release is the owner's call). The proof and
+   **Implemented** (2026-12-21). Released by the owner on 2026-12-22: the
+   CHANGELOG's 0.3.0 is no longer marked `not yet tagged`, so CI cuts
+   `studio-kit-ports-v0.3.0` on the merge to main. The proof and
    credential design is ADR-0077 Amendment 4.
    - *Routes.* `runtime_api` (no feature) holds both sides of the wire: the
      routes studio-kits serves under `/studio-kits/v1/kit-runtime/`
