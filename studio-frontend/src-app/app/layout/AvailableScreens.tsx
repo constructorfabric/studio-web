@@ -19,6 +19,7 @@ import { useEffect } from 'react';
 import { useDomainExtensions, useFrontX, FRONTX_SCREEN_DOMAIN } from '@gears-frontx/react';
 import type { AvailableScreens as Available, ShellTab } from '@constructor-studio/mfe-shared';
 import {
+  holdsOf,
   landingOf,
   levelOf,
   placementOf,
@@ -41,6 +42,7 @@ export function shellTabs(screens: readonly StudioScreenExtension[]): ShellTab[]
     if ((placement !== 'main' && placement !== 'settings') || !route) continue;
     const icon = screen.presentation.icon;
     const landing = landingOf(screen);
+    const holds = holdsOf(screen);
     tabs.push({
       level: levelOf(screen),
       route,
@@ -53,6 +55,8 @@ export function shellTabs(screens: readonly StudioScreenExtension[]): ShellTab[]
       entry: String(screen.entry),
       // Where a project frame lands, claimed by the kit whose tab it is: absent from most.
       ...(landing.length > 0 ? { landing } : {}),
+      // What a project's status names this tab by, beyond its own name: absent from most.
+      ...(holds.length > 0 ? { holds } : {}),
     });
   }
   const level = (tab: ShellTab) => (SCREEN_LEVELS as readonly string[]).indexOf(tab.level);
@@ -115,7 +119,10 @@ export const AvailableScreens: React.FC = () => {
   const value = availableScreens(screens, installed, types, ideRefusedHere());
   // Published by content: a new array of the same screens is not news.
   const tabsKey = (value.tabs ?? [])
-    .map((tab) => `${tab.level}:${tab.route}:${tab.label}:${tab.order}:${tab.landing?.join(',') ?? ''}`)
+    .map(
+      (tab) =>
+        `${tab.level}:${tab.route}:${tab.label}:${tab.order}:${tab.landing?.join(',') ?? ''}:${tab.holds?.join(',') ?? ''}`
+    )
     .join('\n');
   const key = `${value.routes.join('\n')}|${value.kits?.join('\n') ?? '?'}|${value.types?.join('\n') ?? '?'}|${tabsKey}|${JSON.stringify(value.refused ?? {})}`;
   useEffect(() => {

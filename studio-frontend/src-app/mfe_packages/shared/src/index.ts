@@ -24,6 +24,7 @@ export {
   routeAvailable,
   routeRefusal,
   shellTabsOf,
+  projectTabRoute,
   useScreenAvailability,
   type AvailableScreens,
   type ScreenAvailability,

@@ -105,4 +105,18 @@ describe('shellTabs', () => {
     ]);
     expect('landing' in tabs[0]).toBe(false);
   });
+
+  it('carries the names a kit claims its tab holds, well-formed ones only, and nothing on a tab that claims none', () => {
+    const tabs = shellTabs([
+      screen('/questions', 'graph-kit', { level: 'project', order: 20, holds: ['findings'] }),
+      screen('/odd', 'some-kit', { level: 'project', order: 30, holds: ['Not A Name', 7] }),
+      screen('/projects/overview', undefined, { level: 'project', order: 10 }),
+    ]);
+    expect(tabs.map((tab) => [tab.route, tab.holds])).toEqual([
+      ['/projects/overview', undefined],
+      ['/questions', ['findings']],
+      ['/odd', undefined],
+    ]);
+    expect('holds' in tabs[0]).toBe(false);
+  });
 });

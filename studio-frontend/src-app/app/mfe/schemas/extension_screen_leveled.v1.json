@@ -90,6 +90,13 @@
           "uniqueItems": true,
           "$comment": "The moments a project frame brings the person to this tab: 'first-import', when a project's first import starts (where its rows arrive); 'uploads', from the project's uploaded documents (where they are listed). The kit that brings the tab claims them here, so the frame names no kit's tab. The shell publishes them in the screens-available property (tabs[].landing); the frame goes to the first tab of its level that claims the moment and shows where the person is, and nowhere when none does."
         },
+        "holds": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
+          "minItems": 1,
+          "uniqueItems": true,
+          "$comment": "Names a project's status gives what this tab holds, beyond the tab's own name (modelTab, else its route's last segment): a tab the status names by another word ('ide' for the IDE's tab), or a step or signal whose evidence is here rather than on the tab the status names ('findings', decided on the open questions' tab). The kit that brings the tab claims them, so the project frame and the path strip name no kit's tab. The shell publishes them in the screens-available property (tabs[].holds)."
+        },
         "opens": {
           "type": "object",
           "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },

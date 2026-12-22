@@ -76,6 +76,13 @@ export interface ShellTab {
    * Absent when it claims none, and from a shell that predates it.
    */
   landing?: string[];
+  /**
+   * Names a project's status gives what this tab holds beyond its own name
+   * (`modelTab`, else its route's last segment), as its kit claims them
+   * (`presentation.holds`): `projectTabRoute` reads them. Absent when it
+   * claims none, and from a shell that predates it.
+   */
+  holds?: string[];
 }
 
 function isShellTab(value: unknown): value is ShellTab {
@@ -86,7 +93,8 @@ function isShellTab(value: unknown): value is ShellTab {
     typeof v.route === 'string' &&
     typeof v.label === 'string' &&
     typeof v.entry === 'string' &&
-    typeof v.modelTab === 'string'
+    typeof v.modelTab === 'string' &&
+    (v.holds === undefined || (Array.isArray(v.holds) && v.holds.every((name) => typeof name === 'string')))
   );
 }
 
@@ -111,6 +119,37 @@ export function isAvailableScreens(value: unknown): value is AvailableScreens {
         v.refused !== null &&
         Object.values(v.refused).every((r) => typeof r === 'string')))
   );
+}
+
+const lastSegment = (route: string): string | undefined => route.split('/').filter(Boolean).pop();
+
+/**
+ * The route of the project tab a project's status names (ADR-0079): the `tab`
+ * of a stage, or the tab (`target`) of a step or signal, and for a step or
+ * signal its id or key. A tab answers a name its kit claims for it
+ * (`presentation.holds`), else its name in the model (`modelTab`), else its
+ * route's last segment, so the frame and the path strip name no kit's tab:
+ * `specs`, `model` and `components` are the tabs whose model names they are.
+ * A key a tab claims wins over the tab the status names: findings open on
+ * the tab that claims `findings`. Null when no project tab answers, or before
+ * the shell has published its tabs.
+ */
+export function projectTabRoute(
+  tabs: readonly ShellTab[] | null,
+  name: string | null | undefined,
+  key?: string | null
+): string | null {
+  if (!tabs) return null;
+  const project = tabs.filter((tab) => tab.level === 'project');
+  const claiming = (word: string) => project.find((tab) => tab.holds?.includes(word));
+  const claimed = key ? claiming(key) : undefined;
+  if (claimed) return claimed.route;
+  if (!name) return null;
+  const tab =
+    claiming(name) ??
+    project.find((candidate) => candidate.modelTab === name) ??
+    project.find((candidate) => lastSegment(candidate.route) === name);
+  return tab?.route ?? null;
 }
 
 /** Why `route` may not be opened from here, or null: unknown refuses nothing. */
@@ -158,6 +197,13 @@ export interface ScreenAvailability {
    * browser (`AvailableScreens.refused`), or null.
    */
   refusal: (route: string | null | undefined) => ScreenRefusal | null;
+  /**
+   * The route of the project tab a project's status names, by its tab and,
+   * for a step or signal, its id or key (`projectTabRoute`); null where none
+   * answers or the tabs are not known yet. Whether it may be opened is
+   * `route`'s question.
+   */
+  projectTab: (name: string | null | undefined, key?: string | null) => string | null;
 }
 
 /** The shell's answer, as two questions a screen asks before drawing a button. */
@@ -165,15 +211,27 @@ export function useScreenAvailability(options?: { bridge?: ChildMfeBridge }): Sc
   const value = useSharedProperty<unknown>(STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE, options);
   // By content: the bridge hands a new object on every publish.
   const key = isAvailableScreens(value)
-    ? JSON.stringify({ routes: value.routes, kits: value.kits, types: value.types ?? null, refused: value.refused })
+    ? JSON.stringify({
+        routes: value.routes,
+        kits: value.kits,
+        types: value.types ?? null,
+        refused: value.refused,
+        // What a project tab is found by: the rest of a tab does not change an answer here.
+        tabs:
+          shellTabsOf(value)
+            ?.filter((tab) => tab.level === 'project')
+            .map(({ level, route, modelTab, holds }) => ({ level, route, modelTab, holds })) ?? null,
+      })
     : '';
   return useMemo(() => {
-    const available = key ? (JSON.parse(key) as AvailableScreens) : null;
+    const available = key ? (JSON.parse(key) as AvailableScreens & { tabs: ShellTab[] | null }) : null;
+    const tabs = available?.tabs ?? null;
     return {
       route: (route) => routeAvailable(available, route),
       kit: (slug) => kitAvailable(available, slug),
       type: (gts) => typeAvailable(available, gts),
       refusal: (route) => routeRefusal(available, route),
+      projectTab: (name, key) => projectTabRoute(tabs, name, key),
     };
   }, [key]);
 }

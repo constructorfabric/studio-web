@@ -33,7 +33,8 @@
         "order": 15,
         "level": "project",
         "experimental": true,
-        "kit": "project-domain-model"
+        "kit": "project-domain-model",
+        "holds": ["findings"]
       }
     }
   ]

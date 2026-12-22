@@ -23,6 +23,7 @@
         "order": 25,
         "level": "project",
         "kit": "ide",
+        "holds": ["ide"],
         "opens": {
           "file": "path",
           "document": "workspace"

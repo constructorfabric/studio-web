@@ -105,6 +105,15 @@ export interface LeveledPresentation {
    */
   landing?: readonly string[];
   /**
+   * Names a project's status gives what this tab holds beyond the tab's own
+   * (`modelTab`, else its route's last segment): a tab the status names by
+   * another word, or a step or signal whose evidence is here rather than on
+   * the tab the status names. The kit that brings the tab claims them in its
+   * manifest, so the project frame and the path strip name no kit's tab; the
+   * shell publishes them in the screens-available property (`tabs[].holds`).
+   */
+  holds?: readonly string[];
+  /**
    * The artifact kinds this screen opens, and how its editor frame addresses
    * each (`ArtifactAddress`). The screen that declares it is where an
    * artifact opens: the kit that brings the editor says so in its manifest,
@@ -142,6 +151,13 @@ export function landingOf(extension: StudioScreenExtension): string[] {
   const declared: unknown = extension.presentation.landing;
   if (!Array.isArray(declared)) return [];
   return declared.filter((moment): moment is string => (SCREEN_LANDINGS as readonly unknown[]).includes(moment));
+}
+
+/** The names `extension` claims to hold (`presentation.holds`), well-formed ones only; empty for most screens. */
+export function holdsOf(extension: StudioScreenExtension): string[] {
+  const declared: unknown = extension.presentation.holds;
+  if (!Array.isArray(declared)) return [];
+  return declared.filter((name): name is string => typeof name === 'string' && /^[a-z0-9_-]+$/.test(name));
 }
 
 /** The audience a platform administrator's screen declares. */
