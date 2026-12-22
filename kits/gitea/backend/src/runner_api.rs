@@ -23,6 +23,12 @@ pub struct RunnerApi {}
 #[async_trait]
 impl Gear for RunnerApi {
     async fn init(&self, _ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not
+        // start, and says so (the core boot proof reads it). Switched on, it
+        // has nothing to set up here: its routes come in `register_rest`.
+        if composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         Ok(())
     }
 }
