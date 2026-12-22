@@ -26,7 +26,8 @@
     }
   ],
   "requires": [
-    "project-specs"
+    "project-specs",
+    "assistant"
   ],
   "model": {
     "properties": [

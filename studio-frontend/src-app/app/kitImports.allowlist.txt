@@ -3,14 +3,6 @@
 # requires. `<file> <package>  # <class>: <reason>`, the file relative to the
 # repository's root. A line no import needs fails, so the list only shrinks.
 
-kits/project-domain-model/mfe-issues/src/init.test.ts @constructor-studio/assistant-shared                                                               # B: the build runs on a model key, and the kit does not require assistant
-kits/project-domain-model/mfe-issues/src/init.ts @constructor-studio/assistant-shared                                                                    # B: the build runs on a model key, and the kit does not require assistant
-kits/project-domain-model/mfe-issues/src/screens/issues/IssuesScreen.test.tsx @constructor-studio/assistant-shared                                       # B: the build runs on a model key, and the kit does not require assistant
-kits/project-domain-model/mfe-issues/src/screens/issues/IssuesScreen.tsx @constructor-studio/assistant-shared                                            # B: the build runs on a model key, and the kit does not require assistant
-kits/project-domain-model/mfe/src/init.test.ts @constructor-studio/assistant-shared                                                                      # B: the build runs on a model key, and the kit does not require assistant
-kits/project-domain-model/mfe/src/init.ts @constructor-studio/assistant-shared                                                                           # B: the build runs on a model key, and the kit does not require assistant
-kits/project-domain-model/mfe/src/screens/domain/DomainModelScreen.test.tsx @constructor-studio/assistant-shared                                         # B: the build runs on a model key, and the kit does not require assistant
-kits/project-domain-model/mfe/src/screens/domain/DomainModelScreen.tsx @constructor-studio/assistant-shared                                              # B: the build runs on a model key, and the kit does not require assistant
 kits/project-git/mfe/src/ArtifactsRoot.test.tsx @constructor-studio/project-specs-shared                                                                 # B: Artifacts uploads documents, and the kit does not require project-specs
 kits/project-git/mfe/src/ArtifactsRoot.tsx @constructor-studio/project-specs-shared                                                                      # B: Artifacts uploads documents, and the kit does not require project-specs
 kits/project-git/mfe/src/artifactsInit.test.ts @constructor-studio/project-specs-shared                                                                  # B: Artifacts uploads documents, and the kit does not require project-specs
