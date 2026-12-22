@@ -1,0 +1,14 @@
+{
+  "keys": "Model keys",
+  "key_saved": "saved in your profile",
+  "key_remove_hint": "Remove this key from your profile: your calls then go out on your connections",
+  "key_add": "Add a key",
+  "key_add_hint": "Save a model provider key in your profile: your calls use it before any connection",
+  "key_provider": "Provider",
+  "key_provider_saved": "{provider} (replaces the saved key)",
+  "key_value": "API key",
+  "key_replace": "Replace",
+  "save": "Save",
+  "cancel": "Cancel",
+  "remove": "Remove"
+}

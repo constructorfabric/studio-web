@@ -7,7 +7,8 @@ export type KitContentSlotName =
   | 'project.overview.side'
   | 'organization.overview.content'
   | 'organization.inbox.content'
-  | 'workspace.projects.content';
+  | 'workspace.projects.content'
+  | 'admin.profile.connections';
 
 export const KIT_CONTENT_SLOT_EVENT = 'studio:kit-content-slot';
 

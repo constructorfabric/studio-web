@@ -59,6 +59,13 @@
  * | `project.overview.content` | the main column, after "What to do now" (cards) |
  * | `project.overview.side` | the sidebar, after About and Repositories (compact sections) |
  *
+ * The admin MFE's screens expose anchors at the places a kit's section used
+ * to be drawn by the screen itself, so the screen names no kit:
+ *
+ * | Slot | Where |
+ * |---|---|
+ * | `admin.profile.connections` | Profile › Your connections, before each organization's (a person's own keys, such as model keys) |
+ *
  * A placement is a slot of its own rather than a field on the contribution:
  * a slot domain mounts its contributions into one container, so two places
  * on one screen are two domains.
@@ -83,6 +90,7 @@ export const SHELL_SLOTS = {
   organizationOverviewContent: { name: 'organization.overview.content', domainId: slotDomain('organization_overview_content') },
   organizationInboxContent: { name: 'organization.inbox.content', domainId: slotDomain('organization_inbox_content') },
   workspaceProjectsContent: { name: 'workspace.projects.content', domainId: slotDomain('workspace_projects_content') },
+  adminProfileConnections: { name: 'admin.profile.connections', domainId: slotDomain('admin_profile_connections') },
 } as const;
 
 export type ShellSlot = (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS];

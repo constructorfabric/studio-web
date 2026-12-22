@@ -67,3 +67,14 @@ it("mounts the workspace Projects list's slot into its anchor", async () => {
 
   await act(() => screenRoot.unmount());
 });
+
+it("mounts the admin screens' slots into their anchors, where a kit draws its section", async () => {
+  const { shadow, screenRoot } = mountScreen();
+
+  await act(() => screenRoot.render(<section data-profile-connections><KitContentSlot name="admin.profile.connections" /></section>));
+  expect(shadow.querySelector('[data-profile-connections] [data-kit-content-anchor]')?.textContent).toBe(
+    'admin.profile.connections contribution'
+  );
+
+  await act(() => screenRoot.unmount());
+});

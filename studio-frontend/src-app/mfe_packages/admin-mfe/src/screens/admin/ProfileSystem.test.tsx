@@ -87,23 +87,6 @@ function serve(over: Record<string, unknown> = {}) {
       aliases: [{ kind: 'github', external_id: 'ann', confidence: 'confirmed', attributes: true, added_at_epoch_ms: 1 }],
     }),
     getMe: read('getMe', { subject_id: 'subject-me', subject_tenant_id: 'o1' }),
-    myModelKeys: read('myModelKeys', {
-      items: [
-        { id: 'profile:anthropic', provider: 'anthropic', scope: 'profile', label: 'anthropic-key', connection_id: null, model: 'claude-sonnet-5-5' },
-        { id: 'c9', provider: 'openai', scope: 'personal', label: 'My OpenAI', connection_id: 'c9', model: 'gpt-4.1-mini' },
-      ],
-      total: 2,
-    }),
-    deleteSecret: write('deleteSecret'),
-    modelProviders: read('modelProviders', {
-      items: [
-        { name: 'anthropic', secret_ref: 'anthropic-key', chat_model: 'claude-sonnet-5-5' },
-        { name: 'openai', secret_ref: 'openai-key', chat_model: 'gpt-4.1-mini' },
-      ],
-      total: 2,
-    }),
-    createSecret: mutate('createSecret'),
-    rotateSecret: write('rotateSecret'),
     updateMyProfile: mutate('updateMyProfile', (b: unknown) => ({ ...PROFILE, ...(b as object) })),
     uploadMyAvatar: mutate('uploadMyAvatar', PROFILE),
     deleteMyAvatar: mutate('deleteMyAvatar', PROFILE),
@@ -266,59 +249,21 @@ describe('Profile', () => {
     expect(screen.queryByText('Team chat')).toBeNull();
   });
 
-  it('shows a model key kept in the profile, never its value, and removes it', async () => {
+  it("leaves the person's keys to a kit: an anchor in the connections card, before the connections", async () => {
     render(<ProfileSection />);
-    const row = await waitFor(() => {
-      const el = document.querySelector('[data-profile-key="anthropic"]');
+    const card = await waitFor(() => {
+      const el = document.querySelector('[data-profile-connections]');
       if (!el) throw new Error('none');
       return el as HTMLElement;
     });
-    expect(within(row).getByText('prof_key_saved')).toBeTruthy();
-    expect(within(row).getByText('anthropic-key')).toBeTruthy();
-    // Only profile keys: a connection is listed with the connections.
-    expect(document.querySelector('[data-profile-key="openai"]')).toBeNull();
-    fireEvent.click(within(row).getByText('remove'));
-    await waitFor(() => expect(calls.some((c) => c.what === 'deleteSecret')).toBe(true));
-    expect(calls.find((c) => c.what === 'deleteSecret')?.arg).toEqual(['anthropic-key']);
-  });
-
-  it('adds a model key as a private secret, a provider without one first, and reads the list again', async () => {
-    render(<ProfileSection />);
-    fireEvent.click(await screen.findByText('prof_key_add'));
-    const form = document.querySelector('[data-profile-key-add]') as HTMLElement;
-    const select = within(form).getByLabelText('prof_key_provider') as HTMLSelectElement;
-    // openai has no profile key: offered first; anthropic's would be replaced.
-    expect(select.value).toBe('openai');
-    expect(within(form).getByText('prof_key_provider_saved')).toBeTruthy();
-    const input = within(form).getByLabelText('prof_key_value') as HTMLInputElement;
-    expect(input.type).toBe('password');
-    const listed = calls.filter((c) => c.what === 'myModelKeys').length;
-    fireEvent.change(input, { target: { value: ' sk-new ' } });
-    fireEvent.click(within(form).getByText('save'));
-    await waitFor(() => expect(calls.some((c) => c.what === 'createSecret')).toBe(true));
-    expect(calls.find((c) => c.what === 'createSecret')?.body).toEqual({
-      reference: 'openai-key',
-      value: 'sk-new',
-      sharing: 'private',
-    });
-    await waitFor(() => expect(calls.filter((c) => c.what === 'myModelKeys').length).toBeGreaterThan(listed));
-    // The value is never shown back.
-    expect(document.body.textContent).not.toContain('sk-new');
-    expect(document.querySelector('[data-profile-key-add]')).toBeNull();
-  });
-
-  it('replaces a saved profile key with an unconditional private overwrite', async () => {
-    render(<ProfileSection />);
-    fireEvent.click(await screen.findByText('prof_key_add'));
-    const form = document.querySelector('[data-profile-key-add]') as HTMLElement;
-    fireEvent.change(within(form).getByLabelText('prof_key_provider'), { target: { value: 'anthropic' } });
-    fireEvent.change(within(form).getByLabelText('prof_key_value'), { target: { value: 'sk-ant-2' } });
-    fireEvent.click(within(form).getByText('prof_key_replace'));
-    await waitFor(() => expect(calls.some((c) => c.what === 'rotateSecret')).toBe(true));
-    const put = calls.find((c) => c.what === 'rotateSecret');
-    expect(put?.arg).toEqual(['anthropic-key']);
-    expect(put?.body).toEqual({ value: 'sk-ant-2', sharing: 'private' });
-    expect(calls.some((c) => c.what === 'createSecret')).toBe(false);
+    const anchor = card.querySelector('[data-kit-content-anchor]') as HTMLElement;
+    expect(anchor.dataset.kitContentAnchor).toBe('admin.profile.connections');
+    // Nothing of a kit's is drawn by the screen: whatever goes there, a kit brings.
+    expect(anchor.childElementCount).toBe(0);
+    await screen.findByText('Mine');
+    expect(anchor.compareDocumentPosition(document.querySelector('[data-my-connections="o1"]') as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
   });
 });
 

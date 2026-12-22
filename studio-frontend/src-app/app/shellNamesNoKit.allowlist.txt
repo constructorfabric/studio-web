@@ -19,7 +19,6 @@
 src-app/app/layout/AvailableScreens.tsx /space                                                        1  # B: a requires_browser property (wave 6)
 src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-components-catalog                 4
 src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-environments                       1
-src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-llm                                2
 src-app/mfe_packages/admin-mfe/src/model/objects.ts components                                      3
 src-app/mfe_packages/admin-mfe/src/screens/admin/ProfileSection.tsx /api-docs                       1
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts gitea                                       1

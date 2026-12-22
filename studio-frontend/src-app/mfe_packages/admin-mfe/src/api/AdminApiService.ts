@@ -29,9 +29,7 @@ import {
   readOrgMembers,
   withQuery,
 } from '@constructor-studio/mfe-shared';
-import type { ModelKeyList } from '@constructor-studio/assistant-shared';
 import type {
-  ModelProviderList,
   SecretSharing,
   AliasConfirmReport,
   AliasWrite,
@@ -339,12 +337,6 @@ export class AdminApiService extends BaseApiService {
   readonly secret = this.protocol(RestEndpointProtocol).queryWith<unknown, { reference: string }>(
     ({ reference }) => `/credstore/v1/secrets/${e(reference)}`
   );
-
-  /** The caller's model keys (studio-llm-proxy, issue #1130): Profile › Connections shows the profile ones. */
-  readonly myModelKeys = this.protocol(RestEndpointProtocol).query<ModelKeyList>('/studio-llm/v1/keys');
-
-  /** The providers a member may keep a profile key for, and the secret each is saved under. */
-  readonly modelProviders = this.protocol(RestEndpointProtocol).query<ModelProviderList>('/studio-llm/v1/providers');
 
   /** Unconditional (`If-Match: *`, see the plugin above). */
   deleteSecret(reference: string) {

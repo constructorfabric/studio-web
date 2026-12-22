@@ -281,24 +281,7 @@ export interface GtsEntityPage {
   entities?: { gts_id: string; content?: { title?: string } }[];
 }
 
-/* ── studio-llm-proxy: the providers a member may keep a profile key for ── */
-
-/**
- * A provider the model proxy is configured with (`GET /studio-llm/v1/providers`).
- * A member's profile key for it is a private credstore secret named `secret_ref`.
- */
-export interface ModelProvider {
-  name: string;
-  secret_ref: string;
-  chat_model?: string | null;
-}
-
-export interface ModelProviderList {
-  items: ModelProvider[];
-  total: number;
-}
-
-/** credstore sharing a write may ask for: `tenant` for workspace credentials, `private` for a profile key. */
+/** credstore sharing a write may ask for: `tenant` for workspace credentials, `private` for a person's own. */
 export type SecretSharing = 'tenant' | 'private';
 
 /* ── studio-connector: Integrations (the prototype's `api.ts` at 00828880) ── */
