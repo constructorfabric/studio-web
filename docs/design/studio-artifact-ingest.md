@@ -570,6 +570,20 @@ records a desktop's clone or fetch of a project source and
 `cpt-studio-component-session` a launch that clones a source without the token
 its connection should lend (#1071).
 
+The gear is the project-git kit's (ADR-0079), and the core's screens and
+webhook reach it only through the core's neutral ports, which the kit fills
+(`kits/project-git/backend/src/sync_ports.rs`): a Git space's signed event
+queues an `artifact.ingest` run through `studio_kit_ports::repository_events`
+(the core checks the signature and queues the run on its own proof of the
+organization; it names neither the task type nor the payload); Search finds
+what the sync holds through `studio_kit_ports::search` (`/search` behind
+`GET /studio-user/v1/me/search`); People reads a project's open pull requests
+and checks and comments through `studio_kit_ports::signals`
+(`/open-pull-requests` and `/activity` behind
+`GET /studio-user/v1/me/work-signals`). Without the kit nothing is queued,
+Search finds places only, People draws from what the core knows, and Sources
+lists the project's sources with no activity.
+
 ### 3.4 Internal Dependencies
 
 | Dependency Gear | Interface Used | Purpose |

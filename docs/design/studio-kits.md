@@ -2684,6 +2684,20 @@ gear itself is [`studio-artifact-ingest.md`](studio-artifact-ingest.md).
 - **What stays in the core.** The Git part of a project's status and its
   delivery path (`organizations/git_status.rs`, `delivery_path.rs`): they
   read the artifacts port and answer nothing when the kit is off.
+- **How the core's webhook and screens reach it** (wave 3e of
+  [core-names-no-kit](core-names-no-kit.md)), through three ports the kit
+  fills in `sync_ports.rs`: a Git space's signed event queues the sync
+  through `repository_events::RepositoryEventWork` (the core checks the
+  signature and queues the run on its own proof of the organization; the
+  task type, the payload and its partition are the kit's); Search asks the
+  graph's search through `search::SearchProvider` behind
+  `GET /studio-user/v1/me/search`; People reads the open pull requests and
+  the activity through `signals::WorkSignals` behind
+  `GET /studio-user/v1/me/work-signals`. studio-user asks only the
+  registrations whose gear runs and whose kit applies to the organization,
+  as the caller through the kit's own routes. Without the kit nothing is
+  queued, Search finds places only, People draws from the core's own
+  reads, and Sources lists the sources with no activity.
 - **Tests.** The index and clone-status tests need a PostgreSQL: the crate's
   `test-support` feature, turned on from the Studio backend's
   dev-dependencies, so CI tests `project-git-kit` beside the backend. The
@@ -2851,7 +2865,14 @@ The waves, in short (the details are in
      gear behind its `github-mirror` feature, which the core forwards, and
      reserves the mirror's resources to the sync through
      `access::ServiceOnlyResources`, a rule the PDP applies to any family a
-     kit reserves);
+     kit reserves; repository sync is done, 3e: a Git space's event queues
+     the sync through `studio_kit_ports::repository_events`; Search and
+     People read the kits through studio-user's `/me/search` and
+     `/me/work-signals`, which ask every
+     `studio_kit_ports::{search,signals}` registration whose kit applies
+     to the organization; Inbox already reads kits' rows through
+     `InboxSource`; the sync's frontend code moves with the Sources slot,
+     wave 6);
    - `catalog_graph` keeps a neutral held-records store in the core; the
      component, snapshot and preview vocabulary goes into a shared
      `catalog-graph` crate that components and product link; the old v1→v2

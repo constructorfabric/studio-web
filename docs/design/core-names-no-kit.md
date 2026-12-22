@@ -158,7 +158,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `sb/src/catalog_graph/sink.rs`, `model_sink.rs:117-143,367-440` | component, snapshot and preview vocabulary; v1→v2 marker | A (was D); the store C | **done (wave 3d)**: a neutral held-records store stays in the core; the vocabulary goes into a shared `catalog-graph` crate (`kits/shared/catalog-graph`) that components and product link; the v1→v2 markers stay, so old ids stay readable (C) (§2.5) | M-L | – |
 | `sb/Cargo.toml:79,326`, `registered_gears.rs:99`, `studio_authz_plugin/mod.rs:1118-1354` | GitHub mirror gear and its PDP rule | A (was D) | **done (wave 3d)**: the project-git kit's: linked from the kit (its `github-mirror` feature, which the core forwards), its rule through the access-rules port (`access::ServiceOnlyResources`) (§2.5) | M | – |
 | `kit_registry/service.rs:465-469`, `rest.rs:3033`, `notify/service.rs:127`, `notify/rest.rs:225`, `studio_session/rest.rs:582`, `config.rs:262` | "Theia" wording; `theia_control_enabled` alias | B (alias C) | say "the IDE"; keep the alias | S | – |
-| `sb/src/connectors/git_space/rest/events.rs` | the signed Git event enqueues `artifact.ingest` | B | repository sync is the project-git kit's (§2.5): the event reaches it through a port | S | wave 3e |
+| ~~`sb/src/connectors/git_space/rest/events.rs`~~ | the signed Git event enqueues `artifact.ingest` | B | **done** (wave 3e): the event reaches the sync through the repository-event port (`studio_kit_ports::repository_events`); the core checks the signature and queues what each running gear's registration asks for, naming no task type or payload | S | – |
 | `sb/src/connectors/rest/pulls.rs`, `connectors/mcp.rs` | `pull-requests` | C | a Git host's pull requests are the driver's own resource; the word is also project-git's inbox source | – | – |
 | `composition_editions.rs`, `editions/*.json`, `kit_registry/aliases.rs`, `api_contract.rs:59`, `audit.rs`, `ontology.studio.json`, `product.gdl` | edition sets, aliases, neutral model | C | – | – | – |
 
@@ -196,11 +196,11 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `M/shared/src/host/hostProperties.ts:38-39`, `schemas/shared_property_space_frame_url.v1.json` | `…space.mfe.frame_url` | B | neutral `editor.frame_url` plus a migration | S-M |
 | `M/shared/src/path/stages.ts:80-99`, `M/projects-mfe/src/model/projectStatus.ts:78-90` | stage/tab → kit route maps | B | resolve through kit.json screens | M |
 | `M/shared/src/{documents,assembly,builds,components,llm}/**` | kits' API code in mfe-shared | A | **done (wave 6a)**: `kits/<slug>/shared` packages (project-specs, project-product, project-git, components, assistant) and the import rule (`kitImports.test.ts`); `builds/projectArtifacts.ts` went to `artifacts/`, with the sync code it serves; the core MFEs' imports are class B lines of the rule's list | M-L |
-| `M/shared/src/artifacts/**`, `people/types.ts:78-156`, projects-mfe `useSources*` | artifact-ingest sync used by Sources, Search, People and Inbox | A (was D) | the project-git kit's; the core offers neutral ports: work signals, a search provider, inbox rows; without the kit, Sources lists the sources with no activity (§2.5) | L |
+| `M/shared/src/artifacts/**`, `people/types.ts:78-156`, projects-mfe `useSources*` | artifact-ingest sync used by Sources, Search, People and Inbox | A (was D) | the project-git kit's; the core offers neutral ports: work signals, a search provider, inbox rows; without the kit, Sources lists the sources with no activity (§2.5). **Partly done** (wave 3e): the ports are there and Search and People use them; Inbox already reads kits' rows through `InboxSource`; Sources lists the sources with no activity where the sync is not here. The sync code itself stays in mfe-shared until the Sources slot (wave 6): moved now, every core import of it would be a new class B line | L |
 | `M/admin-mfe/src/api/AdminApiService.ts:341-345,464-493`, `ObjectsSection.tsx:48-117`, `ProfileSection.tsx:513-551` | llm keys; components lens; environments "Used by" | A/B | slots | M |
 | `M/kits-mfe/src/model/kitCategories.ts:13-41`, `HomeScreen.tsx:44-45` | slug → category | B | a `category` field in kit.json; a previews port | S |
 | `M/organization-mfe/src/inbox/**`, `OverviewScreen.tsx:379-402`, `WorkspacesGrid.tsx:67-324`, `settings/model.ts:83` | inbox rows, delivery routes, columns, `gitea-actions` | A/B | slots per source; contributed columns; CI options from kits | L |
-| `M/people-mfe/src/api/WorkSignalsApiService.ts:17-45`; `M/search-mfe/**` | project-git and insight signals; artifact search | B | the "work signals" and search-provider ports (§2.5) | M |
+| `M/people-mfe/src/api/WorkSignalsApiService.ts:17-45`; `M/search-mfe/**` | project-git and insight signals; artifact search | B | **done** (wave 3e) for project-git: the work-signals and search ports (`GET /studio-user/v1/me/{work-signals,search}`, `studio_kit_ports::{signals,search}`); Insight's figures stay a kit-named read (`insight`) until the metrics rename | M |
 | `M/projects-mfe/src/api/ProjectStatusApiService.ts:28-60,163-183` | dead phase and delivery services | A | **done (wave 6a)**: deleted | S |
 | `M/projects-mfe/src/shared/projectPhase.ts`, `ProjectsGrid.tsx:52-156`, `ProjectSettingsApiService.ts:85-165` | phase column; build setup | B | slots | M |
 | `fe/app/layout/AvailableScreens.tsx:98-99`, `studio-frontend/scripts/generate-ide-theme-tokens.ts` | `/space`; Theia tokens | B | a `requires_browser` property; the script moves to the ide kit (**done, wave 6a**: `kits/ide/shell/scripts`) | S |
@@ -360,7 +360,29 @@ Taken on 2026-12-21; each D item above shows what it became.
      1720 hits); the production allowlist is unchanged (66 lines, 122
      hits). The API contract has no diff;
    - 3e: repository sync into project-git behind the work-signals,
-     search-provider and inbox-row ports.
+     search-provider and inbox-row ports. Landed on 2026-12-22: three
+     ports (`studio_kit_ports::{repository_events, search, signals}`,
+     ports 0.3.0, not yet tagged) that the project-git kit fills
+     (`kits/project-git/backend/src/sync_ports.rs`). A Git space's signed
+     event no longer names the sync: the core checks the signature and
+     queues what each running gear's `RepositoryEventWork` asks for, on
+     its own proof of the organization. Search and People read the kits
+     through studio-user (`GET /studio-user/v1/me/search`,
+     `GET /studio-user/v1/me/work-signals`), which asks only the
+     registrations whose gear runs and whose kit applies to the
+     organization, as the caller through the kit's own routes; People
+     reads up to 40 projects a request where it read two routes per
+     project, so no read is added per project or per kit. The inbox
+     already read kits' rows through `InboxSource`. Without the kit
+     nothing is queued, Search finds places only, People draws from the
+     core's own reads, and Sources lists the sources with no activity
+     rather than failing. With every kit on, the REST and MCP answers of
+     the existing routes are unchanged; the API contract only gains the
+     two routes. The production allowlist loses the webhook's line; the
+     frontend list loses six lines (nine hits) of Search and People. The
+     sync's frontend code stays in mfe-shared until the Sources slot
+     (wave 6): moved now, each core import of it would be a new class B
+     line of the import rule's list.
 4. **Test decoupling:** fake-kit fixtures; kit tests into kit crates;
    `REST_MODULES` walks the tree; the MCP order holds core tools only;
    events and declared types by registration.
@@ -382,7 +404,9 @@ Taken on 2026-12-21; each D item above shows what it became.
    kit's `editor.url`; the kits' code in mfe-shared is in
    `kits/<slug>/shared` packages under the import rule; the theme token
    generator is the ide kit's; projects-mfe's dead phase and delivery
-   clients are gone. Repository sync stays in mfe-shared until 3e.
+   clients are gone. Repository sync stays in mfe-shared: 3e put
+   Search and People on the core's ports, and its code moves with the
+   Sources slot.
 7. **Make the proof jobs blocking** and drop the allowlists.
 
 ### 3.1 What blocks the proof today
