@@ -231,7 +231,7 @@ mod tests {
     const T0: i64 = 1_700_000_000_000;
 
     fn beat_at(registry: &PresenceRegistry, user: &str, at: i64) -> Presence {
-        registry.beat(user, None, "tenant", Some("specs".into()), None, at)
+        registry.beat(user, None, "tenant", Some("fx-notes".into()), None, at)
     }
 
     #[test]
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn a_label_is_trimmed_capped_and_never_blank() {
-        assert_eq!(clean_label("  specs  "), Some("specs".to_owned()));
+        assert_eq!(clean_label("  fx-notes  "), Some("fx-notes".to_owned()));
         assert_eq!(clean_label("   "), None);
         assert_eq!(clean_label(""), None);
         assert_eq!(

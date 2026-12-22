@@ -353,12 +353,25 @@ impl studio_kit_ports::org::OrganizationOf for OrganizationOf {
 mod tests {
     use super::*;
 
+    /// A kit's gear and a metadata type it holds, whichever linked kit's.
+    fn a_kit_gear_and_its_type() -> (&'static str, &'static str) {
+        inventory::iter::<GearHeldMetadata>
+            .into_iter()
+            .filter(|h| kit_gear(h.gear))
+            .find_map(|h| h.type_ids.first().map(|t| (h.gear, *t)))
+            .expect("no kit's gear holds a metadata type")
+    }
+
     /// A kit gear's reader of the root is a subject apart from the gear's
     /// own, and only it reads the root only: the gear itself, a core gear's
     /// name and a person are not readers.
     #[test]
     fn a_kit_gears_reader_of_the_root_is_not_its_own_subject() {
-        let gear = "studio-vendor-code";
+        let gear = inventory::iter::<KitGear>
+            .into_iter()
+            .next()
+            .expect("no kit's gear is linked")
+            .gear;
         assert_ne!(root_reader_subject(gear), gear_subject(gear));
         let reader = root_reader_context(gear).unwrap();
         assert_eq!(
@@ -384,20 +397,23 @@ mod tests {
         );
     }
 
+    /// A gear holds the types it registered and not another gear's.
     #[test]
     fn a_gear_holds_only_the_types_it_registered() {
-        assert!(held_by(
-            "studio-connector",
-            gitea_kit::GIT_SPACES_METADATA_TYPE
-        ));
-        assert!(!held_by(
-            "studio-vendor-code",
-            gitea_kit::GIT_SPACES_METADATA_TYPE
-        ));
-        assert!(held_by(
-            "studio-vendor-code",
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.vendor_code.project_shares.v1~"
-        ));
+        let (gear, type_id) = a_kit_gear_and_its_type();
+        assert!(held_by(gear, type_id));
+        let (other, theirs) = inventory::iter::<GearHeldMetadata>
+            .into_iter()
+            .filter(|h| h.gear != gear)
+            .find_map(|h| {
+                h.type_ids
+                    .iter()
+                    .find(|t| !held_by(gear, t))
+                    .map(|t| (h.gear, *t))
+            })
+            .expect("another gear holds a type of its own");
+        assert!(held_by(other, theirs));
+        assert!(!held_by(gear, theirs));
     }
 
     #[test]
@@ -412,14 +428,13 @@ mod tests {
         assert!(kept_for_a_kit("studio-core", super::super::vendor::VENDOR_METADATA_TYPE).is_err());
         // The Git space ledger is studio-connector's, kept through the
         // Git space port only.
-        assert!(kept_for_a_kit("studio-connector", gitea_kit::GIT_SPACES_METADATA_TYPE).is_err());
-        assert!(kit_gear("studio-vendor-code"));
+        assert!(!kit_gear("studio-connector"));
         assert!(
-            kept_for_a_kit(
-                "studio-vendor-code",
-                "gts.cf.core.am.tenant_metadata.v1~cf.studio.vendor_code.project_shares.v1~"
-            )
-            .is_ok()
+            kept_for_a_kit("studio-connector", studio_kit_ports::git_space::LEDGER_TYPE).is_err()
         );
+        // A kit's gear's own type is kept for it.
+        let (gear, type_id) = a_kit_gear_and_its_type();
+        assert!(kit_gear(gear));
+        assert!(kept_for_a_kit(gear, type_id).is_ok());
     }
 }

@@ -211,4 +211,21 @@ mod tests {
         let ids: Vec<&str> = ordered.iter().map(|p| p["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["r2", "r1", "a"]);
     }
+
+    /// A pull request is an Inbox item of this source with no due date,
+    /// keyed with when it last changed: marked done, it comes back when
+    /// somebody moves it again.
+    #[test]
+    fn a_pull_request_comes_back_when_it_moves_again() {
+        let pull = |at: &str| json!({"id": "p1", "title": "Fix", "updated_at": at});
+        let before = pull_request_items("w", "W", vec![pull("2026-10-13T09:00:00Z")]);
+        let moved = pull_request_items("w", "W", vec![pull("2026-10-13T11:30:00Z")]);
+        assert_eq!(before[0].key, "pr:p1@2026-10-13T09:00:00Z");
+        assert_eq!(before[0].source, PULL_REQUESTS);
+        assert_eq!(
+            (before[0].due_at.as_deref(), before[0].overdue),
+            (None, false)
+        );
+        assert_ne!(moved[0].key, before[0].key);
+    }
 }

@@ -350,6 +350,8 @@ mod tests {
                 true
             )
         );
+        // Done in the Specs tab.
+        assert_eq!(s.tab, "specs");
         let s = &SpecsWords.steps(&StatusFacts::default())[0];
         assert_eq!(s.done, None);
         assert_eq!(

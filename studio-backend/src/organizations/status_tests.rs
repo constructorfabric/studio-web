@@ -2,17 +2,66 @@
 // project-overview-model.test.ts at 00828880: the same facts give the same
 // steps, signals and verdict. Since the kits word their own parts
 // (ADR-0079 §4), these run the core's assembly over the words of the kits
-// linked into this build: the same facts still give the same answer.
+// linked into this build: the same facts still give the same answer. They
+// name no kit: each is found by a part it declares.
 
 use super::*;
 use studio_kit_ports::rollups::{RowPart, RowSignals, SpecSummary};
 
-// The kits as they declare the parts they own (`kit_parts.rs`).
-const GIT_KIT: &str = "project-git";
-const SPECS_KIT: &str = "project-specs";
-const DOMAIN_MODEL_KIT: &str = "project-domain-model";
-const PRODUCT_KIT: &str = "project-product";
-const DELIVERY_KIT: &str = "delivery";
+/// The linked kit that declares step or signal `part` among the parts it
+/// owns (`kit_parts.rs`), whichever kit that is.
+fn kit_declaring(part: &str) -> &'static str {
+    inventory::iter::<studio_kit_ports::project::ProjectKitParts>
+        .into_iter()
+        .find(|p| p.steps.contains(&part) || p.signals.contains(&part))
+        .map(|p| p.kit)
+        .unwrap_or_else(|| panic!("no linked kit declares {part}"))
+}
+
+/// The kit that reads the pull requests: it declares `stuck`.
+fn git_kit() -> &'static str {
+    kit_declaring("stuck")
+}
+
+/// The kit whose documents are typed: it declares `types`.
+fn specs_kit() -> &'static str {
+    kit_declaring("types")
+}
+
+/// The kit of the project's domain model: it declares `model`.
+fn domain_model_kit() -> &'static str {
+    kit_declaring("model")
+}
+
+/// The kit of the product: it declares `product`.
+fn product_kit() -> &'static str {
+    kit_declaring("product")
+}
+
+/// The kit of the builds: it declares `build`.
+fn build_kit() -> &'static str {
+    kit_declaring("build")
+}
+
+/// The one signal [`specs_kit`] declares, as its parts name it.
+fn specs_signal() -> &'static str {
+    let kit = specs_kit();
+    let parts = inventory::iter::<studio_kit_ports::project::ProjectKitParts>
+        .into_iter()
+        .find(|p| p.kit == kit && p.steps.contains(&"types"))
+        .expect("the kit's parts");
+    assert_eq!(parts.signals.len(), 1, "{:?}", parts.signals);
+    parts.signals[0]
+}
+
+/// The kit whose screen draws a project's path.
+fn path_kit() -> &'static str {
+    inventory::iter::<studio_kit_ports::project::ProjectPathOwner>
+        .into_iter()
+        .next()
+        .map(|o| o.kit)
+        .expect("no linked kit draws a project's path")
+}
 
 /// A project's path facts as these tests set them: the shell's own and the
 /// kits'.
@@ -198,11 +247,11 @@ fn the_steps_word_what_is_left() {
     });
     let s = &project_path(&f)[1];
     assert_eq!(
-        (s.state, s.status.as_str(), s.tab),
+        (s.state, s.status.as_str(), s.kit),
         (
             StepState::Current,
             "74 of 75 documents typed (1 need review).",
-            "specs"
+            Some(specs_kit())
         )
     );
 
@@ -578,13 +627,13 @@ fn every_signal_and_step_names_the_kit_whose_tab_it_opens() {
         kit_of,
         [
             ("refused", None),
-            ("build", Some(DELIVERY_KIT)),
-            ("findings", Some(DOMAIN_MODEL_KIT)),
-            ("specs", Some(SPECS_KIT)),
-            ("stuck", Some(GIT_KIT)),
-            ("nobody", Some(GIT_KIT)),
-            ("threads", Some(GIT_KIT)),
-            ("quiet", Some(GIT_KIT)),
+            ("build", Some(build_kit())),
+            ("findings", Some(domain_model_kit())),
+            (specs_signal(), Some(specs_kit())),
+            ("stuck", Some(git_kit())),
+            ("nobody", Some(git_kit())),
+            ("threads", Some(git_kit())),
+            ("quiet", Some(git_kit())),
         ]
     );
     let steps: Vec<(&str, Option<&str>)> = project_path(&path())
@@ -595,11 +644,11 @@ fn every_signal_and_step_names_the_kit_whose_tab_it_opens() {
         steps,
         [
             ("repos", None),
-            ("types", Some(SPECS_KIT)),
-            ("model", Some(DOMAIN_MODEL_KIT)),
-            ("findings", Some(DOMAIN_MODEL_KIT)),
-            ("product", Some(PRODUCT_KIT)),
-            ("build", Some(DELIVERY_KIT)),
+            ("types", Some(specs_kit())),
+            ("model", Some(domain_model_kit())),
+            ("findings", Some(domain_model_kit())),
+            ("product", Some(product_kit())),
+            ("build", Some(build_kit())),
         ]
     );
 }
@@ -613,19 +662,19 @@ fn a_signal_of_a_kit_not_installed_is_left_out_and_the_verdict_is_the_rest_s() {
         project_signals(&f),
         "kits that cannot be told hide nothing"
     );
-    // Without project-git the pull requests say nothing; at risk only for
-    // the specs once the blocking ones' kits are gone too.
+    // Without the kit that reads the pull requests they say nothing; at risk
+    // only for the specs once the blocking ones' kits are gone too.
     let no_git = project_signals_for(
         &f,
-        &only(&[SPECS_KIT, DOMAIN_MODEL_KIT, PRODUCT_KIT, DELIVERY_KIT]),
+        &only(&[specs_kit(), domain_model_kit(), product_kit(), build_kit()]),
     );
-    assert!(no_git.iter().all(|s| s.kit != Some(GIT_KIT)));
+    assert!(no_git.iter().all(|s| s.kit != Some(git_kit())));
     let mut calm = f.clone();
     calm.health.as_mut().unwrap().refused = false;
-    let kits = only(&[SPECS_KIT]);
+    let kits = only(&[specs_kit()]);
     let signals = project_signals_for(&calm, &kits);
     let keys: Vec<&str> = signals.iter().map(|s| s.key).collect();
-    assert_eq!(keys, ["specs"]);
+    assert_eq!(keys, [specs_signal()]);
     let steps = project_path_for(&calm.path.clone().unwrap(), &kits);
     let v = project_verdict(&signals, Some(&steps));
     assert_eq!(
@@ -693,12 +742,12 @@ fn a_minimal_studio_has_no_path_and_its_verdict_never_speaks_of_one() {
         assert!(!v.reason.contains("path"), "{}", v.reason);
     });
     // Only the kit that draws the path off: still no path, whatever runs.
-    with(deployment_without(&[GIT_KIT]), || {
+    with(deployment_without(&[path_kit()]), || {
         let f = finished();
         assert!(project_path_for(&f, &Kits::All).is_empty());
     });
     // The kit that draws it on: the path is there, the verdict as before.
-    with(deployment_without(&[SPECS_KIT]), || {
+    with(deployment_without(&[specs_kit()]), || {
         let f = finished();
         let steps = project_path_for(&f, &Kits::All);
         assert!(steps.iter().any(|s| s.id == "repos"));
@@ -714,7 +763,7 @@ fn a_step_of_a_kit_not_installed_is_never_current() {
     f.specs = Some(SpecQueues::default());
     f.product = Some(ProductFacts::default());
     assert_eq!(next_step(&project_path(&f)).map(|s| s.id), Some("types"));
-    let kits = only(&[DOMAIN_MODEL_KIT, PRODUCT_KIT, DELIVERY_KIT]);
+    let kits = only(&[domain_model_kit(), product_kit(), build_kit()]);
     let steps = project_path_for(&f, &kits);
     assert!(steps.iter().all(|s| s.id != "types"));
     assert_eq!(next_step(&steps).map(|s| s.id), Some("product"));
@@ -733,11 +782,11 @@ fn the_unread_sources_stand_in_their_order_and_name_no_kit_off() {
     );
     // A kit that does not apply is not read, and not named.
     assert_eq!(
-        unread_for(&f, &only(&[GIT_KIT])).join(", "),
+        unread_for(&f, &only(&[git_kit()])).join(", "),
         "repositories, pull requests, organization health"
     );
     // Switched off in this deployment: the same.
-    crate::composition::with(deployment_without(&[DELIVERY_KIT, PRODUCT_KIT]), || {
+    crate::composition::with(deployment_without(&[build_kit(), product_kit()]), || {
         assert_eq!(
             unread_for(&f, &Kits::All).join(", "),
             "repositories, specs, project domain model, findings, pull requests, \
@@ -749,7 +798,7 @@ fn the_unread_sources_stand_in_their_order_and_name_no_kit_off() {
 #[test]
 fn a_switched_off_kit_says_no_step_and_no_signal() {
     let f = troubled();
-    crate::composition::with(deployment_without(&[DELIVERY_KIT, SPECS_KIT]), || {
+    crate::composition::with(deployment_without(&[build_kit(), specs_kit()]), || {
         let keys: Vec<&str> = project_signals(&f).iter().map(|s| s.key).collect();
         assert_eq!(
             keys,

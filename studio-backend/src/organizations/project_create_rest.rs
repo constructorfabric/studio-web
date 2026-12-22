@@ -1028,104 +1028,67 @@ mod tests {
         assert!(!slug_ok(&"x".repeat(65)));
     }
 
+    /// What a route's next step opens and when it is done, `""` for never.
+    fn next(t: &ProjectTypeKitDto) -> Vec<(&str, &str)> {
+        t.next_steps
+            .iter()
+            .map(|n| (n.route.as_str(), n.done_when.as_deref().unwrap_or("")))
+            .collect()
+    }
+
+    /// The built-in project types, on the fake kits: each project-type kit's
+    /// types in the library's order, each with its subtype, its name, its
+    /// creation's mode and steps and what comes next; a kit's second type
+    /// with a creation of its own (ADR-0073 Amendment 4).
     #[test]
     fn a_project_type_answers_its_subtype_its_steps_and_what_comes_next() {
+        use crate::kit_registry::testing::{DEAL, GLASS, fake_kits};
+        let _kits = fake_kits();
         let items: Vec<ProjectTypeKitDto> = builtin_types().map(type_dto).collect();
         let slugs: Vec<&str> = items.iter().map(|t| t.slug.as_str()).collect();
+        assert_eq!(slugs, [DEAL, GLASS, GLASS]);
+
+        let deal = &items[0];
         assert_eq!(
-            slugs,
-            [
-                "gears-project",
-                "constructor-research",
-                "mna",
-                "vendor-code",
-                "vendor-code"
-            ]
+            deal.type_id,
+            "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_deal.project.v1~"
         );
-        let vendor = &items[3];
+        assert_eq!(deal.name, "Deal");
+        assert_eq!(deal.mode, "greenfield");
+        assert_eq!(deal.steps, ["repository", "sources"]);
         assert_eq!(
-            vendor.type_id,
-            "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~"
-        );
-        assert_eq!(vendor.name, "Work on vendor code");
-        let gears = &items[0];
-        assert_eq!(
-            gears.type_id,
-            "gts.cf.studio.domain.project.v1~cf.studio.kit_gears_project.project.v1~"
-        );
-        assert_eq!(gears.mode, "greenfield");
-        assert_eq!(gears.steps, ["repository", "sources", "scaffold", "prd"]);
-        let next: Vec<(&str, &str)> = gears
-            .next_steps
-            .iter()
-            .map(|n| (n.route.as_str(), n.done_when.as_deref().unwrap_or("")))
-            .collect();
-        assert_eq!(
-            next,
-            [("/projects/sources", "repos"), ("/product", "product")]
-        );
-        let research = &items[1];
-        assert_eq!(research.steps, ["sources", "prd"]);
-        assert_eq!(research.next_steps[0].route, "/constructor-research");
-        assert_eq!(research.next_steps[0].done_when, None);
-        assert_eq!(research.next_steps[1].route, "/releases");
-        let mna = &items[2];
-        assert_eq!(
-            mna.type_id,
-            "gts.cf.studio.domain.project.v1~cf.studio.kit_mna.project.v1~"
-        );
-        assert_eq!(mna.mode, "modernize");
-        assert_eq!(mna.steps, ["sources"]);
-        let next: Vec<(&str, &str)> = mna
-            .next_steps
-            .iter()
-            .map(|n| (n.route.as_str(), n.done_when.as_deref().unwrap_or("")))
-            .collect();
-        assert_eq!(
-            next,
+            next(deal),
             [
                 ("/projects/sources", "repos"),
-                ("/deal", "field:thesis"),
-                ("/deal", "")
+                ("/fx-deal", "field:verdict")
             ]
         );
-        let vendor = &items[3];
+
+        let glass = &items[1];
         assert_eq!(
-            vendor.type_id,
-            "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~"
+            glass.type_id,
+            "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_glass.project.v1~"
         );
-        assert_eq!(vendor.mode, "modernize");
-        assert_eq!(vendor.steps, ["sources"]);
-        let done: Vec<&str> = vendor
-            .next_steps
-            .iter()
-            .map(|n| n.done_when.as_deref().unwrap_or(""))
-            .collect();
-        assert_eq!(done, ["repos", "types", "model", "", "build"]);
-        // Vendor code's second type (ADR-0073 Amendment 4): a plain create,
-        // its repositories connected first thing after.
-        let product = &items[4];
+        assert_eq!(glass.name, "Work on glass");
+        assert_eq!(glass.mode, "modernize");
+        assert_eq!(glass.steps, ["sources"]);
         assert_eq!(
-            product.type_id,
-            "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.existing_product.v1~"
+            next(glass),
+            [("/projects/sources", "repos"), ("/fx-notes", "")]
         );
-        assert_eq!(product.name, "Existing product");
-        assert_eq!(product.mode, "modernize");
-        assert!(product.steps.is_empty());
-        let next: Vec<(&str, &str)> = product
-            .next_steps
-            .iter()
-            .map(|n| (n.route.as_str(), n.done_when.as_deref().unwrap_or("")))
-            .collect();
+        assert_eq!(glass.next_steps[1].done_when, None);
+
+        // The kit's second type: a plain create, its repositories connected
+        // first thing after.
+        let existing = &items[2];
         assert_eq!(
-            next,
-            [
-                ("/projects/sources", "repos"),
-                ("/projects/specs", "types"),
-                ("/domain-model", "model"),
-                ("/space", "")
-            ]
+            existing.type_id,
+            "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_glass.fx_glass_existing.v1~"
         );
+        assert_eq!(existing.name, "Existing glass");
+        assert_eq!(existing.mode, "modernize");
+        assert!(existing.steps.is_empty());
+        assert_eq!(next(existing), [("/projects/sources", "repos")]);
     }
 
     #[test]

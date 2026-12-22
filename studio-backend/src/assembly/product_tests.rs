@@ -25,13 +25,13 @@ fn named(gdl: &str) -> BTreeSet<String> {
 fn a_product_description_names_its_gears_and_plugins() {
     let gdl = r#"gears = [
         use_gear("credstore", source = "gears-rust", plugins = [plugin("static-credstore-plugin"), plugin("studio-credstore-pg")]),
-        use_gear("studio-documents", source = "studio-backend"),
+        use_gear("studio-organizations", source = "studio-backend"),
     ]"#;
     let want: BTreeSet<String> = [
         "credstore",
         "static-credstore-plugin",
         "studio-credstore-pg",
-        "studio-documents",
+        "studio-organizations",
     ]
     .into_iter()
     .map(str::to_owned)

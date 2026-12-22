@@ -15,15 +15,12 @@ fn only_writes_are_guarded_and_restoring_or_deleting_is_not() {
         "PUT",
         "/studio-organizations/v1/project-settings"
     ));
-    assert!(is_guarded_write("POST", "/studio-environments/v1/builds"));
+    assert!(is_guarded_write("POST", "/studio-fx-notes/v1/notes"));
     assert!(is_guarded_write(
         "DELETE",
         "/studio-kits/v1/project-kits/sample"
     ));
-    assert!(is_guarded_write(
-        "PATCH",
-        "/studio-documents/v1/documents/d-1"
-    ));
+    assert!(is_guarded_write("PATCH", "/studio-fx-notes/v1/notes/n-1"));
 
     assert!(!is_guarded_write(
         "GET",
@@ -46,10 +43,7 @@ fn only_writes_are_guarded_and_restoring_or_deleting_is_not() {
     assert!(!is_guarded_write("POST", "/studio-presence/v1/heartbeat"));
     assert!(!is_guarded_write("POST", "/studio-events/v1/subscriptions"));
     // A POST that only asks.
-    assert!(!is_guarded_write(
-        "POST",
-        "/studio-environments/v1/builds/plan"
-    ));
+    assert!(!is_guarded_write("POST", "/studio-fx-notes/v1/notes/plan"));
     assert!(!is_guarded_write(
         "POST",
         "/studio-kits/v1/organization-shelf/preview"

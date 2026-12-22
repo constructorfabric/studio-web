@@ -196,6 +196,7 @@ impl ProjectCreation for KitProjectCreation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kit_registry::testing::{DEAL, NOTES};
     use studio_kit_ports::project::NewProjectSource;
 
     fn project() -> NewProject {
@@ -207,7 +208,7 @@ mod tests {
             name: "Product".into(),
             asked_by: Uuid::from_u128(3),
             owner_id: Some(Uuid::from_u128(4)),
-            project_type_kit: Some("vendor-code".into()),
+            project_type_kit: Some(DEAL.into()),
             project_type_id: Some("gts.x~".into()),
             fields,
             sources: vec![NewProjectSource {
@@ -216,7 +217,7 @@ mod tests {
                 clone_url: "https://git.example/space/web.git".into(),
                 branch: Some("main".into()),
             }],
-            kits: vec!["dependency-map".into()],
+            kits: vec![NOTES.into()],
         }
     }
 
@@ -226,10 +227,10 @@ mod tests {
         assert_eq!(plan.workspace_id, Uuid::from_u128(9));
         assert_eq!(plan.project_id, Uuid::from_u128(2));
         assert_eq!(plan.config["owner_id"], Uuid::from_u128(4).to_string());
-        assert_eq!(plan.config["project_type_kit"], "vendor-code");
+        assert_eq!(plan.config["project_type_kit"], DEAL);
         assert_eq!(plan.config["share"], "s1");
         assert_eq!(plan.sources[0].full_path, "space/web");
-        assert_eq!(plan.kits[0].slug, "dependency-map");
+        assert_eq!(plan.kits[0].slug, NOTES);
         assert!(plan.repository.is_none() && plan.prd.is_none());
         // The steps a re-run checks before writing: tenant, config, sources, kits, model.
         assert_eq!(

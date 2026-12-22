@@ -155,4 +155,28 @@ mod tests {
         assert_eq!(items[0].key, "review:r1");
         assert_eq!(items[0].source, REVIEW_REQUESTS);
     }
+
+    /// A review request is due when its request is, and overdue as it says;
+    /// at an equal due date its items come before every other source's.
+    #[test]
+    fn a_review_request_is_due_as_its_request_is_and_comes_first() {
+        let items = review_request_items(
+            "w",
+            "W",
+            vec![
+                json!({"id": "late", "due_at": "2026-10-10T23:59:59Z", "overdue": true}),
+                json!({"id": "none"}),
+            ],
+        );
+        assert_eq!(items[0].due_at.as_deref(), Some("2026-10-10T23:59:59Z"));
+        assert!(items[0].overdue);
+        assert_eq!(
+            (items[1].due_at.as_deref(), items[1].overdue),
+            (None, false)
+        );
+        let source = studio_kit_ports::inbox::sources()
+            .find(|s| s.id == REVIEW_REQUESTS)
+            .expect("the source is registered");
+        assert!(source.first_at_equal_due);
+    }
 }

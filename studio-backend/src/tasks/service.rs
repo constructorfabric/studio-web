@@ -593,18 +593,36 @@ mod tests {
         }
     }
 
+    /// A task type of one repository's work, as a kit registers one: not
+    /// solo.
+    struct Shared;
+
+    #[async_trait::async_trait]
+    impl registry::TaskHandler for Shared {
+        fn task_type(&self) -> &'static str {
+            "test.repository-sync"
+        }
+        async fn run(&self, _ctx: &registry::TaskContext) -> registry::TaskOutcome {
+            registry::TaskOutcome::done("synced")
+        }
+    }
+
     /// The collision that held a Re-sync behind a catalog sync: both keys
     /// hashed to partition 0. A solo type (its handler says so) now has
     /// partition 0 to itself, and nothing else can land there.
     #[test]
     fn a_solo_task_type_never_shares_a_partition_with_other_work() {
         registry::register(std::sync::Arc::new(Solo)).unwrap();
+        registry::register(std::sync::Arc::new(Shared)).unwrap();
         let solo = TaskService::partition_for("test.solo-sweep", "catalog");
         assert_eq!(solo, 0);
         let repository = "github:studio-connection-ddff5557-2231-4b27-bbf5-312805d5934e:\
                           349c7f25-2566-42eb-87a2-4b490bbbaab6:constructorfabric/studio-web";
         for key in ["catalog", repository, "connection-42"] {
-            assert_ne!(TaskService::partition_for("artifact.ingest", key), solo);
+            assert_ne!(
+                TaskService::partition_for("test.repository-sync", key),
+                solo
+            );
             // A type nothing registered is never solo.
             assert_ne!(TaskService::partition_for("test.unregistered", key), solo);
         }

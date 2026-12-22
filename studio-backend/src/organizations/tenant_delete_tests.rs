@@ -583,7 +583,7 @@ async fn an_administrator_of_the_organization_may_restructure_it_and_nobody_else
     let editor = service(
         Tree::new(false),
         Authority {
-            administers: vec![(ORG, "document.edit")],
+            administers: vec![(ORG, "domain.edit")],
             owns: false,
         },
         Arc::default(),

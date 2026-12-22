@@ -1,42 +1,53 @@
 // Ported from the portal's waiting-on-me.test.ts at 00828880.
+//
+// The core's own rules -- the order, the marks, the kits' declarative
+// sources, which registered source an organization's kits turn on -- are
+// checked on items made here, of sources no kit names. The sources the
+// kits' gears register through the Inbox port are read at run time, naming
+// none; what a kit's source makes of its records is its kit's crate's to
+// check.
 
 use serde_json::json;
 use time::macros::datetime;
 
 use super::*;
+use crate::kit_registry::testing::{BOARD, NOTES};
 
-// The kits' sources this file reads through the Inbox port: project-specs'
-// and project-git's.
-const REVIEW_REQUESTS: &str = "review-requests";
-const PULL_REQUESTS: &str = "pull-requests";
+/// Two sources of Studio's own kind no kit registers: their items never come
+/// first at an equal due date.
+const ASKS: &str = "fx-asks";
+const PULLS: &str = "fx-pulls";
 
-fn items_of(
-    workspace_id: &str,
-    workspace_name: &str,
-    reviews: Vec<Value>,
-    pulls: Vec<Value>,
-) -> Vec<Item> {
-    super::items_of(workspace_id, workspace_name, vec![reviews, pulls])
+/// An item of `source` waiting in workspace `w`, keyed `<source>:<id>`.
+fn item(source: &str, id: &str, due: Option<&str>, overdue: bool) -> Item {
+    Item {
+        key: format!("{source}:{id}"),
+        source: source.to_owned(),
+        kit: None,
+        workspace_id: "w".into(),
+        workspace_name: "W".into(),
+        title: id.to_owned(),
+        url: None,
+        due_at: due.map(str::to_owned),
+        overdue,
+        record: json!({ "id": id }),
+        destination: None,
+    }
 }
 
-fn review_key(r: &Value) -> String {
-    format!("review:{}", r["id"].as_str().unwrap_or_default())
+/// A registered source's record: what a gear's route answers.
+fn record(id: &str) -> Value {
+    json!({"id": id, "title": id, "updated_at": "2026-10-13T09:00:00Z"})
 }
 
-fn pull_key(p: &Value) -> String {
-    format!(
-        "pr:{}@{}",
-        p["id"].as_str().unwrap_or_default(),
-        p["updated_at"].as_str().unwrap_or_default()
-    )
-}
-
-fn review(id: &str, due: Option<&str>, overdue: bool) -> Value {
-    json!({"id": id, "title": id, "due_at": due, "overdue": overdue})
-}
-
-fn pull(id: &str) -> Value {
-    json!({"id": id, "updated_at": "2026-10-13T09:00:00Z"})
+/// A registered source whose items come first at an equal due date,
+/// whichever kit registers it.
+fn first_at_equal_due() -> &'static str {
+    super::super::port::sources()
+        .into_iter()
+        .find(|s| s.first_at_equal_due)
+        .map(|s| s.id)
+        .expect("no registered Inbox source comes first at an equal due date")
 }
 
 fn mark(key: &str, state: &str, until: Option<OffsetDateTime>) -> Mark {
@@ -47,21 +58,25 @@ fn mark(key: &str, state: &str, until: Option<OffsetDateTime>) -> Mark {
     }
 }
 
+fn keys(items: &[Item]) -> Vec<String> {
+    items.iter().map(|i| i.key.clone()).collect()
+}
+
 const NOW: OffsetDateTime = datetime!(2026-10-13 12:00:00 UTC);
 
+/// Overdue first, then by due date, then a source that comes first at an
+/// equal due date before the rest, then as the lists gave them.
 #[test]
-fn overdue_reviews_first_then_by_due_date_then_pull_requests() {
-    let items = items_of(
-        "w",
-        "W",
-        vec![
-            review("later", Some("2026-10-20T23:59:59Z"), false),
-            review("none", None, false),
-            review("late", Some("2026-10-10T23:59:59Z"), true),
-            review("soon", Some("2026-10-14T23:59:59Z"), false),
-        ],
-        vec![pull("p1"), pull("p2")],
-    );
+fn overdue_first_then_by_due_date_then_a_source_first_at_an_equal_due_date() {
+    let first = first_at_equal_due();
+    let items = vec![
+        item(PULLS, "p1", None, false),
+        item(PULLS, "p2", None, false),
+        item(first, "later", Some("2026-10-20T23:59:59Z"), false),
+        item(first, "none", None, false),
+        item(first, "late", Some("2026-10-10T23:59:59Z"), true),
+        item(first, "soon", Some("2026-10-14T23:59:59Z"), false),
+    ];
     let (open, hidden) = inbox(items, &[], NOW);
     let ids: Vec<&str> = open
         .iter()
@@ -69,63 +84,100 @@ fn overdue_reviews_first_then_by_due_date_then_pull_requests() {
         .collect();
     assert_eq!(ids, ["late", "soon", "later", "none", "p1", "p2"]);
     assert!(hidden.is_empty());
-    assert_eq!(open[4].source, PULL_REQUESTS);
-    assert_eq!(open[0].source, REVIEW_REQUESTS);
+    assert_eq!(open[4].source, PULLS);
+    assert_eq!(open[0].source, first);
 }
 
 #[test]
 fn what_is_done_or_snoozed_until_later_is_hidden_and_listed_apart() {
     let marks = [
-        mark(&review_key(&review("a", None, false)), "done", None),
+        mark("fx-asks:a", "done", None),
         mark(
-            &review_key(&review("b", None, false)),
+            "fx-asks:b",
             "snoozed",
             Some(datetime!(2026-10-14 00:00:00 UTC)),
         ),
         mark(
-            &review_key(&review("c", None, false)),
+            "fx-asks:c",
             "snoozed",
             Some(datetime!(2026-10-13 11:00:00 UTC)),
         ),
-        mark(&pull_key(&pull("p1")), "done", None),
-        mark("review:gone", "done", None),
+        mark("fx-pulls:p1@2026-10-13T09:00:00Z", "done", None),
+        mark("fx-asks:gone", "done", None),
     ];
-    let items = items_of(
-        "w",
-        "W",
-        vec![
-            review("a", None, false),
-            review("b", None, false),
-            review("c", None, false),
-        ],
-        vec![pull("p1")],
-    );
+    let items = vec![
+        item(ASKS, "a", None, false),
+        item(ASKS, "b", None, false),
+        item(ASKS, "c", None, false),
+        item(PULLS, "p1@2026-10-13T09:00:00Z", None, false),
+    ];
     let (open, hidden) = inbox(items, &marks, NOW);
-    let keys = |is: &[Item]| is.iter().map(|i| i.key.clone()).collect::<Vec<_>>();
-    assert_eq!(keys(&open), ["review:c"]);
+    assert_eq!(keys(&open), ["fx-asks:c"]);
     // Only items still on a list: a mark for one that is gone is not hidden.
     assert_eq!(
         keys(&hidden),
-        ["review:a", "review:b", "pr:p1@2026-10-13T09:00:00Z"]
+        ["fx-asks:a", "fx-asks:b", "fx-pulls:p1@2026-10-13T09:00:00Z"]
     );
 }
 
+/// A mark holds an item by its key: an item its source keys anew (a pull
+/// request that moved again) comes back.
 #[test]
-fn a_pull_request_comes_back_when_it_moves_again() {
-    let done = [mark(&pull_key(&pull("p1")), "done", None)];
-    let moved = json!({"id": "p1", "updated_at": "2026-10-13T11:30:00Z"});
-    let (open, _) = inbox(items_of("w", "W", Vec::new(), vec![moved]), &done, NOW);
+fn an_item_keyed_anew_comes_back() {
+    let done = [mark("fx-pulls:p1@2026-10-13T09:00:00Z", "done", None)];
+    let moved = item(PULLS, "p1@2026-10-13T11:30:00Z", None, false);
+    let (open, hidden) = inbox(vec![moved], &done, NOW);
     assert_eq!(open.len(), 1);
+    assert!(hidden.is_empty());
 }
 
-/// The backend's routes as the Inbox calls them, recording each path:
-/// two workspaces, a review and a pull request in each, a kit source.
+/// Each registered source makes its items of its records in one workspace:
+/// they name it and the workspace, in the sources' order. Whichever sources
+/// the linked kits register.
+#[test]
+fn a_registered_source_s_items_name_it_in_the_sources_order() {
+    let sources = super::super::port::sources();
+    assert!(!sources.is_empty(), "no kit registers an Inbox source");
+    let rows: Vec<Vec<Value>> = sources.iter().map(|_| vec![record("r1")]).collect();
+    let items = items_of("w1", "One", rows);
+    assert!(!items.is_empty());
+    let at: Vec<usize> = items
+        .iter()
+        .map(|i| {
+            sources
+                .iter()
+                .position(|s| s.id == i.source)
+                .unwrap_or_else(|| panic!("{}: no registered source", i.source))
+        })
+        .collect();
+    assert!(at.windows(2).all(|w| w[0] <= w[1]), "{at:?}");
+    for i in &items {
+        assert_eq!(
+            (i.workspace_id.as_str(), i.workspace_name.as_str()),
+            ("w1", "One")
+        );
+    }
+}
+
+/// The backend's routes as the Inbox calls them, recording each path: two
+/// workspaces; the organization's kits list every registered source and a
+/// query source of their own; a registered source's route, whichever it is,
+/// answers one record of the workspace asked for. The organizations gear
+/// answers nothing.
 async fn backend() -> (Api, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     use axum::extract::Request;
     let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let seen = calls.clone();
+    let listed: Vec<Value> = super::super::port::sources()
+        .iter()
+        .map(|s| studio_source(NOTES, s.id))
+        .chain([json!({"kit_slug": BOARD, "kit_name": "Fixture board",
+            "kit_version": "1.0.0", "kind": "query", "id": "fx-board-waiting",
+            "label": "Boards", "query": {"type": "project"}, "destination": null})])
+        .collect();
     let app = axum::Router::new().fallback(move |req: Request| {
         let seen = seen.clone();
+        let listed = listed.clone();
         async move {
             let path = req.uri().path().to_string();
             let query = req.uri().query().unwrap_or_default().to_string();
@@ -136,28 +188,19 @@ async fn backend() -> (Api, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
                 "w1"
             };
             let body = match path.as_str() {
-                "/studio-kits/v1/inbox-sources" => json!({"items": [
-                    studio_source("project-specs", REVIEW_REQUESTS),
-                    studio_source("project-git", PULL_REQUESTS),
-                    {"kit_slug": "project-lifecycle", "kit_name": "Project lifecycle",
-                     "kit_version": "1.0.0", "kind": "query", "id": "phase-waiting",
-                     "label": "Phases", "query": {"type": "project"}, "destination": null},
-                ]}),
-                "/studio-documents/v1/review-requests" => {
-                    json!({"items": [review(&format!("r-{ws}"), None, false)]})
-                }
-                "/studio-artifact-ingest/v1/open-pull-requests" => json!({
-                    "items": [pull(&format!("p-{ws}"))], "total": 1, "members_known": true}),
+                "/studio-kits/v1/inbox-sources" => json!({ "items": listed }),
                 "/studio-tasks/v1/runs" => json!({"items": []}),
                 "/studio-domain-model/v1/query" => json!({"items": []}),
                 // Not a platform administrator's Inbox: no Git space request.
                 "/studio-connector/v1/git-space-requests" => json!({"items": [], "total": 0}),
-                _ => {
+                p if p.starts_with("/studio-organizations/") => {
                     return (
                         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                         axum::Json(json!({"detail": "not expected"})),
                     );
                 }
+                _ => json!({
+                    "items": [record(&format!("r-{ws}"))], "total": 1, "members_known": true}),
             };
             (axum::http::StatusCode::OK, axum::Json(body))
         }
@@ -187,17 +230,15 @@ async fn the_inbox_reads_its_sources_without_asking_for_rollups() {
         .iter()
         .map(|i| (i.source.as_str(), i.workspace_id.as_str()))
         .collect();
-    // In the order the portal put them: every workspace's reviews, then
-    // every workspace's pull requests.
-    assert_eq!(
-        keys,
-        [
-            (REVIEW_REQUESTS, "w1"),
-            (REVIEW_REQUESTS, "w2"),
-            (PULL_REQUESTS, "w1"),
-            (PULL_REQUESTS, "w2"),
-        ]
-    );
+    // In the order the portal put them: every workspace's items of one
+    // registered source, then every workspace's of the next; each source
+    // made one item of its one record.
+    let want: Vec<(&str, &str)> = super::super::port::sources()
+        .iter()
+        .flat_map(|s| [(s.id, "w1"), (s.id, "w2")])
+        .collect();
+    assert!(!want.is_empty());
+    assert_eq!(keys, want);
     let calls = calls.lock().unwrap().clone();
     assert!(
         !calls
@@ -248,8 +289,8 @@ fn a_kit_s_title_is_filled_from_the_row() {
 
 #[test]
 fn a_kit_s_rows_are_items_that_carry_their_kit() {
-    let source = json!({"kit_slug": "project-lifecycle", "kit_name": "Project lifecycle", "kit_version": "1.0.0",
-        "id": "phase-waiting", "label": "A project waiting", "title": "{name} waits in its {phase} phase",
+    let source = json!({"kit_slug": NOTES, "kit_name": "Fixture notes", "kit_version": "1.0.0",
+        "id": "fx-notes-waiting", "label": "A project waiting", "title": "{name} waits in its {phase} phase",
         "workspace_field": "parent_tenant_id"});
     let row = |phase: &str| {
         json!({"id": "obj-1", "entity": "project",
@@ -259,7 +300,7 @@ fn a_kit_s_rows_are_items_that_carry_their_kit() {
     let items = kit_items(&source, vec![row("idea")], &spaces);
     assert_eq!(items.len(), 1);
     let item = &items[0];
-    assert_eq!(item.source, "kit:project-lifecycle/phase-waiting");
+    assert_eq!(item.source, "kit:fx-notes/fx-notes-waiting");
     assert_eq!(item.title, "Atlas waits in its idea phase");
     assert_eq!(
         (item.workspace_id.as_str(), item.workspace_name.as_str()),
@@ -268,12 +309,9 @@ fn a_kit_s_rows_are_items_that_carry_their_kit() {
     let kit = item.kit.as_ref().unwrap();
     assert_eq!(
         (kit.slug.as_str(), kit.name.as_str()),
-        ("project-lifecycle", "Project lifecycle")
+        (NOTES, "Fixture notes")
     );
-    assert!(
-        item.key
-            .starts_with("kit:project-lifecycle/phase-waiting:obj-1@")
-    );
+    assert!(item.key.starts_with("kit:fx-notes/fx-notes-waiting:obj-1@"));
     // Marked done, it comes back when its object moves on.
     let moved = kit_items(&source, vec![row("discovery")], &spaces);
     assert_ne!(moved[0].key, item.key);
@@ -289,15 +327,15 @@ fn a_kit_s_rows_are_items_that_carry_their_kit() {
 #[test]
 fn an_endpoint_source_s_items_are_what_its_route_answers() {
     let source = json!({
-        "kit_slug": "constructor-research", "kit_name": "Constructor Research",
-        "kit_version": "0.9.0", "id": "deploy-failed", "label": "A Research deploy failed",
-        "kind": "endpoint", "path": "/studio-environments/v1/research/inbox/deploys"
+        "kit_slug": NOTES, "kit_name": "Fixture notes",
+        "kit_version": "0.9.0", "id": "fx-notes-review", "label": "A note waits for review",
+        "kind": "endpoint", "path": "/studio-fx-notes/v1/inbox"
     });
     let spaces = vec![("w1".to_owned(), "Web".to_owned())];
     let items = endpoint_items(
         &source,
         vec![
-            json!({"id": "d1", "title": "Shop: the deploy failed", "workspace_id": "w1",
+            json!({"id": "d1", "title": "Shop: the note waits", "workspace_id": "w1",
                    "due_at": "2026-11-20T00:00:00Z", "overdue": true}),
             json!({"title": "no id: left out"}),
             json!({"id": 7}),
@@ -306,22 +344,18 @@ fn an_endpoint_source_s_items_are_what_its_route_answers() {
     );
     assert_eq!(items.len(), 2);
     let first = &items[0];
-    assert_eq!(first.source, "kit:constructor-research/deploy-failed");
-    assert!(
-        first
-            .key
-            .starts_with("kit:constructor-research/deploy-failed:d1@")
-    );
-    assert_eq!(first.title, "Shop: the deploy failed");
+    assert_eq!(first.source, "kit:fx-notes/fx-notes-review");
+    assert!(first.key.starts_with("kit:fx-notes/fx-notes-review:d1@"));
+    assert_eq!(first.title, "Shop: the note waits");
     assert_eq!(
         (first.workspace_id.as_str(), first.workspace_name.as_str()),
         ("w1", "Web")
     );
     assert_eq!(first.due_at.as_deref(), Some("2026-11-20T00:00:00Z"));
     assert!(first.overdue);
-    assert_eq!(first.kit.as_ref().unwrap().name, "Constructor Research");
+    assert_eq!(first.kit.as_ref().unwrap().name, "Fixture notes");
     // No title of its own: the source's label.
-    assert_eq!(items[1].title, "A Research deploy failed");
+    assert_eq!(items[1].title, "A note waits for review");
     assert!(items[1].key.contains(":7@"));
     // A changed item is a new one: a done mark does not hide it.
     let again = endpoint_items(
@@ -339,14 +373,12 @@ fn an_endpoint_source_s_items_are_what_its_route_answers() {
 
 #[test]
 fn an_endpoint_source_calls_only_studio_s_own_routes() {
-    assert!(endpoint_path_allowed(
-        "/studio-environments/v1/research/inbox/deploys"
-    ));
+    assert!(endpoint_path_allowed("/studio-fx-notes/v1/inbox"));
     for bad in [
         "https://evil.example/studio-x/v1/y",
-        "/studio-environments/v1/x?all=1",
-        "/studio-environments/v1/../v2/x",
-        "/studio-environments/v1/{id}",
+        "/studio-fx-notes/v1/x?all=1",
+        "/studio-fx-notes/v1/../v2/x",
+        "/studio-fx-notes/v1/{id}",
         "/api/v1/x",
         "//studio-x/v1/y",
     ] {
@@ -393,74 +425,82 @@ fn studio_source(kit: &str, id: &str) -> Value {
 
 #[test]
 fn studio_s_own_sources_are_read_only_where_their_kits_list_them() {
-    let specs = studio_source("project-specs", REVIEW_REQUESTS);
-    let git = studio_source("project-git", PULL_REQUESTS);
-    let other = json!({"kit_slug": "delivery", "kind": "endpoint",
-        "id": "deploys-awaiting-approval", "path": "/studio-environments/v1/inbox/x"});
+    let notes = studio_source(NOTES, ASKS);
+    let board = studio_source(BOARD, PULLS);
+    let other = json!({"kit_slug": "fx-other", "kind": "endpoint",
+        "id": "fx-other-waits", "path": "/studio-fx-other/v1/inbox/x"});
 
     // Both kits installed: both sources, each with its kit.
-    let both = [specs.clone(), git.clone(), other.clone()];
-    assert_eq!(
-        owner(Some(&both), REVIEW_REQUESTS),
-        Some(Some(specs.clone()))
-    );
-    assert_eq!(owner(Some(&both), PULL_REQUESTS), Some(Some(git.clone())));
+    let both = [notes.clone(), board.clone(), other.clone()];
+    assert_eq!(owner(Some(&both), ASKS), Some(Some(notes.clone())));
+    assert_eq!(owner(Some(&both), PULLS), Some(Some(board.clone())));
 
-    // Without project-specs: no review requests.
-    let no_specs = [git.clone(), other.clone()];
-    assert!(owner(Some(&no_specs), REVIEW_REQUESTS).is_none());
-    assert!(owner(Some(&no_specs), PULL_REQUESTS).is_some());
+    // Without the notes kit: no asks.
+    let no_notes = [board.clone(), other.clone()];
+    assert!(owner(Some(&no_notes), ASKS).is_none());
+    assert!(owner(Some(&no_notes), PULLS).is_some());
 
     // An organization with no kits at all: neither.
-    assert!(owner(Some(&[]), REVIEW_REQUESTS).is_none());
-    assert!(owner(Some(&[]), PULL_REQUESTS).is_none());
+    assert!(owner(Some(&[]), ASKS).is_none());
+    assert!(owner(Some(&[]), PULLS).is_none());
 
     // A source of the same id that is not Studio's kind turns nothing on.
-    let mut endpoint = git.clone();
+    let mut endpoint = board.clone();
     endpoint["kind"] = json!("endpoint");
-    assert!(owner(Some(&[endpoint]), PULL_REQUESTS).is_none());
+    assert!(owner(Some(&[endpoint]), PULLS).is_none());
 
     // The kits could not be read: both are read, as the shell's.
-    assert_eq!(owner(None, REVIEW_REQUESTS), Some(None));
-    assert_eq!(owner(None, PULL_REQUESTS), Some(None));
+    assert_eq!(owner(None, ASKS), Some(None));
+    assert_eq!(owner(None, PULLS), Some(None));
 }
 
-/// The sources are the kits' gears', registered through the Inbox port, in
-/// the order their items are listed.
+/// The registered sources, whichever the linked kits register, in the order
+/// their items are listed: lowest `order` first, then by id; each id once,
+/// and each read by a kit's gear.
 #[test]
-fn the_registered_sources_are_reviews_then_pull_requests() {
-    let ids: Vec<&str> = super::super::port::sources().iter().map(|s| s.id).collect();
-    assert_eq!(ids, [REVIEW_REQUESTS, PULL_REQUESTS]);
+fn the_registered_sources_are_listed_by_their_order() {
+    let sources = super::super::port::sources();
+    let listed: Vec<(u16, &str)> = sources.iter().map(|s| (s.order, s.id)).collect();
+    let mut sorted = listed.clone();
+    sorted.sort_unstable();
+    assert_eq!(listed, sorted);
+    let ids: std::collections::BTreeSet<&str> = sources.iter().map(|s| s.id).collect();
+    assert_eq!(ids.len(), sources.len(), "an id registered twice");
+    for s in &sources {
+        assert!(
+            !crate::composition::kits_of(s.gear).is_empty(),
+            "{}: {} is no kit's gear",
+            s.id,
+            s.gear
+        );
+    }
 }
 
 #[test]
 fn an_item_of_studio_s_own_source_names_its_kit_and_keeps_its_key() {
-    let items = items_of(
-        "w1",
-        "Payments",
-        vec![review("r1", None, false)],
-        vec![pull("p1")],
-    );
-    let git = studio_source("project-git", PULL_REQUESTS);
-    let (reviews, pulls): (Vec<Item>, Vec<Item>) =
-        items.into_iter().partition(|i| i.source == REVIEW_REQUESTS);
-    let pulls = owned_by(pulls, Some(&git));
-    assert_eq!(pulls[0].source, PULL_REQUESTS);
+    let items = vec![
+        item(ASKS, "r1", None, false),
+        item(PULLS, "p1@2026-10-13T09:00:00Z", None, false),
+    ];
+    let board = studio_source(BOARD, PULLS);
+    let (asks, pulls): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|i| i.source == ASKS);
+    let pulls = owned_by(pulls, Some(&board));
+    assert_eq!(pulls[0].source, PULLS);
     assert_eq!(
-        pulls[0].key, "pr:p1@2026-10-13T09:00:00Z",
+        pulls[0].key, "fx-pulls:p1@2026-10-13T09:00:00Z",
         "marks still apply"
     );
     assert_eq!(
         pulls[0].kit,
         Some(ItemKit {
-            slug: "project-git".into(),
-            name: "project-git".into(),
+            slug: BOARD.into(),
+            name: BOARD.into(),
             version: "1.0.0".into()
         })
     );
     // Without an owner, an item stays the shell's.
-    let reviews = owned_by(reviews, None);
-    assert!(reviews[0].kit.is_none());
+    let asks = owned_by(asks, None);
+    assert!(asks[0].kit.is_none());
 }
 
 #[test]

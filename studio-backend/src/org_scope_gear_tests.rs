@@ -24,7 +24,6 @@ use super::{CoreReach, voucher};
 use crate::organizations::kit_records;
 
 const ORG: Uuid = Uuid::from_u128(0x0e6);
-const GEAR: &str = "studio-components-catalog";
 /// A project of [`ORG`]'s, under a workspace.
 const PROJECT: Uuid = Uuid::from_u128(0x0e62);
 const WORKSPACE: Uuid = Uuid::from_u128(0x0e61);
@@ -250,13 +249,13 @@ fn core() -> CoreReach {
 async fn on_an_organizations_proof_a_gear_reads_the_root_and_cannot_write_it() {
     let within = Reached::vouch(voucher(), &person(ORG), ORG).unwrap();
     assert_eq!(
-        core().as_gear(&within, GEAR, ROOT).await.err(),
+        core().as_gear(&within, gear(), ROOT).await.err(),
         Some(NotReached::Refused(ROOT))
     );
-    let reader = core().as_gear_reading_root(&within, GEAR).await.unwrap();
+    let reader = core().as_gear_reading_root(&within, gear()).await.unwrap();
     assert_eq!(reader.subject_tenant_id(), ROOT);
     assert!(kit_records::reads_root_only(&reader));
-    assert_ne!(reader.subject_id(), kit_records::gear_subject(GEAR));
+    assert_ne!(reader.subject_id(), kit_records::gear_subject(gear()));
 }
 
 /// A platform administrator's proof of the root: the gear's own identity,
@@ -264,9 +263,9 @@ async fn on_an_organizations_proof_a_gear_reads_the_root_and_cannot_write_it() {
 #[tokio::test]
 async fn on_a_proof_of_the_root_a_gear_acts_there_as_itself() {
     let within = Reached::vouch(voucher(), &person(ORG), ROOT).unwrap();
-    let own = core().as_gear(&within, GEAR, ROOT).await.unwrap();
+    let own = core().as_gear(&within, gear(), ROOT).await.unwrap();
     assert_eq!(own.subject_tenant_id(), ROOT);
-    assert_eq!(own.subject_id(), kit_records::gear_subject(GEAR));
+    assert_eq!(own.subject_id(), kit_records::gear_subject(gear()));
     assert!(!kit_records::reads_root_only(&own));
 }
 
@@ -408,8 +407,45 @@ async fn a_run_nobody_asked_for_reaches_no_other_organization() {
 const CURATOR: Uuid = Uuid::from_u128(0xc0a7);
 /// A platform administrator.
 const PLATFORM_ADMIN: Uuid = Uuid::from_u128(0xad);
-/// The kind of request the components kit's curators answer.
-const KIND: &str = "gear-publication";
+/// A kind of request the platform's curators answer, and the gear of the
+/// kit that answers it: taken from what the linked kits declare, whichever
+/// kit that is. The first such kind by name whose answering kit has a gear
+/// that serves it first, as `reach_answering` reads a gear's kit.
+fn answered() -> (&'static str, &'static str) {
+    use crate::organizations::platform_contributors::answering;
+    use studio_kit_ports::composition::KitGear;
+    let kit_of = |gear: &str| {
+        inventory::iter::<KitGear>
+            .into_iter()
+            .find(|g| g.gear == gear)
+            .map(|g| g.kit)
+    };
+    let mut kinds: Vec<&'static str> = studio_kit_ports::access::declared_platform_privileges()
+        .flat_map(|p| p.answers.iter().copied())
+        .collect();
+    kinds.sort_unstable();
+    kinds
+        .into_iter()
+        .find_map(|kind| {
+            let kit = answering(kind)?.kit;
+            inventory::iter::<KitGear>
+                .into_iter()
+                .map(|g| g.gear)
+                .find(|gear| kit_of(gear) == Some(kit))
+                .map(|gear| (gear, kind))
+        })
+        .expect("no linked kit answers a kind of the platform's approval queue")
+}
+
+/// The answering kit's gear ([`answered`]): a kit's gear, whichever.
+fn gear() -> &'static str {
+    answered().0
+}
+
+/// The kind its curators answer ([`answered`]).
+fn kind() -> &'static str {
+    answered().1
+}
 
 struct PlatformAdmins;
 
@@ -449,7 +485,7 @@ async fn core_with_queue() -> (CoreReach, Arc<dyn studio_kit_ports::objects::Org
     let port: Arc<dyn OrgObjects> =
         Arc::new(crate::domain_model::port::KitObjectsPort(objects, None));
     let need = TypeNeed {
-        declared_by: GEAR.to_owned(),
+        declared_by: gear().to_owned(),
         id: APPROVAL_REQUEST.to_owned(),
         fields: vec![
             ("kind".into(), "string".into(), String::new()),
@@ -458,7 +494,7 @@ async fn core_with_queue() -> (CoreReach, Arc<dyn studio_kit_ports::objects::Org
         ],
         ..TypeNeed::default()
     };
-    port.ensure_type(&kit_records::root_reader_context(GEAR).unwrap(), &need)
+    port.ensure_type(&kit_records::root_reader_context(gear()).unwrap(), &need)
         .await
         .unwrap();
     (core().with_platform(hub), port)
@@ -469,7 +505,7 @@ async fn asked(port: &dyn studio_kit_ports::objects::OrgObjects) {
     let org = Reached::vouch(voucher(), &person(ORG), ORG).unwrap();
     port.submit_approval(
         &org,
-        KIND,
+        kind(),
         "Ledger",
         serde_json::json!({ "name": "ledger" }),
     )
@@ -486,7 +522,7 @@ async fn a_curator_answers_an_open_request_on_the_cores_word() {
     let (core, port) = core_with_queue().await;
     let curator = someone(CURATOR, OTHER_ORG);
     assert_eq!(
-        core.answer_approval(&curator, KIND, ORG, "ledger")
+        core.answer_approval(&curator, kind(), ORG, "ledger")
             .await
             .err(),
         Some(NotReached::Refused(ORG)),
@@ -495,23 +531,23 @@ async fn a_curator_answers_an_open_request_on_the_cores_word() {
     asked(port.as_ref()).await;
 
     let answer = core
-        .answer_approval(&curator, KIND, ORG, "ledger")
+        .answer_approval(&curator, kind(), ORG, "ledger")
         .await
         .unwrap();
     assert_eq!(answer.organization(), ORG);
-    assert_eq!((answer.kind(), answer.key()), (KIND, "ledger"));
+    assert_eq!((answer.kind(), answer.key()), (kind(), "ledger"));
     assert_eq!(answer.caller().subject_id(), CURATOR);
     assert!(!answer.privilege().is_empty());
     let admin = someone(PLATFORM_ADMIN, OTHER_ORG);
     assert!(
-        core.answer_approval(&admin, KIND, ORG, "ledger")
+        core.answer_approval(&admin, kind(), ORG, "ledger")
             .await
             .is_ok()
     );
 
     let nobody = someone(Uuid::from_u128(0x0b0d), ORG);
     assert_eq!(
-        core.answer_approval(&nobody, KIND, ORG, "ledger")
+        core.answer_approval(&nobody, kind(), ORG, "ledger")
             .await
             .err(),
         Some(NotReached::Refused(ROOT)),
@@ -525,14 +561,14 @@ async fn a_curator_answers_an_open_request_on_the_cores_word() {
         "a kind no switched-on kit answers"
     );
     assert_eq!(
-        core.answer_approval(&curator, KIND, OTHER_ORG, "ledger")
+        core.answer_approval(&curator, kind(), OTHER_ORG, "ledger")
             .await
             .err(),
         Some(NotReached::Refused(OTHER_ORG)),
         "another organization asked nothing"
     );
     assert!(
-        core.answer_approval(&curator, KIND, ROOT, "ledger")
+        core.answer_approval(&curator, kind(), ROOT, "ledger")
             .await
             .is_err()
     );
@@ -548,21 +584,21 @@ async fn an_answer_reaches_the_asking_organization_as_the_gear_and_nothing_else(
     asked(port.as_ref()).await;
     let curator = someone(CURATOR, OTHER_ORG);
     let answer = core
-        .answer_approval(&curator, KIND, ORG, "ledger")
+        .answer_approval(&curator, kind(), ORG, "ledger")
         .await
         .unwrap();
 
-    let reached = core.reach_answering(&answer, GEAR, ORG).await.unwrap();
+    let reached = core.reach_answering(&answer, gear(), ORG).await.unwrap();
     assert_eq!(reached.tenant(), ORG);
     assert_eq!(
         reached.acting().subject_id(),
-        kit_records::gear_subject(GEAR)
+        kit_records::gear_subject(gear())
     );
     assert_ne!(reached.caller().subject_id(), CURATOR);
-    assert!(core.reach_answering(&answer, GEAR, PROJECT).await.is_ok());
+    assert!(core.reach_answering(&answer, gear(), PROJECT).await.is_ok());
     for tenant in [OTHER_ORG, OTHER_PROJECT, ROOT] {
         assert_eq!(
-            core.reach_answering(&answer, GEAR, tenant).await.err(),
+            core.reach_answering(&answer, gear(), tenant).await.err(),
             Some(NotReached::Refused(tenant)),
             "{tenant}"
         );
@@ -576,12 +612,12 @@ async fn an_answer_reaches_the_asking_organization_as_the_gear_and_nothing_else(
 
     port.close_answered(&answer).await.unwrap();
     assert_eq!(
-        core.reach_answering(&answer, GEAR, ORG).await.err(),
+        core.reach_answering(&answer, gear(), ORG).await.err(),
         Some(NotReached::Refused(ORG)),
         "answered: the request is closed"
     );
     assert_eq!(
-        core.answer_approval(&curator, KIND, ORG, "ledger")
+        core.answer_approval(&curator, kind(), ORG, "ledger")
             .await
             .err(),
         Some(NotReached::Refused(ORG))

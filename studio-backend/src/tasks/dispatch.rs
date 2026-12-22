@@ -901,9 +901,9 @@ mod tests {
 
     #[test]
     fn a_finished_run_reads_as_what_it_did() {
-        let (level, text) = completion_notice("artifact.ingest", RunState::Succeeded, "42 files");
+        let (level, text) = completion_notice("fx-notes.sync", RunState::Succeeded, "42 files");
         assert_eq!(level, "info");
-        assert_eq!(text, "artifact.ingest finished — 42 files");
+        assert_eq!(text, "fx-notes.sync finished — 42 files");
     }
 
     #[test]
@@ -917,16 +917,16 @@ mod tests {
 
     #[test]
     fn a_failure_is_an_error_and_carries_its_reason() {
-        let (level, text) = completion_notice("artifact.ingest", RunState::Failed, "token expired");
+        let (level, text) = completion_notice("fx-notes.sync", RunState::Failed, "token expired");
         assert_eq!(level, "error");
-        assert_eq!(text, "artifact.ingest failed — token expired");
+        assert_eq!(text, "fx-notes.sync failed — token expired");
     }
 
     #[test]
     fn being_cancelled_is_neither_good_news_nor_a_fault() {
-        let (level, text) = completion_notice("artifact.ingest", RunState::Cancelled, "");
+        let (level, text) = completion_notice("fx-notes.sync", RunState::Cancelled, "");
         assert_eq!(level, "warn");
-        assert_eq!(text, "artifact.ingest was cancelled");
+        assert_eq!(text, "fx-notes.sync was cancelled");
     }
 
     #[test]

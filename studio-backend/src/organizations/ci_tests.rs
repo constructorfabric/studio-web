@@ -3,6 +3,7 @@
 //! kits' values are the registered ones: here a test kit's, `acme-ci`.
 
 use super::*;
+use crate::kit_registry::testing::{BOARD, NOTES};
 
 // A CI a kit brings, as the kit registers it.
 inventory::submit! {
@@ -52,8 +53,8 @@ fn each_value_maps_to_the_build_on_a_project_starts_from() {
 
 #[test]
 fn a_kit_s_ci_is_chosen_only_where_its_kit_applies() {
-    let without = kits(&["delivery", "project-git"]);
-    let with = kits(&["delivery", "project-git", "acme"]);
+    let without = kits(&[NOTES, BOARD]);
+    let with = kits(&[NOTES, BOARD, "acme"]);
 
     assert!(check(Ci::STUDIO, &[]).is_ok(), "Studio's CI needs no kit");
     let refusal = check(acme(), &without).unwrap_err();
@@ -64,7 +65,7 @@ fn a_kit_s_ci_is_chosen_only_where_its_kit_applies() {
 
 #[test]
 fn the_view_offers_every_value_and_says_which_may_be_chosen() {
-    let v = view(Ci::STUDIO, &kits(&["delivery"]));
+    let v = view(Ci::STUDIO, &kits(&[NOTES]));
     assert_eq!(v.ci, Ci::STUDIO);
     assert_eq!(v.effective, Ci::STUDIO);
     assert_eq!(v.options.len(), Ci::all().len());
@@ -94,7 +95,7 @@ fn the_view_offers_every_value_and_says_which_may_be_chosen() {
 
 #[test]
 fn a_choice_whose_kit_went_away_is_kept_and_studio_s_ci_is_in_force() {
-    let v = view(acme(), &kits(&["delivery"]));
+    let v = view(acme(), &kits(&[NOTES]));
     assert_eq!(v.ci, acme(), "the choice is kept");
     assert_eq!(v.effective, Ci::STUDIO, "builds go on in Studio's CI");
 }

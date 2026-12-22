@@ -146,10 +146,10 @@ mod tests {
 
     #[test]
     fn a_kit_s_files_are_named_from_the_crate_s_root() {
-        let file = root().join("../kits/spec-graph/backend/src/rest.rs");
+        let file = root().join("../kits/fx-notes/backend/src/rest.rs");
         assert_eq!(
             relative_to_crate(&file, root()),
-            "../kits/spec-graph/backend/src/rest.rs"
+            "../kits/fx-notes/backend/src/rest.rs"
         );
         assert_eq!(
             relative_to_crate(&root().join("src/lib.rs"), root()),
@@ -169,19 +169,42 @@ mod tests {
         assert!(!is_kit_mfe_folder("backend"));
     }
 
+    /// The kits in the tree are found, whichever they are: each folder with a
+    /// `kit.json`, its `backend/` among the crate's source roots, and its
+    /// `mfe/` among the portal's packages, named by its `package.json`
+    /// without the scope.
     #[test]
     fn the_moved_kits_are_found() {
         let kits = kit_dirs(root());
         assert!(
-            kits.iter().any(|k| k.ends_with("spec-graph")),
-            "no kits/spec-graph/kit.json under {}",
+            !kits.is_empty(),
+            "no kits/<slug>/kit.json under {}",
             kits_root(root()).display()
         );
-        assert!(rust_source_roots(root()).len() > 1);
+        assert!(kits.iter().all(|k| k.join("kit.json").is_file()));
+        let roots = rust_source_roots(root());
+        assert!(roots.len() > 1, "no kit's backend/ is a source root");
+        for backend in roots.iter().skip(1) {
+            assert!(kits.iter().any(|k| *backend == k.join("backend")));
+        }
+        let packages = portal_mfe_packages(root());
+        let of_kits: Vec<&(String, PathBuf)> = packages
+            .iter()
+            .filter(|(_, dir)| kits.iter().any(|k| dir.starts_with(k)))
+            .collect();
         assert!(
-            portal_mfe_packages(root())
-                .iter()
-                .any(|(name, dir)| name == "spec-graph-mfe" && dir.ends_with("mfe"))
+            of_kits.iter().any(|(_, dir)| dir.ends_with("mfe")),
+            "no kits/<slug>/mfe/ among the portal's packages"
         );
+        for (name, dir) in of_kits {
+            let body = std::fs::read_to_string(dir.join("package.json")).unwrap();
+            let doc: serde_json::Value = serde_json::from_str(&body).unwrap();
+            let full = doc["name"].as_str().unwrap_or_default();
+            assert!(!name.contains('/'), "{name}: named with its scope");
+            assert!(
+                full.ends_with(&format!("/{name}")) || full == name,
+                "{full}"
+            );
+        }
     }
 }

@@ -555,8 +555,10 @@ mod tests {
         let default = crate::ide_runtime::resolve(cfg.ide.as_deref()).unwrap();
         assert_eq!(default.id, testing::DEFAULT);
         assert_eq!(cfg.image_for(default), "example.test/fake-default:1");
-        let cfg: StudioSessionConfig =
-            serde_json::from_value(serde_json::json!({ "ide": testing::MINIMAL })).unwrap();
+        let cfg = StudioSessionConfig {
+            ide: Some(testing::MINIMAL.to_owned()),
+            ..StudioSessionConfig::default()
+        };
         let minimal = crate::ide_runtime::resolve(cfg.ide.as_deref()).unwrap();
         assert_eq!(minimal.id, testing::MINIMAL);
         assert_eq!(cfg.image_for(minimal), "example.test/fake-minimal:1");
