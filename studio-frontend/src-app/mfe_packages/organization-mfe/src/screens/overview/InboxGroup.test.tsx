@@ -52,6 +52,7 @@ const pull: InboxItem = {
   overdue: false,
   record: {
     id: 'p1',
+    project_id: 'demo',
     repo: 'acme/web',
     number: 42,
     title: 'Fix login',
@@ -174,10 +175,33 @@ describe('InboxGroup', () => {
     expect(screen.getByText('your review')).toBeTruthy();
     expect(screen.getByText(/acme\/web#42, Main · open 3 days · quiet for 9 days/)).toBeTruthy();
     expect(screen.getByText('inbox_quiet')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'inbox_open_pull' }).getAttribute('href')).toBe(pull.url);
+    expect(screen.getByRole('link', { name: 'inbox_open_pull' }).getAttribute('href')).toBe(
+      '?screen=projects;org=o1;workspace=w1;project=demo;section=pull-requests&repo=acme%2Fweb&number=42'
+    );
     // A review opens its workspace.
     fireEvent.click(screen.getByRole('button', { name: 'inbox_open_project' }));
     expect(requestWorkspace).toHaveBeenCalledWith(null, { id: 'w1', name: 'Main' }, 'o1');
+  });
+
+  it('opens a pull request of no known project on its provider', async () => {
+    inbox.mockResolvedValue(page([{ ...pull, record: { ...pull.record, project_id: null } }]));
+    render(<InboxGroup organizationId="o1" workspaces={1} t={t} />);
+    await screen.findByText('Fix login');
+    expect(screen.getByRole('link', { name: 'inbox_open_pull' }).getAttribute('href')).toBe(pull.url);
+  });
+
+  it('offers no way into a pull request whose kit is not installed here, and keeps Done and Snooze', async () => {
+    const kit = { slug: 'project-git', name: 'Git collaboration', version: '0.1.0' };
+    shared.value = {
+      [STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE]: { routes: ['/organization/overview'], kits: ['project-lifecycle'] },
+    };
+    inbox.mockResolvedValue(page([{ ...pull, kit }]));
+    render(<InboxGroup organizationId="o1" workspaces={1} t={t} />);
+    await screen.findByText('Fix login');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'inbox_open_project' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'inbox_done' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'inbox_snooze' })).toBeTruthy();
   });
 
   it('marks an item done and hides it at once', async () => {
@@ -327,7 +351,9 @@ describe('InboxGroup: a kit’s endpoint sources beside the shell’s own (const
     expect(deploy.textContent).toContain('inbox_done');
     expect(deploy.textContent).toContain('inbox_snooze');
     // The shell's own sources are not the kit's: their way in stays.
-    expect(rowOf('Fix login').querySelector('a')?.getAttribute('href')).toBe(pull.url);
+    expect(rowOf('Fix login').querySelector('a')?.getAttribute('href')).toBe(
+      '?screen=projects;org=o1;workspace=w1;project=demo;section=pull-requests&repo=acme%2Fweb&number=42'
+    );
   });
 
   it('marks a kit’s row done under its own key', async () => {

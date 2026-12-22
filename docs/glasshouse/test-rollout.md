@@ -82,9 +82,12 @@ From GitHub Actions: Studio Delivery, `Deploy existing images`, environment
 [docs/deploy/editions.md](../deploy/editions.md). By hand:
 
 ```sh
+# The Test Environment's addresses, exported first (docs/deploy/editions.md):
+bash deploy/helm/deploy-time-values.sh test glasshouse > /tmp/deploy-time.yaml
 helm --kube-context webstudio -n studio-test upgrade studio deploy/helm/studio-web \
   --reuse-values \
   -f deploy/helm/editions/glasshouse.yaml -f deploy/helm/editions/glasshouse-test.yaml \
+  -f /tmp/deploy-time.yaml \
   --set backend.image.tag=sha-<commit>-nonroot \
   --set frontend.image.tag=sha-<commit>-nonroot \
   [--set backend.builds.builderImage=ghcr.io/andrejk666/studio-web/studio-builder@sha256:<digest>] \
@@ -214,10 +217,12 @@ that changes the backend image, and recover by upgrading again, as above.
 Keycloak is upgraded by "3. Deploy Infrastructure" only. It upgrades the
 same release `studio`, so a rollback there returns the backend too: it keeps
 `--rollback-on-failure` only when the last deployed revision runs the backend
-it keeps, as Services does (`scripts/helm-rollback-is-safe.sh`). After a
-failed backend upgrade that revision runs the older backend, and both jobs
-then leave a failure to be rolled forward. A Keycloak release that migrates its own database is not
-downgradable either; read its release notes before a Keycloak version bump.
+it keeps and the Keycloak it deploys (`scripts/helm-rollback-is-safe.sh`), as
+Services does. After a failed backend upgrade that revision runs the older
+backend, and after a new Keycloak image it runs the older Keycloak; both jobs
+then leave a failure to be rolled forward. A Keycloak release that migrates
+its own database is not downgradable either; read its release notes before a
+Keycloak version bump, and see keycloak/README.md, "Upgrading Keycloak".
 
 ### Keycloak and the infra-v* image
 
@@ -259,7 +264,8 @@ administrator runs that step there.
    the first deploy), or drop the list (every namespace). Without it the
    deploy succeeds and the app is unreachable.
 2. **DNS for the app**: a Cloudflare-proxied record like `studio-test`'s for
-   the app host (e.g. `frontx-showcase-test.cfabric.org` -> `188.42.240.112`),
+   the app host (e.g. `frontx-showcase-test.cfabric.org` -> the Traefik
+   LoadBalancer's IP),
    or a wildcard `*.test.cfabric.org` for every preview. Gitea needs none
    (it is a path on `studio-test.cfabric.org`).
 3. **Bootstrap v3**: `kubectl apply -f deploy/k8s/studio-environments/bootstrap.yaml`

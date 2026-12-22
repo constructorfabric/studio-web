@@ -1,0 +1,29 @@
+# kit.gdl rendered by Studio from .cf-studio-kit.toml: not an authored kit.gdl.
+# fx-shelf-one at 1111111111111111111111111111111111111111, on the official shelf. The shape is ADR-0068 §3 (GDL 1.7).
+# Kit type: material (brings material).
+gdl_version = "1.7"
+
+kit(
+    slug = "fx-shelf-one",
+    name = "Shelf one",
+    version = "1111111111111111111111111111111111111111",
+    description = "A fixture kit of the official shelf: templates and a workflow.",
+    publisher = "Fixture",
+    icon = "lucide:workflow",
+    levels = ["project"],
+    types = [],
+    tabs = [],
+    mcp_tools = [],
+    permissions = permissions(
+        reads = [],
+        writes = [],
+        listens = [],
+    ),
+    material = [
+        path("artifacts/NOTE/template.md"),
+        path("workflows/"),
+    ],
+    kinds = [
+        "NOTE",
+    ],
+)

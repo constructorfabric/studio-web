@@ -63,6 +63,11 @@ pub struct DependencyMapGear {}
 #[async_trait]
 impl Gear for DependencyMapGear {
     async fn init(&self, _ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not
+        // start, and says so (the core boot proof reads it).
+        if composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         Ok(())
     }
 }
@@ -95,3 +100,20 @@ inventory::submit! {
     }
 }
 inventory::submit! { composition::ApiDomain("studio-dependency-map") }
+
+/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with the kit, held here, beside their
+/// registrations, rather than in a list of every kit's in the core.
+#[cfg(test)]
+mod kit_gears_tests {
+    #[test]
+    fn the_crate_registers_its_kit_gears() {
+        let mut registered: Vec<(&str, &str)> =
+            inventory::iter::<studio_kit_ports::composition::KitGear>
+                .into_iter()
+                .map(|g| (g.gear, g.kit))
+                .collect();
+        registered.sort_unstable();
+        assert_eq!(registered, [("studio-dependency-map", "dependency-map")]);
+    }
+}

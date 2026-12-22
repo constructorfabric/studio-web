@@ -25,22 +25,16 @@ vi.mock('@gears-frontx/react', () => ({
   queryCacheShared,
 }));
 
-vi.mock('./api/ArtifactIngestApiService', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({
   ArtifactIngestApiService: class ArtifactIngestApiService {},
 }));
 
-vi.mock('./api/DocumentsApiService', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents', () => ({
   DocumentsApiService: class DocumentsApiService {},
 }));
 
 vi.mock('./api/ProjectStatusApiService', () => ({
   ProjectStatusApiService: class ProjectStatusApiService {},
-  ProjectPhaseApiService: class ProjectPhaseApiService {},
-  ProjectDeliveryApiService: class ProjectDeliveryApiService {},
-}));
-
-vi.mock('./api/SpecQualityApiService', () => ({
-  SpecQualityApiService: class SpecQualityApiService {},
 }));
 
 vi.mock('./api/ProjectSettingsApiService', () => ({
@@ -61,11 +55,8 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
 }));
 
 vi.mock('./slices/navSlice', () => ({
+  NAV_SLICE_KEY: 'projects/nav',
   navSlice: { name: 'projects/nav' },
-}));
-
-vi.mock('./slices/specsFilterSlice', () => ({
-  specsFilterSlice: { name: 'projects/specsFilter' },
 }));
 
 vi.mock('./slices/createSlice', () => ({
@@ -76,24 +67,18 @@ vi.mock('./slices/workspaceSlice', () => ({
   workspaceCreateSlice: { name: 'projects/workspace-create' },
 }));
 
-vi.mock('./slices/artifactSyncSlice', () => ({
-  artifactSyncSlice: { name: 'projects/artifact-sync' },
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', () => ({
+  artifactSyncSlice: { name: 'artifacts/sync' },
+  initArtifactSyncEffects: vi.fn(),
 }));
 
 vi.mock('./slices/sourcesConnectSlice', () => ({
   sourcesConnectSlice: { name: 'projects/sources-connect' },
 }));
 
-vi.mock('./slices/typeDecisionSlice', () => ({
-  typeDecisionSlice: { name: 'projects/typeDecision' },
-}));
-
-vi.mock('./slices/specsCheckSlice', () => ({
-  specsCheckSlice: { name: 'projects/specsCheck' },
-}));
-
-vi.mock('./slices/documentUploadSlice', () => ({
-  documentUploadSlice: { name: 'projects/documentUpload' },
+vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
+  documentUploadSlice: { name: 'documents/upload' },
+  initDocumentUploadEffects: vi.fn(),
 }));
 
 vi.mock('./effects/wizardEffects', () => ({
@@ -104,9 +89,6 @@ vi.mock('./effects/workspaceEffects', () => ({
   initWorkspaceEffects: vi.fn(),
 }));
 
-vi.mock('./effects/artifactEffects', () => ({
-  initArtifactEffects: vi.fn(),
-}));
 
 vi.mock('./effects/sourcesConnectEffects', () => ({
   initSourcesConnectEffects: vi.fn(),
@@ -120,17 +102,6 @@ vi.mock('./effects/sourceShareEffects', () => ({
   initSourceShareEffects: vi.fn(),
 }));
 
-vi.mock('./effects/typeDecisionEffects', () => ({
-  initTypeDecisionEffects: vi.fn(),
-}));
-
-vi.mock('./effects/specsCheckEffects', () => ({
-  initSpecsCheckEffects: vi.fn(),
-}));
-
-vi.mock('./effects/documentUploadEffects', () => ({
-  initDocumentUploadEffects: vi.fn(),
-}));
 
 describe('projects-mfe init', () => {
   afterEach(() => {
@@ -146,20 +117,17 @@ describe('projects-mfe init', () => {
     build.mockReturnValue(expectedApp);
 
     const { initWorkspaceEffects } = await import('./effects/workspaceEffects');
-    const { initSpecsCheckEffects } = await import('./effects/specsCheckEffects');
     const module = await import('./init');
 
-    // Eight gears: account-management, studio-connector, studio-artifact-ingest,
+    // Seven gears: account-management, studio-connector, studio-artifact-ingest,
     // studio-tasks (the run each repository's sync is), studio-events (the
     // stream those runs are announced on), studio-documents (the journey-stage
-    // catalogue the create wizard reads, and the project's specs),
-    // studio-spec-quality (whether those specs can be checked) and
+    // catalogue the create wizard reads, the specs per source, uploads) and
     // studio-organizations (the project status Overview draws) and
     // studio-domain-model (a next step waiting on a project field), and
-    // studio-environments (the path's stages 5-9 from an older status), and
     // studio-organizations again for deleting the project, and Project ›
     // Settings' own reads and writes.
-    expect(register).toHaveBeenCalledTimes(13);
+    expect(register).toHaveBeenCalledTimes(10);
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(createFrontX).toHaveBeenCalledTimes(1);
     expect(effects).toHaveBeenCalledTimes(1);
@@ -178,7 +146,6 @@ describe('projects-mfe init', () => {
     // No effects initializer: this MFE has no local intents left to turn into
     // `projects/nav` — the shell's properties are what write it.
     expect(registerSlice).toHaveBeenCalledWith({ name: 'projects/nav' });
-    expect(registerSlice).toHaveBeenCalledWith({ name: 'projects/specsFilter' });
     // The wizard's slice must exist before the overlay entry mounts, and that
     // entry does not run this module a second time. Its effect carries the two
     // writes, so it is registered on the same schedule. It is wrapped, because
@@ -196,7 +163,7 @@ describe('projects-mfe init', () => {
     // The import's effect is wrapped, because it takes the app as well as the
     // dispatch — so this asserts the slice and the arity, not the identity.
     expect(registerSlice).toHaveBeenCalledWith(
-      { name: 'projects/artifact-sync' },
+      { name: 'artifacts/sync' },
       expect.any(Function)
     );
     // Connect source's slice, for the fourth entry; its effect writes the config.
@@ -209,19 +176,14 @@ describe('projects-mfe init', () => {
       { name: 'projects/sourceShare' },
       expect.any(Function)
     );
-    // The Specs list's type decisions; the effect drops cached counts on the app.
-    expect(registerSlice).toHaveBeenCalledWith(
-      { name: 'projects/typeDecision' },
-      expect.any(Function)
-    );
-    // Check's runs; the effect needs only the dispatch.
-    expect(registerSlice).toHaveBeenCalledWith(
-      { name: 'projects/specsCheck' },
-      initSpecsCheckEffects
+    // Specs' slices are the project-specs kit's MFE's (kits/project-specs/mfe).
+    const names = registerSlice.mock.calls.map(([slice]) => (slice as { name: string }).name);
+    expect(names).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^projects\/(specsFilter|specsCheck|typeDecision)$/)])
     );
     // Upload documents; the effect invalidates the documents read on the app.
     expect(registerSlice).toHaveBeenCalledWith(
-      { name: 'projects/documentUpload' },
+      { name: 'documents/upload' },
       expect.any(Function)
     );
     expect(module.mfeApp).toBe(expectedApp);

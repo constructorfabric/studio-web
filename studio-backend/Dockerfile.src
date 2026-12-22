@@ -76,6 +76,12 @@ COPY kits/project-lifecycle/kit.json /src/kits/project-lifecycle/kit.json
 COPY kits/org-costs/backend/ /src/kits/org-costs/backend/
 COPY kits/org-reports/backend/ /src/kits/org-reports/backend/
 COPY kits/audit/backend/ /src/kits/audit/backend/
+COPY kits/quotas/backend/ /src/kits/quotas/backend/
+COPY kits/components/backend/ /src/kits/components/backend/
+COPY kits/project-product/backend/ /src/kits/project-product/backend/
+# The crates the kits share (kits/shared/): the catalogue graph's vocabulary,
+# a path dependency of the Components and Project product kits' crates.
+COPY kits/shared/catalog-graph/ /src/kits/shared/catalog-graph/
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY studio-backend/ .
 # The kits' own folders (kits/<slug>/): their gear folders are modules of this

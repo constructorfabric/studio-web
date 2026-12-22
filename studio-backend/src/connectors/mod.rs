@@ -33,7 +33,6 @@
 
 pub(crate) mod assembly_service; // the service an assembly strategy runs on (ADR-0074)
 mod bitbucket;
-pub(crate) mod clone;
 mod discord;
 pub(crate) mod driver; // the driver contract, which a kit's driver implements too
 pub(crate) mod gear_repository; // a repository of gears a tier reads (ADR-0046)
@@ -47,6 +46,7 @@ mod graph_sync;
 mod graph_sync_task;
 pub(crate) mod gts;
 mod kit_git; // the Git-connections port a kit's crate uses (studio_kit_ports::git)
+mod kit_repositories; // the repository port a kit's crate writes code through
 mod mcp;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
@@ -59,7 +59,7 @@ inventory::submit! {
 inventory::submit! {
     crate::mcp::sdk::ToolSet {
         gear: "studio-connector",
-        order: 91,
+        order: 92,
         tools: git_space::mcp::tools,
     }
 }
@@ -72,8 +72,6 @@ mod provider_form_tests;
 mod references; // the one resolver of references (ADR-0047)
 mod registry; // an OCI registry products ship through (ADR-0048)
 mod repository;
-mod research; // where a member's products are built and run (ADR-0049)
-mod research_account; // the two calls the Research connector makes of Research itself (ADR-0049 §6)
 mod rest;
 pub mod sdk;
 mod service;
@@ -104,11 +102,10 @@ use service::ConnectorService;
 /// Every driver instance id the assembly knows how to look for. Resolution is
 /// by GTS id through ClientHub, so an id whose plugin gear is not linked
 /// simply yields no driver.
-const KNOWN_DRIVERS: [&str; 14] = [
+const KNOWN_DRIVERS: [&str; 12] = [
     gts::GITLAB_INSTANCE_ID,
     gts::GITHUB_INSTANCE_ID,
     gts::BITBUCKET_INSTANCE_ID,
-    gts::GITEA_INSTANCE_ID,
     gts::SLACK_INSTANCE_ID,
     gts::SLACK_WEBHOOK_INSTANCE_ID,
     gts::ZULIP_INSTANCE_ID,
@@ -117,7 +114,6 @@ const KNOWN_DRIVERS: [&str; 14] = [
     gts::DISCORD_WEBHOOK_INSTANCE_ID,
     gts::GEAR_REPOSITORY_INSTANCE_ID,
     gts::REGISTRY_INSTANCE_ID,
-    gts::RESEARCH_INSTANCE_ID,
     gts::ASSEMBLY_SERVICE_INSTANCE_ID,
 ];
 
@@ -184,17 +180,21 @@ impl NotificationSender for ConnectorService {
     }
 }
 
-/// Source-host driver plugin ids (github/gitlab/bitbucket/gitea), for gears that
-/// resolve a driver from ClientHub without duplicating the id strings — e.g.
-/// `artifact_ingest`. AI providers are excluded: they have no repositories,
-/// issues or pull requests.
-pub fn source_driver_ids() -> [&'static str; 4] {
+/// Source-host driver plugin ids, for gears that resolve a driver from
+/// ClientHub without duplicating the id strings — e.g. `artifact_ingest`:
+/// the core's own (GitHub, GitLab, Bitbucket), then every kit's slot marked
+/// as a source host's (`sdk::drivers::DriverSlot::source_host`). AI
+/// providers are excluded: they have no repositories, issues or pull
+/// requests.
+pub fn source_driver_ids() -> Vec<&'static str> {
     [
         gts::GITHUB_INSTANCE_ID,
         gts::GITLAB_INSTANCE_ID,
         gts::BITBUCKET_INSTANCE_ID,
-        gts::GITEA_INSTANCE_ID,
     ]
+    .into_iter()
+    .chain(sdk::drivers::source_host_slots())
+    .collect()
 }
 
 /// studio-connector's section. Its drivers are plugins of its connector
@@ -470,6 +470,7 @@ impl toolkit::contracts::RestApiCapability for StudioConnectorGear {
 
         // Git spaces (ADR-0087): the routes are the core's, the spaces the
         // providing kit's, asked per call through its port.
+        let router = rest::pulls::register(router, openapi, ctx.client_hub());
         let router = git_space::rest::register_routes(router, openapi, ctx.client_hub());
 
         Ok(studio_kit_ports::gate::gate_api(rest::register_routes(

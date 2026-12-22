@@ -72,12 +72,12 @@ pub const EDITIONS: [&str; 2] = [EDITION_STUDIO, EDITION_GLASSHOUSE];
 // Each edition's kit set (#1222): `editions/<edition>.json`.
 #[path = "composition_editions.rs"]
 mod editions;
+#[cfg(test)]
+pub use editions::{EditionManifest, edition_kits, kit_editions, required_kits_for_test};
 pub use editions::{
     KitLevel, edition_manifest, guaranteed, is_opt_in, legacy_kit_fields, required_by_edition,
     required_kit, required_kits_of,
 };
-#[cfg(test)]
-pub use editions::{edition_kits, kit_editions, required_kits_for_test};
 
 /// Which kits run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,22 +142,41 @@ impl Slugs {
     }
 }
 
+/// Every kit gear registered, `(gear, kit)`: each [`KitGear`] the build
+/// links, or a test's fake kits' (`kit_registry::testing::fake_kits`).
+fn kit_gears() -> impl Iterator<Item = (&'static str, &'static str)> {
+    #[cfg(test)]
+    let fake = crate::kit_registry::testing::kit_set().map(|set| set.gears.as_slice());
+    #[cfg(not(test))]
+    let fake: Option<&'static [(&'static str, &'static str)]> = None;
+    let linked = fake.is_none().then(|| {
+        inventory::iter::<KitGear>
+            .into_iter()
+            .map(|g| (g.gear, g.kit))
+    });
+    fake.into_iter()
+        .flatten()
+        .copied()
+        .chain(linked.into_iter().flatten())
+}
+
 /// Every kit this binary knows: the built-in kits' slugs and every kit a gear
 /// registered for.
 pub fn known_kits() -> BTreeSet<String> {
     crate::kit_registry::service::builtin_catalogue()
         .into_iter()
         .map(|k| k.slug)
-        .chain(
-            inventory::iter::<KitGear>
-                .into_iter()
-                .map(|g| g.kit.to_owned()),
-        )
+        .chain(kit_gears().map(|(_, kit)| kit.to_owned()))
         .collect()
 }
 
 /// [`known_kits`], read once: the set is fixed when the binary is built.
 fn linked_kits() -> &'static BTreeSet<String> {
+    // A test's fake kits (`kit_registry::testing::fake_kits`).
+    #[cfg(test)]
+    if let Some(set) = crate::kit_registry::testing::kit_set() {
+        return set.known.get_or_init(known_kits);
+    }
     static LINKED: OnceLock<BTreeSet<String>> = OnceLock::new();
     LINKED.get_or_init(known_kits)
 }
@@ -409,10 +428,9 @@ pub fn kit_available(slug: &str) -> bool {
 
 /// The kits gear `gear` belongs to, sorted; empty for a core gear.
 pub fn kits_of(gear: &str) -> Vec<&'static str> {
-    let mut kits: Vec<&'static str> = inventory::iter::<KitGear>
-        .into_iter()
-        .filter(|g| g.gear == gear)
-        .map(|g| g.kit)
+    let mut kits: Vec<&'static str> = kit_gears()
+        .filter(|(g, _)| *g == gear)
+        .map(|(_, kit)| kit)
         .collect();
     kits.sort_unstable();
     kits.dedup();
@@ -437,9 +455,8 @@ pub fn gear_on(gear: &str) -> bool {
 /// switched-on kit brings. A gear an on kit shares with an off kit runs, so
 /// what it holds is written here.
 pub fn gears_off() -> Vec<&'static str> {
-    let mut off: Vec<&'static str> = inventory::iter::<KitGear>
-        .into_iter()
-        .map(|g| g.gear)
+    let mut off: Vec<&'static str> = kit_gears()
+        .map(|(gear, _)| gear)
         .filter(|g| !gear_on(g))
         .collect();
     off.sort_unstable();

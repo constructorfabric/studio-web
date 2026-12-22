@@ -9,33 +9,30 @@
 //! `studio-backend` binary is `main.rs`, which calls it.
 
 mod access_config; // the Studio access-config document: one shape, one reader, one writer
-mod admission; // organization limits: the admission port a creating gear asks, filled by the quotas kit (ADR-0085)
+mod admission; // organization limits: the admission port a creating gear asks, filled by a kit (ADR-0085)
 mod api_contract; // the mechanical half of docs/api-conventions.md, as a ratchet
-mod artifact_ingest; // pull issues/PRs from a connector source into the graph as GTS nodes
 mod assembly; // studio-assembly: the gears this process linked, its build, its session image
 mod audit; // the audit port: who did what, where and when, recorded through the audit kit's recorder
-mod catalog_graph; // the catalogue graph: node vocabulary + store, shared by the catalogue and the product
+mod catalog_graph; // the catalogue graph's stores, neutral: the kits' registrations name the types
 mod clone_outcomes; // how a clone of a project's source went: a core port its writers record through (#1071)
-mod components_catalog; // connector to crates.io: catalogue our published gears + versions in the graph
 mod composition; // which kits run in this deployment: the composition switch (ADR-0079 §5)
+mod config_overlay; // `--overlay <name>`: a file laid over the profile at start, e.g. `kit-gears` (ADR-0077 §2)
 mod connectors; // source connectors: driver plugins + tenant connection catalogue
 mod credstore_pg; // persistent credstore value store (issue #66)
 mod data_places; // where each gear keeps its records, as the architecture page shows it
 mod database_bootstrap; // config-discovered PostgreSQL provisioning + migrations
 mod derived_view; // what a gear computes from a project's synced repositories, kept until they move
-mod documents; // document management: types + templates + section-checklist validation
 mod domain_model; // store the Studio domain model as GTS types in the graph; create/extend objects
-mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
+mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by the core's gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
 mod graph_error; // a gear refusal said in full: CanonicalError plus its field violations
 mod gts_audit; // `gts-audit`: diff the live registries against that inventory (ADR-0013)
 mod gts_inventory; // every GTS document the assembly registers, built offline for the drift test
 mod ide_bridge; // a workspace's IDE as the core reaches it: a port the IDE kit's gear fills (ADR-0079)
 mod ide_runtime; // the IDE a session runs: image, port, control endpoint, capabilities; a port IDE kits fill (ADR-0080)
-mod ide_theia; // the ide-theia kit's runtime: the Theia session image (ADR-0080)
-mod ide_vscode; // the ide-vscode kit's runtime: openvscode-server with the studio-bridge extension (ADR-0080)
 mod idempotency; // the Idempotency-Key request header every 202 operation takes, parsed once
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
+mod kit_gears_host; // whether the directory takes kit gears over TCP, and the start-time check (studio-kits §3.23)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
 mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
@@ -46,7 +43,6 @@ mod model_sweep; // moves every tenant's records into (or back out of) the domai
 // official plugin went green — see docs/keycloak-idp-migration.md.
 mod mcp; // studio-mcp: Studio's functions as MCP tools for a developer's own agent (docs/mcp.md)
 mod notify; // studio-notify: durable delivery queue for notifications (toolkit-db outbox)
-mod object_store; // the file-storage gear over REST: the bytes there, a reference here
 mod org_scope; // `?organization_id=`: a request acts in the organization it names, once the caller reaches it
 mod organizations; // studio-organizations: a person creates an organization and owns it (ADR-0018)
 mod outbox_repair; // bring pre-0.16 toolkit-db outboxes up to the schema 0.16 expects (gears-rust#5044)
@@ -54,11 +50,9 @@ mod pagination; // one ?offset=&limit= contract + total for every list endpoint
 mod pg_text; // text PostgreSQL can store: no U+0000 in a jsonb or text column
 mod plural; // "1 document", "2 documents": a count with its noun, never "document(s)"
 mod presence; // studio-presence: who is in Studio now, and a note to reach them
-mod product; // studio-product: a project's product, its gear repository, and the Gearbox engine
 mod project_checkout; // a project's one checkout of each source, as the last sync left it: a core port the syncing kit fills
 mod project_path; // a project's one path, sources to running product: the stages every tab draws
 mod project_sources; // a project's repositories: one record, project.config sources[]
-mod quotas; // studio-quotas: the quotas kit's gear, counting an organization's resources (ADR-0085)
 mod registered_gears;
 mod repository_synced; // who is told that a repository's sync finished: a core port the syncing kit calls
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
@@ -73,6 +67,8 @@ mod test_env; // one lock for the process environment, shared by every test that
 mod test_graph; // the graph-storage gear in process, over its in-memory store
 #[cfg(test)]
 mod test_pg; // one PostgreSQL for the whole test process, shared by the suites that keep tables
+#[cfg(test)]
+mod test_sql; // a test pool that counts the statements a read runs and the rows they return
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
 
@@ -93,6 +89,11 @@ struct Cli {
     /// Path to configuration file (default: config/dev.yaml conventions apply)
     #[arg(short, long)]
     config: Option<PathBuf>,
+
+    /// A configuration overlay laid over the profile: `overlays/<NAME>.yaml`
+    /// beside it, e.g. `kit-gears` (repeatable; later ones win)
+    #[arg(long = "overlay", value_name = "NAME")]
+    overlays: Vec<String>,
 
     /// Print effective configuration (YAML) and exit
     #[arg(long)]
@@ -182,6 +183,10 @@ pub(crate) use studio_kit_ports::cli::CliCommand;
 /// The `studio-backend` command line: parse it and run what it asks for.
 pub async fn run_cli() -> Result<()> {
     use clap::{CommandFactory, FromArgMatches};
+    // The kits' proof voucher, before any kit's code runs (its command line
+    // below, its gears later): the core alone makes the proofs a kit hands
+    // the ports (ADR-0079 Amendment 3).
+    let _ = org_scope::voucher();
     let mut kits: Vec<&CliCommand> = inventory::iter::<CliCommand>.into_iter().collect();
     kits.sort_by_key(|k| k.order);
     let mut command = Cli::command();
@@ -248,7 +253,7 @@ pub async fn run_cli() -> Result<()> {
 
     // Layered config: defaults -> YAML (env-expanded, #65) -> env (APP__*)
     // -> CLI overrides.
-    let mut config = load_config(cli.config.as_ref())?;
+    let mut config = load_config(cli.config.as_ref(), &cli.overlays)?;
     config.apply_cli_overrides(cli.verbose);
     // Which kits start is the deployment's choice (ADR-0079 §5), fixed
     // before any gear does.
@@ -274,7 +279,12 @@ pub async fn run_cli() -> Result<()> {
     }
 
     match cli.command.unwrap_or(Commands::Run) {
-        Commands::Run => run_server(config).await,
+        Commands::Run => {
+            // The directory never listens on the network unauthenticated
+            // (studio-kits §3.23 step 2), checked before any gear starts.
+            kit_gears_host::configure(&config)?;
+            run_server(config).await
+        }
         Commands::Migrate => run_migrate(config).await,
         Commands::Bootstrap { apply } => database_bootstrap::run(config, apply).await,
         // Both handled above, before the config was loaded.
@@ -300,7 +310,25 @@ pub async fn run_cli() -> Result<()> {
 /// deep. Set-but-empty is a value like any other. Comments count too — a
 /// `${VAR}`-shaped example in a comment is expanded (or rejected) like
 /// everything else, so config comments must spell placeholders differently.
-fn load_config(config_path: Option<&PathBuf>) -> Result<AppConfig> {
+///
+/// Each `--overlay` is then laid over the gear sections ([`config_overlay`]),
+/// in the order given.
+fn load_config(config_path: Option<&PathBuf>, overlays: &[String]) -> Result<AppConfig> {
+    let mut config = load_profile(config_path)?;
+    if overlays.is_empty() {
+        return Ok(config);
+    }
+    let Some(profile) = config_path else {
+        anyhow::bail!("--overlay needs --config: an overlay is laid over a profile");
+    };
+    for name in overlays {
+        config_overlay::read(profile, name)?.apply(&mut config.gears);
+    }
+    Ok(config)
+}
+
+/// The profile alone, expanded and loaded (`load_config`).
+fn load_profile(config_path: Option<&PathBuf>) -> Result<AppConfig> {
     let Some(path) = config_path else {
         return AppConfig::load_or_default(None);
     };
@@ -483,104 +511,68 @@ mod operation_docs_tests {
     //! gear's service first. It reads the `OperationBuilder` chains in the
     //! sources, which is the same place a reviewer would look.
 
-    /// Every `rest.rs` in the crate, embedded so the test needs no cwd.
-    ///
-    /// A module missing from this list is simply not checked, so add the entry
-    /// with the module: [`every_rest_module_is_listed`] catches the common way
-    /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 31] = [
-        // A kit whose backend is a crate of its own (#1158), by its crate's
-        // name: not a module of this crate, still the same operation rules.
-        ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
-        ("assembly", include_str!("assembly/rest.rs")),
-        (
-            "components_catalog",
-            include_str!("components_catalog/rest.rs"),
-        ),
-        ("connectors", include_str!("connectors/rest.rs")),
-        ("documents", include_str!("documents/rest.rs")),
-        ("domain_model", include_str!("domain_model/rest.rs")),
-        (
-            "identity_directory",
-            include_str!("identity_directory/rest.rs"),
-        ),
-        (
-            "insight-kit",
-            include_str!("../../kits/insight/backend/src/rest.rs"),
-        ),
-        ("kit_registry", include_str!("kit_registry/rest.rs")),
-        // The edition read (#1222), a route of studio-kits in its own file.
-        (
-            "kit_registry-edition",
-            include_str!("kit_registry/edition.rs"),
-        ),
-        (
-            "assistant-kit",
-            include_str!("../../kits/assistant/backend/src/rest.rs"),
-        ),
-        (
-            "mna-kit",
-            include_str!("../../kits/mna/backend/src/rest.rs"),
-        ),
-        ("notify", include_str!("notify/rest.rs")),
-        (
-            "org-costs-kit",
-            include_str!("../../kits/org-costs/backend/src/rest.rs"),
-        ),
-        (
-            "org-reports-kit",
-            include_str!("../../kits/org-reports/backend/src/rest.rs"),
-        ),
-        (
-            "project-lifecycle-kit",
-            include_str!("../../kits/project-lifecycle/backend/src/rest.rs"),
-        ),
-        ("product", include_str!("product/rest.rs")),
-        ("scheduler", include_str!("scheduler/rest.rs")),
-        (
-            "spec-mapping-kit",
-            include_str!("../../kits/spec-mapping/backend/src/rest.rs"),
-        ),
-        (
-            "spec-graph-kit",
-            include_str!("../../kits/spec-graph/backend/src/rest.rs"),
-        ),
-        (
-            "dependency-map-kit",
-            include_str!("../../kits/dependency-map/backend/src/rest.rs"),
-        ),
-        (
-            "project-specs-kit",
-            include_str!("../../kits/project-specs/backend/src/rest.rs"),
-        ),
-        (
-            "ide-kit",
-            include_str!("../../kits/ide/backend/src/rest.rs"),
-        ),
-        ("studio_session", include_str!("studio_session/rest.rs")),
-        ("tasks", include_str!("tasks/rest.rs")),
-        ("user_profile", include_str!("user_profile/rest.rs")),
-        (
-            "project-git-kit",
-            include_str!("../../kits/project-git/backend/src/rest.rs"),
-        ),
-        (
-            "delivery-kit",
-            include_str!("../../kits/delivery/backend/src/rest.rs"),
-        ),
-        (
-            "vendor-code-kit",
-            include_str!("../../kits/vendor-code/backend/src/rest.rs"),
-        ),
-        (
-            "vendor-code-kit-shares",
-            include_str!("../../kits/vendor-code/backend/src/share_rest.rs"),
-        ),
-        (
-            "audit-kit",
-            include_str!("../../kits/audit/backend/src/rest.rs"),
-        ),
-    ];
+    use std::path::{Path, PathBuf};
+
+    /// The methods an operation's chain starts with
+    /// (`OperationBuilder::<method>(`), as the API contract reads them.
+    const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
+
+    /// Every source file that registers an operation, with its path from the
+    /// crate's root: each Rust file under the crate's source roots (`src/`, and
+    /// each kit's `backend/`, `crate::kits_layout`) that starts an operation's
+    /// chain, test files aside. Read from the tree, so a new gear's or kit's
+    /// routes are checked without a line here, and no file is listed by hand.
+    fn rest_modules() -> Vec<(String, String)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        for source_root in crate::kits_layout::rust_source_roots(root) {
+            rust_files(&source_root, &mut files);
+        }
+        files.sort();
+        files
+            .into_iter()
+            .filter_map(|file| {
+                let source = std::fs::read_to_string(&file).ok()?;
+                starts_an_operation(&source)
+                    .then(|| (crate::kits_layout::relative_to_crate(&file, root), source))
+            })
+            .collect()
+    }
+
+    /// The Rust files under `dir`, test files (`*tests.rs`, `*_test.rs`) and
+    /// build output aside.
+    fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if name != "target" && !name.starts_with('.') {
+                    rust_files(&path, out);
+                }
+            } else if name.ends_with(".rs")
+                && !name.ends_with("tests.rs")
+                && !name.ends_with("_test.rs")
+            {
+                out.push(path);
+            }
+        }
+    }
+
+    /// Whether `source` starts an operation's chain: `OperationBuilder::`
+    /// followed by a method and its `(`. A file that only names the builder
+    /// (a scanner, this test) starts none.
+    fn starts_an_operation(source: &str) -> bool {
+        source.split("OperationBuilder::").skip(1).any(|after| {
+            METHODS.iter().any(|method| {
+                after
+                    .strip_prefix(method)
+                    .is_some_and(|r| r.starts_with('('))
+            })
+        })
+    }
 
     /// One `OperationBuilder::…().register(…)` chain, as text.
     struct Chain<'a> {
@@ -630,7 +622,7 @@ mod operation_docs_tests {
     #[test]
     fn every_operation_describes_itself() {
         let mut undocumented = Vec::new();
-        for (module, source) in REST_MODULES {
+        for (module, source) in &rest_modules() {
             for chain in chains(source) {
                 if !chain.body.contains(".description(") {
                     undocumented.push(format!("{module}: {}", chain.operation_id));
@@ -651,7 +643,7 @@ mod operation_docs_tests {
     /// leaves the panel as empty as before.
     #[test]
     fn a_description_says_more_than_its_summary() {
-        for (module, source) in REST_MODULES {
+        for (module, source) in &rest_modules() {
             for chain in chains(source) {
                 let (Some(summary), Some(description)) = (
                     chain.body.find(".summary("),
@@ -672,41 +664,33 @@ mod operation_docs_tests {
 
     #[test]
     fn every_rest_module_registers_something() {
-        for (module, source) in REST_MODULES {
+        for (module, source) in &rest_modules() {
             assert!(
                 !chains(source).is_empty(),
-                "{module}/rest.rs parsed as zero operations — if these files no \
+                "{module} parsed as zero operations — if these files no \
                  longer end a chain with `.register(`, teach `chains` the new \
                  shape, or this gate silently passes everything"
             );
         }
     }
 
-    /// The list above is hand-written. `include_str!` already refuses a path
-    /// that does not exist, so what is left to check is the other direction:
-    /// that every name in it is still a module of this crate, and that none is
-    /// listed twice.
-    ///
-    /// It cannot prove nothing is *missing* — a new gear whose `rest.rs` nobody
-    /// added here goes unchecked, the same trade-off `PROFILES` makes in
-    /// [`crate::gts_inventory`]. Adding the entry is part of adding the gear.
+    /// The walk reads the core's sources and the kits'. A source root it
+    /// stopped reading would leave every check above passing on fewer files.
     #[test]
-    fn every_listed_module_is_a_module_of_this_crate() {
-        let source = include_str!("lib.rs");
+    fn the_walk_reads_the_core_and_the_kits() {
+        let modules = rest_modules();
+        let read_from = |prefix: &str| modules.iter().any(|(file, _)| file.starts_with(prefix));
+        assert!(
+            read_from("src/"),
+            "no file under src/ registers an operation"
+        );
+        assert!(
+            read_from("../kits/"),
+            "no kit's file registers an operation: is kits/ beside the crate?"
+        );
         let mut seen = std::collections::BTreeSet::new();
-        for (module, _) in REST_MODULES {
-            // A kit's own crate is listed by its crate's name.
-            if module.contains('-') {
-                assert!(seen.insert(module), "REST_MODULES lists `{module}` twice");
-                continue;
-            }
-            assert!(
-                source
-                    .lines()
-                    .any(|l| l.trim_start().starts_with(&format!("mod {module};"))),
-                "REST_MODULES names `{module}`, which lib.rs does not declare"
-            );
-            assert!(seen.insert(module), "REST_MODULES lists `{module}` twice");
+        for (file, _) in &modules {
+            assert!(seen.insert(file), "{file} is read twice");
         }
     }
 }

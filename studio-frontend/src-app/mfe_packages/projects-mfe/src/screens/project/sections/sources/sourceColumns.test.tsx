@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataGridTableColumn } from '@gears-frontx/ui-kit';
 import en from './i18n/en.json';
 import ru from './i18n/ru.json';
-import projectEn from '../../i18n/en.json';
 import { sourceRow } from '../../../../model/sourceRows.fixture';
 import {
   CLONE_ACTIONS,
@@ -35,7 +34,15 @@ vi.mock('../../../../i18n', async () => {
   const { dictionaryText } = await import('@frontx-test-utils/dictionaryText');
   return {
     useSourcesText: () => dictionaryText(en),
-    useProjectText: () => dictionaryText(projectEn),
+  };
+});
+// The sync engine's reasons are its own dictionary's (mfe-shared), not the frame's.
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => {
+  const { dictionaryText } = await import('@frontx-test-utils/dictionaryText');
+  const said = { artifacts_reason_task_lost: 'the gear stopped answering for this task' };
+  return {
+    ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
+    useSyncText: () => dictionaryText(said),
   };
 });
 
@@ -173,20 +180,20 @@ describe('the Source cell', () => {
       sourceRow({
         provider: 'gitlab',
         name: 'platform-api',
-        fullPath: 'platform/aps/platform-api',
-        cloneUrl: 'git@gitlab.constr.dev:platform/aps/platform-api.git',
-        baseUrl: 'https://gitlab.constr.dev/api/v4',
+        fullPath: 'acme/platform/api',
+        cloneUrl: 'git@gitlab.example.com:acme/platform/api.git',
+        baseUrl: 'https://gitlab.example.com/api/v4',
       })
     );
 
     expect(
-      screen.getByRole('link', { name: 'Open platform/aps/platform-api in GitLab' }).getAttribute('href')
-    ).toBe('https://gitlab.constr.dev/platform/aps/platform-api');
+      screen.getByRole('link', { name: 'Open acme/platform/api in GitLab' }).getAttribute('href')
+    ).toBe('https://gitlab.example.com/acme/platform/api');
     expect(
       screen
-        .getByRole('link', { name: 'Open branch main of platform/aps/platform-api in GitLab' })
+        .getByRole('link', { name: 'Open branch main of acme/platform/api in GitLab' })
         .getAttribute('href')
-    ).toBe('https://gitlab.constr.dev/platform/aps/platform-api/-/tree/main');
+    ).toBe('https://gitlab.example.com/acme/platform/api/-/tree/main');
   });
 
   it('keeps a click on a link from reaching the row', () => {
@@ -287,6 +294,25 @@ describe('the Changes cell', () => {
 });
 
 describe('the Specs cell', () => {
+  it("opens the uploaded documents where a kit's tab lists them, and reads plainly where none does", () => {
+    const uploads = { kind: 'uploads', id: 'uploads', specs: 3, lastAt: null } as SourcesTableRow;
+    const draw = (given: SourceRowActions) => {
+      const specs = sourceColumns({ t: dictionaryText(en), windowDays: 7, actions: given, scale: 3 }).find(
+        (entry) => entry.id === 'specs'
+      ) as DataGridTableColumn<SourcesTableRow>;
+      return render(<>{typeof specs.render === 'function' ? specs.render(uploads) : null}</>);
+    };
+    vi.mocked(actions.openUploads!).mockClear();
+    draw(actions);
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    expect(actions.openUploads).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    draw({ ...actions, openUploads: null });
+    expect(screen.getByText('3')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('opens the specs from a count above zero, as the menu does', () => {
     const row = sourceRow({ specs: 12 });
     cell('specs', row);

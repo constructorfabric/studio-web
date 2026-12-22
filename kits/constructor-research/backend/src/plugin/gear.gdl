@@ -1,0 +1,25 @@
+# Research Connector Plugin: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/plugin/mod.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is in the
+# Constructor Research kit's own crate, constructor-research-kit; `attr`
+# names the file the attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Research Connector Plugin",
+    description = "The Constructor Research kit's gear (ADR-0049): the Research driver under studio-connector's connector plugin point. Signed in to through the Constructor identity provider.",
+    category = "core-platform-integration",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "constructor-research-kit",
+        lib = "constructor_research_kit",
+        path = "../..",
+        attr = "src/plugin/mod.rs",
+    ),
+    implements = "cf.studio.connector.plugin.v1~",
+    # The vendor studio-connector selects drivers by, the priority among
+    # drivers of one vendor, the identity provider client Studio signs in as,
+    # and where Research's integration service is.
+    config_schema = config(rust = "Config", exposes = ["vendor", "priority", "issuer", "client_id", "client_secret", "scope", "redirect_uri", "api_url"]),
+)

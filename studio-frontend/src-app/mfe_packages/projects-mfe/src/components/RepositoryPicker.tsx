@@ -34,7 +34,7 @@ import {
 } from '@gears-frontx/ui-kit';
 import { type RemoteRepoDto, useOrganization } from '@constructor-studio/mfe-shared';
 import { useProjectCreateText } from '../i18n';
-import { useSourceConnections } from '../shared/useConnections';
+import { useSourceConnections } from '@constructor-studio/mfe-shared';
 import { useRepositories } from '../shared/useRepositories';
 import { useDebounced } from '../shared/useDebounced';
 import { PROVIDER_ICONS } from './providerIcons';

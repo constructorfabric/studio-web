@@ -23,7 +23,7 @@ README is what you need to work in the directory.
   only through `studio_kit_ports` (#1201).
 - Another gear reaches Insight in process, not through the gateway:
   `InsightClient` under the ClientHub scope `INSIGHT_INSTANCE_ID`, or the typed
-  `studio_kit_ports::delivery::ComponentDelivery` (what [`components_catalog`](../../../studio-backend/src/components_catalog)
+  `studio_kit_ports::delivery::ComponentDelivery` (what [`components_catalog`](../../components/backend/src/components_catalog)
   uses for `/activity`), or `port::RepositoryAnalytics` (`activity.rs`:
   git, CI and task figures for a set of repositories over a window against
   the one before, per bucket; answered to the organizations metrics board through the repository metrics

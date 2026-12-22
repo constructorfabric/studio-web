@@ -27,7 +27,7 @@ use super::refresh_task::{RefreshPayload, TASK_TYPE};
 use super::roadmap::summary::RoadmapReportDto;
 use super::service::{PlanEditError, REPORTS, ReportKind, ReportsService, kind};
 use super::source::{PlanSnapshot, Refresh, ReportSource};
-use crate::org_scope::{OrgAccess, OrgCtx, WorkspaceAccess};
+use crate::org_scope::{OrgAccess, OrgCtx};
 use studio_kit_ports::model::{DOMAIN_TYPE_DORMANT, DOMAIN_TYPE_NOT_INSTALLED, TypeAbsence};
 use studio_kit_ports::roadmap::unread_boards;
 use studio_kit_ports::tasks::{RunState, RunView};
@@ -55,13 +55,17 @@ impl Reports {
     /// catalogue's run says so in its result.
     async fn board_error(&self, ctx: &SecurityContext, s: &ReportSource) -> Option<String> {
         let run = s.last_refresh.as_ref()?.sync_run?;
-        let view = self
-            .queue()
-            .ok()?
-            .run(ctx.subject_tenant_id(), run)
-            .await
-            .ok()??;
+        let queue = self.queue().ok()?;
+        let organization = self.reached(ctx).await.ok()?;
+        let view = queue.run(&organization, run).await.ok()??;
         board_error_of(&view)
+    }
+
+    /// The core's proof of the organization `ctx` acts in (ADR-0079
+    /// Amendment 3): its runs are queued and read, and its schedule found,
+    /// only on it.
+    async fn reached(&self, ctx: &SecurityContext) -> ApiResult<studio_kit_ports::reach::Reached> {
+        crate::org_scope::reach(&self.hub, ctx, ctx.subject_tenant_id()).await
     }
 
     async fn source_dto(&self, ctx: &SecurityContext, s: &ReportSource) -> ReportSourceDto {
@@ -514,10 +518,11 @@ async fn sync_report(
         organization_id: None,
     })
     .map_err(internal)?;
-    let run = reports
-        .queue()?
+    let queue = reports.queue()?;
+    let organization = reports.reached(&ctx).await?;
+    let run = queue
         .enqueue(
-            &ctx,
+            &organization,
             studio_kit_ports::tasks::NewRun {
                 tenant: ctx.subject_tenant_id(),
                 task_type: TASK_TYPE,
@@ -562,9 +567,10 @@ async fn get_report_schedule(
     Path(id): Path<String>,
 ) -> ApiResult<JsonBody<ReportScheduleDto>> {
     let k = report(&id)?;
+    let organization = reports.reached(&ctx).await?;
     let v = reports
         .service
-        .schedule(&ctx, k.id)
+        .schedule(&organization, k.id)
         .await
         .map_err(|e| internal(format!("{e:#}")))?;
     Ok(Json(schedule_dto(v)))
@@ -582,9 +588,10 @@ async fn update_report_schedule(
         .as_deref()
         .map(str::trim)
         .filter(|c| !c.is_empty());
+    let organization = reports.reached(&ctx).await?;
     let v = reports
         .service
-        .set_schedule(&ctx, k.id, input.enabled, cron)
+        .set_schedule(&organization, k.id, input.enabled, cron)
         .await
         .map_err(|e| {
             StudioReportsError::invalid_argument()
@@ -877,13 +884,18 @@ async fn get_report_plan_people(
         out.identities_available = false;
         return Ok(Json(out));
     };
+    // The organization's people only: the core's proof that the caller
+    // reaches it bounds what the resolver and the roster answer.
+    let org = studio_kit_ports::reach::reach(&reports.hub, &ctx, ctx.subject_tenant_id())
+        .await
+        .map_err(|e| internal(format!("{e}")))?;
     let logins: Vec<String> = people.iter().map(|p| people_links::key(&p.login)).collect();
     let owners = resolver
-        .confirmed_owners("github", &logins)
+        .confirmed_owners(&org, "github", &logins)
         .await
         .map_err(|e| internal(format!("{e:#}")))?;
     let members: std::collections::BTreeSet<String> = roster
-        .active_members(ctx.subject_tenant_id())
+        .active_members(&org)
         .await
         .map_err(|e| internal(format!("{e:#}")))?
         .into_iter()
@@ -891,7 +903,7 @@ async fn get_report_plan_people(
         .collect();
     let member_ids: Vec<String> = members.iter().cloned().collect();
     let held = resolver
-        .confirmed_identities("github", &member_ids)
+        .confirmed_identities(&org, "github", &member_ids)
         .await
         .map_err(|e| internal(format!("{e:#}")))?;
     Ok(Json(people_links::link(&people, &owners, &members, &held)))
@@ -928,7 +940,6 @@ pub fn register_routes(
     openapi: &dyn OpenApiRegistry,
     service: Arc<ReportsService>,
     hub: Arc<ClientHub>,
-    access: Arc<dyn WorkspaceAccess>,
 ) -> Router {
     let router = OperationBuilder::get("/studio-reports/v1/reports")
         .operation_id("studio_reports.list_reports")
@@ -1372,8 +1383,8 @@ pub fn register_routes(
         .register(router, openapi);
 
     router
+        .layer(Extension(OrgAccess(Arc::clone(&hub))))
         .layer(Extension(Reports { service, hub }))
-        .layer(Extension(OrgAccess(access)))
 }
 
 #[cfg(test)]

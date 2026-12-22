@@ -4,6 +4,9 @@
  * failing touches no other.
  */
 
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FRONTX_ACTION_MOUNT_EXT, FRONTX_ACTION_UNMOUNT_EXT, type Action, type MfeRegistry } from '@gears-frontx/react';
 
@@ -14,6 +17,7 @@ vi.mock('./runtimeKits', () => ({ runtimeKitsOf: () => ({ mountFailed }) }));
 import { occupancyOf } from './domainOccupancy';
 import { createSlotMounts } from './slotMounts';
 import { SHELL_SLOTS, slotContributions, type SlotContribution } from './slots';
+import { listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
 
 const DOMAIN = SHELL_SLOTS.screenPanels.domainId;
 
@@ -92,6 +96,18 @@ describe('createSlotMounts', () => {
     expect(mountFailed).toHaveBeenCalledWith(broken.id, 'chunk 404');
   });
 
+  it("keeps a failed contribution's words in other languages, for the slot to name it by", async () => {
+    const [broken] = known(contribution('broken', { labels: { ru: 'Сломанный', ar: 'معطل' } }));
+    mounts.reconcile([broken]);
+    await vi.waitFor(() => expect(mounts.failures()).toHaveLength(1));
+    expect(mounts.failures()[0]).toEqual({
+      id: broken.id,
+      label: 'broken',
+      labels: { ru: 'Сломанный', ar: 'معطل' },
+      reason: 'chunk 404',
+    });
+  });
+
   it('does not try a failed contribution again while its registration is the same', async () => {
     const [broken] = known(contribution('broken'));
     mounts.reconcile([broken]);
@@ -161,6 +177,20 @@ describe('createSlotMounts', () => {
   });
 });
 
+interface PackageManifest {
+  /** The kit whose folder the package is in; null for the shell's own. */
+  kit: string | null;
+  entries?: Array<{ id: string }>;
+  extensions?: Array<{ id: string; domain: string; entry: string; presentation: { label: string; kit?: string } }>;
+}
+
+// Every MFE package's manifest, wherever listMfePackages finds it: the
+// shell's own and a kit's.
+const manifests: PackageManifest[] = listMfePackages(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'))
+  .map(({ dir, kit }) => ({ file: path.join(dir, 'mfe.json'), kit }))
+  .filter(({ file }) => existsSync(file))
+  .map(({ file, kit }) => ({ ...(JSON.parse(readFileSync(file, 'utf8')) as Omit<PackageManifest, 'kit'>), kit }));
+
 /**
  * Project › Overview's columns are slots of their own (a slot domain mounts
  * into one container): where a kit's block goes is the domain its manifest
@@ -168,13 +198,9 @@ describe('createSlotMounts', () => {
  */
 describe("the Overview's placements", () => {
   const overview = [SHELL_SLOTS.projectOverviewLead, SHELL_SLOTS.projectOverviewContent, SHELL_SLOTS.projectOverviewSide];
-  const manifests = import.meta.glob('../../mfe_packages/*/mfe.json', { eager: true, import: 'default' }) as Record<
-    string,
-    { extensions: Array<{ domain: string; presentation: { label: string } }> }
-  >;
   const placed = (label: string) =>
-    Object.values(manifests)
-      .flatMap((m) => m.extensions)
+    manifests
+      .flatMap((m) => m.extensions ?? [])
       .filter((e) => e.presentation.label === label && overview.some((slot) => slot.domainId === e.domain))
       .map((e) => overview.find((slot) => slot.domainId === e.domain)?.name);
 
@@ -189,5 +215,34 @@ describe("the Overview's placements", () => {
     expect(placed('Languages')).toEqual(['project.overview.side']);
     expect(placed('Deployments')).toEqual(['project.overview.side']);
     expect(placed('Team')).toEqual(['project.overview.side']);
+  });
+});
+
+/**
+ * The admin screens draw no kit's section themselves: each section is the
+ * contribution a kit's manifest makes to the screen's anchor. The domain id
+ * in that manifest is the only link, so a typo in it, or a contribution
+ * dropped from it, would take the section away with the screens' tests
+ * still green.
+ */
+describe("the admin screens' anchors", () => {
+  /** Each anchor's contributions: the kit whose package makes it, the kit it shows for, and whether its entry is the package's. */
+  const contributed = (domainId: string) =>
+    manifests.flatMap((m) =>
+      (m.extensions ?? [])
+        .filter((e) => e.domain === domainId)
+        .map((e) => ({
+          package: m.kit,
+          kit: e.presentation.kit,
+          entry: (m.entries ?? []).some((entry) => entry.id === e.entry),
+        }))
+    );
+
+  it.each([
+    { slot: SHELL_SLOTS.adminProfileConnections, kit: 'assistant' },
+    { slot: SHELL_SLOTS.adminObjectsContent, kit: 'components' },
+    { slot: SHELL_SLOTS.adminConnectionsContent, kit: 'delivery' },
+  ])('$slot.name has the contribution of the $kit kit', ({ slot, kit }) => {
+    expect(contributed(slot.domainId), slot.name).toEqual([{ package: kit, kit, entry: true }]);
   });
 });

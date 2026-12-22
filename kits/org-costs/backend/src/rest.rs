@@ -116,6 +116,7 @@ pub struct CostRowDto {
     pub cache_write_tokens: u64,
     /// Seconds IDE sessions ran.
     pub session_seconds: u64,
+    pub ci_minutes: f64,
     /// What the priced part cost, in the report's currency.
     pub cost: f64,
     /// Part of this row had no price: its quantity is counted, its cost not.
@@ -411,6 +412,7 @@ async fn get_costs(
                 cache_read_tokens: r.tokens.cache_read,
                 cache_write_tokens: r.tokens.cache_write,
                 session_seconds: r.session_seconds,
+                ci_minutes: r.ci_seconds as f64 / 60.0,
                 cost: r.cost,
                 unpriced: r.unpriced,
             })

@@ -178,8 +178,9 @@ list and the budgets are account-management metadata rows,
 
 ## 4. Additional context
 
-Not yet: limits that stop spending (ADR-0085: `quota-enforcement` is published but experimental —
-budgets only warn), notifications when a budget is crossed,
+Limits that stop are ADR-0085's `quotas` kit (IDE sessions running at once,
+counted by the platform's quota-enforcement). Not yet: limits on spending
+(budgets only warn), notifications when a budget is crossed,
 environments' estimate and real billing (step 3), and calls made outside a
 workspace, which land in the caller's home tenant rather than an
 organization's.

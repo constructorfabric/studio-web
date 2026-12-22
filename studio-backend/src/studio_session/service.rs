@@ -323,6 +323,10 @@ pub struct SessionService {
     /// agents ask for ([`SessionService::agent_model_env`]). `None`: the
     /// [`super::sdk::SessionModelNames`] from the hub.
     model_names: RwLock<Option<Arc<dyn super::sdk::SessionModelNames>>>,
+    /// Where a session's agents reach their models
+    /// ([`SessionService::agent_proxy_env`]). `None`: the
+    /// [`super::sdk::SessionEnv`] from the hub.
+    session_env: RwLock<Option<Arc<dyn super::sdk::SessionEnv>>>,
     /// Wakes the background image keeper (see [`Self::image_keeper`]) for a
     /// refresh pull. Launch requests never pull inline: a registry pull of a
     /// ~1.5 GB image takes minutes and the gateway deadline is 30 s.
@@ -373,6 +377,7 @@ impl SessionService {
             access: RwLock::new(None),
             hub: RwLock::new(None),
             model_names: RwLock::new(None),
+            session_env: RwLock::new(None),
             pull_notify: tokio::sync::Notify::new(),
             activity,
             presence: Arc::new(BrowserPresence::since(now_secs())),
@@ -520,6 +525,14 @@ impl SessionService {
         *self.model_names.write().await = Some(names);
     }
 
+    /// Where a launch reads its agents' model route
+    /// ([`Self::agent_proxy_env`]). Unset, the hub's
+    /// [`super::sdk::SessionEnv`], if any kit contributes one.
+    #[allow(dead_code)] // the tests' seam; production reads the hub
+    pub async fn set_session_env(&self, env: Arc<dyn super::sdk::SessionEnv>) {
+        *self.session_env.write().await = Some(env);
+    }
+
     /// May this caller reach this workspace?
     ///
     /// The one question every surface here asks, and the reason `access.rs`
@@ -627,22 +640,26 @@ impl SessionService {
             .map_err(|_| anyhow!("secret '{token_ref}' is not valid UTF-8"))
     }
 
-    /// Where a session's agents reach their models: Studio's provider proxy,
+    /// Where a session's agents reach their models: the model proxy's route
     /// under the gateway as the container sees it (ADR-0030), on this
-    /// session's workspace. No key: each window hands its agents its own
-    /// person's token, and the proxy answers with that person's key — their
-    /// profile key, else an AI connection they reach, the workspace's among
-    /// them (which is why the workspace is in the URL).
-    /// `STUDIO_LLM_AUTH=bearer` is what the patched Claude Code and Codex
-    /// services read to send that token as a bearer.
-    fn agent_proxy_env(&self, workspace_id: Uuid) -> Vec<String> {
-        let gateway = self.cfg.gateway_url.trim_end_matches('/');
-        let proxy = format!("{gateway}/studio-llm/v1/workspaces/{workspace_id}/providers");
-        vec![
-            "STUDIO_LLM_AUTH=bearer".to_owned(),
-            format!("ANTHROPIC_BASE_URL={proxy}/anthropic"),
-            format!("OPENAI_BASE_URL={proxy}/openai"),
-        ]
+    /// session's workspace, as the kit that proxies model calls names it
+    /// ([`super::sdk::SessionEnv`]). No key: each window hands its agents its
+    /// own person's token, and the proxy answers with that person's key.
+    /// Nothing when no kit contributes one.
+    async fn agent_proxy_env(&self, workspace_id: Uuid) -> Vec<String> {
+        let env = match self.session_env.read().await.clone() {
+            Some(env) => env,
+            None => {
+                let Some(hub) = self.hub.read().await.clone() else {
+                    return Vec::new();
+                };
+                match hub.get::<dyn super::sdk::SessionEnv>() {
+                    Ok(env) => env,
+                    Err(_) => return Vec::new(),
+                }
+            }
+        };
+        env.session_env(self.cfg.gateway_url.trim_end_matches('/'), workspace_id)
     }
 
     /// The model names the session's agents ask for, when their calls go out
@@ -1186,7 +1203,7 @@ impl SessionService {
         // proxy uses that person's key. What goes here is only where the proxy
         // is. Commits carry the entrypoint's neutral author until the author
         // comes from the connection.
-        env.extend(self.agent_proxy_env(workspace_id));
+        env.extend(self.agent_proxy_env(workspace_id).await);
         // The gateway's model names, when the calls go out on one with an
         // allow-list, or on an installation's gateway: no key, only names.
         env.extend(self.agent_model_env(ctx, workspace_id).await);
@@ -1374,8 +1391,8 @@ impl SessionService {
         Ok((session, false))
     }
 
-    /// The admission port: the hub's (the quotas kit's, when it runs), else
-    /// one that admits everything.
+    /// The admission port: the hub's (the kit's that counts limits, when it
+    /// runs), else one that admits everything.
     async fn admission(&self) -> crate::admission::Admission {
         #[cfg(test)]
         if let Some((admission, _)) = self
@@ -1437,10 +1454,19 @@ impl SessionService {
         let Some(org) = self.limits_org(ctx, workspace_id).await else {
             return Ok(None);
         };
+        // The port acts in the organization on the core's proof: `create`
+        // checked that the caller reaches the workspace, and the
+        // organization above it was just read as the caller.
+        let within = studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), ctx, org)
+            .map_err(|e| {
+                crate::admission::LimitsUnavailable(format!(
+                    "the organization {org} could not be acted in: {e}"
+                ))
+            })?;
         let lease = self
             .admission()
             .await
-            .reserve(ctx, session_allocation(org, session_id, launch_id))
+            .reserve(&within, session_allocation(org, session_id, launch_id))
             .await
             .into_lease()?;
         Ok(Some(lease))
@@ -1459,8 +1485,9 @@ impl SessionService {
     }
 
     /// The session has ended: give its unit back to the organization's limit.
-    /// Nothing when none was held. Best effort, and logged: a lost give-back
-    /// is what the reconciliation of ADR-0085 §8 (phase 2) finds.
+    /// Nothing when none was held. Best effort, and logged: the kit that
+    /// counts keeps a give-back it could not hand over and retries it, and
+    /// what a restart loses is what the sweep of ADR-0085 §8 (phase 2) finds.
     async fn give_back(&self, session_id: Uuid, launch_id: Option<Uuid>, limit_org: Option<Uuid>) {
         let (Some(org), Some(launch_id)) = (limit_org, launch_id) else {
             return;
@@ -2183,6 +2210,7 @@ mod tests {
         AdoptedSession, LaunchSpec, LaunchedSession, SessionAddress, SessionDriver,
     };
     use super::{Arc, SecurityContext, SessionService, SessionState, StudioSessionConfig};
+    use crate::ide_runtime::testing;
 
     #[derive(Default)]
     struct FakeRuntime {
@@ -2523,6 +2551,7 @@ mod tests {
             .set_workspace_access(Arc::new(Reachable(true)))
             .await;
         service.set_credstore(Arc::new(LaunchersKeys)).await;
+        service.set_session_env(Arc::new(ProxyRoute)).await;
 
         service
             .create(&person(0x7A5), Uuid::from_u128(0xD2), None, None, vec![])
@@ -2547,14 +2576,18 @@ mod tests {
                 "{personal} is set in a shared container"
             );
         }
-        for wanted in [
-            "STUDIO_LLM_AUTH=bearer",
-            // On the session's workspace: the proxy may answer with the
-            // workspace's AI connection when the person keeps no key.
-            "ANTHROPIC_BASE_URL=http://gateway.test/cf/studio-llm/v1/workspaces/00000000-0000-0000-0000-0000000000d2/providers/anthropic",
-            "OPENAI_BASE_URL=http://gateway.test/cf/studio-llm/v1/workspaces/00000000-0000-0000-0000-0000000000d2/providers/openai",
-        ] {
-            assert!(env.iter().any(|v| v == wanted), "missing {wanted}");
+        // Where the model proxy is, as its kit names it: under the gateway
+        // the container reaches, on the session's workspace.
+        let wanted = "MODEL_ROUTE=http://gateway.test/cf|00000000-0000-0000-0000-0000000000d2";
+        assert!(env.iter().any(|v| v == wanted), "missing {wanted}");
+    }
+
+    /// The model route as the kit that proxies model calls would name it.
+    struct ProxyRoute;
+
+    impl super::super::sdk::SessionEnv for ProxyRoute {
+        fn session_env(&self, gateway: &str, workspace_id: Uuid) -> Vec<String> {
+            vec![format!("MODEL_ROUTE={gateway}|{workspace_id}")]
         }
     }
 
@@ -3388,9 +3421,14 @@ mod tests {
     }
 
     // ── The IDE is a runtime behind a port (ADR-0080) ─────────────────────
+    //
+    // The runtimes are the tests' own (`ide_runtime::testing`): the core
+    // sees no IDE kit's here, so these say what the core does with whichever
+    // runtime a kit registers.
 
-    // A runtime no kit ships: everything a launch of it carries is either the
-    // core's or this, so anything Theia-shaped in its spec came from the core.
+    // A runtime no kit ships and with no capability: everything a launch of
+    // it carries is either the core's or this, so anything Theia-shaped in
+    // its spec came from the core.
     inventory::submit! {
         crate::ide_runtime::IdeRuntime {
             id: "fake-ide",
@@ -3523,53 +3561,43 @@ mod tests {
         seen.env.iter().any(|kv| kv.starts_with(prefix))
     }
 
-    /// A deployment that names no IDE launches today's Theia, exactly as it
-    /// did before the port: its image, its gate port, its v1 token env, and
-    /// nothing a v2 IDE needs.
+    /// A deployment that names no IDE launches the default runtime, as the
+    /// runtime describes it: its image, its gate port and container, its own
+    /// token env, and nothing another runtime needs.
     #[tokio::test]
-    async fn no_ide_named_is_todays_theia_launch() {
+    async fn no_ide_named_launches_the_default_runtime() {
         let (service, seen, ws) = launch_under(None).await;
-        assert_eq!(seen.runtime.id, "theia");
-        assert_eq!(seen.runtime.container_port, 3003);
-        assert_eq!(seen.runtime.container_name, "theia");
-        assert_eq!(
-            seen.image,
-            "ghcr.io/constructorfabric/studio-web/cf-studio-theia:edge"
-        );
-        assert!(has_env(&seen, "STUDIO_THEIA_S2S_TOKEN="));
+        assert_eq!(seen.runtime.id, testing::DEFAULT);
+        assert_eq!(seen.runtime.container_port, 4400);
+        assert_eq!(seen.runtime.container_name, "fake-default");
+        assert_eq!(seen.image, "example.test/fake-default:1");
+        assert!(has_env(&seen, "FAKE_V1_TOKEN="));
         assert!(!has_env(&seen, "STUDIO_IDE_CONTROL_TOKEN="));
-        assert!(!has_env(&seen, "STUDIO_IDE="));
-        assert_eq!(seen.labels[crate::ide_runtime::LABEL], "theia");
+        assert!(!has_env(&seen, "FAKE_IDE="));
+        assert_eq!(seen.labels[crate::ide_runtime::LABEL], testing::DEFAULT);
 
         let endpoint = service.control_endpoint(&ctx(), ws).await.expect("bridged");
-        assert_eq!(endpoint.runtime.control.path, "/internal/theia/v1");
-        assert_eq!(endpoint.runtime.control.header, "X-CFS-Theia-Token");
-        assert!(has_env(
-            &seen,
-            &format!("STUDIO_THEIA_S2S_TOKEN={}", endpoint.token)
-        ));
+        assert_eq!(endpoint.runtime.control, testing::FAKE_V1);
+        assert!(has_env(&seen, &format!("FAKE_V1_TOKEN={}", endpoint.token)));
     }
 
-    /// `ide: vscode`: its image, its v2 token env, its own marker, and the
-    /// v2 endpoint for every control call. The session remembers its IDE on
-    /// the runtime, so a later listing (another replica, a restart) agrees.
+    /// A deployment that names a v2 runtime: its image, the v2 token env,
+    /// its own env, and the v2 endpoint for every control call. The session
+    /// remembers its IDE on the runtime, so a later listing (another
+    /// replica, a restart) agrees.
     #[tokio::test]
-    async fn a_vscode_deployment_launches_vscode_on_v2() {
-        let (service, seen, ws) = launch_under(Some("vscode")).await;
-        assert_eq!(seen.runtime.id, "vscode");
-        assert_eq!(
-            seen.image,
-            "ghcr.io/constructorfabric/studio-web/cf-studio-vscode:edge"
-        );
+    async fn a_deployment_that_names_a_v2_ide_launches_it_on_v2() {
+        let (service, seen, ws) = launch_under(Some(testing::MINIMAL)).await;
+        assert_eq!(seen.runtime.id, testing::MINIMAL);
+        assert_eq!(seen.image, "example.test/fake-minimal:1");
         assert!(has_env(&seen, "STUDIO_IDE_CONTROL_TOKEN="));
-        assert!(has_env(&seen, "STUDIO_IDE=vscode"));
-        assert!(!has_env(&seen, "STUDIO_THEIA_S2S_TOKEN="));
-        assert_eq!(seen.labels[crate::ide_runtime::LABEL], "vscode");
+        assert!(has_env(&seen, "FAKE_IDE=minimal"));
+        assert!(!has_env(&seen, "FAKE_V1_TOKEN="));
+        assert_eq!(seen.labels[crate::ide_runtime::LABEL], testing::MINIMAL);
 
         let endpoint = service.control_endpoint(&ctx(), ws).await.expect("bridged");
-        assert_eq!(endpoint.runtime.id, "vscode");
-        assert_eq!(endpoint.runtime.control.path, "/internal/ide/v2");
-        assert_eq!(endpoint.runtime.control.header, "X-CFS-Ide-Token");
+        assert_eq!(endpoint.runtime.id, testing::MINIMAL);
+        assert_eq!(endpoint.runtime.control, crate::ide_runtime::CONTROL_V2);
         assert!(has_env(
             &seen,
             &format!("STUDIO_IDE_CONTROL_TOKEN={}", endpoint.token)
@@ -3578,7 +3606,7 @@ mod tests {
             .resolve_control_token(&endpoint.token)
             .await
             .expect("the token is the session's");
-        assert_eq!(identity.ide, Some("vscode"));
+        assert_eq!(identity.ide, Some(testing::MINIMAL));
     }
 
     /// The Confirmation of ADR-0080: launched with a runtime no kit ships,
@@ -3636,18 +3664,19 @@ mod tests {
         assert!(driver.seen.lock().unwrap().is_empty());
     }
 
-    /// A session keeps the IDE it started with: one launched as Theia is
-    /// still bridged as Theia under a deployment that now says VS Code.
+    /// A session keeps the IDE it started with: one launched on the default
+    /// runtime is still bridged as it under a deployment that now names
+    /// another.
     #[tokio::test]
     async fn a_running_session_keeps_its_ide_when_the_deployment_switches() {
         let ws = Uuid::from_u128(0xE3);
         let runtime = FakeRuntime::with(vec![AdoptedSession {
-            ide: Some("theia".into()),
+            ide: Some(testing::DEFAULT.into()),
             ..running_session(ws, 41000)
         }]);
         let service = SessionService::new(
             StudioSessionConfig {
-                ide: Some("vscode".into()),
+                ide: Some(testing::MINIMAL.into()),
                 ..config()
             },
             runtime,
@@ -3656,8 +3685,8 @@ mod tests {
             .set_workspace_access(Arc::new(Reachable(true)))
             .await;
         let endpoint = service.control_endpoint(&ctx(), ws).await.expect("bridged");
-        assert_eq!(endpoint.runtime.id, "theia");
-        assert_eq!(endpoint.runtime.control.path, "/internal/theia/v1");
+        assert_eq!(endpoint.runtime.id, testing::DEFAULT);
+        assert_eq!(endpoint.runtime.control, testing::FAKE_V1);
     }
 
     /// An IDE that cannot see the browser has no idle answer to give, so the
@@ -3666,7 +3695,7 @@ mod tests {
     async fn an_ide_that_cannot_report_idleness_is_not_asked() {
         let idle = Idle::says(Some(99_999));
         let session = AdoptedSession {
-            ide: Some("vscode".into()),
+            ide: Some(testing::MINIMAL.into()),
             ..an_hour_old(Uuid::from_u128(0xE4))
         };
         let outcome = reap_with(session, idle.clone()).await;
@@ -3674,7 +3703,7 @@ mod tests {
         assert_eq!(idle.asked.load(Ordering::SeqCst), 0);
     }
 
-    // ── One VS Code session per person (ADR-0080 §7) ──────────────────────
+    // ── One session per person in an IDE that cannot share one (ADR-0080 §7)
 
     /// A service under a deployment that names `ide`, over a recorder.
     async fn recorded(
@@ -3696,11 +3725,12 @@ mod tests {
         (service, driver, root)
     }
 
-    /// Two people opening one workspace in VS Code get a session each: their
-    /// own id, container, checkout and owner label.
+    /// Two people opening one workspace in an IDE that cannot share a
+    /// session (VS Code's flavour) get a session each: their own id,
+    /// container, checkout and owner label.
     #[tokio::test]
-    async fn two_people_get_two_vscode_sessions() {
-        let (service, driver, root) = recorded(Some("vscode")).await;
+    async fn two_people_get_two_sessions_of_an_ide_that_cannot_share() {
+        let (service, driver, root) = recorded(Some(testing::MINIMAL)).await;
         let ws = Uuid::from_u128(0xF1);
         let (ada, bob) = (person(0xA1), person(0xB1));
         let (mine, reused) = service.create(&ada, ws, None, None, vec![]).await.unwrap();
@@ -3762,8 +3792,8 @@ mod tests {
     /// One person cannot reach another's own session: not by id, not to stop
     /// it, and never with its gate token.
     #[tokio::test]
-    async fn one_person_cannot_reach_anothers_vscode_session() {
-        let (service, _driver, root) = recorded(Some("vscode")).await;
+    async fn one_person_cannot_reach_anothers_own_session() {
+        let (service, _driver, root) = recorded(Some(testing::MINIMAL)).await;
         let ws = Uuid::from_u128(0xF2);
         let (ada, bob) = (person(0xA2), person(0xB2));
         let (mine, _) = service.create(&ada, ws, None, None, vec![]).await.unwrap();
@@ -3778,10 +3808,11 @@ mod tests {
         assert!(service.stop(&ada, mine.id).await.unwrap());
     }
 
-    /// Theia is as it was: one session per workspace, whoever opens it, with
-    /// the workspace's own id, name and checkout, and no owner.
+    /// An IDE that shares a session (Theia's flavour) is as it was: one
+    /// session per workspace, whoever opens it, with the workspace's own id,
+    /// name and checkout, and no owner.
     #[tokio::test]
-    async fn theia_stays_one_session_per_workspace() {
+    async fn a_shared_ide_stays_one_session_per_workspace() {
         let (service, driver, root) = recorded(None).await;
         let ws = Uuid::from_u128(0xF3);
         let (ada, bob) = (person(0xA3), person(0xB3));

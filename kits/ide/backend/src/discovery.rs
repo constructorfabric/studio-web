@@ -19,6 +19,7 @@ use crate::sdk::{SessionTarget, TheiaControlError};
 use studio_kit_ports::ide::{
     DesktopSessionsClientV1, SessionIdentity, StudioSessionDiscoveryClientV1,
 };
+use studio_kit_ports::reach::Reached;
 
 /// A concrete, dial-able IDE control endpoint for one session.
 #[derive(Debug, Clone)]
@@ -53,6 +54,18 @@ pub trait ControlTokenResolver: Send + Sync {
         &self,
         token: &str,
     ) -> Result<Option<SessionIdentity>, TheiaControlError>;
+
+    /// [`Self::resolve_token`], with the core's proof of the session's tenant
+    /// when one is made (ADR-0079 Amendment 3): what a sink acts there on.
+    async fn reach_token(
+        &self,
+        token: &str,
+    ) -> Result<Option<(SessionIdentity, Option<Reached>)>, TheiaControlError> {
+        Ok(self
+            .resolve_token(token)
+            .await?
+            .map(|identity| (identity, None)))
+    }
 }
 
 /// Resolver backed by the studio-session discovery client (ADR-0022 phase 2).
@@ -116,6 +129,27 @@ impl ControlTokenResolver for StudioSessionResolver {
             })?;
         Ok(discovery.resolve_control_token(token).await?)
     }
+
+    async fn reach_token(
+        &self,
+        token: &str,
+    ) -> Result<Option<(SessionIdentity, Option<Reached>)>, TheiaControlError> {
+        let discovery = self
+            .hub
+            .try_get::<dyn StudioSessionDiscoveryClientV1>()
+            .ok_or_else(|| {
+                CanonicalError::service_unavailable()
+                    .with_detail("studio-session discovery client is not available")
+                    .create()
+            })?;
+        if let Some((identity, reached)) = discovery.reach_control_token(token).await? {
+            return Ok(Some((identity, Some(reached))));
+        }
+        Ok(discovery
+            .resolve_control_token(token)
+            .await?
+            .map(|identity| (identity, None)))
+    }
 }
 
 /// Finds the caller's own live desktop session (ADR-0027 phases 4 and 5): a
@@ -128,6 +162,17 @@ pub trait DesktopSessionResolver: Send + Sync {
         ctx: &SecurityContext,
         desktop_session_id: uuid::Uuid,
     ) -> Result<Option<SessionIdentity>, TheiaControlError>;
+
+    /// The core's proof that `ctx`, whose desktop `identity` is, reaches its
+    /// tenant (ADR-0079 Amendment 3), when one is made.
+    async fn reach_desktop(
+        &self,
+        ctx: &SecurityContext,
+        identity: &SessionIdentity,
+    ) -> Option<Reached> {
+        let _ = (ctx, identity);
+        None
+    }
 }
 
 #[async_trait]
@@ -148,5 +193,15 @@ impl DesktopSessionResolver for StudioSessionResolver {
         Ok(desktops
             .resolve_own_desktop_session(ctx, desktop_session_id)
             .await)
+    }
+
+    async fn reach_desktop(
+        &self,
+        ctx: &SecurityContext,
+        identity: &SessionIdentity,
+    ) -> Option<Reached> {
+        studio_kit_ports::reach::reach(&self.hub, ctx, identity.tenant_id)
+            .await
+            .ok()
     }
 }

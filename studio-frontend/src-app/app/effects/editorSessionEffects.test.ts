@@ -32,9 +32,11 @@ import type { MfeEntryIframe } from '@/app/mfe/MfeHandlerIframe';
 import { APP_CONTEXT_SLICE_KEY } from '@/app/slices/appContextSlice';
 import { APP_SESSION_SLICE_KEY } from '@/app/slices/appSessionSlice';
 import { StudioSessionApiService, type StudioSessionState } from '@/app/api';
+import { env } from '@/app/config/env';
 import { resetShellPorts, shellPortsContext } from '@/app/ports/shellPorts';
-import { sourceClones } from '@/kits/project-git/shell';
-import { frameChannel } from '@/kits/ide/frameBridge';
+// The two kits' shell modules, whose ports this session is driven over.
+import { sourceClones } from '@constructor-studio/project-git-shell';
+import { frameChannel } from '@constructor-studio/ide-shell';
 import { DARK_THEME_ID } from '@/app/themes/dark';
 import { DEFAULT_THEME_ID } from '@/app/themes/default';
 import { DRACULA_THEME_ID } from '@/app/themes/dracula';
@@ -76,7 +78,9 @@ const FRAME_DEADLINE_MS = 5 * 60_000;
 /** The whole wait on a frame that loads at once and never answers: the reload, then the deadline on the new frame. */
 const NEVER_ANSWERS_MS = RELOAD_AFTER_LOAD_MS + ANSWER_DEADLINE_MS;
 
-const EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~';
+const EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.editor.session.frame_url.v1~';
+/** The id the editor's frame-url property had before; a kit bundle built then still names it. */
+const LEGACY_EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~';
 const entry = (id: string, urlProperty = EDITOR_URL_PROPERTY): MfeEntryIframe => ({
   id,
   requiredProperties: [],
@@ -213,9 +217,9 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
       fetch: () => Promise.resolve({ items: [], total: 0 }),
     })
   );
-  // The project-git kit's port, as its `shell.ts` fills it, over this stub.
+  // The project-git kit's port, as its shell module fills it, over this stub.
   resetShellPorts();
-  // The ide kit's frame channel, as its `shell.ts` fills the port for an IDE that hears its frame.
+  // The ide kit's frame channel, as its shell module fills the port for an IDE that hears its frame.
   shellPortsContext.fill('ide', 'editor.connect', frameChannel);
   shellPortsContext.fill('project-git', 'editor.cloneStatus', async (projectId) =>
     sourceClones(((await cloneStatus({ projectId }).fetch()) as { items: Parameters<typeof sourceClones>[0] }).items)
@@ -318,6 +322,19 @@ describe('createEditorSession', () => {
     expect(published()).toEqual([ADDRESS]);
     expect(h.events.streamFrom).not.toHaveBeenCalled();
     expect(h.tasks.run).not.toHaveBeenCalled();
+  });
+
+  it("loads the address the kit's editor.url port gives, and the session's own where no kit fills it", async () => {
+    const h = harness();
+    const editorUrl = vi.fn((url: string, edition: string | undefined) => `${url}&layout=${edition}`);
+    shellPortsContext.fill('ide', 'editor.url', editorUrl);
+    h.launch.mockResolvedValue(session('running'));
+
+    h.open();
+    await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
+
+    expect(editorUrl).toHaveBeenCalledWith(ADDRESS, env.edition);
+    expect(published()).toEqual([`${ADDRESS}&layout=${env.edition}`]);
   });
 
   it('Reload draws a fresh frame on the same session, and launches nothing', async () => {
@@ -1427,6 +1444,14 @@ describe('createEditorSession', () => {
 
       expect(entries.filter(isEditorFrame).map((declared) => declared.id)).toEqual([EDITOR_FRAME_ENTRY]);
     });
+
+    it('attaches to a frame of a bundle built before the property had its id, and to no other frame', () => {
+      expect(isEditorFrame(entry('a', EDITOR_URL_PROPERTY))).toBe(true);
+      expect(isEditorFrame(entry('b', LEGACY_EDITOR_URL_PROPERTY))).toBe(true);
+      expect(isEditorFrame(entry('c', 'gts.frontx.mfes.comm.shared_property.v1~acme.demo.mfe.frame_url.v1~'))).toBe(false);
+      expect(isEditorFrame({})).toBe(false);
+    });
+
 
     it('opens without a clone status where no kit fills the port', async () => {
       const h = harness();

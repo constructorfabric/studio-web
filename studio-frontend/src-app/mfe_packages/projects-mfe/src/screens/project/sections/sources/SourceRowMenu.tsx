@@ -97,9 +97,11 @@ export const SourceRowMenu: React.FC<SourceRowMenuProps> = ({ row, actions, cont
         );
       case 'open_uploads':
         return (
-          <DropdownMenuItem key="uploads" onClick={actions.openUploads}>
-            {t('menu_open_uploads')}
-          </DropdownMenuItem>
+          actions.openUploads && (
+            <DropdownMenuItem key="uploads" onClick={actions.openUploads}>
+              {t('menu_open_uploads')}
+            </DropdownMenuItem>
+          )
         );
       case 'open_in':
         return (
@@ -163,7 +165,7 @@ export const SourceRowMenu: React.FC<SourceRowMenuProps> = ({ row, actions, cont
       />
       <DropdownMenuContent align="end" container={container ?? undefined}>
         {(row.kind === 'uploads'
-          ? uploadsRowMenu()
+          ? uploadsRowMenu(actions.openUploads !== null)
           : sourceRowMenu(row, actions.connectionsRead)
         ).map(item)}
       </DropdownMenuContent>

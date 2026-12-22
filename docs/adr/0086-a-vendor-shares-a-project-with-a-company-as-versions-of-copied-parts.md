@@ -453,8 +453,14 @@ vendor**, made when the company has none.
      one), not marked: the vendor's next share asks again;
    - `workspace_name`: the company's workspace of that name (no other vendor's), else a new
      one by it; either is marked.
-   The workspace is found or made before the share changes, so a refused choice leaves the
-   invitation as it was. It is read and made through account-management as the caller (an
+   The workspace is found or made, and marked, before the share changes, so a refused
+   choice, or a mark that cannot be read or kept, leaves the invitation as it was and a
+   retry finds the workspace already made. A mark is only ever added, never replaced: a
+   workspace another vendor marked meanwhile refuses the accept with "try again". A
+   workspace this flow makes gets an id derived from the company, the vendor and the name
+   (as `linked_project_id` is), so two accepts that make it at once, on any replica, meet at
+   account-management's primary key and end with one workspace; the second takes it, or
+   answers "try again" while it is still being made. It is read and made through account-management as the caller (an
    owner of the company may make a workspace, as in the portal), and kept on the share
    (`company_workspace_id`): a project asked for later, when the first version lands, goes
    there too. A share accepted before this amendment has none, and its project stays in the

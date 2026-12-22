@@ -4,16 +4,17 @@ import type { ConnectionDto } from '@constructor-studio/mfe-shared';
 
 /** What the row menu's items do (DoDs `...-sources-menu-sync`, `...-sources-menu-specs`). */
 
-const { connections, emit, dispatch, bridge, announceSection, detachView } = vi.hoisted(() => ({
+const { connections, emit, dispatch, bridge, landing, openScreen, detachView } = vi.hoisted(() => ({
   connections: { current: { connections: [] as ConnectionDto[], loading: false, failed: false } },
   emit: vi.fn(),
   dispatch: vi.fn(),
   bridge: { id: 'bridge' },
-  announceSection: vi.fn(),
+  landing: { uploads: null as string | null },
+  openScreen: vi.fn(),
   detachView: { detach: () => undefined, detaching: new Set<string>() },
 }));
 
-const queryCache = { invalidate: vi.fn() };
+const queryCache = { invalidate: vi.fn(), set: vi.fn() };
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   useQueryCache: () => queryCache,
@@ -23,7 +24,8 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 }));
 // One answer per state of the connections, as the hook's own memo gives.
 const views = new WeakMap<object, object>();
-vi.mock('./useConnections', () => ({
+vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useSourceConnections: () => {
     if (!views.has(connections.current)) {
       views.set(connections.current, {
@@ -34,14 +36,17 @@ vi.mock('./useConnections', () => ({
     }
     return views.get(connections.current);
   },
+  openScreen,
 }));
-vi.mock('../actions/projectsActions', () => ({ announceSection }));
+vi.mock('./useLandingRoute', () => ({
+  useLandingRoute: (moment: string) => (moment === 'uploads' ? landing.uploads : null),
+}));
 vi.mock('./useSourceDetach', () => ({
   useSourceDetach: () => detachView,
 }));
 
 import { sourceRow } from '../model/sourceRows.fixture';
-import { showSourceSpecs } from '../slices/specsFilterSlice';
+import { specsHandoffKey } from '@constructor-studio/project-specs-shared/documents/specs-handoff';
 import { useSourceRowActions } from './useSourceRowActions';
 
 const connection = (id: string, provider: string): ConnectionDto =>
@@ -97,10 +102,25 @@ it('Cancel sync asks the import to stop the run', () => {
   });
 });
 
-it('Open specs filters Specs to the path and asks the shell for the section', () => {
+it("Open specs leaves Specs the path, which the kit's tab reads in its realm, and asks the shell for the tab", () => {
   render().openSpecs(ROW);
-  expect(dispatch).toHaveBeenCalledWith(showSourceSpecs('acme/api'));
-  expect(announceSection).toHaveBeenCalledWith(bridge, 'specs');
+  expect(queryCache.set).toHaveBeenCalledWith(specsHandoffKey('p-1'), { source: 'acme/api' });
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(openScreen).toHaveBeenCalledWith(bridge, '/projects/specs');
+});
+
+describe('Open uploaded documents', () => {
+  it("opens the tab whose kit claims the uploads, through the shell", () => {
+    landing.uploads = '/projects/artifacts';
+    render().openUploads?.();
+    expect(openScreen).toHaveBeenCalledWith(bridge, '/projects/artifacts');
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('is not offered where no tab claims them, as with their kit off', () => {
+    landing.uploads = null;
+    expect(render().openUploads).toBeNull();
+  });
 });
 
 it("Changes asks for the row's share mode to be written, and nothing when it is unchanged", () => {

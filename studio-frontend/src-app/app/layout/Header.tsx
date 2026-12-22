@@ -92,7 +92,7 @@ export const Header: React.FC<HeaderProps> = ({ children }) => {
       <div className="ml-auto flex shrink-0 items-center gap-1 min-[900px]:gap-2">
         <IconPill
           icon={searchExtension?.presentation?.icon ?? 'lucide:search'}
-          label={screenLabel(searchExtension?.presentation?.label ?? 'Search')}
+          label={screenLabel(searchExtension?.presentation) || screenLabel('Search')}
           disabled={!searchExtension}
           onClick={searchExtension ? search.open : undefined}
         />

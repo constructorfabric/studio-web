@@ -42,6 +42,22 @@ pub struct ApiDomain(pub &'static str);
 
 inventory::collect!(ApiDomain);
 
+/// A cargo feature of a kit's crate that this build was compiled with, and
+/// that changes what it links (the IDE kit's `theia-bridge`), submitted by
+/// the kit's crate under that feature:
+///
+/// ```ignore
+/// #[cfg(feature = "theia-bridge")]
+/// inventory::submit! { studio_kit_ports::composition::LinkedFeature("theia-bridge") }
+/// ```
+///
+/// The core lists these beside its own features in the build's description,
+/// without naming any of them itself.
+#[derive(Debug)]
+pub struct LinkedFeature(pub &'static str);
+
+inventory::collect!(LinkedFeature);
+
 /// A kit's `kit.json`, compiled into the kit's own crate and registered
 /// there, so Studio reads it as it reads a built-in kit's (#1200). This is
 /// how a kit crate taken as a git dependency, pinned to a tag, brings its

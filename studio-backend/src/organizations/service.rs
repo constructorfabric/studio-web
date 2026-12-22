@@ -401,13 +401,21 @@ impl OrganizationService {
     }
 
     /// May the caller choose `org`'s CI? Whoever administers its builds
-    /// (its owner, a role with [`super::ci::CI_PRIVILEGE`]), or a platform
-    /// administrator.
+    /// (its owner, a role with a privilege of [`super::ci::ci_privileges`]),
+    /// or a platform administrator. With no kit that administers builds
+    /// switched on, its owner or a platform administrator: who may dispose
+    /// of it.
     pub async fn may_set_ci(&self, ctx: &SecurityContext, org_id: Uuid) -> bool {
-        self.authority
-            .may_administer(ctx, org_id, super::ci::CI_PRIVILEGE)
-            .await
-            || self.is_platform_admin(ctx).await
+        let privileges = super::ci::ci_privileges();
+        if privileges.is_empty() {
+            return self.authority.may_dispose(ctx, org_id).await;
+        }
+        for privilege in privileges {
+            if self.authority.may_administer(ctx, org_id, privilege).await {
+                return true;
+            }
+        }
+        self.is_platform_admin(ctx).await
     }
 
     /// Keep `ci` as `org`'s CI, once every kit it needs applies to `org`.

@@ -20,7 +20,7 @@ import {
   ConnectorsApiService,
   PROJECT_CONFIG_TYPE,
   StudioEventsApiService,
-  STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  isEditorFrameUrlProperty,
   StudioTasksApiService,
   checkoutDirectory,
   createRunFollower,
@@ -40,7 +40,6 @@ import {
 import { StudioSessionApiService, type StudioSession } from '@/app/api';
 import { ideRefusedHere } from '@/app/config/constructBrowser';
 import { env } from '@/app/config/env';
-import { ideUrlFor } from '@/app/config/ideLayout';
 import { shellPort } from '@/app/ports/shellPorts';
 import type { EditorChannel, EditorOpen, EditorRuntime, EditorTheme } from '@/app/ports/editorPort';
 import { liveChannel } from '@/app/live/liveChannel';
@@ -108,12 +107,11 @@ const FRAME_DEADLINE_MS = 5 * 60_000;
 
 /**
  * The frame the editor's bridge attaches to: the one whose address is the
- * editor's frame-url property, which this shell publishes. The shell names the
- * property, its own port, and not the kit whose entry declares it (space-mfe,
- * kit `ide`; ADR-0079).
+ * editor's frame-url property, which this shell publishes, under its id or the
+ * one it had before (a kit bundle built before it). The shell names the
+ * property, its own port, and not the kit whose entry declares it (ADR-0079).
  */
-export const isEditorFrame = (entry: { urlProperty?: string }): boolean =>
-  entry.urlProperty === STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL;
+export const isEditorFrame = (entry: { urlProperty?: string }): boolean => isEditorFrameUrlProperty(entry.urlProperty);
 
 /** The portal's light themes; the IDE has one light theme, and every other portal theme is dark there. */
 const LIGHT_THEMES: ReadonlySet<string> = new Set([DEFAULT_THEME_ID, LIGHT_THEME_ID]);
@@ -446,8 +444,10 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       const outcome = await reuseOrLaunch(projectId, orgId, retrying, superseded);
       if (!outcome || superseded()) return;
       if (outcome.ready) {
-        // On Glasshouse the IDE opens in its own layout; reload keeps the same address.
-        live = { sessionId: outcome.sessionId, url: ideUrlFor(outcome.url, env.edition) };
+        // The kit that brings the IDE may add what its IDE reads off the
+        // address (its layout on this edition); reload keeps the same address.
+        const editorUrl = shellPort('editor.url');
+        live = { sessionId: outcome.sessionId, url: editorUrl ? editorUrl(outcome.url, env.edition) : outcome.url };
         // The session is up: what is left is the IDE in the frame loading and answering.
         advance('opening', projectId, superseded);
         publishFrameUrl(app, live.url);

@@ -230,18 +230,23 @@ in it, and their projects, or one workspace (`?workspace_id=`) or one project
 (`?project_id=`). A workspace's projects are counted concurrently. The team is
 read once per organization: every active member under the `tenant` access model,
 or the active members holding a grant on the project or across the organization
-under `roles`, each person once.
+under `roles`, each person once. The tree, a project's configuration and its
+team are this gear's; every other column of a project's row is a kit's: each
+running kit's `RowContributor` (`studio_kit_ports::rollups`) is asked once per
+workspace for all its projects, in the workspace's organization, and the parts
+are merged lowest order first. A column no running kit fills is null.
 
 ##### Responsibility boundaries
 
 Reads as the caller, so it reaches only what the caller's tenant scope reaches.
-Owns none of the numbers.
+Owns none of the numbers, and names none of their sources.
 
 ##### Related components (by ID)
 
 - `cpt-studio-component-account-management` — walks tenants and project config in
-- `cpt-studio-component-documents` — counts documents and specs through `DocumentCounter`
-- `cpt-studio-component-artifact-ingest` — counts findings and reads pull requests and events through `ArtifactCounter` and `ProjectSignalSource`
+- `cpt-studio-component-documents` — the project-specs kit's row contributor counts documents and specs through `DocumentCounter`
+- `cpt-studio-component-artifact-ingest` — the project-git kit's row contributor counts findings and reads pull requests and events through `ArtifactCounter` and `RowSignalSource`
+- `cpt-studio-component-kits` — the project-lifecycle kit's row contributor reads the phases through `ProjectPhases`
 - `cpt-studio-component-user` — reads the roster through `OrganizationRoster`
 
 #### Projects of an organization
@@ -344,7 +349,7 @@ it exists because the alternative was that composition in every portal.
 | `DELETE` | `/studio-organizations/v1/workspaces?workspace_id=` | Delete a workspace (`people.manage`); `NOT_EMPTY` while it holds projects, unless `cascade=true` | unstable |
 | `DELETE` | `/studio-organizations/v1/projects?project_id=` | Delete a project (`people.manage`): its IDE sessions end, then its tenant; repositories and cluster namespaces stay | unstable |
 | `GET` | `/studio-organizations/v1/capabilities` | Whether a person may create an organization here | stable |
-| `GET` | `/studio-organizations/v1/access-catalogue` | Every privilege id the PDP understands, and the seeded role ladder; no labels | stable |
+| `GET` | `/studio-organizations/v1/access-catalogue` | Every privilege id the PDP understands, the core's and the switched-on kits', and the seeded role ladder; no labels for the core's, the kits' own words for theirs (`kit_privileges`, optional) | stable |
 | `GET` | `/studio-organizations/v1/rollups` | The portfolio, or one workspace or project; every count nullable | stable |
 | `GET` | `/studio-organizations/v1/overview?organization_id=` | One organization for its leaders: needs, spend vs last month, workspaces worst first, money, stuck work, idle people | unstable |
 | `GET` | `/studio-organizations/v1/logo?organization_id=` | Its logo, read as the caller; 404 when none | unstable |
@@ -373,7 +378,8 @@ it exists because the alternative was that composition in every portal.
 | `cpt-studio-component-connector` | `connection_by_id`, `check_owned` | A creation's connections, checked as the caller |
 
 The rollup sources are resolved in the REST phase and each is optional; without
-account-management the rollups answer 503. The overview resolves its other
+account-management the rollups answer 503. The kits' row contributors find
+their counters on the ClientHub when asked. The overview resolves its other
 sources per request, since several publish in their own REST phase.
 
 ### 3.5 External Dependencies

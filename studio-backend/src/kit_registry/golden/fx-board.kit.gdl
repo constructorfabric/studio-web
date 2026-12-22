@@ -1,0 +1,36 @@
+# kit.gdl rendered by Studio from the built-in kit.json and Studio's screens: not an authored kit.gdl.
+# fx-board at 0.0.0-golden, on the builtin shelf. The shape is ADR-0068 §3 (GDL 1.7).
+# Kit type: gears (brings gears).
+gdl_version = "1.7"
+
+kit(
+    slug = "fx-board",
+    name = "Board",
+    version = "0.0.0-golden",
+    description = "An organization's board over its projects' notes: a fixture kit that reads another kit's gear.",
+    publisher = "Fixture",
+    icon = "lucide:layout-dashboard",
+    levels = ["organization"],
+    types = [],
+    tabs = [
+        kit_tab(level = "organization", label = "Board", route = "/fx-board"),
+    ],
+    mcp_tools = [
+        "fx_board_summary",
+    ],
+    requires = [
+        "fx-notes",
+    ],
+    gears = [
+        kit_gear_claim(gear = "studio-fx-board", mcp_tools = ["fx_board_summary"]),
+    ],
+    permissions = permissions(
+        reads = [
+            "GET /studio-fx-notes/v1/notes",
+            "GET /studio-fx-board/v1/summary",
+        ],
+        writes = [],
+        listens = [],
+    ),
+    material = [],
+)

@@ -50,7 +50,7 @@ pub struct Remote<'a> {
 /// What to snapshot and how to name it.
 pub struct Request<'a> {
     pub source: Remote<'a>,
-    /// The vendor's repository as the record names it (`frontend/learn`).
+    /// The vendor's repository as the record names it (`partner/learn`).
     pub source_repository: &'a str,
     /// A branch, a tag or a full commit id.
     pub git_ref: &'a str,
@@ -425,7 +425,7 @@ mod tests {
                 username: "",
                 token: "",
             },
-            source_repository: "frontend/learn",
+            source_repository: "partner/learn",
             git_ref,
             target: Remote {
                 url: dst,
@@ -451,7 +451,7 @@ mod tests {
         let body = sh(target, &["log", "-1", "--format=%B", "main"]);
         assert!(body.starts_with("Learn v1 snapshot"), "{body}");
         assert_eq!(trailer(&body, TRAILER_REF), Some("v1"));
-        assert_eq!(trailer(&body, TRAILER_REPOSITORY), Some("frontend/learn"));
+        assert_eq!(trailer(&body, TRAILER_REPOSITORY), Some("partner/learn"));
         assert_eq!(
             trailer(&body, TRAILER_COMMIT),
             Some(p.source_commit.as_str())

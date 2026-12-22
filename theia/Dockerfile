@@ -669,8 +669,8 @@ ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
 # learn-demo.md, "The IDE session for Learn"), read off that repository:
 # `.nvmrc` 24.22.2 with `engine-strict` and engines `>=24.22.2` (the image's
 # Node 22 is refused), `packageManager: pnpm@10.30.2` through corepack,
-# `@constructor/*` from Nexus (its .npmrc; anonymous from the Constructor
-# network), `constructor-cli` and husky in `prepare`, vitest, and a Claude
+# `@constructor/*` from the company's npm mirror (its .npmrc; anonymous from
+# the company network), `constructor-cli` and husky in `prepare`, vitest, and a Claude
 # Code hook (.claude/hooks/validate-architecture.sh) that pipes through jq.
 #
 # Node 24 goes to /opt/node24 and first on PATH, so every terminal, git hook
@@ -694,7 +694,7 @@ ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
 # bundles tar 7.5.9 and cross-spawn 7.0.6 in dist/node_modules, both CRITICAL
 # in the image scan; 10.34.10 bundles tar 7.5.24 and cross-spawn 7.1.2. Learn
 # still gets its own pin, fetched into the cache on its first `pnpm`.
-# A Nexus token, if one is ever needed, is GLASSHOUSE_NPM_TOKEN in the
+# A mirror token, if one is ever needed, is GLASSHOUSE_NPM_TOKEN in the
 # session's environment, referenced from ~/.npmrc at session start
 # (session-entrypoint); nothing of it is in the image.
 FROM rust AS glasshouse

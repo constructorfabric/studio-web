@@ -38,6 +38,7 @@ vi.mock('../../../../i18n', async () => {
 vi.mock('../../../../shared/useSourcesLoad', () => ({
   useSourcesLoad: (): SourcesLoad => ({
     ...sources.current,
+    syncAbsent: false,
     footer: { sources: 0, specs: 0, openPullRequests: 0 },
     windowDays: 7,
     retry: vi.fn(),

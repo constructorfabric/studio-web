@@ -328,7 +328,7 @@ async fn put_organization_vendor(
 #[toolkit_macros::api_dto(response)]
 pub struct OrganizationCiDto {
     /// What was chosen: `studio` (Studio's own CI on Kubernetes, the default)
-    /// or `gitea-actions` (Gitea's own CI, on the organization's runners).
+    /// or a CI a kit brings (one of `options`).
     pub ci: String,
     /// What is in force: the choice, or `studio` when a kit it needs no
     /// longer applies to the organization.
@@ -345,6 +345,9 @@ pub struct OrganizationCiDto {
 #[toolkit_macros::api_dto(response)]
 pub struct OrganizationCiOptionDto {
     pub ci: String,
+    /// What a person reads for it: Studio's own CI's name, or the one the
+    /// kit that brings it registered.
+    pub label: String,
     /// The kit that must apply to the organization for it, if any.
     pub requires_kit: Option<String>,
     /// Whether it may be chosen now.
@@ -355,7 +358,7 @@ pub struct OrganizationCiOptionDto {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
 pub struct PutOrganizationCiRequest {
-    /// `studio` or `gitea-actions`.
+    /// `studio`, or a CI a kit brings (one of `GET`'s `options`).
     pub ci: String,
 }
 
@@ -369,6 +372,7 @@ fn ci_dto(view: super::ci::CiView) -> OrganizationCiDto {
             .into_iter()
             .map(|o| OrganizationCiOptionDto {
                 ci: o.ci.as_str().to_owned(),
+                label: o.ci.label().to_owned(),
                 requires_kit: o.requires_kit.map(str::to_owned),
                 available: o.available,
             })
@@ -1155,11 +1159,16 @@ async fn delete_project(
 /// the writing side and not on the evaluating side is written into a role and
 /// then carries nothing.
 ///
-/// Identifiers and the ladder are served; LABELS ARE NOT. What a privilege is
-/// called belongs to whoever draws the screen — the portal with i18n has its
-/// own strings, and a backend that shipped English here would be handing it a
-/// second set to ignore. What cannot differ is the set of ids, and that is what
-/// this carries.
+/// Identifiers and the ladder are served; the core's LABELS ARE NOT. What a
+/// core privilege is called belongs to whoever draws the screen — the portal
+/// with i18n has its own strings, and a backend that shipped English here
+/// would be handing it a second set to ignore. What cannot differ is the set
+/// of ids, and that is what this carries. A kit's privilege is the exception:
+/// the portal names no kit, so the kit's own words come with it
+/// (`kit_privileges`), as its screens' labels come from its `kit.json`.
+///
+/// The catalogue and the ladder are composed from the core's privileges and
+/// those the switched-on kits declare (`studio_kit_ports::access::Privilege`).
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct AccessCatalogueDto {
@@ -1168,15 +1177,42 @@ pub struct AccessCatalogueDto {
     pub privileges: Vec<String>,
     /// The role ladder seeded into a fresh organization, as stored.
     pub default_roles: serde_json::Value,
+    /// The privileges among `privileges` a switched-on kit declares, with the
+    /// kit's words for each, in catalogue order. Absent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kit_privileges: Vec<KitPrivilegeDto>,
+}
+
+/// A kit's privilege, as the kit declares it.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitPrivilegeDto {
+    /// The privilege, as `privileges` lists it.
+    pub id: String,
+    /// The kit that declares it, by slug.
+    pub kit: String,
+    /// The group a screen lists it under, in the kit's words.
+    pub group: String,
+    /// What a screen calls it, in the kit's words.
+    pub label: String,
 }
 
 async fn access_catalogue() -> ApiResult<JsonBody<AccessCatalogueDto>> {
     Ok(Json(AccessCatalogueDto {
-        privileges: crate::access_config::PRIVILEGES
-            .iter()
-            .map(|p| (*p).to_string())
+        privileges: crate::access_config::privileges()
+            .into_iter()
+            .map(str::to_owned)
             .collect(),
         default_roles: crate::access_config::default_roles(),
+        kit_privileges: crate::access_config::kit_privileges()
+            .into_iter()
+            .map(|p| KitPrivilegeDto {
+                id: p.id.to_owned(),
+                kit: p.kit.to_owned(),
+                group: p.group.to_owned(),
+                label: p.label.to_owned(),
+            })
+            .collect(),
     }))
 }
 
@@ -1721,13 +1757,12 @@ async fn get_project_status(
             }
         };
         if super::status_view::stale(&state, time::OffsetDateTime::now_utc())
-            && let Err(e) = crate::derived_view::request(
-                &hub,
-                &model_ctx,
-                model_ctx.subject_tenant_id(),
-                &super::status_view::VIEW,
-                id,
-            )
+            && let Err(e) = async {
+                // The status view's run is the core's own, in the
+                // organization the route already read the project's model in.
+                let org = crate::tasks::core_reached(&model_ctx, model_ctx.subject_tenant_id())?;
+                crate::derived_view::request(&hub, &org, &super::status_view::VIEW, id).await
+            }
             .await
         {
             tracing::warn!(project = %id, error = %format!("{e:#}"), "project status: could not queue its recomputation");
@@ -1805,14 +1840,13 @@ pub(super) async fn compute_project_status(
             None => None,
         }
     };
-    let (rollup, read) = tokio::join!(sources.one_project(&ctx, id), reads);
-    let mut read = read.ok_or_else(|| {
+    let (rollup, part) = tokio::join!(sources.one_project(&ctx, id), reads);
+    let part = part.ok_or_else(|| {
         CanonicalError::service_unavailable()
             .with_detail("the organization overview is not available, so nothing can be read")
             .create()
     })?;
     let rollup = rollup.ok_or_else(not_found)?;
-    read.path.repositories = rollup.repos;
     // This project's line of the overview, computed for it alone: building
     // the organization's whole overview for one line took 5.5 s on Dev.
     let health = async {
@@ -1835,8 +1869,8 @@ pub(super) async fn compute_project_status(
         })
     };
     // The kits installed for the project: what each signal and step belongs
-    // to (ADR-0070 §7). Read beside the health; a kit that does not apply
-    // leaves its facts unread-and-unsaid rather than unknown.
+    // to (ADR-0070 §7). Read beside the health; a kit that does not apply is
+    // not asked, so its facts are left unsaid rather than unknown.
     let kits = async {
         match overview.as_ref() {
             Some(overview) => overview.kits(&ctx, id).await,
@@ -1844,94 +1878,45 @@ pub(super) async fn compute_project_status(
         }
     };
     let (health, kits) = tokio::join!(health, kits);
-    let mut unread = Vec::new();
-    for (name, missing, kit) in [
-        ("repositories", read.path.repositories.is_none(), None),
-        (
-            "specs",
-            read.path.specs.is_none(),
-            status::step_kit("types"),
-        ),
-        (
-            "project domain model",
-            read.path.model.is_none(),
-            status::step_kit("model"),
-        ),
-        (
-            "findings",
-            read.path.findings.is_none(),
-            status::step_kit("findings"),
-        ),
-        (
-            "product",
-            read.path.product.is_none(),
-            status::step_kit("product"),
-        ),
-        (
-            "builds",
-            read.path.build.is_none(),
-            status::step_kit("build"),
-        ),
-        (
-            "pull requests",
-            read.pulls.is_none(),
-            status::signal_kit("stuck"),
-        ),
-        (
-            "deployments",
-            read.deployments.is_none(),
-            status::signal_kit("deploy"),
-        ),
-        ("organization health", health.is_none(), None),
-        (
-            "releases",
-            read.delivery.is_none(),
-            crate::project_path::stage_kit("deploy"),
-        ),
-    ] {
-        if missing && kits.has(kit) {
-            unread.push(name.to_string());
-        }
-    }
     // Stages 5-9 as Releases says them; when they could not be read, the
-    // same rules over what this status read itself (the product, the CI
-    // runs), the stages after the build not known.
-    let delivery = read.delivery.take().unwrap_or_else(|| {
-        crate::project_path::delivery_stages(&crate::project_path::DeliveryFacts {
-            product: read.path.product.as_ref(),
-            revision: read.product_revision,
-            check: read.product_check.as_ref(),
-            ci: read.path.build.as_ref(),
+    // same kits' words over what this status read itself (the product, the
+    // CI runs), the stages after the build not known.
+    let delivery = match part.delivery.as_deref() {
+        Some(stages) => stages
+            .iter()
+            .filter_map(crate::project_path::stage_of)
+            .collect(),
+        None => crate::project_path::delivery_stages(&crate::project_path::DeliveryFacts {
+            product: part.product.as_ref(),
+            revision: part.product_revision,
+            check: part.product_check.as_ref(),
+            ci: part.build.as_ref(),
             path: None,
-        })
-    });
-    let facts = status::Facts {
-        specs: rollup.specs.as_ref().map(|s| s.specs),
-        specs_failing: rollup.specs.as_ref().map(|s| s.failing),
-        open_comments: rollup.signals.as_ref().and_then(|s| s.open_comments),
-        pulls: read.pulls,
-        deployments: read.deployments,
-        health,
-        // Comment threads waiting on the caller are read in the IDE's
-        // sessions, which the server does not walk; the rollup's unanswered
-        // threads stand in for them.
-        waiting_on_me: None,
-        path: Some(read.path),
+        }),
     };
-    let path = facts
-        .path
-        .as_ref()
-        .map(|p| status::project_path_for(p, &kits))
-        .unwrap_or_default();
+    // What every kit's words read: the kits' facts, the project's row as the
+    // kits filled it, and its line of the organization's health. Comment
+    // threads waiting on the caller are read in the IDE's sessions, which
+    // the server does not walk; the row's unanswered threads stand in for
+    // them.
+    let facts = status::Facts {
+        repositories: rollup.repos,
+        // Which repositories a sync read needs their graph nodes matched to
+        // the config by connection and path; not read here.
+        synced: None,
+        kits: status::StatusFacts {
+            part,
+            row: Some(rollup.part()),
+            health,
+            waiting_on_me: None,
+        },
+    };
+    let unread = status::unread_for(&facts, &kits);
+    let path = status::project_path_for(&facts, &kits);
     let signals = status::project_signals_for(&facts, &kits);
     let verdict = status::project_verdict(&signals, Some(&path));
     let next = status::next_step(&path).map(|s| s.id.to_string());
-    let path_facts = facts.path.clone().unwrap_or_default();
-    let stages = crate::project_path::join(
-        crate::project_path::upstream(&path, &path_facts),
-        delivery,
-        &kits,
-    );
+    let stages = crate::project_path::join(crate::project_path::upstream(&path), delivery, &kits);
     Ok(ProjectStatusDto {
         stages: crate::project_path::stages_dto(&stages),
         project_id: id.to_string(),
@@ -1959,7 +1944,7 @@ pub(super) async fn compute_project_status(
                 step: s.id.to_string(),
                 title: s.title.to_string(),
                 state: s.state.as_str().to_string(),
-                flow: status::flow_state(s, &path_facts).to_string(),
+                flow: status::flow_state(s).to_string(),
                 status: s.status.clone(),
                 tab: s.tab.to_string(),
                 action: s.action.to_string(),
@@ -2210,9 +2195,8 @@ pub fn register_routes(
         .summary("Where an organization's builds and pipelines run")
         .description(
             "ADR-0090: `studio` (the default: Studio's own CI on Kubernetes, the BuildKit \
-             build Job) or `gitea-actions` (Gitea's own CI, on the organization's Gitea \
-             runners; needs the Gitea kit). `effective_ci` is `studio` while a kit the \
-             choice needs does not apply; `build_on` is the build configuration's default \
+             build Job) or a CI a kit brings, which needs that kit. `effective_ci` is \
+             `studio` while a kit the choice needs does not apply; `build_on` is the build configuration's default \
              (ADR-0089); `options` says which values may be chosen. Anyone who reaches the \
              organization may read it. 404 for an organization the caller does not reach.",
         )
@@ -2236,11 +2220,12 @@ pub fn register_routes(
         .operation_id("studio_organizations.update_organization_ci")
         .summary("Choose where an organization's builds and pipelines run")
         .description(
-            "ADR-0090: `ci` is `studio` or `gitea-actions`. Whoever administers the \
-             organization's builds (its owner, a role with `environment.manage`) or a \
-             platform administrator; 403 `ORG_ADMIN_REQUIRED` otherwise. `gitea-actions` \
-             is refused with 400 `KIT_NOT_INSTALLED` unless the Gitea kit applies to the \
-             organization. Answers the organization's CI as it now reads.",
+            "ADR-0090: `ci` is `studio` or a CI a kit brings (`GET` lists them in \
+             `options`). Whoever administers the organization's builds (its owner, a role \
+             with `environment.manage`) or a platform administrator; 403 \
+             `ORG_ADMIN_REQUIRED` otherwise. A kit's CI is refused with 400 \
+             `KIT_NOT_INSTALLED` unless its kit applies to the organization. Answers the \
+             organization's CI as it now reads.",
         )
         .tag("StudioOrganizations")
         .authenticated()
@@ -2623,9 +2608,11 @@ The prototype kept its own copy of both, under \
              made them — a privilege named where the document is WRITTEN but not where it is \
              READ goes into a role and carries nothing, silently.
 
-Labels are deliberately \
-             absent: what a privilege is called belongs to whoever draws the screen. What \
-             cannot differ between them is the set of identifiers.",
+Labels of the core's \
+             privileges are deliberately absent: what a privilege is called belongs to whoever \
+             draws the screen. What cannot differ between them is the set of identifiers. A \
+             privilege a switched-on kit declares comes with the kit's own words \
+             (`kit_privileges`).",
         )
         .tag("StudioOrganizations")
         .authenticated()
@@ -2729,12 +2716,15 @@ Labels are deliberately \
              by day (7d) or Monday week.
 
              Studio's part is the spend (null unless the caller holds `cost.view`; people's \
-             own keys never count), per bucket and per workspace. Insight's part is git, CI \
-             and task figures for the repositories the scope's projects are made of, built \
-             and aggregated on the server; `insight.state` says when there is none and why \
-             (`unconfigured`, `unreachable`, `failed`, `absent`, `no_repositories`), and \
-             the Studio part answers regardless. 404 when the organization is not the \
-             caller's, or the workspace or project is not in it.",
+             own keys never count), per bucket and per workspace. The part of the kit that \
+             analyses repositories is git, CI and task figures for the repositories the \
+             scope's projects are made of, built and aggregated on the server; \
+             `repository_metrics.state` says when there is none and why (`unconfigured`, \
+             `unreachable`, `failed`, `absent`, `no_repositories`), and the Studio part \
+             answers regardless. `insight` is the same as `repository_metrics`, under its \
+             old name: deprecated, emitted for one release and removed after 2027-02-01. \
+             404 when the organization is not the caller's, or the workspace or project is \
+             not in it.",
         )
         .tag("StudioOrganizations")
         .authenticated()

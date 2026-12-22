@@ -331,7 +331,7 @@ impl DeliveryTask {
             // never grow it.
             return TaskOutcome::Failed(format!(
                 "studio-notify: this build cannot notify the IDE for workspace {workspace_id} \
-                 — it was compiled without the `theia-bridge` feature"
+                 — it was compiled without the IDE's bridge"
             ));
         }
         let editor = match self.hub.get::<dyn IdeBridge>() {

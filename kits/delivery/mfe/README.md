@@ -14,6 +14,15 @@ parts, and reads `studio-kits`' `GET /installed-kits` so that Infrastructure's
 "Add a place › Constructor Research" sends an organization without the kit to
 its Kits.
 
+Its third entry, `./connectionUsesLifecycle` (`src/connectionUsesLifecycle.tsx`,
+`src/screens/connection-uses/`, `src/model/connection-uses.ts`), is the
+delivery kit's section of Admin › Connections, a contribution to the shell's
+`admin.connections.content` slot: which environments deploy with each of the
+organization's clusters and registries, below the connections list. It reads
+`GET /environments` and the organization's connections, again each time the
+screen says its list changed (a connection added, edited or removed:
+`useKitContentChanges`), and is drawn only where the kit is installed.
+
 - `src/model/` — the prototype's pure models, unchanged, with their test
   suites: `environments.ts` (form rules, places, readiness, deploy states),
   `releases.ts` (the ladder, what runs where) with what it imports

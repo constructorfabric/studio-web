@@ -227,6 +227,9 @@ pub struct AgentGuard {
     /// nobody can be shown to hold one, and asking is refused.
     pub authority: Option<Arc<dyn studio_kit_ports::org::OrgAuthority>>,
     pub audit: Option<studio_kit_ports::audit::Audit>,
+    /// Where the core's check is (`reach::TenantReach`): the project a
+    /// question is noted in is the one it proves the caller reaches.
+    pub hub: Arc<toolkit::client_hub::ClientHub>,
 }
 
 /// Somebody asked a session's agent: noted, never the question (ADR-0092
@@ -248,6 +251,23 @@ inventory::submit! {
 const ASK_PRIVILEGE: &str = "session.open";
 /// To let it change the session's files as well.
 const WRITE_PRIVILEGE: &str = "document.edit";
+
+// The kit declares the privileges its gears ask (ADR-0079 §4), this one as
+// the Specs kit does: the core offers it, and seeds a fresh organization's
+// roles with it, while either kit is on. `session.open` is the core's.
+inventory::submit! {
+    studio_kit_ports::access::Privilege {
+        kit: "ide",
+        id: WRITE_PRIVILEGE,
+        order: 510,
+        roles: &[
+            studio_kit_ports::access::SeededRole::Admin,
+            studio_kit_ports::access::SeededRole::Editor,
+        ],
+        group: "Documents",
+        label: "Edit documents",
+    }
+}
 
 /// May the caller ask, and with `write` let the agent change files? On an
 /// organization on the roles model the privileges are needed; on the tenant
@@ -333,9 +353,16 @@ async fn start_agent_run(
         .await?;
     // Who asked, where, and how: never the question, which may quote code.
     if let Some(audit) = &guard.audit {
+        // Noted in the project the core proves the caller reaches, not in the
+        // one the request names; failing that, in the caller's own tenant.
+        let tenant = match studio_kit_ports::reach::reach(&guard.hub, &ctx, query.project_id).await
+        {
+            Ok(project) => project.tenant(),
+            Err(_) => ctx.subject_tenant_id(),
+        };
         let event = agent_asked(
             &ctx,
-            query.project_id,
+            tenant,
             &run.run_id,
             sandbox,
             request.thread_id.as_deref(),
@@ -350,13 +377,13 @@ async fn start_agent_run(
 /// the question, which may quote code.
 fn agent_asked(
     ctx: &SecurityContext,
-    project: Uuid,
+    tenant: Uuid,
     run_id: &str,
     sandbox: &str,
     thread_id: Option<&str>,
     prompt_chars: usize,
 ) -> studio_kit_ports::audit::AuditEvent {
-    studio_kit_ports::audit::AuditEvent::new(ctx, project, "studio-theia", IDE_AGENT_ASKED)
+    studio_kit_ports::audit::AuditEvent::new(ctx, tenant, "studio-theia", IDE_AGENT_ASKED)
         .on(run_id)
         .with(serde_json::json!({
             "sandbox": sandbox,
@@ -478,8 +505,8 @@ async fn ingest_events(
     // (tenant, workspace). This — not the request body — is the source of truth
     // for who the event belongs to, so a forged `session.workspaceId` cannot
     // cross-tenant a forwarded event.
-    let identity = match service.token_resolver().resolve_token(presented).await {
-        Ok(Some(identity)) => identity,
+    let (identity, within) = match service.token_resolver().reach_token(presented).await {
+        Ok(Some(found)) => found,
         Ok(None) => return StatusCode::UNAUTHORIZED,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE,
     };
@@ -488,7 +515,13 @@ async fn ingest_events(
     // identity below is its input either way.
     service
         .sink()
-        .accept(forwarded(&identity, "container", protocol, &payload))
+        .accept(forwarded(
+            &identity,
+            within,
+            "container",
+            protocol,
+            &payload,
+        ))
         .await;
     StatusCode::ACCEPTED
 }
@@ -515,12 +548,14 @@ fn presented_token(headers: &HeaderMap) -> Option<(&str, u8)> {
 /// credential's answer, not the body's.
 fn forwarded(
     identity: &SessionIdentity,
+    within: Option<studio_kit_ports::reach::Reached>,
     runtime: &'static str,
     protocol: u8,
     payload: &serde_json::Value,
 ) -> TheiaForwardedEvent {
     TheiaForwardedEvent {
         tenant_id: identity.tenant_id,
+        within,
         workspace_id: identity.workspace_id,
         session_id: identity.session_id,
         runtime,
@@ -576,9 +611,10 @@ async fn ingest_desktop_events(
 ) -> ApiResult<StatusCode> {
     let service = service.ok_or_else(bridge_disabled)?;
     let identity = own_desktop(&service, &ctx, desktop_session_id).await?;
+    let within = service.desktops().reach_desktop(&ctx, &identity).await;
     service
         .sink()
-        .accept(forwarded(&identity, "desktop", 1, &payload))
+        .accept(forwarded(&identity, within, "desktop", 1, &payload))
         .await;
     Ok(StatusCode::ACCEPTED)
 }
@@ -1017,6 +1053,7 @@ mod tests {
         AgentGuard {
             authority,
             audit: None,
+            hub: Arc::new(toolkit::client_hub::ClientHub::new()),
         }
     }
 
@@ -1061,7 +1098,7 @@ mod tests {
             "sequence": 7,
             "event": { "operationId": "op-1" },
         });
-        let event = forwarded(&identity, "desktop", 1, &envelope);
+        let event = forwarded(&identity, None, "desktop", 1, &envelope);
         assert_eq!(event.workspace_id, identity.workspace_id);
         assert_eq!(event.tenant_id, identity.tenant_id);
         assert_eq!(event.session_id, identity.session_id);
@@ -1070,7 +1107,7 @@ mod tests {
         assert_eq!(event.sequence, Some(7));
         assert_eq!(event.payload, json!({ "operationId": "op-1" }));
 
-        let bare = forwarded(&identity, "container", 1, &json!({}));
+        let bare = forwarded(&identity, None, "container", 1, &json!({}));
         assert_eq!(bare.kind, "unknown");
         assert_eq!(bare.sequence, None);
         assert_eq!(bare.payload, serde_json::Value::Null);
@@ -1122,6 +1159,7 @@ mod tests {
         };
         let event = forwarded(
             &identity,
+            None,
             "container",
             2,
             &json!({ "kind": "open-artifact", "payload": { "kind": "component", "ref": "x" } }),

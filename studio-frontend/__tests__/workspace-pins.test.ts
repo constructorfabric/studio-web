@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { listMfePackages } from '../scripts/lib/kits-layout.mjs';
+import { listKitLibraries, listMfePackages } from '../scripts/lib/kits-layout.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** The root package itself, linked into the workspaces through `overrides`: not a pin. */
@@ -29,8 +29,9 @@ function pinsOf(manifest: Manifest): Map<string, string> {
 }
 
 const rootPins = pinsOf(readManifest(ROOT));
-// src-app/mfe_packages/* and a kit's ../kits/<slug>/mfe: the package.json workspaces.
-const workspaces = listMfePackages(ROOT).map((p) => p.dir);
+// The package.json workspaces: every MFE package (listMfePackages) and every
+// kit library package (listKitLibraries), each by its name.
+const workspaces = [...listMfePackages(ROOT), ...listKitLibraries(ROOT)];
 
 describe('workspace pins', () => {
   it('reads the root pins and the workspaces', () => {
@@ -38,7 +39,7 @@ describe('workspace pins', () => {
     expect(workspaces.length).toBeGreaterThan(0);
   });
 
-  it.each(workspaces.map((dir) => [path.basename(dir), dir]))(
+  it.each(workspaces.map(({ name, dir }) => [name, dir]))(
     '%s pins every shared runtime package as the root does',
     (_name, dir) => {
       const manifest = readManifest(dir);

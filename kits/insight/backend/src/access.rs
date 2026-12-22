@@ -165,9 +165,24 @@ impl Access {
                 .with_detail("the organization's members cannot be read in this deployment")
                 .create());
         };
+        // The core's proof that the caller reaches the organization: the
+        // roster and the aliases answer within it.
+        let reached = match studio_kit_ports::reach::reach(&self.hub, ctx, org).await {
+            Ok(reached) => reached,
+            Err(studio_kit_ports::reach::NotReached::Refused(_)) => {
+                return Err(InsightApiError::permission_denied()
+                    .with_reason(PEOPLE_VIEW_REQUIRED)
+                    .create());
+            }
+            Err(studio_kit_ports::reach::NotReached::Unavailable(why)) => {
+                return Err(CanonicalError::service_unavailable()
+                    .with_detail(why)
+                    .create());
+            }
+        };
         let unreadable = |e: anyhow::Error| CanonicalError::internal(format!("{e:#}")).create();
         let members: Vec<String> = roster
-            .active_members(org)
+            .active_members(&reached)
             .await
             .map_err(unreadable)?
             .into_iter()
@@ -176,7 +191,7 @@ impl Access {
         let mut held = BTreeSet::new();
         for kind in GIT_KINDS {
             let by_person = aliases
-                .confirmed_identities(kind, &members)
+                .confirmed_identities(&reached, kind, &members)
                 .await
                 .map_err(unreadable)?;
             held.extend(by_person.into_values().flatten());

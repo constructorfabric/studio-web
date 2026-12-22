@@ -17,6 +17,8 @@ use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use crate::reach::Reached;
+
 /// One capability of a workspace's vocabulary, as a reader matches it: its
 /// key and label, the words and contracts that point at it, and whether it
 /// is answered by where the product runs rather than by a gear.
@@ -157,4 +159,26 @@ pub trait MappingDecisionStore: Send + Sync + 'static {
         ctx: &SecurityContext,
         scope: &str,
     ) -> anyhow::Result<Vec<(String, serde_json::Value)>>;
+}
+
+/// The capability vocabulary an organization publishes -- the platform's,
+/// with the organization's own over it -- for a gear that bounds a model's
+/// suggestion by it, so a suggested capability is always one of these keys
+/// (the components catalogue's registry, ADR-0041 P4). A contract between
+/// kits (ADR-0079 Amendment 4): answered on the ClientHub by the kit that
+/// keeps the vocabulary (the Specs kit's studio-documents); without it there
+/// is no vocabulary, and a suggestion names no capability.
+#[async_trait]
+pub trait CapabilityVocabulary: Send + Sync + 'static {
+    /// The organization's effective vocabulary, read as the caller of
+    /// `organization`, the core's proof that it reaches the organization
+    /// (ADR-0079 Amendment 3).
+    async fn organization_vocabulary(
+        &self,
+        organization: &Reached,
+    ) -> anyhow::Result<Vec<CapabilityWords>>;
+
+    /// The platform's built-in vocabulary: what bounds a suggestion when the
+    /// organization's cannot be read.
+    fn builtin_vocabulary(&self) -> Vec<CapabilityWords>;
 }

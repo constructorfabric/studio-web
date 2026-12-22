@@ -50,7 +50,7 @@ export const OverlayDialog: React.FC = () => {
   const openExtension = mounted[0];
   const openExtensionId = openExtension?.id;
   const visible = Boolean(openExtensionId);
-  const label = screenLabel(openExtension?.presentation?.label) || undefined;
+  const label = screenLabel(openExtension?.presentation) || undefined;
 
   const close = useCallback(() => {
     if (!openExtensionId) return;

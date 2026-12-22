@@ -18,11 +18,13 @@ vi.mock('@gears-frontx/react', () => ({
 
 const { authShared } = vi.hoisted(() => ({ authShared: vi.fn(() => 'auth-shared-plugin') }));
 vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
+vi.mock('./api/ProfileKeysApiService', () => ({ ProfileKeysApiService: class ProfileKeysApiService {} }));
 
 describe('assistant-mfe init', () => {
-  it('builds the app with the shared session', async () => {
+  it('registers the profile keys client and builds the app with the shared session', async () => {
     const module = await import('./init');
-    expect(register).not.toHaveBeenCalled();
+    const { ProfileKeysApiService } = await import('./api/ProfileKeysApiService');
+    expect(register.mock.calls).toEqual([[ProfileKeysApiService]]);
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(use.mock.calls).toEqual([['i18n-plugin'], ['query-cache-shared-plugin'], ['auth-shared-plugin']]);
     expect(module.mfeApp).toEqual({ id: 'assistant-mfe-app' });

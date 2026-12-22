@@ -185,12 +185,12 @@ mod tests {
     fn a_chained_id_is_one_well_formed_segment_onto_its_base() {
         let base = project_type_id();
         assert!(is_chained_onto(
-            &format!("{base}cf.studio.kit_mna.project.v1~"),
+            &format!("{base}cf.studio.kit_fx_deal.project.v1~"),
             &base
         ));
         // Six tokens: the GTS parser refuses it.
         assert!(!is_chained_onto(
-            &format!("{base}cf.studio.kit.mna.project.v1~"),
+            &format!("{base}cf.studio.kit.fx_deal.project.v1~"),
             &base
         ));
         assert!(!is_chained_onto(&base, &base));
@@ -208,7 +208,7 @@ mod tests {
     fn a_type_id_is_a_project_by_its_chain_prefix() {
         assert!(is_project_type_id("gts.cf.studio.domain.project.v1~"));
         assert!(is_project_type_id(
-            "gts.cf.studio.domain.project.v1~cf.studio.kit_mna.project.v1~"
+            "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_deal.project.v1~"
         ));
         assert!(!is_project_type_id("gts.cf.studio.domain.workspace.v1~"));
         assert!(!is_project_type_id("gts.cf.studio.domain.project_note.v1~"));

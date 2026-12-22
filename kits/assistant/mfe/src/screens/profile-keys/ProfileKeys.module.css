@@ -1,0 +1,63 @@
+/*
+ * The profile's model keys over ui-kit semantic tokens, inside Profile ›
+ * Your connections. No Tailwind: inside the shadow root the re-anchored kit
+ * tokens shadow the shell's HSL triplets. Drawn as the profile's own rows.
+ */
+
+.root {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
+  color: var(--foreground);
+}
+
+/* The kit's theme.css paints `[data-theme]`; the card around it keeps its own. */
+.root[data-theme] {
+  background: transparent;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rows > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.rows > li:last-child {
+  border-bottom: 0;
+}
+
+.name {
+  font-weight: 500;
+}
+
+.sub {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.mono {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.75rem;
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: 0.875rem;
+}

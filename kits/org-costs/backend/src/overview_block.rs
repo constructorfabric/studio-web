@@ -82,7 +82,7 @@ pub fn subjects_of(members: &[RosterMember]) -> HashMap<String, String> {
 /// active member signs in with, `""` for a session (nobody in particular).
 pub fn owner_of(fact: &Fact, subjects: &HashMap<String, String>) -> String {
     match (fact.kind, fact.person) {
-        (FactKind::Session, _) | (_, None) => String::new(),
+        (FactKind::Session | FactKind::Ci, _) | (_, None) => String::new(),
         (_, Some(subject)) => subjects
             .get(&subject.to_string())
             .cloned()
@@ -245,18 +245,23 @@ impl BlockSource for SpendBlock {
         let org = at.organization;
         let w = at.windows;
         let read: SpendRead = if usage.may_view(ctx, org).await {
-            let (current, previous, month) = tokio::join!(
-                usage.usage(ctx, org, w.current.from, w.current.to),
-                usage.usage(ctx, org, w.previous.from, w.previous.to),
-                usage.usage(ctx, org, w.month.from, w.month.to),
-            );
-            Some(match (current, previous, month) {
-                (Ok(current), Ok(previous), Ok(month)) => Ok(Spend {
-                    current,
-                    previous,
-                    month,
-                }),
-                (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => Err(format!("{e:#}")),
+            // One read of the three periods: the tree walked and each place
+            // reached once.
+            let periods = [
+                (w.current.from, w.current.to),
+                (w.previous.from, w.previous.to),
+                (w.month.from, w.month.to),
+            ];
+            Some(match usage.usages(ctx, org, &periods).await {
+                Ok(read) => match <[PricedUsage; 3]>::try_from(read) {
+                    Ok([current, previous, month]) => Ok(Spend {
+                        current,
+                        previous,
+                        month,
+                    }),
+                    Err(read) => Err(format!("{} periods read of 3", read.len())),
+                },
+                Err(e) => Err(format!("{e:#}")),
             })
         } else {
             None

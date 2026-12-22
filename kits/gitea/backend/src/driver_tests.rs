@@ -409,29 +409,101 @@ async fn a_repository_that_exists_is_gitea_s_conflict() {
 }
 
 #[tokio::test]
-async fn issues_and_pull_requests_are_none_rather_than_a_failed_sync() {
-    let (base, seen) = fake(|_| None).await;
+async fn review_host_checks_revision_and_protection() {
+    use studio_kit_ports::pull::ReviewHost;
+    let (base, seen) = fake(|c| match c.path.as_str() {
+        "/api/v1/repos/org/demo/pulls/4/merge" => Some((
+            403,
+            vec![],
+            json!({"message":"approval required"}).to_string(),
+        )),
+        "/api/v1/repos/org/demo/pulls/4/reviews" => ok(json!({})),
+        "/api/v1/repos/org/demo/issues/4/comments" => ok(json!({})),
+        _ => ok(json!([{"context":"build","state":"success"}])),
+    })
+    .await;
     let d = driver();
     let a = auth(&base);
-    // The core's `list_issue_page` reads this, and stops: an empty page.
+    let sha = "c".repeat(40);
+    assert_eq!(
+        d.commit_statuses(&a, "org/demo", &sha).await.unwrap()[0]["state"],
+        "success"
+    );
+    d.submit_review(&a, "org/demo", 4, &sha, "approve", "")
+        .await
+        .unwrap();
+    d.comment(&a, "org/demo", 4, "ready").await.unwrap();
     assert!(
-        d.list_issues(&a, "glasshouse/learn", None, 1, 50)
+        d.merge(&a, "org/demo", 4, &sha, "merge")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("approval required")
+    );
+    assert_eq!(calls(&seen)[1].body["event"], "APPROVED");
+    assert_eq!(calls(&seen)[3].body["head_commit_id"], sha);
+    assert_eq!(calls(&seen)[3].body["force_merge"], false);
+}
+#[tokio::test]
+async fn syncs_items_files_and_reviews() {
+    let (base,seen)=fake(|c|{
+if c.query.contains("page=2"){return ok(json!([]))}
+if c.path.ends_with("/files"){return ok(json!([{"filename":"README.md"}]))}
+if c.path.ends_with("/comments"){return ok(json!([{"id":1,"body":"note"}]))}
+if c.path.ends_with("/reviews"){return ok(json!([{"id":1,"state":"APPROVED"}]))}
+ok(json!([{"id":7,"number":4,"title":"work","state":"closed","merged":true,"updated_at":"2026-01-01T00:00:00Z","head":{"ref":"topic","sha":"abc"},"requested_reviewers":[{"login":"reader"}]}]))
+}).await;
+    let d = driver();
+    let a = auth(&base);
+    let repo = "org/demo";
+    let p = d
+        .list_pull_requests(&a, repo, Some("2026-01-01T00:00:00Z"), 1, 150)
+        .await
+        .unwrap();
+    assert_eq!(p[0].state, "merged");
+    assert_eq!(p[0].requested_reviewers, ["reader"]);
+    assert!(calls(&seen)[0].query.contains("limit=100"));
+    assert!(
+        d.list_pull_requests(&a, repo, Some("2026-01-02T00:00:00Z"), 1, 50)
             .await
             .unwrap()
             .is_empty()
     );
+    assert_eq!(
+        d.list_issues(&a, repo, None, 1, 50).await.unwrap()[0].number,
+        4
+    );
+    assert_eq!(
+        d.pull_request_files(&a, repo, 4).await.unwrap(),
+        ["README.md"]
+    );
+    let notes = d.list_item_comments(&a, repo, None, true, 4).await.unwrap();
+    assert_eq!(notes.len(), 2);
+    assert_ne!(notes[0].id, notes[1].id);
+}
+#[tokio::test]
+async fn shares_once_and_creates_an_issue() {
+    let (base,seen)=fake(|c|{
+if c.method==Method::POST{return ok(json!({"number":5}))}
+ok(json!([{"id":7,"number":4,"title":"work","state":"open","head":{"ref":"topic","repo":{"full_name":"org/demo"}},"base":{"ref":"main"}}]))
+}).await;
+    let d = driver();
+    let a = auth(&base);
+    assert!(d.supports_pull_requests());
     assert!(
-        d.list_pull_requests(&a, "glasshouse/learn", None, 1, 50)
+        !d.open_pull_request(&a, "org/demo", "topic", "main", "work", None)
             .await
             .unwrap()
-            .is_empty()
+            .created
     );
-    assert!(
-        calls(&seen).is_empty(),
-        "nothing is asked of Gitea for them"
+    assert_eq!(
+        d.create_issue(&a, "org/demo", "bug", "details", &[])
+            .await
+            .unwrap()
+            .number,
+        5
     );
-    // That it offers no pull request is the core contract's default
-    // (`supports_pull_requests`), held by the core's test of `KitGitHost`.
+    assert_eq!(calls(&seen).len(), 2);
 }
 
 /* ── The CI half: Gitea Actions (ADR-0090), on Gitea 28.4's replies ── */
@@ -927,4 +999,46 @@ async fn the_stand_gitea_answers_every_call_a_source_and_a_snapshot_make() {
         .await
         .unwrap();
     }
+}
+
+#[tokio::test]
+async fn ci_run_requires_the_blob_recorded_by_studio() {
+    use studio_kit_ports::ci::{CiHost, Proposal, Run};
+    let (base,_)=fake(|c|match c.path.as_str(){
+ "/api/v1/repos/acme/shop/actions/runs/12"=>ok(json!({"id":12,"path":"build.yml@refs/heads/main","head_sha":"abc","event":"workflow_dispatch","status":"completed","conclusion":"success"})),
+ "/api/v1/repos/acme/shop/contents/.gitea/workflows/build.yml"=>ok(json!({"type":"file","encoding":"base64","sha":"recorded","content":"YWJj"})),
+ _=>None
+ }).await;
+    let mut run = Run {
+        proposal: Proposal {
+            repo: "acme/shop".into(),
+            product: "shop".into(),
+            path: ".gitea/workflows/build.yml".into(),
+            blob: "recorded".into(),
+            runner_prefix: None,
+        },
+        id: 12,
+        sha: "abc".into(),
+        build: "build".into(),
+        tenant: uuid::Uuid::nil(),
+        connection: uuid::Uuid::nil(),
+    };
+    let d = driver();
+    assert_eq!(d.verified(&auth(&base), &run).await.unwrap(), Some(true));
+    run.proposal.blob = "different".into();
+    assert!(d.verified(&auth(&base), &run).await.is_err());
+}
+
+/// A Gitea is the installation's own: gitea.com unless an address is given,
+/// under a git host's address rule (any public host; plain http only where a
+/// stand lists it). The rule itself is the port's, and how the core forwards
+/// a kit's driver is the core's test on a fixture host.
+#[test]
+fn a_gitea_is_self_hosted_with_gitea_com_by_default() {
+    let d = driver();
+    assert_eq!(d.default_base_url(), "https://gitea.com");
+    assert_eq!(
+        d.base_url_rule(),
+        studio_kit_ports::connectors::HostRule::GitHost
+    );
 }

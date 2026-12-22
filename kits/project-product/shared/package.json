@@ -1,0 +1,31 @@
+{
+  "name": "@constructor-studio/project-product-shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The project-product kit's assembly client its micro-frontends and the gears-matcher kit's share: the Assembly API and its types. Not a micro-frontend.",
+  "exports": {
+    "./assembly": "./src/assembly/AssemblyApiService.ts",
+    "./assembly/types": "./src/assembly/assemblyTypes.ts"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test": "npm run test:unit",
+    "test:unit": "vitest --run --passWithNoTests=false"
+  },
+  "dependencies": {
+    "@constructor-studio/mfe-shared": "0.1.0",
+    "@gears-frontx/react": "0.2.0-alpha.15"
+  },
+  "devDependencies": {
+    "@constructor-studio/shell-sdk": "0.2.0",
+    "@testing-library/react": "16.3.2",
+    "@types/react": "19.2.18",
+    "@vitejs/plugin-react": "4.3.4",
+    "jsdom": "26.1.0",
+    "react-dom": "19.2.4",
+    "typescript": "5.4.2",
+    "vite": "6.4.3",
+    "vitest": "4.1.4"
+  }
+}

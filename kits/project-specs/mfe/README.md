@@ -1,8 +1,16 @@
-# document-types-mfe — Workspace › Document types
+# document-types-mfe — the Specs kit's screens
 
-The Specs kit's screen, in the kit's own folder (`kits/project-specs/mfe`,
+The Specs kit's MFE, in the kit's own folder (`kits/project-specs/mfe`,
 issue #1201): it imports only the shell SDK's packages and builds and tests
-with the shell SDK's helpers.
+with the shell SDK's helpers. Two entries, one realm each:
+
+- `main` (`./lifecycle`): Workspace › Document types;
+- `specs` (`./specs`): Project › Specs, carried out of the project frame
+  (projects-mfe). Its extension keeps its id
+  (`…constructor_studio.projects.sections.specs.v1`), its route
+  `/projects/specs` and its section `specs`.
+
+## Workspace › Document types
 
 Templates, section checklists and rules for the documents of every project in
 a workspace. Carried over from the prototype (ADR-0069 §5) into the built-in
@@ -15,3 +23,36 @@ kit `project-specs` (ADR-0068 §7).
   analyser's accepted type keys.
 - `src/screens/document-types/DocumentTypesScreen.tsx` — the list and the
   editor.
+
+## Project › Specs
+
+The project's specifications, their types and their quality (Check), the
+automatic pipeline, and Upload documents. A link straight to
+`/projects/specs` mounts this entry alone, without the project frame, so
+everything the tab needs is in this realm.
+
+- `src/SpecsRoot.tsx` — the root: it sets the realm's scope
+  (`src/scope.ts`, mfe-shared's `createProjectScope()`) from the host's
+  project and organization, says how a check and an upload went
+  (`useSpecsCheckToasts`, the kit's shared `useUploadToasts`), reads the
+  project's name, and draws the tab in `ProjectPage` with its header actions.
+- `src/init.ts` — registers the Specs slices (`specsScope`, `specsFilter`,
+  `typeDecision`, `specsCheck`) and the kit's shared `documentUploadSlice`
+  (`@constructor-studio/project-specs-shared/documents/upload`), the
+  upload's effects on the scope. The Specs slices start over when the scope
+  opens another project (`effects/specsScopeEffects.ts`), as they did on the
+  frame's `openProject`; the root draws the list only once they have.
+- `src/screens/specs/` — the section, its table and columns, the type cell,
+  Confirm and Check, the pipeline strip; `PlaceholderSection` is a copy of
+  the frame's.
+- `src/shared/useSpecsLoad.tsx` — the table's `load` over `spec-rows`.
+- What the tab asks of other realms goes through the shell: a spec opens
+  through `context.artifact.open`, a toast through `shell.notification.show`,
+  and an empty list's Connect source opens the frame's overlay with
+  `openOverlay` (mfe-shared's `STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT`).
+- From the frame's Sources, "Open specs" leaves the source in the shared
+  query cache (the kit's shared `documents/specs-handoff`) and opens this tab with
+  the shell's `screen.open`; the list seeds its search and filter from it.
+- Dictionary: `screen.specs.main` (`src/screens/specs/i18n`, English, Russian
+  and Arabic), with the frame's words its root needs (`section_specs`,
+  `error_title`, `error_hint`).

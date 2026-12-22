@@ -11,7 +11,8 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-product`. The product-level
 view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/product/`](../../studio-backend/src/product/).
+[`kits/project-product/backend/src/product/`](../../kits/project-product/backend/src/product/),
+the Project product kit's crate.
 
 ## Table of Contents
 
@@ -93,7 +94,7 @@ as a hint: a `stable` gear that runs nowhere, and an `experimental` (or
 | Writing | Repository creation and gear scaffolding | `scaffold.rs`, `skeleton.rs` |
 | Engine | Gearbox CLI over a corpus checkout | `gearbox.rs` |
 | Port | The engine and a project's gear repository, for other gears | `port.rs`, `sdk.rs` |
-| Storage | `project_gear_repo` and `project_product` nodes | the catalogue graph (`crate::catalog_graph`): graph-storage through `GraphSink`, `MemorySink` without the `graph` feature |
+| Storage | `project_gear_repo` and `project_product` nodes | the catalogue graph (the core's, reached through `studio_kit_ports::catalog_graph`): graph-storage through `GraphSink`, `MemorySink` without the `graph` feature |
 
 ## 2. Principles & Constraints
 
@@ -132,7 +133,10 @@ Previews, the engine catalogue, extension points, completion, repository facts
 and the corpus relay need `STUDIO_GEARBOX_WORKDIR`. The corpus is the
 platform's gears (ADR-0042), read from the platform's **gear repositories**
 (ADR-0046): connections of the `gear-repository` kind held by the root tenant,
-in the order they were added (`gear_roots.rs`). Each is checked out at
+in the order they were added (`gear_roots.rs`). The core reads that list as
+the platform (`Repositories::platform_gear_repositories`, ADR-0079
+Amendment 4); the gear never acts in the root. An organization's own are
+read on the core's proof that the caller reaches it. Each is checked out at
 `gearbox-roots/<key>/<source id>` under the engine's working directory -- the
 key a hash of its URL and ref, so the same repository connected by the
 platform and by an organization is one clone, each directory behind its own
@@ -616,4 +620,4 @@ What is not done yet:
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md) — `cpt-studio-fr-gear-scaffold`, `cpt-studio-fr-gearbox-product`
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/product/`](../../studio-backend/src/product/)
+- **Code**: [`kits/project-product/backend/src/product/`](../../kits/project-product/backend/src/product/)

@@ -63,7 +63,7 @@ pub const KITS_INSTALLED_METADATA_TYPE: &str =
 pub const PLATFORM_TENANT: Uuid = Uuid::from_u128(1);
 
 /// The privilege that lets an organization's role install kits for it
-/// (`access_config::PRIVILEGES`). Its owner and a platform administrator may
+/// (`access_config::privileges`). Its owner and a platform administrator may
 /// without it.
 pub const MANAGE_PRIVILEGE: &str = "kit.manage";
 

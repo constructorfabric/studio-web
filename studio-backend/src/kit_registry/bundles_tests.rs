@@ -70,7 +70,7 @@ async fn the_manifests_name_where_each_package_is_served() {
                 ("hello-kit".into(), "0.1.0".into()),
                 // Another version, and a kit with no bundles: nothing.
                 ("hello-kit".into(), "0.2.0".into()),
-                ("project-tests".into(), "1.0.0".into()),
+                ("fx-notes".into(), "1.0.0".into()),
             ],
         )
         .await;

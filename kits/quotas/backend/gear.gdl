@@ -1,0 +1,20 @@
+# Studio Quotas: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/lib.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the Limits kit's
+# own crate, quotas-kit, beside this file; `attr` names the file the attribute
+# is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Quotas",
+    description = "The quotas kit's gear: fills the core's admission port, so an organization runs within limits the platform sets in quota-enforcement (ADR-0085).",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "quotas-kit",
+        lib = "quotas_kit",
+        path = ".",
+        attr = "src/lib.rs",
+    ),
+)

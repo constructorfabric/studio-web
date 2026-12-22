@@ -26,7 +26,7 @@ impl RoadmapCatalog for FakeCatalog {
     async fn components(&self, _ctx: &SecurityContext) -> Result<Vec<Component>> {
         Ok(Vec::new())
     }
-    async fn sync_board(&self, _ctx: &SecurityContext, board: BoardSource) -> Result<Uuid> {
+    async fn sync_board(&self, _within: &Reached, board: BoardSource) -> Result<Uuid> {
         if self.fail {
             anyhow::bail!("studio-tasks has no database configured");
         }
@@ -88,6 +88,12 @@ const PLAN: &str = "board: constructorfabric/48\nroots: [3342]\nconsumers: { A: 
 
 fn ctx() -> SecurityContext {
     crate::test_ctx(0x7e4a47)
+}
+
+/// The core's proof that `ctx` reaches its own organization, made with this
+/// test binary's voucher.
+fn reached(ctx: &SecurityContext) -> Reached {
+    Reached::vouch(crate::test_voucher(), ctx, ctx.subject_tenant_id()).expect("a proof")
 }
 
 fn service(catalog: Arc<FakeCatalog>, repo: Option<Arc<FakeRepo>>) -> ReportsService {
@@ -176,7 +182,10 @@ async fn a_refresh_reads_the_file_and_syncs_the_board_it_names() {
     )
     .await
     .unwrap();
-    let r = s.refresh(&ctx(), "roadmap").await.expect("refreshed");
+    let r = s
+        .refresh(&reached(&ctx()), "roadmap")
+        .await
+        .expect("refreshed");
     assert_eq!(r.sync_run, Some(Uuid::from_u128(77)));
     assert_eq!(
         *repo.asked.lock().unwrap(),
@@ -223,14 +232,16 @@ async fn a_failed_refresh_is_recorded_and_keeps_the_last_plan() {
     )
     .await
     .unwrap();
-    s.refresh(&ctx(), "roadmap").await.expect("first read");
+    s.refresh(&reached(&ctx()), "roadmap")
+        .await
+        .expect("first read");
     // The file goes away: the refresh fails, says why, and the report is
     // still drawn from the plan read last time.
     let mut src = s.source(&ctx(), "roadmap").await.unwrap();
     src.plan_file = Some("o/r:missing.yaml".into());
     let kept = src.snapshot.clone();
     s.store.put(&ctx(), &src).await.unwrap();
-    let err = s.refresh(&ctx(), "roadmap").await.unwrap_err();
+    let err = s.refresh(&reached(&ctx()), "roadmap").await.unwrap_err();
     assert!(format!("{err:#}").contains("not visible"), "{err:#}");
     let after = s.source(&ctx(), "roadmap").await.unwrap();
     assert!(
@@ -257,7 +268,7 @@ async fn a_refresh_without_a_board_anywhere_says_so() {
     )
     .await
     .unwrap();
-    let err = s.refresh(&ctx(), "roadmap").await.unwrap_err();
+    let err = s.refresh(&reached(&ctx()), "roadmap").await.unwrap_err();
     assert!(format!("{err:#}").contains("no board"), "{err:#}");
 }
 
@@ -284,7 +295,7 @@ async fn a_connection_this_tenant_does_not_hold_fails_the_refresh_before_any_syn
     )
     .await
     .unwrap();
-    let err = s.refresh(&ctx(), "roadmap").await.unwrap_err();
+    let err = s.refresh(&reached(&ctx()), "roadmap").await.unwrap_err();
     assert!(
         format!("{err:#}").contains("connection not found"),
         "{err:#}"
@@ -314,7 +325,7 @@ async fn a_file_with_no_connector_to_read_it_says_so() {
     )
     .await
     .unwrap();
-    let err = s.refresh(&ctx(), "roadmap").await.unwrap_err();
+    let err = s.refresh(&reached(&ctx()), "roadmap").await.unwrap_err();
     assert!(
         format!("{err:#}").contains("no GitHub connector"),
         "{err:#}"
@@ -334,7 +345,7 @@ async fn a_changed_file_drops_the_snapshot_of_the_old_one() {
     )
     .await
     .unwrap();
-    s.refresh(&ctx(), "roadmap").await.unwrap();
+    s.refresh(&reached(&ctx()), "roadmap").await.unwrap();
     // Saved again with the same file: the snapshot stays.
     let same = s
         .save_source(
@@ -439,7 +450,7 @@ async fn a_file_that_is_not_a_plan_is_refused_and_the_board_is_not_synced() {
     )
     .await
     .unwrap();
-    let err = s.refresh(&ctx(), "roadmap").await.unwrap_err();
+    let err = s.refresh(&reached(&ctx()), "roadmap").await.unwrap_err();
     assert!(format!("{err:#}").contains("not a mapping"), "{err:#}");
     assert!(catalog.synced.lock().unwrap().is_empty());
     assert!(
@@ -485,7 +496,7 @@ async fn an_upload_is_kept_until_it_is_taken_back_or_a_file_replaces_it() {
         named.snapshot.is_none(),
         "a named file is the plan from its first read"
     );
-    s.refresh(&ctx(), "roadmap").await.unwrap();
+    s.refresh(&reached(&ctx()), "roadmap").await.unwrap();
     let read = s.source(&ctx(), "roadmap").await.unwrap();
     assert_eq!(
         read.snapshot.map(|x| x.from),
@@ -496,14 +507,15 @@ async fn an_upload_is_kept_until_it_is_taken_back_or_a_file_replaces_it() {
 #[tokio::test]
 async fn a_refresh_of_an_unsaved_source_writes_nothing() {
     let s = service(Arc::default(), None);
-    let err = s.refresh(&ctx(), "roadmap").await.unwrap_err();
+    let err = s.refresh(&reached(&ctx()), "roadmap").await.unwrap_err();
     assert!(format!("{err:#}").contains("not set up"), "{err:#}");
     // A schedule that fires for an organization that set nothing up must
     // not leave a source behind.
     assert!(s.store.get(&ctx(), "roadmap").await.unwrap().is_none());
 }
 
-/// A scheduler that keeps schedules in a list.
+/// A scheduler that keeps schedules in a list, and finds one only for the
+/// organization it is kept for, as the core's does.
 #[derive(Default)]
 struct FakeSchedules {
     all: Mutex<Vec<(ScheduleSpec, ScheduleView)>>,
@@ -511,7 +523,12 @@ struct FakeSchedules {
 
 #[async_trait]
 impl Schedules for FakeSchedules {
-    async fn find(&self, task_type: &str, matching: &Value) -> Result<Option<ScheduleView>> {
+    async fn find(
+        &self,
+        reached: &Reached,
+        task_type: &str,
+        matching: &Value,
+    ) -> Result<Option<ScheduleView>> {
         Ok(self
             .all
             .lock()
@@ -519,11 +536,12 @@ impl Schedules for FakeSchedules {
             .iter()
             .find(|(s, _)| {
                 s.task_type == task_type
+                    && studio_kit_ports::tasks::kept_for(&s.payload, reached.tenant())
                     && studio_kit_ports::tasks::payload_matches(&s.payload, matching)
             })
             .map(|(_, v)| v.clone()))
     }
-    async fn ensure(&self, _ctx: &SecurityContext, spec: ScheduleSpec) -> Result<ScheduleView> {
+    async fn ensure(&self, _reached: &Reached, spec: ScheduleSpec) -> Result<ScheduleView> {
         let mut all = self.all.lock().unwrap();
         let view = ScheduleView {
             id: Uuid::from_u128(all.len() as u128 + 1),
@@ -558,8 +576,16 @@ async fn the_schedule_names_the_organization_and_is_one_per_organization() {
         Arc::new(move || Ok(Arc::clone(&sched) as Arc<dyn Schedules>))
     };
     let s = service(Arc::default(), None).with_schedules(link);
-    assert!(s.schedule(&ctx(), "roadmap").await.unwrap().is_none());
-    let on = s.set_schedule(&ctx(), "roadmap", true, None).await.unwrap();
+    assert!(
+        s.schedule(&reached(&ctx()), "roadmap")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let on = s
+        .set_schedule(&reached(&ctx()), "roadmap", true, None)
+        .await
+        .unwrap();
     assert!(on.enabled);
     assert_eq!(on.expression, HOURLY);
     let (spec, _) = sched.all.lock().unwrap()[0].clone();
@@ -572,27 +598,32 @@ async fn the_schedule_names_the_organization_and_is_one_per_organization() {
     assert!(spec.name.contains(&ctx().subject_tenant_id().to_string()));
     // Switched off: the same schedule, not a second one.
     let off = s
-        .set_schedule(&ctx(), "roadmap", false, None)
+        .set_schedule(&reached(&ctx()), "roadmap", false, None)
         .await
         .unwrap();
     assert!(!off.enabled);
     assert_eq!(sched.all.lock().unwrap().len(), 1);
     // Another organization has its own.
     let other = crate::test_ctx(0xbeef);
-    assert!(s.schedule(&other, "roadmap").await.unwrap().is_none());
-    s.set_schedule(&other, "roadmap", true, Some("*/30 * * * *"))
+    assert!(
+        s.schedule(&reached(&other), "roadmap")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    s.set_schedule(&reached(&other), "roadmap", true, Some("*/30 * * * *"))
         .await
         .unwrap();
     assert_eq!(sched.all.lock().unwrap().len(), 2);
     assert_eq!(
-        s.schedule(&other, "roadmap")
+        s.schedule(&reached(&other), "roadmap")
             .await
             .unwrap()
             .map(|v| v.expression),
         Some("*/30 * * * *".into())
     );
     assert_eq!(
-        s.schedule(&ctx(), "roadmap")
+        s.schedule(&reached(&ctx()), "roadmap")
             .await
             .unwrap()
             .map(|v| v.enabled),
@@ -603,9 +634,14 @@ async fn the_schedule_names_the_organization_and_is_one_per_organization() {
 #[tokio::test]
 async fn without_a_scheduler_there_is_no_schedule_and_switching_one_on_says_why() {
     let s = service(Arc::default(), None);
-    assert!(s.schedule(&ctx(), "roadmap").await.unwrap().is_none());
+    assert!(
+        s.schedule(&reached(&ctx()), "roadmap")
+            .await
+            .unwrap()
+            .is_none()
+    );
     let err = s
-        .set_schedule(&ctx(), "roadmap", true, None)
+        .set_schedule(&reached(&ctx()), "roadmap", true, None)
         .await
         .unwrap_err();
     assert!(format!("{err:#}").contains("schedules nothing"), "{err:#}");
@@ -635,7 +671,7 @@ async fn a_plan_edited_here_is_studios_and_a_stale_edit_is_refused() {
     )
     .await
     .unwrap();
-    s.refresh(&ctx(), "roadmap").await.unwrap();
+    s.refresh(&reached(&ctx()), "roadmap").await.unwrap();
     let read = s.source(&ctx(), "roadmap").await.unwrap();
     let rev = read.snapshot.as_ref().unwrap().revision;
     assert_eq!(rev, 1, "the first read is revision 1");
@@ -672,7 +708,7 @@ async fn a_plan_edited_here_is_studios_and_a_stale_edit_is_refused() {
         "{err:?}"
     );
     // A refresh no longer reads the file over the edit.
-    s.refresh(&ctx(), "roadmap").await.unwrap();
+    s.refresh(&reached(&ctx()), "roadmap").await.unwrap();
     let after = s.source(&ctx(), "roadmap").await.unwrap();
     assert_eq!(after.snapshot.as_ref().unwrap().revision, 2);
 }

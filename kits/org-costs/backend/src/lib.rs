@@ -156,7 +156,7 @@ impl RestApiCapability for StudioUsageGear {
         let am = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()?;
-        let access = org_scope::OrgAccess(Arc::clone(&am));
+        let access = org_scope::OrgAccess(ctx.client_hub());
         let service = Arc::new(service::UsageService::new(
             records::client_for(ctx, am, MODEL_KINDS),
             ctx.client_hub(),
@@ -179,3 +179,62 @@ inventory::submit! {
     }
 }
 inventory::submit! { composition::ApiDomain("studio-usage") }
+
+#[cfg(test)]
+mod held_tests {
+    /// The price list and the budgets are written by this gear alone: the
+    /// PDP refuses a member's own write of either through the generic
+    /// metadata route. What the PDP decides is the core's test over every
+    /// registration.
+    #[test]
+    fn prices_and_budgets_are_written_by_this_gear_alone() {
+        let held: Vec<&str> = inventory::iter::<super::access::GearHeldMetadata>
+            .into_iter()
+            .flat_map(|h| h.type_ids.iter().copied())
+            .collect();
+        for type_id in [super::PRICES_METADATA_TYPE, super::BUDGETS_METADATA_TYPE] {
+            assert!(held.contains(&type_id), "{type_id} is not gear-held");
+        }
+    }
+}
+
+/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with the kit, held here, beside their
+/// registrations, rather than in a list of every kit's in the core.
+#[cfg(test)]
+mod kit_gears_tests {
+    #[test]
+    fn the_crate_registers_its_kit_gears() {
+        let mut registered: Vec<(&str, &str)> =
+            inventory::iter::<studio_kit_ports::composition::KitGear>
+                .into_iter()
+                .map(|g| (g.gear, g.kit))
+                .collect();
+        registered.sort_unstable();
+        assert_eq!(registered, [("studio-usage", "org-costs")]);
+    }
+}
+
+/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
+/// and tools its gears' claims name.
+#[cfg(test)]
+mod adr_claims_tests {
+    #[test]
+    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
+        let kit: serde_json::Value =
+            serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
+        let claimed = |key: &str| -> Vec<String> {
+            kit["gears"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g[key].as_array().into_iter().flatten())
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        let types = claimed("types");
+        for t in ["budget", "model-price"] {
+            assert!(types.iter().any(|x| x == t), "the type `{t}`: {types:?}");
+        }
+    }
+}

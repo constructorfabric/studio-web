@@ -2,7 +2,7 @@ export const METRIC_PERIODS = ['7d', '30d', '90d'] as const;
 export type MetricPeriod = (typeof METRIC_PERIODS)[number];
 
 export interface StudioMetrics {
-  insight: {
+  repository_metrics: {
     state: string;
     truncated: boolean;
     measures: {
@@ -16,7 +16,7 @@ export interface StudioMetrics {
 }
 
 export function metricRows(metrics: StudioMetrics) {
-  const measures = new Map(metrics.insight.measures.map((measure) => [measure.key, measure]));
+  const measures = new Map(metrics.repository_metrics.measures.map((measure) => [measure.key, measure]));
   return [
     { label: 'metrics_merged', measure: measures.get('git.pr_merged'), field: 'total' as const },
     { label: 'metrics_bugs', measure: measures.get('task.bugs_fixed'), field: 'total' as const },

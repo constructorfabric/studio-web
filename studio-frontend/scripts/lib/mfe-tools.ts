@@ -20,13 +20,12 @@ const EXCLUDED_PACKAGES = new Set(['shared', 'shell-sdk']);
 export interface MfeInfo {
   name: string;
   port: number;
-  /** The package's folder: src-app/mfe_packages/<name> or ../kits/<slug>/mfe. */
+  /** The package's folder: src-app/mfe_packages/<name>, or a kit's ../kits/<slug>/mfe or mfe-<part>. */
   dir: string;
 }
 
-// Scan src-app/mfe_packages/ and each ../kits/<slug>/mfe
-// (scripts/lib/kits-layout.mjs) and extract the port from each package's
-// scripts.
+// Every MFE package listMfePackages finds (scripts/lib/kits-layout.mjs), with
+// the port from each package's scripts.
 export function getMFEPackages(): MfeInfo[] {
   const mfes: MfeInfo[] = [];
 

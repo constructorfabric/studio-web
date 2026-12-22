@@ -34,6 +34,7 @@ pub const LLM_INPUT: &str = "cf.studio.llm.input_tokens.v1";
 pub const LLM_OUTPUT: &str = "cf.studio.llm.output_tokens.v1";
 pub const LLM_CACHE_READ: &str = "cf.studio.llm.cache_read_tokens.v1";
 pub const LLM_CACHE_WRITE: &str = "cf.studio.llm.cache_write_tokens.v1";
+pub const CI_SECONDS: &str = "cf.studio.ci.seconds.v1";
 pub const SESSION_SECONDS: &str = "cf.studio.session.seconds.v1";
 pub const SESSION_CPU: &str = "cf.studio.session.cpu_millicore_seconds.v1";
 pub const SESSION_MEMORY: &str = "cf.studio.session.memory_mib_seconds.v1";
@@ -66,7 +67,7 @@ pub fn catalogue() -> Result<Vec<UsageType>, UsageCollectorError> {
             metadata_fields: fields(&LLM_FIELDS)?,
         });
     }
-    for name in [SESSION_SECONDS, SESSION_CPU, SESSION_MEMORY] {
+    for name in [SESSION_SECONDS, SESSION_CPU, SESSION_MEMORY, CI_SECONDS] {
         out.push(UsageType {
             gts_id: gts_id(name)?,
             kind: UsageKind::Counter,
@@ -95,6 +96,13 @@ pub fn collector_records(
                     (LLM_CACHE_READ, t.cache_read),
                     (LLM_CACHE_WRITE, t.cache_write),
                 ],
+            )
+        }
+        Source::Ci => {
+            metadata.insert(MetadataKey::new("driver")?, record.provider.clone());
+            (
+                ResourceRef::new(record.key.clone(), "cf.studio.ci.job")?,
+                vec![(CI_SECONDS, record.runtime.seconds)],
             )
         }
         Source::Session => {
@@ -170,9 +178,30 @@ mod tests {
     }
 
     #[test]
+    fn ci_execution_only_records_seconds_for_the_organization() {
+        let data = UsageRecord {
+            source: Source::Ci,
+            payer: Payer::Organization,
+            person_id: None,
+            item: "ci-runner".into(),
+            provider: "gitea".into(),
+            key: "ci:one".into(),
+            runtime: Runtime {
+                seconds: 90,
+                ..Runtime::default()
+            },
+            ..call()
+        };
+        let rows = collector_records(&data).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].gts_id, gts_id(CI_SECONDS).unwrap());
+        assert_eq!(rows[0].value, Decimal::from(90));
+        assert!(rows[0].subject_ref.is_none());
+    }
+    #[test]
     fn every_type_is_a_counter_under_the_collectors_base() {
         let types = catalogue().unwrap();
-        assert_eq!(types.len(), 7);
+        assert_eq!(types.len(), 8);
         for t in &types {
             assert_eq!(t.kind, UsageKind::Counter);
             assert!(t.gts_id.as_ref().starts_with(BASE), "{}", t.gts_id.as_ref());

@@ -61,9 +61,11 @@ impl Sessions {
         .ok()?;
         let partition = session.id.to_string();
         let key = session.readiness_key();
+        // In the caller's own tenant, where the session was launched.
+        let reached = crate::tasks::core_reached(ctx, ctx.subject_tenant_id()).ok()?;
         match queue
             .enqueue(
-                ctx,
+                &reached,
                 crate::tasks::sdk::NewRun {
                     tenant: ctx.subject_tenant_id(),
                     task_type: super::ready_task::TASK_TYPE,
@@ -577,7 +579,7 @@ pub fn register_routes(
 ) -> Router {
     router = OperationBuilder::post("/studio-session/v1/sessions")
         .operation_id("studio_session.create_session")
-        .summary("Launch (or reuse) a Theia IDE session for a workspace")
+        .summary("Launch (or reuse) an IDE session for a workspace")
         .description(
             "Starts a per-workspace IDE container. Idempotent per workspace: \
              an existing non-stopped session is returned with 200.",

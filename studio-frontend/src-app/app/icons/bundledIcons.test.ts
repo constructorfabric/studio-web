@@ -6,7 +6,7 @@ import { listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
 import { BUNDLED_ICONS, FALLBACK_ICON, bundledIcon, lucideNameOf } from './bundledIcons';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-/** studio-frontend: its src-app/mfe_packages and a kit's ../kits/<slug>/mfe. */
+/** studio-frontend: where listMfePackages finds the MFE packages. */
 const FRONTEND = path.resolve(here, '../../..');
 
 interface Declared {

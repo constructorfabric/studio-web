@@ -7,6 +7,11 @@
 //! each of those reads went through every row of the type in the
 //! organization. These fakes count what is asked, so a return to reading
 //! per project fails here.
+//!
+//! The columns are the kits' (`studio_kit_ports::rollups::RowContributor`):
+//! the fakes stand on the ClientHub where the kits' gears publish their
+//! counters, and the contributors of the kits linked into this build read
+//! them, so a contributor that read per project fails here too.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -22,6 +27,7 @@ use account_management_sdk::{
 use async_trait::async_trait;
 use gts::GtsTypeId;
 use time::OffsetDateTime;
+use toolkit::client_hub::ClientHub;
 use toolkit_canonical_errors::CanonicalError;
 use toolkit_odata::{ODataQuery, Page, PageInfo};
 use toolkit_security::SecurityContext;
@@ -357,13 +363,26 @@ fn ctx() -> SecurityContext {
 }
 
 fn sources(counted: &Arc<Counted>) -> Sources {
+    sources_with(counted, None)
+}
+
+/// The counters on the hub, as the kits' gears publish them, and the
+/// phases when given.
+fn sources_with(
+    counted: &Arc<Counted>,
+    phases: Option<Arc<dyn studio_kit_ports::project::ProjectPhases>>,
+) -> Sources {
+    let hub = ClientHub::new();
+    hub.register::<dyn DocumentCounter>(counted.clone());
+    hub.register::<dyn ArtifactCounter>(counted.clone());
+    hub.register::<dyn RowSignalSource>(counted.clone());
+    if let Some(phases) = phases {
+        hub.register::<dyn studio_kit_ports::project::ProjectPhases>(phases);
+    }
     Sources {
         am: Arc::new(Tree),
-        documents: Some(counted.clone()),
-        artifacts: Some(counted.clone()),
-        signals: Some(counted.clone()),
+        hub: Arc::new(hub),
         roster: None,
-        phases: None,
         kept: crate::flight_cache::FlightCache::new(super::ROLLUPS_KEPT_FOR),
     }
 }
@@ -393,6 +412,38 @@ async fn an_organization_is_counted_once_per_workspace_not_once_per_project() {
         3 * 8,
         "and each project is named once to each of them"
     );
+}
+
+#[tokio::test]
+async fn the_overview_reads_no_workspace_the_projects_table_just_read() {
+    // studio-web#1077: the Overview's rows are the projects table's, kept
+    // for the same caller, not every workspace read again.
+    let counted = Arc::new(Counted::default());
+    let sources = sources(&counted);
+    let ctx = ctx();
+    let table = sources.answer(&ctx, RollupScope::Workspace(WS_1)).await;
+    assert_eq!(counted.batches.load(Ordering::SeqCst), 3);
+
+    let rows = sources.organization_with(&ctx, ORG, None).await;
+    assert_eq!(projects(&rows).len(), 8);
+    assert_eq!(
+        counted.batches.load(Ordering::SeqCst),
+        2 * 3,
+        "only the workspace the table had not read is read, once per source"
+    );
+    let kept: Vec<&Rollup> = rows
+        .iter()
+        .filter(|r| r.id == WS_1 || r.parent_id == Some(WS_1))
+        .collect();
+    assert_eq!(
+        format!("{kept:?}"),
+        format!("{:?}", table.iter().collect::<Vec<_>>()),
+        "the same rows"
+    );
+
+    // And the other way round: the table finds the Overview's.
+    let _ = sources.answer(&ctx, RollupScope::Workspace(WS_2)).await;
+    assert_eq!(counted.batches.load(Ordering::SeqCst), 2 * 3);
 }
 
 #[tokio::test]
@@ -490,13 +541,12 @@ struct Phases {
 }
 
 #[async_trait]
-impl crate::kit_registry::port::ProjectPhases for Phases {
+impl studio_kit_ports::project::ProjectPhases for Phases {
     async fn phases_in(
         &self,
-        _: &SecurityContext,
-        org: Uuid,
+        reached: &studio_kit_ports::reach::Reached,
     ) -> anyhow::Result<Option<HashMap<Uuid, String>>> {
-        self.asked_in.lock().unwrap().push(org);
+        self.asked_in.lock().unwrap().push(reached.tenant());
         if self.fail {
             anyhow::bail!("the model is not running");
         }
@@ -516,8 +566,7 @@ impl crate::kit_registry::port::ProjectPhases for Phases {
 async fn a_project_row_carries_its_phase_read_once_for_the_workspace() {
     let counted = Arc::new(Counted::default());
     let phases = Arc::new(Phases::default());
-    let mut sources = sources(&counted);
-    sources.phases = Some(phases.clone());
+    let sources = sources_with(&counted, Some(phases.clone()));
     let rows = sources.one_workspace(&ctx(), WS_1).await;
     let phase = |n: usize| {
         rows.iter()
@@ -542,14 +591,45 @@ async fn a_project_row_carries_its_phase_read_once_for_the_workspace() {
 #[tokio::test]
 async fn phases_that_cannot_be_read_leave_the_rest_of_the_row() {
     let counted = Arc::new(Counted::default());
-    let mut sources = sources(&counted);
-    sources.phases = Some(Arc::new(Phases {
-        fail: true,
-        ..Phases::default()
-    }));
+    let sources = sources_with(
+        &counted,
+        Some(Arc::new(Phases {
+            fail: true,
+            ..Phases::default()
+        })),
+    );
     let rows = sources.one_workspace(&ctx(), WS_1).await;
     for row in projects(&rows) {
         assert_eq!(row.phase, None);
         assert_eq!(row.specs.map(|s| s.specs), Some(1));
     }
+}
+
+/// A switched-off kit's columns are unknown, never zero, and its counters
+/// are not asked; the row is still there. Here every kit is off.
+#[test]
+fn a_switched_off_kits_columns_are_unknown_and_not_read() {
+    use crate::composition::{Composition, with};
+    let counted = Arc::new(Counted::default());
+    let phases = Arc::new(Phases::default());
+    let sources = sources_with(&counted, Some(phases.clone()));
+    // The switch is the thread's: the rows are read on it.
+    let rows = with(Composition::Only(Default::default()), || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(sources.one_workspace(&ctx(), WS_1))
+    });
+    assert_eq!(projects(&rows).len(), 5);
+    for row in projects(&rows) {
+        assert_eq!((row.documents, row.findings), (None, None));
+        assert!(row.specs.is_none() && row.signals.is_none() && row.phase.is_none());
+    }
+    assert_eq!(
+        counted.batches.load(Ordering::SeqCst),
+        0,
+        "no counter is read"
+    );
+    assert!(phases.asked_in.lock().unwrap().is_empty());
 }

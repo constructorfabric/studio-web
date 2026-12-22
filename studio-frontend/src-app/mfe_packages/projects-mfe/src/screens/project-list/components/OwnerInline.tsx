@@ -3,7 +3,7 @@ import { Skeleton } from '@gears-frontx/ui-kit';
 import { displayName } from '../../../model/project';
 import { useOrganization } from '@constructor-studio/mfe-shared';
 import { useUserById } from '../../../shared/users';
-import type { ProjectConfigState } from '../../../shared/useProjectConfig';
+import type { ProjectConfigState } from '@constructor-studio/mfe-shared';
 import { useProjectListText } from '../../../i18n';
 import { LoadFailed } from './LoadFailed';
 import styles from '../ProjectListScreen.module.css';

@@ -25,6 +25,15 @@ publish = false
 name = "project_lifecycle_kit"
 doctest = false
 
+[features]
+# The function's tests over the kit-runtime port out of process too
+# (studio-kits §3.23 step 3): the ports crate's remote implementations
+# against Studio's routes, served in the test over the same memory. Tests
+# only: studio-backend's dev-dependencies turn it on, so the crate's tests
+# run with it beside cf-studio-backend's (`cargo test -p cf-studio-backend
+# -p project-lifecycle-kit`); its production build never does.
+remote-tests = ["studio-kit-ports/remote", "studio-kit-ports/test-support"]
+
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
 
@@ -36,6 +45,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["rt", "macros"] }
+tracing = "0.1"
 utoipa = "5"
 uuid = { version = "1", features = ["serde", "v4"] }
 

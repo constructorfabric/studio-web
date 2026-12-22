@@ -135,3 +135,33 @@ fn a_projects_spend_is_its_workspaces_and_the_rest_the_organizations() {
     assert_eq!(rows[1], (WS_A, "Alpha".into(), 11.0, 4.0));
     assert_eq!(rows[2], (ORG, "Org".into(), 2.0, 0.0));
 }
+
+/// The kit's part is `repository_metrics`; `insight`, its old name, says
+/// the same for one release (deprecated), so a reader of either sees it.
+#[test]
+fn the_board_says_the_repository_metrics_under_both_names() {
+    let part = repository_metrics_port::absent();
+    let board = OrgMetricsDto {
+        organization_id: ORG.to_string(),
+        scope: "organization".into(),
+        scope_id: ORG.to_string(),
+        range: "30d".into(),
+        days: 30,
+        bucket: "week".into(),
+        current_from: "2026-11-21".into(),
+        to: "2026-12-20".into(),
+        previous_from: "2026-10-22".into(),
+        previous_to: "2026-11-20".into(),
+        buckets: Vec::new(),
+        repositories: Vec::new(),
+        projects: 0,
+        project_ids: Vec::new(),
+        insight: part.clone(),
+        repository_metrics: part,
+        costs: "hidden".into(),
+        spend: None,
+    };
+    let json = serde_json::to_value(&board).unwrap();
+    assert_eq!(json["repository_metrics"]["state"], "absent");
+    assert_eq!(json["insight"], json["repository_metrics"]);
+}

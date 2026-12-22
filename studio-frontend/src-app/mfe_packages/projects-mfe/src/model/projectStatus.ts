@@ -1,9 +1,10 @@
 /**
  * A project's status as the server answers it (`ProjectStatusDto`,
  * studio-backend `organizations/rest.rs`), and what the Overview needs to draw
- * it in this portal: where each of the prototype's project tabs lives here, and
- * the prototype's tones as Badge variants. The rules — the verdict, the
- * signals, the path — are the server's.
+ * it in this portal: the prototype's tones as Badge variants. The rules — the
+ * verdict, the signals, the path — are the server's, and so are the tabs a
+ * step or signal opens, which the Overview finds among the shell's project
+ * tabs (mfe-shared `projectTabRoute`).
  */
 
 export type Verdict = 'blocked' | 'at_risk' | 'on_track';
@@ -61,34 +62,6 @@ export interface ProjectStatus {
   kits?: string[] | null;
   /** When the server computed this status (it keeps it and recomputes it in the background). */
   computed_at?: string | null;
-}
-
-/**
- * Where a prototype project tab is in this portal, by route. A tab with no
- * screen here yet has none, and its rows offer no button rather than a dead
- * one: the in-place pull request list (`pulls`) is not ported. The `model`
- * step is the Project domain model tab (kit `project-domain-model`, what the
- * project's documents say; not the Studio domain model). Findings are
- * decided on the Issues kit's screen, so the `findings` step and signal open
- * it.
- */
-const TAB_ROUTE: Record<string, string> = {
-  sources: '/projects/sources',
-  specs: '/projects/specs',
-  model: '/domain-model',
-  components: '/product',
-  releases: '/releases',
-  activity: '/projects/activity',
-  ide: '/space',
-};
-
-const KEY_ROUTE: Record<string, string> = {
-  findings: '/issues',
-};
-
-/** The route an action opens, or null when the screen is not in this portal. */
-export function routeFor(target: string, key?: string): string | null {
-  return (key && KEY_ROUTE[key]) || TAB_ROUTE[target] || null;
 }
 
 export type BadgeVariant = 'danger' | 'warning' | 'success' | 'info' | 'secondary';

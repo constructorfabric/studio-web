@@ -11,7 +11,9 @@ export {
   STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   STUDIO_SHARED_PROPERTY_CONTEXT_ARTIFACT,
-  STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
+  isEditorFrameUrlProperty,
   STUDIO_SHARED_PROPERTY_LIVE_EVENT,
   STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
 } from './host/hostProperties';
@@ -22,13 +24,17 @@ export {
   routeAvailable,
   routeRefusal,
   shellTabsOf,
+  projectTabRoute,
   useScreenAvailability,
+  SCREEN_LANDINGS,
+  type LandingMoment,
   type AvailableScreens,
   type ScreenAvailability,
   type ScreenRefusal,
   type ShellTab,
 } from './host/screens';
 export { STUDIO_MFE_ENTRY_IFRAME } from './host/hostTypes';
+export { projectPlaceOf, pullRequestAddress, type ProjectPlace } from './host/addresses';
 export {
   STUDIO_ACTION_CONTEXT_PUBLISH,
   STUDIO_ACTION_WORKSPACES_PUBLISH,
@@ -44,6 +50,7 @@ export {
   STUDIO_NOTICE_KINDS,
   STUDIO_EXTENSION_WORKSPACE_CREATE,
   STUDIO_EXTENSION_CONNECTION_CREATE,
+  STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT,
   isStudioArtifactKind,
   sendToHost,
   openOverlay,
@@ -55,6 +62,7 @@ export {
   type StudioArtifactKind,
   type StudioArtifactRequest,
 } from './host/hostActions';
+export { requestOpenArtifact, type OpenableArtifact } from './host/openArtifact';
 export {
   STUDIO_ACTION_CHAIN_DONE,
   STUDIO_ACTION_CHAIN_FAILED,
@@ -62,7 +70,15 @@ export {
   type ChainOutcomes,
 } from './host/chainOutcome';
 export { useNotify } from './host/useNotify';
-export { KitContentSlot, KIT_CONTENT_SLOT_EVENT, type KitContentSlotName } from './host/KitContentSlot';
+export {
+  KitContentSlot,
+  KIT_CONTENT_SLOT_EVENT,
+  KIT_CONTENT_CHANGED_EVENT,
+  KIT_CONTENT_SHOWN_EVENT,
+  useKitContentChanges,
+  type KitContentSlotName,
+  type KitContentSlotProps,
+} from './host/KitContentSlot';
 export { OverviewSideNote, OverviewSideSection, overviewSideClasses, type OverviewSideSectionProps } from './overview/OverviewSideSection';
 export {
   BUILT_PREVIEWS_DIR,
@@ -131,6 +147,12 @@ export {
   takeSignInReturn,
   type CallbackParams,
 } from './connector/connectionSignIn';
+export {
+  projectConnectionsParams,
+  useSourceConnections,
+  type ConnectionsView,
+  type SourceProvider,
+} from './connector/useSourceConnections';
 export type {
   ConnectionDto,
   ConnectionListDto,
@@ -227,6 +249,15 @@ export {
   type ProjectStatus,
 } from './project/projectConfig';
 export { checkoutDirectory, sessionSources, type SessionSource } from './project/sessionSources';
+export { projectConfigQuery, useProjectConfig, type ProjectConfigState } from './project/useProjectConfig';
+export {
+  NO_PROJECT_SCOPE,
+  createProjectScope,
+  scopeSubscription,
+  type ProjectScope,
+  type ProjectScopeHolder,
+  type ProjectScopeSource,
+} from './project/projectScope';
 export {
   StudioEventsApiService,
   STUDIO_EVENTS_API_BASE_URL,
@@ -390,6 +421,8 @@ export {
   withQuery,
   type InvalidatingCache,
 } from './data/gateway';
+// A POST that starts work carries a key, so a resend is the same intent.
+export { IDEMPOTENCY_KEY_HEADER, IdempotencyKeyPlugin } from './data/idempotencyKeyPlugin';
 export {
   fetchAllCursorPages,
   fetchAllPages,
@@ -423,9 +456,9 @@ export {
   organizationVendorPath,
 } from './data/organizationVendor';
 export { SHARED_FRESH_MS, freshness } from './data/freshness';
-// The project's builds (ADR-0045): one model for Releases, Product and Infrastructure.
-export * from './builds/builds';
-export type { ArtifactNode as BuildArtifactNode } from './builds/artifactNode';
+// An artifact node as the model holds it; the project-git kit's builds model
+// (@constructor-studio/project-git-shared) reads its CI runs and IDE builds.
+export type { ArtifactNode as BuildArtifactNode } from './artifacts/artifactNode';
 // A project's repositories, CI runs and IDE builds, through the query where the model answers.
 export {
   ARTIFACT_MODEL_TYPE,
@@ -440,34 +473,12 @@ export {
   type ArtifactModelType,
   type ProjectArtifactPage,
   type ProjectArtifactsOptions,
-} from './builds/projectArtifacts';
+} from './artifacts/projectArtifacts';
 // People and teams (people-mfe, team-mfe).
 export * from './people';
-// What a component is, in one word and one glyph: the catalogue's type.
-export {
-  COMPONENT_TYPES,
-  ComponentTypeIcon,
-  catalogueComponentType,
-  isComponentType,
-  registryComponentType,
-  type ComponentType,
-} from './components/componentType';
 
 export { onFrameMessage } from './frames/frameMessages';
-// Which key an LLM-backed action runs on (issue #1130): the caller's keys and the picker.
-export {
-  LLM_API_BASE_URL,
-  ModelKeysApiService,
-  PROFILE_MODEL_KEYS_VIEW,
-  isNoKeyRefusal,
-  openProfileModelKeys,
-  keyInUse,
-  keyToSend,
-  useModelKeys,
-  type ModelKey,
-  type ModelKeyList,
-  type ModelKeyScope,
-} from './llm/modelKeys';
-export { ModelKeyPicker, type ModelKeyPickerProps } from './llm/ModelKeyPicker';
 // A list on the kit's DataGrid (#1076) has its own entry, `@constructor-studio/mfe-shared/grid`
-// (`grid.ts`), so importing this one does not load the kit's DataGrid.
+// (`grid.ts`), so importing this one does not load the kit's DataGrid. The themed
+// root a popup portals into needs no grid, so it is here too.
+export { useThemedRoot } from './lists/grid/useThemedRoot';

@@ -1,0 +1,32 @@
+{
+  "name": "@constructor-studio/assistant-shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The assistant kit's model keys: which key an LLM-backed action runs on, the caller's keys and the picker (issue #1130), shared with the kits whose actions run on a key. Not a micro-frontend.",
+  "exports": {
+    ".": "./src/llm/index.ts"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test": "npm run test:unit",
+    "test:unit": "vitest --run --passWithNoTests=false"
+  },
+  "dependencies": {
+    "@constructor-studio/mfe-shared": "0.1.0",
+    "@gears-frontx/react": "0.2.0-alpha.15",
+    "@gears-frontx/ui-kit": "0.4.10",
+    "react": "19.2.4"
+  },
+  "devDependencies": {
+    "@constructor-studio/shell-sdk": "0.2.0",
+    "@testing-library/react": "16.3.2",
+    "@types/react": "19.2.18",
+    "@vitejs/plugin-react": "4.3.4",
+    "jsdom": "26.1.0",
+    "react-dom": "19.2.4",
+    "typescript": "5.4.2",
+    "vite": "6.4.3",
+    "vitest": "4.1.4"
+  }
+}

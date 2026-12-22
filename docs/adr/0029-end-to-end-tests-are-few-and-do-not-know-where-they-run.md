@@ -14,6 +14,11 @@ Amended by ADR-0031 (2026-09-25): the suite's seeded defaults follow the
 compose portal's port, not the issuer, and `ignoreHTTPSErrors` stays keyed off
 `localhost` — see [What this does to the end-to-end suite](0031-the-portal-is-developed-against-a-shared-stand.md#what-this-does-to-the-end-to-end-suite).
 
+Amended 2026-12-21: the suite signs in on the portal's own sign-in form, which
+sends a password grant to the IdP, and no longer on Keycloak's login page. See
+[The login step uses the portal's form](#the-login-step-uses-the-portals-form)
+and [What carries a session between tests, and what does not](#what-carries-a-session-between-tests-and-what-does-not).
+
 ## Table of Contents
 
 <!-- toc -->
@@ -26,7 +31,7 @@ compose portal's port, not the issuer, and `ignoreHTTPSErrors` stays keyed off
   - [Where the suite runs, and when](#where-the-suite-runs-and-when)
   - [Shared stands keep their data](#shared-stands-keep-their-data)
   - [What carries a session between tests, and what does not](#what-carries-a-session-between-tests-and-what-does-not)
-  - [The login step uses Keycloak's ids](#the-login-step-uses-keycloaks-ids)
+  - [The login step uses the portal's form](#the-login-step-uses-the-portals-form)
   - [Where it lives](#where-it-lives)
   - [Considered and rejected](#considered-and-rejected)
   - [Consequences](#consequences)
@@ -222,23 +227,34 @@ checking stays on the compose stack in CI, where the data is nobody's.
 
 The portal keeps the access token in memory and the refresh token in
 `sessionStorage` (`keycloakOidcProvider.ts`), and Playwright's `storageState`
-captures cookies and `localStorage` but not `sessionStorage`. What does carry
-across tests is Keycloak's own SSO cookie on the IdP origin. A setup project
-that signs in once and saves `storageState` therefore works — the next test
-clicks *Continue with Constructor ID*, the IdP recognises the cookie and sends
-the browser straight back with a code, and no form is shown. That pattern is
-adopted when the second authenticated scenario lands; the first scenario *is*
-the sign-in and gains nothing from skipping it.
+captures cookies and `localStorage` but not `sessionStorage`. The sign-in
+itself leaves nothing behind either: the portal's form sends a password grant
+from the page, no IdP page is visited, and so no Keycloak SSO cookie is set
+that a later test could ride on. (The SSO-cookie route this section first
+named, through *Continue with Constructor ID*, belonged to the Keycloak-page
+sign-in this ADR started with.) A setup project that signs in once therefore
+has to keep the portal's `sessionStorage` itself — save it after the sign-in
+and put it back with an init script before the page loads — or each test
+signs in through the helper. That choice is made when the second
+authenticated scenario lands; the first scenario *is* the sign-in and gains
+nothing from skipping it.
 
-### The login step uses Keycloak's ids
+### The login step uses the portal's form
 
-`#username`, `#password` and `#kc-login` are the form ids Keycloak's built-in
-login themes have carried across versions and locales; the label text beside
-them changes with both. The realm declares no `loginTheme`. The helper waits
-for the authorization endpoint before filling anything and, after submitting,
-waits for the browser to *leave* the IdP origin — a rejected password stays
-there, and the failure is then named as a credential problem rather than
-surfacing as a portal landmark that never appeared.
+A realm-local account signs in on the portal's own sign-in screen: e-mail and
+password, sent from the page to the IdP's token endpoint as a password grant,
+with no IdP page drawn on the way. `support/signIn.ts` does the same. It finds
+"Work email" by its label and the password by `autocomplete="current-password"`,
+which survives copy and locale changes. It types a password only on an HTTPS
+page or on this machine, and lets the grant go only to an HTTPS token
+endpoint. A refused password keeps the screen up and is named as a credential
+problem; a grant the IdP cannot finish hands the browser to the IdP's own page,
+and the helper fails there rather than waiting for a portal landmark that never
+appears. The details are in `studio-frontend/e2e/README.md`, "Signing in".
+
+This replaces the first version of the step, which filled Keycloak's own login
+form by its ids (`#username`, `#password`, `#kc-login`) after *Continue with
+Constructor ID*; the portal no longer sends a realm-local account there.
 
 ### Where it lives
 

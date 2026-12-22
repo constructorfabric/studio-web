@@ -119,8 +119,14 @@ pub trait RoadmapCatalog: Send + Sync {
     async fn components(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<ComponentValues>>;
 
     /// Queue a sync of one board: a `catalog.sync` run, the same a person
-    /// starts from the Components page. Answers the run's id.
-    async fn sync_board(&self, ctx: &SecurityContext, board: BoardSource) -> anyhow::Result<Uuid>;
+    /// starts from the Components page, queued on `within`, the core's proof
+    /// of the board's tenant (`board.tenant`; a board of another tenant is
+    /// refused). Answers the run's id.
+    async fn sync_board(
+        &self,
+        within: &crate::reach::Reached,
+        board: BoardSource,
+    ) -> anyhow::Result<Uuid>;
 }
 
 /// One consumer waiting for a component, and how badly.

@@ -15,6 +15,37 @@
 {{- end }}
 {{- end }}
 {{- /*
+  The kit-gears host (backend.kitGears): service-discovery holds its directory in
+  the backend's memory, so a kit gear registered with one replica is unknown to
+  another, whose gateway would answer 404 for the gear's routes.
+*/}}
+{{- if .Values.backend.kitGears.enabled }}
+{{- if .Values.backend.autoscaling.enabled }}
+{{- fail "backend.autoscaling.enabled must be false while backend.kitGears.enabled is true (the directory of kit gears is held in one replica's memory)" }}
+{{- end }}
+{{- if gt (int .Values.backend.replicas) 1 }}
+{{- fail "backend.replicas must be 1 while backend.kitGears.enabled is true (the directory of kit gears is held in one replica's memory)" }}
+{{- end }}
+{{- if eq (int .Values.backend.kitGears.grpcPort) (int .Values.backend.port) }}
+{{- fail "backend.kitGears.grpcPort must differ from backend.port (the directory and the gateway are two listeners)" }}
+{{- end }}
+{{- end }}
+{{- /*
+  The PostgreSQL connection budget (deploy/k8s/cloudnative-pg/README.md,
+  "Connections"): one backend replica opens up to 68 connections against
+  `max_connections: 160`, and everyone else holds about 23, so two replicas fit
+  (159) and a third does not. Past the budget PostgreSQL refuses new
+  connections, to every gear and to Keycloak at once. Raise this number with
+  the budget's table, never alone.
+*/}}
+{{- $maxBackendReplicas := 2 }}
+{{- if and .Values.backend.autoscaling.enabled (gt (int .Values.backend.autoscaling.maxReplicas) $maxBackendReplicas) }}
+{{- fail (printf "backend.autoscaling.maxReplicas is %d: at most %d backend replicas fit the PostgreSQL connection budget (68 connections each against max_connections 160, deploy/k8s/cloudnative-pg/README.md)" (int .Values.backend.autoscaling.maxReplicas) $maxBackendReplicas) }}
+{{- end }}
+{{- if and (not .Values.backend.autoscaling.enabled) (gt (int .Values.backend.replicas) $maxBackendReplicas) }}
+{{- fail (printf "backend.replicas is %d: at most %d backend replicas fit the PostgreSQL connection budget (68 connections each against max_connections 160, deploy/k8s/cloudnative-pg/README.md)" (int .Values.backend.replicas) $maxBackendReplicas) }}
+{{- end }}
+{{- /*
   A preStop that outlives the grace period is worse than none: the kubelet
   SIGKILLs the container mid-sleep, so the drain never finishes AND the process
   never gets its SIGTERM. Catch it at render time rather than at the first
@@ -183,13 +214,22 @@ spec:
           image: "{{ .Values.backend.image.repository }}:{{ required "backend.image.tag is required (immutable, fixed at chart publication)" .Values.backend.image.tag }}"
           imagePullPolicy: IfNotPresent
           securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
-          args: ["--config", "config/{{ .Values.backend.configProfile }}.yaml", "run"]
+          # backend.kitGears lays the `kit-gears` overlay over the profile
+          # (studio-backend/config/overlays/kit-gears.yaml); the image is the same.
+          args: ["--config", "config/{{ .Values.backend.configProfile }}.yaml"{{ if .Values.backend.kitGears.enabled }}, "--overlay", "kit-gears"{{ end }}, "run"]
           volumeMounts:
             # What this release deployed (STUDIO_DEPLOYED_FILE): a directory,
             # not a subPath, so an upgrade's new file reaches the running Pod.
             - name: deployed
               mountPath: /etc/studio/deployed
               readOnly: true
+            {{- if .Values.backend.kitGears.enabled }}
+            # The backend's own platform-plane token, which its gateway presents
+            # when it polls the directory (STUDIO_KIT_GEARS_TOKEN_PATH).
+            - name: platform-plane-token
+              mountPath: /var/run/secrets/studio/platform-plane
+              readOnly: true
+            {{- end }}
             {{- if .Values.backend.configOverride.existingConfigMap }}
             - name: backend-config
               mountPath: /app/config/{{ .Values.backend.configProfile }}.yaml
@@ -215,7 +255,14 @@ spec:
             - name: workspaces
               mountPath: {{ .Values.backend.sessions.sharedWorkspaces.mountPath }}
             {{- end }}
+          {{- if .Values.backend.kitGears.enabled }}
+          # `grpc`: the directory kit gears register with (backend.kitGears).
+          ports:
+            - { name: http, containerPort: {{ .Values.backend.port }} }
+            - { name: grpc, containerPort: {{ .Values.backend.kitGears.grpcPort }} }
+          {{- else }}
           ports: [{ name: http, containerPort: {{ .Values.backend.port }} }]
+          {{- end }}
           env:
             # Knowledge-graph embeddings: one provider per deployment
             # (backend.embedding.provider). `remote` reads its key from the
@@ -227,6 +274,23 @@ spec:
               value: {{ if kindIs "slice" .Values.backend.kits.enabled }}{{ join "," .Values.backend.kits.enabled | quote }}{{ else }}{{ .Values.backend.kits.enabled | default "all" | quote }}{{ end }}
             - name: STUDIO_KITS_DISABLED
               value: {{ join "," (.Values.backend.kits.disabled | default list) | quote }}
+            {{- if .Values.backend.kitGears.enabled }}
+            # The `kit-gears` overlay's variables (backend.kitGears): who may
+            # register (Studio's namespace and the kit gears'), where other pods
+            # reach the directory, and the platform plane's token audience.
+            - name: STUDIO_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: STUDIO_KITS_NAMESPACE
+              value: {{ include "studio-web.kitGearsNamespace" . | quote }}
+            - name: STUDIO_KIT_GEARS_GRPC_PORT
+              value: {{ .Values.backend.kitGears.grpcPort | quote }}
+            - name: STUDIO_KIT_GEARS_ADVERTISE
+              value: {{ printf "%s-backend.%s.svc:%v" (include "studio-web.fullname" .) .Release.Namespace .Values.backend.kitGears.grpcPort | quote }}
+            - name: STUDIO_KIT_GEARS_AUDIENCE
+              value: {{ include "studio-web.kitGearsAudience" . | quote }}
+            - name: STUDIO_KIT_GEARS_TOKEN_PATH
+              value: /var/run/secrets/studio/platform-plane/token
+            {{- end }}
             # What this release deployed, read per request by studio-assembly
             # (GET /studio-assembly/v1/versions): templates/backend/deployed-configmap.yaml.
             - name: STUDIO_DEPLOYED_FILE
@@ -343,11 +407,12 @@ spec:
             {{- end }}
             # The installation's OpenAI-compatible gateways (llm_proxy); unset
             # offers none.
-            {{- with .Values.backend.llmGateways }}
+            {{- if .Values.backend.llmGateways }}
             - name: STUDIO_LLM_GATEWAYS
-              value: {{ toJson . | quote }}
+              value: {{ include "studio-web.llmGateways" . | quote }}
             {{- end }}
-            # The kit catalogue (kit_registry); unset is Constructor's own kits.
+            # The kit catalogue (kit_registry); unset is the official shelf
+            # Studio ships (studio-backend/shelves/official.json).
             {{- with .Values.backend.kitCatalogue }}
             - name: STUDIO_KIT_CATALOGUE
               value: {{ . | quote }}
@@ -556,6 +621,12 @@ spec:
             # disabled; the gear returns a clear configuration error instead.
             - name: STUDIO_SPEC_QUALITY_API_KEY
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: spec_quality_api_key, optional: true } }
+            # Its address (backend.specQuality.baseUrl). Unset, the detectors
+            # are off, whatever the Secret holds.
+            {{- with (.Values.backend.specQuality | default dict).baseUrl }}
+            - name: STUDIO_SPEC_QUALITY_BASE_URL
+              value: {{ . | quote }}
+            {{- end }}
             # Constructor Insight instance token (analytics over its ClickHouse
             # warehouse — the Components page reads per-gear delivery metrics
             # through it). Optional in the same way: without it the gear reports
@@ -748,6 +819,17 @@ spec:
         - name: deployed
           configMap:
             name: {{ include "studio-web.fullname" . }}-deployed
+        {{- if .Values.backend.kitGears.enabled }}
+        # The backend's ServiceAccount token for the platform plane, of the
+        # audience the directory checks; the kubelet rotates it.
+        - name: platform-plane-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: {{ include "studio-web.kitGearsAudience" . | quote }}
+                  expirationSeconds: 3600
+                  path: token
+        {{- end }}
         {{- if .Values.backend.configOverride.existingConfigMap }}
         - name: backend-config
           configMap:

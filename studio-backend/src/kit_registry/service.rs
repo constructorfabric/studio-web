@@ -217,11 +217,13 @@ pub struct KitRegistryService {
 
 impl KitRegistryService {
     /// Refused when `STUDIO_KIT_CATALOGUE` is set and does not read: a
-    /// deployment that names its kits must not quietly offer others.
+    /// deployment that names its kits must not quietly offer others. Refused
+    /// too when the official shelf Studio ships does not read.
     pub fn new(
         account_management: Arc<dyn AccountManagementClient>,
         client_hub: Arc<ClientHub>,
     ) -> Result<Self> {
+        shipped_official_shelf().map_err(anyhow::Error::msg)?;
         let catalogue = match std::env::var("STUDIO_KIT_CATALOGUE")
             .ok()
             .filter(|v| !v.trim().is_empty())
@@ -462,11 +464,11 @@ impl KitRegistryService {
     /// which the IDE kit's gear fills when it is wired.
     fn ide_bridge(&self) -> Result<Arc<dyn crate::ide_bridge::IdeBridge>> {
         if !crate::ide_bridge::compiled_in() {
-            bail!("Theia control bridge is not compiled into this backend");
+            bail!("the IDE's control bridge is not compiled into this backend");
         }
         self.client_hub
             .try_get::<dyn crate::ide_bridge::IdeBridge>()
-            .context("Theia control bridge is not enabled")
+            .context("the IDE's control bridge is not enabled")
     }
 
     /// Fails with [`SessionUnavailable`] when the IDE could not do it (no
@@ -712,47 +714,26 @@ impl KitRegistryService {
     }
 }
 
-/// A deployment's catalogue: a JSON array of [`KitDescriptor`]s. Each slug
-/// and default version must be one a request could name, and slugs distinct;
-/// an empty list is a deployment without kits.
+/// A deployment's catalogue: a JSON array of [`KitDescriptor`]s, read as
+/// [`read_catalogue`] reads one; an empty list is a deployment without kits.
 ///
 /// Each kit must also be one the IDE's installer can put in place: it holds
 /// its own allow-list (`theia/studio/src/node/kit-installer.ts`), slug to
 /// repository, and installs from that repository whatever the catalogue
-/// says. So a deployment may offer fewer of Constructor's kits, describe
-/// them its own way or pin other commits, but not add a kit or move one to
-/// another repository -- that would be offered here and refused there.
+/// says. Studio's own official shelf ([`shipped_official_shelf`]) is the
+/// same list. So a deployment may offer fewer of those kits, reorder them,
+/// describe them its own way or pin other commits, but not add a kit or move
+/// one to another repository -- that would be offered here and refused there.
 fn parse_catalogue(json: &str) -> Result<Vec<KitDescriptor>> {
-    let kits: Vec<KitDescriptor> =
-        serde_json::from_str(json).context("not a JSON array of kits")?;
-    let installable = official_catalogue();
-    let mut seen = std::collections::HashSet::new();
+    let kits = read_catalogue(json)?;
+    let installable = shipped_official_shelf().map_err(anyhow::Error::msg)?;
+    let repo = |url: &str| {
+        url.trim()
+            .trim_end_matches('/')
+            .trim_end_matches(".git")
+            .to_ascii_lowercase()
+    };
     for kit in &kits {
-        // Only the official shelf is the deployment's to name: a built-in kit
-        // is in the image, and an organization's own comes from its repository.
-        if kit.shelf != SHELF_OFFICIAL {
-            bail!(
-                "kit `{}`: STUDIO_KIT_CATALOGUE names official kits only, not `{}`",
-                kit.slug,
-                kit.shelf
-            );
-        }
-        if normalize_slug(&kit.slug)? != kit.slug {
-            bail!("kit slug `{}` must be lowercase", kit.slug);
-        }
-        if !seen.insert(kit.slug.as_str()) {
-            bail!("two kits share the slug `{}`", kit.slug);
-        }
-        normalize_version(&kit.default_version).with_context(|| format!("kit `{}`", kit.slug))?;
-        if !kit.repository_url.starts_with("https://") {
-            bail!("kit `{}`: repository_url must be an https URL", kit.slug);
-        }
-        let repo = |url: &str| {
-            url.trim()
-                .trim_end_matches('/')
-                .trim_end_matches(".git")
-                .to_ascii_lowercase()
-        };
         match installable.iter().find(|k| k.slug == kit.slug) {
             Some(known) if repo(&known.repository_url) == repo(&kit.repository_url) => {}
             Some(known) => bail!(
@@ -775,42 +756,76 @@ fn parse_catalogue(json: &str) -> Result<Vec<KitDescriptor>> {
     Ok(kits)
 }
 
-/// The catalogue when the deployment names none: Constructor's own kits.
+/// A catalogue as written: a JSON array of [`KitDescriptor`]s, each on the
+/// official shelf, with a slug and a default version a request could name
+/// and an https repository, the slugs distinct. The deployment's and the one
+/// Studio ships are read alike.
+fn read_catalogue(json: &str) -> Result<Vec<KitDescriptor>> {
+    let kits: Vec<KitDescriptor> =
+        serde_json::from_str(json).context("not a JSON array of kits")?;
+    let mut seen = std::collections::HashSet::new();
+    for kit in &kits {
+        // Only the official shelf is a catalogue's to name: a built-in kit is
+        // in the image, and an organization's own comes from its repository.
+        if kit.shelf != SHELF_OFFICIAL {
+            bail!(
+                "kit `{}`: a catalogue names official kits only, not `{}`",
+                kit.slug,
+                kit.shelf
+            );
+        }
+        if normalize_slug(&kit.slug)? != kit.slug {
+            bail!("kit slug `{}` must be lowercase", kit.slug);
+        }
+        if !seen.insert(kit.slug.as_str()) {
+            bail!("two kits share the slug `{}`", kit.slug);
+        }
+        normalize_version(&kit.default_version).with_context(|| format!("kit `{}`", kit.slug))?;
+        if !kit.repository_url.starts_with("https://") {
+            bail!("kit `{}`: repository_url must be an https URL", kit.slug);
+        }
+    }
+    Ok(kits)
+}
+
+/// The official shelf Studio ships: `studio-backend/shelves/official.json`,
+/// compiled in as an edition's file is, a catalogue in the form
+/// `STUDIO_KIT_CATALOGUE` takes (the kits, in the library's order). The
+/// copies of the kits' manifests are beside it, `shelves/official/`
+/// ([`super::contents`]). Moving a pin or adding a kit is a change there,
+/// with the IDE's installer's allow-list; the core names none of them.
+const OFFICIAL_SHELF: &str = include_str!("../../shelves/official.json");
+
+/// The official shelf Studio ships ([`OFFICIAL_SHELF`]), read and checked
+/// once as a deployment's catalogue is ([`read_catalogue`]). It is the
+/// library's official shelf when the deployment names none, and the kits a
+/// deployment's catalogue may name.
+pub(crate) fn shipped_official_shelf() -> Result<&'static [KitDescriptor], String> {
+    // A test's fake kits (`kit_registry::testing::fake_kits`) and their shelf.
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return set
+            .official_read
+            .get_or_init(|| read_catalogue(set.official).map_err(|e| format!("{e:#}")))
+            .as_deref()
+            .map_err(Clone::clone);
+    }
+    static READ: std::sync::OnceLock<Result<Vec<KitDescriptor>, String>> =
+        std::sync::OnceLock::new();
+    READ.get_or_init(|| {
+        read_catalogue(OFFICIAL_SHELF).map_err(|e| format!("shelves/official.json: {e:#}"))
+    })
+    .as_deref()
+    .map_err(Clone::clone)
+}
+
+/// The catalogue when the deployment names none: the official shelf Studio
+/// ships ([`shipped_official_shelf`]). Empty when its file does not read,
+/// which stops the gear at start ([`KitRegistryService::new`]).
 pub(crate) fn official_catalogue() -> Vec<KitDescriptor> {
-    vec![
-        KitDescriptor {
-            slug: "sdlc".to_owned(),
-            name: "Software Delivery Lifecycle".to_owned(),
-            description: "Product-to-code traceability with PRD, ADR, DESIGN, FEATURE, review and validation workflows.".to_owned(),
-            publisher: "Constructor Fabric".to_owned(),
-            visibility: "public".to_owned(),
-            source: "github".to_owned(),
-            repository_url: "https://github.com/constructorfabric/studio-kit-sdlc".to_owned(),
-            default_version: "5c5b85c870cb4b62ed0506ae1a8ca196156d1c74".to_owned(),
-            manifest_path: ".cf-studio-kit.toml".to_owned(),
-            shelf: SHELF_OFFICIAL.to_owned(),
-            levels: vec!["project".to_owned()],
-            icon: Some("lucide:workflow".to_owned()),
-        },
-        // `studio-kits-pm` is a MULTI-kit repository: its root manifest holds one
-        // `[[kits]]` entry per kit, and `cfs` reads it to offer a selector. So the
-        // slug here names the kit, not the repository -- the installer resolves the
-        // pair and passes `--kit`, which is the difference from the entry above.
-        KitDescriptor {
-            slug: "compete".to_owned(),
-            name: "Competitive Analysis".to_owned(),
-            description: "Evidence-first competitive research: research requests, candidate registers, company dossiers, feature taxonomies and comparison matrices, every claim carrying an evidence locator.".to_owned(),
-            publisher: "Constructor Fabric".to_owned(),
-            visibility: "public".to_owned(),
-            source: "github".to_owned(),
-            repository_url: "https://github.com/constructorfabric/studio-kits-pm".to_owned(),
-            default_version: "fbd2f5c43fd1f34d2c12767f2d57f6ac107f2b48".to_owned(),
-            manifest_path: ".cf-studio-kit.toml".to_owned(),
-            shelf: SHELF_OFFICIAL.to_owned(),
-            levels: vec!["project".to_owned()],
-            icon: Some("lucide:scale".to_owned()),
-        },
-    ]
+    shipped_official_shelf()
+        .map(<[KitDescriptor]>::to_vec)
+        .unwrap_or_default()
 }
 
 /// The version every built-in kit carries: Studio's own, since a built-in kit
@@ -1076,21 +1091,39 @@ mod tests {
         normalize_scope, normalize_slug, normalize_version, official_catalogue, parse_catalogue,
         reconciliation_targets, record_outcome, upgrade_installation, upsert_materialization,
     };
+    use crate::kit_registry::testing::{SHELF_ONE, SHELF_TWO, STANDARD, fake_kits};
 
+    /// The official catalogue is the shelf Studio ships, in its order, each
+    /// kit at its canonical Git repository.
     #[test]
     fn official_catalogue_uses_the_canonical_git_kits() {
+        let _kits = fake_kits();
         let kits = official_catalogue();
         assert_eq!(kits.len(), 2);
-        assert_eq!(kits[0].slug, "sdlc");
+        assert_eq!(kits[0].slug, SHELF_ONE);
         assert_eq!(
             kits[0].repository_url,
-            "https://github.com/constructorfabric/studio-kit-sdlc"
+            "https://github.com/example/fx-shelf-one"
         );
-        assert_eq!(kits[1].slug, "compete");
+        assert_eq!(kits[1].slug, SHELF_TWO);
         assert_eq!(
             kits[1].repository_url,
-            "https://github.com/constructorfabric/studio-kits-pm"
+            "https://github.com/example/fx-shelf-two"
         );
+    }
+
+    /// The official shelf is data (`shelves/official.json`): it reads as a
+    /// deployment's catalogue does, and a deployment may set it, or the same
+    /// kits in another order, as its own.
+    #[test]
+    fn the_shipped_official_shelf_is_a_catalogue_a_deployment_could_set() {
+        let shipped = super::shipped_official_shelf().unwrap();
+        assert!(!shipped.is_empty());
+        assert_eq!(parse_catalogue(super::OFFICIAL_SHELF).unwrap(), shipped);
+        let mut reversed = shipped.to_vec();
+        reversed.reverse();
+        let json = serde_json::to_string(&reversed).unwrap();
+        assert_eq!(parse_catalogue(&json).unwrap(), reversed);
     }
 
     #[test]
@@ -1115,8 +1148,9 @@ mod tests {
 
     #[test]
     fn a_deployment_names_its_own_kits() {
+        let _kits = fake_kits();
         let kits = parse_catalogue(
-            r#"[{"slug": "sdlc", "name": "Delivery", "repository_url": "https://github.com/constructorfabric/studio-kit-sdlc.git",
+            r#"[{"slug": "fx-shelf-one", "name": "Delivery", "repository_url": "https://github.com/example/fx-shelf-one.git",
                  "default_version": "v1.2.0"}]"#,
         )
         .unwrap();
@@ -1134,16 +1168,13 @@ mod tests {
 
     #[test]
     fn a_catalogue_that_does_not_read_is_refused() {
+        let _kits = fake_kits();
         let kit = |slug: &str, url: &str, version: &str| {
             format!(
                 r#"{{"slug": "{slug}", "name": "n", "repository_url": "{url}", "default_version": "{version}"}}"#
             )
         };
-        let ok = kit(
-            "sdlc",
-            "https://github.com/constructorfabric/studio-kit-sdlc",
-            "main",
-        );
+        let ok = kit(SHELF_ONE, "https://github.com/example/fx-shelf-one", "main");
         assert!(parse_catalogue(&format!("[{ok}]")).is_ok());
         assert!(parse_catalogue("{}").is_err());
         assert!(parse_catalogue(&format!("[{ok}, {ok}]")).is_err());
@@ -1159,7 +1190,7 @@ mod tests {
         assert!(
             parse_catalogue(&format!(
                 "[{}]",
-                kit("sdlc", "https://github.com/acme/kit-sdlc", "main")
+                kit(SHELF_ONE, "https://github.com/acme/fx-shelf-one", "main")
             ))
             .is_err()
         );
@@ -1168,40 +1199,20 @@ mod tests {
         assert!(parse_catalogue(&format!("[{}]", kit("ops", "https://x/y", "../main"))).is_err());
     }
 
+    /// The library lists the built-in kits in their `kit.json` files' order.
     #[test]
-    fn the_builtin_kits_are_today_s_tabs_on_their_own_shelf() {
+    fn the_builtin_kits_are_listed_in_the_library_s_order() {
+        let _kits = fake_kits();
         let kits = super::builtin_catalogue();
         let slugs: Vec<&str> = kits.iter().map(|k| k.slug.as_str()).collect();
-        assert_eq!(
-            slugs,
-            [
-                "project-lifecycle",
-                "project-tests",
-                "org-costs",
-                "org-reports",
-                "project-specs",
-                "studio-api-docs",
-                "ide",
-                "components",
-                "delivery",
-                "dependency-map",
-                "project-product",
-                "project-domain-model",
-                "gears-project",
-                "constructor-research",
-                "quotas",
-                "gears-matcher",
-                "spec-mapping",
-                "spec-graph",
-                "mna",
-                "gitea",
-                "vendor-code",
-                "assistant",
-                "insight",
-                "project-git",
-                "audit"
-            ]
-        );
+        assert_eq!(slugs, STANDARD);
+    }
+
+    /// The assembly's check, on the kits this build links: each built-in kit
+    /// is on its own shelf, compiled in, and shadows no official kit.
+    #[test]
+    fn the_builtin_kits_are_on_their_own_shelf() {
+        let kits = super::builtin_catalogue();
         for kit in &kits {
             assert_eq!(kit.shelf, super::SHELF_BUILTIN);
             // Compiled in: nothing for `cfs` to fetch.
@@ -1225,9 +1236,10 @@ mod tests {
 
     #[test]
     fn a_deployment_names_official_kits_only() {
+        let _kits = fake_kits();
         let kit = |shelf: &str| {
             format!(
-                r#"[{{"slug": "sdlc", "name": "n", "repository_url": "https://github.com/constructorfabric/studio-kit-sdlc", "default_version": "main", "shelf": "{shelf}"}}]"#
+                r#"[{{"slug": "fx-shelf-one", "name": "n", "repository_url": "https://github.com/example/fx-shelf-one", "default_version": "main", "shelf": "{shelf}"}}]"#
             )
         };
         assert!(parse_catalogue(&kit("official")).is_ok());
@@ -1237,8 +1249,8 @@ mod tests {
 
     #[test]
     fn request_fields_are_shell_safe_and_bounded() {
-        assert_eq!(normalize_slug("SDLC").unwrap(), "sdlc");
-        assert!(normalize_slug("sdlc; rm").is_err());
+        assert_eq!(normalize_slug("FX-KIT").unwrap(), "fx-kit");
+        assert!(normalize_slug("fx-kit; rm").is_err());
         assert!(normalize_version("\nmain").is_err());
         assert!(normalize_version("--help").is_err());
         assert!(normalize_version("feature/../main").is_err());
@@ -1248,10 +1260,10 @@ mod tests {
     #[test]
     fn a_document_written_before_materializations_upgrades_on_read() {
         let legacy = serde_json::json!({
-            "kit_slug": "sdlc",
+            "kit_slug": "fx-shelf-one",
             "version": "main",
             "source": "github",
-            "repository_url": "https://github.com/constructorfabric/studio-kit-sdlc",
+            "repository_url": "https://github.com/example/fx-shelf-one",
             "install_mode": "copy",
             "status": "installed",
             "requested_by": "user-1",
@@ -1285,10 +1297,10 @@ mod tests {
     #[test]
     fn upgrade_leaves_an_already_migrated_document_alone() {
         let current = serde_json::json!({
-            "kit_slug": "sdlc",
+            "kit_slug": "fx-shelf-one",
             "version": "main",
             "source": "github",
-            "repository_url": "https://github.com/constructorfabric/studio-kit-sdlc",
+            "repository_url": "https://github.com/example/fx-shelf-one",
             "install_mode": "copy",
             "status": "installed",
             "requested_by": "user-1",
@@ -1509,10 +1521,10 @@ b",
         materializations: Vec<KitMaterialization>,
     ) -> KitInstallation {
         KitInstallation {
-            kit_slug: "sdlc".to_owned(),
+            kit_slug: SHELF_ONE.to_owned(),
             version: version.to_owned(),
             source: "github".to_owned(),
-            repository_url: "https://github.com/constructorfabric/studio-kit-sdlc".to_owned(),
+            repository_url: "https://github.com/example/fx-shelf-one".to_owned(),
             shelf_origin: None,
             install_mode: "copy".to_owned(),
             status: "installed".to_owned(),

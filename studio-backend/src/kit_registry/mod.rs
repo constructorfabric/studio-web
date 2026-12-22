@@ -18,17 +18,14 @@ mod inbox;
 pub(crate) mod installed;
 mod kind;
 pub(crate) mod kit_gdl; // a kit's passport, `kit.gdl`: the registry's, the catalogue reads it too
+mod kit_gears; // GET /studio-kits/v1/kit-gears: the kit-gears host and the kit gears it holds (§3.23 step 2)
 mod manifest;
 mod mcp;
-#[cfg(test)]
-mod mna_kit_tests;
 mod model_port; // the domain-model kit port (studio_kit_ports::model), published on the ClientHub
 mod models;
 mod owners;
 mod platform_sources;
 pub mod port;
-#[cfg(test)]
-mod project_lifecycle_kit_tests; // Project lifecycle's crate over this registry's kit-runtime port (#1201)
 mod project_types;
 mod requires;
 mod rest;
@@ -38,13 +35,15 @@ mod shelf;
 mod shelf_bundles;
 mod sweep;
 #[cfg(test)]
-pub(crate) mod testing; // an installer over memory, for a kit function's tests // M&A due diligence's crate over this registry's kit-runtime port (#1201)
+pub(crate) mod testing; // an installer over memory and fake kits, for the registry's and the kit-runtime port's tests
 
 pub(crate) use installed::KITS_INSTALLED_METADATA_TYPE;
 // What the composition switch reads of the built-in kits.
 pub(crate) use manifest::{STUDIO_VERSION, builtin_outside_studio_range};
 // What an edition's file checks its kits against, and the built-in kits
 // whose `kit.json` still says `editions` or `opt_in` (#1222).
+#[cfg(test)]
+pub(crate) use manifest::namesake_gears;
 pub(crate) use manifest::{builtin_manifest, builtin_manifests_ref};
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // The kit library, and installing kits for everyone or one organization.
@@ -154,6 +153,13 @@ impl Gear for StudioKitsGear {
                 ctx.client_hub(),
             ))
                 as Arc<dyn studio_kit_ports::claims::RouteClaims>);
+        // Whether a sync reads a type a kit claims, for the sync in the
+        // Project Git kit's crate (#1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::claims::SyncClaims>(Arc::new(gate::HubSyncClaims(
+                ctx.client_hub(),
+            ))
+                as Arc<dyn studio_kit_ports::claims::SyncClaims>);
         // Whether a kit applies where a call acts, for the same crates.
         ctx.client_hub()
             .register::<dyn studio_kit_ports::claims::KitGate>(Arc::new(gate::HubKitGate(
@@ -224,7 +230,9 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
             .kit_functions
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-kits not initialized"))?;
-        let mut router = rest::register_routes(router, openapi, service, installer, access);
+        let mut router =
+            rest::register_routes(router, openapi, service, Arc::clone(&installer), access);
+        router = kit_gears::register_kit_gears_route(router, openapi, installer, ctx.client_hub());
         // Each kit function's routes, held to what its kit.json claims.
         for (kit, routes) in &kit_functions.0 {
             router = runtime::mount(kit, routes.as_ref(), router, openapi)?;

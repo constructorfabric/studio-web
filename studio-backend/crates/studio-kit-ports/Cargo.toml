@@ -20,7 +20,7 @@
 [package]
 name = "studio-kit-ports"
 description = "The ports a Constructor Studio kit's backend uses: composition, tasks, Git connections, MCP tools, access rules, route claims, projects, the kit runtime, metering, the Overview"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
@@ -40,6 +40,19 @@ doctest = false
 # no queue behind it, a progress reporter nobody reads. The core turns it on in
 # its dev-dependencies only.
 test-support = []
+# A kit gear out of process (studio-kits §3.23 step 3, ADR-0077): the
+# kit-runtime port's remote implementations, which reach Studio over its REST
+# API with the caller's token and the gear's platform-plane token
+# (`remote`), and the out-of-process start with authn-resolver and the OIDC
+# plugin linked (`oop`). Off by default; Studio's build never turns it on,
+# only its tests do (its dev-dependencies). It does not turn on the toolkit's
+# `k8s-auth` (see `oop`).
+remote = [
+    "toolkit/bootstrap",
+    "dep:authn-resolver",
+    "dep:oidc-authn-plugin",
+    "dep:secrecy",
+]
 
 [dependencies]
 # The records port's documents kept in the model (`records::client_for`) are
@@ -55,6 +68,12 @@ axum = "0.8"
 base64 = "0.22"
 # The command-line port: a kit's subcommand as clap reads it.
 clap = "4"
+# The sync's reads of a project's repositories fan out per project
+# (`artifacts::OpenPullRequests`, #1201).
+futures-util = "0.3"
+# A project's config is account-management tenant metadata of a GTS type
+# (`sources`, #1201).
+gts = "0.17.3"
 hex = "0.4"
 inventory = "0.3"
 # `stream`: a blob copied between registries without holding it (`registry`).
@@ -80,3 +99,10 @@ tracing = "0.1"
 utoipa = "5"
 # v7: an audit event's id, which sorts by time (ADR-0092 D3).
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
+
+# `remote` only: the tenant plane of a kit gear out of process (its routes
+# re-validate the person's token through authn-resolver and its OIDC
+# plugin, the pins Studio links), and the caller's token sent on to Studio.
+authn-resolver = { package = "cf-gears-authn-resolver", version = "=0.3.5", optional = true }
+oidc-authn-plugin = { package = "cf-gears-oidc-authn-plugin", version = "=0.6.2", optional = true }
+secrecy = { version = "0.10", optional = true }

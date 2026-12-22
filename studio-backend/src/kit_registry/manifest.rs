@@ -182,6 +182,15 @@ pub struct KitManifest {
     /// nothing: the type still comes from the gear's `TypeNeed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gears: Vec<ManifestGearClaim>,
+    /// The gears the kit runs beside Studio (ADR-0077 §3, Amendment 2): each
+    /// built by the kit's CI, pulled by its image digest, registered in
+    /// Studio's directory under its own name. Distinct from `gears` (claims
+    /// on Studio's own gears) and `services`. Only a platform shelf kit or a
+    /// built-in kit carries it (ADR-0077 Amendment 1): an organization's
+    /// shelf refuses it (`KIT_RUN_GEARS_NOT_ALLOWED`, [`own_code`]). Read and
+    /// checked here ([`check_run_gears`]); nothing deploys it yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run_gears: Vec<ManifestRunGear>,
     /// The slugs of the kits this kit cannot work without (ADR-0071 §5,
     /// answering ADR-0068 open question 2): the installer refuses an install
     /// where one of them does not apply, and an uninstall that would leave a
@@ -220,11 +229,15 @@ pub const PROJECT_CREATION_STEPS: [&str; 4] = ["repository", "sources", "scaffol
 pub const PROJECT_MODES: [&str; 2] = ["greenfield", "modernize"];
 
 /// What a next step may be done by: a step of the project's path as
-/// `GET /studio-organizations/v1/project-status` answers it (`path[].step`,
-/// `organizations/status.rs`).
-pub const NEXT_STEP_DONE_WHEN: [&str; 7] = [
-    "repos", "types", "model", "findings", "kind", "product", "build",
-];
+/// `GET /studio-organizations/v1/project-status` answers it (`path[].step`):
+/// the shell's own `repos`, and every step a kit linked into this build
+/// declares (`studio_kit_ports::project::ProjectKitParts::steps`,
+/// `organizations/kit_parts.rs`).
+pub fn next_step_done_when() -> Vec<&'static str> {
+    std::iter::once("repos")
+        .chain(crate::organizations::port::path_steps())
+        .collect()
+}
 
 /// The other form of a next step's `done_when`: `field:<name>`, a field of
 /// the kit's project type, done once the project's object in the model has
@@ -303,7 +316,7 @@ pub struct ManifestNextStep {
     /// The shell route of the screen where it is done, a screen's
     /// `presentation.route` (`/projects/sources`, `/product`, `/releases`).
     pub route: String,
-    /// The project path step ([`NEXT_STEP_DONE_WHEN`]) whose being done
+    /// The project path step ([`next_step_done_when`]) whose being done
     /// makes this one done; absent, the step is done when it is dismissed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
@@ -500,12 +513,12 @@ fn check_creation(
                         n.id
                     )));
                 }
-            } else if !NEXT_STEP_DONE_WHEN.contains(&done) {
+            } else if !next_step_done_when().contains(&done) {
                 return Err(at(format!(
                     "next step `{}`: `done_when` `{done}` is none of the project path's steps ({}), \
                      nor `{DONE_WHEN_FIELD}<a field of the kit's project type>`",
                     n.id,
-                    NEXT_STEP_DONE_WHEN.join(", ")
+                    next_step_done_when().join(", ")
                 )));
             }
         }
@@ -540,8 +553,10 @@ pub struct ManifestStrategyService {
 /// The service contracts a strategy may speak: `gears-matcher/v1` is the
 /// gears-matcher's API (`gears-matcher/schemas/service/matcher-service.openapi.yaml`:
 /// `GET /v1/info`, `POST /v1/runs`, `GET /v1/runs/{id}`, `GET
-/// /v1/runs/{id}/report`, `POST /v1/runs/{id}/cancel`, a bearer).
-pub const STRATEGY_CONTRACTS: &[&str] = &["gears-matcher/v1"];
+/// /v1/runs/{id}/report`, `POST /v1/runs/{id}/cancel`, a bearer). The
+/// assembly port's (`studio_kit_ports::assembly`), which the assembling kit
+/// reads too.
+pub use studio_kit_ports::assembly::STRATEGY_CONTRACTS;
 
 /// A strategy a built-in kit brings (ADR-0074), as its `kit.json` says:
 /// the strategy's id, the kit's slug, and whether a service runs it. A
@@ -550,10 +565,8 @@ pub const STRATEGY_CONTRACTS: &[&str] = &["gears-matcher/v1"];
 /// screens and Inbox run and read every service strategy. Read without the
 /// manifest's checks, which call this.
 fn builtin_strategies() -> &'static [(String, String, bool)] {
-    static STRATEGIES: std::sync::OnceLock<Vec<(String, String, bool)>> =
-        std::sync::OnceLock::new();
-    STRATEGIES.get_or_init(|| {
-        builtin_index()
+    fn read(index: &[(String, &'static str)]) -> Vec<(String, String, bool)> {
+        index
             .iter()
             .filter_map(|(_, body)| {
                 let raw: KitManifest =
@@ -562,7 +575,15 @@ fn builtin_strategies() -> &'static [(String, String, bool)] {
                 Some((s.id, raw.slug, s.service.is_some()))
             })
             .collect()
-    })
+    }
+    // A test's fake kits (`kit_registry::testing::fake_kits`).
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return set.strategies.get_or_init(|| read(&set.index));
+    }
+    static STRATEGIES: std::sync::OnceLock<Vec<(String, String, bool)>> =
+        std::sync::OnceLock::new();
+    STRATEGIES.get_or_init(|| read(builtin_index()))
 }
 
 /// `assembly_strategy` as written: a `snake_case` id of at most 40
@@ -805,6 +826,316 @@ fn check_claims(m: &KitManifest) -> Result<(), String> {
     Ok(())
 }
 
+/// One gear a kit runs beside Studio (ADR-0077 §3, Amendment 2): the kit's
+/// CI builds its image, Studio pulls it by digest, and the gear registers in
+/// Studio's directory under its own name, its routes served at
+/// `/cf/<gear>/v1/…`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestRunGear {
+    /// The gear's name: `kit-<slug>` for the kit's only gear, else
+    /// `kit-<slug>-<name>` ([`run_gear_id_problem`]). Its service account,
+    /// release and database take the same name.
+    pub gear: String,
+    /// The published package it is built from (ADR-0078).
+    pub package: ManifestGearPackage,
+    /// The image the kit's CI built, by its digest: `sha256:` and 64
+    /// lowercase hex digits. Studio only pulls it (Amendment 2, decision 3).
+    pub image: String,
+    /// Its routes, `METHOD /<gear>/v1/…`, each once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<String>,
+    /// The MCP tools Studio serves for it, each calling one of `routes`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_tools: Vec<ManifestGearTool>,
+    /// What one instance may use.
+    pub resources: ManifestGearResources,
+    /// It needs a database and a role of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub database: bool,
+}
+
+/// The package a kit's gear is built from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestGearPackage {
+    /// Its name (`cf-kit-project-lifecycle`): lowercase letters, digits,
+    /// `-` and `_`.
+    pub name: String,
+    /// Its version, semver (`0.1.0`).
+    pub version: String,
+}
+
+/// An MCP tool of a kit's gear: a name, and the gear's route it calls.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestGearTool {
+    /// Lowercase letters, digits and `_`.
+    pub name: String,
+    /// One of the gear's `routes`, `METHOD /<gear>/v1/…`.
+    pub route: String,
+}
+
+/// What one instance of a kit's gear may use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestGearResources {
+    /// Its memory limit in MiB, within [`RUN_GEAR_MEMORY_MB`].
+    pub memory_mb: u32,
+    /// Its CPU limit in millicores, within [`RUN_GEAR_CPU_M`].
+    pub cpu_m: u32,
+}
+
+/// The most gears one kit runs.
+pub const MAX_RUN_GEARS: usize = 8;
+/// The most routes, and the most MCP tools, one kit gear declares.
+pub const MAX_RUN_GEAR_ROUTES: usize = 64;
+/// The longest gear id: it names the gear's Helm release, at most 53
+/// characters, and with it the service account and the database.
+pub const MAX_RUN_GEAR_ID: usize = 53;
+/// The memory a kit gear may ask for, MiB: a small service, at least what a
+/// gear's process needs (ADR-0077 §4).
+pub const RUN_GEAR_MEMORY_MB: std::ops::RangeInclusive<u32> = 64..=4096;
+/// The CPU a kit gear may ask for, millicores.
+pub const RUN_GEAR_CPU_M: std::ops::RangeInclusive<u32> = 10..=4000;
+/// The methods a kit gear's route takes.
+pub const RUN_GEAR_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+/// Why `id` is not a gear id kit `slug` may run (ADR-0077 Amendment 2,
+/// decision 1), `None` when it is: `kit-<slug>` for the kit's only gear,
+/// `kit-<slug>-<name>` for any gear, and nothing else. `several`: the kit
+/// runs more than one gear, so each names itself. The id is a DNS label of
+/// at most [`MAX_RUN_GEAR_ID`] characters.
+pub fn run_gear_id_problem(id: &str, slug: &str, several: bool) -> Option<String> {
+    let own = format!("kit-{slug}");
+    let lone = id == own;
+    let named = id
+        .strip_prefix(own.as_str())
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        });
+    if !lone && !named {
+        return Some(format!(
+            "`{id}` is not `{own}` or `{own}-<name>` (a name of lowercase letters, digits and `-`)"
+        ));
+    }
+    if lone && several {
+        return Some(format!(
+            "`{id}` names a kit's only gear; a kit that runs several names each `{own}-<name>`"
+        ));
+    }
+    if id.len() > MAX_RUN_GEAR_ID || id.ends_with('-') {
+        return Some(format!(
+            "`{id}` is not a name of at most {MAX_RUN_GEAR_ID} characters ending in a letter \
+             or a digit: it names the gear's release, service account and database"
+        ));
+    }
+    None
+}
+
+/// `(method, path)` of a route of kit gear `gear`, `METHOD /<gear>/v1/…`;
+/// the error says why not. A segment is literal (letters, digits, `-`, `_`,
+/// `.`, `~`) or a parameter, `{name}`.
+pub fn run_gear_route<'a>(route: &'a str, gear: &str) -> Result<(&'a str, &'a str), String> {
+    let Some((method, path)) = route.split_once(' ') else {
+        return Err(format!("`{route}` is not `METHOD /path`"));
+    };
+    if !RUN_GEAR_METHODS.contains(&method) {
+        return Err(format!(
+            "`{route}`: a gear's route is one of {}",
+            RUN_GEAR_METHODS.join(", ")
+        ));
+    }
+    let prefix = format!("/{gear}/v1/");
+    let Some(rest) = path.strip_prefix(prefix.as_str()) else {
+        return Err(format!("`{route}` is not under the gear's own {prefix}"));
+    };
+    let segment_ok = |s: &str| match s.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
+        Some(param) => {
+            param.starts_with(|c: char| c.is_ascii_lowercase())
+                && param
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        }
+        None => {
+            !s.is_empty()
+                && s != "."
+                && s != ".."
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~'))
+        }
+    };
+    if path.len() > 200 || !rest.split('/').all(segment_ok) {
+        return Err(format!(
+            "`{route}` is not a path under {prefix} of literal segments or `{{name}}` \
+             parameters, at most 200 characters: no query string, empty segment or `..`"
+        ));
+    }
+    Ok((method, path))
+}
+
+/// The `run_gears` section's own rules (ADR-0077 §3, Amendment 2): the id
+/// rule, each gear once; the package's name and semver version; the image a
+/// `sha256:` digest; each route under `/<gear>/v1/` and once; each MCP tool
+/// well named, once across the kit (and not a tool its `gears` claim), and
+/// calling one of its gear's routes; the resources within bounds. Whether
+/// the kit may run a gear at all is its shelf's to say ([`own_code`]).
+pub fn check_run_gears(m: &KitManifest) -> Result<(), String> {
+    if m.run_gears.len() > MAX_RUN_GEARS {
+        return Err(format!(
+            "{KIT_JSON}: run_gears: at most {MAX_RUN_GEARS} gears"
+        ));
+    }
+    let several = m.run_gears.len() > 1;
+    let mut ids: Vec<&str> = Vec::new();
+    let mut tools: Vec<&str> = m
+        .gears
+        .iter()
+        .flat_map(|g| g.mcp_tools.iter().map(String::as_str))
+        .collect();
+    for (i, g) in m.run_gears.iter().enumerate() {
+        let at = format!("{KIT_JSON}: run_gears[{i}]");
+        if let Some(why) = run_gear_id_problem(&g.gear, &m.slug, several) {
+            return Err(format!("{at}: {why}"));
+        }
+        if ids.contains(&g.gear.as_str()) {
+            return Err(format!(
+                "{at}: `{}` is named twice; one entry per gear",
+                g.gear
+            ));
+        }
+        ids.push(&g.gear);
+        let name = &g.package.name;
+        if name.is_empty()
+            || name.len() > 120
+            || !name.starts_with(|c: char| c.is_ascii_lowercase())
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_'))
+        {
+            return Err(format!(
+                "{at}: package `{name}` is not a package's name (lowercase letters, digits, \
+                 `-`, `_`)"
+            ));
+        }
+        if let Err(e) = semver::Version::parse(&g.package.version) {
+            return Err(format!(
+                "{at}: package version `{}` is not semver (`0.1.0`): {e}",
+                g.package.version
+            ));
+        }
+        let digest_ok = g.image.strip_prefix("sha256:").is_some_and(|hex| {
+            hex.len() == 64
+                && hex
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || matches!(c, 'a'..='f'))
+        });
+        if !digest_ok {
+            return Err(format!(
+                "{at}: image `{}` is not a digest, `sha256:` and 64 lowercase hex digits: \
+                 Studio pulls the image the kit's CI built by its digest",
+                g.image
+            ));
+        }
+        if g.routes.len() > MAX_RUN_GEAR_ROUTES || g.mcp_tools.len() > MAX_RUN_GEAR_ROUTES {
+            return Err(format!(
+                "{at}: at most {MAX_RUN_GEAR_ROUTES} routes and {MAX_RUN_GEAR_ROUTES} MCP tools"
+            ));
+        }
+        let mut routes: Vec<&str> = Vec::new();
+        for r in &g.routes {
+            run_gear_route(r, &g.gear).map_err(|why| format!("{at}: {why}"))?;
+            if routes.contains(&r.as_str()) {
+                return Err(format!("{at}: the route `{r}` is named twice"));
+            }
+            routes.push(r);
+        }
+        for t in &g.mcp_tools {
+            let well_named = !t.name.is_empty()
+                && t.name.len() <= 80
+                && t.name.starts_with(|c: char| c.is_ascii_lowercase())
+                && t.name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !well_named {
+                return Err(format!(
+                    "{at}: `{}` is not a tool name (lowercase letters, digits, `_`)",
+                    t.name
+                ));
+            }
+            if tools.contains(&t.name.as_str()) {
+                return Err(format!(
+                    "{at}: the tool `{}` is named twice in the kit; one tool, one route",
+                    t.name
+                ));
+            }
+            tools.push(&t.name);
+            if !routes.contains(&t.route.as_str()) {
+                return Err(format!(
+                    "{at}: the tool `{}` calls `{}`, which is none of the gear's `routes`",
+                    t.name, t.route
+                ));
+            }
+        }
+        let r = g.resources;
+        if !RUN_GEAR_MEMORY_MB.contains(&r.memory_mb) || !RUN_GEAR_CPU_M.contains(&r.cpu_m) {
+            return Err(format!(
+                "{at}: resources: `memory_mb` is {}..={} and `cpu_m` {}..={}",
+                RUN_GEAR_MEMORY_MB.start(),
+                RUN_GEAR_MEMORY_MB.end(),
+                RUN_GEAR_CPU_M.start(),
+                RUN_GEAR_CPU_M.end()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The code of its own a kit brings to run, as a refusal names it: each gear
+/// of `run_gears`, each `wasm` function and each of `services`. Empty for a
+/// kit that runs none (an `agent` function runs as an agent, through
+/// Studio's tools). Only a platform shelf kit or a built-in kit may bring
+/// any (ADR-0077 Amendment 1): an organization's shelf refuses the rest
+/// (`KIT_RUN_GEARS_NOT_ALLOWED`, `shelf.rs`).
+pub fn own_code(m: &KitManifest) -> Vec<String> {
+    let gears = m
+        .run_gears
+        .iter()
+        .map(|g| format!("the gear `{}` (`run_gears`)", g.gear));
+    let wasm = m
+        .functions
+        .iter()
+        .filter(|f| f.runtime == "wasm")
+        .map(|f| format!("the `wasm` function `{}`", f.name));
+    let services = m
+        .services
+        .iter()
+        .map(|s| format!("the service `{}` (`services`)", s.name));
+    gears.chain(wasm).chain(services).collect()
+}
+
+/// A gear of `m`'s `run_gears` that another kit of `others` already runs,
+/// with that kit's slug: a gear's name is its identity in Studio's
+/// directory, and one identity is one kit. `kit-a-b` is both kit `a`'s gear
+/// `b` and kit `a-b`'s only gear, so the id rule alone does not keep two
+/// kits apart.
+pub fn run_gear_taken<'a>(
+    m: &KitManifest,
+    others: impl IntoIterator<Item = &'a KitManifest>,
+) -> Option<(String, String)> {
+    let others: Vec<&KitManifest> = others.into_iter().filter(|o| o.slug != m.slug).collect();
+    m.run_gears.iter().find_map(|g| {
+        others
+            .iter()
+            .find(|o| o.run_gears.iter().any(|x| x.gear == g.gear))
+            .map(|o| (g.gear.clone(), o.slug.clone()))
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ManifestScreen {
@@ -899,15 +1230,12 @@ pub const INBOX_KIND_QUERY: &str = "query";
 /// An Inbox source whose items a gear's route answers for the person, from
 /// records that are not domain objects (a deploy, a sign-in).
 pub const INBOX_KIND_ENDPOINT: &str = "endpoint";
-/// An Inbox source Studio's Inbox reads itself, known by its id (one of
-/// [`STUDIO_INBOX_SOURCES`]), that a built-in kit brings: the kit says
-/// whether it applies, the Inbox how it is read (ADR-0070 §7). A kit of an
+/// An Inbox source Studio's Inbox reads itself, known by its id (one a kit's
+/// gear registers through the Inbox port, `studio_kit_ports::inbox::
+/// InboxSource`), that a built-in kit brings: the kit says whether it
+/// applies, the Inbox how it is read (ADR-0070 §7). A kit of an
 /// organization's shelf that declares one brings nothing.
 pub const INBOX_KIND_STUDIO: &str = "studio";
-/// The sources a [`INBOX_KIND_STUDIO`] source may name: review requests
-/// (studio-documents, project-specs) and pull requests (studio-artifact-
-/// ingest, project-git).
-pub const STUDIO_INBOX_SOURCES: &[&str] = &["review-requests", "pull-requests"];
 
 impl ManifestInboxSource {
     /// The source's kind; a source that names none is a `query`.
@@ -968,7 +1296,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // `kits/project-lifecycle/`; its function is the crate in `backend/`
     // there (project-lifecycle-kit), on the kit-runtime port.
     include_str!("../../../kits/project-lifecycle/kit.json"),
-    include_str!("builtin/project-tests.kit.json"),
+    // The Tests tab (ADR-0091). Its folder is `kits/project-tests/` (its
+    // screen); its claims are on studio-artifact-ingest, a core gear.
+    include_str!("../../../kits/project-tests/kit.json"),
     // What an organization's model calls and IDE sessions cost: its gear,
     // studio-usage, is the crate in `kits/org-costs/backend/`.
     include_str!("../../../kits/org-costs/kit.json"),
@@ -977,35 +1307,46 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // `kits/org-reports/`: its screen, and its gear, studio-reports, the
     // crate in `backend/` (org-reports-kit).
     include_str!("../../../kits/org-reports/kit.json"),
-    // Its studio-spec-quality is the crate in `kits/project-specs/backend/`
-    // (project-specs-kit); studio-documents is still this crate's.
+    // Its gears, studio-spec-quality and studio-documents, are the crate in
+    // `kits/project-specs/backend/` (project-specs-kit).
     include_str!("../../../kits/project-specs/kit.json"),
-    // The API reference: a screen and the route it reads.
-    include_str!("builtin/studio-api-docs.kit.json"),
+    // The API reference: a screen and the route it reads. Its folder is
+    // `kits/studio-api-docs/` (its screen; the route is the gateway's).
+    include_str!("../../../kits/studio-api-docs/kit.json"),
     // A project's IDE (`space-mfe`) and the desktop hand-off (studio-theia),
     // out of the shell (ADR-0079); a base kit by default. Its folder is
     // `kits/ide/` (the studio-theia gear, the crate ide-kit).
     include_str!("../../../kits/ide/kit.json"),
-    include_str!("builtin/components.kit.json"),
+    // The catalogue of our gears and the component registry. Its folder is
+    // `kits/components/`; its gear is studio-components-catalog.
+    include_str!("../../../kits/components/kit.json"),
     // From a build to a running environment (ADR-0071 §6): org-infrastructure
     // and product-releases' Releases, merged. Its folder is `kits/delivery/`.
     include_str!("../../../kits/delivery/kit.json"),
     // A project's dependency map, read from its own repositories and
-    // documents (#1220): out of project-product, which requires it; in both
-    // editions, a base kit. Its folder is `kits/dependency-map/`.
+    // documents (#1220): out of project-product; in both editions, a base
+    // kit. Its folder is `kits/dependency-map/`.
     include_str!("../../../kits/dependency-map/kit.json"),
     // What the product is made of (ADR-0071 §6): product-releases' Product
-    // and the project's Components.
-    include_str!("builtin/project-product.kit.json"),
-    include_str!("builtin/project-domain-model.kit.json"),
+    // and the project's Components. Its folder is `kits/project-product/`,
+    // its gear the crate `project-product-kit` there.
+    include_str!("../../../kits/project-product/kit.json"),
+    // What a project's documents say (ADR-0071 §6). Its folder is
+    // `kits/project-domain-model/` (its two screens); its claims are on
+    // studio-documents (kits/project-specs), studio-artifact-ingest
+    // (kits/project-git) and studio-spec-mapping (kits/spec-mapping).
+    include_str!("../../../kits/project-domain-model/kit.json"),
     // The project types come in the wizard's order: Gears, Constructor
-    // Research, M&A due diligence, Vendor code.
-    include_str!("builtin/gears-project.kit.json"),
+    // Research, M&A due diligence, Vendor code. The Gears project type has
+    // no gear and no screen of its own: its folder is `kits/gears-project/`.
+    include_str!("../../../kits/gears-project/kit.json"),
     // Its folder is `kits/constructor-research/` (the Research emulator).
     include_str!("../../../kits/constructor-research/kit.json"),
     // An organization within the platform's limits (ADR-0085): fills the
-    // core's admission port; opt-in, extends Costs.
-    include_str!("builtin/quotas.kit.json"),
+    // core's admission port; opt-in, extends Costs. Its folder is
+    // `kits/quotas/`; its gear, studio-quotas, is the crate in `backend/`
+    // there (quotas-kit).
+    include_str!("../../../kits/quotas/kit.json"),
     // What the gears-matcher service reads in a project's specifications
     // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
     // out of project-product; opt-in. Its folder is `kits/gears-matcher/`.
@@ -1056,6 +1397,11 @@ const BUILTIN_MANIFESTS: &[&str] = &[
 /// the manifest's checks, which themselves read the built-in kits
 /// ([`builtin_strategies`]).
 fn builtin_index() -> &'static [(String, &'static str)] {
+    // A test's fake kits (`kit_registry::testing::fake_kits`).
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return &set.index;
+    }
     static INDEX: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
     INDEX.get_or_init(|| {
         with_linked(
@@ -1094,15 +1440,21 @@ pub(crate) fn with_linked(
 /// Every built-in kit's `kit.json`, read and checked once, in the order the
 /// library lists them.
 fn builtin_read() -> &'static [KitManifest] {
-    static READ: std::sync::OnceLock<Vec<KitManifest>> = std::sync::OnceLock::new();
-    READ.get_or_init(|| {
-        builtin_index()
+    fn read(index: &[(String, &'static str)]) -> Vec<KitManifest> {
+        index
             .iter()
             .map(|(_, body)| {
                 read_manifest(body, Shelf::Builtin).expect("a built-in kit.json reads")
             })
             .collect()
-    })
+    }
+    // A test's fake kits (`kit_registry::testing::fake_kits`).
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return set.read.get_or_init(|| read(&set.index));
+    }
+    static READ: std::sync::OnceLock<Vec<KitManifest>> = std::sync::OnceLock::new();
+    READ.get_or_init(|| read(builtin_index()))
 }
 
 /// Built-in kit `slug`'s `kit.json`, when it has one.
@@ -1120,6 +1472,18 @@ pub(crate) fn builtin_manifest_ref(slug: &str) -> Option<&'static KitManifest> {
 /// a caller that only looks at them.
 pub(crate) fn builtin_manifests_ref() -> &'static [KitManifest] {
     builtin_read()
+}
+
+/// A kit can declare its own namesake gear without a second copy of
+/// the pair in the core's composition and dependency tests.
+#[cfg(test)]
+pub(crate) fn namesake_gears() -> impl Iterator<Item = (&'static str, &'static str)> {
+    builtin_manifests_ref().iter().flat_map(|kit| {
+        kit.gears.iter().filter_map(move |claim| {
+            (claim.gear.strip_prefix("studio-") == Some(kit.slug.as_str()))
+                .then_some((claim.gear.as_str(), kit.slug.as_str()))
+        })
+    })
 }
 
 /// The built-in kits whose `studio` range does not admit this Studio, sorted.
@@ -1375,12 +1739,17 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
                 }
             }
             INBOX_KIND_STUDIO => {
-                if !STUDIO_INBOX_SOURCES.contains(&s.id.as_str()) {
+                // The sources a gear of this build registered: the core
+                // names none.
+                let mut registered: Vec<&str> =
+                    studio_kit_ports::inbox::sources().map(|s| s.id).collect();
+                registered.sort_unstable();
+                if !registered.contains(&s.id.as_str()) {
                     return Err(format!(
                         "{KIT_JSON}: inbox source `{}`: a `{INBOX_KIND_STUDIO}` source is one \
                          Studio reads itself: {}",
                         s.id,
-                        STUDIO_INBOX_SOURCES.join(", ")
+                        registered.join(", ")
                     ));
                 }
                 if s.query.is_some()
@@ -1418,6 +1787,7 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
     }
     check_requires(m)?;
     check_claims(m)?;
+    check_run_gears(m)?;
     check_assembly_strategy(m)?;
     // The overlay's own rules (ADR-0067 §6); the organization's model is
     // checked against it when the kit is installed.
@@ -1698,6 +2068,7 @@ pub fn contents_of(m: &KitManifest) -> KitContents {
             tools
         },
         gears: m.gears.clone(),
+        run_gears: m.run_gears.clone(),
         permissions: KitPermissions {
             reads: m.permissions.reads.clone(),
             writes: m.permissions.writes.clone(),

@@ -49,9 +49,9 @@ pub struct User {
     #[serde(default = "verified")]
     pub email_verified: bool,
     /// Whether the member's tenant holds the Research licence
-    /// (`Research.Full` or `Research.API`) every `rk-` key call needs
-    /// (HYP-3154). Every member has it unless a test or the dashboard takes
-    /// it away; without it each key call is refused 403.
+    /// (`Research.Full` or `Research.API`) every `rk-` key call needs.
+    /// Every member has it unless a test or the dashboard takes it away;
+    /// without it each key call is refused 403.
     #[serde(default = "verified")]
     pub licensed: bool,
 }
@@ -257,7 +257,7 @@ pub struct State {
     #[serde(default)]
     pub corrupt_next_parts: u32,
     /// How many services one project owner may have running or starting at
-    /// once (HYP-3311); `None`: no limit.
+    /// once; `None`: no limit.
     #[serde(default)]
     pub running_limit: Option<u32>,
 }

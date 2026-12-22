@@ -398,6 +398,9 @@ impl SchedulerService {
         }
 
         let queue = self.queue()?;
+        // Schedules are the platform's: their runs are filed under its owner,
+        // which the core vouches for.
+        let owner = crate::tasks::core_reached(ctx, self.owner)?;
         let mut created = Vec::new();
         let mut blocked = false;
 
@@ -405,7 +408,7 @@ impl SchedulerService {
             // Concurrency is judged against the run the last firing produced.
             if let Some(previous) = schedule.last_run_id
                 && concurrency != Concurrency::Allow
-                && let Some(run) = queue.run(self.owner, previous).await?
+                && let Some(run) = queue.run(&owner, previous).await?
                 && !run.state.is_terminal()
             {
                 match concurrency {
@@ -429,7 +432,7 @@ impl SchedulerService {
                         // Not waited for: cancellation is cooperative, and a
                         // schedule that blocked until the old run noticed would
                         // be `forbid` with extra steps.
-                        if let Err(e) = queue.request_cancel(self.owner, previous).await {
+                        if let Err(e) = queue.request_cancel(&owner, previous).await {
                             warn!(
                                 schedule = %schedule.name,
                                 "studio-scheduler: could not cancel the previous run: {e:#}"
@@ -443,7 +446,7 @@ impl SchedulerService {
             let key = format!("{}:{}", schedule.id, format_instant(*scheduled_for));
             let run = queue
                 .enqueue(
-                    ctx,
+                    &owner,
                     NewRun {
                         tenant: self.owner,
                         task_type: &schedule.task_type,
@@ -542,7 +545,7 @@ impl SchedulerService {
         };
         let run = queue
             .enqueue(
-                ctx,
+                &crate::tasks::core_reached(ctx, self.owner)?,
                 NewRun {
                     tenant: self.owner,
                     task_type: &schedule.task_type,

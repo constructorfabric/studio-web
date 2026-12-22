@@ -29,8 +29,10 @@ export type ManagementMode = 'managed' | 'self_managed';
 
 /** One CI an organization may choose (`OrganizationCiOptionDto`). */
 export interface OrganizationCiOption {
-  /** `studio` or `gitea-actions`; the list is open. */
+  /** `studio`, or a CI a kit brings; the list is open. */
   ci: string;
+  /** What a person reads for it, as the kit that brings it registered it; a server from before labels sends none. */
+  label?: string | null;
   /** The kit that must apply to the organization for it. */
   requires_kit?: string | null;
   available: boolean;

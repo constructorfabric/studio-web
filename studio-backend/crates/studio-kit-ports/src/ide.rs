@@ -5,14 +5,16 @@
 //!   by its kit; its control endpoint ([`IdeControl`], [`CONTROL_V1`],
 //!   [`CONTROL_V2`]) and what it can be asked ([`Capability`]).
 //! - [`IdeBridge`]: what the core asks of a workspace's IDE (studio-notify,
-//!   studio-kits), registered on the ClientHub by the IDE kit's gear.
+//!   studio-kits), registered on the ClientHub by the IDE kit's gear, which
+//!   its crate declares with [`IdeBridgeGear`] wherever it is compiled in.
 //! - [`StudioSessionDiscoveryClientV1`] and [`DesktopSessionsClientV1`]: a
 //!   session's control endpoint and its trusted coordinates
 //!   ([`SessionIdentity`]), published on the ClientHub by the core's
 //!   studio-session, for the IDE kit's gear.
 //!
 //! The core re-exports each from where it was (`ide_runtime`, `ide_bridge`,
-//! `ide_theia`, `studio_session::sdk`).
+//! `studio_session::sdk`). The runtimes themselves are the IDE kit's
+//! (`kits/ide/backend`).
 
 use async_trait::async_trait;
 use toolkit_security::SecurityContext;
@@ -276,6 +278,34 @@ pub trait IdeBridge: Send + Sync {
     ) -> anyhow::Result<IdeKitInstalled>;
 }
 
+/// A gear that registers an [`IdeBridge`] on the ClientHub when it is wired,
+/// submitted with `inventory` by its kit's crate wherever the gear is
+/// compiled in:
+///
+/// ```ignore
+/// inventory::submit! { studio_kit_ports::ide::IdeBridgeGear { gear: "studio-theia" } }
+/// ```
+///
+/// The core asks [`bridge_linked`] before it looks on the hub: a build
+/// without such a gear can never reach an IDE, while a deployment that
+/// switched the gear off could.
+#[derive(Debug)]
+pub struct IdeBridgeGear {
+    /// The gear's name (`#[toolkit::gear(name = …)]`).
+    pub gear: &'static str,
+}
+
+inventory::collect!(IdeBridgeGear);
+
+/// Whether this build links a gear that registers an [`IdeBridge`]
+/// ([`IdeBridgeGear`]).
+pub fn bridge_linked() -> bool {
+    inventory::iter::<IdeBridgeGear>
+        .into_iter()
+        .next()
+        .is_some()
+}
+
 /// Error returned by discovery lookups.
 pub type StudioSessionError = toolkit_canonical_errors::CanonicalError;
 
@@ -328,6 +358,20 @@ pub trait StudioSessionDiscoveryClientV1: Send + Sync {
         &self,
         token: &str,
     ) -> Result<Option<SessionIdentity>, StudioSessionError>;
+
+    /// [`Self::resolve_control_token`], with the core's proof of the
+    /// session's tenant (ADR-0079 Amendment 3): reached by the session's own
+    /// subject, which the core runs the session as. What a kit acts in that
+    /// tenant on for the session's events (`reach::as_gear`), so the tenant
+    /// is the one the token proved, never one a body names. Provided as
+    /// `Ok(None)`: a client that cannot prove it answers no session.
+    async fn reach_control_token(
+        &self,
+        token: &str,
+    ) -> Result<Option<(SessionIdentity, crate::reach::Reached)>, StudioSessionError> {
+        let _ = token;
+        Ok(None)
+    }
 }
 
 /// The desktop sessions (ADR-0027 §4–5), for the bridge: a desktop posts its

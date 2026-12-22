@@ -8,7 +8,8 @@
  *
  * It also lists every registered tab of every level, installed or not
  * (`tabs`), so a kit's page can draw a level's bar with the kit's tabs among
- * the shell's (#1099), and the IDE as refused (`refused`) where the
+ * the shell's (#1099) and the project frame can find the tab a kit claims a
+ * moment for (`landing`), and the IDE as refused (`refused`) where the
  * deployment opens it only in Construct Browser and this is another browser.
  *
  * Renders nothing; mounted once by the Layout.
@@ -18,6 +19,8 @@ import { useEffect } from 'react';
 import { useDomainExtensions, useFrontX, FRONTX_SCREEN_DOMAIN } from '@gears-frontx/react';
 import type { AvailableScreens as Available, ShellTab } from '@constructor-studio/mfe-shared';
 import {
+  holdsOf,
+  landingOf,
   levelOf,
   placementOf,
   SCREEN_LEVELS,
@@ -38,6 +41,8 @@ export function shellTabs(screens: readonly StudioScreenExtension[]): ShellTab[]
     const route = screen.presentation?.route;
     if ((placement !== 'main' && placement !== 'settings') || !route) continue;
     const icon = screen.presentation.icon;
+    const landing = landingOf(screen);
+    const holds = holdsOf(screen);
     tabs.push({
       level: levelOf(screen),
       route,
@@ -48,6 +53,10 @@ export function shellTabs(screens: readonly StudioScreenExtension[]): ShellTab[]
       kit: screen.presentation.kit ?? null,
       modelTab: modelNameOf(screen),
       entry: String(screen.entry),
+      // Where a project frame lands, claimed by the kit whose tab it is: absent from most.
+      ...(landing.length > 0 ? { landing } : {}),
+      // What a project's status names this tab by, beyond its own name: absent from most.
+      ...(holds.length > 0 ? { holds } : {}),
     });
   }
   const level = (tab: ShellTab) => (SCREEN_LEVELS as readonly string[]).indexOf(tab.level);
@@ -109,7 +118,12 @@ export const AvailableScreens: React.FC = () => {
   // The deployment opens an IDE only in Construct Browser and this is another one.
   const value = availableScreens(screens, installed, types, ideRefusedHere());
   // Published by content: a new array of the same screens is not news.
-  const tabsKey = (value.tabs ?? []).map((tab) => `${tab.level}:${tab.route}:${tab.label}:${tab.order}`).join('\n');
+  const tabsKey = (value.tabs ?? [])
+    .map(
+      (tab) =>
+        `${tab.level}:${tab.route}:${tab.label}:${tab.order}:${tab.landing?.join(',') ?? ''}:${tab.holds?.join(',') ?? ''}`
+    )
+    .join('\n');
   const key = `${value.routes.join('\n')}|${value.kits?.join('\n') ?? '?'}|${value.types?.join('\n') ?? '?'}|${tabsKey}|${JSON.stringify(value.refused ?? {})}`;
   useEffect(() => {
     publishAvailableScreens(app, value);

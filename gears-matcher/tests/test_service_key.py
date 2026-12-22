@@ -1,4 +1,4 @@
-"""The LLM access key through the whole service (HYP-3176): read from the environment only, sent in
+"""The LLM access key through the whole service: read from the environment only, sent in
 the one header the connector wants, and never found in anything the service keeps or says.
 
 The real `ConstructorClient` and the real runner, run through the run manager and the run store, on

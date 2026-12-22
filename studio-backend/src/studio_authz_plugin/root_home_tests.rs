@@ -635,7 +635,7 @@ async fn a_service_keeps_its_home() {
 }
 
 #[test]
-fn only_a_service_the_sync_and_the_sandbox_count_on_their_own_word() {
+fn only_a_service_a_reserved_service_and_the_sandbox_count_on_their_own_word() {
     let sandbox = Some(SANDBOX);
     assert!(!home_in_reach(ORG, None, false, sandbox));
     assert!(!home_in_reach(ORG, Some("user"), false, sandbox));

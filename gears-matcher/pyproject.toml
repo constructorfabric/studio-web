@@ -1,7 +1,7 @@
 [project]
 name = "studio-gears-matcher"
 version = "0.1.0"
-description = "The gears-matcher service: run the verified matcher on a spec by API (T9, HYP-3172)."
+description = "The gears-matcher service: run the verified matcher on a spec by API (T9)."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"

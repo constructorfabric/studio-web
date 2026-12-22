@@ -17,6 +17,7 @@ use toolkit::client_hub::{ClientHub, ClientScope};
 use uuid::Uuid;
 
 use super::service::{ReportsService, kind};
+use studio_kit_ports::reach::{NotReached, Reached};
 use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task type. A wire contract: stored on every queued run and every schedule.
@@ -82,7 +83,13 @@ impl TaskHandler for RefreshTask {
         if let Route::HandTo(org) = route(&p, ctx.tenant) {
             return self.hand_to(ctx, org, &p.report).await;
         }
-        match self.service.refresh(&ctx.security, &p.report).await {
+        // In its own tenant, the organization's: on the run's proof of it.
+        let Some(run) = ctx.reach.as_ref() else {
+            return TaskOutcome::Failed(
+                "studio-reports: this run carries no proof of its tenant".to_string(),
+            );
+        };
+        match self.service.refresh(run.home(), &p.report).await {
             Ok(r) => {
                 let summary = match r.sync_run {
                     Some(run) => format!("plan read; board sync {run} queued"),
@@ -107,26 +114,41 @@ impl TaskHandler for RefreshTask {
 
 impl RefreshTask {
     async fn hand_to(&self, ctx: &TaskContext, org: Uuid, report: &str) -> TaskOutcome {
-        match self
+        let queue = match self
             .hub
             .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
                 studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             )) {
-            Ok(queue) => hand_to(queue.as_ref(), &ctx.security, org, report).await,
-            Err(_) => TaskOutcome::Retry("studio-tasks is not available".to_string()),
+            Ok(queue) => queue,
+            Err(_) => return TaskOutcome::Retry("studio-tasks is not available".to_string()),
+        };
+        // Queued in the organization only on the core's proof that this run
+        // reaches it (ADR-0079 Amendment 3).
+        let Some(run) = ctx.reach.as_ref() else {
+            return TaskOutcome::Failed(
+                "studio-reports: this run carries no proof of its tenant".to_string(),
+            );
+        };
+        match studio_kit_ports::reach::reach_for_run(&self.hub, run, org).await {
+            Ok(organization) => hand_to(queue.as_ref(), &organization, report).await,
+            Err(NotReached::Unavailable(why)) => TaskOutcome::Retry(why),
+            Err(e @ NotReached::Refused(_)) => TaskOutcome::Failed(format!(
+                "studio-reports: the refresh cannot be handed to organization {org}: {e}"
+            )),
         }
     }
 }
 
-/// Queue the same refresh in the organization's tenant, where its source is
-/// and where the worker reads and writes as that organization. The handed-on
-/// payload names no organization, so it cannot hand itself on again.
+/// Queue the same refresh in the organization's tenant, the one
+/// `organization` proves, where its source is and where the worker reads and
+/// writes as that organization. The handed-on payload names no organization,
+/// so it cannot hand itself on again.
 pub async fn hand_to(
     queue: &dyn studio_kit_ports::tasks::TaskQueue,
-    security: &toolkit_security::SecurityContext,
-    org: Uuid,
+    organization: &Reached,
     report: &str,
 ) -> TaskOutcome {
+    let org = organization.tenant();
     let payload = match serde_json::to_value(RefreshPayload {
         report: report.to_string(),
         organization_id: None,
@@ -136,7 +158,7 @@ pub async fn hand_to(
     };
     match queue
         .enqueue(
-            security,
+            organization,
             studio_kit_ports::tasks::NewRun {
                 tenant: org,
                 task_type: TASK_TYPE,
@@ -207,7 +229,8 @@ mod tests {
         assert!(handed.get("organization_id").is_none());
     }
 
-    /// A queue that remembers what it was asked to queue.
+    /// A queue that remembers what it was asked to queue, and refuses a run
+    /// outside the tenant its proof proves, as the core's does.
     #[derive(Default)]
     struct Recorder {
         runs: std::sync::Mutex<Vec<(Uuid, String, serde_json::Value)>>,
@@ -218,12 +241,13 @@ mod tests {
     impl studio_kit_ports::tasks::TaskQueue for Recorder {
         async fn enqueue(
             &self,
-            _ctx: &toolkit_security::SecurityContext,
+            reached: &Reached,
             run: studio_kit_ports::tasks::NewRun<'_>,
         ) -> anyhow::Result<Uuid> {
             if self.fail {
                 anyhow::bail!("queue down");
             }
+            run.within(reached)?;
             self.runs
                 .lock()
                 .unwrap()
@@ -232,12 +256,12 @@ mod tests {
         }
         async fn run(
             &self,
-            _tenant: Uuid,
+            _reached: &Reached,
             _run: Uuid,
         ) -> anyhow::Result<Option<studio_kit_ports::tasks::RunView>> {
             Ok(None)
         }
-        async fn request_cancel(&self, _tenant: Uuid, _run: Uuid) -> anyhow::Result<()> {
+        async fn request_cancel(&self, _reached: &Reached, _run: Uuid) -> anyhow::Result<()> {
             Ok(())
         }
     }
@@ -247,7 +271,9 @@ mod tests {
         let q = Recorder::default();
         let org = Uuid::from_u128(0xc31d);
         let root = crate::test_ctx(1);
-        let out = hand_to(&q, &root, org, "roadmap").await;
+        // The core's proof that the platform's run reaches the organization.
+        let organization = Reached::vouch(crate::test_voucher(), &root, org).unwrap();
+        let out = hand_to(&q, &organization, "roadmap").await;
         assert!(matches!(out, TaskOutcome::Done { .. }), "{out:?}");
         let runs = q.runs.lock().unwrap().clone();
         assert_eq!(runs.len(), 1);
@@ -266,7 +292,7 @@ mod tests {
             ..Recorder::default()
         };
         assert!(matches!(
-            hand_to(&down, &root, org, "roadmap").await,
+            hand_to(&down, &organization, "roadmap").await,
             TaskOutcome::Retry(_)
         ));
     }

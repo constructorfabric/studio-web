@@ -1,0 +1,8 @@
+{
+  "artifacts_reason_task_lost": "توقف gear عن الاستجابة لهذه المهمة",
+  "artifacts_reason_request_failed": "تم رفض طلب المزامنة",
+  "artifacts_reason_cancel_refused": "رفض gear إلغاء هذه المزامنة",
+  "artifacts_reason_retry_refused": "رفض gear إعادة محاولة هذه المزامنة",
+  "artifacts_reason_no_connection": "لا يوجد اتصال لهذا المصدر",
+  "artifacts_reason_provider_cannot_sync": "لا يتيح هذا المزوّد الملفات لـ Studio بعد."
+}

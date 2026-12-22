@@ -83,6 +83,26 @@
           "items": { "type": "string", "pattern": "^gts\\.cf\\.studio\\.(domain|kit\\.[a-z0-9_]+)\\.[a-z0-9_]+\\.v1~$" },
           "$comment": "Domain types (GTS ids, as in needs) a section inside the screen shows that another kit brings (ADR-0071 §5): the screen itself always shows. The shell reads whether each is installed and publishes it in the screens-available property (types); the screen hides the section where one is not, and shows it while that is not yet known."
         },
+        "landing": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["first-import", "uploads"] },
+          "minItems": 1,
+          "uniqueItems": true,
+          "$comment": "The moments a project frame brings the person to this tab: 'first-import', when a project's first import starts (where its rows arrive); 'uploads', from the project's uploaded documents (where they are listed). The kit that brings the tab claims them here, so the frame names no kit's tab. The shell publishes them in the screens-available property (tabs[].landing); the frame goes to the first tab of its level that claims the moment and shows where the person is, and nowhere when none does."
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "propertyNames": { "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$" },
+          "$comment": "The label in the other languages, by language code ({ \"ru\": …, \"ar\": … }): a kit's screen brings its own words, so the shell's dictionary names no kit's screen. The shell shows the person's language from here, else its own dictionary, else the label as declared."
+        },
+        "holds": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
+          "minItems": 1,
+          "uniqueItems": true,
+          "$comment": "Names a project's status gives what this tab holds, beyond the tab's own name (modelTab, else its route's last segment): a tab the status names by another word ('ide' for the IDE's tab), or a step or signal whose evidence is here rather than on the tab the status names ('findings', decided on the open questions' tab). The kit that brings the tab claims them, so the project frame and the path strip name no kit's tab. The shell publishes them in the screens-available property (tabs[].holds). A bundle built before this property claims nothing: the shell reads a project tab whose frame entry names the editor's frame property by its old id as holding its kit's slug, and infers nothing else."
+        },
         "opens": {
           "type": "object",
           "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },

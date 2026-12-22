@@ -89,6 +89,40 @@ pub fn studio_refusal_reason(manifest: &KitManifest) -> Option<String> {
     })
 }
 
+/// The `failed_precondition` kind for an organization's shelf kit that
+/// brings code of its own to run: `run_gears`, a `wasm` function or
+/// `services` (ADR-0077 Amendment 1). Only a platform shelf kit or a built-in
+/// kit runs code; an organization's kit brings screens, a model, MCP tools
+/// and declarative parts.
+pub const KIT_RUN_GEARS_NOT_ALLOWED: &str = "KIT_RUN_GEARS_NOT_ALLOWED";
+/// The `failed_precondition` kind for a platform shelf kit whose
+/// `run_gears` names a gear another kit already runs: a gear's name is its
+/// identity in Studio's directory, one name one kit.
+pub const KIT_GEAR_TAKEN: &str = "KIT_GEAR_TAKEN";
+
+/// The refusal for a kit of `shelf` whose `manifest` brings code of its own
+/// to run where it may not: on an organization's shelf, any
+/// ([`super::manifest::own_code`]).
+pub fn own_code_refusal(shelf: &str, manifest: &KitManifest) -> Option<Refusal> {
+    if shelf != SHELF_ORGANIZATION {
+        return None;
+    }
+    let code = super::manifest::own_code(manifest);
+    (!code.is_empty()).then(|| {
+        Refusal::Precondition(
+            "kit",
+            format!(
+                "`{}` brings code of its own to run ({}): only a platform shelf kit or a \
+                 built-in kit runs code; an organization's kit brings screens, a model, MCP \
+                 tools and declarative parts",
+                manifest.slug,
+                code.join(", ")
+            ),
+            KIT_RUN_GEARS_NOT_ALLOWED,
+        )
+    })
+}
+
 /// Why a shelf kit `manifest` does not run in this deployment: another
 /// edition, or another Studio version. `None` when it runs.
 pub fn deployment_refusal(manifest: &KitManifest) -> Option<Refusal> {
@@ -355,6 +389,9 @@ pub fn shelf_kit_on(
             "the manifest describes `{}`, not `{want}`",
             manifest.slug
         )));
+    }
+    if let Some(refusal) = own_code_refusal(shelf, &manifest) {
+        return Err(refusal);
     }
     if let Some(refusal) = taken(&manifest.slug) {
         return Err(refusal);
@@ -814,7 +851,7 @@ impl KitInstaller {
             };
             (SHELF_ORGANIZATION, platform, Vec::new())
         };
-        shelf_kit_on(shelf, input, fetched, by, at, &|slug: &str| {
+        let kit = shelf_kit_on(shelf, input, fetched, by, at, &|slug: &str| {
             if library.iter().any(|k| k.slug == slug) {
                 return Some(Refusal::SlugTaken(slug.to_owned()));
             }
@@ -830,7 +867,28 @@ impl KitInstaller {
                 slug: slug.to_owned(),
                 organizations: clashing,
             })
-        })
+        })?;
+        // One gear name, one kit, across the platform's shelf and the
+        // built-in kits; only those run gears.
+        if holder == PLATFORM_TENANT && !kit.manifest.run_gears.is_empty() {
+            let platform_kits = self.platform_shelf().await?;
+            let others = platform_kits
+                .iter()
+                .map(|k| &k.manifest)
+                .chain(super::manifest::builtin_manifests_ref());
+            if let Some((gear, by)) = super::manifest::run_gear_taken(&kit.manifest, others) {
+                return Err(Refusal::Precondition(
+                    "kit",
+                    format!(
+                        "`{gear}` is a gear the kit `{by}` already runs: a gear's name is its \
+                         identity in Studio's directory, so `{}` names its gear otherwise",
+                        kit.manifest.slug
+                    ),
+                    KIT_GEAR_TAKEN,
+                ));
+            }
+        }
+        Ok(kit)
     }
 
     /// Every organization and the slugs on its own shelf. Read once per

@@ -9,18 +9,27 @@ import tseslint from 'typescript-eslint';
 import unusedImports from 'eslint-plugin-unused-imports';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
+import { KIT_LIBRARY_DIR, KIT_MFE_DIR } from './scripts/lib/kits-layout.mjs';
+
+/** A folder pattern of scripts/lib/kits-layout.mjs without its anchors, to sit inside a path's. */
+const unanchored = (pattern) => pattern.source.replace(/^\^/, '').replace(/\$$/, '');
 
 /**
  * The kit/core boundary in the tree: a kit's code lives in its own folder,
- * `kits/<slug>/` beside studio-frontend (its MFE in `kits/<slug>/mfe`). The
- * core (the shell and the core MFEs under `src-app/`) never imports it: not by
- * path, nor any MFE by its package name (an MFE is loaded by the shell from
- * its manifest, never imported). `kits/eslint.config.js` holds a kit's MFE to
- * the same from its side.
+ * `kits/<slug>/` beside studio-frontend (its MFEs in `kits/<slug>/mfe` and
+ * `kits/<slug>/mfe-<part>`, its part in the shell in `kits/<slug>/shell`, the
+ * code it shares in `kits/<slug>/shared`; scripts/lib/kits-layout.mjs says
+ * which folders, and the pattern below is built from it). The core (the
+ * shell and the core MFEs under `src-app/`) never imports it by path, nor
+ * any MFE by its package name (an MFE is loaded by the shell from its
+ * manifest, never imported; a kit's shell module is run by the shell's
+ * pattern, `main.tsx`). Its other package names are held by
+ * src-app/app/kitImports.test.ts.
+ * `kits/eslint.config.js` holds a kit's packages to the same from their side.
  */
 export const KIT_BOUNDARY = [
   {
-    regex: '(^|/)kits/[^/]+/(mfe|backend)(/|$)',
+    regex: `(^|/)kits/[^/]+/(${unanchored(KIT_MFE_DIR)}|backend|${unanchored(KIT_LIBRARY_DIR)})(/|$)`,
     message:
       "KIT BOUNDARY: the core (src-app/) does not import a kit's code (kits/<slug>/). Contribute through a core port or the kit's manifest.",
   },

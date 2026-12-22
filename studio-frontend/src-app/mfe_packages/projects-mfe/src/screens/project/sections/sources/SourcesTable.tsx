@@ -25,8 +25,7 @@ import { useSourcesLoad } from '../../../../shared/useSourcesLoad';
 import { useSourceRowActions } from '../../../../shared/useSourceRowActions';
 import { useThemedRoot } from '@constructor-studio/mfe-shared/grid';
 import { NAV_SLICE_KEY } from '../../../../slices/navSlice';
-import { UploadDocumentsButton } from '../../upload/UploadDocumentsButton';
-import { UploadPanel } from '../../upload/UploadPanel';
+import { UploadDocumentsButton, UploadPanel } from '@constructor-studio/project-specs-shared/documents/upload';
 import { sourceColumns } from './sourceColumns';
 import { SourcesFooter } from './SourcesFooter';
 import styles from './SourcesSection.module.css';
@@ -67,7 +66,7 @@ const SourcesEmpty: React.FC = () => {
         <EmptyTitle className={empty.title}>{t('empty_title')}</EmptyTitle>
       </EmptyHeader>
       <EmptyActions>
-        {projectId && <UploadDocumentsButton projectId={projectId} />}
+        {projectId && <UploadDocumentsButton projectId={projectId} section="sources" />}
         <Button size="sm" icon={<Plug />} onClick={() => openSourcesConnect(bridge)}>
           {t('connect_source')}
         </Button>
@@ -123,7 +122,7 @@ export const SourcesTable: React.FC<SourcesTableProps> = ({
 
   return (
     <div ref={findThemedRoot} className={styles.section}>
-      <UploadPanel projectId={projectId} projectName={projectName} className={styles.upload} />
+      <UploadPanel projectId={projectId} projectName={projectName} section="sources" className={styles.upload} />
       <div className={styles.grid}>
         <DataGrid<SourcesTableRow>
           key={projectId}
@@ -138,7 +137,8 @@ export const SourcesTable: React.FC<SourcesTableProps> = ({
           {sources.rowsBridge}
         </DataGrid>
       </div>
-      <SourcesFooter footer={sources.footer} synced={unsynced} />
+      {/* With no sync here, "all synced" or "N never synced" would be a claim about nothing. */}
+      <SourcesFooter footer={sources.footer} synced={sources.syncAbsent ? undefined : unsynced} />
     </div>
   );
 };

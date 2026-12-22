@@ -143,3 +143,21 @@ fn a_gear_the_directories_do_not_know_is_unmapped_not_dropped() {
         Mapping::Unmapped
     );
 }
+
+/// The kit's `kit.json` declares the assembly strategy Studio ships as a
+/// service (ADR-0074 amendment): the pipeline every organization's service
+/// strategy runs through, at a contract Studio speaks.
+#[test]
+fn the_kit_ships_the_service_strategy() {
+    let kit: serde_json::Value =
+        serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
+    let strategy = &kit["assembly_strategy"];
+    assert_eq!(strategy["id"], "gears_matcher");
+    let contract = strategy["service"]["contract"]
+        .as_str()
+        .expect("a service strategy");
+    assert!(
+        studio_kit_ports::assembly::STRATEGY_CONTRACTS.contains(&contract),
+        "{contract}"
+    );
+}

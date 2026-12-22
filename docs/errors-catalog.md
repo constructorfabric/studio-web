@@ -125,6 +125,8 @@ are stable; a screen may branch on them.
 | `studio-kits` | `KIT_INSTALLED` | An organization takes off its shelf a kit it has installed, or a platform administrator takes off the platform's shelf a kit installed as a base kit. |
 | `studio-kits` | `KIT_NOT_IN_EDITION` | A shelf kit whose `editions` do not name this Studio's edition (`STUDIO_EDITION`) is added to a shelf or installed (#1157). |
 | `studio-kits` | `KIT_STUDIO_INCOMPATIBLE` | A shelf kit whose `studio` range (`kit.json`) does not admit this Studio's version is added to a shelf or installed (#1200). |
+| `studio-kits` | `KIT_RUN_GEARS_NOT_ALLOWED` | A kit that brings code of its own to run (`run_gears`, a `wasm` function or `services` in its `kit.json`) is previewed, added to or refreshed on an organization's shelf: only a platform shelf kit or a built-in kit runs code (ADR-0077 Amendment 1). The description names each gear, function or service. Nothing is added. |
+| `studio-kits` | `KIT_GEAR_TAKEN` | A platform shelf kit's `run_gears` names a gear another platform shelf kit or a built-in kit already runs (`kit-a-b` is both kit `a`'s gear `b` and kit `a-b`'s only gear): a gear's name is its identity in Studio's directory (ADR-0077 §3). Nothing is added. |
 | `studio-kits` | `KIT_MODEL_CONFLICT` | A kit's model overlay would add a type, field, relation, tab or lifecycle the organization's model already has from somebody else. Nothing is installed. |
 | `studio-kits` | `KIT_REQUIRES_KIT` | A kit is installed where a kit it `requires` (ADR-0071 §5) would not apply: a base kit's requirement is not a base kit, an organization's does not apply to the organization, a project's not to the project. One violation per missing kit, its slug as the `subject`, so a client can offer to install both. Nothing is installed. |
 | `studio-kits` | `KIT_REQUIRED_BY` | A kit is uninstalled while a kit that still applies on that level `requires` it (ADR-0071 §5). One violation per requiring kit, its slug as the `subject`. Nothing is uninstalled. |
@@ -136,18 +138,22 @@ are stable; a screen may branch on them.
 
 The `permission_denied` reasons of the same gear are `PLATFORM_ADMIN_REQUIRED`,
 `KIT_ADMIN_REQUIRED` and `DOMAIN_EDIT_REQUIRED` (the PDP refused the
-project's write) (`context.reason`).
+project's write) (`context.reason`). The kit-runtime port's routes for a kit
+gear beside Studio (`/studio-kits/v1/kit-runtime/…`, ADR-0077 Amendment 4) add
+`KIT_GEAR_UNVERIFIED` (the request carries no gear token Studio verified in
+`x-studio-kit-gear-token`; until the kit egress check, every request) and
+`KIT_GEAR_OTHER_KIT` (the gear acts for a kit it does not run for).
 
 ### Organization limits (ADR-0085)
 
 A creation the organization's limits stop, through the core's admission port
-(`studio-backend/src/admission.rs`; IDE sessions so far,
-`POST /studio-session/v1/sessions`):
+(`studio_kit_ports::admission`, re-exported by `studio-backend/src/admission.rs`;
+IDE sessions so far, `POST /studio-session/v1/sessions`):
 
 | Category | Code | Where | When |
 | --- | --- | --- | --- |
 | `resource_exhausted` (429) | `ORGANIZATION_LIMIT_EXHAUSTED` | `context.violations[0]`: `subject` is the resource (`studio.sessions.running`); `description` starts with the code, then `(limit N, used M)` (`unknown` when the kit could not read them) and "ask your administrator to raise it" | The organization has reached a limit the platform set in quota-enforcement. Nothing was created. |
-| `service_unavailable` (503) | `ORGANIZATION_LIMITS_UNAVAILABLE` | `detail` starts with the code | The limits could not be read (quota-enforcement down, or enforcement on with no client). Nothing was created: creation fails closed. |
+| `service_unavailable` (503) | `ORGANIZATION_LIMITS_UNAVAILABLE` | `detail` starts with the code | The limits could not be read (quota-enforcement down or refusing Studio's credential, or enforcement on with no `resolver_url`). `GET /studio-quotas/v1/limits` answers the same. Nothing was created: creation fails closed. |
 
 A screen branches on `type` and the violation's `subject`; the code and the
 numbers in `description` are for the person and for support.

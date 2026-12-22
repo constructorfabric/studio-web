@@ -18,6 +18,7 @@ import { InboxCountApiService } from '@/app/api/InboxCountApiService';
 import { AssemblyApiService } from '@/app/api/AssemblyApiService';
 import { MfeHandlerIframe } from '@/app/mfe/MfeHandlerIframe';
 import { contributeKits } from '@/app/ports/shellPorts';
+import { kitShellModules } from '@/app/ports/kitShellModules';
 import './globals.css'; // Global styles with CSS variables
 import '@/app/i18n/shellTranslations'; // The shell's own strings (`shell:`)
 import '@/app/events/bootstrapEvents'; // Register app-level events (type augmentation)
@@ -69,9 +70,11 @@ apiRegistry.register(DomainModelApiService);
 apiRegistry.register(PresenceApiService);
 // What is deployed here, for About this Studio (layout/AboutStudio.tsx).
 apiRegistry.register(AssemblyApiService);
-// What kits hand the shell (ADR-0079 §4): each kit's `src-app/kits/<kit>/shell.ts`
-// registers its own API services and fills the shell's ports. The shell names none.
-contributeKits(import.meta.glob<{ default?: unknown }>('../kits/*/shell.ts', { eager: true }));
+// What kits hand the shell (ADR-0079 §4): each kit's shell module,
+// `kits/<kit>/shell/src/index.ts` beside studio-frontend (kitShellModules),
+// registers its own API services and fills the shell's ports. The shell names
+// none.
+contributeKits(kitShellModules);
 
 // Initialize API services
 apiRegistry.initialize({});

@@ -5,13 +5,10 @@ import { FrontXProvider, i18nRegistry } from '@gears-frontx/react';
 import {
   PROJECT_LIST_NAMESPACE,
   SOURCES_NAMESPACE,
-  SPECS_NAMESPACE,
   useProjectListScreenTranslations,
   useProjectListText,
   useSourcesSectionTranslations,
   useSourcesText,
-  useSpecsSectionTranslations,
-  useSpecsText,
 } from './i18n';
 
 vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOriginal));
@@ -36,18 +33,11 @@ const Screen: React.FC = () => {
   );
 };
 
-/** The two sections whose dictionaries live in their own folders. */
+/** A section whose dictionary lives in its own folder. */
 const Sections: React.FC = () => {
-  const specs = useSpecsSectionTranslations();
   const sources = useSourcesSectionTranslations();
-  const specsText = useSpecsText();
   const sourcesText = useSourcesText();
-  return (
-    <>
-      <span data-testid="specs">{specs.isLoaded ? specsText('col_document') : ''}</span>
-      <span data-testid="sources">{sources.isLoaded ? sourcesText('connect_source') : ''}</span>
-    </>
-  );
+  return <span data-testid="sources">{sources.isLoaded ? sourcesText('connect_source') : ''}</span>;
 };
 
 async function mount(node: React.ReactElement = <Screen />) {
@@ -66,7 +56,6 @@ describe('screen translation split', () => {
     // namespace the reading hook prefixes, and the framework builds the former
     // out of sight — this is the one place the two are compared.
     expect(PROJECT_LIST_NAMESPACE).toBe('screen.projects.list');
-    expect(SPECS_NAMESPACE).toBe('screen.projects.specs');
     expect(SOURCES_NAMESPACE).toBe('screen.projects.sources');
   });
 
@@ -81,12 +70,10 @@ describe('screen translation split', () => {
     expect(screen.getByTestId('child').textContent).toBe('Projects');
   });
 
-  it("loads the Specs and Sources sections' own dictionaries", async () => {
+  it("loads the Sources section's own dictionary", async () => {
     await mount(<Sections />);
 
-    // Each dictionary is its own import and they settle in either order.
     await waitFor(() => {
-      expect(screen.getByTestId('specs').textContent).toBe('Document');
       expect(screen.getByTestId('sources').textContent).toBe('Connect source');
     });
   });

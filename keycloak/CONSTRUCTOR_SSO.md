@@ -1,8 +1,8 @@
 # Constructor IdP sign-in through Keycloak
 
 People can sign in to Studio with their Constructor IdP account: the identity
-provider behind Constructor Research (OIDC issuer
-`https://dev-constructor.dev/idp` on DEV, client `constructor-studio`). Studio
+provider behind Constructor Research (OIDC issuer `https://<stand>/idp`,
+e.g. `https://dev.example.com/idp` on DEV, client `constructor-studio`). Studio
 already uses that IdP for the Research *connection* (ADR-0049); this adds it as
 a *login*. The `studio` realm brokers it under the alias `constructor`, shown as
 **Constructor** on Keycloak's sign-in page. As with GitHub, Studio keeps
@@ -85,7 +85,7 @@ Nothing in code names a Constructor host: the issuer comes from the compose
 keycloak:
   constructorIdp:
     enabled: true
-    issuer: https://dev-constructor.dev/idp
+    issuer: https://dev.example.com/idp
     clientId: constructor-studio
 ```
 

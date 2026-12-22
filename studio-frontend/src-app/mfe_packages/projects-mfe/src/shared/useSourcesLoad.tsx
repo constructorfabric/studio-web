@@ -9,11 +9,14 @@ import {
   AccountsApiService,
   ConnectorsApiService,
   StudioTasksApiService,
+  kitAbsent,
+  projectConnectionsParams,
+  responseStatus,
 } from '@constructor-studio/mfe-shared';
 import { TEXT_SEARCH_FILTER_KEY } from '@constructor-studio/mfe-shared/grid';
-import { ArtifactIngestApiService } from '../api/ArtifactIngestApiService';
-import { DocumentsApiService } from '../api/DocumentsApiService';
-import { INGEST_TASK_TYPE, inFlight } from '../model/repoImport';
+import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
+import { DocumentsApiService } from '@constructor-studio/project-specs-shared/documents';
+import { INGEST_TASK_TYPE, inFlight, useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
 import {
   buildSourceRows,
   filterSourceRows,
@@ -23,11 +26,9 @@ import {
   type SourcesFooter,
   type SourcesTableRow,
 } from '../model/sourceRows';
-import { useProjectImport } from './useArtifactImport';
-import { repositoryNodesParams } from './useArtifacts';
-import { projectConnectionsParams } from './useConnections';
-import { projectConfigQuery, useProjectConfig } from './useProjectConfig';
-import { useProjectDocuments } from './useProjectDocuments';
+import { repositoryNodesParams } from '@constructor-studio/mfe-shared/artifacts/read';
+import { projectConfigQuery, useProjectConfig } from '@constructor-studio/mfe-shared';
+import { useProjectDocuments } from '@constructor-studio/project-specs-shared/documents/read';
 
 export const SOURCES_FILTER_KEYS = {
   search: TEXT_SEARCH_FILTER_KEY,
@@ -36,6 +37,8 @@ export const SOURCES_FILTER_KEYS = {
 export interface SourcesLoad {
   ready: boolean;
   failed: boolean;
+  /** The repository sync is not here: the rows say nothing of a sync, and the footer counts none. */
+  syncAbsent: boolean;
   rows: SourcesTableRow[];
   footer: SourcesFooter;
   windowDays: number | null;
@@ -72,6 +75,17 @@ function runStatesOf(lines: readonly SourceImportLine[]): string {
 
 /** The most runs one read lists (the gear's ceiling); newest first, it reaches every source's last. */
 const RUNS_PAGE = 200;
+
+/**
+ * Whether a read of the repository sync failed because the sync is not here:
+ * its kit does not apply (`KIT_NOT_INSTALLED`), or its gear does not run (a
+ * 404: the listing never answers one for a project it holds nothing of). The
+ * sync is a kit's (ADR-0079): without it the sources are listed with no
+ * activity and no sync state, not as a failure.
+ */
+function syncAbsent(error: unknown): boolean {
+  return kitAbsent(error) !== null || responseStatus(error) === 404;
+}
 
 /** Calls `onChange` when `key` changes after the first render. */
 function useOnChange(key: string, onChange: () => void): void {
@@ -137,6 +151,7 @@ export function useSourcesLoad(
   const runs = useApiQuery(tasks.runs(runsParams), { staleTime: 0 });
   const studio = useProjectDocuments(workspaceId, projectId);
   const { repos: lines } = useProjectImport(projectId);
+  const absent = nodes.isError && syncAbsent(nodes.error);
 
   const answers = useMemo<SourcesAnswers>(
     () => ({
@@ -150,6 +165,7 @@ export function useSourcesLoad(
       uploads: workspaceId === null || studio.failed ? null : studio.own,
       clones: clones.isError ? null : (clones.data?.items ?? null),
       runs: runs.isError ? null : (runs.data?.items ?? null),
+      syncAbsent: absent,
     }),
     [
       config.config,
@@ -168,6 +184,7 @@ export function useSourcesLoad(
       clones.data,
       runs.isError,
       runs.data,
+      absent,
     ]
   );
   const rows = useMemo(() => buildSourceRows(answers), [answers]);
@@ -219,7 +236,8 @@ export function useSourcesLoad(
       !activity.isLoading &&
       !specs.isLoading &&
       !studio.loading,
-    failed: config.failed || nodes.isError,
+    failed: config.failed || (nodes.isError && !absent),
+    syncAbsent: absent,
     rows,
     footer,
     windowDays: answers.activity?.days ?? null,

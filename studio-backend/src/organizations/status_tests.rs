@@ -1,15 +1,156 @@
 // Ported from the portal's project-path.test.ts and
 // project-overview-model.test.ts at 00828880: the same facts give the same
-// steps, signals and verdict.
+// steps, signals and verdict. Since the kits word their own parts
+// (ADR-0079 §4), these run the core's assembly over the words of the kits
+// linked into this build: the same facts still give the same answer. They
+// name no kit: each is found by a part it declares.
 
 use super::*;
+use studio_kit_ports::rollups::{RowPart, RowSignals, SpecSummary};
 
-// The kits as they declare the parts they own (`kit_parts.rs`).
-const GIT_KIT: &str = "project-git";
-const SPECS_KIT: &str = "project-specs";
-const DOMAIN_MODEL_KIT: &str = "project-domain-model";
-const PRODUCT_KIT: &str = "project-product";
-const DELIVERY_KIT: &str = "delivery";
+/// The linked kit that declares step or signal `part` among the parts it
+/// owns (`kit_parts.rs`), whichever kit that is.
+fn kit_declaring(part: &str) -> &'static str {
+    inventory::iter::<studio_kit_ports::project::ProjectKitParts>
+        .into_iter()
+        .find(|p| p.steps.contains(&part) || p.signals.contains(&part))
+        .map(|p| p.kit)
+        .unwrap_or_else(|| panic!("no linked kit declares {part}"))
+}
+
+/// The kit that reads the pull requests: it declares `stuck`.
+fn git_kit() -> &'static str {
+    kit_declaring("stuck")
+}
+
+/// The kit whose documents are typed: it declares `types`.
+fn specs_kit() -> &'static str {
+    kit_declaring("types")
+}
+
+/// The kit of the project's domain model: it declares `model`.
+fn domain_model_kit() -> &'static str {
+    kit_declaring("model")
+}
+
+/// The kit of the product: it declares `product`.
+fn product_kit() -> &'static str {
+    kit_declaring("product")
+}
+
+/// The kit of the builds: it declares `build`.
+fn build_kit() -> &'static str {
+    kit_declaring("build")
+}
+
+/// The one signal [`specs_kit`] declares, as its parts name it.
+fn specs_signal() -> &'static str {
+    let kit = specs_kit();
+    let parts = inventory::iter::<studio_kit_ports::project::ProjectKitParts>
+        .into_iter()
+        .find(|p| p.kit == kit && p.steps.contains(&"types"))
+        .expect("the kit's parts");
+    assert_eq!(parts.signals.len(), 1, "{:?}", parts.signals);
+    parts.signals[0]
+}
+
+/// The kit whose screen draws a project's path.
+fn path_kit() -> &'static str {
+    inventory::iter::<studio_kit_ports::project::ProjectPathOwner>
+        .into_iter()
+        .next()
+        .map(|o| o.kit)
+        .expect("no linked kit draws a project's path")
+}
+
+/// A project's path facts as these tests set them: the shell's own and the
+/// kits'.
+#[derive(Clone, Debug, Default)]
+struct PathFacts {
+    repositories: Option<u32>,
+    synced: Option<u32>,
+    specs: Option<SpecQueues>,
+    model: Option<ModelFacts>,
+    findings: Option<FindingFacts>,
+    product: Option<ProductFacts>,
+    build: Option<BuildFacts>,
+}
+
+impl PathFacts {
+    fn facts(&self) -> super::Facts {
+        super::Facts {
+            repositories: self.repositories,
+            synced: self.synced,
+            kits: StatusFacts {
+                part: StatusPart {
+                    specs: self.specs,
+                    model: self.model,
+                    findings: self.findings,
+                    product: self.product,
+                    build: self.build.clone(),
+                    ..StatusPart::default()
+                },
+                ..StatusFacts::default()
+            },
+        }
+    }
+}
+
+/// What a project's signals are read from, as these tests set them: its
+/// path (`None`: not readable), its row's specs and comment threads, its
+/// pull requests and deployments, its line of the organization's health.
+#[derive(Clone, Debug, Default)]
+struct Facts {
+    path: Option<PathFacts>,
+    specs: Option<u32>,
+    specs_failing: Option<u32>,
+    open_comments: Option<u32>,
+    pulls: Option<Vec<Pull>>,
+    deployments: Option<Vec<Deploy>>,
+    health: Option<Health>,
+    waiting_on_me: Option<u32>,
+}
+
+impl Facts {
+    fn facts(&self) -> super::Facts {
+        let mut f = self.path.as_ref().map(PathFacts::facts).unwrap_or_default();
+        f.kits.part.pulls = self.pulls.clone();
+        f.kits.part.deployments = self.deployments.clone();
+        f.kits.row = Some(RowPart {
+            specs: self.specs_failing.map(|failing| SpecSummary {
+                specs: self.specs.unwrap_or_default(),
+                failing,
+                ..SpecSummary::default()
+            }),
+            signals: self.open_comments.map(|n| RowSignals {
+                open_findings: 0,
+                open_comments: Some(n),
+                pulls: None,
+                last_event: None,
+            }),
+            ..RowPart::default()
+        });
+        f.kits.health = self.health.clone();
+        f.kits.waiting_on_me = self.waiting_on_me;
+        f
+    }
+}
+
+fn project_path(f: &PathFacts) -> Vec<Step> {
+    super::project_path(&f.facts())
+}
+
+fn project_path_for(f: &PathFacts, kits: &Kits) -> Vec<Step> {
+    super::project_path_for(&f.facts(), kits)
+}
+
+fn project_signals(f: &Facts) -> Vec<Signal> {
+    super::project_signals(&f.facts())
+}
+
+fn project_signals_for(f: &Facts, kits: &Kits) -> Vec<Signal> {
+    super::project_signals_for(&f.facts(), kits)
+}
 
 fn empty() -> PathFacts {
     PathFacts {
@@ -18,7 +159,6 @@ fn empty() -> PathFacts {
         specs: Some(SpecQueues::default()),
         model: Some(ModelFacts::default()),
         findings: Some(FindingFacts::default()),
-        kind: None,
         product: Some(ProductFacts::default()),
         build: Some(BuildFacts::Never),
     }
@@ -41,7 +181,6 @@ fn finished() -> PathFacts {
             running: false,
         }),
         findings: Some(FindingFacts { open: 3, high: 0 }),
-        kind: None,
         product: Some(ProductFacts {
             gears: 5,
             resolves: Some(true),
@@ -108,11 +247,11 @@ fn the_steps_word_what_is_left() {
     });
     let s = &project_path(&f)[1];
     assert_eq!(
-        (s.state, s.status.as_str(), s.tab),
+        (s.state, s.status.as_str(), s.kit),
         (
             StepState::Current,
             "74 of 75 documents typed (1 need review).",
-            "specs"
+            Some(specs_kit())
         )
     );
 
@@ -230,20 +369,6 @@ fn the_repositories_step_says_how_many_a_sync_read() {
     assert_eq!(status(None), "2 repositories attached.");
 }
 
-#[test]
-fn the_kind_step_comes_after_the_findings_when_asked() {
-    let mut f = finished();
-    f.kind = Some(Some(KindFacts {
-        done: false,
-        status: "Studio proposes a web service.".into(),
-    }));
-    let steps = project_path(&f);
-    assert_eq!(steps[4].id, "kind");
-    assert_eq!(steps[4].state, StepState::Current);
-    f.kind = Some(None);
-    assert_eq!(project_path(&f)[4].state, StepState::Unknown);
-}
-
 // ── the verdict ─────────────────────────────────────────────────────────────
 
 fn path() -> PathFacts {
@@ -263,7 +388,6 @@ fn path() -> PathFacts {
             running: false,
         }),
         findings: Some(FindingFacts { open: 0, high: 0 }),
-        kind: None,
         product: Some(ProductFacts {
             gears: 4,
             resolves: Some(true),
@@ -455,7 +579,7 @@ fn the_strip_marks_failures_warnings_and_unknowns() {
     f.model = None;
     let steps = project_path(&f);
     let by: std::collections::BTreeMap<&str, &str> =
-        steps.iter().map(|s| (s.id, flow_state(s, &f))).collect();
+        steps.iter().map(|s| (s.id, flow_state(s))).collect();
     assert_eq!(by["build"], "failed");
     assert_eq!(by["findings"], "warn");
     assert_eq!(by["model"], "later");
@@ -464,18 +588,6 @@ fn the_strip_marks_failures_warnings_and_unknowns() {
     done.build = Some(BuildFacts::Never);
     assert_eq!(next_step(&project_path(&done)).map(|s| s.id), Some("build"));
     assert!(next_step(&project_path(&path())).is_none());
-}
-
-#[test]
-fn the_last_deploy_is_the_newest_that_ran_installs_only() {
-    let a = dep("succeeded", "2026-11-01T00:00:00Z", "dev");
-    let b = dep("failed", "2026-11-03T00:00:00Z", "dev");
-    let mut c = dep("succeeded", "2026-11-04T00:00:00Z", "dev");
-    c.action = Some("uninstall".into());
-    let d = dep("queued", "2026-11-05T00:00:00Z", "dev");
-    let all = [a, b.clone(), c, d];
-    assert_eq!(last_deploy(&all), Some(&b));
-    assert_eq!(last_deploy(&[]), None);
 }
 
 // ── the kits (ADR-0070 §7) ──────────────────────────────────────────────────
@@ -515,13 +627,13 @@ fn every_signal_and_step_names_the_kit_whose_tab_it_opens() {
         kit_of,
         [
             ("refused", None),
-            ("build", Some(DELIVERY_KIT)),
-            ("findings", Some(DOMAIN_MODEL_KIT)),
-            ("specs", Some(SPECS_KIT)),
-            ("stuck", Some(GIT_KIT)),
-            ("nobody", Some(GIT_KIT)),
-            ("threads", Some(GIT_KIT)),
-            ("quiet", Some(GIT_KIT)),
+            ("build", Some(build_kit())),
+            ("findings", Some(domain_model_kit())),
+            (specs_signal(), Some(specs_kit())),
+            ("stuck", Some(git_kit())),
+            ("nobody", Some(git_kit())),
+            ("threads", Some(git_kit())),
+            ("quiet", Some(git_kit())),
         ]
     );
     let steps: Vec<(&str, Option<&str>)> = project_path(&path())
@@ -532,11 +644,11 @@ fn every_signal_and_step_names_the_kit_whose_tab_it_opens() {
         steps,
         [
             ("repos", None),
-            ("types", Some(SPECS_KIT)),
-            ("model", Some(DOMAIN_MODEL_KIT)),
-            ("findings", Some(DOMAIN_MODEL_KIT)),
-            ("product", Some(PRODUCT_KIT)),
-            ("build", Some(DELIVERY_KIT)),
+            ("types", Some(specs_kit())),
+            ("model", Some(domain_model_kit())),
+            ("findings", Some(domain_model_kit())),
+            ("product", Some(product_kit())),
+            ("build", Some(build_kit())),
         ]
     );
 }
@@ -550,19 +662,19 @@ fn a_signal_of_a_kit_not_installed_is_left_out_and_the_verdict_is_the_rest_s() {
         project_signals(&f),
         "kits that cannot be told hide nothing"
     );
-    // Without project-git the pull requests say nothing; at risk only for
-    // the specs once the blocking ones' kits are gone too.
+    // Without the kit that reads the pull requests they say nothing; at risk
+    // only for the specs once the blocking ones' kits are gone too.
     let no_git = project_signals_for(
         &f,
-        &only(&[SPECS_KIT, DOMAIN_MODEL_KIT, PRODUCT_KIT, DELIVERY_KIT]),
+        &only(&[specs_kit(), domain_model_kit(), product_kit(), build_kit()]),
     );
-    assert!(no_git.iter().all(|s| s.kit != Some(GIT_KIT)));
+    assert!(no_git.iter().all(|s| s.kit != Some(git_kit())));
     let mut calm = f.clone();
     calm.health.as_mut().unwrap().refused = false;
-    let kits = only(&[SPECS_KIT]);
+    let kits = only(&[specs_kit()]);
     let signals = project_signals_for(&calm, &kits);
     let keys: Vec<&str> = signals.iter().map(|s| s.key).collect();
-    assert_eq!(keys, ["specs"]);
+    assert_eq!(keys, [specs_signal()]);
     let steps = project_path_for(&calm.path.clone().unwrap(), &kits);
     let v = project_verdict(&signals, Some(&steps));
     assert_eq!(
@@ -630,12 +742,12 @@ fn a_minimal_studio_has_no_path_and_its_verdict_never_speaks_of_one() {
         assert!(!v.reason.contains("path"), "{}", v.reason);
     });
     // Only the kit that draws the path off: still no path, whatever runs.
-    with(deployment_without(&[GIT_KIT]), || {
+    with(deployment_without(&[path_kit()]), || {
         let f = finished();
         assert!(project_path_for(&f, &Kits::All).is_empty());
     });
     // The kit that draws it on: the path is there, the verdict as before.
-    with(deployment_without(&[SPECS_KIT]), || {
+    with(deployment_without(&[specs_kit()]), || {
         let f = finished();
         let steps = project_path_for(&f, &Kits::All);
         assert!(steps.iter().any(|s| s.id == "repos"));
@@ -651,8 +763,51 @@ fn a_step_of_a_kit_not_installed_is_never_current() {
     f.specs = Some(SpecQueues::default());
     f.product = Some(ProductFacts::default());
     assert_eq!(next_step(&project_path(&f)).map(|s| s.id), Some("types"));
-    let kits = only(&[DOMAIN_MODEL_KIT, PRODUCT_KIT, DELIVERY_KIT]);
+    let kits = only(&[domain_model_kit(), product_kit(), build_kit()]);
     let steps = project_path_for(&f, &kits);
     assert!(steps.iter().all(|s| s.id != "types"));
     assert_eq!(next_step(&steps).map(|s| s.id), Some("product"));
+}
+
+// ── the sources that could not be read ──────────────────────────────────────
+
+#[test]
+fn the_unread_sources_stand_in_their_order_and_name_no_kit_off() {
+    let f = Facts::default().facts();
+    // Every source, in the order the wire has always listed them.
+    assert_eq!(
+        unread_for(&f, &Kits::All).join(", "),
+        "repositories, specs, project domain model, findings, product, builds, \
+         pull requests, deployments, organization health, releases"
+    );
+    // A kit that does not apply is not read, and not named.
+    assert_eq!(
+        unread_for(&f, &only(&[git_kit()])).join(", "),
+        "repositories, pull requests, organization health"
+    );
+    // Switched off in this deployment: the same.
+    crate::composition::with(deployment_without(&[build_kit(), product_kit()]), || {
+        assert_eq!(
+            unread_for(&f, &Kits::All).join(", "),
+            "repositories, specs, project domain model, findings, pull requests, \
+             organization health"
+        );
+    });
+}
+
+#[test]
+fn a_switched_off_kit_says_no_step_and_no_signal() {
+    let f = troubled();
+    crate::composition::with(deployment_without(&[build_kit(), specs_kit()]), || {
+        let keys: Vec<&str> = project_signals(&f).iter().map(|s| s.key).collect();
+        assert_eq!(
+            keys,
+            ["refused", "findings", "stuck", "nobody", "threads", "quiet"]
+        );
+        let steps: Vec<&str> = project_path(f.path.as_ref().unwrap())
+            .iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(steps, ["repos", "model", "findings", "product"]);
+    });
 }

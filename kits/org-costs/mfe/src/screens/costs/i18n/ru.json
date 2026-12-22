@@ -37,6 +37,7 @@
   "col_output": "Выход",
   "col_cache_read": "Чтение кэша",
   "col_cache_write": "Запись кэша",
+  "col_ci": "Минуты CI",
   "col_sessions": "Сессии",
   "col_cost": "Стоимость",
   "total": "Итого",

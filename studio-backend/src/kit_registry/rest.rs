@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use axum::{Extension, Router, extract::Path, extract::Query};
+use studio_kit_ports::runtime_api::{KIT_GEAR_UNVERIFIED, KitGearCheck, Served};
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
@@ -330,6 +331,84 @@ impl From<super::manifest::ManifestGearClaim> for KitGearClaimDto {
     }
 }
 
+/// A gear the kit runs beside Studio (ADR-0077 §3, Amendment 2), as its
+/// manifest's `run_gears` says: only a platform shelf kit or a built-in kit
+/// carries one. Read and checked; nothing deploys it yet.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitRunGearDto {
+    /// The gear's name, `kit-<slug>` or `kit-<slug>-<name>`: its identity in
+    /// Studio's directory, its routes served at `/cf/<gear>/v1/…`.
+    pub gear: String,
+    /// The published package it is built from.
+    pub package: KitRunGearPackageDto,
+    /// The image the kit's CI built, by its digest (`sha256:…`).
+    pub image: String,
+    /// Its routes, `METHOD /<gear>/v1/…`.
+    pub routes: Vec<String>,
+    /// The MCP tools Studio serves for it, each with the route it calls.
+    pub mcp_tools: Vec<KitRunGearToolDto>,
+    /// What one instance may use.
+    pub resources: KitRunGearResourcesDto,
+    /// It needs a database and a role of its own.
+    pub database: bool,
+}
+
+/// The package a kit's gear is built from.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitRunGearPackageDto {
+    pub name: String,
+    /// Semver.
+    pub version: String,
+}
+
+/// An MCP tool of a kit's gear.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitRunGearToolDto {
+    pub name: String,
+    /// The gear's route it calls, `METHOD /<gear>/v1/…`.
+    pub route: String,
+}
+
+/// What one instance of a kit's gear may use.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitRunGearResourcesDto {
+    /// Memory limit, MiB.
+    pub memory_mb: u32,
+    /// CPU limit, millicores.
+    pub cpu_m: u32,
+}
+
+impl From<super::manifest::ManifestRunGear> for KitRunGearDto {
+    fn from(g: super::manifest::ManifestRunGear) -> Self {
+        Self {
+            gear: g.gear,
+            package: KitRunGearPackageDto {
+                name: g.package.name,
+                version: g.package.version,
+            },
+            image: g.image,
+            routes: g.routes,
+            mcp_tools: g
+                .mcp_tools
+                .into_iter()
+                .map(|t| KitRunGearToolDto {
+                    name: t.name,
+                    route: t.route,
+                })
+                .collect(),
+            resources: KitRunGearResourcesDto {
+                memory_mb: g.resources.memory_mb,
+                cpu_m: g.resources.cpu_m,
+            },
+            database: g.database,
+        }
+    }
+}
+
 /// What a kit brings, by the sections of its manifest (ADR-0068 §3, §8).
 /// Every list is present, empty when the kit brings none.
 #[derive(Debug)]
@@ -345,6 +424,10 @@ pub struct KitContentsDto {
     /// What it claims of the gears it stands for (ADR-0071 §2): their types,
     /// tools and write routes, one entry per gear.
     pub gears: Vec<KitGearClaimDto>,
+    /// The gears it runs beside Studio (ADR-0077 §3): a platform shelf
+    /// kit's or a built-in kit's only; an organization's shelf refuses a
+    /// kit that has any (`KIT_RUN_GEARS_NOT_ALLOWED`).
+    pub run_gears: Vec<KitRunGearDto>,
     pub permissions: KitPermissionsDto,
     pub material: Vec<KitMaterialDto>,
     /// The artifact kinds it brings templates and rules for (PRD, ADR, ...).
@@ -630,6 +713,7 @@ impl From<KitDetail> for KitDetailDto {
                     .collect(),
                 mcp_tools: named(c.mcp_tools),
                 gears: c.gears.into_iter().map(Into::into).collect(),
+                run_gears: c.run_gears.into_iter().map(Into::into).collect(),
                 permissions: KitPermissionsDto {
                     reads: c.permissions.reads,
                     writes: c.permissions.writes,
@@ -2219,7 +2303,9 @@ fn register_platform_shelf_routes(mut router: Router, openapi: &dyn OpenApiRegis
                  shelf, is 400 `failed_precondition` (`KIT_SLUG_TAKEN`; for organizations, one \
                  violation per organization, its id as the subject); a kit whose `editions` do \
                  not name this Studio's edition is 400 `failed_precondition` \
-                 (`KIT_NOT_IN_EDITION`).",
+                 (`KIT_NOT_IN_EDITION`). A platform kit may run gears beside Studio: \
+                 `contents.run_gears` is that section as read and checked (ADR-0077 §3); a gear \
+                 another kit already runs is 400 `failed_precondition` (`KIT_GEAR_TAKEN`).",
         )
         .tag("StudioKits")
         .authenticated()
@@ -2342,7 +2428,9 @@ fn register_shelf_routes(mut router: Router, openapi: &dyn OpenApiRegistry) -> R
                  organization's own, a repository it cannot read, a directory with no \
                  manifest or a manifest that does not check is 400; a slug a built-in or \
                  official kit has, or one the platform shelf offers, is 400 \
-                 `failed_precondition` (`KIT_SLUG_TAKEN`).",
+                 `failed_precondition` (`KIT_SLUG_TAKEN`). A kit that brings code of its own to \
+                 run (`run_gears`, a `wasm` function, `services`) is 400 `failed_precondition` \
+                 (`KIT_RUN_GEARS_NOT_ALLOWED`): only a platform shelf kit runs code.",
         )
         .tag("StudioKits")
         .authenticated()
@@ -2460,9 +2548,9 @@ pub struct KitInboxSourceQueryDto {
     pub label: String,
     /// `query`: `query` is run over the kit's objects. `endpoint`: `path` is
     /// called, and answers `{items: [{id, title?, …}]}` for the caller.
-    /// `studio`: one of the sources studio-user's Inbox reads itself
-    /// (`review-requests`, `pull-requests`), on while its kit is installed
-    /// for the whole organization.
+    /// `studio`: one of the sources studio-user's Inbox reads itself, a
+    /// kit's gear registers by its id, on while its kit is installed for the
+    /// whole organization.
     pub kind: String,
     /// For a `query` source, the body `POST /studio-domain-model/v1/query`
     /// takes; the string `"$me"` in it is the person whose Inbox is read.
@@ -2943,7 +3031,7 @@ pub fn register_routes(
     .operation_id("studio_kits.materialize_installation")
     .summary("Install a requested kit in the project's running IDE")
     .description(
-        "Calls the S2S-token-gated Theia runner. The kit and Git ref are independently \
+        "Calls the IDE's S2S-token-gated runner. The kit and Git ref are independently \
          validated by the IDE. 503 when the IDE could not do it -- no running session, or the \
          session's install failed (the row records why) -- as `reconcile` and `repositories` \
          answer; 404 when the project never requested the kit.",
@@ -3027,6 +3115,15 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
+    // The kit-runtime port over REST, for a kit gear beside Studio
+    // (studio-kits §3.23 step 3): the routes the ports crate's `remote`
+    // implementations call, over the ports a kit function has in process.
+    router = studio_kit_ports::runtime_api::register_routes(
+        router,
+        openapi,
+        kit_runtime_served(&installer, &access),
+    );
+
     OperationBuilder::delete("/studio-kits/v1/projects/{project_id}/installations/{kit_slug}")
         .operation_id("studio_kits.remove_installation")
         .summary("Remove a project's desired kit installation")
@@ -3052,13 +3149,66 @@ pub fn register_routes(
         .layer(Extension(access))
 }
 
+/// What the kit-runtime port's REST routes act through: the ports a kit
+/// function has in process, and the check of the gear that calls them.
+fn kit_runtime_served(installer: &Arc<KitInstaller>, access: &OrgAccess) -> Served {
+    Served {
+        objects: Arc::new(super::runtime::PortObjects(Arc::new(
+            super::runtime::InstallerRuntime(Arc::clone(installer)),
+        ))),
+        access: Arc::new(super::runtime::PortAccess(access.clone())),
+        gears: Arc::new(GearIdentityPending),
+        refused: super::runtime::port_refused,
+    }
+}
+
+/// Studio's check of a kit gear calling the kit-runtime port over REST,
+/// until it can verify one: every call is refused (403
+/// `KIT_GEAR_UNVERIFIED`). A gear's platform-plane token is a projected
+/// `kube` service-account token, which Studio cannot verify before it links
+/// the `k8s-auth` support (§3.23 step 2's blocker); the kit egress check
+/// (step 6) maps a verified token to its kit and replaces this. No gear runs
+/// beside Studio before then, so nothing is refused that should pass.
+struct GearIdentityPending;
+
+#[async_trait::async_trait]
+impl KitGearCheck for GearIdentityPending {
+    async fn admit(&self, _token: Option<&str>, _kit: Option<&str>) -> Result<(), CanonicalError> {
+        Err(KitRegistryError::permission_denied()
+            .with_reason(KIT_GEAR_UNVERIFIED)
+            .create())
+    }
+}
+
 #[cfg(test)]
 #[path = "rest_tests.rs"]
 mod platform_shelf_tests;
 
 #[cfg(test)]
+mod kit_runtime_tests {
+    use studio_kit_ports::runtime_api::{KIT_GEAR_UNVERIFIED, KitGearCheck};
+
+    use super::GearIdentityPending;
+
+    #[tokio::test]
+    async fn no_kit_gear_is_admitted_before_studio_can_verify_one() {
+        for (token, kit) in [
+            (None, None),
+            (Some("a-token"), None),
+            (Some("a-token"), Some("fx-notes-phase")),
+        ] {
+            let refused = GearIdentityPending.admit(token, kit).await.unwrap_err();
+            assert_eq!(refused.status_code(), 403);
+            let problem = toolkit_canonical_errors::Problem::from(refused);
+            assert_eq!(problem.context["reason"], KIT_GEAR_UNVERIFIED);
+        }
+    }
+}
+
+#[cfg(test)]
 mod icon_tests {
     use super::*;
+    use crate::kit_registry::testing::{NOTES, SHARED, fake_kits};
 
     fn bundles() -> KitBundles {
         KitBundles::new(Vec::new(), b"a key of sixteen bytes or more".to_vec())
@@ -3066,19 +3216,21 @@ mod icon_tests {
 
     #[test]
     fn the_catalogue_entry_carries_the_kits_icon() {
+        let _kits = fake_kits();
         let kit = super::super::service::builtin_catalogue()
             .into_iter()
-            .find(|k| k.slug == "project-tests")
+            .find(|k| k.slug == NOTES)
             .unwrap();
         let dto = kit_dto(&super::super::contents::describe(kit), &bundles(), None);
-        assert_eq!(dto.icon.as_deref(), Some("lucide:flask-conical"));
+        assert_eq!(dto.icon.as_deref(), Some("lucide:notebook"));
         assert_eq!(dto.icon_url, None, "a lucide icon is drawn by the shell");
         let json = serde_json::to_value(&dto).unwrap();
-        assert_eq!(json["icon"], "lucide:flask-conical");
+        assert_eq!(json["icon"], "lucide:notebook");
     }
 
     #[test]
     fn a_described_kit_carries_its_icon_and_where_a_bundled_one_is_served() {
+        let _kits = fake_kits();
         let org = Uuid::new_v4();
         let b = bundles();
         let mut kit = super::super::service::builtin_catalogue().remove(0);
@@ -3105,8 +3257,9 @@ mod icon_tests {
 
     #[test]
     fn an_installed_kit_starts_without_an_icon_until_its_entry_is_found() {
+        let _kits = fake_kits();
         let dto: InstalledKitDto = InstalledKit {
-            kit_slug: "project-tests".into(),
+            kit_slug: NOTES.into(),
             version: "1".into(),
             shelf: "builtin".into(),
             kind: super::super::installed::KIND_BASE,
@@ -3139,23 +3292,25 @@ mod icon_tests {
     /// the installed list and in the library alike.
     #[test]
     fn a_switched_off_kit_is_not_available_in_the_deployment() {
-        let off: std::collections::BTreeSet<String> = crate::composition::known_kits()
+        let _kits = fake_kits();
+        // Every kit but one no other kit requires.
+        let on: std::collections::BTreeSet<String> = crate::composition::known_kits()
             .into_iter()
-            .filter(|k| k != "project-tests")
+            .filter(|k| k != SHARED)
             .collect();
-        crate::composition::with(crate::composition::Composition::Only(off), || {
-            assert!(!installed("project-tests").available_in_deployment);
-            assert!(installed("project-lifecycle").available_in_deployment);
+        crate::composition::with(crate::composition::Composition::Only(on), || {
+            assert!(!installed(SHARED).available_in_deployment);
+            assert!(installed(NOTES).available_in_deployment);
             let library: Vec<KitDto> = super::super::service::builtin_catalogue()
                 .into_iter()
                 .map(KitDto::from)
                 .collect();
-            let tests = library.iter().find(|k| k.slug == "project-tests").unwrap();
-            assert!(!tests.available_in_deployment);
+            let shared = library.iter().find(|k| k.slug == SHARED).unwrap();
+            assert!(!shared.available_in_deployment);
             assert!(
                 library
                     .iter()
-                    .filter(|k| k.slug != "project-tests")
+                    .filter(|k| k.slug != SHARED)
                     .all(|k| k.available_in_deployment)
             );
             // A kit this build does not link (an official or an

@@ -17,12 +17,12 @@ import {
   type ProjectSource,
   useScreenLanguage,
 } from '@constructor-studio/mfe-shared';
-import { ArtifactIngestApiService } from '../../../../api/ArtifactIngestApiService';
+import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import type { ProjectTypeKit } from '../../../../api/ProjectStatusApiService';
 import { displayName } from '../../../../model/project';
-import { repoNodeOf } from '../../../../model/syncRequest';
+import { repoNodeOf } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useDayTime } from '../../../../shared/dayTime';
-import { repositoryNodesParams } from '../../../../shared/useArtifacts';
+import { repositoryNodesParams } from '@constructor-studio/mfe-shared/artifacts/read';
 import { useUserById } from '../../../../shared/users';
 import type { useOverviewSectionTranslations } from '../../../../i18n';
 import styles from './OverviewSection.module.css';

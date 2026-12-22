@@ -16,6 +16,33 @@
       "domainActions": [],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.project_templates.mfe.manifest.v1",
       "exposedModule": "./lifecycle"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.project_templates.mfe.timeline.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project_section.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.live.studio_events.last_event.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.project_templates.mfe.manifest.v1",
+      "exposedModule": "./timeline"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.project_templates.mfe.overview_phase.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.project_templates.mfe.manifest.v1",
+      "exposedModule": "./overviewPhase"
     }
   ],
   "extensions": [
@@ -25,12 +52,40 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.project_templates.mfe.main.v1",
       "presentation": {
         "label": "Project templates",
+        "labels": { "ru": "Шаблоны проектов", "ar": "قوالب المشاريع" },
         "icon": "lucide:layers",
         "route": "/project-templates",
         "order": 40,
         "level": "workspace",
         "kit": "project-lifecycle",
         "modelTab": "ptypes"
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.screen.v1~constructor_studio.screensets.layout.leveled_screen.v1~constructor_studio.activity.sections.timeline.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~frontx.screensets.layout.screen.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.project_templates.mfe.timeline.v1",
+      "presentation": {
+        "label": "Timeline",
+        "labels": { "ru": "Хронология", "ar": "الخط الزمني" },
+        "icon": "lucide:calendar-days",
+        "route": "/projects/timeline",
+        "order": 50,
+        "level": "project",
+        "section": "timeline",
+        "kit": "project-lifecycle"
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.project_phase.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_lead.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.project_templates.mfe.overview_phase.v1",
+      "presentation": {
+        "label": "Project phase",
+        "labels": { "ru": "Фаза проекта", "ar": "مرحلة المشروع" },
+        "kit": "project-lifecycle",
+        "level": "project",
+        "order": 1
       }
     }
   ]

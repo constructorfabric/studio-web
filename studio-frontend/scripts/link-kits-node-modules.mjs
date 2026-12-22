@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// A kit's MFE lives in the kit's own folder, `../kits/<slug>/mfe`, and is a
+// A kit's packages live in the kit's own folder (`../kits/<slug>/mfe`,
+// `mfe-<part>`, `shell`, `shared`: scripts/lib/kits-layout.mjs), and each is a
 // workspace of this package (package.json `workspaces`). npm links it and
 // installs nothing beside it: every dependency is hoisted into this package's
 // node_modules. Node, Vite and tsc resolve a bare import by walking up from
-// the importing file, and from `kits/<slug>/mfe` that walk never passes
+// the importing file, and from `kits/<slug>/<package>` that walk never passes
 // through `studio-frontend/`. So `kits/node_modules` is linked to this
 // package's node_modules (a junction on Windows, which needs no privilege),
 // after every install (`postinstall`). The link is git-ignored.

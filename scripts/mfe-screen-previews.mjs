@@ -226,6 +226,14 @@ export function answer(method, url) {
     ];
   if (p === '/cf/studio-domain-model/v1/types')
     return [200, { ontology: { entities: [], buckets: [] }, can_edit_model: false, gts: { types: {}, relations: {} } }];
+  if (p === '/cf/studio-connector/v1/pull-requests/list') {
+    const source = { source: 'app', repo: 'sample/app', provider: 'gitea' };
+    const items = [
+      { ...source, number: 12, title: 'Add search to the library', state: 'open', author: 'author', reviewers: ['reviewer'],
+        updated: '2026-12-20T12:00:00Z', checks: [{ name: 'Tests', state: 'success' }] },
+    ];
+    return [200, { result: { items, unavailable: [], sources: [source] }, merge_through_studio: false, can_manage: false }];
+  }
   if (p === '/cf/studio-documents/v1/spec-rows')
     return [200, { items: [], total: 0, sources: { files_known: true, reviews_known: true, repos_known: true, counts: [] } }];
   return [200, page([])];

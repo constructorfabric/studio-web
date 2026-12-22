@@ -5,7 +5,7 @@ fn a_full_kit_passport_reads() {
     let k = read(
         r#"gdl_version = "1.6"
 kit(
-    name = "sdlc",
+    name = "fx-shelf-one",
     title = "Software Delivery Lifecycle",
     version = "1.4.0",
     description = "Product-to-code traceability",
@@ -18,7 +18,7 @@ kit(
 "#,
     )
     .unwrap();
-    assert_eq!(k.name, "sdlc");
+    assert_eq!(k.name, "fx-shelf-one");
     assert_eq!(k.title.as_deref(), Some("Software Delivery Lifecycle"));
     assert_eq!(k.manifest.as_deref(), Some(".cf-studio-kit.toml"));
     assert_eq!(k.kinds, vec!["PRD", "ADR"]);

@@ -14,7 +14,7 @@ was 24–33 thousand nodes and **12–20 s per call**, which put `/nodes`,
 product dashboard.
 
 The fix is `studio_artifact_index`, a Postgres mirror of the graph
-(`src/artifact_ingest/index.rs`, explained in `../docs/design/studio-artifact-ingest.md`).
+(`../kits/project-git/backend/src/artifact_ingest/index.rs`, explained in `../docs/design/studio-artifact-ingest.md`).
 For it to work, every artifact read and write has to go through its API:
 
 - **Read by scope** with `GraphStore::list_in_scope`, `count_in_scope`,
@@ -132,6 +132,14 @@ does what such a run would need to do by hand:
 - **Waits its turn.** Only one Rust build runs at a time. The slot is the
   container name `cf-studio-gate-slot-1`, and a waiting gate blocks in
   `docker wait`, so there is no need to poll `docker ps`.
+- **Takes its target volume for itself.** Two runs on one volume (two
+  worktrees given the same `--target`) would make cargo wait on its lock and
+  then build on the other worktree's artifacts. A run first takes the lock
+  container `cf-studio-gate-vol-<volume>`; a second run on that volume prints
+  `waiting for volume <name> (held by ...)` and waits, also for any other
+  container that mounts the volume. The lock ends with the gate, however the
+  gate ends, and is taken before the slot, so the two waits cannot deadlock.
+  `GATE_NO_WAIT=1` fails instead of waiting.
 - **Keeps a target volume per worktree** (`cf-studio-target-<dir>-<hash>`,
   or `--target`) and **shares dependencies** through sccache on the
   `cf-studio-sccache` volume. A new worktree's first gate takes ~10 min instead

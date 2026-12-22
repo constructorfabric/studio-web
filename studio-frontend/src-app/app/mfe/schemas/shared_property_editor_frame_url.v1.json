@@ -1,0 +1,14 @@
+{
+  "$id": "gts://gts.frontx.mfes.comm.shared_property.v1~constructor_studio.editor.session.frame_url.v1~",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "The address the editor's frame loads, or null while there is none: the editor session's address once it is ready. A frame entry names this property (urlProperty) instead of carrying an address, so the loader is told where to point without learning who decided it, and the shell attaches its editor bridge to the frame that names it. See docs/adr/0021-an-mfe-entry-may-be-a-frame.md. The shell registers the same schema under the id this property had before (schemas/index.ts), for a kit bundle built before it.",
+  "allOf": [
+    { "$ref": "gts://gts.frontx.mfes.comm.shared_property.v1~" }
+  ],
+  "properties": {
+    "value": {
+      "type": ["string", "null"],
+      "$comment": "Absolute or root-relative URL. Opaque to the loader: it is assigned to iframe.src and never parsed."
+    }
+  }
+}

@@ -10,8 +10,7 @@
  */
 
 import type { StudioRun, StudioRunState } from '@constructor-studio/mfe-shared';
-import type { RepoImportStatus } from './repoImport';
-import { pathKey } from './syncRequest';
+import { pathKey, type RepoImportStatus } from '@constructor-studio/mfe-shared/artifacts/sync';
 
 /** The phase an ingest reports while it waits for the one ingest slot (`ingest_task.rs`). */
 const WAITING_FOR_SLOT = 'waiting for another repository';

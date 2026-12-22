@@ -1,0 +1,26 @@
+{
+  "name": "@constructor-studio/ide-shell",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The ide kit's part in the shell: the editor's frame channel and the desktop command, filling the shell's ports. The shell runs src/index.ts at start; it is not a micro-frontend.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test": "npm run test:unit",
+    "test:unit": "vitest --run --passWithNoTests=false"
+  },
+  "dependencies": {
+    "@constructor-studio/mfe-shared": "0.1.0",
+    "@constructor-studio/shell-sdk": "0.2.0",
+    "@gears-frontx/react": "0.2.0-alpha.15"
+  },
+  "devDependencies": {
+    "@testing-library/react": "16.3.2",
+    "@vitejs/plugin-react": "4.3.4",
+    "jsdom": "26.1.0",
+    "vitest": "4.1.4"
+  }
+}

@@ -101,8 +101,9 @@ of `studio-events` has to live with.
 
 - [x] `p2` - **ID**: `cpt-studio-constraint-theia-opt-in`
 
-The gear is linked only with the `theia-bridge` Cargo feature (off in the
-default build, on in the release image and the compose backend) and is dormant
+The gear is linked only with the IDE kit's `theia-bridge` Cargo feature,
+which the backend's feature of the same name forwards to (off in the default
+build, on in the release image and the compose backend), and is dormant
 unless `studio-theia.enabled = true`. Dormant, it still mounts every route, and
 they answer 503 with the reason. A session carries a control token only when
 `studio-session.theia_control_enabled` is on; without it discovery resolves

@@ -34,7 +34,8 @@ try {
     MFE_MANIFEST_PATH,
     baseUrl,
     basePath,
-    // A kit's MFE in its own folder (../kits/<slug>/mfe), by package name.
+    // A kit's MFEs in its own folder (listMfePackages: ../kits/<slug>/mfe and
+    // mfe-<part>), by package name.
     listMfePackages(process.cwd()).filter((p) => p.kit !== null),
   ).run();
 } catch (err) {

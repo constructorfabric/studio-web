@@ -48,26 +48,39 @@ fn blocks_come_in_their_order_and_only_where_their_kit_is_installed() {
     assert!(applicable(Level::Project, &Kits::Only(vec![])).is_empty());
 }
 
+/// The organization's blocks are the kits', whichever kits are linked:
+/// each of a kit this binary knows, each id once, in their order; a kit that
+/// is not installed has its blocks left out and the rest keep their order.
 #[test]
 fn the_kits_own_blocks_are_registered_by_their_gears() {
-    let org: Vec<(&str, &str)> = registered(Level::Organization)
+    let org = registered(Level::Organization);
+    assert!(!org.is_empty(), "no kit registers an organization block");
+    let known = crate::composition::known_kits();
+    for b in &org {
+        assert!(known.contains(b.kit), "{}: {} is no kit", b.id, b.kit);
+    }
+    let ids_once: BTreeSet<&str> = org.iter().map(|b| b.id).collect();
+    assert_eq!(ids_once.len(), org.len(), "{:?}", ids(&org));
+    let order: Vec<(u16, &str, &str)> = org.iter().map(|b| (b.order, b.kit, b.id)).collect();
+    let mut sorted = order.clone();
+    sorted.sort_unstable();
+    assert_eq!(order, sorted);
+    // Without one kit, its blocks are not asked.
+    let without = org[0].kit;
+    let others: Vec<String> = org
         .iter()
-        .map(|b| (b.kit, b.id))
+        .map(|b| b.kit)
+        .filter(|k| *k != without)
+        .map(str::to_owned)
+        .collect();
+    let rest: Vec<&str> = org
+        .iter()
+        .filter(|b| b.kit != without)
+        .map(|b| b.id)
         .collect();
     assert_eq!(
-        org,
-        [
-            ("org-costs", "spend"),
-            ("project-git", "delivery"),
-            ("project-specs", "specs"),
-            ("components", "decisions"),
-        ]
-    );
-    // Without the Git kit, its block is not asked.
-    let kits = Kits::Only(vec!["org-costs".into(), "components".into()]);
-    assert_eq!(
-        ids(&applicable(Level::Organization, &kits)),
-        ["spend", "decisions"]
+        ids(&applicable(Level::Organization, &Kits::Only(others))),
+        rest
     );
 }
 

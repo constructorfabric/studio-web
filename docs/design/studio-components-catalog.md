@@ -11,7 +11,7 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-components-catalog`. The
 product-level view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/components_catalog/`](../../studio-backend/src/components_catalog/).
+[`kits/components/backend/src/components_catalog/`](../../kits/components/backend/src/components_catalog/).
 
 ## Table of Contents
 
@@ -581,16 +581,38 @@ evidence from its best one, the one Declare it picks.
 **Publishing (P4, ADR-0042 §4).** Giving a gear to the platform is two
 people's decision (`registry_curation.rs`). An organization administrator
 asks: `request_publication` is recorded on the entry, and the request
-(organization, entry, version, reason, who, when) joins the platform's queue,
-kept in the root tenant's registry settings. A platform curator -- a platform
+(organization, entry, version, reason, who, when) joins the platform's queue in
+the root tenant: an `approval-request` object the core writes there as its own,
+on its proof that the administrator reaches the organization
+(`OrgObjects::submit_approval`, ADR-0079 Amendment 3), which writes nothing else
+of the platform's tier. A platform curator -- a platform
 administrator or a person in the platform's gear curators list
 (`platform-gear-curator`, named by a platform administrator) -- answers it
 from `GET /platform/publication-requests`: `publish`, or
-`decline_publication` with a reason, recorded on the organization's entry
-acting in that organization. Either answer, a `deprecate` or a `merge` takes
-the request out of the queue. `publish` without an open request is refused
-(400 `PUBLICATION_NOT_REQUESTED`); from anyone but a curator, 403
-`PLATFORM_CURATOR_REQUIRED`.
+`decline_publication` with a reason, recorded on the organization's entry. A
+curator need not be a member of the organization: the answer stands on the
+core's word that they answer that open request (`reach::answer_approval`,
+ADR-0079 Amendment 3), on the platform privilege the kit declares for it
+(`component.curate`, `access::PlatformPrivilege`), which the platform's
+administrators and the curators a platform administrator named hold -- the
+core's own list, which the kit's is handed to
+(`reach::set_platform_contributors`), never the kit's list itself. What the
+answer reads and writes in the organization (the entry, the gear's files
+through the organization's own connection, the decision) is this gear's, as
+itself, while the request is open (`reach::reach_answering`), never the
+curator's, and the core takes the request out of the queue
+(`OrgObjects::close_answered`). Nothing of the platform's tier is written on
+it: a publish into a gear repository is on the curator's own word as a
+contributor, and one through the platform's catalogue source stays a
+platform administrator's (400 `failed_precondition`,
+`PLATFORM_NO_GEAR_REPOSITORY_FOR_CURATORS`, for a curator). A `deprecate`
+or a `merge` takes the request out on the proof of the requesting
+organization (its administrator's; `withdraw_approval`). A
+request still in the settings record, not yet moved into the model, is
+answered by a platform administrator only, on their own proof of the
+organization, until one moves it. `publish` without an open request is
+refused (400 `PUBLICATION_NOT_REQUESTED`; 404 from the queue's route); from
+anyone the core does not name a curator, 403 `PLATFORM_CURATOR_REQUIRED`.
 
 `publish` on a `registered` entry gives the gear to the platform
 (`registry_publish.rs`). It goes into one of the platform's gear repositories
@@ -625,7 +647,7 @@ the decision's reason. The entry stays `registered` and records the
 `contribution` (`{repo, branch, pr_url, path, files, at, by}`) on itself and
 on its `publish` decision. A walk reads the platform's catalogue once (its
 gear nodes' names, crates and directories, with and without `cf-gears-`,
-through `platform_ctx`); a contributed `registered` entry whose name or alias
+as the catalogue reads the platform's tier); a contributed `registered` entry whose name or alias
 is among them becomes `published`, with the platform's newest version, and a
 `published` decision by `platform-sync` is recorded. A `published` entry's
 version follows the platform's on later walks. When the names differ, a
@@ -732,8 +754,9 @@ decisions, `component.registry`) asks a model, on the caller's own key, what
 the entry is (`registry_suggest.rs`). The question carries its name, kind,
 evidence, up to ten occurrences and its README (at most 8 KiB), the
 platform's categories and the organization's capability vocabulary
-(`documents::port::CapabilityVocabulary`, the built-in one without the
-documents gear). It goes out through studio-llm-proxy's
+(`studio_kit_ports::spec_needs::CapabilityVocabulary`, which studio-documents
+answers: the built-in one when the organization's cannot be read, none without
+the documents gear). It goes out through studio-llm-proxy's
 `ModelProviders::complete` (ADR-0039: the provider the caller has a key for,
 as the IDE's chat picks it; never a key Studio holds). The answer is parsed
 deterministically: one JSON object -- the whole answer, a fenced block, or
@@ -764,7 +787,7 @@ under `src/` as the shape of a plugin compiled into its host's crate, so a
 read wherever it sits). That rule was re-checked when Declare it moved to
 `gear.gdl` and stays. Unless `dry_run`, it writes them on `declare/<name>`
 off the ref the walk read and opens a pull request, through the occurrence's
-connection, in the project's tenant (`registry::in_tenant`, as the walk
+connection, in the project's tenant on the core's proof of it (as the walk
 reads) -- and only when that connection is the project's or the
 organization's own: one the walk found by walking up to the platform's root
 is refused, dry run included (400 `failed_precondition`,
@@ -826,7 +849,7 @@ platform's (root) tenant, and every organization reads it beside its own.
 - **Reads join the tiers.** `/components`, `/component-values`, `/profiles`,
   `/reference` and what spec-mapping reads through
   `port::ComponentCatalog::components` read the platform's nodes in the root
-  tenant (the caller acting there, as `registry::in_tenant` builds it) and the
+  tenant (the catalogue itself reading there, which the core makes) and the
   organization's in its own, and mark each `tier: platform | organization`.
   The platform's read is best effort: a root that will not answer leaves the
   organization's catalogue alone. Every catalogue read keeps only the rows
@@ -1031,7 +1054,7 @@ is to move to studio-product.
 | `cpt-studio-component-insight` | `port::ComponentDelivery` from the ClientHub | Activity per gear |
 | `cpt-studio-component-product` | `product::port::engine`, `product::port::Products` (`ProjectProducts`), `product::port::GearDeclarations`, `product::port::GearContributions`, `product::sdk` | The Gearbox engine's gear facts, catalogue, corpus checkout and completion; a project's gear repository and product picks; Declare it's files and pull request; Publish's pull request into the platform |
 | `cpt-studio-component-llm-proxy` | `studio_kit_ports::models::ModelProviders::complete` from the ClientHub | A registry suggestion, on the caller's key (ADR-0039) |
-| `cpt-studio-component-documents` | `documents::port::CapabilityVocabulary` from the ClientHub | The organization's capability vocabulary, bounding a suggestion |
+| `cpt-studio-component-documents` | `studio_kit_ports::spec_needs::CapabilityVocabulary` from the ClientHub | The organization's capability vocabulary, bounding a suggestion |
 | `cpt-studio-component-organizations` | `organizations::port::ProjectsOf` from the ClientHub | An organization's projects, for the registry walk |
 | `cpt-studio-component-scheduler` | `scheduler::port::Schedules` from the ClientHub | The hourly registry schedule per organization |
 
@@ -1098,11 +1121,13 @@ reference.
 ### 3.7 Database schemas & tables
 
 This gear has no database: the catalogue is the graph (§3.1). Without the
-`graph` feature it is held in memory. The graph code — the node vocabulary
-(`catalog_graph/gts.rs`) and the store (`catalog_graph/sink.rs`) — is a shared
-root module, not part of this gear: studio-product keeps its two records in
-the same graph, each gear building its own sink and touching only its own node
-types.
+`graph` feature it is held in memory. The graph code is not part of this
+gear: the node vocabulary is the kits' shared crate
+(`kits/shared/catalog-graph`, `catalog_graph::gts`), and the store is the
+core's neutral one behind the catalogue-graph port
+(`studio-backend/src/catalog_graph`, `studio_kit_ports::catalog_graph`).
+studio-product keeps its two records in the same graph, each gear asking for
+its own store and touching only its own node types.
 
 ### 3.8 Deployment Topology
 
@@ -1139,9 +1164,39 @@ graph is the one `cpt-studio-component-artifact-ingest` writes to. The kits
 this gear catalogues from repository scans are not `cpt-studio-component-kits`'
 catalogue, which is compiled into that gear.
 
+### Upgrade notes
+
+What an installation that upgrades has to do, by the change that asks it.
+
+**Platform curators on the core's list (ADR-0079 Amendment 3, #1284).** See
+Publishing (§3.2, Registry) for how curation works now.
+
+- **Who counts as a curator.** The core decides whether a curator may answer
+  a publication request or publish into a platform gear repository, from
+  Studio's own list of the platform's contributors: one account-management
+  metadata row on the root (`cf.studio.platform.gear_contributors.v1`), which
+  only the core writes. That list is mirrored from this gear's curator list
+  (`platform-gear-curator`) when a platform administrator opens the list
+  (the Gear curators card beside the publication requests,
+  `GET /platform/curators`) or changes it (`PUT /platform/curators`). After
+  the upgrade the core's list is empty, so a curator who is not a platform
+  administrator is refused with 403 until a platform administrator opens the
+  curator list once: `PLATFORM_CURATOR_REQUIRED` on an answer from the
+  queue, `PLATFORM_CONTRIBUTOR_REQUIRED` on a publish. Reading the queue is
+  not affected.
+- **The metadata type.** `cf.studio.platform.gear_contributors.v1` is
+  registered in `studio-backend/config/*.yaml`. A deployment that runs its
+  own backend configuration (`backend.configOverride` in the chart) registers
+  it too.
+- **Publishing through the platform's catalogue source** (a platform with no
+  gear repository) stays a platform administrator's job. A curator is
+  refused with 400 `failed_precondition`,
+  `PLATFORM_NO_GEAR_REPOSITORY_FOR_CURATORS`, and publishes into one of the
+  platform's gear repositories instead, once the platform has one.
+
 ## 5. Traceability
 
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/components_catalog/`](../../studio-backend/src/components_catalog/)
+- **Code**: [`kits/components/backend/src/components_catalog/`](../../kits/components/backend/src/components_catalog/)

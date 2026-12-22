@@ -260,45 +260,7 @@ export interface Connection {
   secret_ref?: string | null;
 }
 
-/** How many nodes of a type the graph holds; `capped` means "at least". */
-export interface TypeCount {
-  leaf_id: string;
-  count: number;
-  capped: boolean;
-}
-
-/** One GTS type the graph holds, and what this organization says about it. */
-export interface CatalogType {
-  type_id: string;
-  leaf_id: string;
-  is_abstract: boolean;
-  component: boolean;
-  schema: 'builtin' | 'tenant' | 'none';
-}
-
-/** The types-registry's entities, for their titles. */
-export interface GtsEntityPage {
-  entities?: { gts_id: string; content?: { title?: string } }[];
-}
-
-/* ── studio-llm-proxy: the providers a member may keep a profile key for ── */
-
-/**
- * A provider the model proxy is configured with (`GET /studio-llm/v1/providers`).
- * A member's profile key for it is a private credstore secret named `secret_ref`.
- */
-export interface ModelProvider {
-  name: string;
-  secret_ref: string;
-  chat_model?: string | null;
-}
-
-export interface ModelProviderList {
-  items: ModelProvider[];
-  total: number;
-}
-
-/** credstore sharing a write may ask for: `tenant` for workspace credentials, `private` for a profile key. */
+/** credstore sharing a write may ask for: `tenant` for workspace credentials, `private` for a person's own. */
 export type SecretSharing = 'tenant' | 'private';
 
 /* ── studio-connector: Integrations (the prototype's `api.ts` at 00828880) ── */
@@ -394,13 +356,6 @@ export interface RemoteRepo {
   default_branch?: string | null;
   description?: string | null;
   visibility?: string | null;
-}
-
-/** What Integrations reads of studio-environments: the cluster and registry each environment uses. */
-export interface EnvironmentUse {
-  name: string;
-  connection_id: string;
-  registry_connection_id?: string | null;
 }
 
 /** `GET /studio-domain-model/v1/types`: the organization's Studio domain model (ADR-0066), shared with the shell. */

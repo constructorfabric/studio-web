@@ -1,4 +1,4 @@
-# Example environment values for the dmz-core-vhi-eu3 cluster.
+# Example environment values for a DMZ cluster.
 # The REAL file belongs in constructorfabric/studio-web-ci (Pattern B):
 # this copy documents the contract for DevOps.
 #
@@ -47,7 +47,7 @@
 #   SQL
 
 global:
-  hostname: "studio.dmz.cnstr.me"   # proposal — the `something` part is ours to pick
+  hostname: "studio.example.com"   # the DMZ host the cluster's DNS gives Studio
   environmentName: "dmz"
   environmentType: "prod"
 
@@ -70,15 +70,15 @@ imagePullSecrets:
 ingress:
   enabled: true
   className: "nginx"
-  # Private by default (INFRA-3725); TLS per cluster convention:
+  # Private by default; TLS per cluster convention:
   # tls:
-  #   - hosts: ["studio.dmz.cnstr.me"]
+  #   - hosts: ["studio.example.com"]
   #     secretName: studio-dmz-tls
 
 # DELIBERATELY OFF, and not an oversight to be tidied up.
 #
-# This deployment shares `dev-constructorfabric` with airbyte, argo, clickhouse
-# and twenty-odd other Pods, and that namespace has no ResourceQuota today. A
+# This deployment shares its namespace with other teams' workloads,
+# twenty-odd Pods, and that namespace has no ResourceQuota today. A
 # quota governs the NAMESPACE, so turning this on would put every neighbour
 # under a ceiling nobody asked for — and the first workload refused by it would
 # most likely be somebody else's, failing for a reason they cannot see from

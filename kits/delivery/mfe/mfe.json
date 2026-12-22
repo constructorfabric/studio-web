@@ -31,6 +31,18 @@
       ],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.infrastructure.mfe.manifest.v1",
       "exposedModule": "./researchLifecycle"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.infrastructure.mfe.connection_uses.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.infrastructure.mfe.manifest.v1",
+      "exposedModule": "./connectionUsesLifecycle"
     }
   ],
   "extensions": [
@@ -40,6 +52,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.infrastructure.mfe.main.v1",
       "presentation": {
         "label": "Infrastructure",
+        "labels": { "ru": "Инфраструктура", "ar": "البنية التحتية" },
         "icon": "lucide:server",
         "route": "/infrastructure",
         "order": 50,
@@ -54,11 +67,23 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.infrastructure.mfe.research.v1",
       "presentation": {
         "label": "Constructor Research",
+        "labels": { "ru": "Constructor Research", "ar": "Constructor Research" },
         "icon": "lucide:flask-conical",
         "route": "/constructor-research",
         "order": 55,
         "level": "organization",
         "kit": "constructor-research"
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.infrastructure.slots.connection_uses.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.admin_connections_content.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.infrastructure.mfe.connection_uses.v1",
+      "presentation": {
+        "label": "Used by",
+        "labels": { "ru": "Используется", "ar": "مستخدَم في" },
+        "kit": "delivery",
+        "order": 10
       }
     }
   ]

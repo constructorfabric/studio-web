@@ -56,6 +56,11 @@ pub struct KitOwners {
 impl KitOwners {
     /// The owners the built-in kits' manifests say, read once.
     pub fn builtin() -> &'static Self {
+        // A test's fake kits (`kit_registry::testing::fake_kits`).
+        #[cfg(test)]
+        if let Some(set) = super::testing::kit_set() {
+            return set.owners.get_or_init(|| Self::of(&builtin_manifests()));
+        }
         static OWNERS: OnceLock<KitOwners> = OnceLock::new();
         OWNERS.get_or_init(|| Self::of(&builtin_manifests()))
     }

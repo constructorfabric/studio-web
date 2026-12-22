@@ -46,7 +46,19 @@ export interface Privilege {
   label: string;
 }
 
-/** What this portal CALLS each privilege.
+/** A privilege a kit declares, with the kit's own words for it: the access
+ *  catalogue's `kit_privileges`. This portal names no kit, so it has no strings
+ *  of its own for a kit's privilege; the kit's come with the catalogue, as its
+ *  screens' labels come from its `kit.json`. */
+export interface KitPrivilege {
+  id: string;
+  /** The kit that declares it, by slug. */
+  kit: string;
+  group: string;
+  label: string;
+}
+
+/** What this portal CALLS each of the core's privileges.
  *
  *  The ids are the server's (`GET /studio-organizations/v1/access-catalogue`),
  *  and they are the half that must not drift: a privilege named on the writing
@@ -54,12 +66,13 @@ export interface Privilege {
  *  nothing. That list used to be copied here, with a test that parsed
  *  `access_config.rs` to prove the copy still matched.
  *
- *  The names are not served and should not be. A backend shipping English here
- *  would be handing a portal with i18n a second set of strings to ignore. So
- *  this map is presentation, keyed by id, and an id it does not know still
- *  renders — under its own name, in a group of its own.
+ *  The core's names are not served and should not be. A backend shipping
+ *  English here would be handing a portal with i18n a second set of strings to
+ *  ignore. So this map is presentation, keyed by id. A kit's privilege is named
+ *  by its kit ({@link KitPrivilege}), and an id neither knows still renders —
+ *  under its own name, in a group of its own.
  *
- *  The order of the groups is the order they are declared in. */
+ *  The order of the groups is the order the server lists their privileges in. */
 const PRIVILEGE_LABELS: Record<string, { group: string; label: string }> = {
   "people.view": { group: "People & Team", label: "View people" },
   "people.invite": { group: "People & Team", label: "Invite to the organization" },
@@ -73,35 +86,33 @@ const PRIVILEGE_LABELS: Record<string, { group: string; label: string }> = {
   "secret.view": { group: "Secrets", label: "View secrets" },
   "secret.manage": { group: "Secrets", label: "Manage secrets" },
 
-  "document.view": { group: "Documents", label: "View documents" },
-  "document.edit": { group: "Documents", label: "Edit documents" },
-
   "session.open": { group: "Sessions", label: "Open a workspace in the IDE" },
 
   "domain.view": { group: "Studio domain model", label: "View domain objects" },
   "domain.edit": { group: "Studio domain model", label: "Create and edit domain objects" },
   "domain.model": { group: "Studio domain model", label: "Change the Studio domain model" },
-
-  "component.registry": { group: "Components", label: "Decide about the component registry" },
-
-  "environment.manage": { group: "Environments", label: "Manage environments and approve deploys" },
 };
 
-/** Name one privilege id for the screen.
+/** Name one privilege id for the screen: a core privilege in this portal's
+ *  words, a kit's in the words its kit declared (`kits`).
  *
- *  An id this portal has no string for is shown rather than hidden: the server
- *  is the authority on what exists, and a privilege the PDP understands but
- *  this build has never heard of is exactly what somebody needs to see. */
-export function describePrivilege(id: string): Privilege {
-  const known = PRIVILEGE_LABELS[id];
+ *  An id neither names is shown rather than hidden: the server is the
+ *  authority on what exists, and a privilege the PDP understands but this
+ *  build has never heard of is exactly what somebody needs to see. */
+export function describePrivilege(id: string, kits: readonly KitPrivilege[] = []): Privilege {
+  const own: { group: string; label: string } | undefined = PRIVILEGE_LABELS[id];
+  const known = own ?? kits.find((k) => k.id === id);
   return { id, group: known?.group ?? "Other", label: known?.label ?? id };
 }
 
 /** The catalogue grouped for the editor, in the server's order. */
-export function privilegesByGroup(ids: readonly string[]): { group: string; items: Privilege[] }[] {
+export function privilegesByGroup(
+  ids: readonly string[],
+  kits: readonly KitPrivilege[] = [],
+): { group: string; items: Privilege[] }[] {
   const out: { group: string; items: Privilege[] }[] = [];
   for (const id of ids) {
-    const p = describePrivilege(id);
+    const p = describePrivilege(id, kits);
     let bucket = out.find((b) => b.group === p.group);
     if (!bucket) {
       bucket = { group: p.group, items: [] };

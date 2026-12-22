@@ -1,0 +1,59 @@
+/*
+ * The delivery kit's section of Admin › Connections over ui-kit semantic
+ * tokens, drawn below the connections list as the admin screens draw a card.
+ * No Tailwind: inside the shadow root the re-anchored kit tokens shadow the
+ * shell's HSL triplets.
+ */
+
+.root {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--foreground);
+}
+
+/* The kit's theme.css paints `[data-theme]`; the screen keeps its own. */
+.root[data-theme] {
+  background: transparent;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.rows > li:last-child {
+  border-bottom: 0;
+}
+
+.name {
+  font-weight: 500;
+}
+
+.sub {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}

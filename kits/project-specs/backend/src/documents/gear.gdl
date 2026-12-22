@@ -1,0 +1,21 @@
+# Studio Documents: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/documents/mod.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is a module of the
+# Specs kit's own crate, project-specs-kit (#1201); `attr` names the file the
+# attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Documents",
+    description = "Document types, templates and section-checklist validation for a project's specifications.",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "project-specs-kit",
+        lib = "project_specs_kit",
+        path = "../..",
+        attr = "src/documents/mod.rs",
+    ),
+    docs = docs(design = "../../../../../docs/design/studio-documents.md"),
+)

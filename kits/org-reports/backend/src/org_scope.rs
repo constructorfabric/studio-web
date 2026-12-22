@@ -7,18 +7,17 @@
 //! own context. With one, the caller has to reach it -- the tenant read as
 //! the caller through account-management, the platform's visibility rule and
 //! the guard the core's `org_scope` puts in front of a tenant a request
-//! names -- and the handler gets the same caller acting in that tenant
-//! (`studio_kit_ports::org::acting_in`). Refused, it is 404: "not yours" and
-//! "not there" are one answer.
+//! names -- and the handler gets the same caller acting in that tenant, as
+//! the core's proof carries it (`studio_kit_ports::reach`). Refused, it is
+//! 404: "not yours" and "not there" are one answer.
 
 use std::sync::Arc;
 
-use account_management_sdk::AccountManagementClient;
-use async_trait::async_trait;
 use axum::extract::{FromRequestParts, Query};
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use toolkit::api::canonical_prelude::*;
+use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -29,42 +28,10 @@ pub const PARAM: &str = "organization_id";
 pub const PARAM_DOC: &str =
     "The organization the request is about; the caller's home tenant when absent";
 
-/// Whether the caller reaches a tenant.
-#[async_trait]
-pub trait WorkspaceAccess: Send + Sync + 'static {
-    async fn may_reach(&self, ctx: &SecurityContext, tenant: Uuid) -> bool;
-}
-
-/// The real one: the tenant, read as the caller through account-management.
-pub struct TenantMembership {
-    client: Arc<dyn AccountManagementClient>,
-}
-
-impl TenantMembership {
-    pub fn new(client: Arc<dyn AccountManagementClient>) -> Self {
-        Self { client }
-    }
-}
-
-#[async_trait]
-impl WorkspaceAccess for TenantMembership {
-    async fn may_reach(&self, ctx: &SecurityContext, tenant: Uuid) -> bool {
-        match self.client.get_tenant(ctx, tenant).await {
-            Ok(_) => true,
-            Err(e) => {
-                // Logged at debug, and without the caller's identity: a refusal
-                // is the ordinary answer for an organization somebody does not
-                // have.
-                tracing::debug!(%tenant, "studio-reports: organization not reachable by this caller ({e})");
-                false
-            }
-        }
-    }
-}
-
-/// Who reaches an organization, put on the gear's routes as an `Extension`.
+/// Who reaches an organization, put on the gear's routes as an `Extension`:
+/// the core's check, resolved per request from the ClientHub.
 #[derive(Clone)]
-pub struct OrgAccess(pub Arc<dyn WorkspaceAccess>);
+pub struct OrgAccess(pub Arc<ClientHub>);
 
 #[derive(Debug, Default, serde::Deserialize)]
 struct OrganizationQuery {
@@ -81,15 +48,34 @@ async fn resolve(
     let Some(org) = org.filter(|o| *o != ctx.subject_tenant_id()) else {
         return Ok(ctx.clone());
     };
-    if !access.0.may_reach(ctx, org).await {
-        return Err(StudioReportsError::not_found(format!(
-            "there is no organization {org} for this caller"
-        ))
+    // The core's check, the tenant read as the caller: its proof carries
+    // the caller acting there.
+    reach(&access.0, ctx, org)
+        .await
+        .map(|reached| reached.acting().clone())
+}
+
+/// The core's proof that `ctx` reaches `org` (`studio_kit_ports::reach`),
+/// or the answer a route gives when it does not: 404, "not yours" and "not
+/// there" being one answer, or 503 when it cannot be told now.
+pub async fn reach(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    org: Uuid,
+) -> Result<studio_kit_ports::reach::Reached, CanonicalError> {
+    match studio_kit_ports::reach::reach(hub, ctx, org).await {
+        Ok(reached) => Ok(reached),
+        Err(studio_kit_ports::reach::NotReached::Refused(_)) => Err(StudioReportsError::not_found(
+            format!("there is no organization {org} for this caller"),
+        )
         .with_resource(org.to_string())
-        .create());
+        .create()),
+        Err(studio_kit_ports::reach::NotReached::Unavailable(why)) => {
+            Err(CanonicalError::service_unavailable()
+                .with_detail(why)
+                .create())
+        }
     }
-    studio_kit_ports::org::acting_in(ctx, org)
-        .map_err(|e| CanonicalError::internal(e.to_string()).create())
 }
 
 /// The caller's context in the organization the request names.
@@ -133,20 +119,44 @@ impl<S: Send + Sync> FromRequestParts<S> for OrgCtx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use studio_kit_ports::reach::{NotReached, Reached, RunReach, TenantReach};
 
+    /// The core's check, answering one way for every tenant.
     struct Reaches(bool);
 
-    #[async_trait]
-    impl WorkspaceAccess for Reaches {
-        async fn may_reach(&self, _ctx: &SecurityContext, _tenant: Uuid) -> bool {
-            self.0
+    #[async_trait::async_trait]
+    impl TenantReach for Reaches {
+        async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+            if self.0 {
+                Ok(Reached::vouch(crate::test_voucher(), ctx, tenant).unwrap())
+            } else {
+                Err(NotReached::Refused(tenant))
+            }
         }
+
+        async fn reach_organization_of(
+            &self,
+            ctx: &SecurityContext,
+            scope: Uuid,
+        ) -> Result<Reached, NotReached> {
+            self.reach(ctx, scope).await
+        }
+
+        async fn reach_for_run(&self, _: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+            Err(NotReached::Refused(tenant))
+        }
+    }
+
+    fn access(reaches: bool) -> OrgAccess {
+        let hub = Arc::new(ClientHub::new());
+        hub.register::<dyn TenantReach>(Arc::new(Reaches(reaches)));
+        OrgAccess(hub)
     }
 
     #[tokio::test]
     async fn the_home_tenant_needs_no_check_and_another_is_reached_or_not_there() {
         let ctx = crate::test_ctx(1);
-        let refused = OrgAccess(Arc::new(Reaches(false)));
+        let refused = access(false);
         let home = resolve(&refused, &ctx, None).await.expect("home");
         assert_eq!(home.subject_tenant_id(), Uuid::from_u128(1));
         let same = resolve(&refused, &ctx, Some(Uuid::from_u128(1)))
@@ -158,7 +168,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        let reached = OrgAccess(Arc::new(Reaches(true)));
+        let reached = access(true);
         let other = resolve(&reached, &ctx, Some(Uuid::from_u128(2)))
             .await
             .expect("reached");

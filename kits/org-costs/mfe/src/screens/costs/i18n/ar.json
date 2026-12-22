@@ -40,6 +40,7 @@
   "col_output": "الإخراج",
   "col_cache_read": "قراءة ذاكرة التخزين المؤقت",
   "col_cache_write": "كتابة ذاكرة التخزين المؤقت",
+  "col_ci": "دقائق CI",
   "col_sessions": "الجلسات",
   "col_cost": "التكلفة",
   "total": "الإجمالي",

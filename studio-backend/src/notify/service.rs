@@ -113,9 +113,9 @@ impl NotifyService {
     /// than becoming a dead letter nobody is watching. A toast is only worth
     /// queuing if somebody could see it.
     ///
-    /// A build without the bridge (ADR-0022's gear is behind the opt-in
-    /// `theia-bridge` feature) cannot reach any IDE. Said plainly, rather than
-    /// queuing a run that could only dead-letter.
+    /// A build without the IDE's bridge (ADR-0022's gear is behind an opt-in
+    /// feature) cannot reach any IDE. Said plainly, rather than queuing a run
+    /// that could only dead-letter.
     async fn editor_preflight(
         &self,
         ctx: &SecurityContext,
@@ -124,8 +124,8 @@ impl NotifyService {
         if !crate::ide_bridge::compiled_in() {
             return Err(anyhow!(
                 "this build cannot notify the IDE for workspace {workspace_id}: studio-backend \
-                 was compiled without the `theia-bridge` feature. Send this to a chat \
-                 connection instead"
+                 was compiled without the IDE's bridge. Send this to a chat connection \
+                 instead"
             ));
         }
         let status = self
@@ -260,9 +260,11 @@ impl NotifyService {
             }
         };
 
+        // The core's own delivery, in the tenant its caller named: the core
+        // vouches for it.
         self.queue()?
             .enqueue(
-                ctx,
+                &crate::tasks::core_reached(ctx, req.tenant)?,
                 NewRun {
                     tenant: req.tenant,
                     task_type: TASK_TYPE,

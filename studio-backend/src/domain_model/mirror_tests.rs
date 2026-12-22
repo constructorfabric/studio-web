@@ -63,6 +63,58 @@ fn ctx_in(tenant: Uuid) -> SecurityContext {
         .expect("test security context")
 }
 
+/// A fixture kit's model, as a kit that took `risk` out of the core
+/// writes it (ADR-0070): the type whole, by its id, a project's phase and
+/// the project's relation to its risks.
+fn risks_overlay() -> super::super::kit_overlay::KitOverlay {
+    let risk = json!({
+        "id": "risk",
+        "bucket": "planning",
+        "name": "Risk",
+        "kind": "governance record",
+        "description": "A scoped uncertainty that may affect delivery or outcomes.",
+        "meta": {},
+        "properties": [
+            {"name": "id", "type": "EntityId", "required": true, "description": "", "relationLabel": "", "override": true},
+            {"name": "title", "type": "string", "required": true, "description": "", "relationLabel": "", "override": true},
+            {"name": "scope_ref", "type": "EntityRef", "required": true, "description": "", "relationLabel": ""},
+            {"name": "category", "type": "schedule | cost | technical | security | compliance | operational", "description": "", "relationLabel": ""},
+            {"name": "probability", "type": "0..1", "description": "", "relationLabel": ""},
+            {"name": "impact", "type": "low | medium | high | critical", "description": "", "relationLabel": ""},
+            {"name": "score", "type": "decimal?", "description": "", "relationLabel": ""},
+            {"name": "owner_ref", "type": "ActorRef?", "description": "", "relationLabel": ""},
+            {"name": "mitigation_ref", "type": "EntityRef?", "description": "", "relationLabel": ""},
+            {"name": "status", "type": "identified | analyzing | mitigating | accepted | closed", "description": "", "relationLabel": ""},
+            {"name": "owned_by", "type": "Person", "description": "", "relation": "person", "relationType": "member", "relationLabel": "owned by", "required": false, "extends": "edge"},
+            {"name": "mitigated_by", "type": "WorkItem", "description": "", "relation": "work-item", "relationType": "references", "relationLabel": "mitigated by", "required": false, "extends": "edge"},
+            {"name": "assessed_as", "type": "Evidence", "description": "", "relation": "evidence", "relationType": "derives", "relationLabel": "assessed as", "required": false, "extends": "link"}
+        ],
+        "layer": "product",
+        "abstract": false,
+        "extends": "managed-object"
+    });
+    serde_json::from_value(json!({
+        "types": [{"name": "risk", "id": "risk", "label": "Risk",
+            "description": "A scoped uncertainty that may affect delivery or outcomes.",
+            "entity": risk}],
+        "fields": [
+            {"on": "project", "name": "phase", "type": "idea | discovery | build | run", "description": "The phase the project is in"},
+            {"on": "project", "name": "phase_since", "type": "timestamp?", "description": "When the project entered its phase"}
+        ],
+        "lifecycles": [{"on": "project", "field": "phase", "states": ["idea", "discovery", "build", "run"],
+            "initial": "idea", "transitions": [
+                {"name": "discover", "from": ["idea"], "to": "discovery"},
+                {"name": "build", "from": ["discovery"], "to": "build"},
+                {"name": "launch", "from": ["build"], "to": "run"},
+                {"name": "rethink", "from": ["discovery", "build"], "to": "idea"},
+                {"name": "rework", "from": ["run"], "to": "build"}
+            ]}],
+        "properties": [{"on": "project", "property": {"name": "tracks", "type": "Risk", "description": "",
+            "relation": "risk", "relationType": "composes", "relationLabel": "tracks", "required": false, "extends": "edge"}}]
+    }))
+    .expect("the fixture kit's model")
+}
+
 /// The same objects behind two services: one reads the graph (the in-memory
 /// store), the other the read model in front of it.
 struct Pair {
@@ -87,16 +139,12 @@ impl Pair {
             mirror,
             ctx: ctx_in(tenant),
         };
-        // The objects below are risks, which kit project-lifecycle brings
-        // (ADR-0070): the organization's model carries it, as a base kit.
-        let kit: Value =
-            serde_json::from_str(include_str!("../../../kits/project-lifecycle/kit.json"))
-                .expect("project-lifecycle kit.json");
-        let overlay: super::super::kit_overlay::KitOverlay =
-            serde_json::from_value(kit["model"].clone()).expect("its model");
+        // The objects below are risks, which a kit brings (ADR-0070): the
+        // organization's model carries it, as a base kit.
+        let overlay = risks_overlay();
         for service in [&pair.sql, &pair.graph] {
             service
-                .sync_kit_model(&pair.ctx, "project-lifecycle", "1", Some(&overlay))
+                .sync_kit_model(&pair.ctx, "fx-risks", "1", Some(&overlay))
                 .await
                 .expect("the kit's model");
         }
@@ -1584,28 +1632,28 @@ async fn a_project_subtype_is_a_project_in_both_readers_and_the_counts() {
     assert_eq!(counts.get("project"), Some(&1));
 }
 
-/// Project lifecycle's read of every project's phase (what the projects
-/// list's rollups carry) answers the same from Postgres as from the graph,
-/// and finds a project stored as a kit's subtype of Project (studio-web#1118).
+/// A kit's read of every project's phase (what the projects list's rollups
+/// carry) answers the same from Postgres as from the graph, and finds a
+/// project stored as a kit's subtype of Project (studio-web#1118).
 #[tokio::test]
 async fn every_project_s_phase_answers_the_same_from_postgres_and_finds_subtypes() {
     let p = Pair::new(Uuid::new_v4()).await;
-    let kit: Value = serde_json::from_str(include_str!(
-        "../kit_registry/builtin/gears-project.kit.json"
-    ))
-    .expect("gears-project kit.json");
-    let overlay: super::super::kit_overlay::KitOverlay =
-        serde_json::from_value(kit["model"].clone()).expect("its model");
+    // A fixture kit's subtype of Project, with a field of its own.
+    let overlay: super::super::kit_overlay::KitOverlay = serde_json::from_value(json!({"types": [
+        {"name": "project", "extends": "project", "label": "Fixture project",
+         "fields": [{"name": "home_repository", "type": "string?",
+             "description": "The repository the project's own work goes to, owner/name"}]}]}))
+    .expect("its model");
     for service in [&p.sql, &p.graph] {
         service
-            .sync_kit_model(&p.ctx, "gears-project", "1", Some(&overlay))
+            .sync_kit_model(&p.ctx, "fx-forge", "1", Some(&overlay))
             .await
             .expect("the subtype");
     }
     let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     p.write(json!([
         {"op": "upsert", "type": "project", "key": "a", "value": {"name": "A", "tenant_id": a.to_string(), "phase": "build", "phase_since": "2026-11-01T00:00:00Z"}},
-        {"op": "upsert", "type": "gears-project-project", "key": "b", "value": {"name": "B", "tenant_id": b.to_string(), "phase": "idea", "gear_repository": "acme/gears"}},
+        {"op": "upsert", "type": "fx-forge-project", "key": "b", "value": {"name": "B", "tenant_id": b.to_string(), "phase": "idea", "home_repository": "acme/forge"}},
         {"op": "upsert", "type": "project", "key": "c", "value": {"name": "C", "tenant_id": c.to_string()}},
     ]))
     .await;

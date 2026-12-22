@@ -24,7 +24,7 @@
       "level": "project",
       "label": "Timeline",
       "route": "/projects/timeline",
-      "mfe": "activity-mfe"
+      "mfe": "project-templates-mfe"
     }
   ],
   "model": {

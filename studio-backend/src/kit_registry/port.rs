@@ -10,10 +10,10 @@
 //!   what a gear asks before it does what only a kit brings (ADR-0070 §7,
 //!   decision 5: `KIT_NOT_INSTALLED`). Each gear names the kit it asks for
 //!   itself: the registry names no kit.
-//! - [`ProjectPhases`]: every project's phase in an organization (the kit
-//!   keeping it registers it) -- what studio-organizations' rollups carry on
-//!   a project's row, so the projects list shows it without a request per
-//!   row.
+//! - `studio_kit_ports::project::ProjectPhases`: every project's phase in
+//!   an organization, which the kit keeping it registers and its own row
+//!   contributor reads for studio-organizations' rollups, so the projects
+//!   list shows it without a request per row.
 
 use std::sync::Arc;
 
@@ -22,48 +22,85 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 pub use super::claims::{Claims, builtin_gear_claims};
-pub use super::gate::{KitRefusal, sync_wanted, tool_refusal, with_claimed_routes};
+pub use super::gate::{KitRefusal, tool_refusal, with_claimed_routes};
 use super::installed::{KitInstaller, Refusal};
-/// A kit's passport (`kit.gdl`), which the component catalogue reads too.
-pub(crate) use super::kit_gdl;
-pub use super::manifest::STRATEGY_CONTRACTS;
 pub(crate) use super::manifest::{PROJECT_CREATION_STEPS, project_type_kit, project_type_kits};
 pub use super::owners::{KitOwners, MarkOn, Rehome};
 pub(crate) use super::project_types::{OrgProjectType, types_of};
 use super::service::KitRegistryService;
 
 /// A way of assembling a product that a kit provides (ADR-0074): its
-/// manifest's `assembly_strategy`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProvidedStrategy {
-    /// The kit that provides it.
-    pub kit: String,
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    /// The contract of the service that runs it (`gears-matcher/v1`); `None`
-    /// for the strategy studio-product runs itself (`spec_mapping`).
-    pub service: Option<String>,
-}
+/// manifest's `assembly_strategy`. The assembly port's
+/// (`studio_kit_ports::assembly`), which the assembling kit reads.
+pub use studio_kit_ports::assembly::ProvidedStrategy;
 
-impl ProvidedStrategy {
-    fn of(m: super::manifest::KitManifest) -> Option<Self> {
-        let s = m.assembly_strategy?;
-        Some(Self {
-            kit: m.slug,
-            id: s.id,
-            name: s.name,
-            description: s.description,
-            service: s.service.map(|v| v.contract),
-        })
+// What a kit's gear reads of the kits and the gears (the kit-registry
+// port): a kit's passport, the built-in kits' claims on a gear, and the MCP
+// tools by gear, studio-mcp's (ADR-0079 Amendment 4).
+inventory::submit! {
+    studio_kit_ports::kit_registry::KitRegistryCore {
+        read_passport: super::kit_gdl::read,
+        gear_claims: builtin_gear_claims,
+        tools_by_gear: crate::mcp::tools_by_gear,
     }
 }
 
-/// The strategy a kit's `kit.json` provides, read and checked as the shelf
-/// reads an organization's kit: what a test of another gear starts from.
-#[cfg(test)]
-pub fn strategy_of_kit_json(body: &str) -> Result<Option<ProvidedStrategy>, String> {
-    Ok(ProvidedStrategy::of(super::manifest::read_kit_json(body)?))
+/// A manifest's `assembly_strategy`, as the kit provides it.
+fn provided_of(m: super::manifest::KitManifest) -> Option<ProvidedStrategy> {
+    let s = m.assembly_strategy?;
+    Some(ProvidedStrategy {
+        kit: m.slug,
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        service: s.service.map(|v| v.contract),
+    })
+}
+
+/// The core's answer to the assembly port: the built-in kits' manifests,
+/// and studio-kits' [`KitPresence`] where it runs.
+struct CoreStrategies;
+
+#[async_trait]
+impl studio_kit_ports::assembly::AssemblyStrategies for CoreStrategies {
+    fn builtin(&self, slugs: &[String]) -> Vec<ProvidedStrategy> {
+        assembly_strategies(slugs)
+    }
+
+    async fn applying(
+        &self,
+        hub: &toolkit::client_hub::ClientHub,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> Option<anyhow::Result<Vec<ProvidedStrategy>>> {
+        let presence = hub.get::<dyn KitPresence>().ok()?;
+        Some(presence.strategies(ctx, tenant).await)
+    }
+
+    fn not_installed(&self, kit: &str) -> studio_kit_ports::claims::KitRefused {
+        let refusal = KitRefusal::NotInstalled {
+            kit: kit.to_owned(),
+        };
+        studio_kit_ports::claims::KitRefused {
+            code: studio_kit_ports::claims::KIT_NOT_INSTALLED,
+            detail: refusal.detail(),
+            problem: refusal.problem(),
+        }
+    }
+}
+
+inventory::submit! {
+    studio_kit_ports::assembly::AssemblyStrategiesCore(&CoreStrategies)
+}
+
+/// The strategy `id` a built-in kit provides, if one does: the kit, and the
+/// contract of the service that runs it (its manifest's
+/// `assembly_strategy.service.contract`).
+pub fn builtin_strategy(id: &str) -> Option<ProvidedStrategy> {
+    super::manifest::builtin_manifests_ref()
+        .iter()
+        .find(|m| m.assembly_strategy.as_ref().is_some_and(|s| s.id == id))
+        .and_then(|m| provided_of(m.clone()))
 }
 
 /// The assembly strategies the built-in kits `slugs` provide, in the order
@@ -72,7 +109,7 @@ pub fn strategy_of_kit_json(body: &str) -> Result<Option<ProvidedStrategy>, Stri
 pub fn assembly_strategies(slugs: &[String]) -> Vec<ProvidedStrategy> {
     slugs
         .iter()
-        .filter_map(|slug| ProvidedStrategy::of(super::manifest::builtin_manifest(slug)?))
+        .filter_map(|slug| provided_of(super::manifest::builtin_manifest(slug)?))
         .collect()
 }
 
@@ -310,7 +347,7 @@ impl KitPresence for InstalledKits {
             } else {
                 super::manifest::builtin_manifest(&k.kit_slug)
             };
-            if let Some(p) = manifest.and_then(ProvidedStrategy::of)
+            if let Some(p) = manifest.and_then(provided_of)
                 && !out.iter().any(|o: &ProvidedStrategy| o.id == p.id)
             {
                 out.push(p);
@@ -319,8 +356,3 @@ impl KitPresence for InstalledKits {
         Ok(out)
     }
 }
-
-/// Every project's phase in an organization: the port's (#1201), which the
-/// kit keeping a project's phase registers on the hub, started through the
-/// kit-runtime port (ADR-0079).
-pub use studio_kit_ports::project::ProjectPhases;

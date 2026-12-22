@@ -1,0 +1,25 @@
+/*
+ * Project › Specs' mounted root, as the project frame's (projects-mfe
+ * `ProjectsRoot.module.css`): the surface, the font and the box. The tab
+ * draws itself in mfe-shared's `ProjectPage`, which pads.
+ *
+ * No Tailwind inside the shadow root: the re-anchored kit tokens shadow the
+ * shell's utilities, so a color utility would resolve to hsl(<hex>) and drop.
+ */
+
+.root {
+  /* The document registers Inter as 'Inter Variable' (@fontsource-variable);
+   * ui-kit's own --font-sans says 'Inter', which matches no @font-face. */
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  min-height: 100%;
+  height: 100%;
+  font-family: var(--font-sans);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  color: var(--foreground);
+}
+
+/* The kit's theme.css paints `body, [data-theme]`; the shell's screen keeps its own. */
+.root[data-theme] {
+  background: transparent;
+}

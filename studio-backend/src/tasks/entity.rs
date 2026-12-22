@@ -2,10 +2,11 @@
 //!
 //! One row per unit of background work: what was asked, where it got to, and
 //! why it stopped. This is the durable replacement for the three in-memory
-//! `TaskRegistry` maps this gear absorbs (`connectors::graph_sync_tasks`,
-//! `artifact_ingest::tasks`, `components_catalog::tasks`), each of which lost
-//! everything on restart and answered "no such task" to a poll that arrived a
-//! second after a redeploy.
+//! `TaskRegistry` maps this gear absorbed (the connector's graph sync, and the
+//! artifact ingest and the components catalogue, since moved into the Project
+//! Git and Components kits' crates), each of which lost everything on restart
+//! and answered "no such task" to a poll that arrived a second after a
+//! redeploy.
 //!
 //! The queue is separate and is not ours: the `studio_tasks_outbox_*` family
 //! belongs to `toolkit-db`. The queue payload carries a tenant and a run id;

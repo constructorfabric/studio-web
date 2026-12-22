@@ -126,19 +126,33 @@ backend:
   idpAdmin:
     baseUrl: "https://studio-dev.cfabric.org/auth"
   # Constructor Research DEV (ADR-0049). The client secret is the
-  # `research_client_secret` key of the studio-web-app Secret.
+  # `research_client_secret` key of the studio-web-app Secret. The Research
+  # emulator below replaces this block while it is on. The stand's two
+  # addresses are not kept in this file: the deploy sets issuer and apiUrl
+  # from the Dev Environment's variables STUDIO_RESEARCH_ISSUER and
+  # STUDIO_RESEARCH_API_URL whenever they are set, and refuses to deploy with
+  # the emulator off and either one unset (deploy/helm/deploy-time-values.sh).
   research:
-    issuer: "https://dev-constructor.dev/idp"
+    issuer: ""
     clientId: "constructor-studio"
     # The main host's callback first (the default), then the -poc host's:
     # each sign-in comes back to the host it started from. The IdP client
     # constructor-studio must allow both.
     redirectUri: "https://studio-dev.cfabric.org/connections/oauth/callback,https://studio-dev-poc.cfabric.org/connections/oauth/callback"
-    apiUrl: "https://dev-constructor.dev/api/platform-account/v1"
+    apiUrl: ""
+  # The spec-quality detector service (backend.specQuality): the deploy sets
+  # its address from the Dev Environment's variable STUDIO_SPEC_QUALITY_URL
+  # and refuses to deploy without it (deploy/helm/deploy-time-values.sh).
   fileStorage:
     enabled: true
     s3:
       bucket: dev-webstudio
+  # The kit-gears host (studio-kits §3.23): Dev is where the pilot kit gear
+  # runs, so Dev turns this on at step 7, once the kit egress check has merged
+  # and an administrator has bound the TokenReview role (deploy/README.md).
+  # Until then off; namespace and audience take the chart's defaults.
+  kitGears:
+    enabled: false
 
 frontend:
   image:
@@ -168,7 +182,7 @@ keycloak:
   # JWKS, userinfo): the Job fails the release otherwise.
   constructorIdp:
     enabled: false
-    issuer: https://dev-constructor.dev/idp
+    issuer: https://dev.example.com/idp
     clientId: constructor-studio
   # Signing in with a GitLab account (keycloak/GITLAB_SSO.md). The secret is
   # the vault key studio_gitlab-client-secret in studio-web-keycloak-vault;
@@ -187,7 +201,8 @@ ingress:
 # Constructor Research DEV is not reachable from this cluster yet (the
 # restricted gateway is still being agreed), so the Research emulator stands
 # in at https://studio-dev.cfabric.org/research-emulator and replaces
-# `backend.research` above. Turn it off once the gateway is up.
+# `backend.research` above. Turn it off once the gateway is up, with the Dev
+# Environment's STUDIO_RESEARCH_ISSUER and STUDIO_RESEARCH_API_URL set.
 researchEmulator:
   enabled: true
 

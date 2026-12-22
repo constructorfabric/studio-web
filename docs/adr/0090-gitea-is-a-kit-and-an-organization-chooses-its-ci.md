@@ -10,6 +10,8 @@ date: 2026-12-16
 
 Status: **proposed** · Date: 2026-12-16 · Amends ADR-0087 §5 (the Git space is the core's) and reverses the Glasshouse plan's "Builds are Studio's" (`docs/glasshouse-plan.md`, 2026-11-27) · Builds on ADR-0062 (a project's build is its own), ADR-0068 (Studio is a shell and everything in it comes from kits), ADR-0077 (a kit gear runs beside Studio), ADR-0079 (the core knows no kit), ADR-0088 (a kit read from its own repositories) and ADR-0089 (`build_on`, `publish_to`)
 
+Detailed by [ADR-0097](0097-pull-requests-and-ci-cd-on-gitea.md).
+
 ## Context and Problem Statement
 
 Gitea is the installation Git of a Glasshouse instance (ADR-0087): the vendor's

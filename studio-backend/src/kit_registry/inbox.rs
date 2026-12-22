@@ -10,9 +10,9 @@
 //! - `endpoint`: a gear's route (`path`, which the kit's `permissions.reads`
 //!   names) that answers `{items: [{id, title?, …}]}` for whoever calls it,
 //!   from records that are not domain objects -- a deploy, a sign-in.
-//! - `studio`: one of the sources studio-user's Inbox reads itself
-//!   (`review-requests`, `pull-requests`), which a built-in kit owns
-//!   (project-specs, project-git; ADR-0070 §7). Listed only while the kit
+//! - `studio`: one of the sources studio-user's Inbox reads itself, which a
+//!   built-in kit's gear registers by its id (the Inbox port's
+//!   `InboxSource`; ADR-0070 §7). Listed only while the kit
 //!   applies to the whole organization, so an organization without it has no
 //!   such items. A project's own installation does not turn it on: the Inbox
 //!   reads by workspace, not by project.

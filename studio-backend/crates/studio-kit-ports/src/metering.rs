@@ -46,6 +46,8 @@ pub enum Source {
     Llm,
     /// An IDE session's pod, for a window of time it ran.
     Session,
+    /// Elapsed runner time for a completed CI job.
+    Ci,
 }
 
 /// Whose money it was. A model call goes out on somebody's key; this is

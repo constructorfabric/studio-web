@@ -413,9 +413,9 @@ mod tests {
         assert_eq!(
             hosts(
                 &configured,
-                Some("https://TF.Constructor.Tech/v1, llm.corp.example:8443,tf.constructor.tech")
+                Some("https://TF.Gateway.Example/v1, llm.corp.example:8443,tf.gateway.example")
             ),
-            ["tf.constructor.tech", "llm.corp.example"]
+            ["tf.gateway.example", "llm.corp.example"]
         );
         assert!(hosts(&[], None).is_empty());
     }

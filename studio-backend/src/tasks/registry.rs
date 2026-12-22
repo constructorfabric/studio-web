@@ -6,8 +6,8 @@
 //! module re-exports them where the gear has always named them.
 
 pub use studio_kit_ports::tasks::{
-    EndedByQueue, ProgressSink, SyncReporter, TaskContext, TaskHandler, TaskOutcome, handler,
-    known_task_types, register,
+    EndedByQueue, ProgressSink, TaskContext, TaskHandler, TaskOutcome, handler, known_task_types,
+    register,
 };
 
 #[cfg(test)]

@@ -1,0 +1,39 @@
+# kit.gdl rendered by Studio from the built-in kit.json and Studio's screens: not an authored kit.gdl.
+# fx-deal at 0.0.0-golden, on the builtin shelf. The shape is ADR-0068 §3 (GDL 1.7).
+# Kit type: gears (brings gears, model).
+gdl_version = "1.7"
+
+kit(
+    slug = "fx-deal",
+    name = "Deal",
+    version = "0.0.0-golden",
+    description = "A fixture project type: a deal, its creation steps and next steps.",
+    publisher = "Fixture",
+    icon = "lucide:handshake",
+    levels = ["project"],
+    types = [
+        kit_type(gts = "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_deal.project.v1~", id = "fx-deal-project", name = "Deal", description = "A project that weighs a deal.", fields = [kit_field(name = "target", type = "string?", description = "What the deal is about"), kit_field(name = "verdict", type = "go | stop", description = "The deal's verdict")]),
+        kit_type(gts = "gts.cf.studio.kit.fx_deal.fx_deal_item.v1~", id = "fx-deal-fx-deal-item", name = "Deal item", description = "Something the deal found.", fields = [kit_field(name = "title", type = "string", required = True, description = "What was found")]),
+    ],
+    model = path("model/overlay.json"),
+    tabs = [
+        kit_tab(level = "project", label = "Deal", route = "/fx-deal"),
+    ],
+    mcp_tools = [
+        "fx_deal_get",
+        "fx_deal_items",
+    ],
+    gears = [
+        kit_gear_claim(gear = "studio-kits", routes = ["PUT /studio-kits/v1/fx-deal/deal"]),
+    ],
+    permissions = permissions(
+        reads = [
+            "GET /studio-kits/v1/fx-deal/deal",
+        ],
+        writes = [
+            "PUT /studio-kits/v1/fx-deal/deal",
+        ],
+        listens = [],
+    ),
+    material = [],
+)

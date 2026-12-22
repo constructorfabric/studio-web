@@ -6,9 +6,6 @@
 //! replaces `sources` alone and writes it back, so the config's other fields
 //! (its build, its settings) are kept as they are.
 
-use std::future::Future;
-use std::pin::Pin;
-
 use serde_json::{Map, Value, json};
 
 use super::PROJECT_CONFIG_TYPE;
@@ -16,25 +13,10 @@ use crate::mcp::sdk::{
     Api, Effect, Run, Tool, ToolError, ToolFuture, object, project_id, required_text,
 };
 
-/// What a kit's gear reads of each of a project's sources, added to
-/// `project_sources` under its `key` (a port, ADR-0079 §4): the clone status
-/// is project-git's. Registered in the gear's own module with
-/// `inventory::submit! { crate::project_sources::SourceReading { … } }`.
-pub struct SourceReading {
-    /// Where each source carries it (`clone`). A list read and sent back to
-    /// `project_sources_set` keeps none of it: it is a reading, not a setting.
-    pub key: &'static str,
-    /// The gear that reads it, for readers of the registry.
-    pub gear: &'static str,
-    /// The project's readings as the person may read them,
-    /// `{"items": [{"clone_url", …}]}` matched to the sources by
-    /// `clone_url`; `None` when there are none to read.
-    pub read: fn(Api, String) -> ReadingFuture,
-}
-
-pub type ReadingFuture = Pin<Box<dyn Future<Output = Option<Value>> + Send>>;
-
-inventory::collect!(SourceReading);
+/// What a kit's gear reads of each of a project's sources: the sources
+/// port's (`studio_kit_ports::sources`), where the Project Git kit's crate
+/// registers its clone status (#1201).
+use studio_kit_ports::sources::SourceReading;
 
 /// Every registered reading, by key.
 fn readings() -> Vec<&'static SourceReading> {

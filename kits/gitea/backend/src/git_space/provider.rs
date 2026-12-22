@@ -89,8 +89,38 @@ pub(super) fn refusal(d: Denied) -> SpaceRefusal {
 
 #[async_trait]
 impl GitSpaceProvider for GiteaSpaces {
+    fn ci_host(&self) -> Option<Box<dyn studio_kit_ports::ci::CiHost>> {
+        Some(Box::new(crate::GiteaDriver::new(
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .ok()?,
+        )))
+    }
+    async fn protection(
+        &self,
+        org: Uuid,
+        connection: Uuid,
+        repo: &str,
+        approvals: Option<u32>,
+    ) -> anyhow::Result<serde_json::Value> {
+        self.0.protection(org, connection, repo, approvals).await
+    }
+    async fn ci_runner(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        action: studio_kit_ports::git_space::RunnerAction,
+    ) -> Result<studio_kit_ports::git_space::RunnerStatus, SpaceRefusal> {
+        self.0.ci_runner(ctx, org, action).await.map_err(refusal)
+    }
     fn kit(&self) -> &str {
         super::super::KIT
+    }
+
+    fn provider(&self) -> &str {
+        super::service::PROVIDER
     }
 
     async fn status(&self, ctx: &SecurityContext, org: Uuid) -> Result<SpaceStatus, SpaceRefusal> {

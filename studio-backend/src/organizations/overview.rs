@@ -46,12 +46,18 @@ use super::status::Kits;
 use crate::tasks::{RecentRuns, RunSummary};
 use crate::user_profile::RosterMember;
 
-/// A pull request is stuck after this many days without a move.
-pub const STUCK_DAYS: u32 = 7;
+/// When a pull request is stuck, and the middle of a count: the overview
+/// port's (`studio_kit_ports::overview`), which the Project Git kit's crate
+/// reads too (#1201).
+pub use studio_kit_ports::overview::STUCK_DAYS;
+#[cfg(test)]
+use studio_kit_ports::overview::median;
 /// A project is quiet after this many days without activity.
 pub const QUIET_DAYS: u32 = 14;
 /// Background runs read per tenant.
 const RUNS_PER_TENANT: u64 = 100;
+/// How many tenants' runs the Overview reads at once.
+const PARALLEL_RUN_READS: usize = 4;
 
 // ── Periods ──────────────────────────────────────────────────────────────────
 
@@ -180,21 +186,6 @@ fn is_other_failure(run: &RunSummary) -> bool {
 pub fn other_failures(runs: &[RunSummary]) -> u32 {
     let n = runs.iter().filter(|r| is_other_failure(r)).count();
     u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-/// The middle value; `None` for none.
-pub fn median(values: &[u32]) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-    let mut s = values.to_vec();
-    s.sort_unstable();
-    let mid = s.len() / 2;
-    Some(if s.len() % 2 == 1 {
-        f64::from(s[mid])
-    } else {
-        (f64::from(s[mid - 1]) + f64::from(s[mid])) / 2.0
-    })
 }
 
 /// Whole days since `at` (RFC 3339); `None` when unknown.
@@ -645,9 +636,7 @@ impl Overview {
                 tenants.push(workspace);
             }
             let reads = futures_util::future::join_all(
-                tenants
-                    .iter()
-                    .map(|t| source.recent_runs(*t, RUNS_PER_TENANT)),
+                tenants.iter().map(|t| runs_of(source.as_ref(), ctx, *t)),
             )
             .await;
             let mut all: Vec<RunSummary> =
@@ -823,12 +812,20 @@ impl Overview {
             let source = self.hub.get::<dyn RecentRuns>().ok()?;
             let mut tenants = vec![org];
             tenants.extend(rows.iter().map(|r| r.id));
-            let reads = futures_util::future::join_all(
-                tenants
-                    .iter()
-                    .map(|t| source.recent_runs(*t, RUNS_PER_TENANT)),
-            )
-            .await;
+            // A few tenants at a time: an organization of twenty projects
+            // asked the pool for twenty-odd connections at once.
+            // The futures are made before they are streamed: a stream over
+            // a closure borrowing the caller is not `Send` for every lifetime
+            // the handler needs.
+            use futures_util::StreamExt;
+            let reads: Vec<_> = tenants
+                .iter()
+                .map(|t| runs_of(source.as_ref(), ctx, *t))
+                .collect();
+            let reads: Vec<anyhow::Result<Vec<RunSummary>>> = futures_util::stream::iter(reads)
+                .buffer_unordered(PARALLEL_RUN_READS)
+                .collect()
+                .await;
             let mut all: Vec<RunSummary> =
                 reads.into_iter().filter_map(Result::ok).flatten().collect();
             all.sort_by_key(|r| std::cmp::Reverse(r.created_at));
@@ -1048,3 +1045,14 @@ pub fn compose(org: Uuid, read: &Read, now: OffsetDateTime) -> OrganizationOverv
 #[cfg(test)]
 #[path = "overview_tests.rs"]
 mod tests;
+
+/// The newest runs of one tenant the Overview reads as the caller: the core
+/// vouches for the runs read there.
+async fn runs_of(
+    source: &dyn RecentRuns,
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> anyhow::Result<Vec<RunSummary>> {
+    let reached = crate::tasks::core_reached(ctx, tenant)?;
+    source.recent_runs(&reached, RUNS_PER_TENANT).await
+}

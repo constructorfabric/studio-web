@@ -191,6 +191,37 @@ backend:
     edition: studio
     enabled: all
     disabled: []
+  # ── Kit gears beside Studio (ADR-0077, studio-kits §3.23 step 2) ────────
+  # The host profile `kit-gears`: the backend starts with `--overlay
+  # kit-gears` (studio-backend/config/overlays/kit-gears.yaml), and its
+  # directory takes the kit gears a platform kit runs in their own pods.
+  # grpc-hub listens on TCP `grpcPort` with `kube` platform-plane auth
+  # enforced, service-discovery takes registrations from Studio's namespace
+  # and `namespace` only, and the gateway proxies the gears' routes. The image
+  # is the same either way. OFF everywhere until the pilot (§3.23 step 7);
+  # the read is GET /studio-kits/v1/kit-gears (MCP `kit_gears`).
+  #   namespace:  where kit gears run, beside Studio's and outside its GitOps
+  #               application (ADR-0077 Amendment 2, decision 8). Empty:
+  #               `<release namespace>-kits`.
+  #   grpcPort:   the directory's port, on the pod and on the backend Service.
+  #   audience:   the audience of every platform-plane ServiceAccount token;
+  #               a kit gear's projected token names the same one. Empty:
+  #               `<release namespace>-platform-plane`.
+  #   tokenReview.createBinding: the backend checks a peer's token with a
+  #               TokenReview, which needs the ClusterRole
+  #               `system:auth-delegator`. The restricted deployer cannot bind
+  #               a ClusterRole, so an administrator binds it once
+  #               (deploy/README.md); a cluster-admin install may set this.
+  # One replica only: the directory is held in the backend's memory, and a
+  # gear registered with one replica is unknown to another. The chart
+  # refuses a second replica or an autoscaler while this is on.
+  kitGears:
+    enabled: false
+    namespace: ""
+    grpcPort: 50051
+    audience: ""
+    tokenReview:
+      createBinding: false
   # Connections (studio-connector). `privateHosts`: hosts on a private network
   # a connection's address may name, exact names or IP literals, e.g. a
   # self-hosted GitLab at `[gitlab.corp.internal]`. A GitLab on a public name
@@ -327,8 +358,10 @@ backend:
     shellTemplate: ""
     source: ""
   # The kit catalogue (kit_registry/README.md): a JSON array of kits, each
-  # `slug`, `name`, `repository_url`, `default_version`. Empty is
-  # Constructor's own kits; a value that does not read stops the backend.
+  # `slug`, `name`, `repository_url`, `default_version`, in place of the
+  # official shelf Studio ships. Empty is that shelf, as
+  # studio-backend/shelves/official.json says it (a value to copy); a value
+  # that does not read stops the backend.
   kitCatalogue: ""
   # The platform shelf's kits a fresh installation comes up with
   # (kit_registry/README.md, #1156): a JSON array of `{connection_id,
@@ -355,6 +388,21 @@ backend:
   #       baseUrl: https://llm.acme.example/v1
   #       model: acme-chat-1
   llmGateways: []
+  # A gateway's baseUrl by its id, in place of the entry's own: for an address
+  # that is not kept in a values file and is set at deploy time instead
+  # (deploy/helm/deploy-time-values.sh), e.g.
+  #   --set-string backend.llmGatewayBaseUrls.acme-llm=https://llm.acme.example/v1
+  # An id no entry has changes nothing. An entry left without an address is
+  # left out by the backend, which logs why.
+  llmGatewayBaseUrls: {}
+  # The external spec-quality detector service (studio-spec-quality): its base
+  # URL, without `/v1`, as STUDIO_SPEC_QUALITY_BASE_URL; its key is
+  # spec_quality_api_key of appSecrets. Empty, the detectors are off: the
+  # backend logs so and starts, and analysis calls answer that it is not
+  # configured. The studio-delivery deploys set it from the Environment's
+  # variable STUDIO_SPEC_QUALITY_URL (deploy/helm/deploy-time-values.sh).
+  specQuality:
+    baseUrl: ""
   # Repository syncs one backend Pod runs at once (1..=8), as
   # STUDIO_INGEST_PARALLEL. Each sync adds its own memory peak: one since the
   # OOM kills of #561 (#563); raise it only with the memory limit.
@@ -429,10 +477,16 @@ backend:
   resources:
     requests: { cpu: 200m, memory: 256Mi }
     limits: { cpu: "1", memory: 1Gi }
+  # At most two backend replicas, by autoscaler or by `replicas`: that is what
+  # the PostgreSQL connection budget allows (deploy/k8s/cloudnative-pg/README.md,
+  # "Connections"). One replica opens up to 68 connections against
+  # `max_connections: 160`, and everyone else holds about 23, so two fit (159)
+  # and a third does not. The chart refuses to render above two
+  # (templates/backend/deployment.yaml); raise that with the budget, not here.
   autoscaling:
     enabled: true
     minReplicas: 1
-    maxReplicas: 4
+    maxReplicas: 2
     targetCPUUtilizationPercentage: 80
   # IDE sessions (studio-session Kubernetes driver, ADR-0003). Off by default;
   # the config profile also has to select driver=kubernetes. When on, the
@@ -530,7 +584,9 @@ backend:
     image:
       # The deploy workflow publishes cf-studio-theia beside the backend. An
       # empty tag follows backend.image.tag, preserving one immutable release.
-      repository: harbor.constr.dev/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-theia
+      # A cluster that admits only its own registry sets its proxy of ghcr.io
+      # here (or the deploy's image prefix does), as for the other images.
+      repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia
       tag: ""
     # Memory of each session Pod. Empty keeps config/k8s.yaml's defaults
     # (request 512Mi, limit 2Gi). Set both to one value where the namespace
@@ -729,10 +785,10 @@ capacity:
   #
   # A ResourceQuota governs the NAMESPACE, not this release. Where Studio has a
   # namespace to itself (studio-dev, studio-test) that is what we want. Where it
-  # shares one — the dmz deployment sits in `dev-constructorfabric` alongside
-  # airbyte, argo, clickhouse and twenty-odd other Pods, with no quota at all
-  # today — creating one would put every neighbour under a ceiling nobody asked
-  # for, and the first Pod to exceed it would be somebody else's.
+  # shares one with other teams' workloads (the dmz deployment did, beside
+  # twenty-odd other Pods, with no quota at all), creating one would put every
+  # neighbour under a ceiling nobody asked for, and the first Pod to exceed it
+  # would be somebody else's.
   #
   # So this is opted INTO per environment, by somebody who knows the namespace
   # belongs to Studio. See values-dev.example.yaml and values-test.example.yaml.
@@ -844,7 +900,7 @@ ingress:
   enabled: true
   className: "nginx"
   # Private by default; public exposure (ext-ingress + basic auth) is an
-  # explicit per-environment override (INFRA-3725).
+  # explicit per-environment override.
   annotations: {}
   tls: []
 
@@ -905,7 +961,7 @@ containerSecurityContext:
   capabilities:
     drop: ["ALL"]
 
-# Self-hosted Keycloak (real SSO, INFRA-3767). Off by default — enable per
+# Self-hosted Keycloak (real SSO). Off by default — enable per
 # environment once (a) a cf-studio-keycloak image exists for the release tag,
 # (b) the PGO cluster has a keycloak DB user, and (c) the admin + vault Secrets
 # are sealed. The image bakes the studio realm and vault; only env-specific,

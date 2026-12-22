@@ -1,8 +1,9 @@
 use super::{
-    KitContents, MANIFEST_BUILTIN, MANIFEST_CF_STUDIO_KIT, MANIFEST_COPIES, describe, find,
-    read_manifest,
+    KitContents, MANIFEST_BUILTIN, MANIFEST_CF_STUDIO_KIT, OFFICIAL_MANIFEST_COPIES, describe,
+    find, read_manifest,
 };
 use crate::kit_registry::service::{builtin_catalogue, official_catalogue};
+use crate::kit_registry::testing::{BOARD, DEAL, DOCS, GLASS, NOTES, fake_kits};
 
 #[test]
 fn every_builtin_kit_has_a_detail() {
@@ -20,255 +21,127 @@ fn every_builtin_kit_has_a_detail() {
     }
 }
 
+/// A built-in kit's detail is what its `kit.json` says: each screen's kind,
+/// level, label, route and slot, what it reads and writes, its tools (its
+/// own and those it claims of a gear), what it requires and its Inbox
+/// sources; a kit with a platform section is listed on the platform level.
 #[test]
-fn the_builtin_screens_are_today_s_tabs() {
+fn a_builtin_kit_s_detail_is_its_kit_json() {
+    let _kits = fake_kits();
+    let detail = |slug: &str| {
+        describe(
+            builtin_catalogue()
+                .into_iter()
+                .find(|kit| kit.slug == slug)
+                .unwrap(),
+        )
+    };
     let screens = |slug: &str| {
-        let kit = builtin_catalogue()
-            .into_iter()
-            .find(|kit| kit.slug == slug)
-            .unwrap();
-        describe(kit)
+        detail(slug)
             .contents
             .screens
             .into_iter()
-            .map(|s| (s.label, s.route))
+            .map(|s| (s.kind, s.level, s.label, s.route, s.slot))
             .collect::<Vec<_>>()
     };
+    let at = |kind: &'static str, level: &str, label: &str, route: &str| {
+        (
+            kind,
+            level.to_owned(),
+            label.to_owned(),
+            Some(route.to_owned()),
+            None::<String>,
+        )
+    };
     assert_eq!(
-        screens("project-tests"),
+        screens(NOTES),
         [
-            ("Tests".to_owned(), Some("/tests".to_owned())),
-            // Its open pull requests section, which needs project-git's type.
-            ("Open pull requests".to_owned(), Some("/tests".to_owned()))
+            at("tab", "project", "Notes", "/fx-notes"),
+            at("section", "project", "Note drafts", "/fx-notes"),
         ]
     );
-    // Connections and the project's People are the shell's (ADR-0071 step 6):
-    // no kit brings them. Artifacts -- what artifact-ingest synced from the
-    // repositories -- is the Git kit's since 2026-12-01: a Studio with no kit
-    // has no sync to show.
-    for gone in ["org-connections", "project-team", "project-artifacts"] {
-        assert!(builtin_catalogue().iter().all(|k| k.slug != gone), "{gone}");
-    }
     assert_eq!(
-        screens("project-git"),
+        screens(GLASS),
         [
-            ("Activity".to_owned(), Some("/projects/activity".to_owned())),
-            (
-                "Artifacts".to_owned(),
-                Some("/projects/artifacts".to_owned())
-            )
-        ]
-    );
-    // The Dependency map kit's one tab, drawn by dependency-map-mfe (#1220).
-    assert_eq!(
-        screens("dependency-map"),
-        [(
-            "Dependency map".to_owned(),
-            Some("/dependency-map".to_owned())
-        )]
-    );
-    // The Spec graph kit's one tab, drawn by spec-graph-mfe.
-    assert_eq!(
-        screens("spec-graph"),
-        [("Spec graph".to_owned(), Some("/spec-graph".to_owned()))]
-    );
-    // Vendor code's two project types work over other kits' tabs; its own
-    // screens are the vendor organization's snapshots and, in a Vendor
-    // product project, Shared with, both drawn by vendor-code-mfe.
-    assert_eq!(
-        screens("vendor-code"),
-        [
-            (
-                "Vendor snapshots".to_owned(),
-                Some("/vendor-snapshots".to_owned())
+            at(
+                "tab",
+                "organization",
+                "Glass snapshots",
+                "/fx-glass-snapshots"
             ),
-            ("Shared with".to_owned(), Some("/shared-with".to_owned()))
+            at("tab", "project", "Glass shares", "/fx-glass-shares"),
         ]
     );
-    // Issues went to the Project model, as Open questions; Timeline to
-    // Planning, with no `needs` (ADR-0071 step 4); Activity to Git
-    // collaboration (step 5).
+    let notes = detail(NOTES);
     assert_eq!(
-        screens("project-domain-model"),
+        notes.contents.screens[1].needs,
+        ["gts.cf.studio.domain.fx_note.v1~"]
+    );
+    assert_eq!(
+        notes.contents.permissions.reads,
         [
-            (
-                "Project domain model".to_owned(),
-                Some("/domain-model".to_owned())
-            ),
-            ("Open questions".to_owned(), Some("/issues".to_owned())),
+            "GET /studio-fx-notes/v1/notes",
+            "GET /studio-fx-notes/v1/inbox"
         ]
     );
     assert_eq!(
-        screens("project-lifecycle"),
-        [
-            (
-                "Project templates".to_owned(),
-                Some("/project-templates".to_owned())
-            ),
-            ("Timeline".to_owned(), Some("/projects/timeline".to_owned())),
-        ]
+        notes.contents.permissions.writes,
+        ["POST /studio-fx-notes/v1/notes"]
     );
-    assert_eq!(
-        screens("project-specs"),
-        [
-            (
-                "Document types".to_owned(),
-                Some("/document-types".to_owned())
-            ),
-            ("Specs".to_owned(), Some("/projects/specs".to_owned())),
-        ]
-    );
-    assert_eq!(
-        screens("org-reports"),
-        [("Reports".to_owned(), Some("/reports".to_owned()))]
-    );
-    assert_eq!(
-        screens("org-costs"),
-        [("Costs".to_owned(), Some("/costs".to_owned()))]
-    );
-    // A section of the product menu, not a tab.
-    let docs = describe(
-        builtin_catalogue()
+    let inbox: Vec<&str> = notes.contents.inbox.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(inbox, ["fx-notes-review"]);
+    // Its tools are the ones it claims of its gear.
+    let tools = |slug: &str| -> Vec<String> {
+        detail(slug)
+            .contents
+            .mcp_tools
             .into_iter()
-            .find(|kit| kit.slug == "studio-api-docs")
-            .unwrap(),
-    );
+            .map(|t| t.name)
+            .collect()
+    };
+    assert_eq!(tools(NOTES), ["fx_notes_list", "fx_note_write"]);
+    // A kit's own tools, then those it claims.
+    assert_eq!(tools(DEAL), ["fx_deal_get", "fx_deal_items"]);
+    assert_eq!(detail(BOARD).contents.requires, [NOTES]);
+    // A section of the product menu, not a tab: the kit is the platform's.
+    let docs = detail(DOCS);
+    assert_eq!(docs.kit.levels, ["platform"]);
     let screen = &docs.contents.screens[0];
     assert_eq!(
         (screen.kind, screen.level.as_str(), screen.slot.as_deref()),
         ("section", "platform", Some("product-menu"))
     );
-    assert_eq!(screen.route.as_deref(), Some("/api-docs"));
-    assert_eq!(docs.contents.permissions.reads, ["GET /openapi.json"]);
+    assert_eq!(screen.route.as_deref(), Some("/fx-docs"));
+    assert_eq!(docs.contents.permissions.reads, ["GET /fx-docs.json"]);
+}
 
-    // Screens still being ported: the tabs are named, a route only where
-    // the new portal has one.
-    let levels = |slug: &str| {
-        let kit = builtin_catalogue()
-            .into_iter()
-            .find(|kit| kit.slug == slug)
-            .unwrap();
-        describe(kit)
-            .contents
-            .screens
-            .into_iter()
-            .map(|s| (s.level, s.label, s.route))
-            .collect::<Vec<_>>()
-    };
-    let at = |level: &str, label: &str, route: Option<&str>| {
-        (level.to_owned(), label.to_owned(), route.map(str::to_owned))
-    };
-    assert_eq!(
-        levels("components"),
-        [
-            at("platform", "Components", Some("/platform/components")),
-            at("platform", "Repositories", Some("/platform/repositories")),
-            at(
-                "platform",
-                "Publication requests",
-                Some("/platform/publication-requests")
-            ),
-            at("organization", "Components", Some("/components")),
-        ]
-    );
-    assert_eq!(
-        levels("delivery"),
-        [
-            at("organization", "Infrastructure", Some("/infrastructure")),
-            at("project", "Releases", Some("/releases"))
-        ]
-    );
-    assert_eq!(
-        levels("project-product"),
-        [
-            at("project", "Product", Some("/product")),
-            at("project", "Components", Some("/project-components"))
-        ]
-    );
-    assert_eq!(
-        levels("project-domain-model"),
-        [
-            at("project", "Project domain model", Some("/domain-model")),
-            at("project", "Open questions", Some("/issues"))
-        ]
-    );
-    // Constructor Research: one organization tab, and the MCP tools that
-    // make a Research environment.
-    assert_eq!(
-        levels("constructor-research"),
-        [at(
-            "organization",
-            "Constructor Research",
-            Some("/constructor-research")
-        )]
-    );
-    let research = describe(
-        builtin_catalogue()
-            .into_iter()
-            .find(|kit| kit.slug == "constructor-research")
-            .unwrap(),
-    );
-    let tools: Vec<&str> = research
-        .contents
-        .mcp_tools
-        .iter()
-        .map(|t| t.name.as_str())
-        .collect();
-    assert_eq!(
-        tools,
-        [
-            "research_projects",
-            "research_hardware",
-            "research_environment_create",
-            "research_environment_update",
-            "research_environment_test"
-        ]
-    );
+/// The assembly's check: the tools a linked kit's `kit.json` says it brings
+/// are tools MCP serves.
+#[test]
+fn every_builtin_kit_s_own_tools_are_served() {
     let mcp: Vec<&str> = crate::mcp::tools().iter().map(|t| t.name).collect();
-    assert!(tools.iter().all(|t| mcp.contains(t)), "{tools:?}");
-    // Gears matcher (ADR-0072): the project's Gear match, out of Product,
-    // and the organization's page with its default assembly strategy.
-    assert_eq!(
-        levels("gears-matcher"),
-        [
-            at("project", "Gear match", Some("/gear-match")),
-            at("organization", "Gears matcher", Some("/gears-matcher"))
-        ]
-    );
-    let matcher = describe(
-        builtin_catalogue()
-            .into_iter()
-            .find(|kit| kit.slug == "gears-matcher")
-            .unwrap(),
-    );
-    let tools: Vec<&str> = matcher
-        .contents
-        .mcp_tools
-        .iter()
-        .map(|t| t.name.as_str())
-        .collect();
-    assert_eq!(
-        tools,
-        [
-            "project_gear_match",
-            "project_gear_match_report",
-            "gear_match_usage"
-        ]
-    );
-    assert_eq!(matcher.contents.requires, ["project-product"]);
-    let inbox: Vec<&str> = matcher
-        .contents
-        .inbox
-        .iter()
-        .map(|s| s.id.as_str())
-        .collect();
-    assert_eq!(inbox, ["gear-match-questions"]);
+    for kit in builtin_catalogue() {
+        let m = crate::kit_registry::manifest::builtin_manifest(&kit.slug).unwrap();
+        for tool in &m.mcp_tools {
+            assert!(
+                mcp.contains(&tool.name.as_str()),
+                "{}: {} is not served",
+                kit.slug,
+                tool.name
+            );
+        }
+    }
 }
 
 #[test]
 fn a_builtin_kit_names_only_routes_the_backend_serves() {
-    // The gateway's own document is not a gear's operation.
-    const GATEWAY: &[&str] = &["GET /openapi.json"];
+    // The gateway's own documents are no gear's operation: a read of a
+    // `.json` document at the root, outside every gear's prefix.
+    let gateway = |route: &str| {
+        route
+            .strip_prefix("GET /")
+            .is_some_and(|doc| !doc.contains('/') && doc.ends_with(".json"))
+    };
     let contract: serde_json::Value =
         serde_json::from_str(include_str!("../../docs/api-contract.json")).unwrap();
     let served: std::collections::BTreeSet<String> = contract["operations"]
@@ -288,7 +161,7 @@ fn a_builtin_kit_names_only_routes_the_backend_serves() {
         let permissions = describe(kit).contents.permissions;
         for route in permissions.reads.iter().chain(&permissions.writes) {
             assert!(
-                served.contains(route) || GATEWAY.contains(&route.as_str()),
+                served.contains(route) || gateway(route),
                 "{slug}: {route} is not a route of the backend"
             );
         }
@@ -317,13 +190,13 @@ fn a_builtin_kit_names_only_routes_the_backend_serves() {
 #[test]
 fn the_official_kits_are_read_from_their_pinned_manifests() {
     let kits = official_catalogue();
-    let sdlc = describe(kits[0].clone());
-    assert_eq!(sdlc.manifest, Some(MANIFEST_CF_STUDIO_KIT));
+    let first = describe(kits[0].clone());
+    assert_eq!(first.manifest, Some(MANIFEST_CF_STUDIO_KIT));
     assert_eq!(
-        sdlc.contents.kinds,
+        first.contents.kinds,
         ["ADR", "DECOMPOSITION", "DESIGN", "FEATURE", "PRD"]
     );
-    let paths: Vec<&str> = sdlc
+    let paths: Vec<&str> = first
         .contents
         .material
         .iter()
@@ -334,30 +207,31 @@ fn the_official_kits_are_read_from_their_pinned_manifests() {
     assert!(paths.contains(&"AGENTS.md"));
     assert!(paths.contains(&"scripts/"), "a directory ends in a slash");
     assert!(
-        sdlc.contents
+        first
+            .contents
             .material
             .iter()
             .all(|m| m.description.is_some())
     );
 
-    let compete = describe(kits[1].clone());
-    assert_eq!(compete.manifest, Some(MANIFEST_CF_STUDIO_KIT));
-    assert_eq!(compete.contents.kinds.len(), 11);
+    let second = describe(kits[1].clone());
+    assert_eq!(second.manifest, Some(MANIFEST_CF_STUDIO_KIT));
+    assert_eq!(second.contents.kinds.len(), 11);
     assert!(
-        compete
+        second
             .contents
             .kinds
             .contains(&"COMPARISON-MATRIX".to_owned())
     );
     assert!(
-        compete
+        second
             .contents
             .material
             .iter()
             .any(|m| m.path == "workflows/compare.md")
     );
     // Neither brings screens, types or code of its own: material only.
-    for detail in [&sdlc, &compete] {
+    for detail in [&first, &second] {
         assert!(detail.contents.screens.is_empty());
         assert!(detail.contents.types.is_empty());
         assert!(detail.contents.functions.is_empty());
@@ -367,19 +241,29 @@ fn the_official_kits_are_read_from_their_pinned_manifests() {
 
 #[test]
 fn each_manifest_copy_is_at_the_commit_the_catalogue_pins() {
-    // Moving a pin in `official_catalogue()` without replacing the copy would
-    // describe a version nobody installs.
-    for copy in MANIFEST_COPIES {
+    // Moving a pin in `shelves/official.json` without replacing the copy
+    // would describe a version nobody installs: each copy says, in its
+    // header, the repository and the commit it was taken from.
+    assert!(
+        !OFFICIAL_MANIFEST_COPIES.is_empty(),
+        "build.rs listed no copy"
+    );
+    for (slug, body) in OFFICIAL_MANIFEST_COPIES {
         let kit = official_catalogue()
             .into_iter()
-            .find(|kit| kit.slug == copy.slug)
-            .unwrap();
-        assert_eq!(kit.default_version, copy.commit, "{}", copy.slug);
-        assert!(super::same_repository(
-            copy.repository_url,
-            &kit.repository_url
-        ));
-        assert!(copy.body.contains(copy.commit), "{}", copy.slug);
+            .find(|kit| kit.slug == *slug)
+            .unwrap_or_else(|| {
+                panic!("a copy of `{slug}`, which the official shelf does not hold")
+            });
+        assert!(body.contains(&kit.default_version), "{slug}");
+        let repository = kit
+            .repository_url
+            .trim_start_matches("https://github.com/")
+            .trim_end_matches(".git");
+        assert!(
+            body.contains(repository),
+            "{slug}: not a copy from {repository}"
+        );
     }
 }
 
@@ -392,9 +276,13 @@ fn an_unknown_slug_is_not_found_and_a_known_one_lists_every_section() {
     };
     assert!(find(library(), "no-such-kit").is_none());
     assert!(find(library(), "not a slug!").is_none());
-    assert!(find(Vec::new(), "sdlc").is_none());
+    let official = official_catalogue().remove(0).slug;
+    assert!(find(Vec::new(), &official).is_none());
     // A slug is matched as the installer normalises it.
-    assert_eq!(find(library(), "SDLC").unwrap().kit.slug, "sdlc");
+    assert_eq!(
+        find(library(), &official.to_uppercase()).unwrap().kit.slug,
+        official
+    );
     // Every section is present on the wire, empty or not.
     for kit in library() {
         let detail = find(library(), &kit.slug).unwrap();
@@ -410,6 +298,7 @@ fn an_unknown_slug_is_not_found_and_a_known_one_lists_every_section() {
             "services",
             "inbox",
             "mcp_tools",
+            "run_gears",
             "material",
             "kinds",
             "docs",
@@ -481,8 +370,9 @@ type = "directory"
 /// its screens, and the portal says the same from its side: every
 /// `mfe_packages/<package>/mfe.json` extension with `presentation.kit = X`
 /// is in a package kit X lists, and every package a kit lists names the kit.
-/// A package may draw several kits' screens (`activity-mfe`, `product-mfe`,
-/// `infrastructure-mfe`, `projects-mfe`).
+/// A package may draw several kits' screens (`infrastructure-mfe`:
+/// `delivery`'s and `constructor-research`'s); the core's packages draw
+/// none, the project frame (`projects-mfe`) included.
 #[test]
 fn builtin_kits_and_the_portal_s_mfes_name_each_other() {
     use std::collections::BTreeSet;

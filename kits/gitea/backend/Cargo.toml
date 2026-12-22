@@ -38,6 +38,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }
 tracing = "0.1"
@@ -48,3 +49,7 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
 # The gear its plugin gear depends on (`#[toolkit::gear(deps = [types_registry])]`
 # names it as a crate), at the version the Studio backend links.
 types_registry = { package = "cf-gears-types-registry", version = "=0.9.0" }
+
+utoipa = "5"
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }

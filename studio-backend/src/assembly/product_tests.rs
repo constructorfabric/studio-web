@@ -25,13 +25,13 @@ fn named(gdl: &str) -> BTreeSet<String> {
 fn a_product_description_names_its_gears_and_plugins() {
     let gdl = r#"gears = [
         use_gear("credstore", source = "gears-rust", plugins = [plugin("static-credstore-plugin"), plugin("studio-credstore-pg")]),
-        use_gear("studio-documents", source = "studio-backend"),
+        use_gear("studio-organizations", source = "studio-backend"),
     ]"#;
     let want: BTreeSet<String> = [
         "credstore",
         "static-credstore-plugin",
         "studio-credstore-pg",
-        "studio-documents",
+        "studio-organizations",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -40,12 +40,15 @@ fn a_product_description_names_its_gears_and_plugins() {
 }
 
 // The file is written for the default build: `llm` links mini-chat and oagw,
-// `graph` graph-storage, and `theia-bridge` one gear more (studio-theia),
-// which the product does not name. Any other feature set links something
-// else, and this would report the difference as drift.
-#[cfg(all(feature = "llm", feature = "graph", not(feature = "theia-bridge")))]
+// `graph` graph-storage, and the IDE kit's bridge one gear more
+// (studio-theia), which the product does not name. Any other feature set
+// links something else, and this would report the difference as drift.
+#[cfg(all(feature = "llm", feature = "graph"))]
 #[test]
 fn product_gdl_names_what_this_binary_links() {
+    if crate::ide_bridge::compiled_in() {
+        return;
+    }
     // Linked, and named by no product: the toolkit's runtime, which every
     // assembly has and gears-rust gives no description.
     const RUNTIME: &[&str] = &["service-discovery"];

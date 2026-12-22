@@ -1,0 +1,12 @@
+gdl_version = "1.5"
+
+mfe(
+    name = "@constructor-studio/pull-requests-mfe",
+    version = "0.1.0-alpha.0",
+    requires = ["studio-connector"],
+    screens = ["Pull requests"],
+    mounts = ["/projects/pull-requests"],
+    frontx = "0.2.0-alpha.15",
+    roles = [],
+    preview = ["/projects/pull-requests"],
+)

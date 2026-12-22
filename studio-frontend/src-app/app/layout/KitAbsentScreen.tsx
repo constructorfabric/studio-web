@@ -63,7 +63,7 @@ export function KitAbsentScreen() {
 
   const kit = item.presentation.kit;
   const kitMissing = kit !== undefined && installed !== null && !installed.has(kit);
-  const label = screenLabel(item.presentation.label) || item.presentation.route;
+  const label = screenLabel(item.presentation) || item.presentation.route;
   return (
     <div
       className="absolute inset-0 flex flex-col gap-2 bg-card p-6"

@@ -226,10 +226,11 @@ Policy:
 - rollout, HTTPS, backend health, and OIDC smoke checks run after deployment;
 - Helm waits for readiness. Both jobs upgrade the one release `studio`, and
   each rolls back automatically only when the last deployed revision (the
-  rollback target) runs the backend image the upgrade deploys
-  (scripts/helm-rollback-is-safe.sh): a new backend migrates the databases
-  forward and an older one does not start on them. Otherwise a failure is
-  rolled forward (docs/glasshouse/test-rollout.md, "Failed Services deploy");
+  rollback target) runs the backend image the upgrade deploys and no other
+  Keycloak image than it deploys (scripts/helm-rollback-is-safe.sh): a new
+  backend migrates the databases forward and an older one does not start on
+  them, and a new Keycloak migrates its own. Otherwise a failure is rolled
+  forward (docs/glasshouse/test-rollout.md, "Failed Services deploy");
 - before either deploy, the chart's Keycloak build-time options are checked
   against the Keycloak image it will run (scripts/check-keycloak-build-options.sh).
 

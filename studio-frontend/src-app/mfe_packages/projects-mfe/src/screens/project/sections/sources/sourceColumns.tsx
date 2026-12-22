@@ -20,7 +20,8 @@ import {
 } from '../../../../model/projectSources';
 import type { ShareSave } from '../../../../slices/sourceShareSlice';
 import type { Refusal, ScreenText } from '@constructor-studio/mfe-shared';
-import { useProjectText, useSourcesText } from '../../../../i18n';
+import { syncReasonText, useSyncText } from '@constructor-studio/mfe-shared/artifacts/sync';
+import { useSourcesText } from '../../../../i18n';
 import type { SourceRow, SourcesTableRow, UploadsRow } from '../../../../model/sourceRows';
 import type { SourceRowActions } from '../../../../shared/useSourceRowActions';
 import { syncSettled, syncTook, type SourceSyncRun } from '../../../../model/sourceSyncRun';
@@ -220,7 +221,10 @@ const SpecsCell: React.FC<{ row: SourcesTableRow; actions: SourceRowActions }> =
         {` · ${t.count('cell_doc_files', docFiles)}`}
       </span>
     );
-  if (row.specs === null || row.specs === 0) {
+  const uploads = row.kind === 'uploads';
+  const openUploads = actions.openUploads;
+  // The uploaded documents' count is plain where no tab lists them.
+  if (row.specs === null || row.specs === 0 || (uploads && !openUploads)) {
     return (
       <span className={styles.specsCount}>
         <span className={styles.muted}>{specs ?? MISSING}</span>
@@ -228,14 +232,13 @@ const SpecsCell: React.FC<{ row: SourcesTableRow; actions: SourceRowActions }> =
       </span>
     );
   }
-  const uploads = row.kind === 'uploads';
   return (
     <span className={styles.specsCount}>
       <Button
         variant="link"
         className={styles.specsLink}
         title={t(uploads ? 'menu_open_uploads' : 'menu_open_specs')}
-        onClick={() => (uploads ? actions.openUploads() : actions.openSpecs(row))}
+        onClick={() => (uploads ? openUploads?.() : actions.openSpecs(row))}
       >
         {specs}
       </Button>
@@ -278,9 +281,9 @@ const PullRequestsCell: React.FC<{
 
 PullRequestsCell.displayName = 'PullRequestsCell';
 
-function reasonText(projectText: ScreenText, reason: Refusal | null): string | undefined {
-  if (reason === null) return undefined;
-  return reason.kind === 'i18n' ? projectText(reason.key) : reason.text;
+/** Why a sync stopped, in the sync engine's words (its own dictionary), or the provider's. */
+function reasonText(syncText: ScreenText, reason: Refusal | null): string | undefined {
+  return reason === null ? undefined : syncReasonText(syncText, reason);
 }
 
 /** The status's words: with its attempt while one beyond the first runs. */
@@ -382,7 +385,7 @@ export const LastSyncCell: React.FC<{
   container?: HTMLElement | null;
 }> = ({ row, actions, container }) => {
   const t = useSourcesText();
-  const projectText = useProjectText();
+  const syncText = useSyncText();
   const { formatRelative } = useFormatters();
   const dayTime = useDayTime();
   const { lastSync, sync } = row;
@@ -401,6 +404,8 @@ export const LastSyncCell: React.FC<{
         return (
           <span>{t('sync_unavailable', { provider: actions.providerName(lastSync.provider) })}</span>
         );
+      case 'absent':
+        return null;
     }
   };
 
@@ -420,7 +425,7 @@ export const LastSyncCell: React.FC<{
         );
       case 'stopped':
         return (
-          <span className={styles.syncLine} title={reasonText(projectText, sync.reason)}>
+          <span className={styles.syncLine} title={reasonText(syncText, sync.reason)}>
             {t(sync.status === 'cancelled' ? 'sync_cancelled' : 'sync_failed')}
           </span>
         );

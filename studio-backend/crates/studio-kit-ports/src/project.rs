@@ -12,6 +12,8 @@ use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use crate::reach::Reached;
+
 /// Whether a caller reaches a project. Filled by Project model's documents
 /// gear (the kit a kit that reads a project's documents requires).
 #[async_trait]
@@ -192,7 +194,8 @@ pub struct NewProjectSource {
 
 /// A project a kit creates in an organization, as Studio, with no person
 /// behind the request (ADR-0086 Amendment 1: the company's project of a
-/// vendor's share). The kit has decided before that it may.
+/// vendor's share). The kit has decided before that it may; the core checks
+/// the proof it is handed ([`ProjectCreation`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewProject {
     /// The organization it is created in: in its first workspace, or the
@@ -222,28 +225,33 @@ pub struct NewProject {
 /// Creating a project for a kit (ADR-0086 Amendment 1). Filled by the core
 /// (studio-organizations), over its project creation run: as Studio, step by
 /// step, resumable.
+///
+/// Bounded by a proof: the project's organization is created in only where
+/// `reached`'s subject reaches it ([`Reached::tenant`] is
+/// [`NewProject::organization_id`]: the company's owner accepting a share),
+/// or where the proof is of a vendor organization (ADR-0073 Amendment 4:
+/// the company's project of the vendor's share, made as its versions
+/// land). Any other organization is refused before anything is queued.
 #[async_trait]
 pub trait ProjectCreation: Send + Sync + 'static {
     /// Create `project`, or bring the project made before under its id up to
     /// it (its sources and kits added, its fields set): one creation run,
-    /// queued. Answers the run's id. `Err` when the organization has no
-    /// workspace, or the run could not be queued.
-    async fn ensure_project(&self, project: NewProject) -> anyhow::Result<Uuid>;
+    /// queued. Answers the run's id. `Err` when `reached` does not admit the
+    /// organization, the organization has no workspace, or the run could not
+    /// be queued.
+    async fn ensure_project(&self, reached: &Reached, project: NewProject) -> anyhow::Result<Uuid>;
 
     /// [`Self::ensure_project`] in `workspace`, a workspace of the project's
     /// organization the kit chose, instead of the organization's first (the
     /// Vendor code kit's company project goes to the vendor's workspace,
     /// ADR-0086 Amendment 3). `Err` when `workspace` is not a workspace of
-    /// that organization. A port that predates it makes the project in the
-    /// first workspace (0.3.0).
+    /// that organization.
     async fn ensure_project_in(
         &self,
+        reached: &Reached,
         project: NewProject,
         workspace: Uuid,
-    ) -> anyhow::Result<Uuid> {
-        let _ = workspace;
-        self.ensure_project(project).await
-    }
+    ) -> anyhow::Result<Uuid>;
 }
 
 /// The history of a project's sources, from this server's checkout of each
@@ -272,13 +280,12 @@ pub trait SourceHistory: Send + Sync + 'static {
 /// core, which names no kit.
 #[async_trait]
 pub trait ProjectPhases: Send + Sync + 'static {
-    /// The phase of each project of `org` that has one, by project id; `None`
-    /// where the kit that keeps the phase does not apply to `org`. The caller
-    /// acts in `org` and has been shown to reach it.
+    /// The phase of each project of the organization `reached` reached
+    /// ([`Reached::tenant`]) that has one, by project id; `None` where the
+    /// kit that keeps the phase does not apply to it.
     async fn phases_in(
         &self,
-        ctx: &SecurityContext,
-        org: Uuid,
+        reached: &Reached,
     ) -> anyhow::Result<Option<std::collections::HashMap<Uuid, String>>>;
 }
 
@@ -412,29 +419,41 @@ pub trait SourceCheckouts: Send + Sync + 'static {
 }
 
 // Which kit owns which part of a project's status and delivery path
-// (ADR-0079 §4, "Kit parts"): registered with `inventory` in the kit's own
-// crate or module, read by the core's studio-organizations.
+// (ADR-0079 §4, "Kit parts"), and how it words them: registered with
+// `inventory` in the kit's own crate or module, assembled by the core's
+// studio-organizations, which names no kit.
 
-/// The parts of a project's status and path one kit owns.
+/// The parts of a project's status and path one kit owns, and its words for
+/// them.
 pub struct ProjectKitParts {
     /// The kit (`project-specs`), as `kit_registry` lists it.
     pub kit: &'static str,
-    /// Steps of the status path done in its tab (`types`, `model`).
+    /// Steps of the status path done in its tab (`types`, `model`): what a
+    /// project type's next step may be done by (`done_when`), whether or not
+    /// its words say the step on a project.
     pub steps: &'static [&'static str],
     /// Signals read for it, by key (`stuck`, `specs`).
     pub signals: &'static [&'static str],
-    /// Stages of the delivery path (`project_path.rs`) shown in its tab.
+    /// Stages of the delivery path shown in its tab.
     pub stages: &'static [PathStage],
     /// The project tab a step or signal opens, by its id or key, where the
     /// kit's screen holds it: `("kind", "components")`. A kit may name a
     /// tab for a part it does not own (the IDE answers comment threads).
     pub opens: &'static [(&'static str, &'static str)],
+    /// How it words its steps, signals and stages from a project's facts
+    /// (`status::StatusWords`); `None` for a kit that only names tabs.
+    pub words: Option<&'static dyn crate::status::StatusWords>,
 }
 
 /// A stage of the delivery path, as the kit whose tab holds it says it.
 pub struct PathStage {
-    /// The stage (`documents`, `build`): one of the core's `project_path::STAGES`.
+    /// The stage (`documents`, `build`).
     pub id: &'static str,
+    /// Its place on the whole path, from 1, the same on every tab and with
+    /// any kit off: Sources, the shell's own, is 1. The core lists the
+    /// stages by it, and its tests hold that no two linked kits' stages
+    /// share one.
+    pub number: u32,
     /// Its title (`Domain model`).
     pub title: &'static str,
     /// The project tab that holds its evidence (`releases`).
@@ -442,3 +461,17 @@ pub struct PathStage {
 }
 
 inventory::collect!(ProjectKitParts);
+
+/// The kit whose screen draws a project's path (the Overview's path strip,
+/// project-git's `overviewPath` since 2026-12-01). Registered by that kit's
+/// gear, like [`ProjectKitParts`], so the core names no kit:
+///
+/// ```ignore
+/// inventory::submit! { studio_kit_ports::project::ProjectPathOwner { kit: "project-git" } }
+/// ```
+pub struct ProjectPathOwner {
+    /// The kit (`project-git`), as `kit_registry` lists it.
+    pub kit: &'static str,
+}
+
+inventory::collect!(ProjectPathOwner);

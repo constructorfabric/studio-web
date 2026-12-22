@@ -881,8 +881,24 @@ async fn a_person_has_one_pending_request_and_only_they_may_withdraw_it() {
     assert!(pending.is_empty());
 }
 
+/// A switched-on kit's privilege the seeded editor holds, whichever kit
+/// declares it.
+fn a_kit_privilege_editors_hold() -> &'static str {
+    crate::access_config::kit_privileges()
+        .into_iter()
+        .find(|p| {
+            p.roles
+                .contains(&studio_kit_ports::access::SeededRole::Editor)
+        })
+        .map(|p| p.id)
+        .expect("no switched-on kit declares a privilege the seeded editor holds")
+}
+
+/// A member privilege, the core's or a kit's, is every member's on the
+/// tenant model and a grant's on the roles model.
 #[tokio::test]
 async fn a_member_privilege_is_every_members_on_the_tenant_model_and_a_grants_on_the_roles_model() {
+    let kit_privilege = a_kit_privilege_editors_hold();
     let (service, store, am) = service().await;
     let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
     let person = person_with_two_logins(&service, &store, first, second).await;
@@ -896,7 +912,7 @@ async fn a_member_privilege_is_every_members_on_the_tenant_model_and_a_grants_on
         .await
         .unwrap();
     assert!(service.may_use(&ctx, tenant_org, "session.open").await);
-    assert!(service.may_use(&ctx, tenant_org, "document.edit").await);
+    assert!(service.may_use(&ctx, tenant_org, kit_privilege).await);
 
     // The roles model: a viewer may not open a session, an editor may.
     let roles_org = Uuid::new_v4();
@@ -915,5 +931,5 @@ async fn a_member_privilege_is_every_members_on_the_tenant_model_and_a_grants_on
     assert!(!service.may_use(&ctx, roles_org, "session.open").await);
     am.put(roles_org, with_role("editor"));
     assert!(service.may_use(&ctx, roles_org, "session.open").await);
-    assert!(service.may_use(&ctx, roles_org, "document.edit").await);
+    assert!(service.may_use(&ctx, roles_org, kit_privilege).await);
 }

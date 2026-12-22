@@ -347,11 +347,14 @@ impl TaskHandler for DeployTask {
         }
         ctx.progress("reading the cluster's access").await;
         let (reader, from) = match super::build::connection_reader(
-            &ctx.security,
+            &self.hub,
+            ctx,
             payload.organization_id,
             payload.project_id,
             payload.connections_from,
-        ) {
+        )
+        .await
+        {
             Ok(r) => r,
             Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
         };

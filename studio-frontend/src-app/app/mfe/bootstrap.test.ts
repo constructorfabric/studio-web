@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isValidGtsID } from '@globaltypesystem/gts-ts';
-import { STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL } from '@constructor-studio/mfe-shared';
+import {
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
+} from '@constructor-studio/mfe-shared';
 import { buildStudioScreenDomain } from './bootstrap';
 import { SHELL_SLOTS } from './slots';
 
@@ -261,7 +264,7 @@ describe('bootstrapMFE (host-app)', () => {
           requiredProperties: [],
           actions: [],
           domainActions: [],
-          urlProperty: STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+          urlProperty: STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
           publicPath: 'http://localhost:3090/',
         },
       ],
@@ -271,15 +274,22 @@ describe('bootstrapMFE (host-app)', () => {
     const { bootstrapMFE } = await import('./bootstrap');
     await bootstrapMFE(mockApp as never);
 
-    const frameWrites = updateSharedProperty.mock.calls.filter(([id]) => id === STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL);
-    expect(frameWrites).toEqual([[STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL, null]]);
+    const frameWrites = updateSharedProperty.mock.calls.filter(
+      ([id]) => id === STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL || id === STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY
+    );
+    expect(frameWrites).toEqual([
+      [STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL, null],
+      [STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY, null],
+    ]);
   });
 
-  it('declares the frame address on the screen domain', () => {
+  it('declares the frame address on the screen domain, under its id and the one it had before', () => {
     // A domain that does not declare a property cannot deliver it: an entry
-    // requiring one fails contract validation instead (ADR-0021).
+    // requiring one fails contract validation instead (ADR-0021). A kit bundle
+    // built before the editor's property had its id still requires the old one.
     const domain = buildStudioScreenDomain();
-    expect(domain.sharedProperties).toContain(STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL);
+    expect(domain.sharedProperties).toContain(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL);
+    expect(domain.sharedProperties).toContain(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY);
   });
 
   it('gives the frame address a well-formed GTS id', () => {
@@ -287,6 +297,7 @@ describe('bootstrapMFE (host-app)', () => {
     // and fails much later, inside bootstrapMFE, as "No schema found for
     // instance" — a message that reads like a missing schema rather than a
     // malformed id. Running the id through the real parser catches it here.
-    expect(isValidGtsID(STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL)).toBe(true);
+    expect(isValidGtsID(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL)).toBe(true);
+    expect(isValidGtsID(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY)).toBe(true);
   });
 });

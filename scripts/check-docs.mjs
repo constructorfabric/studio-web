@@ -73,7 +73,7 @@ const OTHER_DOCS = ['.', 'deploy', 'keycloak', 'kits', 'studio-backend/src', 'th
  */
 const NOT_DOCS = new Set(['node_modules', '.git', 'target', 'dist', 'lib']);
 const NOT_DOCS_PATHS = [
-  'studio-backend/src/documents/templates',
+  'kits/project-specs/backend/src/documents/templates',
   'theia/plugins',
   'theia/product-ext/test/fixtures',
   'gears-matcher/tests/fixtures',

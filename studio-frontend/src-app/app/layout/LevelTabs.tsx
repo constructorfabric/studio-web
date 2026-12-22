@@ -81,7 +81,7 @@ export const LevelTabActions: React.FC<{
       {saveHidden && (
         <Item>
           <LevelTabsEditor
-            tabs={all.map((ext) => ({ id: modelNameOf(ext), label: screenLabel(ext.presentation?.label) || modelNameOf(ext) }))}
+            tabs={all.map((ext) => ({ id: modelNameOf(ext), label: screenLabel(ext.presentation) || modelNameOf(ext) }))}
             hidden={hidden}
             onSave={saveHidden}
             onPreview={setPreview}
@@ -204,7 +204,7 @@ export const LevelTabs: React.FC = () => {
                 )}
               >
                 <ManifestIcon {...screenIcon(ext, kitIcons)} className={styles.glyph} />
-                {screenLabel(ext.presentation?.label)}
+                {screenLabel(ext.presentation)}
                 {ext.presentation?.experimental && (
                   <span className={styles.exp} title={t('level_tab_experimental')}>
                     EXP

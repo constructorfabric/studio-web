@@ -22,18 +22,25 @@ name = "studio-backend"
 path = "src/main.rs"
 
 [features]
+# The IDE kit's features (`kits/ide/backend/Cargo.toml`), forwarded under the
+# same names, because CI, the gate and the Dockerfiles pass them to this crate
+# and cargo takes no `--features` for a package outside the workspace. The
+# core compiles nothing on them: it asks the ports whether a bridge is linked
+# (`studio_kit_ports::ide::IdeBridgeGear`) and which kit features the build has
+# (`studio_kit_ports::composition::LinkedFeature`).
+#
 # `theia-bridge` links the studio-theia gear (ADR-0022): the
-# backend-to-backend bridge to the per-session Theia node backend. Opt-in
-# and OFF by default while the control path + studio-session endpoint
-# discovery are still being wired, so the default build and CI are
-# unaffected until it is compile-verified. Build with `--features theia-bridge`.
-theia-bridge = ["ide-kit/bridge"]
+# backend-to-backend bridge to the per-session IDE. Opt-in and off by default.
+# Build with `--features theia-bridge`.
+theia-bridge = ["ide-kit/theia-bridge"]
 # `theia-event-broker` swaps the studio-theia ingress's default StudioEventsSink
 # (republishes forwarded Theia events onto studio-events as `theia.<kind>`) for
-# the EventBrokerEventSink (republishes them onto the event-broker gear). Implies `theia-bridge` and pulls the SDK. Still opt-in: it
-# cannot publish until the broker is linked (cluster + storage backend) and the
-# topic/event-type schema are registered. Build with `--features theia-event-broker`.
-theia-event-broker = ["theia-bridge", "ide-kit/event-broker"]
+# the EventBrokerEventSink (republishes them onto the event-broker gear).
+# Implies `theia-bridge` and pulls the SDK. Still opt-in: it cannot publish
+# until the broker is linked (cluster + storage backend) and the
+# topic/event-type schema are registered. Build with
+# `--features theia-event-broker`.
+theia-event-broker = ["ide-kit/theia-event-broker"]
 # `llm` pulls in the platform's AI chain: mini-chat and oagw (api_egress).
 # The in-crate studio-llm-proxy is NOT behind it any more: it is Studio's one
 # way out to a model provider (ADR-0039), so it is linked into every build,
@@ -73,8 +80,13 @@ graph = [
     # The Reports kit's legacy store of report sources, moved into the model
     # on first read.
     "org-reports-kit/graph",
+    # The Project Git kit's sync keeps its artifact graph there.
+    "project-git-kit/graph",
 ]
-github-mirror = ["dep:github_mirror"]
+# The github-mirror gear is the Project Git kit's: the kit links it with its
+# own `github-mirror` feature, forwarded here (as `theia-bridge` is the IDE
+# kit's), and tells the PDP whose its resources are.
+github-mirror = ["project-git-kit/github-mirror"]
 
 [dependencies]
 # gears-rust crates come from crates.io at the versions release-plz published
@@ -233,7 +245,8 @@ mna-kit = { path = "../kits/mna/backend" }
 dependency-map-kit = { path = "../kits/dependency-map/backend" }
 # The Project lifecycle kit's function on studio-kits (#1201), the same way.
 project-lifecycle-kit = { path = "../kits/project-lifecycle/backend" }
-# The Constructor Research kit's Research emulator (#1201), the same way.
+# The Constructor Research kit's connector driver and Research emulator
+# (#1201), the same way.
 constructor-research-kit = { path = "../kits/constructor-research/backend" }
 # The assistant kit's gear, studio-llm-proxy (#1201), the same way.
 assistant-kit = { path = "../kits/assistant/backend" }
@@ -241,17 +254,22 @@ assistant-kit = { path = "../kits/assistant/backend" }
 gears-matcher-kit = { path = "../kits/gears-matcher/backend" }
 # The Insight kit's gear (#1201), the same way.
 insight-kit = { path = "../kits/insight/backend" }
-# The Specs kit's studio-spec-quality (#1201), the same way.
+# The Specs kit's studio-spec-quality and studio-documents (#1201), the same way.
 project-specs-kit = { path = "../kits/project-specs/backend" }
 # The Costs kit's gear, studio-usage (#1201), the same way.
 org-costs-kit = { path = "../kits/org-costs/backend" }
 # The Reports kit's gear, studio-reports (#1201), the same way.
 org-reports-kit = { path = "../kits/org-reports/backend" }
-# The IDE kit's studio-theia gear (#1201), the same way; its code behind the
-# `theia-bridge` feature above, its registrations always.
+# The IDE kit's runtimes and its studio-theia gear (#1201), the same way; the
+# gear behind the kit's `theia-bridge` feature, forwarded above, the runtimes
+# and its registrations always.
 ide-kit = { path = "../kits/ide/backend" }
 # The Project Git kit's studio-git gear (#1201), the same way.
 project-git-kit = { path = "../kits/project-git/backend" }
+# The Project product kit's studio-product gear (#1201), the same way.
+project-product-kit = { path = "../kits/project-product/backend" }
+# The Components kit's studio-components-catalog gear (#1201), the same way.
+components-kit = { path = "../kits/components/backend" }
 # The Gitea kit's driver and Git spaces, gitea-connector-plugin (ADR-0090,
 # #1201), the same way.
 gitea-kit = { path = "../kits/gitea/backend" }
@@ -263,6 +281,10 @@ spec-mapping-kit = { path = "../kits/spec-mapping/backend" }
 # The Audit kit's studio-audit (ADR-0092): the store of the audit's events and
 # the recorder the core's guarantee needs, the same way.
 audit-kit = { path = "../kits/audit/backend" }
+# The Limits kit's studio-quotas (ADR-0085): it fills the admission port
+# (`studio_kit_ports::admission`) with the platform's quota-resolver, through
+# its SDK's REST client, the same way.
+quotas-kit = { path = "../kits/quotas/backend" }
 # A kit in its own repository is a git dependency pinned to a tag (#1200):
 #   partner-kit = { git = "https://github.com/<owner>/<repo>", tag = "partner-kit-v1.2.0" }
 # A dependency named `*-kit` is linked by build.rs (build/kit_crates.rs); the
@@ -317,7 +339,6 @@ credstore = { package = "cf-gears-credstore", version = "=0.9.0" }
 static_credstore_plugin = { package = "cf-gears-static-credstore-plugin", version = "=0.2.24" }
 simple_user_settings = { package = "cf-gears-simple-user-settings", version = "=0.4.2" }
 file_storage = { package = "cf-gears-file-storage", version = "=0.5.2" }
-github_mirror = { package = "cf-gears-github-mirror", version = "=0.4.0", optional = true }
 kube = { version = "4.2.0", default-features = false, features = ["client", "runtime", "rustls-tls"] }
 k8s-openapi = { version = "0.28.0", features = ["v1_32"] }
 rustls = "0.23.43"
@@ -338,18 +359,34 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # would be the tail wagging the dog.
 [dev-dependencies]
 # The ports' test constructors: a task context with no queue behind it, a
-# progress reporter nobody reads.
-studio-kit-ports = { path = "crates/studio-kit-ports", features = ["test-support"] }
-# The Research emulator on a free port, for the Research client's own tests
-# (connectors/research_emulator_tests.rs).
-constructor-research-kit = { path = "../kits/constructor-research/backend", features = ["test-support"] }
+# progress reporter nobody reads. `remote`: the kit-runtime port's remote side,
+# tested against its routes in the same `cargo test` as this crate (the
+# production build never turns it on).
+studio-kit-ports = { path = "crates/studio-kit-ports", features = ["test-support", "remote"] }
+# The Project lifecycle kit's scenarios over the remote ports too, the same way.
+project-lifecycle-kit = { path = "../kits/project-lifecycle/backend", features = ["remote-tests"] }
+# The delivery kit's Research client against the Constructor Research kit's
+# emulator: a crate of its own, since neither kit's crate depends on the
+# other's; tested in the same `cargo test` as this crate, so both kits are
+# built once.
+constructor-research-e2e = { path = "../kits/constructor-research/e2e" }
 # The delivery kit's records tests against a throwaway PostgreSQL. Cargo takes
 # no `--features` for a package outside the workspace: tested in the same
 # `cargo test` as this crate, the feature reaches it from here.
 delivery-kit = { path = "../kits/delivery/backend", features = ["test-support"] }
+# The Project Git kit's index and clone-status tests, the same way.
+project-git-kit = { path = "../kits/project-git/backend", features = ["test-support"] }
+# The Specs kit's documents store tests, the same way.
+project-specs-kit = { path = "../kits/project-specs/backend", features = ["test-support"] }
+# The Project product kit's records tests, the same way.
+project-product-kit = { path = "../kits/project-product/backend", features = ["test-support"] }
 # The audit kit's store tests on the same kind of throwaway PostgreSQL, the
 # same way.
 audit-kit = { path = "../kits/audit/backend", features = ["test-support"] }
+# The Limits kit's client tested on the wire it speaks: the quota-resolver's
+# routes on a free port, over a fake resolver (its `test-support`), the same
+# way.
+quotas-kit = { path = "../kits/quotas/backend", features = ["test-support"] }
 testcontainers = "0.23"
 testcontainers-modules = { version = "0.11", features = ["postgres"] }
 # For `atexit`, and for nothing else. The test PostgreSQL lives in a `static`,
@@ -362,3 +399,7 @@ libc = "0.2"
 # `index` trait and the projection's payload `$filter` are the gear's rules,
 # and a fake of the client would only restate what we think they are.
 graph_storage = { package = "cf-gears-graph-storage", version = "=0.4.2", features = ["test-support"] }
+# A test pool that keeps every statement it runs (`connect_db_with_metric_callback`,
+# behind `test-support`): what the guards on the portal's reads count
+# (`src/test_sql.rs`, studio-web#1077).
+toolkit-db = { package = "cf-gears-toolkit-db", version = "=0.19.1", features = ["pg", "test-support"] }

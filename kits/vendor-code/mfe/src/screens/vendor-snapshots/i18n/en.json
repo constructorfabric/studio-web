@@ -153,6 +153,7 @@
   "invitation_declined_note": "Declined. {vendor} may share the project again.",
   "invitation_project_made": "Studio makes your \"Work on vendor code\" project from it: it shows in the project list once made.",
   "invitation_project_not_yet": "The project is still being made: open it again in a moment.",
+  "invitation_open_failed": "The project could not be opened: {reason}",
   "invitation_project_after_version": "Your project is made once {vendor} publishes a version.",
   "invitation_project_not_made": "Your project is not made yet: Studio makes it with the next version {vendor} publishes.",
   "invitation_refused_not_owner": "Only an owner of {org} can answer a vendor's invitation.",

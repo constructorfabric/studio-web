@@ -2,41 +2,38 @@ import {
   AccountsApiService,
   TenantRemovalApiService,
   openPlace,
+  openScreen,
   type ProjectSource,
 } from '@constructor-studio/mfe-shared';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   apiRegistry,
   useApiQuery,
-  useAppDispatch,
   useAppSelector,
   useMfeBridge,
 } from '@gears-frontx/react';
 import { PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { useOrganization, useWorkspace } from '@constructor-studio/mfe-shared';
 import { useProjectScreenTranslations, useProjectText } from '../../i18n';
-import { useArtifactCount } from '../../shared/useArtifacts';
-import { useArtifactImport } from '../../shared/useArtifactImport';
+import { useArtifactCount } from '@constructor-studio/mfe-shared/artifacts/read';
+import { useArtifactImport, useSyncTranslations } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourcesSync } from '../../shared/useSourcesSync';
-import { NAV_SLICE_KEY, landOnFirstImport, type ProjectSection } from '../../slices/navSlice';
-import { announceSection } from '../../actions/projectsActions';
+import { NAV_SLICE_KEY, type ProjectSection } from '../../slices/navSlice';
+import { useLandingRoute } from '../../shared/useLandingRoute';
 import { PlaceholderSection } from './sections/PlaceholderSection';
-import { ArtifactsSection } from './sections/ArtifactsSection';
 import { OverviewSection } from './sections/overview/OverviewSection';
-import { SpecsSection } from './sections/specs/SpecsSection';
 import { SourcesSection } from './sections/sources/SourcesSection';
 import { SettingsSection } from './sections/settings/SettingsSection';
 import { SourcesActions } from './sections/sources/SourcesActions';
-import { SpecsActions } from './sections/specs/SpecsActions';
-import { UploadDocumentsButton } from './upload/UploadDocumentsButton';
 import { useProjectSettings } from '../../shared/useProjectSettings';
 
-/** A section's buttons in the project header, given the open project. */
+/**
+ * A section's buttons in the project header, given the open project. A kit's
+ * tab is its kit's MFE's, which draws its header itself.
+ */
 const SECTION_ACTIONS: Partial<
   Record<ProjectSection, React.FC<{ projectId: string; projectName: string }>>
 > = {
-  artifacts: UploadDocumentsButton,
-  specs: SpecsActions,
   sources: SourcesActions,
 };
 
@@ -47,7 +44,16 @@ interface ImportWatchProps {
   artifactCount: number;
   sources: readonly ProjectSource[];
   artifactsRead: boolean;
+  section: ProjectSection;
 }
+
+/**
+ * Starts a project's first import, and brings the person to where its rows
+ * arrive: the project tab whose kit claims the first import
+ * (`presentation.landing`), opened through the shell. Only from Overview,
+ * where a project opens: a section the person chose is left alone. With no tab
+ * claiming it (its kit off) the import starts and the frame stays.
+ */
 const ImportWatch: React.FC<ImportWatchProps> = ({
   projectId,
   orgId,
@@ -55,9 +61,16 @@ const ImportWatch: React.FC<ImportWatchProps> = ({
   artifactCount,
   sources,
   artifactsRead,
+  section,
 }) => {
-  const dispatch = useAppDispatch();
   const bridge = useMfeBridge();
+  const landingRoute = useLandingRoute('first-import');
+  // Read when the import starts, not a reason to start it: kept current by
+  // the effect below, which runs before the import's.
+  const landing = useRef({ route: landingRoute, section });
+  useEffect(() => {
+    landing.current = { route: landingRoute, section };
+  }, [landingRoute, section]);
   const { isFirstImport, start } = useArtifactImport({
     projectId,
     workspaceId,
@@ -77,10 +90,10 @@ const ImportWatch: React.FC<ImportWatchProps> = ({
 
   useEffect(() => {
     if (!isFirstImport) return;
-    dispatch(landOnFirstImport());
-    announceSection(bridge, 'artifacts');
     start();
-  }, [isFirstImport, dispatch, start, bridge]);
+    const { route, section: open } = landing.current;
+    if (route && open === 'overview') openScreen(bridge, route);
+  }, [isFirstImport, start, bridge]);
 
   return null;
 };
@@ -93,6 +106,9 @@ interface ProjectScreenProps {
 
 export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
   const { isLoaded, error: translationsFailed } = useProjectScreenTranslations();
+  // The sync engine's words, for why a repository's sync stopped: the Last sync cell
+  // (`LastSyncCell`) says it in Sources and in Settings' Repositories card.
+  useSyncTranslations();
   const t = useProjectText();
   const accounts = apiRegistry.getService(AccountsApiService);
   const removal = apiRegistry.getService(TenantRemovalApiService);
@@ -141,10 +157,6 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
             createdAt={project.created_at}
           />
         );
-      case 'artifacts':
-        return <ArtifactsSection projectId={projectId} projectName={project.name} />;
-      case 'specs':
-        return <SpecsSection projectId={projectId} projectName={project.name} />;
       case 'sources':
         return <SourcesSection projectId={projectId} projectName={project.name} />;
       case 'settings':
@@ -161,8 +173,6 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
             }}
           />
         );
-      default:
-        return <PlaceholderSection title={t(`section_${section}`)} note={t('no_source_yet')} />;
     }
   };
 
@@ -185,6 +195,7 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
           artifactCount={artifactCount}
           sources={sources}
           artifactsRead={artifactsRead}
+          section={section}
         />
       )}
       {body()}

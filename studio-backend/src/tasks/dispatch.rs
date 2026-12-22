@@ -85,6 +85,60 @@ fn announce(hub: &ClientHub, tenant: Uuid, run_id: Uuid, kind: &str, payload: Va
     );
 }
 
+/// The tenant a scheduled run's schedule is kept for. The scheduler's own
+/// subject queued it: in the platform's root, where the scheduler files what
+/// it fires, the tenant its payload names (`tasks::SCHEDULE_TENANT_KEY`,
+/// checked when the schedule was ensured); in any other tenant, that tenant
+/// itself, whatever the payload says. A run is queued there as the scheduler
+/// only on a scheduled run's own proof (`RunReach::home`, and what
+/// `reach_for_run` hands it): the schedule's walk handed on to its
+/// organization, and what that run queues after itself, stay the schedule's.
+fn scheduled_for(requested_by: Uuid, tenant: Uuid, payload: &serde_json::Value) -> Option<Uuid> {
+    if requested_by != crate::scheduler::SERVICE_SUBJECT_ID {
+        return None;
+    }
+    if tenant != studio_kit_ports::connectors::PLATFORM_ROOT_TENANT {
+        return Some(tenant);
+    }
+    payload
+        .get(studio_kit_ports::tasks::SCHEDULE_TENANT_KEY)
+        .and_then(serde_json::Value::as_str)
+        .and_then(|t| Uuid::parse_str(t).ok())
+}
+
+/// The run's proof for the kits' ports (ADR-0079 Amendment 3). A run a
+/// person asked for: its worker in the run's tenant, and the person, whom
+/// the core asks again before the run acts in any other tenant. A run a
+/// schedule fired or handed on ([`scheduled_for`]): the schedule itself, the
+/// scheduler's subject, in the run's tenant, handed on to the tenant the
+/// schedule is kept for and the ones under it, and to no other
+/// (`TenantReach::reach_for_run`); what it queues is the schedule's too.
+/// Anything else: its worker, in its own tenant only.
+pub(crate) fn run_reach(
+    security: &SecurityContext,
+    tenant: Uuid,
+    requested_by: Uuid,
+    payload: &serde_json::Value,
+) -> Option<studio_kit_ports::reach::RunReach> {
+    use studio_kit_ports::reach::{Reached, RunReach};
+    let voucher = crate::org_scope::voucher();
+    match scheduled_for(requested_by, tenant, payload) {
+        Some(kept_for) => {
+            let schedule = crate::scheduler::service_identity(tenant).ok()?;
+            let home = Reached::vouch(voucher, &schedule, tenant).ok()?;
+            Some(RunReach::vouch_scheduled(voucher, home, kept_for))
+        }
+        None => {
+            let home = Reached::vouch(voucher, security, tenant).ok()?;
+            Some(RunReach::vouch(
+                voucher,
+                home,
+                asked_by_person(requested_by).then_some(requested_by),
+            ))
+        }
+    }
+}
+
 /// Whether a run was started by a person rather than by Studio itself.
 ///
 /// Studio's own work is enqueued under the two service identities: the
@@ -371,6 +425,14 @@ impl TaskDispatcher {
         let Ok(security) = Self::worker_context(row.tenant_id) else {
             return;
         };
+        // The run's tenant as its worker reaches it, as the run's own proof
+        // (`RunReach::home`) says it.
+        let home = studio_kit_ports::reach::Reached::vouch(
+            crate::org_scope::voucher(),
+            &security,
+            row.tenant_id,
+        )
+        .ok();
         handler
             .ended_by_queue(&EndedByQueue {
                 tenant: row.tenant_id,
@@ -380,6 +442,7 @@ impl TaskDispatcher {
                 cancelled,
                 reason,
                 security: &security,
+                reach: home.as_ref(),
             })
             .await;
     }
@@ -453,7 +516,7 @@ struct Patch<'a> {
     summary: Option<&'a str>,
     /// The handler's structured result, written beside the summary. Replaces
     /// whatever the run last reported as progress detail, which has the same
-    /// shape by convention — see [`registry::SyncReporter::set_with`].
+    /// shape by convention — see [`SyncReporter::set_with`](studio_kit_ports::tasks::SyncReporter::set_with).
     result: Option<&'a serde_json::Value>,
     starting: bool,
 }
@@ -665,6 +728,8 @@ impl LeasedMessageHandler for TaskDispatcher {
             })
         };
 
+        // The run's proof for the kits' ports (ADR-0079 Amendment 3).
+        let reach = run_reach(&security, tenant, row.requested_by, &row.payload);
         let ctx = TaskContext {
             tenant,
             run_id,
@@ -673,6 +738,7 @@ impl LeasedMessageHandler for TaskDispatcher {
             attempt,
             recorded: row.result.clone(),
             security,
+            reach,
             cancel: token.clone(),
             progress: Arc::clone(&self.progress),
         };
@@ -835,9 +901,9 @@ mod tests {
 
     #[test]
     fn a_finished_run_reads_as_what_it_did() {
-        let (level, text) = completion_notice("artifact.ingest", RunState::Succeeded, "42 files");
+        let (level, text) = completion_notice("fx-notes.sync", RunState::Succeeded, "42 files");
         assert_eq!(level, "info");
-        assert_eq!(text, "artifact.ingest finished — 42 files");
+        assert_eq!(text, "fx-notes.sync finished — 42 files");
     }
 
     #[test]
@@ -851,16 +917,16 @@ mod tests {
 
     #[test]
     fn a_failure_is_an_error_and_carries_its_reason() {
-        let (level, text) = completion_notice("artifact.ingest", RunState::Failed, "token expired");
+        let (level, text) = completion_notice("fx-notes.sync", RunState::Failed, "token expired");
         assert_eq!(level, "error");
-        assert_eq!(text, "artifact.ingest failed — token expired");
+        assert_eq!(text, "fx-notes.sync failed — token expired");
     }
 
     #[test]
     fn being_cancelled_is_neither_good_news_nor_a_fault() {
-        let (level, text) = completion_notice("artifact.ingest", RunState::Cancelled, "");
+        let (level, text) = completion_notice("fx-notes.sync", RunState::Cancelled, "");
         assert_eq!(level, "warn");
-        assert_eq!(text, "artifact.ingest was cancelled");
+        assert_eq!(text, "fx-notes.sync was cancelled");
     }
 
     #[test]

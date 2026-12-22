@@ -4,11 +4,11 @@
     {
       "id": "gts.frontx.mfes.mfe.entry.v1~constructor_studio.mfes.mfe.entry_iframe.v1~constructor_studio.fixture.mfe.main.v1",
       "requiredProperties": [
-        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~"
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.editor.session.frame_url.v1~"
       ],
       "actions": [],
       "domainActions": [],
-      "urlProperty": "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~"
+      "urlProperty": "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.editor.session.frame_url.v1~"
     }
   ],
   "extensions": [

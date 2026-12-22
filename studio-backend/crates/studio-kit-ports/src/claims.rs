@@ -72,3 +72,21 @@ pub trait KitGate: Send + Sync + 'static {
         kit: &str,
     ) -> Result<(), KitRefused>;
 }
+
+/// Whether a gear's sync reads one type where a tenant is (ADR-0071 §4): a
+/// kit that claims the type with `sync_only_with_kit` wants it synced only
+/// where it applies. Published on the ClientHub by the core's studio-kits;
+/// absent, a sync reads everything. Asked by the sync in the Project Git
+/// kit's crate (#1201).
+#[async_trait::async_trait]
+pub trait SyncClaims: Send + Sync + 'static {
+    /// Whether `gear`'s sync reads `type_id` where `tenant` is: always,
+    /// unless the kit claiming it opted in and does not apply there.
+    async fn sync_wanted(
+        &self,
+        ctx: &toolkit_security::SecurityContext,
+        tenant: uuid::Uuid,
+        gear: &str,
+        type_id: &str,
+    ) -> bool;
+}

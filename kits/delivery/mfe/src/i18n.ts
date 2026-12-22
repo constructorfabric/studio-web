@@ -4,7 +4,8 @@
  * `t('title')` while the registry is asked for `screen.infrastructure.main:title`.
  *
  * Two screens: Organization › Infrastructure (`main`, the delivery
- * kit) and Organization › Constructor Research (`research`, the constructor-research kit).
+ * kit) and Organization › Constructor Research (`research`, the constructor-research kit);
+ * and the delivery kit's section of Admin › Connections (`connection_uses`).
  */
 
 import { createScreenTranslations, type TranslationModules } from '@constructor-studio/mfe-shared';
@@ -24,4 +25,14 @@ export const useResearchTranslations = createScreenTranslations(
   'research',
   researchModules,
   './screens/research/i18n'
+);
+
+const connectionUsesModules = import.meta.glob('./screens/connection-uses/i18n/*.json') as TranslationModules;
+
+/** The delivery kit's section of Admin › Connections (the shell's `admin.connections.content` slot). */
+export const useConnectionUsesTranslations = createScreenTranslations(
+  'infrastructure',
+  'connection_uses',
+  connectionUsesModules,
+  './screens/connection-uses/i18n'
 );

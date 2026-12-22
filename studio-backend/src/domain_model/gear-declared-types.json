@@ -200,6 +200,11 @@
         "author",
         "string",
         "Who wrote it, by their login in the source"
+      ],
+      [
+        "created_at",
+        "timestamp",
+        "When it was written in the source"
       ]
     ],
     "relations": [],
@@ -301,6 +306,21 @@
         "url",
         "url",
         "Where it is in the source system"
+      ],
+      [
+        "recorded_at",
+        "timestamp",
+        "When the check that wrote it ran"
+      ],
+      [
+        "severity",
+        "string",
+        "How bad, as the detector says it"
+      ],
+      [
+        "details",
+        "JSON",
+        "What the detector found, places in the text among it"
       ]
     ],
     "relations": [],
@@ -455,6 +475,21 @@
         "number",
         "integer",
         "Its number in the source system"
+      ],
+      [
+        "state",
+        "string",
+        "open, closed or merged, as the source says"
+      ],
+      [
+        "merged",
+        "boolean",
+        "Whether it was merged"
+      ],
+      [
+        "created_at",
+        "timestamp",
+        "When it was written in the source"
       ]
     ],
     "relations": [],

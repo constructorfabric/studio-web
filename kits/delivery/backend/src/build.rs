@@ -43,6 +43,7 @@ use tracing::warn;
 use uuid::Uuid;
 
 use super::deploy::{self, cluster_access, registry_access};
+use studio_kit_ports::reach::Reached;
 use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task types: a wire contract.
@@ -85,6 +86,8 @@ pub struct RepoRef {
 /// What Build puts on the queue.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildPayload {
+    #[serde(default)]
+    pub ci_run: Option<studio_kit_ports::ci::Run>,
     pub build_id: String,
     pub organization_id: Uuid,
     pub project_id: Uuid,
@@ -505,26 +508,47 @@ pub fn development_profile(gdl: &str, profile: &str) -> String {
 // The core's product gear marks a profile the same way
 // (`product::gearbox::development_profile`); a kit names no core module.
 
-/// The context a run reads an environment's connections as, and the tenant
-/// it finds them from: the project's service for a project's own
-/// environment, else the run's own (ADR-0054 §5). Only the run's
-/// organization or its project: any other tenant is refused.
-pub(super) fn connection_reader(
-    run: &toolkit_security::SecurityContext,
+/// The tenant a run finds an environment's connections from: its project,
+/// for a project's own environment, else its organization (ADR-0054 §5).
+/// Any other tenant is refused.
+pub(super) fn connections_from(
     org: Uuid,
     project: Uuid,
     from: Option<Uuid>,
-) -> anyhow::Result<(toolkit_security::SecurityContext, Uuid)> {
+) -> anyhow::Result<Uuid> {
     match from {
-        Some(tenant) if tenant == project && tenant != org => {
-            Ok((super::store::service_context(tenant)?, tenant))
-        }
+        Some(tenant) if tenant == project && tenant != org => Ok(tenant),
         Some(tenant) if tenant != org => Err(anyhow!(
             "the run's connections are found from {tenant}, which is neither its organization \
              nor its project"
         )),
-        _ => Ok((run.clone(), org)),
+        _ => Ok(org),
     }
+}
+
+/// The context a run reads an environment's connections as, and the tenant
+/// it finds them from ([`connections_from`]): the run's own in its
+/// organization, and this gear as the core makes it in the project, on the
+/// run's proof of its tenant (`reach::as_gear`).
+pub(super) async fn connection_reader(
+    hub: &ClientHub,
+    ctx: &TaskContext,
+    org: Uuid,
+    project: Uuid,
+    from: Option<Uuid>,
+) -> anyhow::Result<(toolkit_security::SecurityContext, Uuid)> {
+    let tenant = connections_from(org, project, from)?;
+    if tenant == org {
+        return Ok((ctx.security.clone(), org));
+    }
+    let run = ctx
+        .reach
+        .as_ref()
+        .ok_or_else(|| anyhow!("this run carries no proof of its tenant"))?;
+    Ok((
+        super::store::gear_in(hub, run.home(), tenant).await?,
+        tenant,
+    ))
 }
 
 /// The environment variable the Job's `prepare` reads the description from.
@@ -1220,10 +1244,12 @@ pub fn registry_path(prefix: &str) -> &str {
     prefix.split_once('/').map(|(_, p)| p).unwrap_or("")
 }
 
-/// Queue a run as the service of `tenant`.
+/// Queue a run in the tenant `reached` proves (ADR-0079 Amendment 3): the
+/// organization, on the proof of the person who asked or of the run that
+/// queues the next.
 pub async fn enqueue(
     hub: &Arc<ClientHub>,
-    tenant: Uuid,
+    reached: &Reached,
     task_type: &'static str,
     payload: serde_json::Value,
     partition: &str,
@@ -1234,12 +1260,11 @@ pub async fn enqueue(
             studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
         ))
         .map_err(|_| anyhow!("background runs are not available in this deployment"))?;
-    let svc = super::store::service_context(tenant)?;
     queue
         .enqueue(
-            &svc,
+            reached,
             studio_kit_ports::tasks::NewRun {
-                tenant,
+                tenant: reached.tenant(),
                 task_type,
                 payload,
                 partition_key: Some(partition),
@@ -1251,10 +1276,28 @@ pub async fn enqueue(
         .await
 }
 
+/// The core's proof of `org` for the run `ctx` is: its own tenant, or one the
+/// person who asked for it reaches now (`reach::reach_for_run`).
+pub(crate) async fn run_reached(
+    hub: &ClientHub,
+    ctx: &TaskContext,
+    org: Uuid,
+) -> anyhow::Result<Reached> {
+    let run = ctx
+        .reach
+        .as_ref()
+        .ok_or_else(|| anyhow!("this run carries no proof of its tenant"))?;
+    studio_kit_ports::reach::reach_for_run(hub, run, org)
+        .await
+        .map_err(|e| anyhow!("acting in organization {org}: {e}"))
+}
+
 /// Keep what a build's lock says of its infra services on the project
-/// (ADR-0065 §3), where its deploys read them.
+/// (ADR-0065 §3), where its deploys read them: on the run's proof of the
+/// organization, the project under it.
 async fn keep_infra(
     hub: &Arc<ClientHub>,
+    ctx: &TaskContext,
     org: Uuid,
     project: Uuid,
     build: &str,
@@ -1263,10 +1306,10 @@ async fn keep_infra(
     let am = hub
         .get::<dyn account_management_sdk::AccountManagementClient>()
         .map_err(|_| anyhow!("account management is not available"))?;
-    let ctx = super::store::service_context(org)?;
-    match super::store::Store::new(am)
+    let organization = run_reached(hub, ctx, org).await?;
+    match super::store::Store::new(am, Arc::clone(hub))
         .update::<super::model::BindingList, (), std::convert::Infallible>(
-            &ctx,
+            &organization,
             project,
             super::BINDINGS_METADATA_TYPE,
             |row| {
@@ -1323,6 +1366,16 @@ impl TaskHandler for BuildTask {
             }
         };
         match self.start(ctx, &p).await {
+            Ok(job)
+                if p.ci_run
+                    .as_ref()
+                    .is_some_and(|r| r.proposal.runner_prefix.is_some()) =>
+            {
+                TaskOutcome::done_with(
+                    "Verified runner image digests".to_owned(),
+                    serde_json::json!({"ci":job}),
+                )
+            }
             Ok(job) => TaskOutcome::done_with(
                 format!("building in {} as Job {job}", p.namespace),
                 serde_json::json!({ "job": job }),
@@ -1351,13 +1404,42 @@ impl TaskHandler for BuildTask {
 
 impl BuildTask {
     async fn start(&self, ctx: &TaskContext, p: &BuildPayload) -> anyhow::Result<String> {
+        if let Some(run) = &p.ci_run {
+            anyhow::ensure!(
+                run.build == p.build_id
+                    && p.git_ref.as_ref() == Some(&run.sha)
+                    && run.proposal.repo == p.repo.repo
+                    && run.connection == p.repo.connection_id
+                    && run.tenant == p.repo.tenant,
+                "CI run belongs to a different build"
+            );
+            super::ci::wait(&self.hub, ctx, run).await?;
+        }
         ctx.progress("reading the cluster's access").await;
         let (reader, from) = connection_reader(
-            &ctx.security,
+            &self.hub,
+            ctx,
             p.organization_id,
             p.project_id,
             p.connections_from,
-        )?;
+        )
+        .await?;
+        if let Some(run) = &p.ci_run
+            && run.proposal.runner_prefix.is_some()
+        {
+            let registry =
+                registry_access(&self.hub, &reader, from, p.registry_connection_id).await?;
+            let outcome = super::ci::published(&self.hub, ctx, p, run, &registry).await?;
+            record(
+                &self.hub,
+                &ctx.security,
+                p.organization_id,
+                p.project_id,
+                outcome,
+            )
+            .await?;
+            return Ok(format!("ci-{}", run.id));
+        }
         let access = cluster_access(&self.hub, &reader, from, p.connection_id).await?;
         let client = access.client().await?;
         let build_ns = p.job_namespace().to_owned();
@@ -1612,7 +1694,7 @@ impl BuildTask {
         };
         enqueue(
             &self.hub,
-            p.organization_id,
+            &run_reached(&self.hub, ctx, p.organization_id).await?,
             WATCH_TASK_TYPE,
             serde_json::to_value(&watch)?,
             &format!("build-watch:{}", p.build_id),
@@ -1915,11 +1997,13 @@ impl TaskHandler for WatchTask {
 impl WatchTask {
     async fn watch(&self, ctx: &TaskContext, p: &WatchPayload) -> anyhow::Result<String> {
         let (reader, from) = connection_reader(
-            &ctx.security,
+            &self.hub,
+            ctx,
             p.organization_id,
             p.project_id,
             p.connections_from,
-        )?;
+        )
+        .await?;
         let access = cluster_access(&self.hub, &reader, from, p.connection_id).await?;
         let client = access.client().await?;
         let jobs: kube::Api<Job> = kube::Api::namespaced(client.clone(), &p.namespace);
@@ -2014,7 +2098,7 @@ impl WatchTask {
                         };
                         enqueue(
                             &self.hub,
-                            p.organization_id,
+                            &run_reached(&self.hub, ctx, p.organization_id).await?,
                             WATCH_TASK_TYPE,
                             serde_json::to_value(&next)?,
                             &format!("build-watch:{}", p.build_id),
@@ -2077,11 +2161,13 @@ impl WatchTask {
         let path = registry_path(prefix);
         let names = push_names(path, named)?;
         let (reader, from) = connection_reader(
-            &ctx.security,
+            &self.hub,
+            ctx,
             p.organization_id,
             p.project_id,
             p.connections_from,
-        )?;
+        )
+        .await?;
         let registry = registry_access(&self.hub, &reader, from, registry_id).await?;
         let http = reqwest::Client::builder()
             .user_agent("constructor-studio")
@@ -2199,6 +2285,7 @@ impl WatchTask {
         if record_of.status == "passed"
             && let Err(e) = keep_infra(
                 &self.hub,
+                ctx,
                 p.organization_id,
                 p.project_id,
                 &p.build_id,
@@ -3744,14 +3831,13 @@ mod tests {
         let org = Uuid::from_u128(1);
         let project = Uuid::from_u128(2);
         let elsewhere = Uuid::from_u128(3);
-        let run = crate::store::service_context(org).unwrap();
-        let (_, from) = connection_reader(&run, org, project, None).unwrap();
-        assert_eq!(from, org);
-        let (_, from) = connection_reader(&run, org, project, Some(org)).unwrap();
-        assert_eq!(from, org);
-        let (reader, from) = connection_reader(&run, org, project, Some(project)).unwrap();
-        assert_eq!((from, reader.subject_tenant_id()), (project, project));
-        let refused = connection_reader(&run, org, project, Some(elsewhere)).unwrap_err();
+        assert_eq!(connections_from(org, project, None).unwrap(), org);
+        assert_eq!(connections_from(org, project, Some(org)).unwrap(), org);
+        assert_eq!(
+            connections_from(org, project, Some(project)).unwrap(),
+            project
+        );
+        let refused = connections_from(org, project, Some(elsewhere)).unwrap_err();
         assert!(refused.to_string().contains("neither"), "{refused}");
     }
 
@@ -3759,6 +3845,7 @@ mod tests {
 
     fn payload() -> BuildPayload {
         BuildPayload {
+            ci_run: None,
             build_id: "studio-0123456789ab".into(),
             organization_id: Uuid::nil(),
             project_id: Uuid::nil(),

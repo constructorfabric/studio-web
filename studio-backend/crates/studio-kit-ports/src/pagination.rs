@@ -15,6 +15,13 @@
 //! predates this module and additionally accepts a legacy `cursor`; new
 //! endpoints do not grow one.
 //!
+//! The one exception by design is a project's activity feed
+//! (`/studio-artifact-ingest/v1/activity`): `?limit=&cursor=`, 100 by
+//! default and at most [`MAX_LIMIT`], answering `next_cursor` until the last
+//! page (studio-web#1077). It runs newest first and grows at its head, so an
+//! offset would shift under a reader between two pages; a cursor names the
+//! last event read, and the page after it is one bounded read.
+//!
 //! [`page_of`] slices a collection the handler has already materialised. That
 //! bounds the RESPONSE, not the read — a handler whose store can page natively
 //! should push `offset`/`limit` down instead of calling this.

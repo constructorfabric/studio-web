@@ -218,7 +218,7 @@ impl RestApiCapability for McpGear {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
 
@@ -268,23 +268,74 @@ mod tests {
         }
     }
 
-    /// Moving the list into the gears (ADR-0079) changed no name and no
-    /// place in `tools/list`. A new tool or gear adds its line here.
+    /// `tools/list` is the core's tools in the order `tools_order.txt` gives
+    /// them, and each kit's set where its registration's `order` puts it
+    /// (ADR-0079). The core's file names no kit's tool: a kit's tools are the
+    /// ones its `kit.json` claims of the gear that serves them
+    /// (`gears[].mcp_tools`), each served by that gear, and every one it
+    /// claims of a linked gear served. A new core tool adds its line here; a
+    /// kit's adds its claim to the kit's `kit.json`.
     #[test]
     fn tools_list_keeps_its_order_and_gears() {
-        let expected: Vec<(&str, &str)> = include_str!("tools_order.txt")
-            .lines()
-            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-            .map(|l| l.split_once(' ').expect("`<gear> <tool>`"))
-            // studio-theia's tools exist only where the `theia-bridge`
-            // feature links the gear (ADR-0082).
-            .filter(|(gear, _)| cfg!(feature = "theia-bridge") || *gear != "studio-theia")
-            .collect();
-        let actual: Vec<(&str, &str)> = tools_by_gear()
+        // A gear's tools exist only where the gear is linked: a kit's crate
+        // may compile one only under its own feature.
+        let registry = toolkit::GearRegistry::discover_and_build().unwrap();
+        let linked: BTreeSet<&str> = registry.gears().iter().map(|e| e.name()).collect();
+        let claims = crate::kit_registry::port::Claims::builtin();
+        let served: Vec<(&str, &str)> = tools_by_gear()
             .iter()
             .map(|(gear, tool)| (*gear, tool.name))
             .collect();
-        assert_eq!(actual, expected);
+
+        let core: Vec<(&str, &str)> = served
+            .iter()
+            .copied()
+            .filter(|(_, tool)| claims.tool_claim(tool).is_none())
+            .collect();
+        let expected: Vec<(&str, &str)> = include_str!("tools_order.txt")
+            .lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .map(|line| line.split_once(' ').expect("a gear and a tool"))
+            .filter(|(gear, _)| linked.contains(gear))
+            .collect();
+        assert_eq!(core, expected, "the core's tools, in tools/list's order");
+
+        // Each kit's, by kit and gear: what it serves is what it claims.
+        let mut by_kit: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
+        for (gear, tool) in &served {
+            let Some(claim) = claims.tool_claim(tool) else {
+                continue;
+            };
+            assert_eq!(
+                claim.gear, *gear,
+                "`{}` claims `{tool}` of `{}`, and `{gear}` serves it",
+                claim.kit, claim.gear
+            );
+            by_kit
+                .entry((claim.kit.as_str(), *gear))
+                .or_default()
+                .insert(*tool);
+        }
+        for kit in crate::kit_registry::builtin_manifests_ref() {
+            for claim in &kit.gears {
+                if claim.mcp_tools.is_empty() || !linked.contains(claim.gear.as_str()) {
+                    continue;
+                }
+                let declared: BTreeSet<&str> = claim.mcp_tools.iter().map(String::as_str).collect();
+                let tools = by_kit
+                    .remove(&(kit.slug.as_str(), claim.gear.as_str()))
+                    .unwrap_or_default();
+                assert_eq!(
+                    tools, declared,
+                    "`{}`'s tools on `{}` are not the ones its kit.json claims",
+                    kit.slug, claim.gear
+                );
+            }
+        }
+        assert!(
+            by_kit.is_empty(),
+            "tools served for a kit whose linked gear claims none: {by_kit:?}"
+        );
     }
 
     #[test]
@@ -300,6 +351,10 @@ mod tests {
         }
     }
 
+    /// The core's steps of the pipeline an agent runs through MCP alone: a
+    /// project's sources and the connections they are read through. Each
+    /// kit's tests hold its own steps, and the order test above holds every
+    /// tool a kit claims to be served.
     #[test]
     fn every_pipeline_step_has_its_tools() {
         let names: BTreeSet<&str> = tools().iter().map(|t| t.name).collect();
@@ -307,40 +362,17 @@ mod tests {
             "project_sources",
             "project_sources_set",
             "project_connections",
-            "product_description",
-            "product_description_save",
-            "product_description_check",
-            "infra_services_set",
-            "infra_plan",
-            "infra_service_public_url_set",
-            "config_secret_keys",
-            "config_secret_set",
-            "config_secret_delete",
-            "image_import",
-            "build_plan",
-            "build_start",
-            "build_get",
-            "build_wait",
-            "deploy_request",
-            "deployment_get",
-            "deployment_wait",
-            "deployment_decide",
-            "deployment_status",
         ] {
             assert!(names.contains(step), "no tool {step}");
         }
     }
 
+    /// The inbox is read and marked here; a kit's rows are acted on with the
+    /// kit's own tools, which its tests hold.
     #[test]
     fn the_inbox_can_be_read_and_acted_on() {
         let names: BTreeSet<&str> = tools().iter().map(|t| t.name).collect();
-        for tool in [
-            "inbox",
-            "inbox_mark",
-            "deployment_decide",
-            "review_verdict",
-            "task_run",
-        ] {
+        for tool in ["inbox", "inbox_mark", "task_run"] {
             assert!(names.contains(tool), "no tool {tool}");
         }
     }

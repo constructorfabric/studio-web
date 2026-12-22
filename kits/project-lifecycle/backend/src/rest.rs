@@ -129,7 +129,7 @@ async fn get_project_phase(
     Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
 ) -> ApiResult<JsonBody<ProjectPhaseDto>> {
-    let ctx = s.access.reach(&ctx, project_id).await?;
+    let ctx = s.access.reach(&ctx, project_id).await?.acting().clone();
     let phase = s
         .lifecycle
         .project_phase(&ctx, project_id)
@@ -144,7 +144,7 @@ async fn put_project_phase(
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
     Json(body): Json<SetProjectPhaseDto>,
 ) -> ApiResult<JsonBody<ProjectPhaseDto>> {
-    let ctx = s.access.reach(&ctx, project_id).await?;
+    let ctx = s.access.reach(&ctx, project_id).await?.acting().clone();
     let phase = s
         .lifecycle
         .set_project_phase(&ctx, project_id, &body.phase, body.owner.as_deref())
@@ -162,15 +162,12 @@ async fn list_project_phases(
     }): Query<OrgPageQuery>,
 ) -> ApiResult<JsonBody<ProjectPhaseListDto>> {
     // The caller's home organization, or the one named, once shown to reach
-    // it (a 404 otherwise), as the core's organization-scoped routes resolve
-    // it.
-    let ctx = match organization_id.filter(|o| *o != ctx.subject_tenant_id()) {
-        Some(org) => s.access.reach(&ctx, org).await?,
-        None => ctx,
-    };
+    // it (a 404 otherwise): the core's proof.
+    let org = organization_id.unwrap_or_else(|| ctx.subject_tenant_id());
+    let reached = s.access.reach(&ctx, org).await?;
     let (installed, rows) = s
         .lifecycle
-        .project_phases(&ctx, ctx.subject_tenant_id())
+        .project_phases(&reached)
         .await
         .map_err(s.refused)?;
     let items: Vec<ProjectPhaseRowDto> = rows

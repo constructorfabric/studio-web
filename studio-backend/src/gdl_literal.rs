@@ -34,16 +34,6 @@ pub(crate) enum DictValue {
     Int(u64),
 }
 
-impl DictValue {
-    /// The value as text: an integer is its digits.
-    pub(crate) fn text(&self) -> String {
-        match self {
-            Self::Str(s) => s.clone(),
-            Self::Int(n) => n.to_string(),
-        }
-    }
-}
-
 /// The one call a passport makes: its name, its named arguments in order,
 /// and the line it starts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -542,27 +532,6 @@ impl Args<'_> {
             Some((_, l)) => Err(format!("line {l}: `{key}` is a list of strings")),
         }
     }
-
-    /// A dict, its keys checked by `key_check` and its values by `value_check`.
-    pub(crate) fn dict(
-        &self,
-        key: &str,
-        key_check: impl Fn(&str) -> Result<(), String>,
-        value_check: impl Fn(&DictValue) -> Result<(), String>,
-    ) -> Result<Option<Vec<(String, DictValue)>>, String> {
-        match self.get(key) {
-            None | Some((Lit::None, _)) => Ok(None),
-            Some((Lit::Dict(entries), l)) => {
-                for (k, v) in entries {
-                    key_check(k).map_err(|e| format!("line {l}: {key}: the key \"{k}\" {e}"))?;
-                    value_check(v)
-                        .map_err(|e| format!("line {l}: {key}: \"{k}\": {} {e}", v.text()))?;
-                }
-                Ok(Some(entries.clone()))
-            }
-            Some((_, l)) => Err(format!("line {l}: `{key}` is a dict")),
-        }
-    }
 }
 
 /// A word with no spaces: a name, a version, a key.
@@ -598,14 +567,6 @@ pub(crate) fn kebab(s: &str) -> Result<(), String> {
     }
 }
 
-/// A route: `/healthz`.
-pub(crate) fn route(s: &str) -> Result<(), String> {
-    if !s.starts_with('/') || s.chars().any(char::is_whitespace) {
-        return Err("is not a route (it starts with `/` and has no spaces)".into());
-    }
-    Ok(())
-}
-
 /// A path relative to the passport's directory: forward slashes, no spaces,
 /// not absolute, no empty or `.` part. `..` is allowed -- a Dockerfile's
 /// context is often the repository root -- and kept inside the repository by
@@ -627,23 +588,6 @@ pub(crate) fn relative_path(path: &str) -> Result<(), String> {
         return Err("has an empty or `.` part".into());
     }
     Ok(())
-}
-
-/// `path` (relative to the passport's directory `dir`, itself relative to the
-/// repository root) as a path from the repository root; `None` when it climbs
-/// out of the repository. `"."` is `dir` itself.
-pub(crate) fn resolve(dir: &str, path: &str) -> Option<String> {
-    let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
-    for seg in path.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            s => parts.push(s),
-        }
-    }
-    Some(parts.join("/"))
 }
 
 #[cfg(test)]

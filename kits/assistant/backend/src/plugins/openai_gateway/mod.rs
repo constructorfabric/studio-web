@@ -102,7 +102,7 @@ mod tests {
 
         let gateways = gateways::parse(
             r#"[{"id": "token-factory", "displayName": "Token Factory",
-                 "baseUrl": "https://23.111.239.47/v1/", "model": "deepseek-v4.1-flash-1017"},
+                 "baseUrl": "https://203.0.113.47/v1/", "model": "deepseek-v4.1-flash-1017"},
                 {"id": "acme-llm", "baseUrl": "https://llm.acme.example/v1"}]"#,
         );
         let drivers = drivers_for(&link(), &gateways);
@@ -110,7 +110,7 @@ mod tests {
             drivers.iter().map(|d| d.provider()).collect::<Vec<_>>(),
             ["token-factory", "acme-llm"]
         );
-        assert_eq!(drivers[0].default_base_url(), "https://23.111.239.47/v1");
+        assert_eq!(drivers[0].default_base_url(), "https://203.0.113.47/v1");
         assert_eq!(drivers[1].display_name(), "Acme Llm");
     }
 }

@@ -13,7 +13,8 @@ name: gears-matcher
 #   publishes sha-<that commit>, and with `deploy` set installs or upgrades the release `gears-matcher`
 #   in studio-<environment>. With `image_tag` it deploys that published image instead and builds nothing.
 #   The deploy uses the GitHub Environment's KUBE_CONFIG_B64, the namespace-scoped credential Studio
-#   Delivery uses.
+#   Delivery uses, and its STUDIO_LITELLM_URL, the LiteLLM gateway's address (chart value
+#   llm.litellmBaseUrl), which is not kept in the repository: without it the deploy stops first thing.
 #
 # A fork runs the gates and the build on every pull request and push, and publishes only when asked:
 # "Run workflow" there publishes ghcr.io/<fork owner, lowercased>/studio-web/gears-matcher:sha-<commit>
@@ -139,6 +140,12 @@ jobs:
           fi
           helm template gears-matcher "$chart" -f "$chart/values-dev.yaml" --set-string image.tag=sha-ci \
             | grep -q 'name: GEARS_RUST_BRANCH'
+          # The LiteLLM gateway's address reaches the service when the deploy sets it, and only then.
+          helm template gears-matcher "$chart" --set-string image.tag=sha-ci \
+            --set-string llm.litellmBaseUrl=https://192.0.2.10/v1 | grep -q 'name: LITELLM_BASE_URL'
+          if helm template gears-matcher "$chart" --set-string image.tag=sha-ci | grep -q 'name: LITELLM_BASE_URL'; then
+            echo "LITELLM_BASE_URL rendered without llm.litellmBaseUrl" >&2; exit 1
+          fi
 
   image:
     name: Image
@@ -222,7 +229,31 @@ jobs:
       NAMESPACE: studio-${{ inputs.deploy }}
       KUBECONFIG: /tmp/gears-matcher-kubeconfig
       TAG: ${{ inputs.image_tag || needs.image.outputs.tag }}
+      DEPLOY_TIME_VALUES: /tmp/gears-matcher-deploy-time.yaml
     steps:
+      # First: the LiteLLM gateway's address, which a run may go to whatever the Secret's provider, and
+      # which the repository does not keep (values.yaml, llm). The Environment's secret
+      # STUDIO_LITELLM_URL, else its variable: a variable's value shows in this step's log header (a
+      # secret's does not) and is masked from here on. Without it the deploy stops here, named; it
+      # reaches Helm as a file, never on a printed line.
+      - name: Deploy-time values
+        env:
+          DEPLOY_ENV: ${{ inputs.deploy }}
+          STUDIO_LITELLM_URL: ${{ secrets.STUDIO_LITELLM_URL || vars.STUDIO_LITELLM_URL }}
+        run: |
+          set -euo pipefail
+          url="$(printf '%s' "$STUDIO_LITELLM_URL" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+          stop() {
+            echo "::error::The $DEPLOY_ENV deploy of gears-matcher stops here: STUDIO_LITELLM_URL $1. Set it as a variable (or a secret) of the GitHub Environment '$DEPLOY_ENV': the LiteLLM gateway's OpenAI-compatible root, https, ending in /v1." >&2
+            exit 1
+          }
+          [ -n "$url" ] || stop "is not set"
+          echo "::add-mask::$url"
+          address='^https://[^[:space:]"\\]+$'
+          placeholder='^https://([^/@]*@)?([^/:]*\.)?(example(\.(com|org|net))?|invalid)(:[0-9]+)?(/|$)'
+          [[ "$url" =~ $address ]] || stop "is not an https address"
+          [[ ! "$url" =~ $placeholder ]] || stop "names a reserved example host, a placeholder"
+          printf 'llm:\n  litellmBaseUrl: "%s"\n' "$url" > "$DEPLOY_TIME_VALUES"
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -279,6 +310,7 @@ jobs:
           helm upgrade --install gears-matcher "$chart" \
             -n "$NAMESPACE" \
             -f "$chart/values-${{ inputs.deploy }}.yaml" \
+            -f "$DEPLOY_TIME_VALUES" \
             --set-string "image.tag=$TAG" \
             --rollback-on-failure \
             --wait \

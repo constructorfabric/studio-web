@@ -5,9 +5,10 @@
  * people (`studio-user`), the identity directory (`studio-identity`), teams
  * (`resource-group`), the access catalogue and the logo
  * (`studio-organizations`), secrets (`credstore`), connections
- * (`studio-connector`), the type catalogue (`studio-components-catalog`,
- * `types-registry`) and the Studio domain model (`studio-domain-model`). Each
- * route names its gear behind the gateway prefix.
+ * (`studio-connector`), the registered GTS entities (`types-registry`) and
+ * the Studio domain model (`studio-domain-model`). Each route names its gear
+ * behind the gateway prefix. The graph's types and which of them are
+ * components are a kit's section of Objects, read by that kit.
  *
  * Reads the shared `AccountsApiService` already has (me, a tenant, children,
  * tenant metadata) are taken from there, not repeated here.
@@ -28,14 +29,11 @@ import {
   readColleagues,
   readOrgMembers,
   withQuery,
-  type ModelKeyList,
 } from '@constructor-studio/mfe-shared';
 import type {
-  ModelProviderList,
   SecretSharing,
   AliasConfirmReport,
   AliasWrite,
-  CatalogType,
   Colleague,
   Connection,
   ConnectionTest,
@@ -49,8 +47,6 @@ import type {
   DomainObjectsGraph,
   DomainTypeCounts,
   DomainTypesResponse,
-  EnvironmentUse,
-  GtsEntityPage,
   Group,
   MemberDirectory,
   MemberIdentities,
@@ -71,9 +67,8 @@ import type {
   SentMessage,
   StoredConnection,
   StudioProfile,
-  TypeCount,
 } from './types';
-import type { AccessConfig, RoleDef } from '../model/access';
+import type { AccessConfig, KitPrivilege, RoleDef } from '../model/access';
 
 type AccessConfigSnapshot = { version: number; document: Partial<AccessConfig> };
 import type { LooseQuery, LooseResult } from '../model/views-model';
@@ -274,10 +269,12 @@ export class AdminApiService extends BaseApiService {
 
   /* ── studio-organizations ── */
 
-  /** The privilege catalogue and the seeded role ladder, from the side that evaluates them. */
+  /** The privilege catalogue and the seeded role ladder, from the side that evaluates them;
+   *  the switched-on kits' privileges with their kits' words. */
   readonly accessCatalogue = this.protocol(RestEndpointProtocol).query<{
     privileges: string[];
     default_roles: RoleDef[];
+    kit_privileges?: KitPrivilege[];
   }>('/studio-organizations/v1/access-catalogue');
 
   readonly accessConfig = this.protocol(RestEndpointProtocol).queryWith<AccessConfigSnapshot, { orgId: string }>(
@@ -337,12 +334,6 @@ export class AdminApiService extends BaseApiService {
   readonly secret = this.protocol(RestEndpointProtocol).queryWith<unknown, { reference: string }>(
     ({ reference }) => `/credstore/v1/secrets/${e(reference)}`
   );
-
-  /** The caller's model keys (studio-llm-proxy, issue #1130): Profile › Connections shows the profile ones. */
-  readonly myModelKeys = this.protocol(RestEndpointProtocol).query<ModelKeyList>('/studio-llm/v1/keys');
-
-  /** The providers a member may keep a profile key for, and the secret each is saved under. */
-  readonly modelProviders = this.protocol(RestEndpointProtocol).query<ModelProviderList>('/studio-llm/v1/providers');
 
   /** Unconditional (`If-Match: *`, see the plugin above). */
   deleteSecret(reference: string) {
@@ -461,12 +452,7 @@ export class AdminApiService extends BaseApiService {
     { provider: string; label: string; scope: string; owner_tenant_id: string; redirect_uri: string }
   >('POST', '/studio-connector/v1/oauth/start');
 
-  /* ── studio-environments, studio-components-catalog: what Integrations reads beside ── */
-
-  /** The organization's environments, for the clusters' and registries' Used by. */
-  readonly environments = this.protocol(RestEndpointProtocol).queryWith<{ items: EnvironmentUse[] }, { orgId: string }>(
-    ({ orgId }) => `/studio-environments/v1/environments?${q({ organization_id: orgId })}`
-  );
+  /* ── studio-components-catalog: what Integrations' repository browser asks ── */
 
   /** Read a tenant's repositories into its own catalogue now. */
   syncProjectCatalogue(projectId: string) {
@@ -475,26 +461,6 @@ export class AdminApiService extends BaseApiService {
       `/studio-components-catalog/v1/project-catalogue/sync?${q({ project_id: projectId })}`
     );
   }
-
-  /* ── studio-components-catalog, types-registry ── */
-
-  /** Every node type the graph holds, and which of them this organization treats as components. */
-  readonly catalogTypes = this.protocol(RestEndpointProtocol).queryWith<{ types?: CatalogType[] }, { orgId: string }>(
-    ({ orgId }) => `/studio-components-catalog/v1/types?${q({ organization_id: orgId })}`
-  );
-
-  readonly typeCounts = this.protocol(RestEndpointProtocol).queryWith<{ counts?: TypeCount[] }, { orgId: string }>(
-    ({ orgId }) => `/studio-components-catalog/v1/types/counts?${q({ organization_id: orgId })}`
-  );
-
-  setTypeComponent(orgId: string, typeId: string) {
-    return this.rest.mutation<CatalogType, { component: boolean }>(
-      'PUT',
-      `/studio-components-catalog/v1/types/${e(typeId)}/component?${q({ organization_id: orgId })}`
-    );
-  }
-
-  readonly gtsTypeTitles = this.protocol(RestEndpointProtocol).query<GtsEntityPage>('/types-registry/v1/entities');
 
   /* ── System: the platform's raw state (the prototype's `SystemView`) ── */
 
@@ -507,7 +473,7 @@ export class AdminApiService extends BaseApiService {
   /** The outbound API gateway's upstreams (`oagw`), raw. */
   readonly oagwUpstreams = this.protocol(RestEndpointProtocol).query<unknown>('/oagw/v1/upstreams');
 
-  /** Every registered GTS entity, raw (the same read as `gtsTypeTitles`, kept whole). */
+  /** Every registered GTS entity, raw. */
   readonly gtsEntities = this.protocol(RestEndpointProtocol).query<unknown>('/types-registry/v1/entities');
 
   /* ── studio-presence ── */

@@ -1,0 +1,72 @@
+/*
+ * The kit's section of Objects over ui-kit semantic tokens, drawn below the
+ * screen's title as the screen drew it (the same spacing and type as the
+ * admin screens). No Tailwind: inside the shadow root the re-anchored kit
+ * tokens shadow the shell's HSL triplets.
+ */
+
+.root {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--foreground);
+}
+
+/* The kit's theme.css paints `[data-theme]`; the screen keeps its own. */
+.root[data-theme] {
+  background: transparent;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 60rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.about p {
+  margin: 0;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.muted,
+.sub {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.75rem;
+}
+
+.name {
+  font-weight: 500;
+}
+
+.error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: 0.875rem;
+}

@@ -156,6 +156,7 @@
   "invitation_declined_note": "مرفوضة. يمكن لـ {vendor} مشاركة المشروع مجدداً.",
   "invitation_project_made": "ينشئ Studio منها مشروعك \"العمل على كود المورّد\": يظهر في قائمة المشاريع بعد إنشائه.",
   "invitation_project_not_yet": "ما زال المشروع قيد الإنشاء: افتحه مجدداً بعد قليل.",
+  "invitation_open_failed": "تعذّر فتح المشروع: {reason}",
   "invitation_project_after_version": "يُنشأ مشروعك عندما ينشر {vendor} نسخة.",
   "invitation_project_not_made": "لم يُنشأ مشروعك بعد: ينشئه Studio مع النسخة التالية التي ينشرها {vendor}.",
   "invitation_refused_not_owner": "لا يردّ على دعوة المورّد إلا مالك {org}.",

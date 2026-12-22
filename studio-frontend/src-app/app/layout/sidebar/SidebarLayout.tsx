@@ -195,7 +195,7 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ narrow, drawerOpen, onOpen
             level === 'workspace' || level === 'project' ? context?.workspace?.name : undefined,
             level === 'project' ? context?.project?.name : undefined,
           ].filter((name): name is string => !!name);
-  const name = screenLabel(product ? mounted?.presentation?.label : model.active?.presentation?.label);
+  const name = screenLabel(product ? mounted?.presentation : model.active?.presentation);
 
   return (
     <div className={cn(styles.screenBar, editor && styles.screenBarSlim)} data-screen-bar data-slim={editor || undefined}>

@@ -10,15 +10,21 @@ This README is what you need to work in the directory.
 ## In the assembly
 
 - Gear `studio-kits`, capabilities `[rest]`, deps `account_management`.
-- `STUDIO_KIT_CATALOGUE`: the catalogue, as a JSON array of kits
-  (`slug`, `name`, `repository_url`, `default_version` required;
-  `description`, `publisher`, `visibility` = `public`, `source` = `github`,
-  `manifest_path` = `.cf-studio-kit.toml` optional). Unset, it is
-  `official_catalogue()` in `service.rs`, Constructor's own kits; moving their
-  pinned default commits is a change there. A value that does not read stops
-  the gear at start rather than offering other kits; `[]` offers none. Each
-  entry must be a kit the IDE's installer allow-lists (`sdlc`, `compete`),
-  from that kit's own repository: the installer installs by slug.
+- `STUDIO_KIT_CATALOGUE` (Helm `backend.kitCatalogue`): the catalogue, as a
+  JSON array of kits (`slug`, `name`, `repository_url`, `default_version`
+  required; `description`, `publisher`, `visibility` = `public`, `source` =
+  `github`, `manifest_path` = `.cf-studio-kit.toml`, `shelf` = `official`,
+  `levels`, `icon` optional). Unset, it is the official shelf Studio ships:
+  [`studio-backend/shelves/official.json`](../../shelves/official.json), in
+  the same form, compiled in and read once (`official_catalogue()` in
+  `service.rs`; a file that does not read stops the gear at start). Moving a
+  pin or adding a kit is a change to that file, not to code; the core names
+  none of the kits. A value that does not read stops the gear at start
+  rather than offering other kits; `[]` offers none. Each entry must be a kit
+  of the shipped shelf, which is the IDE's installer's allow-list, from that
+  kit's own repository: the installer installs by slug. A deployment may
+  drop, reorder, re-describe or re-pin those kits; the file is a template to
+  copy.
 - Materialize, reconcile and the repository list call the project's session
   through the core's IDE port (`ide_bridge.rs`, filled by
   [`kits/ide/backend`](../../../kits/ide/backend)), so they need a backend built
@@ -57,7 +63,7 @@ This README is what you need to work in the directory.
   own kit at its pin); a strategy a service runs declares
   `service: {contract: "gears-matcher/v1"}` and requires `gears-matcher`
   (ADR-0074 amendment). A feature ported into the portal is added here,
-  with everything in its compiled-in `builtin/<slug>.kit.json` — every
+  with everything in its compiled-in `kits/<slug>/kit.json` — every
   built-in kit has one, `studio-api-docs` too: its `screens` (a route only
   once the portal has one; `mfe`, the package that draws it, whose
   `mfe.json` names the kit as `presentation.kit`, which a test holds both
@@ -178,7 +184,8 @@ This README is what you need to work in the directory.
   - `built-in`: everything from its compiled-in `kit.json`, only what Studio has today (the tab, its route,
     the gears' routes its screen calls). Change it when the screen changes.
   - `.cf-studio-kit.toml`: an official kit, read from the copy of its
-    manifest in `manifests/` at the commit `official_catalogue()` pins
+    manifest beside the shipped shelf, `shelves/official/<slug>.cf-studio-kit.toml`
+    (listed by `build.rs`), at the commit `shelves/official.json` pins
     (material = each resource's `install_path`, kinds = the
     `[kits.resources.artifacts.<KIND>]` keys). Nothing is fetched on request.
     **Moving a pin means replacing that copy** — a test holds the two
@@ -247,7 +254,8 @@ This README is what you need to work in the directory.
   `POST /organization-shelf/{kit_slug}/refresh`,
   `DELETE /organization-shelf/{kit_slug}` (kit administrators). Refusals:
   `KIT_SLUG_TAKEN` (a built-in or official slug), `KIT_INSTALLED` (removing an
-  installed kit). `GET /catalog?organization_id=` adds the shelf;
+  installed kit), `KIT_RUN_GEARS_NOT_ALLOWED` (a kit with code of its own to
+  run: `run_gears`, a `wasm` function, `services`; ADR-0077 Amendment 1). `GET /catalog?organization_id=` adds the shelf;
   `GET /catalog/{kit_slug}` describes a shelf kit with `origin`. MCP:
   `kits_shelf`, `kit_shelf_preview`, `kit_shelf_add`, `kit_shelf_refresh`,
   `kit_shelf_remove`. `kit.json` is documented in
@@ -260,7 +268,10 @@ This README is what you need to work in the directory.
   connection (`PinnedBundles::holder`). A replaced or removed version stays in
   the root's `shelf_versions`, so installations elsewhere keep their
   manifest; removal is refused while it is a base kit (`KIT_INSTALLED`).
-  An organization's shelf kit may not take a platform shelf kit's slug.
+  An organization's shelf kit may not take a platform shelf kit's slug. A
+  platform shelf kit may run gears beside Studio (`run_gears`, ADR-0077 §3,
+  checked by `manifest::check_run_gears`; nothing deploys them yet), each a
+  gear no other platform shelf or built-in kit runs (`KIT_GEAR_TAKEN`).
   Routes `GET /platform-shelf` (any signed-in person), `POST
   /platform-shelf/preview`, `POST /platform-shelf`, `POST
   /platform-shelf/{kit_slug}/refresh`, `DELETE /platform-shelf/{kit_slug}`
@@ -288,7 +299,7 @@ This README is what you need to work in the directory.
   manifest naming a newer one does not read. How a kit is built, packed and
   published from its own repository: `docs/kits-in-their-own-repository.md`.
 - A kit's model overlay (ADR-0067 §6), `models.rs`: the overlay is `model` in
-  a `kit.json` (a built-in kit's in `builtin/<slug>.kit.json`, compiled in;
+  a `kit.json` (a built-in kit's in `kits/<slug>/kit.json`, compiled in;
   format in `docs/design/studio-kits.md` §3.10 and
   `domain_model/kit_overlay.rs`). It goes into the organization's model
   through the domain model's port (`sync_kit_model`, `kit_models`) as this

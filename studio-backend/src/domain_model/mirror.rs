@@ -20,7 +20,7 @@
 //! written its `studio_domain_fill` row; until then, or after a write the rows
 //! could not follow, queries read the graph exactly as before and a fill runs
 //! in the background. This is the artifact index's protocol
-//! (`artifact_ingest/index.rs`), for the same reasons.
+//! (`kits/project-git/backend/src/artifact_ingest/index.rs`), for the same reasons.
 //!
 //! Only live objects have rows: a write that marks an object deleted
 //! ([`super::store::DELETED_FIELD`]) removes its row.
@@ -1658,3 +1658,7 @@ impl DomainStore for IndexedDomainStore {
 #[cfg(test)]
 #[path = "mirror_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "portal_reads_tests.rs"]
+mod portal_reads_tests; // what the portal's reads cost the rows (studio-web#1077)

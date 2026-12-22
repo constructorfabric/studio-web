@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { gatewayKey, organizationVendorPath } from '@constructor-studio/mfe-shared';
-import type { CatalogType, OrgMember, PlatformIdentity } from '../../api/types';
+import { gatewayKey, KIT_CONTENT_SHOWN_EVENT, organizationVendorPath } from '@constructor-studio/mfe-shared';
+import type { OrgMember, PlatformIdentity } from '../../api/types';
 
 // The kit's DataGrid measures its table.
 stubResizeObserver();
@@ -125,10 +125,6 @@ function serve(over: Record<string, unknown> = {}) {
     createTenant: { fetch: (body: unknown) => (calls.push({ what: 'createTenant', body }), Promise.resolve({})) },
     connections: read('connections', { items: [{ id: 'c1', secret_ref: 'gh-token' }] }),
     secret: read('secret', {}),
-    catalogTypes: read('catalogTypes', { types: [] }),
-    typeCounts: read('typeCounts', { counts: [] }),
-    gtsTypeTitles: read('gtsTypeTitles', { entities: [] }),
-    setTypeComponent: write('setTypeComponent'),
     vendor: read('vendor', { vendor: false }),
     setVendor: write('setVendor', { vendor: true }),
     ...over,
@@ -243,6 +239,21 @@ describe('Access', () => {
       .toEqual([{ parentId: 'o1' }, { parentId: 'w1' }]);
   });
 
+  it("names a kit's privilege in the words its kit declared in the catalogue", async () => {
+    serve({
+      accessConfig: read('accessConfig', { version: 4, document: { model: 'roles' } }),
+      accessCatalogue: read('accessCatalogue', {
+        privileges: ['people.view', 'widget.manage'],
+        default_roles: [{ key: 'owner', name: 'Owner', privileges: ['people.view', 'widget.manage'], system: true }],
+        kit_privileges: [{ id: 'widget.manage', kit: 'widgets', group: 'Widgets', label: 'Manage widgets' }],
+      }),
+    });
+    render(<AccessSection />);
+    expect(await screen.findByText('Manage widgets')).toBeTruthy();
+    expect(screen.getByText('Widgets')).toBeTruthy();
+    expect(screen.queryByText('widget.manage')).toBeNull();
+  });
+
   it('requires the organization to already have an owner before enabling roles', async () => {
     render(<AccessSection />);
     await screen.findByText('access_owner_required');
@@ -332,16 +343,39 @@ describe('All identities and Project tenants', () => {
 });
 
 describe('Objects', () => {
-  it('marks a type as a component and reads the list back', async () => {
-    const t: CatalogType = { type_id: 'gts.cf.studio.x.thing.v1~', leaf_id: 'gts.cf.studio.x.thing.v1~', is_abstract: false, component: false, schema: 'none' };
-    serve({ catalogTypes: read('catalogTypes', { types: [t] }) });
+  it('leaves the types to a kit: an anchor below the title, and no read of its own', async () => {
     render(<ObjectsSection />);
-    const row = (await screen.findByText('Thing')).closest('tr') as HTMLElement;
-    fireEvent.click(within(row).getByRole('checkbox'));
-    await waitFor(() => expect(calls.find((c) => c.what === 'setTypeComponent')).toBeTruthy());
-    const set = calls.find((c) => c.what === 'setTypeComponent');
-    expect(set?.arg).toEqual(['o1', t.leaf_id]);
-    expect(set?.body).toEqual({ component: true });
+    expect(screen.getByText('objects_title')).toBeTruthy();
+    const section = await shown('[data-objects-section]');
+    const anchor = section.querySelector('[data-kit-content-anchor]') as HTMLElement;
+    expect(anchor.dataset.kitContentAnchor).toBe('admin.objects.content');
+    // Nothing is drawn in it until a kit contributes.
+    expect(anchor.childElementCount).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  it('says so in a line naming no kit where the shell tells it nothing shows there', async () => {
+    render(<ObjectsSection />);
+    const section = await shown('[data-objects-section]');
+    const anchor = section.querySelector('[data-kit-content-anchor]') as HTMLElement;
+    const told = (count: number) =>
+      act(() => {
+        anchor.dispatchEvent(new CustomEvent(KIT_CONTENT_SHOWN_EVENT, { detail: { name: 'admin.objects.content', count } }));
+      });
+    // Until the shell says, the screen claims nothing.
+    expect(section.querySelector('[data-objects-empty]')).toBeNull();
+    told(0);
+    expect(within(section).getByText('objects_none')).toBeTruthy();
+    // A kit's section came: the line goes.
+    told(1);
+    expect(section.querySelector('[data-objects-empty]')).toBeNull();
+  });
+
+  it('asks for an organization when none is in scope, and draws no anchor', () => {
+    org.value = null;
+    render(<ObjectsSection />);
+    expect(screen.getByText('no_org')).toBeTruthy();
+    expect(document.querySelector('[data-kit-content-anchor]')).toBeNull();
   });
 });
 

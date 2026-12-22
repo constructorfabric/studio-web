@@ -81,13 +81,16 @@ export function rowLabel(row: CostRow, group: CostGroup, you?: string): string {
   if (row.label) return row.label;
   switch (group) {
     case "person":
+      if (!row.key && row.ci_minutes) return "Organization usage";
       if (!row.key) return "IDE sessions (nobody in particular)";
       return row.key === you ? "You" : `Person ${row.key.slice(0, 8)}`;
     case "source":
+      if (row.key === "ci") return "CI runners";
       return row.key === "llm" ? "Model calls" : row.key === "session" ? "IDE sessions" : row.key;
     case "payer":
       return PAYERS[row.key] ?? (row.key || "Unknown");
     case "model":
+      if (row.key === "ci-runner") return "CI runners";
       return row.key === "ide-session" ? "IDE sessions" : row.key;
     default:
       return row.key || "—";

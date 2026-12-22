@@ -130,7 +130,7 @@ operate.
 | `studio-backend-latency` | Backend p95 (streams excluded) above 2 s for 10 min | ticket |
 | `studio-restart-loop` | A container restarts more than 3 times in an hour | page |
 | `studio-oomkilled` | A container was OOMKilled and restarted in the last 15 min | page |
-| `studio-pg-connections` | Postgres holds more than 80 backends for 10 min | page |
+| `studio-pg-connections` | Postgres holds more than 120 backends for 10 min | page |
 
 Every query but one is lifted from a dashboard panel in `grafana/dashboards`,
 so it runs against a metric this cluster is known to produce. The exception is
@@ -240,8 +240,12 @@ reason to have none.
 `studio-pg-connections` is an absolute count rather than a fraction of
 `max_connections` on purpose: the exporter family carrying that setting
 (`cnpg_pg_settings_setting`) is dropped at the collector as static dead weight,
-so there is nothing to divide by. Raise the threshold the day `max_connections`
-is raised, and not before.
+so there is nothing to divide by. `max_connections` is 160, against at most
+two backend replicas of 68 connections each and about 23 for everything else
+([the connection budget](../k8s/cloudnative-pg/README.md)). The threshold, 120,
+is three quarters of the ceiling (it was 80 while the ceiling was 100): both
+backend replicas near their pools (136) cross it, one does not. Move it with a
+baseline of the backends a stand holds, not from the ceilings.
 
 ## Access: SSO over a port-forward
 
@@ -261,7 +265,7 @@ client secret. Its redirect URIs cover both the public host and port-forward.
 
 Grafana serves both Studio environments at `https://monitoring.cfabric.org/`.
 Cloudflare proxies the DNS record to the same Traefik LoadBalancer as the
-frontend (`188.42.240.112`). TLS terminates at Cloudflare; the Grafana Ingress
+frontend. TLS terminates at Cloudflare; the Grafana Ingress
 has no cert-manager annotations or Kubernetes TLS Secret.
 
 The shared Traefik release must watch `studio-monitoring` in addition to

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { eventBus } from '@gears-frontx/react';
 import { useNotify } from '@constructor-studio/mfe-shared';
 import { useSourcesText } from '../i18n';
-import type { RepoRefusal } from '../events/artifactEvents';
+import type { RepoRefusal } from '@constructor-studio/mfe-shared/artifacts/sync';
 
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-menu-refusals:p1
 export function useSyncRefusals(projectId: string): void {

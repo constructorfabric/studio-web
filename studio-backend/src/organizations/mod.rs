@@ -27,26 +27,33 @@ mod creation;
 mod creation_port;
 /// The delivery path through the ports: the core's stages 5-9, and the
 /// delivering kit's part of a project's status (ADR-0079).
+mod delivery_path; // stages 5-9 laid over a delivering kit's steps (studio_kit_ports::path)
 mod delivery_port;
 mod events;
+mod git_status; // the synced repositories' part of a project's status (studio_kit_ports::artifacts)
 /// Which kit owns which part of a project's status and path (ADR-0079).
 pub(crate) mod kit_parts;
 /// A project a kit creates as Studio (ADR-0086 Amendment 1).
 mod kit_project_create;
 pub(crate) mod kit_records; // the kits' records and organization directory (studio_kit_ports)
+/// Whether a context is a kit gear's reader of the platform's root, which
+/// the core's stores refuse any write (ADR-0079 Amendment 3): what the domain
+/// model's policy and its objects port ask.
+pub(crate) use kit_records::reads_root_only;
 pub mod logo;
 mod mcp;
 /// The cost metering port: what kits meter of an organization's spend (ADR-0079).
 pub(crate) mod metering_port;
 mod metrics;
 mod overview;
+/// Whether an organization is a vendor (ADR-0073 Amendment 4).
+pub mod platform_contributors; // who contributes to the platform's gear repositories
 pub(crate) mod project_create;
 mod project_create_rest;
 /// A project's own settings: name, description, icon.
 pub mod project_settings;
 mod project_settings_rest;
 pub mod project_types;
-/// Whether an organization is a vendor (ADR-0073 Amendment 4).
 pub mod vendor;
 /// The archive row only this gear writes, for the PDP's gear-held list.
 pub use archive::ARCHIVE_METADATA_TYPE;
@@ -58,7 +65,17 @@ pub use logo::LOGO_METADATA_TYPE;
 /// The subject the organization gear acts as (its project creation run, the logo).
 pub use logo::SERVICE_SUBJECT_ID;
 /// The vendor flag only this gear writes, for the PDP's gear-held list.
+pub use platform_contributors::PLATFORM_CONTRIBUTORS_METADATA_TYPE;
+/// A project's configuration and its version as the caller reads it; `None`
+/// when it was never written.
+pub(crate) use project_settings::config as project_config;
+/// A project's settings as the caller reads them: refused when the caller
+/// reaches no project of that id.
+pub use project_settings::read as project_settings_as;
 pub use vendor::VENDOR_METADATA_TYPE;
+/// Whether a proof admits an organization's space: its subject reaches it,
+/// or the proof is of a vendor organization (ADR-0079 Amendment 3).
+pub use vendor::admits as vendor_admits;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // Where a project stands.
 inventory::submit! {
@@ -73,7 +90,6 @@ pub mod port;
 pub(crate) mod repository_metrics_port;
 mod rest;
 /// The rollup counts port: what kits count per project for its row (ADR-0079).
-mod rollup_port;
 pub mod rollups;
 pub mod sandbox;
 pub mod sdk;
@@ -174,6 +190,9 @@ const PLATFORM_ROOT_TENANT_ID: Uuid = Uuid::from_u128(1);
 pub struct StudioOrganizationsGear {
     service: OnceLock<Option<Arc<OrganizationService>>>,
     creation: OnceLock<rest::CreationPolicy>,
+    /// The sandbox tenant to seed, and the client it is seeded through: set
+    /// at `init`, seeded from `post_init` (see there).
+    sandbox_seed: OnceLock<(Arc<dyn AccountManagementClient>, Uuid)>,
 }
 
 #[async_trait]
@@ -228,6 +247,18 @@ impl Gear for StudioOrganizationsGear {
             .register::<dyn studio_kit_ports::project::SourceHistory>(
                 Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::SourceHistory>
             );
+        // Its sources with their connections, for the sync in the Project Git
+        // kit's crate (#1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::sources::SourceConnections>(
+                Arc::clone(&sources) as Arc<dyn studio_kit_ports::sources::SourceConnections>
+            );
+        // Stages 5-9 of a project's path from a delivering kit's steps, the
+        // build stage falling back to the synced CI runs (#1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::path::DeliveryPath>(Arc::new(
+                delivery_path::HubDeliveryPath(ctx.client_hub()),
+            ));
         // Its Git sources as Studio's Git remote serves them, for the Project
         // Git kit's crate (#1201).
         ctx.client_hub()
@@ -255,9 +286,10 @@ impl Gear for StudioOrganizationsGear {
             });
         match ctx.client_hub().get::<dyn AccountManagementClient>() {
             Ok(am) => {
-                // The home a broker's sign-in carries, made to exist.
+                // The home a broker's sign-in carries, made to exist: from
+                // `post_init`, once every gear's `init` has run.
                 if let Some(id) = sandbox {
-                    sandbox::spawn(Arc::clone(&am), PLATFORM_ROOT_TENANT_ID, id);
+                    let _ = self.sandbox_seed.set((Arc::clone(&am), id));
                 }
                 // A project's creation, as one background run (studio-tasks'
                 // registry is process-global, so the order of init does not
@@ -288,6 +320,15 @@ impl Gear for StudioOrganizationsGear {
                 ctx.client_hub()
                     .register::<dyn archive::ProjectArchive>(Arc::new(
                         archive::ArchiveReader::new(Arc::clone(&am)),
+                    ));
+                // The core's check a kit's proof comes from, that its caller
+                // reaches a tenant (ADR-0079 Amendment 3); the voucher is
+                // taken here at the latest, before a kit's gear can start.
+                let _ = crate::org_scope::voucher();
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::reach::TenantReach>(Arc::new(
+                        crate::org_scope::CoreReach::new(Arc::clone(&am))
+                            .with_platform(ctx.client_hub()),
                     ));
                 // What a kit's own crate keeps on an organization, and what it
                 // may know of one (ADR-0086's project shares).
@@ -330,6 +371,20 @@ impl Gear for StudioOrganizationsGear {
         }
         Ok(())
     }
+
+    /// Seeding the sandbox asks account-management, which asks the Studio
+    /// AuthZ plugin, and that plugin binds in its own `init`. The order of
+    /// the inits is not fixed (gears of one crate declare no dependency on
+    /// each other), so a seeder started at `init` could ask before the plugin
+    /// was there: an error in the log and a retry ten seconds later. After
+    /// every `init` the plugin is there. The seeder runs in the background, so
+    /// nothing here waits on it.
+    async fn post_init(&self, _ctx: &GearCtx) -> anyhow::Result<()> {
+        if let Some((am, id)) = self.sandbox_seed.get() {
+            sandbox::spawn(Arc::clone(am), PLATFORM_ROOT_TENANT_ID, *id);
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -343,12 +398,13 @@ impl RestApiCapability for StudioOrganizationsGear {
         let service = build_service(ctx);
         let _ = self.service.set(service.clone());
         let creation = self.creation.get().copied().unwrap_or_default();
-        // The rollup's sources are resolved here, in the REST phase, because
-        // that is when every gear has registered what it publishes. Each is
-        // optional on purpose: a deployment without the documents database or
-        // without a connector driver still renders a portfolio, with the
-        // columns those gears would have filled reported as unknown rather
-        // than as zero.
+        // The rollup's sources: the tree and the roster are resolved here,
+        // in the REST phase; the kits' columns are read by their row
+        // contributors from what their gears publish on the ClientHub, when
+        // asked. Each is optional on purpose: a deployment without the
+        // documents database or without a connector driver still renders a
+        // portfolio, with the columns those gears would have filled reported
+        // as unknown rather than as zero.
         let sources = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()
@@ -356,18 +412,12 @@ impl RestApiCapability for StudioOrganizationsGear {
             .map(|am| {
                 Arc::new(rollups::Sources {
                     am,
-                    documents: ctx.client_hub().get::<dyn port::DocumentCounter>().ok(),
-                    artifacts: ctx.client_hub().get::<dyn port::ArtifactCounter>().ok(),
-                    signals: ctx.client_hub().get::<dyn port::RowSignalSource>().ok(),
+                    hub: ctx.client_hub(),
                     roster: ctx
                         .client_hub()
                         .get_scoped::<dyn crate::user_profile::OrganizationRoster>(
                             &ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
                         )
-                        .ok(),
-                    phases: ctx
-                        .client_hub()
-                        .get::<dyn crate::kit_registry::port::ProjectPhases>()
                         .ok(),
                     kept: crate::flight_cache::FlightCache::new(rollups::ROLLUPS_KEPT_FOR),
                 })

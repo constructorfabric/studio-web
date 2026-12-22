@@ -59,9 +59,29 @@
  * | `project.overview.content` | the main column, after "What to do now" (cards) |
  * | `project.overview.side` | the sidebar, after About and Repositories (compact sections) |
  *
+ * The admin MFE's screens expose anchors at the places a kit's section used
+ * to be drawn by the screen itself, so the screen names no kit:
+ *
+ * | Slot | Where |
+ * |---|---|
+ * | `admin.profile.connections` | Profile › Your connections, before each organization's (a person's own keys, such as model keys) |
+ * | `admin.objects.content` | Objects, below its title (the graph's types and which of them are components) |
+ * | `admin.connections.content` | Connections (the organization's, and Admin › Integrations), below the list (what deploys with a connection) |
+ *
  * A placement is a slot of its own rather than a field on the contribution:
  * a slot domain mounts its contributions into one container, so two places
  * on one screen are two domains.
+ *
+ * A screen whose own list a contribution reads too (Connections, and the
+ * clusters a kit says deploy) tells it when that list changed: the anchor's
+ * `revision` (mfe-shared `KitContentSlot`) says so with a DOM event that
+ * leaves the screen's shadow root, and the contribution reads again on it
+ * (`useKitContentChanges`). No shell code is involved.
+ *
+ * The other way, the host tells each anchor how many contributions show
+ * there (`KitSlot`'s `onShown`, `MfeContentSlots`), and the anchor draws the
+ * screen's `empty` line where none does: Objects says, naming no kit, that
+ * nothing installed describes the organization's objects.
  */
 
 import type { Extension, ExtensionPresentation } from '@gears-frontx/react';
@@ -83,12 +103,17 @@ export const SHELL_SLOTS = {
   organizationOverviewContent: { name: 'organization.overview.content', domainId: slotDomain('organization_overview_content') },
   organizationInboxContent: { name: 'organization.inbox.content', domainId: slotDomain('organization_inbox_content') },
   workspaceProjectsContent: { name: 'workspace.projects.content', domainId: slotDomain('workspace_projects_content') },
+  adminProfileConnections: { name: 'admin.profile.connections', domainId: slotDomain('admin_profile_connections') },
+  adminObjectsContent: { name: 'admin.objects.content', domainId: slotDomain('admin_objects_content') },
+  adminConnectionsContent: { name: 'admin.connections.content', domainId: slotDomain('admin_connections_content') },
 } as const;
 
 export type ShellSlot = (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS];
 
 export interface SlotPresentation extends ExtensionPresentation {
   label: string;
+  /** The label in other languages, by language code: what the slot names it by when it does not come up. */
+  labels?: Readonly<Record<string, string>>;
   kit?: string;
   level?: string;
   /** The route of the screen the contribution goes with. */

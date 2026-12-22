@@ -42,7 +42,7 @@ import {
 } from '@constructor-studio/mfe-shared/grid';
 import { requestOpenProject } from '../../../actions/projectsActions';
 import { useWorkspaceProjects } from '../../../shared/workspaceProjects';
-import { useProjectConfig } from '../../../shared/useProjectConfig';
+import { useProjectConfig } from '@constructor-studio/mfe-shared';
 import { useProjectListText } from '../../../i18n';
 import { OwnerInline } from './OwnerInline';
 import { ProjectIcon } from '../../../components/ProjectIcon';

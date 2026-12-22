@@ -1,22 +1,16 @@
 import { createSlice, type ReducerPayload } from '@gears-frontx/react';
 
-export type ProjectSection =
-  | 'overview'
-  | 'artifacts'
-  | 'specs'
-  | 'sources'
-  | 'settings';
+/**
+ * The frame's own tabs. A kit's project tab (Artifacts, Specs, ...) is its
+ * kit's MFE's entry, which the shell mounts in the frame's place, so it is not
+ * a section here.
+ */
+export type ProjectSection = 'overview' | 'sources' | 'settings';
 
 /** Where a freshly opened project lands, and what its tab is. */
 export const DEFAULT_PROJECT_SECTION: ProjectSection = 'overview';
 
-export const PROJECT_SECTIONS: readonly ProjectSection[] = [
-  'overview',
-  'artifacts',
-  'specs',
-  'sources',
-  'settings',
-];
+export const PROJECT_SECTIONS: readonly ProjectSection[] = ['overview', 'sources', 'settings'];
 
 /** The shell relays the section as an opaque token; this is where it is checked. */
 export function isProjectSection(value: unknown): value is ProjectSection {
@@ -38,7 +32,7 @@ const initialState: NavState = {
   organizationId: null,
 };
 
-const { slice, openProject, closeProject, selectSection, landOnFirstImport, organizationSeen } = createSlice({
+const { slice, openProject, closeProject, selectSection, organizationSeen } = createSlice({
   name: SLICE_KEY,
   initialState,
   reducers: {
@@ -53,9 +47,6 @@ const { slice, openProject, closeProject, selectSection, landOnFirstImport, orga
     selectSection: (state: NavState, action: ReducerPayload<ProjectSection>) => {
       state.section = action.payload;
     },
-    landOnFirstImport: (state: NavState) => {
-      if (state.section === 'overview') state.section = 'artifacts';
-    },
     organizationSeen: (state: NavState, action: ReducerPayload<string | null>) => {
       state.organizationId = action.payload;
     },
@@ -63,7 +54,7 @@ const { slice, openProject, closeProject, selectSection, landOnFirstImport, orga
 });
 
 export const navSlice = slice;
-export { openProject, closeProject, selectSection, landOnFirstImport, organizationSeen };
+export { openProject, closeProject, selectSection, organizationSeen };
 export const NAV_SLICE_KEY = SLICE_KEY;
 
 declare module '@gears-frontx/react' {

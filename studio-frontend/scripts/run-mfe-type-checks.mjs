@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { listMfePackages } from './lib/kits-layout.mjs';
+import { listKitLibraries, listMfePackages } from './lib/kits-layout.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -96,8 +96,11 @@ function parseTimeoutValue(raw) {
 }
 
 async function discoverMfeProjects() {
-  // src-app/mfe_packages/<name> and a kit's ../kits/<slug>/mfe.
-  const entries = listMfePackages(repoRoot);
+  // Every MFE package (listMfePackages: src-app/mfe_packages/<name>, a kit's
+  // ../kits/<slug>/mfe and mfe-<part>) and every kit library package
+  // (listKitLibraries: ../kits/<slug>/shell and shared), which no MFE build
+  // checks.
+  const entries = [...listMfePackages(repoRoot), ...listKitLibraries(repoRoot)];
   const projects = [];
   const missingTypeCheckScript = [];
 

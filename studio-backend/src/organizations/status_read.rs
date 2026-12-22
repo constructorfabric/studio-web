@@ -6,7 +6,7 @@
 //! ([`super::status_port`]) -- the same reads their routes make -- as this
 //! gear's service identity in the project's organization: the status is
 //! computed in the background and kept (`status_view.rs`), with no reader's
-//! credentials. A read that fails is `None`, which the status words as not
+//! credentials. A read that fails is `None`, which the kits' words say as not
 //! known.
 
 use serde_json::Value;
@@ -15,46 +15,18 @@ use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::status::{BuildFacts, Deploy, PathFacts, ProductFacts, Pull, SpecQueues};
+use super::status::{BuildFacts, Deploy, StatusPart};
+#[cfg(test)]
+use super::status::{ProductFacts, SpecQueues};
 
-fn u32_of(v: &Value) -> u32 {
-    v.as_u64()
-        .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX))
-}
-
-fn len_of(v: &Value) -> u32 {
-    v.as_array()
-        .map_or(0, |a| u32::try_from(a.len()).unwrap_or(u32::MAX))
-}
+// What a kit reads its own answers into: the project status port's
+// (`studio_kit_ports::status`), moved there for the kits' own crates (#1201).
+pub use studio_kit_ports::status::product_record_facts;
+#[cfg(test)]
+pub use studio_kit_ports::status::{product_facts, spec_queues};
 
 fn text(v: &Value) -> Option<String> {
     v.as_str().filter(|s| !s.is_empty()).map(str::to_string)
-}
-
-/// The spec rows' queues, from their `(queue, count)`.
-pub fn spec_queues(counts: &[(String, u32)]) -> SpecQueues {
-    let n = |q: &str| counts.iter().find(|(k, _)| k == q).map_or(0, |(_, c)| *c);
-    SpecQueues {
-        bound: n("bound"),
-        needs_review: n("needs-review"),
-        not_scanned: n("not-scanned"),
-        history: n("history"),
-    }
-}
-
-/// `GET /studio-product/v1/projects/{project_id}/product`: its record, or
-/// nothing picked yet.
-pub fn product_facts(page: &Value) -> ProductFacts {
-    let v = &page["nodes"][0]["value"];
-    let preview = &v["last_preview"];
-    ProductFacts {
-        gears: len_of(&v["gears"]),
-        resolves: preview["ok"].as_bool(),
-        errors: u32_of(&preview["errors"]),
-        written: v["written"].as_bool().unwrap_or(false)
-            || v["description"].as_str().is_some_and(|d| !d.is_empty())
-            || v["description"].is_object(),
-    }
 }
 
 /// A CI run's status in a build's words, from the provider's `status` and
@@ -157,36 +129,6 @@ pub fn deploys(page: &Value) -> Vec<Deploy> {
         .collect()
 }
 
-/// The product record as the path reads it: its facts, and the engine's
-/// last verdict kept on it (`checks.<profile>`).
-pub fn product_record_facts(
-    record: Option<&Value>,
-) -> (ProductFacts, Option<crate::project_path::CheckFacts>) {
-    let page = match record {
-        Some(value) => serde_json::json!({"nodes": [{"value": value}]}),
-        None => serde_json::json!({"nodes": []}),
-    };
-    (
-        product_facts(&page),
-        record.and_then(crate::project_path::check_facts),
-    )
-}
-
-/// The reads of the path and the other gears' signals, side by side.
-pub struct Read {
-    pub path: PathFacts,
-    pub pulls: Option<Vec<Pull>>,
-    pub deployments: Option<Vec<Deploy>>,
-    /// The engine's last verdict kept on the product record.
-    pub product_check: Option<crate::project_path::CheckFacts>,
-    /// The saved description's revision; `Some(0)` for one in the
-    /// repository only; `None` before one, or when it could not be read.
-    pub product_revision: Option<i64>,
-    /// Stages 5-9 as studio-environments decides them (`project_path.rs`),
-    /// read as this gear; `None` when they could not be read.
-    pub delivery: Option<Vec<crate::project_path::Stage>>,
-}
-
 /// The service identity this gear reads a project's status with: its own
 /// principal, scoped to the project's organization (`org`).
 pub fn service_ctx(org: Uuid) -> anyhow::Result<SecurityContext> {
@@ -199,30 +141,19 @@ pub fn service_ctx(org: Uuid) -> anyhow::Result<SecurityContext> {
         .map_err(|e| anyhow::anyhow!("studio-organizations: cannot build a service context: {e}"))
 }
 
-/// Every read of the path and the signals, side by side, through the other
-/// gears' ports, as `ctx`.
-pub async fn read(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> Read {
-    let part = super::status_port::read_all(hub, ctx, project).await;
-    Read {
-        path: PathFacts {
-            repositories: None,
-            // Which repositories a sync read needs their graph nodes matched
-            // to the config by connection and path; not read here.
-            synced: None,
-            specs: part.specs,
-            model: part.model,
-            findings: part.findings,
-            // What the product is, proposed from the facts, is still the
-            // portal's (product-kind.ts): the path leaves that step out.
-            kind: None,
-            product: part.product,
-            build: part.build,
-        },
-        deployments: part.deployments,
-        pulls: part.pulls,
-        product_check: part.product_check,
-        product_revision: part.product_revision,
-        delivery: part.delivery,
+/// Every contributor's facts of the project, read side by side through the
+/// other gears' ports, as `ctx`: this gear's own identity in the project's
+/// organization (`service_ctx`), which found the project there. The kits'
+/// sources get the core's proof of the project made for it (ADR-0079
+/// Amendment 3); none when it cannot be made, and then every kit's fact is
+/// not known.
+pub async fn read(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart {
+    match studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), ctx, project) {
+        Ok(reached) => super::status_port::read_all(hub, &reached).await,
+        Err(e) => {
+            tracing::warn!(%project, error = %e, "studio-organizations: no proof of the project for its status; the kits' parts are left out");
+            StatusPart::default()
+        }
     }
 }
 

@@ -60,7 +60,7 @@ server {
     }
 
     # Sign-in: no OIDC client of this host's own exists in Learn's Keycloak,
-    # so the presenter pastes an access token of dev-constructor.dev (its
+    # so the presenter pastes an access token of the upstream (its
     # `ap_access_token` cookie); it is kept as this host's cookie and sent on
     # as Bearer to /api only.
     location = /fragments-playground/_signin/ {

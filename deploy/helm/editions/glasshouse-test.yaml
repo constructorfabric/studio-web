@@ -9,10 +9,15 @@ backend:
   # staging address has no trusted certificate yet: insecureTls accepts it
   # there only. A member with a key for it gets OpenCode (and Codex without
   # an OpenAI key) on it in the IDE, from the proxy.
+  #
+  # The address is not kept in this repository: the deploy sets it from the
+  # Test Environment's variable STUDIO_TOKEN_FACTORY_URL, as
+  # backend.llmGatewayBaseUrls.token-factory (deploy/helm/deploy-time-values.sh),
+  # and refuses to deploy without it. Empty, the backend leaves the gateway out.
   llmGateways:
     - id: token-factory
       displayName: Token Factory
-      baseUrl: https://23.111.239.47/v1
+      baseUrl: ""
       model: deepseek-v4.1-flash-1017
       insecureTls: true
   sessions:

@@ -65,8 +65,8 @@ describe('providerSiteUrl', () => {
     ['https://api.github.com', 'https://github.com'],
     ['https://api.github.com/', 'https://github.com'],
     ['https://ghe.example.com/api/v3', 'https://ghe.example.com'],
-    ['https://gitlab.constr.dev/api/v4/', 'https://gitlab.constr.dev'],
-    ['https://gitlab.constr.dev', 'https://gitlab.constr.dev'],
+    ['https://gitlab.example.com/api/v4/', 'https://gitlab.example.com'],
+    ['https://gitlab.example.com', 'https://gitlab.example.com'],
     ['https://example.com/gitlab/api/v4', 'https://example.com/gitlab'],
     ['https://api.bitbucket.org/2.0', 'https://bitbucket.org'],
   ])('%s is the site %s', (base, site) => {
@@ -100,13 +100,13 @@ describe('sourceWebUrls', () => {
       sourceWebUrls(
         source({
           provider: 'gitlab',
-          cloneUrl: 'https://gitlab.constr.dev/platform/aps/platform-api.git',
-          fullPath: 'platform/aps/platform-api',
+          cloneUrl: 'https://gitlab.example.com/acme/platform/api.git',
+          fullPath: 'acme/platform/api',
         })
       )
     ).toEqual({
-      repository: 'https://gitlab.constr.dev/platform/aps/platform-api',
-      branch: 'https://gitlab.constr.dev/platform/aps/platform-api/-/tree/main',
+      repository: 'https://gitlab.example.com/acme/platform/api',
+      branch: 'https://gitlab.example.com/acme/platform/api/-/tree/main',
     });
   });
 
@@ -130,12 +130,12 @@ describe('sourceWebUrls', () => {
       sourceWebUrls(
         source({
           provider: 'gitlab',
-          cloneUrl: 'git@gitlab.constr.dev:platform/aps/platform-api.git',
-          baseUrl: 'https://gitlab.constr.dev',
-          fullPath: 'platform/aps/platform-api',
+          cloneUrl: 'git@gitlab.example.com:acme/platform/api.git',
+          baseUrl: 'https://gitlab.example.com',
+          fullPath: 'acme/platform/api',
         })
       )?.repository
-    ).toBe('https://gitlab.constr.dev/platform/aps/platform-api');
+    ).toBe('https://gitlab.example.com/acme/platform/api');
   });
 
   it('strips an API path from the connection base', () => {

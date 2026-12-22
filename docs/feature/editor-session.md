@@ -550,10 +550,11 @@ member tried first.
 - [ ] `p1` - **ID**: `cpt-studiofrontend-dod-editor-session-address`
 
 The system **MUST** take the session's address from the launch's answer,
-**MUST** publish it to `…space.mfe.frame_url.v1~` only once the session is
-ready, and **MUST NOT** put it in the browser's address, the store, or a log
-line. The shell **MUST NOT** seed that property with any page; it starts as
-`null`.
+**MUST** publish it to `…editor.session.frame_url.v1~` (and to the id it had
+before, `…space.mfe.frame_url.v1~`, which a kit bundle built then names) only
+once the session is ready, and **MUST NOT** put it in the browser's address,
+the store, or a log line. The shell **MUST NOT** seed that property with any
+page; it starts as `null`.
 
 The address carries the gate's `?token=`, and the router now writes the
 browser's address. The seed goes because a static page that says "not available
@@ -566,7 +567,7 @@ iframe fixture reads the same property, so it shows the session's address too.
 - `cpt-studiofrontend-flow-editor-session-open`
 
 **Touches**:
-- Shared property: `constructor_studio.space.mfe.frame_url.v1~`
+- Shared property: `constructor_studio.editor.session.frame_url.v1~` (before 2026-12-22 `constructor_studio.space.mfe.frame_url.v1~`, still published)
 - Entities: `publishFrameUrl`, `seedFrameUrl`, `firstFrameUrl`, `editorSessionSlice`
 
 ### Launching and failure are on screen

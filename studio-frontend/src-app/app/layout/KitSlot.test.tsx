@@ -12,6 +12,7 @@ const { state, reconcile, failures } = vi.hoisted(() => {
       level: 'project' as string,
       screenRoute: '/projects/overview' as string | null,
       domains: true,
+      language: 'en',
     },
     reconcile: vi.fn(),
     failures: {
@@ -47,8 +48,10 @@ vi.mock('./useInstalledKits', () => ({ useInstalledKits: () => state.installed }
 vi.mock('./useScreenLevel', () => ({ useScreenLevel: () => state.level }));
 vi.mock('./useScreenRoute', () => ({ useScreenRoute: () => state.screenRoute }));
 vi.mock('@/app/i18n/shellTranslations', () => ({
-  useShellText: () => (key: string, params?: Record<string, string>) =>
-    params ? `${key}:${Object.values(params).join(',')}` : key,
+  useShellText: () =>
+    Object.assign((key: string, params?: Record<string, string>) => (params ? `${key}:${Object.values(params).join(',')}` : key), {
+      language: state.language,
+    }),
 }));
 
 import { KitSlot, ProjectStatusSlot } from './KitSlot';
@@ -71,6 +74,7 @@ describe('KitSlot', () => {
     state.level = 'project';
     state.screenRoute = '/projects/overview';
     state.domains = true;
+    state.language = 'en';
   });
 
   it('draws nothing before the shell has registered its slot domains', () => {
@@ -99,6 +103,18 @@ describe('KitSlot', () => {
     expect(container.querySelector('[data-kit-slot]')?.className).toContain('hidden');
   });
 
+  it('tells how many contributions show here, each time that changes', () => {
+    const onShown = vi.fn();
+    state.installed = new Set(['beta']);
+    state.registered = [panel('alpha', { kit: 'alpha' })];
+    const view = render(<KitSlot slot={SHELL_SLOTS.screenPanels} insideScreen onShown={onShown} />);
+    expect(onShown).toHaveBeenLastCalledWith(0);
+    state.installed = new Set(['alpha']);
+    view.rerender(<KitSlot slot={SHELL_SLOTS.screenPanels} insideScreen onShown={onShown} />);
+    expect(onShown).toHaveBeenLastCalledWith(1);
+    expect(onShown).toHaveBeenCalledTimes(2);
+  });
+
   it('names a contribution that did not come up, beside the others', () => {
     state.registered = [panel('broken'), panel('fine')];
     render(<KitSlot slot={SHELL_SLOTS.screenPanels} />);
@@ -106,6 +122,22 @@ describe('KitSlot', () => {
     const note = screen.getByRole('status');
     expect(note.textContent).toBe('kit_slot_failed:broken');
     expect(note.getAttribute('title')).toBe('chunk 404');
+  });
+
+  it("names a contribution that did not come up in the person's language, where its kit brings the word", () => {
+    state.language = 'ru';
+    state.registered = [panel('Project phase', { labels: { ru: 'Фаза проекта' } }), panel('Recent activity')];
+    render(<KitSlot slot={SHELL_SLOTS.screenPanels} />);
+    act(() =>
+      failures.set([
+        { id: 'ext.Project phase', label: 'Project phase', labels: { ru: 'Фаза проекта' }, reason: 'chunk 404' },
+        { id: 'ext.Recent activity', label: 'Recent activity', reason: 'chunk 404' },
+      ])
+    );
+    expect(screen.getAllByRole('status').map((note) => note.textContent)).toEqual([
+      'kit_slot_failed:Фаза проекта',
+      'kit_slot_failed:Recent activity',
+    ]);
   });
 
   it('draws the project status slot only while a project is open', () => {

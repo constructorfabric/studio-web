@@ -79,6 +79,8 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: [ALL] }
           env:
+            - { name: GITEA__actions__ENABLED, value: "true" }
+            - { name: GITEA__actions__DEFAULT_ACTIONS_URL, value: self }
             - { name: GITEA__security__INSTALL_LOCK, value: "true" }
             - { name: GITEA__database__DB_TYPE, value: sqlite3 }
             - { name: GITEA__server__HTTP_PORT, value: "3000" }

@@ -59,6 +59,17 @@ mod store;
 mod task;
 mod workspace;
 
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
+}
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -134,5 +145,22 @@ inventory::submit! {
         gear: "studio-vendor-code",
         order: 46,
         tools: mcp::tools,
+    }
+}
+
+/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with the kit, held here, beside their
+/// registrations, rather than in a list of every kit's in the core.
+#[cfg(test)]
+mod kit_gears_tests {
+    #[test]
+    fn the_crate_registers_its_kit_gears() {
+        let mut registered: Vec<(&str, &str)> =
+            inventory::iter::<studio_kit_ports::composition::KitGear>
+                .into_iter()
+                .map(|g| (g.gear, g.kit))
+                .collect();
+        registered.sort_unstable();
+        assert_eq!(registered, [("studio-vendor-code", "vendor-code")]);
     }
 }

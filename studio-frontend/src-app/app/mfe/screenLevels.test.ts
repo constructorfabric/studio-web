@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { entryPointOf, offeredTo, placementOf, resolveLevelMenu, type StudioScreenExtension } from './screenLevels';
+import { SCREEN_LANDINGS } from '@constructor-studio/mfe-shared';
+import leveledSchema from './schemas/extension_screen_leveled.v1.json';
+import {
+  entryPointOf,
+  landingOf,
+  offeredTo,
+  placementOf,
+  resolveLevelMenu,
+  type StudioScreenExtension,
+} from './screenLevels';
 
 function screen(
   id: string,
@@ -64,5 +73,17 @@ describe('offeredTo', () => {
 
   it('offers a screen without an audience to everybody', () => {
     expect(offeredTo(screen(), false)).toBe(true);
+  });
+});
+
+describe('landingOf', () => {
+  it("knows the moments the leveled screen's schema lets a kit claim, and no other", () => {
+    expect([...SCREEN_LANDINGS]).toEqual(leveledSchema.properties.presentation.properties.landing.items.enum);
+  });
+
+  it('keeps the moments it knows, in their order, and drops the rest', () => {
+    const tab = { id: 'kit', entry: 'entry.kit', presentation: { label: 'Kit', landing: ['uploads', 'later', 7, 'first-import'] } };
+    expect(landingOf(tab as unknown as StudioScreenExtension)).toEqual(['uploads', 'first-import']);
+    expect(landingOf(screen('plain', { level: 'project' }))).toEqual([]);
   });
 });

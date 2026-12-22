@@ -17,7 +17,7 @@ export function looksLikeKubeconfig(text: string): boolean {
   return /\bclusters\b/.test(text) && /\bserver\b/.test(text);
 }
 
-/** The host of an API server, as a cluster's default name: `188.42.240.254`. */
+/** The host of an API server, as a cluster's default name: `203.0.113.10`. */
 export function clusterHost(server: string): string {
   try {
     return new URL(server).hostname;

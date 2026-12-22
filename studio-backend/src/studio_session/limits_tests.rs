@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use axum::body::to_bytes;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
+use studio_kit_ports::reach::Reached;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -84,7 +85,7 @@ impl SessionDriver for Runtime {
     }
 }
 
-/// An organization's limit on running sessions, as the quotas kit would
+/// An organization's limit on running sessions, as a kit that counts would
 /// answer: `cap` units, or unreadable.
 struct Limit {
     cap: u64,
@@ -114,7 +115,10 @@ impl Limit {
 
 #[async_trait]
 impl AdmissionPort for Limit {
-    async fn reserve(&self, _ctx: &SecurityContext, allocation: Allocation) -> Verdict {
+    async fn reserve(&self, within: &Reached, allocation: Allocation) -> Verdict {
+        // On the core's proof of the organization, as the person launching.
+        assert_eq!(within.tenant(), ORG);
+        assert_eq!(within.caller().subject_id(), ctx().subject_id());
         self.note("reserve", &allocation);
         if self.down {
             return Verdict::Unavailable("quota-resolver is down".to_owned());
@@ -148,10 +152,10 @@ impl AdmissionPort for Limit {
         *self.held.lock().unwrap() -= 1;
         Ok(())
     }
-    async fn debit(&self, _ctx: &SecurityContext, allocation: Allocation) -> Verdict {
+    async fn debit(&self, _within: &Reached, allocation: Allocation) -> Verdict {
         Verdict::Admitted(Lease::unlimited(allocation))
     }
-    async fn state(&self, _ctx: &SecurityContext, _org: Uuid) -> anyhow::Result<Vec<LimitState>> {
+    async fn state(&self, _within: &Reached) -> anyhow::Result<Vec<LimitState>> {
         Ok(Vec::new())
     }
 }
@@ -323,8 +327,8 @@ async fn the_reaper_gives_back_what_it_ends() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Without the quotas kit nothing is held, nothing is labelled, and nothing
-/// is given back.
+/// Without a kit that counts nothing is held, nothing is labelled, and
+/// nothing is given back.
 #[tokio::test]
 async fn without_a_port_a_session_is_not_counted() {
     let runtime = Arc::new(Runtime::default());

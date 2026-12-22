@@ -429,6 +429,58 @@ request	POST /studio-connector/v1/oauth/start	scope	String	optional
 request	POST /studio-connector/v1/probe	base_url	String	optional
 request	POST /studio-connector/v1/probe	provider	String	required
 request	POST /studio-connector/v1/probe	token	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	agents_may_merge	bool	optional
+request	POST /studio-connector/v1/pull-requests/comment	body	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	event	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	merge_through_studio	bool	optional
+request	POST /studio-connector/v1/pull-requests/comment	number	i64	optional
+request	POST /studio-connector/v1/pull-requests/comment	page	u32	optional
+request	POST /studio-connector/v1/pull-requests/comment	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/comment	required_approvals	u32	optional
+request	POST /studio-connector/v1/pull-requests/comment	rules	Value	optional
+request	POST /studio-connector/v1/pull-requests/comment	scope	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	sha	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	source	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	style	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	agents_may_merge	bool	optional
+request	POST /studio-connector/v1/pull-requests/merge	body	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	event	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	merge_through_studio	bool	optional
+request	POST /studio-connector/v1/pull-requests/merge	number	i64	optional
+request	POST /studio-connector/v1/pull-requests/merge	page	u32	optional
+request	POST /studio-connector/v1/pull-requests/merge	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/merge	required_approvals	u32	optional
+request	POST /studio-connector/v1/pull-requests/merge	rules	Value	optional
+request	POST /studio-connector/v1/pull-requests/merge	scope	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	sha	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	source	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	style	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	agents_may_merge	bool	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	body	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	event	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	merge_through_studio	bool	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	number	i64	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	page	u32	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/policy-set	required_approvals	u32	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	rules	Value	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	scope	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	sha	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	source	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	style	String	optional
+request	POST /studio-connector/v1/pull-requests/review	agents_may_merge	bool	optional
+request	POST /studio-connector/v1/pull-requests/review	body	String	optional
+request	POST /studio-connector/v1/pull-requests/review	event	String	optional
+request	POST /studio-connector/v1/pull-requests/review	merge_through_studio	bool	optional
+request	POST /studio-connector/v1/pull-requests/review	number	i64	optional
+request	POST /studio-connector/v1/pull-requests/review	page	u32	optional
+request	POST /studio-connector/v1/pull-requests/review	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/review	required_approvals	u32	optional
+request	POST /studio-connector/v1/pull-requests/review	rules	Value	optional
+request	POST /studio-connector/v1/pull-requests/review	scope	String	optional
+request	POST /studio-connector/v1/pull-requests/review	sha	String	optional
+request	POST /studio-connector/v1/pull-requests/review	source	String	optional
+request	POST /studio-connector/v1/pull-requests/review	style	String	optional
 request	POST /studio-connector/v1/sources/{}/pull-requests	base	String	optional
 request	POST /studio-connector/v1/sources/{}/pull-requests	body	String	optional
 request	POST /studio-connector/v1/sources/{}/pull-requests	head	String	required
@@ -981,6 +1033,7 @@ request	POST /studio-organizations/v1/project-creations	repository.mode	String	o
 request	POST /studio-organizations/v1/project-creations	repository.name	String	optional
 request	POST /studio-organizations/v1/project-creations	repository.owner	String	optional
 request	POST /studio-organizations/v1/project-creations	repository.private	bool	optional
+request	POST /studio-organizations/v1/project-creations	required_approvals	u32	optional
 request	POST /studio-organizations/v1/project-creations	sources	Vec<{}>	optional
 request	POST /studio-organizations/v1/project-creations	sources.clone_url	String	optional
 request	POST /studio-organizations/v1/project-creations	sources.connection_id	Uuid	optional
@@ -1473,6 +1526,8 @@ request	PUT /studio-environments/v1/project-environments/{}	research_hardware	St
 request	PUT /studio-environments/v1/project-environments/{}	research_project	String	optional
 request	PUT /studio-environments/v1/project-environments/{}	strictness	String	optional
 request	PUT /studio-kits/v1/base-kits/{}	version	String	optional
+request	PUT /studio-kits/v1/kit-runtime/objects	payload	Value	required
+request	PUT /studio-kits/v1/kit-runtime/project-object	payload	Value	required
 request	PUT /studio-kits/v1/mna/findings/{}	evidence	String	optional
 request	PUT /studio-kits/v1/mna/findings/{}	origin	String	optional
 request	PUT /studio-kits/v1/mna/findings/{}	severity	String	required
@@ -1691,6 +1746,9 @@ response	DELETE /studio-environments/v1/images/{}/pin	state	String	always
 response	DELETE /studio-environments/v1/images/{}/pin	tags	Vec<String>	always
 response	DELETE /studio-environments/v1/previews/{}	run_id	Uuid	always
 response	DELETE /studio-environments/v1/registries/{}/repositories/{}/versions/{}	run_id	Uuid	always
+response	DELETE /studio-gitea/v1/runners	namespace	String	always
+response	DELETE /studio-gitea/v1/runners	ready	bool	always
+response	DELETE /studio-gitea/v1/runners	registered	u64	always
 response	DELETE /studio-user/v1/me/avatar	avatar_url	String	optional
 response	DELETE /studio-user/v1/me/avatar	created_at_epoch_ms	i64	always
 response	DELETE /studio-user/v1/me/avatar	display_name	String	optional
@@ -1726,6 +1784,7 @@ response	GET /studio-artifact-ingest/v1/activity	items.severity	String	optional
 response	GET /studio-artifact-ingest/v1/activity	items.subject	String	always
 response	GET /studio-artifact-ingest/v1/activity	items.text	String	optional
 response	GET /studio-artifact-ingest/v1/activity	items.url	String	optional
+response	GET /studio-artifact-ingest/v1/activity	next_cursor	String	optional
 response	GET /studio-artifact-ingest/v1/activity	total	u32	always
 response	GET /studio-artifact-ingest/v1/edges	edges	Vec<{}>	always
 response	GET /studio-artifact-ingest/v1/edges	edges.from	String	always
@@ -2710,6 +2769,30 @@ response	GET /studio-connector/v1/providers	items.pasted_key	bool	always
 response	GET /studio-connector/v1/providers	items.provider	String	always
 response	GET /studio-connector/v1/providers	items.sign_in	bool	always
 response	GET /studio-connector/v1/providers	items.token_optional	bool	always
+response	GET /studio-connector/v1/pull-requests/diff	agents_may_merge	bool	always
+response	GET /studio-connector/v1/pull-requests/diff	can_manage	bool	always
+response	GET /studio-connector/v1/pull-requests/diff	effective_rules	Value	always
+response	GET /studio-connector/v1/pull-requests/diff	merge_through_studio	bool	always
+response	GET /studio-connector/v1/pull-requests/diff	refusal	String	optional
+response	GET /studio-connector/v1/pull-requests/diff	result	Value	always
+response	GET /studio-connector/v1/pull-requests/get	agents_may_merge	bool	always
+response	GET /studio-connector/v1/pull-requests/get	can_manage	bool	always
+response	GET /studio-connector/v1/pull-requests/get	effective_rules	Value	always
+response	GET /studio-connector/v1/pull-requests/get	merge_through_studio	bool	always
+response	GET /studio-connector/v1/pull-requests/get	refusal	String	optional
+response	GET /studio-connector/v1/pull-requests/get	result	Value	always
+response	GET /studio-connector/v1/pull-requests/list	agents_may_merge	bool	always
+response	GET /studio-connector/v1/pull-requests/list	can_manage	bool	always
+response	GET /studio-connector/v1/pull-requests/list	effective_rules	Value	always
+response	GET /studio-connector/v1/pull-requests/list	merge_through_studio	bool	always
+response	GET /studio-connector/v1/pull-requests/list	refusal	String	optional
+response	GET /studio-connector/v1/pull-requests/list	result	Value	always
+response	GET /studio-connector/v1/pull-requests/policy	agents_may_merge	bool	always
+response	GET /studio-connector/v1/pull-requests/policy	can_manage	bool	always
+response	GET /studio-connector/v1/pull-requests/policy	effective_rules	Value	always
+response	GET /studio-connector/v1/pull-requests/policy	merge_through_studio	bool	always
+response	GET /studio-connector/v1/pull-requests/policy	refusal	String	optional
+response	GET /studio-connector/v1/pull-requests/policy	result	Value	always
 response	GET /studio-connector/v1/sources/{}/sharing	base	String	optional
 response	GET /studio-connector/v1/sources/{}/sharing	open_pull_request	{}	optional
 response	GET /studio-connector/v1/sources/{}/sharing	open_pull_request.number	i64	optional
@@ -5382,6 +5465,9 @@ response	GET /studio-git/v1/sources	items.clone_path	String	always
 response	GET /studio-git/v1/sources	items.name	String	always
 response	GET /studio-git/v1/sources	items.target	String	optional
 response	GET /studio-git/v1/sources	total	u32	always
+response	GET /studio-gitea/v1/runners	namespace	String	always
+response	GET /studio-gitea/v1/runners	ready	bool	always
+response	GET /studio-gitea/v1/runners	registered	u64	always
 response	GET /studio-identity/v1/users	items	Vec<{}>	always
 response	GET /studio-identity/v1/users	items.display_name	String	optional
 response	GET /studio-identity/v1/users	items.email	String	optional
@@ -5461,6 +5547,20 @@ response	GET /studio-kits/v1/catalog	details.contents.requires	Vec<String>	optio
 response	GET /studio-kits/v1/catalog	details.contents.rules	Vec<{}>	optional
 response	GET /studio-kits/v1/catalog	details.contents.rules.description	String	optional
 response	GET /studio-kits/v1/catalog	details.contents.rules.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.database	bool	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.gear	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.image	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.mcp_tools	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.mcp_tools.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.mcp_tools.route	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.package	{}	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.package.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.package.version	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.resources	{}	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.resources.cpu_m	u32	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.resources.memory_mb	u32	optional
+response	GET /studio-kits/v1/catalog	details.contents.run_gears.routes	Vec<String>	optional
 response	GET /studio-kits/v1/catalog	details.contents.screens	Vec<{}>	optional
 response	GET /studio-kits/v1/catalog	details.contents.screens.kind	String	optional
 response	GET /studio-kits/v1/catalog	details.contents.screens.label	String	optional
@@ -5590,6 +5690,20 @@ response	GET /studio-kits/v1/catalog/{}	contents.requires	Vec<String>	always
 response	GET /studio-kits/v1/catalog/{}	contents.rules	Vec<{}>	always
 response	GET /studio-kits/v1/catalog/{}	contents.rules.description	String	optional
 response	GET /studio-kits/v1/catalog/{}	contents.rules.name	String	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears	Vec<{}>	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.database	bool	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.gear	String	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.image	String	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.mcp_tools	Vec<{}>	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.mcp_tools.name	String	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.mcp_tools.route	String	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.package	{}	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.package.name	String	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.package.version	String	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.resources	{}	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.resources.cpu_m	u32	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.resources.memory_mb	u32	always
+response	GET /studio-kits/v1/catalog/{}	contents.run_gears.routes	Vec<String>	always
 response	GET /studio-kits/v1/catalog/{}	contents.screens	Vec<{}>	always
 response	GET /studio-kits/v1/catalog/{}	contents.screens.kind	String	always
 response	GET /studio-kits/v1/catalog/{}	contents.screens.label	String	always
@@ -5734,6 +5848,30 @@ response	GET /studio-kits/v1/installed-kits	renamed	Vec<{}>	always
 response	GET /studio-kits/v1/installed-kits	renamed.from	String	always
 response	GET /studio-kits/v1/installed-kits	renamed.to	Vec<String>	always
 response	GET /studio-kits/v1/installed-kits	shown_again	Vec<String>	always
+response	GET /studio-kits/v1/kit-gears	gateway_proxy	bool	always
+response	GET /studio-kits/v1/kit-gears	host	String	always
+response	GET /studio-kits/v1/kit-gears	instances	Vec<{}>	always
+response	GET /studio-kits/v1/kit-gears	instances.gear	String	always
+response	GET /studio-kits/v1/kit-gears	instances.instance_id	String	always
+response	GET /studio-kits/v1/kit-gears	instances.reported_state	String	always
+response	GET /studio-kits/v1/kit-gears	instances.routable	bool	always
+response	GET /studio-kits/v1/kit-gears	instances.version	String	optional
+response	GET /studio-kits/v1/kit-gears	platform_namespaces	Vec<String>	always
+response	GET /studio-kits/v1/kit-gears	total	u32	always
+response	GET /studio-kits/v1/kit-runtime/objects	items	Vec<{}>	always
+response	GET /studio-kits/v1/kit-runtime/objects	items.instance_id	String	always
+response	GET /studio-kits/v1/kit-runtime/objects	items.payload	Value	always
+response	GET /studio-kits/v1/kit-runtime/objects	total	u32	always
+response	GET /studio-kits/v1/kit-runtime/project-object	payload	Value	optional
+response	GET /studio-kits/v1/kit-runtime/projects	applies	bool	always
+response	GET /studio-kits/v1/kit-runtime/projects	items	Vec<Value>	always
+response	GET /studio-kits/v1/kit-runtime/projects	total	u32	always
+response	GET /studio-kits/v1/kit-runtime/reach	subject_id	String	always
+response	GET /studio-kits/v1/kit-runtime/reach	tenant_id	String	always
+response	GET /studio-kits/v1/kit-runtime/scope	applies	bool	always
+response	GET /studio-kits/v1/kit-runtime/scope	kit	String	always
+response	GET /studio-kits/v1/kit-runtime/scope	organization_id	String	optional
+response	GET /studio-kits/v1/kit-runtime/scope	project_id	String	always
 response	GET /studio-kits/v1/mfe-manifests	items	Vec<{}>	always
 response	GET /studio-kits/v1/mfe-manifests	items.base_path	String	always
 response	GET /studio-kits/v1/mfe-manifests	items.config	Value	optional
@@ -5864,6 +6002,20 @@ response	GET /studio-kits/v1/organization-shelf	items.contents.requires	Vec<Stri
 response	GET /studio-kits/v1/organization-shelf	items.contents.rules	Vec<{}>	always
 response	GET /studio-kits/v1/organization-shelf	items.contents.rules.description	String	optional
 response	GET /studio-kits/v1/organization-shelf	items.contents.rules.name	String	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears	Vec<{}>	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.database	bool	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.gear	String	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.image	String	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.mcp_tools	Vec<{}>	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.mcp_tools.name	String	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.mcp_tools.route	String	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.package	{}	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.package.name	String	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.package.version	String	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.resources	{}	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.resources.cpu_m	u32	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.resources.memory_mb	u32	always
+response	GET /studio-kits/v1/organization-shelf	items.contents.run_gears.routes	Vec<String>	always
 response	GET /studio-kits/v1/organization-shelf	items.contents.screens	Vec<{}>	always
 response	GET /studio-kits/v1/organization-shelf	items.contents.screens.kind	String	always
 response	GET /studio-kits/v1/organization-shelf	items.contents.screens.label	String	always
@@ -5976,6 +6128,20 @@ response	GET /studio-kits/v1/platform-shelf	items.contents.requires	Vec<String>	
 response	GET /studio-kits/v1/platform-shelf	items.contents.rules	Vec<{}>	always
 response	GET /studio-kits/v1/platform-shelf	items.contents.rules.description	String	optional
 response	GET /studio-kits/v1/platform-shelf	items.contents.rules.name	String	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears	Vec<{}>	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.database	bool	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.gear	String	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.image	String	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.mcp_tools	Vec<{}>	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.mcp_tools.name	String	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.mcp_tools.route	String	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.package	{}	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.package.name	String	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.package.version	String	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.resources	{}	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.resources.cpu_m	u32	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.resources.memory_mb	u32	always
+response	GET /studio-kits/v1/platform-shelf	items.contents.run_gears.routes	Vec<String>	always
 response	GET /studio-kits/v1/platform-shelf	items.contents.screens	Vec<{}>	always
 response	GET /studio-kits/v1/platform-shelf	items.contents.screens.kind	String	always
 response	GET /studio-kits/v1/platform-shelf	items.contents.screens.label	String	always
@@ -6102,6 +6268,11 @@ response	GET /studio-mcp/v1/oauth-protected-resource	resource	String	always
 response	GET /studio-mcp/v1/oauth-protected-resource	resource_name	String	always
 response	GET /studio-mcp/v1/oauth-protected-resource	scopes_supported	Vec<String>	always
 response	GET /studio-organizations/v1/access-catalogue	default_roles	Value	always
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges	Vec<{}>	optional
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges.group	String	optional
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges.id	String	optional
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges.kit	String	optional
+response	GET /studio-organizations/v1/access-catalogue	kit_privileges.label	String	optional
 response	GET /studio-organizations/v1/access-catalogue	privileges	Vec<String>	always
 response	GET /studio-organizations/v1/access-config	document	Value	always
 response	GET /studio-organizations/v1/access-config	version	i64	always
@@ -6114,6 +6285,7 @@ response	GET /studio-organizations/v1/ci	effective_ci	String	always
 response	GET /studio-organizations/v1/ci	options	Vec<{}>	always
 response	GET /studio-organizations/v1/ci	options.available	bool	always
 response	GET /studio-organizations/v1/ci	options.ci	String	always
+response	GET /studio-organizations/v1/ci	options.label	String	always
 response	GET /studio-organizations/v1/ci	options.requires_kit	String	optional
 response	GET /studio-organizations/v1/logo	content_type	String	always
 response	GET /studio-organizations/v1/logo	data	String	always
@@ -6852,6 +7024,13 @@ response	GET /studio-product/v1/projects/{}/product	nodes.instance_id	String	alw
 response	GET /studio-product/v1/projects/{}/product	nodes.type_id	String	always
 response	GET /studio-product/v1/projects/{}/product	nodes.value	Value	always
 response	GET /studio-product/v1/projects/{}/product	truncated	bool	always
+response	GET /studio-quotas/v1/limits	applies	bool	always
+response	GET /studio-quotas/v1/limits	enforced	bool	always
+response	GET /studio-quotas/v1/limits	limits	Vec<{}>	always
+response	GET /studio-quotas/v1/limits	limits.limit	u64	optional
+response	GET /studio-quotas/v1/limits	limits.resource	String	always
+response	GET /studio-quotas/v1/limits	limits.used	u64	always
+response	GET /studio-quotas/v1/limits	organization_id	String	always
 response	GET /studio-reports/v1/reports	items	Vec<{}>	always
 response	GET /studio-reports/v1/reports	items.definition	String	always
 response	GET /studio-reports/v1/reports	items.definition_error	String	optional
@@ -7376,6 +7555,7 @@ response	GET /studio-usage/v1/costs	include_personal	bool	always
 response	GET /studio-usage/v1/costs	rows	Vec<{}>	always
 response	GET /studio-usage/v1/costs	rows.cache_read_tokens	u64	always
 response	GET /studio-usage/v1/costs	rows.cache_write_tokens	u64	always
+response	GET /studio-usage/v1/costs	rows.ci_minutes	f64	always
 response	GET /studio-usage/v1/costs	rows.cost	f64	always
 response	GET /studio-usage/v1/costs	rows.input_tokens	u64	always
 response	GET /studio-usage/v1/costs	rows.key	String	always
@@ -7501,6 +7681,19 @@ response	GET /studio-user/v1/me/memberships	items.updated_at_epoch_ms	i64	always
 response	GET /studio-user/v1/me/memberships	items.user_id	String	always
 response	GET /studio-user/v1/me/platform-roles	administrator	bool	always
 response	GET /studio-user/v1/me/platform-roles	roles	Vec<String>	always
+response	GET /studio-user/v1/me/search	items	Vec<{}>	always
+response	GET /studio-user/v1/me/search	items.detail	String	always
+response	GET /studio-user/v1/me/search	items.id	String	always
+response	GET /studio-user/v1/me/search	items.kind	String	always
+response	GET /studio-user/v1/me/search	items.path	String	optional
+response	GET /studio-user/v1/me/search	items.project_id	String	optional
+response	GET /studio-user/v1/me/search	items.provider	String	always
+response	GET /studio-user/v1/me/search	items.title	String	always
+response	GET /studio-user/v1/me/search	items.url	String	optional
+response	GET /studio-user/v1/me/search	items.workspace_id	String	optional
+response	GET /studio-user/v1/me/search	providers	Vec<String>	always
+response	GET /studio-user/v1/me/search	total	u32	always
+response	GET /studio-user/v1/me/search	unread	Vec<String>	always
 response	GET /studio-user/v1/me/terms	items	Vec<{}>	always
 response	GET /studio-user/v1/me/terms	items.audience	String	always
 response	GET /studio-user/v1/me/terms	items.body	String	always
@@ -7510,6 +7703,15 @@ response	GET /studio-user/v1/me/terms	items.title	String	always
 response	GET /studio-user/v1/me/terms	items.version	i32	always
 response	GET /studio-user/v1/me/terms	total	u32	always
 response	GET /studio-user/v1/me/ui-preferences	preferences	BTreeMap<String,String>	always
+response	GET /studio-user/v1/me/work-signals	projects	Vec<{}>	always
+response	GET /studio-user/v1/me/work-signals	projects.events	Vec<Value>	always
+response	GET /studio-user/v1/me/work-signals	projects.open_pull_requests	Vec<Value>	always
+response	GET /studio-user/v1/me/work-signals	projects.project_id	String	always
+response	GET /studio-user/v1/me/work-signals	projects.unread	Vec<{}>	always
+response	GET /studio-user/v1/me/work-signals	projects.unread.detail	String	always
+response	GET /studio-user/v1/me/work-signals	projects.unread.part	String	always
+response	GET /studio-user/v1/me/work-signals	projects.unread.provider	String	always
+response	GET /studio-user/v1/me/work-signals	providers	Vec<String>	always
 response	GET /studio-user/v1/organizations/{}/invitations	items	Vec<{}>	always
 response	GET /studio-user/v1/organizations/{}/invitations	items.accepted_at_epoch_ms	i64	optional
 response	GET /studio-user/v1/organizations/{}/invitations	items.email	String	always
@@ -8406,6 +8608,30 @@ response	POST /studio-connector/v1/probe	checks.detail	String	always
 response	POST /studio-connector/v1/probe	checks.name	String	always
 response	POST /studio-connector/v1/probe	checks.ok	bool	always
 response	POST /studio-connector/v1/probe	display_name	String	optional
+response	POST /studio-connector/v1/pull-requests/comment	agents_may_merge	bool	always
+response	POST /studio-connector/v1/pull-requests/comment	can_manage	bool	always
+response	POST /studio-connector/v1/pull-requests/comment	effective_rules	Value	always
+response	POST /studio-connector/v1/pull-requests/comment	merge_through_studio	bool	always
+response	POST /studio-connector/v1/pull-requests/comment	refusal	String	optional
+response	POST /studio-connector/v1/pull-requests/comment	result	Value	always
+response	POST /studio-connector/v1/pull-requests/merge	agents_may_merge	bool	always
+response	POST /studio-connector/v1/pull-requests/merge	can_manage	bool	always
+response	POST /studio-connector/v1/pull-requests/merge	effective_rules	Value	always
+response	POST /studio-connector/v1/pull-requests/merge	merge_through_studio	bool	always
+response	POST /studio-connector/v1/pull-requests/merge	refusal	String	optional
+response	POST /studio-connector/v1/pull-requests/merge	result	Value	always
+response	POST /studio-connector/v1/pull-requests/policy-set	agents_may_merge	bool	always
+response	POST /studio-connector/v1/pull-requests/policy-set	can_manage	bool	always
+response	POST /studio-connector/v1/pull-requests/policy-set	effective_rules	Value	always
+response	POST /studio-connector/v1/pull-requests/policy-set	merge_through_studio	bool	always
+response	POST /studio-connector/v1/pull-requests/policy-set	refusal	String	optional
+response	POST /studio-connector/v1/pull-requests/policy-set	result	Value	always
+response	POST /studio-connector/v1/pull-requests/review	agents_may_merge	bool	always
+response	POST /studio-connector/v1/pull-requests/review	can_manage	bool	always
+response	POST /studio-connector/v1/pull-requests/review	effective_rules	Value	always
+response	POST /studio-connector/v1/pull-requests/review	merge_through_studio	bool	always
+response	POST /studio-connector/v1/pull-requests/review	refusal	String	optional
+response	POST /studio-connector/v1/pull-requests/review	result	Value	always
 response	POST /studio-connector/v1/sources/{}/pull-requests	created	bool	always
 response	POST /studio-connector/v1/sources/{}/pull-requests	number	i64	always
 response	POST /studio-connector/v1/sources/{}/pull-requests	url	String	optional
@@ -9336,6 +9562,9 @@ response	POST /studio-environments/v1/project-environments	updated_by	String	alw
 response	POST /studio-environments/v1/project-environments	warning_codes	Vec<String>	always
 response	POST /studio-environments/v1/project-environments	warnings	Vec<String>	always
 response	POST /studio-environments/v1/project-environments/{}/test	message	String	always
+response	POST /studio-gitea/v1/runners	namespace	String	always
+response	POST /studio-gitea/v1/runners	ready	bool	always
+response	POST /studio-gitea/v1/runners	registered	u64	always
 response	POST /studio-identity/v1/memberships/backfill	failed	i64	always
 response	POST /studio-identity/v1/memberships/backfill	recorded	i64	always
 response	POST /studio-insight/v1/components/metrics	bucket	String	optional
@@ -9478,6 +9707,20 @@ response	POST /studio-kits/v1/organization-shelf	contents.requires	Vec<String>	a
 response	POST /studio-kits/v1/organization-shelf	contents.rules	Vec<{}>	always
 response	POST /studio-kits/v1/organization-shelf	contents.rules.description	String	optional
 response	POST /studio-kits/v1/organization-shelf	contents.rules.name	String	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears	Vec<{}>	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.database	bool	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.gear	String	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.image	String	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.mcp_tools	Vec<{}>	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.mcp_tools.name	String	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.mcp_tools.route	String	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.package	{}	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.package.name	String	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.package.version	String	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.resources	{}	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.resources.cpu_m	u32	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.resources.memory_mb	u32	always
+response	POST /studio-kits/v1/organization-shelf	contents.run_gears.routes	Vec<String>	always
 response	POST /studio-kits/v1/organization-shelf	contents.screens	Vec<{}>	always
 response	POST /studio-kits/v1/organization-shelf	contents.screens.kind	String	always
 response	POST /studio-kits/v1/organization-shelf	contents.screens.label	String	always
@@ -9588,6 +9831,20 @@ response	POST /studio-kits/v1/organization-shelf/preview	contents.requires	Vec<S
 response	POST /studio-kits/v1/organization-shelf/preview	contents.rules	Vec<{}>	always
 response	POST /studio-kits/v1/organization-shelf/preview	contents.rules.description	String	optional
 response	POST /studio-kits/v1/organization-shelf/preview	contents.rules.name	String	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears	Vec<{}>	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.database	bool	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.gear	String	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.image	String	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.mcp_tools	Vec<{}>	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.mcp_tools.name	String	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.mcp_tools.route	String	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.package	{}	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.package.name	String	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.package.version	String	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.resources	{}	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.resources.cpu_m	u32	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.resources.memory_mb	u32	always
+response	POST /studio-kits/v1/organization-shelf/preview	contents.run_gears.routes	Vec<String>	always
 response	POST /studio-kits/v1/organization-shelf/preview	contents.screens	Vec<{}>	always
 response	POST /studio-kits/v1/organization-shelf/preview	contents.screens.kind	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	contents.screens.label	String	always
@@ -9698,6 +9955,20 @@ response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.requires	Ve
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.rules	Vec<{}>	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.rules.description	String	optional
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.rules.name	String	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears	Vec<{}>	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.database	bool	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.gear	String	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.image	String	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.mcp_tools	Vec<{}>	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.mcp_tools.name	String	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.mcp_tools.route	String	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.package	{}	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.package.name	String	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.package.version	String	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.resources	{}	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.resources.cpu_m	u32	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.resources.memory_mb	u32	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.run_gears.routes	Vec<String>	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.screens	Vec<{}>	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.screens.kind	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.screens.label	String	always
@@ -9808,6 +10079,20 @@ response	POST /studio-kits/v1/platform-shelf	contents.requires	Vec<String>	alway
 response	POST /studio-kits/v1/platform-shelf	contents.rules	Vec<{}>	always
 response	POST /studio-kits/v1/platform-shelf	contents.rules.description	String	optional
 response	POST /studio-kits/v1/platform-shelf	contents.rules.name	String	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears	Vec<{}>	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.database	bool	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.gear	String	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.image	String	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.mcp_tools	Vec<{}>	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.mcp_tools.name	String	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.mcp_tools.route	String	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.package	{}	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.package.name	String	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.package.version	String	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.resources	{}	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.resources.cpu_m	u32	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.resources.memory_mb	u32	always
+response	POST /studio-kits/v1/platform-shelf	contents.run_gears.routes	Vec<String>	always
 response	POST /studio-kits/v1/platform-shelf	contents.screens	Vec<{}>	always
 response	POST /studio-kits/v1/platform-shelf	contents.screens.kind	String	always
 response	POST /studio-kits/v1/platform-shelf	contents.screens.label	String	always
@@ -9918,6 +10203,20 @@ response	POST /studio-kits/v1/platform-shelf/preview	contents.requires	Vec<Strin
 response	POST /studio-kits/v1/platform-shelf/preview	contents.rules	Vec<{}>	always
 response	POST /studio-kits/v1/platform-shelf/preview	contents.rules.description	String	optional
 response	POST /studio-kits/v1/platform-shelf/preview	contents.rules.name	String	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears	Vec<{}>	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.database	bool	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.gear	String	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.image	String	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.mcp_tools	Vec<{}>	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.mcp_tools.name	String	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.mcp_tools.route	String	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.package	{}	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.package.name	String	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.package.version	String	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.resources	{}	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.resources.cpu_m	u32	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.resources.memory_mb	u32	always
+response	POST /studio-kits/v1/platform-shelf/preview	contents.run_gears.routes	Vec<String>	always
 response	POST /studio-kits/v1/platform-shelf/preview	contents.screens	Vec<{}>	always
 response	POST /studio-kits/v1/platform-shelf/preview	contents.screens.kind	String	always
 response	POST /studio-kits/v1/platform-shelf/preview	contents.screens.label	String	always
@@ -10028,6 +10327,20 @@ response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.requires	Vec<St
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.rules	Vec<{}>	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.rules.description	String	optional
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.rules.name	String	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears	Vec<{}>	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.database	bool	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.gear	String	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.image	String	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.mcp_tools	Vec<{}>	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.mcp_tools.name	String	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.mcp_tools.route	String	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.package	{}	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.package.name	String	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.package.version	String	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.resources	{}	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.resources.cpu_m	u32	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.resources.memory_mb	u32	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.run_gears.routes	Vec<String>	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.screens	Vec<{}>	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.screens.kind	String	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	contents.screens.label	String	always
@@ -11598,6 +11911,7 @@ response	PUT /studio-organizations/v1/ci	effective_ci	String	always
 response	PUT /studio-organizations/v1/ci	options	Vec<{}>	always
 response	PUT /studio-organizations/v1/ci	options.available	bool	always
 response	PUT /studio-organizations/v1/ci	options.ci	String	always
+response	PUT /studio-organizations/v1/ci	options.label	String	always
 response	PUT /studio-organizations/v1/ci	options.requires_kit	String	optional
 response	PUT /studio-organizations/v1/logo	content_type	String	always
 response	PUT /studio-organizations/v1/logo	data	String	always
@@ -12108,7 +12422,9 @@ route	DELETE /studio-environments/v1/images/{}/pin
 route	DELETE /studio-environments/v1/previews/{}
 route	DELETE /studio-environments/v1/project-environments/{}
 route	DELETE /studio-environments/v1/registries/{}/repositories/{}/versions/{}
+route	DELETE /studio-gitea/v1/runners
 route	DELETE /studio-kits/v1/base-kits/{}
+route	DELETE /studio-kits/v1/kit-runtime/objects
 route	DELETE /studio-kits/v1/mna/findings/{}
 route	DELETE /studio-kits/v1/mna/open-questions/{}
 route	DELETE /studio-kits/v1/mna/risks/{}
@@ -12181,6 +12497,10 @@ route	GET /studio-connector/v1/git-space
 route	GET /studio-connector/v1/git-space-requests
 route	GET /studio-connector/v1/git-space-settings
 route	GET /studio-connector/v1/providers
+route	GET /studio-connector/v1/pull-requests/diff
+route	GET /studio-connector/v1/pull-requests/get
+route	GET /studio-connector/v1/pull-requests/list
+route	GET /studio-connector/v1/pull-requests/policy
 route	GET /studio-connector/v1/sources/{}/sharing
 route	GET /studio-dependency-map/v1/map
 route	GET /studio-dependency-map/v1/node
@@ -12301,6 +12621,7 @@ route	GET /studio-events/v1/events
 route	GET /studio-events/v1/stream
 route	GET /studio-git/v1/sources
 route	GET /studio-git/v1/workspaces/{}/sources/{}/info/refs
+route	GET /studio-gitea/v1/runners
 route	GET /studio-identity/v1/users
 route	GET /studio-insight/v1/health
 route	GET /studio-kits/v1/catalog
@@ -12311,6 +12632,12 @@ route	GET /studio-kits/v1/catalog/{}/manifest
 route	GET /studio-kits/v1/edition
 route	GET /studio-kits/v1/inbox-sources
 route	GET /studio-kits/v1/installed-kits
+route	GET /studio-kits/v1/kit-gears
+route	GET /studio-kits/v1/kit-runtime/objects
+route	GET /studio-kits/v1/kit-runtime/project-object
+route	GET /studio-kits/v1/kit-runtime/projects
+route	GET /studio-kits/v1/kit-runtime/reach
+route	GET /studio-kits/v1/kit-runtime/scope
 route	GET /studio-kits/v1/kits/{}/{}/mfe/{}/{}/{}
 route	GET /studio-kits/v1/mfe-manifests
 route	GET /studio-kits/v1/mna/deal
@@ -12373,6 +12700,7 @@ route	GET /studio-product/v1/product-kind
 route	GET /studio-product/v1/project-assembly-strategy
 route	GET /studio-product/v1/projects/{}/gear-repo
 route	GET /studio-product/v1/projects/{}/product
+route	GET /studio-quotas/v1/limits
 route	GET /studio-reports/v1/reports
 route	GET /studio-reports/v1/reports/{}
 route	GET /studio-reports/v1/reports/{}/plan
@@ -12434,8 +12762,10 @@ route	GET /studio-user/v1/me/invitations
 route	GET /studio-user/v1/me/logins
 route	GET /studio-user/v1/me/memberships
 route	GET /studio-user/v1/me/platform-roles
+route	GET /studio-user/v1/me/search
 route	GET /studio-user/v1/me/terms
 route	GET /studio-user/v1/me/ui-preferences
+route	GET /studio-user/v1/me/work-signals
 route	GET /studio-user/v1/organizations/{}/invitations
 route	GET /studio-user/v1/organizations/{}/members
 route	GET /studio-user/v1/organizations/{}/members/{}/identities
@@ -12489,9 +12819,14 @@ route	POST /studio-connector/v1/connections/{}/messages
 route	POST /studio-connector/v1/connections/{}/test
 route	POST /studio-connector/v1/git-space-requests
 route	POST /studio-connector/v1/git-space-requests/decide
+route	POST /studio-connector/v1/git-space/events
 route	POST /studio-connector/v1/oauth/complete
 route	POST /studio-connector/v1/oauth/start
 route	POST /studio-connector/v1/probe
+route	POST /studio-connector/v1/pull-requests/comment
+route	POST /studio-connector/v1/pull-requests/merge
+route	POST /studio-connector/v1/pull-requests/policy-set
+route	POST /studio-connector/v1/pull-requests/review
 route	POST /studio-connector/v1/sources/{}/pull-requests
 route	POST /studio-documents/v1/decisions
 route	POST /studio-documents/v1/delivery-scopes
@@ -12566,6 +12901,7 @@ route	POST /studio-environments/v1/project-environments
 route	POST /studio-environments/v1/project-environments/{}/test
 route	POST /studio-git/v1/workspaces/{}/sources/{}/git-receive-pack
 route	POST /studio-git/v1/workspaces/{}/sources/{}/git-upload-pack
+route	POST /studio-gitea/v1/runners
 route	POST /studio-identity/v1/memberships/backfill
 route	POST /studio-identity/v1/users/{}/assignment
 route	POST /studio-insight/v1/components/metrics
@@ -12699,6 +13035,8 @@ route	PUT /studio-environments/v1/open-clusters
 route	PUT /studio-environments/v1/project-build
 route	PUT /studio-environments/v1/project-environments/{}
 route	PUT /studio-kits/v1/base-kits/{}
+route	PUT /studio-kits/v1/kit-runtime/objects
+route	PUT /studio-kits/v1/kit-runtime/project-object
 route	PUT /studio-kits/v1/mna/findings/{}
 route	PUT /studio-kits/v1/mna/open-questions/{}
 route	PUT /studio-kits/v1/mna/risks/{}

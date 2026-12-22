@@ -23,7 +23,7 @@
       "level": "project",
       "label": "Specs",
       "route": "/projects/specs",
-      "mfe": "projects-mfe"
+      "mfe": "document-types-mfe"
     }
   ],
   "model": {

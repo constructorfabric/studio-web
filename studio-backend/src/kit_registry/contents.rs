@@ -10,8 +10,10 @@
 //!   declared here, beside [`super::service::builtin_catalogue`], and say only
 //!   what Studio has today.
 //! - **Official kits** are read from a copy of their `.cf-studio-kit.toml` at
-//!   the commit [`super::service::official_catalogue`] pins (`manifests/`). A
-//!   request never fetches anything. A deployment that pins another commit
+//!   the commit the official shelf Studio ships pins
+//!   ([`super::service::official_catalogue`], `shelves/official.json`; the
+//!   copies are `shelves/official/<slug>.cf-studio-kit.toml`). A request never
+//!   fetches anything. A deployment that pins another commit
 //!   (`STUDIO_KIT_CATALOGUE`) or another repository gets empty contents and no
 //!   manifest rather than a description of a version it does not install.
 //! - **Organization kits** (ADR-0068 phase 7) are read from the manifest
@@ -55,6 +57,9 @@ pub struct KitContents {
     /// What it claims of the gears it stands for: types, tools and write
     /// routes (ADR-0071 §2).
     pub gears: Vec<super::manifest::ManifestGearClaim>,
+    /// The gears it runs beside Studio (ADR-0077 §3, Amendment 2): a
+    /// platform shelf kit's or a built-in kit's only.
+    pub run_gears: Vec<super::manifest::ManifestRunGear>,
     pub permissions: KitPermissions,
     pub material: Vec<KitMaterial>,
     pub kinds: Vec<String>,
@@ -248,6 +253,7 @@ fn builtin_contents(slug: &str) -> Option<KitContents> {
         inbox: more.inbox,
         mcp_tools: more.mcp_tools,
         gears: more.gears,
+        run_gears: more.run_gears,
         requires: more.requires,
         rules: more.rules,
         functions: more.functions,
@@ -257,30 +263,10 @@ fn builtin_contents(slug: &str) -> Option<KitContents> {
     })
 }
 
-/// An official kit's installer manifest as it is at a pinned commit.
-struct ManifestCopy {
-    slug: &'static str,
-    repository_url: &'static str,
-    commit: &'static str,
-    body: &'static str,
-}
-
-/// The copies in `manifests/`, one per official kit, at the commits
-/// [`super::service::official_catalogue`] pins.
-const MANIFEST_COPIES: &[ManifestCopy] = &[
-    ManifestCopy {
-        slug: "sdlc",
-        repository_url: "https://github.com/constructorfabric/studio-kit-sdlc",
-        commit: "5c5b85c870cb4b62ed0506ae1a8ca196156d1c74",
-        body: include_str!("manifests/sdlc.cf-studio-kit.toml"),
-    },
-    ManifestCopy {
-        slug: "compete",
-        repository_url: "https://github.com/constructorfabric/studio-kits-pm",
-        commit: "fbd2f5c43fd1f34d2c12767f2d57f6ac107f2b48",
-        body: include_str!("manifests/compete.cf-studio-kit.toml"),
-    },
-];
+// `OFFICIAL_MANIFEST_COPIES`: `(slug, body)` of each copy under
+// `shelves/official/`, `<slug>.cf-studio-kit.toml`, listed by build.rs, so
+// that the core names no official kit.
+include!(concat!(env!("OUT_DIR"), "/official_manifests.rs"));
 
 fn same_repository(left: &str, right: &str) -> bool {
     let norm = |url: &str| {
@@ -299,21 +285,38 @@ fn official_contents(kit: &KitDescriptor) -> Option<KitContents> {
 }
 
 /// The copy of an official kit's `.cf-studio-kit.toml`, as written, when the
-/// catalogue offers it from that repository at that commit.
+/// catalogue offers it as the official shelf Studio ships pins it: from that
+/// repository, at that commit.
 pub fn official_manifest_text(kit: &KitDescriptor) -> Option<&'static str> {
-    MANIFEST_COPIES
+    let pinned = super::service::shipped_official_shelf()
+        .ok()?
         .iter()
-        .find(|copy| {
-            copy.slug == kit.slug
-                && copy.commit == kit.default_version
-                && same_repository(copy.repository_url, &kit.repository_url)
-        })
-        .map(|copy| copy.body)
+        .find(|pinned| pinned.slug == kit.slug)?;
+    if pinned.default_version != kit.default_version
+        || !same_repository(&pinned.repository_url, &kit.repository_url)
+    {
+        return None;
+    }
+    official_manifest_copies()
+        .iter()
+        .find(|(slug, _)| *slug == kit.slug)
+        .map(|(_, body)| *body)
+}
+
+/// [`OFFICIAL_MANIFEST_COPIES`], or a test's fake shelf's copies
+/// (`kit_registry::testing::fake_kits`).
+fn official_manifest_copies() -> &'static [(&'static str, &'static str)] {
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return set.official_copies;
+    }
+    OFFICIAL_MANIFEST_COPIES
 }
 
 /// The material and artifact kinds of kit `slug` in a `.cf-studio-kit.toml`
-/// (a single- or multi-kit manifest), read line by line as the catalogue
-/// reads its kits (`components_catalog::repo_enrich::manifest_kits`). `None`
+/// (a single- or multi-kit manifest), read line by line as the Components
+/// kit's catalogue reads its kits (`repo_enrich::manifest_kits` in
+/// `kits/components/backend/src/components_catalog/`). `None`
 /// when the manifest has no such kit.
 ///
 /// A resource is material at its `install_path`; the kinds are the keys of

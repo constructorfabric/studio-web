@@ -1,0 +1,17 @@
+{
+  "name": "@constructor-studio/project-git-shell",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The project-git kit's part in the shell: a project's clone status for the editor's loader, filling the shell's ports. The shell runs src/index.ts at start; it is not a micro-frontend.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@constructor-studio/shell-sdk": "0.2.0",
+    "@gears-frontx/react": "0.2.0-alpha.15"
+  }
+}

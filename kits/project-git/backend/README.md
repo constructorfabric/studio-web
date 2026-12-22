@@ -23,9 +23,9 @@ is what you need to work in the directory.
   the component registry listens) and the installation-wide request check
   (`gate::gate_api`).
 - The re-sync is an `artifact.ingest` run of the kit's other gear,
-  artifact-ingest, still a module of the core's crate: `ingest.rs` mirrors
-  its payload, and the core's test holds the two to one JSON and one
-  partition key.
+  studio-artifact-ingest (`src/artifact_ingest/`, moved here from the core's
+  crate, #1201): the same crate, so the run's payload is that gear's own
+  type.
 - No Cargo feature and no config section.
 
 ## Working here

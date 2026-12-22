@@ -2,19 +2,20 @@
  * Search — the overlay behind the header's magnifier (`model/search.ts`).
  *
  * One box over the organization in scope: its workspaces and their projects by
- * name, as the old prototype's path-bar picker searched them, and the files,
- * issues and pull requests its sources hold, from the artifact graph's search.
+ * name, as the old prototype's path-bar picker searched them, and what its
+ * sources hold, from the kits the core's search port asks.
  * A pick goes there through the shell (a place, or a file into the project's
  * IDE) and the overlay closes; a hit that lives elsewhere opens where it came
  * from. ↑/↓ move, Enter opens, Esc closes (the shell's frame).
  *
  * Every part says what it could not do: no organization yet, workspaces that
- * could not be read, a graph that refused — never an empty list in their place.
+ * could not be read, a provider that refused — never an empty list in their place.
  *
- * The artifact graph is another kit's (project-git, ADR-0079): Search is the
- * core's and finds places without it. Where its `pull-request` type is not
- * installed the graph is not asked, and a graph that answers as absent
- * (`kitAbsent`) leaves the group out rather than showing a failure.
+ * What the sources hold is a kit's (ADR-0079): Search is the core's, names no
+ * kit, and finds places without one. It asks the core's search port once per
+ * organization which providers apply (`providers`); where none does, the
+ * group is left out and nobody is asked. A probe that could not be read hides
+ * nothing: the search itself then says what failed.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,24 +28,21 @@ import {
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   closeOverlay,
   errorMessage,
-  kitAbsent,
   openPlace,
   refusalText,
   sendToHost,
   useHostChrome,
-  useScreenAvailability,
 } from '@constructor-studio/mfe-shared';
 import { SearchApiService } from '../../api/SearchApiService';
-import { MIN_ARTIFACT_QUERY, artifactHit, matchPlaces, type ArtifactHit, type Place } from '../../model/search';
+import { MIN_ARTIFACT_QUERY, artifactHit, matchPlaces, type ArtifactHit, type Place, type SearchFound } from '../../model/search';
 import { useSearchTranslations } from '../../i18n';
 import styles from './SearchScreen.module.css';
 
 const DEBOUNCE_MS = 250;
 /** Workspaces whose projects are read; more is a large organization, said as such. */
 const WORKSPACES_READ = 40;
-/** The artifact graph's kit, and the type that says it is installed (ADR-0071 §5). */
-const GRAPH_KIT = 'project-git';
-const PULL_REQUEST_TYPE = 'gts.cf.studio.domain.pull_request.v1~';
+/** Hits each provider answers. */
+const HITS = 20;
 
 const idOf = (value: unknown): string | null =>
   value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string'
@@ -59,10 +57,8 @@ type PlacesState = { state: 'loading' } | { state: 'ready'; places: Place[]; par
 type HitsState =
   | { state: 'idle' }
   | { state: 'loading'; query: string }
-  | { state: 'ready'; query: string; hits: ArtifactHit[] }
-  | { state: 'failed'; query: string; error: string }
-  /** The graph's kit is not here: no group at all. */
-  | { state: 'absent' };
+  | { state: 'ready'; query: string; hits: ArtifactHit[]; unread: string[] }
+  | { state: 'failed'; query: string; error: string };
 
 type Row = { key: string; place?: Place; hit?: ArtifactHit };
 
@@ -71,7 +67,6 @@ export const SearchScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }) =
   const { containerRef, dataTheme } = useHostChrome();
   const organization = useSharedProperty(STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION, { bridge });
   const workspace = useSharedProperty(STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE, { bridge });
-  const graphHere = useScreenAvailability({ bridge }).type(PULL_REQUEST_TYPE);
   const orgId = idOf(organization);
   const workspaceId = idOf(workspace);
   const [query, setQuery] = useState('');
@@ -134,33 +129,58 @@ export const SearchScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }) =
     };
   }, [orgId]);
 
+  // Which providers apply to the organization: none, and the group is left out. A probe that failed hides nothing.
+  const [probe, setProbe] = useState<{ org: string; searched: boolean } | null>(null);
+  useEffect(() => {
+    if (!orgId) return;
+    let alive = true;
+    apiRegistry
+      .getService(SearchApiService)
+      .found({ organizationId: orgId })
+      .fetch({ staleTime: 0 })
+      .then(
+        (answer: SearchFound | undefined) => answer?.providers?.length ?? 0,
+        () => 1
+      )
+      .then((count: number) => {
+        if (alive) setProbe({ org: orgId, searched: count > 0 });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [orgId]);
+  const providersHere = probe !== null && probe.org === orgId && probe.searched;
+
   const places: PlacesState = useMemo(
     () => (placesRead && placesRead.org === orgId ? placesRead : { state: 'loading' }),
     [placesRead, orgId]
   );
 
-  // The graph, asked once the person stops typing.
+  // The kits, asked once the person stops typing.
   const trimmed = query.trim();
   useEffect(() => {
-    if (trimmed.length < MIN_ARTIFACT_QUERY || !graphHere) return;
+    if (trimmed.length < MIN_ARTIFACT_QUERY || !providersHere || !orgId) return;
     let alive = true;
     const timer = window.setTimeout(() => {
       if (!alive) return;
       setHits({ state: 'loading', query: trimmed });
       apiRegistry
         .getService(SearchApiService)
-        .artifacts.fetch({ text: trimmed, limit: 20 })
+        .found({ organizationId: orgId, text: trimmed, limit: HITS })
+        .fetch({ staleTime: 0 })
         .then(
-          (answer) => {
-            if (alive) setHits({ state: 'ready', query: trimmed, hits: (answer?.nodes ?? []).map((n) => artifactHit(n, { workspaceId })) });
+          (answer: SearchFound | undefined) => {
+            if (!alive) return;
+            const found = (answer?.items ?? []).map((hit) => artifactHit(hit, { workspaceId }));
+            const unread = answer?.unread ?? [];
+            setHits(
+              found.length === 0 && unread.length > 0
+                ? { state: 'failed', query: trimmed, error: unread.join('; ') }
+                : { state: 'ready', query: trimmed, hits: found, unread }
+            );
           },
           (e: unknown) => {
-            if (!alive) return;
-            setHits(
-              kitAbsent(e, { kit: GRAPH_KIT })
-                ? { state: 'absent' }
-                : { state: 'failed', query: trimmed, error: refusalText(e) ?? errorMessage(e) }
-            );
+            if (alive) setHits({ state: 'failed', query: trimmed, error: refusalText(e) ?? errorMessage(e) });
           }
         );
     }, DEBOUNCE_MS);
@@ -168,8 +188,7 @@ export const SearchScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }) =
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [trimmed, workspaceId, graphHere]);
-  const graphShown = graphHere && hits.state !== 'absent';
+  }, [trimmed, workspaceId, providersHere, orgId]);
 
   const matchedPlaces = useMemo(
     () => (places.state === 'ready' ? matchPlaces(trimmed, places.places) : []),
@@ -230,6 +249,12 @@ export const SearchScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }) =
 
   const placeLabel = (place: Place) =>
     place.kind === 'project' ? t('in_workspace', { workspace: place.workspaceName }) : t('kind_workspace');
+  /** The port's word for what a hit is, translated; a word this screen has no translation for reads as something found. */
+  const kindLabel = (hit: ArtifactHit) => {
+    const key = `kind_${hit.kind}`;
+    const label = t(key);
+    return label === key ? t('kind_other') : label;
+  };
   const hitAction = (hit: ArtifactHit) =>
     hit.opens === 'editor' ? t('open_editor') : hit.opens === 'project' ? t('open_project') : t('open_link');
 
@@ -300,7 +325,7 @@ export const SearchScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }) =
               </p>
             )}
           </section>
-          {graphShown && (
+          {providersHere && (
           <section data-artifacts>
             <h3 className={styles.group}>{t('group_artifacts')}</h3>
             {trimmed.length < MIN_ARTIFACT_QUERY ? (
@@ -319,8 +344,13 @@ export const SearchScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }) =
               <ul className={styles.list}>
                 {shownHits
                   .filter((hit) => hit.opens !== 'none')
-                  .map((hit) => rowButton({ key: `hit:${hit.id}`, hit }, hit.title, `${t(`kind_${hit.kind}`)}${hit.detail ? ` · ${hit.detail}` : ''}`, hitAction(hit)))}
+                  .map((hit) => rowButton({ key: `hit:${hit.id}`, hit }, hit.title, `${kindLabel(hit)}${hit.detail ? ` · ${hit.detail}` : ''}`, hitAction(hit)))}
               </ul>
+            )}
+            {hits.state === 'ready' && hits.query === trimmed && hits.unread.length > 0 && (
+              <p className={styles.error} role="alert" data-artifacts-failed>
+                {t('artifacts_failed', { error: hits.unread.join('; ') })}
+              </p>
             )}
           </section>
           )}

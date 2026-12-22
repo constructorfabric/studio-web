@@ -224,7 +224,8 @@ pub fn describe(linked: &[Linked]) -> Vec<Described> {
 }
 
 /// The cargo features this binary was built with, of the ones that change
-/// what is linked.
+/// what is linked: the core's own, then those of the kits' crates, as each
+/// registers them (`studio_kit_ports::composition::LinkedFeature`), sorted.
 pub fn features() -> Vec<String> {
     let mut out = Vec::new();
     if cfg!(feature = "llm") {
@@ -233,12 +234,11 @@ pub fn features() -> Vec<String> {
     if cfg!(feature = "graph") {
         out.push("graph".to_owned());
     }
-    if cfg!(feature = "theia-bridge") {
-        out.push("theia-bridge".to_owned());
-    }
-    if cfg!(feature = "theia-event-broker") {
-        out.push("theia-event-broker".to_owned());
-    }
+    let kits: BTreeSet<&str> = inventory::iter::<studio_kit_ports::composition::LinkedFeature>
+        .into_iter()
+        .map(|f| f.0)
+        .collect();
+    out.extend(kits.into_iter().map(str::to_owned));
     out
 }
 
@@ -358,12 +358,12 @@ mod tests {
 
     #[test]
     fn a_gear_says_which_studio_gears_it_uses_and_how() {
-        // Read from the code: the documents gear writes to the artifact
-        // graph through the artifact-ingest gear's `port`.
-        let uses = uses_of("studio-documents");
-        let ingest = uses.iter().find(|u| u.gear == "studio-artifact-ingest");
+        // Read from the code: the organizations gear keeps a new project's
+        // object in the model through the domain-model gear's `port`.
+        let uses = uses_of("studio-organizations");
+        let model = uses.iter().find(|u| u.gear == "studio-domain-model");
         assert!(
-            ingest.is_some_and(|u| u.items.iter().any(|i| i == "port")),
+            model.is_some_and(|u| u.items.iter().any(|i| i == "port")),
             "{uses:?}"
         );
         assert!(
@@ -372,7 +372,7 @@ mod tests {
         );
         assert!(
             uses.iter()
-                .all(|u| u.gear.starts_with("studio-") && u.gear != "studio-documents")
+                .all(|u| u.gear.starts_with("studio-") && u.gear != "studio-organizations")
         );
         assert!(uses_of("account-management").is_empty());
     }

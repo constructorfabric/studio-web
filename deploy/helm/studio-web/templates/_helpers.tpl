@@ -51,6 +51,35 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- .Values.specGraph.gatewayUrl | default (printf "http://%s-backend/cf" (include "studio-web.fullname" .)) | trimSuffix "/" -}}
 {{- end -}}
 
+{{/*
+STUDIO_LLM_GATEWAYS' JSON: backend.llmGateways, each entry's baseUrl replaced
+by backend.llmGatewayBaseUrls.<its id> when that is set (an address the deploy
+supplies rather than a values file).
+*/}}
+{{- define "studio-web.llmGateways" -}}
+{{- $urls := .Values.backend.llmGatewayBaseUrls | default dict -}}
+{{- $out := list -}}
+{{- range .Values.backend.llmGateways -}}
+{{- $entry := deepCopy . -}}
+{{- with get $urls (toString $entry.id) -}}
+{{- $_ := set $entry "baseUrl" . -}}
+{{- end -}}
+{{- $out = append $out $entry -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
+{{/* The namespace kit gears run in, beside Studio's (backend.kitGears.namespace; ADR-0077
+     Amendment 2, decision 8). */}}
+{{- define "studio-web.kitGearsNamespace" -}}
+{{- .Values.backend.kitGears.namespace | default (printf "%s-kits" .Release.Namespace) -}}
+{{- end -}}
+
+{{/* The audience of the platform plane's ServiceAccount tokens (backend.kitGears.audience). */}}
+{{- define "studio-web.kitGearsAudience" -}}
+{{- .Values.backend.kitGears.audience | default (printf "%s-platform-plane" .Release.Namespace) -}}
+{{- end -}}
+
 {{/* Keycloak's token endpoint of the realm, for the spec-graph service's own token: this release's
      Keycloak inside the cluster when it runs one, else the public host. */}}
 {{- define "studio-web.specGraphTokenUrl" -}}

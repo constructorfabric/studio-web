@@ -319,15 +319,20 @@ mod tests {
 
     #[test]
     fn adoption_reads_the_token_from_the_env_the_runtime_names() {
+        use crate::ide_runtime::testing;
+
         let env = [
-            ("STUDIO_THEIA_S2S_TOKEN", "v1-token"),
+            ("FAKE_V1_TOKEN", "v1-token"),
             ("STUDIO_IDE_CONTROL_TOKEN", "v2-token"),
         ];
         let lookup = |name: &str| env.iter().find(|(k, _)| *k == name).map(|(_, v)| *v);
         // No label: the session predates it and is the default runtime's,
-        // whose token env comes first.
+        // whose own token env comes first.
         assert_eq!(adopted_control_token(None, lookup), "v1-token");
-        assert_eq!(adopted_control_token(Some("vscode"), lookup), "v2-token");
+        assert_eq!(
+            adopted_control_token(Some(testing::MINIMAL), lookup),
+            "v2-token"
+        );
         // A runtime this build no longer has: nothing could speak to it.
         assert_eq!(adopted_control_token(Some("emacs"), lookup), "");
         // A v2-only session of the default runtime still keeps its bridge.

@@ -173,7 +173,7 @@ A second, unrelated transport to §1–§5: the **portal page** talking to the
 **IDE page** it embeds as an iframe (a "Space"). No backend hop, no S2S token —
 `window.postMessage` between two browser windows, origin-checked on both ends
 (`theia/studio/src/browser/portal-bridge-contribution.ts` in the IDE; the
-portal's IDE kit, `studio-frontend/src-app/kits/ide/frameBridge.ts`).
+portal's IDE kit, `kits/ide/shell/src/frameBridge.ts`).
 Present because some things are properties of the *running UI*, not of the
 workspace: the theme, the editor that is open, the dirty count.
 

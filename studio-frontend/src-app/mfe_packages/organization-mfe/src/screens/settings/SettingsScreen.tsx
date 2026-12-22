@@ -27,7 +27,7 @@ import { DeleteTenantDialog } from '@constructor-studio/mfe-shared/page';
 import { OrganizationSettingsApiService } from '../../api/OrganizationSettingsApiService';
 import { ConfirmDialog, NameDialog, errText } from '../../components/dialogs';
 import { useSettingsTranslations } from '../../i18n';
-import { ADMIN_LINKS, LOGO_TYPES, base64Of, ciNameKey, ciRow, heldBy, logoProblem, logoSrc, modeAction } from './model';
+import { ADMIN_LINKS, LOGO_TYPES, base64Of, ciName, ciRow, heldBy, logoProblem, logoSrc, modeAction } from './model';
 import styles from './SettingsScreen.module.css';
 
 type Text = ReturnType<typeof useSettingsTranslations>['t'];
@@ -309,10 +309,11 @@ const OrganizationSettings: React.FC<{ org: OrganizationRef; t: Text }> = ({ org
 OrganizationSettings.displayName = 'OrganizationSettings';
 
 /**
- * The organization's CI (ADR-0090 §3): Studio's own CI on Kubernetes, or Gitea
- * Actions where the Gitea kit applies to the organization. The backend says
- * who may choose (an administrator of its builds, a platform administrator)
- * and which kit a choice needs; a refusal is shown in its words. The same as
+ * The organization's CI (ADR-0090 §3): Studio's own CI on Kubernetes, or a CI
+ * a kit brings, where that kit applies to the organization. The backend says
+ * which CIs there are and what each is called, who may choose (an
+ * administrator of its builds, a platform administrator) and which kit a
+ * choice needs; a refusal is shown in its words. The same as
  * the MCP tools `organization_ci` and `organization_ci_set`.
  */
 const CiControl: React.FC<{ orgId: string; t: Text }> = ({ orgId, t }) => {
@@ -320,10 +321,7 @@ const CiControl: React.FC<{ orgId: string; t: Text }> = ({ orgId, t }) => {
   const ci = useApiQuery(settings.ci({ orgId }), { staleTime: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const name = (value: string) => {
-    const key = ciNameKey(value);
-    return key ? t(key) : value;
-  };
+  const name = (value: string) => ciName(value, ci.data?.options ?? [], t('ci_studio'));
 
   const choose = async (value: string) => {
     setBusy(true);

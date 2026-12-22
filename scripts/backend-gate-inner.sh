@@ -42,10 +42,13 @@ run() {
 # cargo's build-directory lock.
 clippy=(env CARGO_TARGET_DIR=target/clippy cargo clippy --locked --all-targets --features "$GATE_FEATURES" -- -D warnings)
 # Then the kits' ports and a kit's own crate (#1158): path dependencies whose
-# tests `cargo test` alone does not run. delivery-kit and audit-kit are tested
-# beside this crate: their store tests' `test-support` comes from this crate's
-# dev-dependencies, which only that invocation unifies.
-test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" -p cf-studio-backend -p ide-kit -p delivery-kit -p audit-kit "$@" && cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p project-specs-kit -p org-costs-kit -p org-reports-kit -p project-git-kit -p gitea-kit -p spec-mapping-kit' gate-test "$@")
+# tests `cargo test` alone does not run. delivery-kit, audit-kit,
+# project-git-kit, project-specs-kit, project-product-kit, the ports,
+# project-lifecycle-kit and quotas-kit are tested beside this crate: their `test-support`,
+# `remote` and `remote-tests` come from this crate's dev-dependencies, which
+# only that invocation unifies. constructor-research-e2e (the delivery kit's
+# Research client against the emulator) too, so both kits build once.
+test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" -p cf-studio-backend -p ide-kit -p delivery-kit -p constructor-research-e2e -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit -p studio-kit-ports -p project-lifecycle-kit -p quotas-kit "$@" && cargo test --locked -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit -p catalog-graph' gate-test "$@")
 build=(cargo test --locked --features "$GATE_FEATURES" --no-run "$@")
 
 if [ -n "${GATE_RAW:-}" ]; then

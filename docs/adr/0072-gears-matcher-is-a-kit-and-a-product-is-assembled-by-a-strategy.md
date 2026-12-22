@@ -100,6 +100,8 @@ A fourteenth built-in kit, `gears-matcher` ("Gears matcher"):
 - **Screens**, the second entry of `product-mfe`: Project › Gear match (`/gear-match`,
   until now a section of Project › Product) and Organization › Gears matcher
   (`/gears-matcher`), the service's state and the organization's default strategy.
+  Since #1201 they are the kit's own MFE, `gears-matcher-mfe` in
+  `kits/gears-matcher/mfe` (studio-kits.md §3.24), with the same extensions.
 - **Claims** (ADR-0071 §2) on `studio-product`: the MCP tools `project_gear_match` and
   `project_gear_match_report`; the write routes `POST gear-matches`,
   `POST gear-matches/{match_id}/cancel`, `PUT gear-match-decisions`,

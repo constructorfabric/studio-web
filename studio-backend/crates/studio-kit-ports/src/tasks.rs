@@ -36,6 +36,8 @@ use toolkit_security::SecurityContext;
 use tracing::info;
 use uuid::Uuid;
 
+use crate::reach::Reached;
+
 /// What a handler did with a task.
 #[derive(Debug, Clone)]
 pub enum TaskOutcome {
@@ -106,6 +108,12 @@ pub struct TaskContext {
     /// reaching `studio-connector`, a delivery reaching the notifier. The
     /// retention sweep touches only its own tables, so nothing reads it yet.
     pub security: SecurityContext,
+    /// The core's proof of the run's tenant, its worker acting there, and of
+    /// who asked for the run ([`crate::reach::RunReach`]): what a handler
+    /// hands a port that acts in a tenant, and asks the core with for any
+    /// other tenant ([`crate::reach::reach_for_run`]). Made by the
+    /// dispatcher; `None` in a test's context.
+    pub reach: Option<crate::reach::RunReach>,
     /// Cancelled when somebody asked the run to stop, and when the process is
     /// shutting down. **Cooperative**: a handler that never checks it cannot be
     /// stopped, and cancellation will report as a request that was not honoured.
@@ -212,6 +220,7 @@ impl TaskContext {
             attempt: 1,
             recorded: None,
             security,
+            reach: None,
             cancel: CancellationToken::new(),
             progress: Arc::new(Nowhere),
         }
@@ -309,6 +318,11 @@ pub struct EndedByQueue<'a> {
     pub reason: &'a str,
     /// The worker's identity in the run's tenant.
     pub security: &'a SecurityContext,
+    /// The core's proof of the run's tenant as its worker reaches it: what
+    /// the handler records the ending on (`records::KitRecords` and the
+    /// like), as a run does on `RunReach::home`. `None` when the core could
+    /// not make one.
+    pub reach: Option<&'a crate::reach::Reached>,
 }
 
 /// One kind of background work.
@@ -337,6 +351,15 @@ pub trait TaskHandler: Send + Sync + 'static {
     /// slow down about.
     fn max_attempts(&self) -> i16 {
         DEFAULT_MAX_ATTEMPTS
+    }
+
+    /// Whether its runs take a queue partition of their own instead of the
+    /// one their key hashes to: work that is long and about a whole tenant
+    /// rather than one thing in it (a component catalog sync), so that it
+    /// holds up nothing but itself. A partition runs one thing at a time;
+    /// every solo type shares the one partition kept for them.
+    fn solo(&self) -> bool {
+        false
     }
 
     /// The queue ended a run of this type without this handler saying how
@@ -436,6 +459,26 @@ pub struct NewRun<'a> {
     pub notify_workspace_id: Option<Uuid>,
 }
 
+impl NewRun<'_> {
+    /// Whether this run may be queued on `reached`: only in the tenant it
+    /// proves. A kit queues work only where the core showed its caller (or
+    /// its run) reaches (ADR-0079 Amendment 3); every queue refuses the rest
+    /// with this answer.
+    pub fn within(&self, reached: &Reached) -> anyhow::Result<()> {
+        if self.tenant == reached.tenant() {
+            Ok(())
+        } else {
+            Err(anyhow::anyhow!(
+                "a run of '{}' in tenant {} cannot be queued on the proof of tenant {}: \
+                 work is queued only in a tenant its caller reaches",
+                self.task_type,
+                self.tenant,
+                reached.tenant()
+            ))
+        }
+    }
+}
+
 /// ClientHub key under which the queue is published for other gears.
 ///
 /// Not a plugin — nothing selects between implementations — so, like
@@ -445,41 +488,50 @@ pub const TASK_QUEUE_INSTANCE_ID: &str = "cf.studio._.task_queue.v1~";
 
 /// Enqueuing, for gears that produce work — including `studio-scheduler`.
 ///
-/// Deliberately one method. A consumer may add work; reading, cancelling and
-/// retrying runs belong to the operator's REST surface, not to a gear-to-gear
-/// interface.
+/// Every call acts in one tenant on the core's proof of it ([`Reached`],
+/// ADR-0079 Amendment 3): a run is queued only in the tenant proven, and a
+/// run is read, stopped or retried by its id only within it -- a run of
+/// another tenant answers as one that is not there. A route hands on the
+/// proof it acts on; a run hands on its own
+/// ([`crate::reach::RunReach::home`]) or the core's proof of another tenant
+/// for it ([`crate::reach::reach_for_run`]).
 #[async_trait]
 pub trait TaskQueue: Send + Sync + 'static {
-    /// Record and queue one run, returning its id.
-    async fn enqueue(&self, ctx: &SecurityContext, run: NewRun<'_>) -> anyhow::Result<Uuid>;
+    /// Record and queue one run in `run.tenant`, returning its id, asked for
+    /// by `reached`'s subject. Refused unless `run.tenant` is the tenant
+    /// `reached` proves ([`NewRun::within`]).
+    async fn enqueue(&self, reached: &Reached, run: NewRun<'_>) -> anyhow::Result<Uuid>;
 
-    /// One run, as another gear sees it — or `None` if it is gone.
+    /// One run of the tenant `reached` proves, as another gear sees it — or
+    /// `None` if it is gone, or is another tenant's.
     ///
     /// Here because a consumer that owns a task type has to answer for it: a
     /// scheduler's `forbid` policy is a statement about the run it produced
     /// last time, and a gear that kept its own poll endpoint has to serve it
     /// from the run rather than from a second copy of the truth.
-    async fn run(&self, tenant: Uuid, run: Uuid) -> anyhow::Result<Option<RunView>>;
+    async fn run(&self, reached: &Reached, run: Uuid) -> anyhow::Result<Option<RunView>>;
 
-    /// Ask a run to stop, for a `replace` policy. Cooperative, like the REST
-    /// verb it mirrors: it records the request and returns.
-    async fn request_cancel(&self, tenant: Uuid, run: Uuid) -> anyhow::Result<()>;
+    /// Ask a run of the tenant `reached` proves to stop, for a `replace`
+    /// policy. Cooperative, like the REST verb it mirrors: it records the
+    /// request and returns.
+    async fn request_cancel(&self, reached: &Reached, run: Uuid) -> anyhow::Result<()>;
 
     /// Put a failed or cancelled run back on the queue, as
     /// `POST /runs/{id}/retry` does: for a gear whose caller asked for the
     /// same work again (the same idempotency key) after it gave up. The run
     /// keeps its recorded result, so a handler that records its steps
-    /// continues where it stopped.
-    async fn retry(&self, _tenant: Uuid, _run: Uuid) -> anyhow::Result<()> {
+    /// continues where it stopped. Only a run of the tenant `reached` proves.
+    async fn retry(&self, _reached: &Reached, _run: Uuid) -> anyhow::Result<()> {
         Err(anyhow::anyhow!("this queue cannot retry a run"))
     }
 
-    /// The run of `tenant` enqueued under `idempotency_key`, with its id:
-    /// how a gear that keyed its run by its own record's id finds the run
-    /// again (a build record says `running`; is its run still going?).
+    /// The run of the tenant `reached` proves enqueued under
+    /// `idempotency_key`, with its id: how a gear that keyed its run by its
+    /// own record's id finds the run again (a build record says `running`;
+    /// is its run still going?).
     async fn run_by_key(
         &self,
-        _tenant: Uuid,
+        _reached: &Reached,
         _idempotency_key: &str,
     ) -> anyhow::Result<Option<KeyedRun>> {
         Ok(None)
@@ -489,22 +541,22 @@ pub trait TaskQueue: Send + Sync + 'static {
 /// The newest runs of a tenant, for a gear that summarizes what broke.
 ///
 /// Separate from [`TaskQueue`] because it reads rather than adds work, and is
-/// asked by a gear composing an overview for somebody who has already been
-/// shown to reach the tenant (the organization's overview walks its tree).
+/// asked by a gear composing an overview for somebody the core has shown to
+/// reach the tenant: the proof ([`Reached`]) is the tenant read (the
+/// organization's overview walks its tree, one proof per tenant).
 /// The runs themselves stay this gear's; the consumer gets what each did.
 #[async_trait]
 pub trait RecentRuns: Send + Sync + 'static {
-    /// Up to `limit` runs of `tenant`, newest first.
-    async fn recent_runs(&self, tenant: Uuid, limit: u64) -> anyhow::Result<Vec<RunSummary>>;
+    /// Up to `limit` runs of the tenant `reached` proves, newest first.
+    async fn recent_runs(&self, reached: &Reached, limit: u64) -> anyhow::Result<Vec<RunSummary>>;
 
-    /// One page (`offset`, up to `limit`) of the runs of one task type in
-    /// `tenant`, newest first, with what each ended with, and how many runs of
-    /// that type the tenant has in all: for the gear that owns the task type
-    /// and lists its own work (the vendor's snapshots). The caller has already
-    /// been shown to reach `tenant`.
+    /// One page (`offset`, up to `limit`) of the runs of one task type in the
+    /// tenant `reached` proves, newest first, with what each ended with, and
+    /// how many runs of that type the tenant has in all: for the gear that
+    /// owns the task type and lists its own work (the vendor's snapshots).
     async fn runs_of_type(
         &self,
-        tenant: Uuid,
+        reached: &Reached,
         task_type: &str,
         offset: u64,
         limit: u64,
@@ -615,8 +667,22 @@ impl RunState {
 // What a gear may do with schedules, in-process: find the one it keeps, and
 // make sure it exists at the expression and enabled state it wants.
 // Schedules are platform-level: a gear that keeps one for an organization
-// names the organization in the payload, and that gear writes it. Published
-// on the ClientHub by the core's studio-scheduler.
+// names the organization in the payload, under SCHEDULE_TENANT_KEY, and that
+// gear writes it. Published on the ClientHub by the core's studio-scheduler.
+
+/// The payload field a schedule kept for a tenant names it under: what
+/// [`Schedules::find`] answers by, on the proof of that tenant.
+pub const SCHEDULE_TENANT_KEY: &str = "organization_id";
+
+/// Whether a schedule's `payload` names `tenant` as the tenant it is kept for
+/// ([`SCHEDULE_TENANT_KEY`]).
+pub fn kept_for(payload: &Value, tenant: Uuid) -> bool {
+    payload
+        .get(SCHEDULE_TENANT_KEY)
+        .and_then(Value::as_str)
+        .and_then(|t| Uuid::parse_str(t).ok())
+        == Some(tenant)
+}
 
 /// A schedule, as the gear that keeps it sees it.
 #[derive(Clone, Debug, PartialEq)]
@@ -642,18 +708,24 @@ pub struct ScheduleSpec {
 
 #[async_trait]
 pub trait Schedules: Send + Sync {
-    /// The schedule of this task type whose payload holds every field of
-    /// `matching` with the same value.
-    async fn find(&self, task_type: &str, matching: &Value)
-    -> anyhow::Result<Option<ScheduleView>>;
+    /// The schedule of this task type kept for the tenant `reached` proves
+    /// ([`kept_for`]) whose payload holds every field of `matching` with the
+    /// same value. Another tenant's schedule is not found.
+    async fn find(
+        &self,
+        reached: &Reached,
+        task_type: &str,
+        matching: &Value,
+    ) -> anyhow::Result<Option<ScheduleView>>;
 
     /// Create it, or bring the one `find` answers to this expression and
-    /// enabled state.
-    async fn ensure(
-        &self,
-        ctx: &SecurityContext,
-        spec: ScheduleSpec,
-    ) -> anyhow::Result<ScheduleView>;
+    /// enabled state, as the subject `reached` proves. The schedule is kept
+    /// for the tenant proven: its payload names that tenant under
+    /// [`SCHEDULE_TENANT_KEY`], and a payload naming another is refused, so
+    /// the tenant its runs are handed to ([`crate::reach::RunReach::kept_for`])
+    /// is one the caller reaches. Only a proof of the platform's root keeps
+    /// a schedule whose payload names no tenant: the platform's own.
+    async fn ensure(&self, reached: &Reached, spec: ScheduleSpec) -> anyhow::Result<ScheduleView>;
 }
 
 /// Whether `payload` holds every field of `matching`.

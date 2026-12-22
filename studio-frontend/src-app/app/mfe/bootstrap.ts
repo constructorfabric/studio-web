@@ -60,7 +60,8 @@ import {
   STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
-  STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
   STUDIO_SHARED_PROPERTY_LIVE_EVENT,
   STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
   STUDIO_SHARED_PROPERTY_UI_PREFERENCES,
@@ -513,10 +514,47 @@ function hostOwnsDomain(registry: MfeRegistry, domainId: string): boolean {
   return registry.getDomain(domainId) !== undefined;
 }
 
+/**
+ * The names an editor's tab holds, for a kit bundle built before the tab
+ * could claim them (`presentation.holds`) and before the editor's frame
+ * property had its neutral id (2026-12-22). Such a bundle's frame entry
+ * names the property by its old id, which was the IDE kit's own, and its
+ * project tab claims nothing; the Overview's Open IDE then found the tab by
+ * that kit's slug, which is what the kit's manifest claims now. So a project
+ * screen of such an entry is read as holding its kit's slug, and an older
+ * IDE bundle keeps Open IDE without the shell naming the kit. A screen that
+ * claims names keeps its own. Nothing else is inferred: a bundle of that age
+ * that held a step or signal (`findings`) claims it only once rebuilt.
+ */
+export function withLegacyEditorClaims(config: MfeManifestConfig): MfeManifestConfig {
+  const legacy = new Set(
+    config.entries
+      .filter((entry) => (entry as { urlProperty?: unknown }).urlProperty === STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY)
+      .map((entry) => entry.id)
+  );
+  if (legacy.size === 0 || !config.extensions) return config;
+  return {
+    ...config,
+    extensions: config.extensions.map((extension) => {
+      const presentation = (extension as { presentation?: Record<string, unknown> }).presentation;
+      const kit = presentation?.kit;
+      const claims =
+        legacy.has(extension.entry) &&
+        extension.domain === screenDomain.id &&
+        presentation?.level === 'project' &&
+        presentation.holds === undefined &&
+        typeof kit === 'string' &&
+        kit !== '';
+      return claims ? ({ ...extension, presentation: { ...presentation, holds: [kit] } } as Extension) : extension;
+    }),
+  };
+}
+
 export async function registerMfePackage(
   registry: MfeRegistry,
-  config: MfeManifestConfig,
+  given: MfeManifestConfig,
 ): Promise<void> {
+  const config = withLegacyEditorClaims(given);
   if (config.schemas) {
     registerScopedSchemas(registry, config.schemas, collectDeclaredActionIds(config.entries));
   }
@@ -601,7 +639,9 @@ export function buildStudioScreenDomain(): ExtensionDomain {
       STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
       STUDIO_SHARED_PROPERTY_CONTEXT_ARTIFACT,
       STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
-      STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+      STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
+      // A kit bundle built before the editor's property had its id names this one.
+      STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
       STUDIO_SHARED_PROPERTY_LIVE_EVENT,
       STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
     ],

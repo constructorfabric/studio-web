@@ -399,8 +399,9 @@ and conformance cards.
 
 ## Traceability
 
-- Today's kit: `studio-backend/src/kit_registry/builtin/project-tests.kit.json`,
-  `studio-frontend/src-app/mfe_packages/tests-mfe/`.
+- Today's kit: `kits/project-tests/kit.json`, `kits/project-tests/mfe/`
+  (`tests-mfe`; until #1201 `studio-backend/src/kit_registry/builtin/` and
+  `studio-frontend/src-app/mfe_packages/`).
 - The patterns reused: `studio-backend/src/environments/build_recipe.rs`
   (derived plan), `environments/build.rs` (Job, watch, tokens' lifetime),
   `environments/workflow.rs` (a generated workflow), `artifact_ingest/builds`

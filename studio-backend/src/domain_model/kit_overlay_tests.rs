@@ -97,8 +97,9 @@ fn prop<'a>(o: &'a Ontology, entity: &str, name: &str) -> Option<&'a Value> {
         .find(|p| p["name"] == name)
 }
 
-const SLUG: &str = "project-lifecycle";
-const TYPE: &str = "project-lifecycle-phase";
+/// A fixture kit's slug, and its type's entity: `<slug>-<name>`.
+const SLUG: &str = "fx-phases";
+const TYPE: &str = "fx-phases-phase";
 
 #[test]
 fn installing_adds_what_the_overlay_says_marked_with_the_kit() {
@@ -111,10 +112,7 @@ fn installing_adds_what_the_overlay_says_marked_with_the_kit() {
     assert_eq!(t["meta"]["origin"], "kit");
     assert_eq!(t["meta"]["kit"], SLUG);
     assert_eq!(t["meta"]["kit_version"], "1.0.0");
-    assert_eq!(
-        t["meta"]["gts"],
-        "gts.cf.studio.kit.project_lifecycle.phase.v1~"
-    );
+    assert_eq!(t["meta"]["gts"], "gts.cf.studio.kit.fx_phases.phase.v1~");
     assert_eq!(prop(&o, TYPE, "order").unwrap()["kit"], SLUG);
 
     let phase = prop(&o, "project", "phase").unwrap();
@@ -310,25 +308,28 @@ fn a_kits_subtype_of_project_is_derived_from_projects_gts_id() {
     let typed = overlay(json!({"types": [{"name": "project", "extends": "project",
         "label": "Deal", "fields": [{"name": "deal_size", "type": "string?"}]}]}));
     assert_eq!(
-        typed.project_subtypes().first().map(|t| t.entity_id("mna")),
-        Some("mna-project".to_owned())
+        typed
+            .project_subtypes()
+            .first()
+            .map(|t| t.entity_id("fx-deal")),
+        Some("fx-deal-project".to_owned())
     );
-    sync(&mut model, "mna", "1", Some(&typed), &|_| false).unwrap();
+    sync(&mut model, "fx-deal", "1", Some(&typed), &|_| false).unwrap();
     assert!(
         model
-            .ancestors("mna-project")
+            .ancestors("fx-deal-project")
             .contains(&"project".to_owned())
     );
-    let entity = model.entity("mna-project").unwrap();
+    let entity = model.entity("fx-deal-project").unwrap();
     assert_eq!(
         entity["meta"]["gts"],
-        "gts.cf.studio.domain.project.v1~cf.studio.kit_mna.project.v1~"
+        "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_deal.project.v1~"
     );
     // It inherits what a project is and adds its own.
-    let fields = model.effective_properties("mna-project");
+    let fields = model.effective_properties("fx-deal-project");
     assert!(fields.iter().any(|p| p.name == "deal_size"));
     assert!(fields.iter().any(|p| p.declared_by == "project"));
     // A type that extends none is not a project type.
-    let plain = overlay(json!({"types": [{"name": "deal"}]}));
+    let plain = overlay(json!({"types": [{"name": "fx-item"}]}));
     assert!(plain.project_subtypes().is_empty());
 }

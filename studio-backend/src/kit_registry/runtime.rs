@@ -10,7 +10,8 @@
 //!   (whether the kit applies, the organization's model in step with its
 //!   kits, the project's own object), the ClientHub and the organization
 //!   access check. What the function registers on the hub for other gears
-//!   (a project's phase, [`super::port::ProjectPhases`]) it registers there.
+//!   (a project's phase, `studio_kit_ports::project::ProjectPhases`) it
+//!   registers there.
 //! - **in `register_rest`** it mounts the routes each started function serves
 //!   on its own router ([`mount`]), in [`KitFunction::order`], under the same
 //!   `KIT_NOT_INSTALLED` layer as studio-kits' other claimed writes.
@@ -475,7 +476,13 @@ impl port::KitObjects for PortObjects {
         let (org, at) = self.0.org_ctx(ctx, project).await.map_err(to_port)?;
         // The model may not carry the kit's types yet: make it.
         self.0.models_in_step(org).await.map_err(to_port)?;
-        Ok(Some(port::KitScope::new(kit, org, project, at)))
+        Ok(Some(port::KitScope::new(
+            crate::org_scope::voucher(),
+            kit,
+            org,
+            project,
+            at,
+        )))
     }
 
     async fn project_object(&self, scope: &port::KitScope) -> Result<Option<Value>, port::Refusal> {
@@ -550,12 +557,12 @@ impl port::KitObjects for PortObjects {
 
     async fn projects_where(
         &self,
-        ctx: &SecurityContext,
-        org: Uuid,
+        reached: &studio_kit_ports::reach::Reached,
         kit: &str,
         field: &str,
         any_of: &[String],
     ) -> Result<Option<Vec<Value>>, port::Refusal> {
+        let (ctx, org) = (reached.acting(), reached.tenant());
         if !self
             .0
             .applies_to_organization(ctx, org, kit)
@@ -596,8 +603,8 @@ impl port::ProjectAccess for PortAccess {
         &self,
         ctx: &SecurityContext,
         project: Uuid,
-    ) -> Result<SecurityContext, toolkit_canonical_errors::CanonicalError> {
-        crate::org_scope::resolve(self.0.0.as_ref(), ctx, Some(project)).await
+    ) -> Result<studio_kit_ports::reach::Reached, toolkit_canonical_errors::CanonicalError> {
+        crate::org_scope::resolve_reached(self.0.0.as_ref(), ctx, project).await
     }
 }
 

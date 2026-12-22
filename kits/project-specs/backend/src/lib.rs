@@ -31,6 +31,13 @@
 //! starts, the installation's API gate, its MCP tools, the task queue, and
 //! the spec-quality port (`studio_kit_ports::spec_quality`), through which
 //! studio-documents queues a batch and a run records its verdicts.
+//!
+//! Its other gear, studio-documents ([`documents`]), moved here from the
+//! core's crate (#1201): a project's documents, their types and the project
+//! domain model read from them. It reaches the core through the ports and
+//! the kits it works with through the contracts between kits (ADR-0079
+//! Amendment 4), and does its step of a project's creation through the
+//! creation-step port (`studio_kit_ports::creation`).
 
 use studio_kit_ports::composition;
 use studio_kit_ports::mcp as mcp_port;
@@ -39,10 +46,64 @@ pub mod analysis;
 pub mod analyze_task;
 pub mod batch_task;
 pub mod config;
+pub mod documents;
 pub mod findings;
+mod flight_cache; // single-flight reads under a key, kept a few seconds
 pub mod gear;
 mod idempotency;
 mod mcp;
+mod object_store; // studio-documents' seam to the file-storage gear
+mod plural; // "1 document", "2 documents"
+#[cfg(all(test, feature = "test-support"))]
+mod test_pg; // one PostgreSQL for the documents' store tests
+
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
+}
+
+/// The core's check as a test that is not about who reaches what has it:
+/// every caller reaches every tenant, and a scope is its own organization.
+#[cfg(test)]
+pub(crate) struct ReachesEverything;
+
+#[cfg(test)]
+mod reaches_everything {
+    use studio_kit_ports::reach::{NotReached, Reached, RunReach, TenantReach};
+    use toolkit_security::SecurityContext;
+    use uuid::Uuid;
+
+    fn vouched(ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+        Reached::vouch(super::test_voucher(), ctx, tenant)
+            .map_err(|e| NotReached::Unavailable(e.to_string()))
+    }
+
+    #[async_trait::async_trait]
+    impl TenantReach for super::ReachesEverything {
+        async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+            vouched(ctx, tenant)
+        }
+
+        async fn reach_organization_of(
+            &self,
+            ctx: &SecurityContext,
+            scope: Uuid,
+        ) -> Result<Reached, NotReached> {
+            vouched(ctx, scope)
+        }
+
+        async fn reach_for_run(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+            vouched(run.home().caller(), tenant)
+        }
+    }
+}
+
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
     mcp_port::ToolSet {
@@ -76,3 +137,49 @@ inventory::submit! {
     }
 }
 inventory::submit! { composition::ApiDomain("studio-spec-quality") }
+
+/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with the kit, held here, beside their
+/// registrations, rather than in a list of every kit's in the core.
+#[cfg(test)]
+mod kit_gears_tests {
+    #[test]
+    fn the_crate_registers_its_kit_gears() {
+        let mut registered: Vec<(&str, &str)> =
+            inventory::iter::<studio_kit_ports::composition::KitGear>
+                .into_iter()
+                .map(|g| (g.gear, g.kit))
+                .collect();
+        registered.sort_unstable();
+        assert_eq!(
+            registered,
+            [
+                ("studio-documents", "project-specs"),
+                ("studio-spec-quality", "project-specs")
+            ]
+        );
+    }
+}
+
+/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
+/// and tools its gears' claims name.
+#[cfg(test)]
+mod adr_claims_tests {
+    #[test]
+    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
+        let kit: serde_json::Value =
+            serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
+        let claimed = |key: &str| -> Vec<String> {
+            kit["gears"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g[key].as_array().into_iter().flatten())
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        let types = claimed("types");
+        let t = "studio-document";
+        assert!(types.iter().any(|x| x == t), "the type `{t}`: {types:?}");
+    }
+}

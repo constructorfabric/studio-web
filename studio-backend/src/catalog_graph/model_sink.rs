@@ -1,24 +1,30 @@
 //! The catalogue kept as domain objects (ADR-0066 §8a,
 //! `gears.<gear>.config.storage.catalog`).
 //!
-//! Gears, their versions and profiles, the registry with its occurrences and
-//! decisions, sources, field schemas, roadmap items and a project's product
-//! are each a model type, kept by the gear that writes them (`held_by`), so
-//! the domain query reads them beside everything else and the generic object
-//! writes refuse them. The catalogue's own relations (a gear has versions, an
-//! entry was found in a place, a decision was made about it) are model
-//! relations.
+//! Each node type a running gear registers ([`HeldNodeTypes`](studio_kit_ports::catalog_graph::HeldNodeTypes)) is a model
+//! type, kept by the gear that writes it (`held_by`), so the domain query
+//! reads it beside everything else and the generic object writes refuse it.
+//! The relations the gears register between them ([`HeldRelations`]) are
+//! model relations.
 //!
 //! The first touch of a tenant copies what the graph store held — every node
-//! and every snapshot — records it with a `sync-state` marker, and retires
-//! the graph store's copies so nothing is kept twice. Relations are not
-//! copied: nothing reads them through the store, and the next sync writes them
-//! again.
+//! and every record a gear keeps by day — records it with a `sync-state`
+//! marker, and retires the graph store's copies so nothing is kept twice.
+//! Relations are not copied: nothing reads them through the store, and the
+//! next sync writes them again. Which records a gear keeps by day, and which
+//! types a later version of the move carries that the first did not, the gear
+//! says ([`HeldMoves`]). The markers of both versions of the move
+//! (`catalog-moved-v1`, `catalog-moved-v2`) are read as they were written,
+//! and so are the ids the first one gave the records it carried.
 //!
-//! Which types are components is an organization's choice over the model's
+//! Records kept in the graph store whatever the storage ([`Kept::InGraph`])
+//! are left there: the model's store hands them to the graph store.
+//!
+//! Which types a page lists is an organization's choice over the model's
 //! types: [`CatalogSink::node_types`] answers with them.
 
 use std::collections::HashSet;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
@@ -29,133 +35,12 @@ use toolkit_security::SecurityContext;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use super::gts::{self as cgts, GtsEdge, GtsNode};
-use super::sink::{CatalogNodeView, CatalogSink, GraphNodeType};
+use super::held;
 use crate::domain_model::port::{DomainObjects, OwnedObject, TypeNeed};
-
-/// A catalogue node type, the model type it becomes, and how it is named.
-pub(crate) type ModelEntity = (&'static str, &'static str, &'static str, &'static str);
-
-/// Each catalogue node type the catalogue itself writes, the model type it
-/// becomes, and how it is named. A kit's gear that writes node types of its
-/// own names them in its [`HeldNodeTypes`] ([`types`] has both).
-const TYPES: [ModelEntity; 15] = [
-    (
-        cgts::GEAR_TYPE,
-        "gear",
-        "Gear",
-        "A gear: a published crate or one found in a repository.",
-    ),
-    (
-        cgts::CRATE_VERSION_TYPE,
-        "gear-version",
-        "Gear Version",
-        "One published version of a gear.",
-    ),
-    (
-        cgts::GEAR_PROFILE_TYPE,
-        "gear-profile",
-        "Gear Profile",
-        "What an organization says about a gear, kept apart from its source.",
-    ),
-    (
-        cgts::KIT_TYPE,
-        "catalog-kit",
-        "Catalog Kit",
-        "A set of files a project installs into its repositories.",
-    ),
-    (
-        cgts::FRONTX_TYPE,
-        "frontx-package",
-        "FrontX Package",
-        "A FrontX micro-frontend package.",
-    ),
-    (
-        cgts::SERVICE_TYPE,
-        "catalog-service",
-        "Catalog Service",
-        "A service image and its service.gdl declaration, distinct from a gear crate.",
-    ),
-    (
-        cgts::FIELD_SCHEMA_TYPE,
-        "component-field-schema",
-        "Component Field Schema",
-        "Which fields a page shows for one component type, and where each is read.",
-    ),
-    (
-        cgts::COMPONENT_SNAPSHOT_TYPE,
-        "component-snapshot",
-        "Component Snapshot",
-        "What one component's fields said on one day.",
-    ),
-    (
-        cgts::ROADMAP_ITEM_TYPE,
-        "roadmap-item",
-        "Roadmap Item",
-        "A gear on a roadmap board, planned whether or not it exists yet.",
-    ),
-    (
-        cgts::SOURCE_TYPE,
-        "catalog-source",
-        "Catalog Source",
-        "A repository an organization's catalogue reads, its ref and mode.",
-    ),
-    (
-        cgts::REGISTRY_ENTRY_TYPE,
-        "registry-entry",
-        "Registry Entry",
-        "A component of an organization's registry and where it is in its lifecycle.",
-    ),
-    (
-        cgts::OCCURRENCE_TYPE,
-        "registry-occurrence",
-        "Registry Occurrence",
-        "Where a registry entry was found: project, repository, ref, path.",
-    ),
-    (
-        cgts::REGISTRY_READ_TYPE,
-        "registry-read",
-        "Registry Read",
-        "One repository the registry walk read, and what it found unchanged.",
-    ),
-    (
-        cgts::REGISTRY_SETTINGS_TYPE,
-        "registry-settings",
-        "Registry Settings",
-        "An organization's registry settings: the projects its walk skips.",
-    ),
-    (
-        cgts::REGISTRY_DECISION_TYPE,
-        "registry-decision",
-        "Registry Decision",
-        "A decision a person made about a registry entry, and why.",
-    ),
-];
-
-/// Each catalogue relation: its type, the model relation, source, target, verb.
-const RELATIONS: [(&str, &str, &str, &str, &str); 3] = [
-    (
-        cgts::REL_HAS_VERSION,
-        "has_version",
-        "gear",
-        "gear-version",
-        "has",
-    ),
-    (
-        cgts::REL_FOUND_IN,
-        "found_in",
-        "registry-entry",
-        "registry-occurrence",
-        "found in",
-    ),
-    (
-        cgts::REL_DECIDED,
-        "decided",
-        "registry-entry",
-        "registry-decision",
-        "decided",
-    ),
-];
+use studio_kit_ports::catalog_graph::{
+    Apart, CatalogNodeView, CatalogSink, GraphNodeType, GtsEdge, GtsNode, HeldMoves, HeldRelations,
+    Kept, ModelEntity, ModelRelation, graph_node_type_id,
+};
 
 /// The catalogue's own id of a node, kept on its object.
 const CATALOG_ID: &str = "catalog_id";
@@ -174,44 +59,81 @@ fn object_id(instance_id: &str) -> String {
     format!("cat-{instance_id}")
 }
 
-/// Node types of the catalogue graph a gear other than the catalogue writes,
-/// registered by that gear (`studio-product` its two, ADR-0079 §4): the
-/// catalogue writes every type no gear registers.
-pub(crate) struct HeldNodeTypes {
-    pub gear: &'static str,
-    pub type_ids: &'static [&'static str],
-    /// The model types they become, named by the gear that writes them, so
-    /// the core names no kit's type.
-    pub entities: &'static [ModelEntity],
-}
-
-inventory::collect!(HeldNodeTypes);
-
-/// Every catalogue node type and its model type: the catalogue's own, then
-/// those the running kits' gears register.
+/// Every catalogue node type and its model type, as the running kits' gears
+/// register them (`HeldNodeTypes`): the core names none.
 fn types() -> Vec<&'static ModelEntity> {
-    TYPES
-        .iter()
-        .chain(
-            inventory::iter::<HeldNodeTypes>
-                .into_iter()
-                .filter(|h| crate::composition::contributes(h.gear))
-                .flat_map(|h| h.entities.iter()),
-        )
+    held::node_types()
+        .into_iter()
+        .filter(|h| crate::composition::contributes(h.gear))
+        .flat_map(|h| h.entities.iter())
         .collect()
 }
 
-/// Whether `gear` writes nodes of `type_id`: a gear that registered its
-/// types those, the catalogue the rest. Only those are moved and held by it.
-fn owns_type(gear: &str, type_id: &str) -> bool {
-    let mut held = inventory::iter::<HeldNodeTypes>.into_iter();
-    match inventory::iter::<HeldNodeTypes>
+/// Every relation between catalogue node types, and the model types a
+/// search reads, as the running kits' gears register them
+/// ([`HeldRelations`]).
+fn relations() -> impl Iterator<Item = &'static HeldRelations> {
+    held::relations()
         .into_iter()
-        .find(|h| h.gear == gear)
-    {
+        .filter(|h| crate::composition::contributes(h.gear))
+}
+
+fn relation_of(edge_type: &str) -> Option<&'static ModelRelation> {
+    relations()
+        .flat_map(|h| h.relations.iter())
+        .find(|r| r.0 == edge_type)
+}
+
+fn searchable(entity: &str) -> bool {
+    relations().any(|h| h.searchable.contains(&entity))
+}
+
+/// How the running kits' gears say their nodes move ([`HeldMoves`]).
+fn moves() -> impl Iterator<Item = &'static HeldMoves> {
+    held::moves()
+        .into_iter()
+        .filter(|h| crate::composition::contributes(h.gear))
+}
+
+/// The records the running gears keep by day apart from their nodes
+/// ([`Kept::Daily`]).
+fn daily() -> impl Iterator<Item = &'static Apart> {
+    moves().filter_map(|h| h.daily)
+}
+
+/// The records kept by day of `type_id`, if it is such a type.
+fn daily_of(type_id: &str) -> Option<&'static Apart> {
+    daily().find(|a| a.type_id == type_id)
+}
+
+/// Whether `gear` writes nodes of `type_id`: a gear that registered its
+/// types those, a gear that registered none the rest. Only those are moved
+/// and held by it.
+fn owns_type(gear: &str, type_id: &str) -> bool {
+    let held = held::node_types();
+    match held.iter().find(|h| h.gear == gear) {
         Some(own) => own.type_ids.contains(&type_id),
-        None => !held.any(|h| h.type_ids.contains(&type_id)),
+        None => !held.iter().any(|h| h.type_ids.contains(&type_id)),
     }
+}
+
+/// The payload fields every catalogue model type declares besides the
+/// catalogue's own: those the records kept by day are read by, a day and a
+/// subject, as every linked gear describes them. On every type, so a type's
+/// declaration does not depend on which of them a gear keeps by day.
+fn daily_fields() -> Vec<(String, String, String)> {
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    for apart in held::moves().into_iter().filter_map(|h| h.daily) {
+        let Kept::Daily { day, .. } = apart.kept else {
+            continue;
+        };
+        for (name, kind) in [(day, "integer?"), (apart.subject, "string?")] {
+            if !out.iter().any(|f| f.0 == name) {
+                out.push((name.to_owned(), kind.to_owned(), String::new()));
+            }
+        }
+    }
+    out
 }
 
 /// The types `gear` declares for the catalogue: all of them, held where it
@@ -226,31 +148,24 @@ pub(crate) fn needs_of(gear: &str) -> Vec<TypeNeed> {
             description: (*description).to_owned(),
             extends: Some("record".to_owned()),
             bucket: Some("catalog".to_owned()),
-            fields: vec![
+            fields: [
                 (CATALOG_ID.to_owned(), "string".to_owned(), String::new()),
                 (
                     CATALOG_TENANT.to_owned(),
                     "string".to_owned(),
                     String::new(),
                 ),
-                ("day".to_owned(), "integer?".to_owned(), String::new()),
-                ("component".to_owned(), "string?".to_owned(), String::new()),
-            ],
-            relations: RELATIONS
-                .iter()
+            ]
+            .into_iter()
+            .chain(daily_fields())
+            .collect(),
+            relations: relations()
+                .flat_map(|h| h.relations.iter())
                 .filter(|r| r.2 == *entity)
                 .map(|r| (r.1.to_owned(), r.3.to_owned(), r.4.to_owned()))
                 .collect(),
             held_by: owns_type(gear, type_id).then(|| gear.to_owned()),
-            searchable: matches!(
-                *entity,
-                "gear"
-                    | "catalog-kit"
-                    | "frontx-package"
-                    | "catalog-service"
-                    | "registry-entry"
-                    | "roadmap-item"
-            ),
+            searchable: searchable(entity),
         })
         .collect()
 }
@@ -311,14 +226,20 @@ impl ModelSink {
         port
     }
 
-    /// Whether this gear writes nodes of `type_id`: the product its two,
-    /// the catalogue the rest. Only those are moved and held by it.
+    /// Whether this gear writes nodes of `type_id`: those it registered
+    /// ([`HeldNodeTypes`](studio_kit_ports::catalog_graph::HeldNodeTypes)), or, for a gear that registered none, the rest.
+    /// Only those are moved and held by it.
     fn owns(&self, type_id: &str) -> bool {
         owns_type(&self.gear, type_id)
     }
 
     fn needs(&self) -> Vec<TypeNeed> {
         needs_of(&self.gear)
+    }
+
+    /// How this gear says its nodes move, if it said ([`HeldMoves`]).
+    fn own_moves(&self) -> Option<&'static HeldMoves> {
+        held::moves().into_iter().find(|h| h.gear == self.gear)
     }
 
     /// The model, ready for `ctx`'s tenant: its types, and what the graph
@@ -376,24 +297,30 @@ impl ModelSink {
             let entities: Vec<&str> = types().into_iter().filter(|t| self.owns(t.0) && available.contains(t.1)).map(|t| t.1).collect();
             let rows = self.read(ctx, p, &entities, None).await?;
             let mut nodes = Vec::new();
-            let mut snapshots = Vec::new();
+            let mut apart: Vec<(&'static Apart, GtsNode)> = Vec::new();
             for (entity, instance_id, value) in rows {
                 let Some(type_id) = type_of_entity(&entity) else { continue };
                 let node = GtsNode { type_id, instance_id, value };
-                if type_id == cgts::COMPONENT_SNAPSHOT_TYPE {
-                    snapshots.push(node);
-                } else {
-                    nodes.push(node);
+                match daily_of(type_id) {
+                    Some(kind) => apart.push((kind, node)),
+                    None => nodes.push(node),
                 }
             }
             self.legacy.upsert(ctx, &nodes, &[]).await?;
-            if !snapshots.is_empty() {
-                self.legacy.write_snapshots(ctx, &snapshots).await?;
+            for kind in daily() {
+                let of_kind: Vec<GtsNode> = apart
+                    .iter()
+                    .filter(|(k, _)| std::ptr::eq(*k, kind))
+                    .map(|(_, n)| n.clone())
+                    .collect();
+                if !of_kind.is_empty() {
+                    self.legacy.write_apart(ctx, kind, &of_kind).await?;
+                }
             }
             for entity in &entities {
                 let ids: Vec<String> = nodes
                     .iter()
-                    .chain(&snapshots)
+                    .chain(apart.iter().map(|(_, n)| n))
                     .filter(|n| entity_of(n.type_id) == Some(*entity))
                     .map(|n| object_id(&n.instance_id))
                     .collect();
@@ -411,7 +338,7 @@ impl ModelSink {
                 }).collect(),
             )
             .await?;
-            anyhow::Ok(nodes.len() + snapshots.len())
+            anyhow::Ok(nodes.len() + apart.len())
         }
         .await;
         match result {
@@ -428,7 +355,14 @@ impl ModelSink {
     }
 
     async fn ready(&self, ctx: &SecurityContext) -> Result<Option<Arc<dyn DomainObjects>>> {
+        // A kit gear's reader of the platform's root moves nothing either
+        // way: until the root's catalogue is moved (by the sweep, or by a
+        // writer's first call) it reads the graph store, where it still is.
+        let reader = reads_root_only(ctx);
         if self.returning {
+            if reader {
+                return Ok(None);
+            }
             self.back_to_graph(ctx).await;
             return Ok(None);
         }
@@ -476,11 +410,15 @@ impl ModelSink {
         let done = done
             .first()
             .is_some_and(|o| o.payload.get("status").and_then(Value::as_str) == Some("done"));
+        if !done && reader {
+            return Ok(None);
+        }
         if !done {
-            // v1 did not map SERVICE_TYPE: its completion marker must not
-            // hide those legacy rows forever. Only the newly supported type
-            // moves on upgrade; old snapshots or late legacy writes cannot
-            // overwrite a newer authoritative domain copy.
+            // v1 did not map every type the gear now holds: its completion
+            // marker must not hide those legacy rows forever. Only the types
+            // the gear names as added since (`moved_on_upgrade`) move on
+            // upgrade; old records kept by day or late legacy writes cannot overwrite a
+            // newer authoritative domain copy.
             let old_marker = format!("catalog-moved-v1:{}:{tenant}", self.gear);
             let (previous, _) = port
                 .query(
@@ -491,21 +429,37 @@ impl ModelSink {
             let upgraded = previous
                 .first()
                 .is_some_and(|o| o.payload.get("status").and_then(Value::as_str) == Some("done"));
+            let own = self.own_moves();
+            let added: &[&str] = own.map(|m| m.moved_on_upgrade).unwrap_or_default();
             let mut nodes = self.legacy.list(ctx, None).await?;
-            nodes
-                .retain(|n| self.owns(n.type_id) && (!upgraded || n.type_id == cgts::SERVICE_TYPE));
-            let snapshots = if !upgraded && self.owns(cgts::COMPONENT_SNAPSHOT_TYPE) {
-                self.legacy
-                    .snapshots(ctx, None, i64::MIN, i64::MAX)
-                    .await
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
+            nodes.retain(|n| self.owns(n.type_id) && (!upgraded || added.contains(&n.type_id)));
+            // The gear's records kept by day move too, under the id the
+            // first version of the move gave them: a tenant that version
+            // finished has them in the model already.
+            let kept = own.and_then(|m| m.daily).filter(|a| self.owns(a.type_id));
+            let dated: Vec<GtsNode> = match kept {
+                Some(apart) if !upgraded => {
+                    let Kept::Daily { first_move_id, .. } = apart.kept else {
+                        unreachable!("a gear's records kept by day are kept by day")
+                    };
+                    self.legacy
+                        .read_apart(ctx, apart, None, Some(i64::MIN..i64::MAX))
+                        .await
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|v| GtsNode {
+                            type_id: apart.type_id,
+                            instance_id: first_move_id(&v),
+                            value: v,
+                        })
+                        .collect()
+                }
+                _ => Vec::new(),
             };
             let mut pending = Vec::new();
             for node in &nodes {
-                if upgraded {
-                    let (existing, _) = port.query(ctx, json!({"type":"catalog-service", "where":{"id":{"_eq":object_id(&node.instance_id)}}, "limit":1})).await?;
+                if upgraded && let Some(entity) = entity_of(node.type_id) {
+                    let (existing, _) = port.query(ctx, json!({"type": entity, "where":{"id":{"_eq":object_id(&node.instance_id)}}, "limit":1})).await?;
                     if !existing.is_empty() {
                         continue;
                     }
@@ -513,21 +467,7 @@ impl ModelSink {
                 pending.push(node.clone());
             }
             self.write(ctx, port.as_ref(), &pending).await?;
-            let snaps: Vec<GtsNode> = snapshots
-                .into_iter()
-                .map(|v| GtsNode {
-                    type_id: cgts::COMPONENT_SNAPSHOT_TYPE,
-                    instance_id: format!(
-                        "snapshot:{}:{}",
-                        v.get("component")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default(),
-                        v.get("day").and_then(Value::as_i64).unwrap_or_default()
-                    ),
-                    value: v,
-                })
-                .collect();
-            self.write(ctx, port.as_ref(), &snaps).await?;
+            self.write(ctx, port.as_ref(), &dated).await?;
             port.put_objects(
                 ctx,
                 "sync-state",
@@ -634,6 +574,23 @@ impl ModelSink {
     }
 }
 
+/// Whether `ctx` reads the platform's root only: a kit gear's reader of it
+/// (`TenantReach::as_gear_reading_root`, ADR-0079 Amendment 3).
+fn reads_root_only(ctx: &SecurityContext) -> bool {
+    crate::organizations::kit_records::reads_root_only(ctx)
+}
+
+/// Refuses a write as a kit gear's reader of the platform's root: it reads
+/// the platform's tier for every organization, and writing that tier takes a
+/// platform administrator's proof.
+fn writes(ctx: &SecurityContext) -> Result<()> {
+    anyhow::ensure!(
+        !reads_root_only(ctx),
+        "a reader of the platform's catalogue writes nothing there"
+    );
+    Ok(())
+}
+
 #[async_trait]
 impl CatalogSink for ModelSink {
     async fn register_types(&self, ctx: &SecurityContext) -> Result<()> {
@@ -653,6 +610,7 @@ impl CatalogSink for ModelSink {
         nodes: &[GtsNode],
         edges: &[GtsEdge],
     ) -> Result<()> {
+        writes(ctx)?;
         let Some(port) = self.ready(ctx).await? else {
             return self.legacy.upsert(ctx, nodes, edges).await;
         };
@@ -660,7 +618,7 @@ impl CatalogSink for ModelSink {
         let links: Vec<(String, String, String, String)> = edges
             .iter()
             .filter_map(|e| {
-                let r = RELATIONS.iter().find(|r| r.0 == e.type_id)?;
+                let r = relation_of(e.type_id)?;
                 Some((
                     r.2.to_owned(),
                     r.1.to_owned(),
@@ -681,7 +639,7 @@ impl CatalogSink for ModelSink {
         };
         let entities: Vec<&str> = types()
             .into_iter()
-            .filter(|t| t.0 != cgts::COMPONENT_SNAPSHOT_TYPE)
+            .filter(|t| daily_of(t.0).is_none())
             .filter(|t| type_filter.is_none_or(|f| t.0.contains(f)))
             .map(|t| t.1)
             .collect();
@@ -700,6 +658,7 @@ impl CatalogSink for ModelSink {
     }
 
     async fn delete(&self, ctx: &SecurityContext, instance_id: &str) -> Result<()> {
+        writes(ctx)?;
         let Some(port) = self.ready(ctx).await? else {
             return self.legacy.delete(ctx, instance_id).await;
         };
@@ -749,7 +708,7 @@ impl CatalogSink for ModelSink {
             .map(|t| {
                 types()
                     .into_iter()
-                    .find(|x| cgts::graph_type_id(x.0) == *t || x.0 == t)
+                    .find(|x| graph_node_type_id(x.0) == *t || x.0 == t)
                     .map_or_else(|| t.clone(), |x| x.1.to_owned())
             })
             .collect();
@@ -781,7 +740,7 @@ impl CatalogSink for ModelSink {
         };
         let entity = types()
             .into_iter()
-            .find(|x| cgts::graph_type_id(x.0) == graph_type || x.0 == graph_type)
+            .find(|x| graph_node_type_id(x.0) == graph_type || x.0 == graph_type)
             .map_or(graph_type, |x| x.1);
         let mut body = json!({"type": entity, "limit": 1});
         if type_of_entity(entity).is_some() {
@@ -791,45 +750,64 @@ impl CatalogSink for ModelSink {
         Ok((total.min(cap), total > cap))
     }
 
-    async fn write_snapshots(&self, ctx: &SecurityContext, nodes: &[GtsNode]) -> Result<()> {
+    async fn write_apart(
+        &self,
+        ctx: &SecurityContext,
+        apart: &Apart,
+        nodes: &[GtsNode],
+    ) -> Result<()> {
+        writes(ctx)?;
+        if let Kept::InGraph = apart.kept {
+            // A tenant on the model registers no graph types
+            // (`register_types` above): the type is registered where the
+            // record is written.
+            self.legacy.register_types(ctx).await?;
+            return self.legacy.write_apart(ctx, apart, nodes).await;
+        }
         let Some(port) = self.ready(ctx).await? else {
-            return self.legacy.write_snapshots(ctx, nodes).await;
+            return self.legacy.write_apart(ctx, apart, nodes).await;
         };
         self.write(ctx, port.as_ref(), nodes).await
     }
 
-    async fn snapshots(
+    async fn read_apart(
         &self,
         ctx: &SecurityContext,
-        component: Option<&str>,
-        from_day: i64,
-        to_day: i64,
+        apart: &Apart,
+        subject: Option<&str>,
+        days: Option<Range<i64>>,
     ) -> Result<Vec<Value>> {
+        let Kept::Daily { day, .. } = apart.kept else {
+            return self.legacy.read_apart(ctx, apart, subject, days).await;
+        };
         let Some(port) = self.ready(ctx).await? else {
-            return self
-                .legacy
-                .snapshots(ctx, component, from_day, to_day)
-                .await;
+            return self.legacy.read_apart(ctx, apart, subject, days).await;
         };
         let mut w = Map::new();
         w.insert(
             CATALOG_TENANT.into(),
             json!({"_eq": ctx.subject_tenant_id()}),
         );
-        if let Some(c) = component {
-            w.insert("component".into(), json!({"_eq": c}));
+        if let Some(s) = subject {
+            w.insert(apart.subject.into(), json!({"_eq": s}));
         }
-        let days = json!([{"day": {"_gte": from_day}}, {"day": {"_lt": to_day}}]);
-        w.insert("_and".into(), days);
-        let (rows, _) = port
-            .query(
-                ctx,
-                json!({"type": "component-snapshot", "where": Value::Object(w)}),
-            )
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(|o| {
+        if let Some(days) = days {
+            let range = json!([{day: {"_gte": days.start}}, {day: {"_lt": days.end}}]);
+            w.insert("_and".into(), range);
+        }
+        let filter = Value::Object(w);
+        let mut out = Vec::new();
+        // Kept as the model type the gear's node type becomes, while the
+        // gear that keeps them runs.
+        let entities: Vec<&str> = daily()
+            .filter(|a| a.type_id == apart.type_id)
+            .filter_map(|a| entity_of(a.type_id))
+            .collect();
+        for entity in entities {
+            let (rows, _) = port
+                .query(ctx, json!({"type": entity, "where": filter.clone()}))
+                .await?;
+            out.extend(rows.into_iter().map(|o| {
                 let mut v = o.payload;
                 if let Some(m) = v.as_object_mut() {
                     for f in [CATALOG_ID, CATALOG_TENANT, "_scope"] {
@@ -837,28 +815,30 @@ impl CatalogSink for ModelSink {
                     }
                 }
                 v
-            })
-            .collect())
+            }));
+        }
+        Ok(out)
     }
 
-    // Screen previews stay in the graph store whatever the catalogue's
-    // storage: a picture is not a catalogue object (nothing reads it through
-    // the model, and it carries its image). Without these the trait's
-    // defaults answered: every upload was dropped and every read was empty,
-    // so the product map never showed a picture (stand, 2026-11-30).
-    async fn write_previews(&self, ctx: &SecurityContext, nodes: &[GtsNode]) -> Result<()> {
-        // A tenant on the model registers no graph types (`register_types`
-        // above): the picture's type is registered where it is written.
-        self.legacy.register_types(ctx).await?;
-        self.legacy.write_previews(ctx, nodes).await
-    }
-
-    async fn previews(&self, ctx: &SecurityContext, component: &str) -> Result<Vec<Value>> {
-        self.legacy.previews(ctx, component).await
-    }
-
-    async fn delete_previews(&self, ctx: &SecurityContext, instance_ids: &[String]) -> Result<()> {
-        self.legacy.delete_previews(ctx, instance_ids).await
+    async fn delete_apart(
+        &self,
+        ctx: &SecurityContext,
+        apart: &Apart,
+        instance_ids: &[String],
+    ) -> Result<()> {
+        writes(ctx)?;
+        if let Kept::Daily { .. } = apart.kept
+            && let Some(port) = self.ready(ctx).await?
+        {
+            if let Some(entity) = entity_of(apart.type_id) {
+                let ids: Vec<String> = instance_ids.iter().map(|id| object_id(id)).collect();
+                if !ids.is_empty() {
+                    port.remove_objects(ctx, entity, ids).await?;
+                }
+            }
+            return Ok(());
+        }
+        self.legacy.delete_apart(ctx, apart, instance_ids).await
     }
 }
 

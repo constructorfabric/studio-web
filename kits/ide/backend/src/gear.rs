@@ -18,7 +18,7 @@ use crate::discovery::{
 use crate::rest;
 use crate::sdk::TheiaControlClientV1;
 use crate::service::{DesktopBridge, TheiaService};
-#[cfg(not(feature = "event-broker"))]
+#[cfg(not(feature = "theia-event-broker"))]
 use crate::sink::StudioEventsSink;
 
 /// Backend-to-backend bridge to the per-session Theia node backend.
@@ -78,10 +78,10 @@ impl Gear for StudioTheiaGear {
         // Feature selects the sink: the broker sink under `theia-event-broker`,
         // otherwise `StudioEventsSink`, which republishes onto studio-events as
         // `theia.<kind>`. Both are `dyn TheiaEventSink`.
-        #[cfg(feature = "event-broker")]
+        #[cfg(feature = "theia-event-broker")]
         let sink: Arc<dyn crate::sink::TheiaEventSink> =
             Arc::new(crate::sink::EventBrokerEventSink::new(ctx.client_hub()));
-        #[cfg(not(feature = "event-broker"))]
+        #[cfg(not(feature = "theia-event-broker"))]
         let sink: Arc<dyn crate::sink::TheiaEventSink> =
             Arc::new(StudioEventsSink::new(ctx.client_hub()));
         let service = Arc::new(TheiaService::new(
@@ -154,6 +154,7 @@ impl RestApiCapability for StudioTheiaGear {
         let agent_guard = rest::AgentGuard {
             authority,
             audit: Some(studio_kit_ports::audit::Audit::new(ctx.client_hub())),
+            hub: ctx.client_hub(),
         };
         Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router,

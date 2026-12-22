@@ -40,7 +40,7 @@ BASE_URL_VARIABLE = "LITELLM_BASE_URL"
 MODEL_VARIABLE = "LITELLM_MODEL"
 SETTING_VARIABLES = (KEY_VARIABLE, BASE_URL_VARIABLE, MODEL_VARIABLE)
 
-DEFAULT_BASE_URL = "https://litellm.ext.constr.dev/v1"
+DEFAULT_BASE_URL = "https://litellm.example.com/v1"  # a placeholder: set LITELLM_BASE_URL
 DEFAULT_MODEL = "glm-5.3-flash"  # deepseek-v4.1-flash took 104 s for one whole-catalogue call
 
 

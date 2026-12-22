@@ -185,6 +185,8 @@ jobs:
               # and its kit.json is compiled in (kits/<slug>/).
               - 'kits/*/kit.json'
               - 'kits/*/backend/**'
+              # The crates the kits share, linked by kits' crates.
+              - 'kits/shared/**'
               - '!studio-backend/docker/graph-postgres/**'
               - 'rust-toolchain.toml'
               # The IDE bridge protocol: the core's ide_runtime_tests and the
@@ -292,19 +294,42 @@ jobs:
         run: cargo build --locked --features theia-bridge,github-mirror
       - name: Test
         # The IDE kit's crate is tested here, not with the kits below: its gear
-        # is behind `ide-kit/bridge`, which this crate's `theia-bridge` turns on,
-        # and cargo refuses `--features` for a package outside the workspace.
-        # The delivery and audit kits' likewise: their store tests'
-        # `test-support` comes from this crate's dev-dependencies.
-        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit -p delivery-kit -p audit-kit
-      # A kit's own crate and the ports keep their tests (#1158); `cargo test`
-      # above runs only this crate's.
+        # is behind the kit's own `theia-bridge`, which this crate's feature of
+        # the same name forwards to, and cargo refuses `--features` for a
+        # package outside the workspace.
+        # The delivery, audit, Project Git, Specs and Project product kits'
+        # likewise: their store tests' `test-support` comes from this crate's
+        # dev-dependencies. So do the ports' `remote` and the Project
+        # lifecycle kit's `remote-tests`: the kit-runtime port's remote side
+        # against its routes (studio-kits §3.23 step 3). The delivery kit's
+        # Research client against the Constructor Research kit's emulator
+        # (`constructor-research-e2e`) is here too, so both kits build once.
+        # And the Limits kit's `test-support`: its client against the
+        # quota-resolver's own routes.
+        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit -p delivery-kit -p constructor-research-e2e -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit -p studio-kit-ports -p project-lifecycle-kit -p quotas-kit
+      # A kit's own crate keeps its tests (#1158); `cargo test` above runs
+      # only the crates it names.
       - name: Test the kit crates
-        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p project-specs-kit -p org-costs-kit -p org-reports-kit -p project-git-kit -p gitea-kit -p spec-mapping-kit
+        run: cargo test --locked -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit -p catalog-graph
       - name: "Smoke: the assembly resolves its gears"
         run: |
           cargo run --locked --features theia-bridge -- --config config/dev.yaml --list-gears | tee gears.txt
           grep -q 'account-management' gears.txt
+      # The proof that the core runs with every kit off
+      # (docs/design/core-names-no-kit.md): the smoke step's binary, no second
+      # build, booted on the Postgres profile with STUDIO_EDITION=studio and
+      # STUDIO_KITS_ENABLED=none. It checks that no kit gear starts, that MCP
+      # lists only core tools, that the core's routes answer and that the log
+      # has no error, and prints each failed check. Not blocking until the
+      # separation's last wave makes it so; a red step here is expected today.
+      - uses: actions/setup-node@v6
+        continue-on-error: true
+        with:
+          node-version: 22
+      - name: "Proof (not blocking): the core boots with every kit off"
+        continue-on-error: true
+        timeout-minutes: 20
+        run: node ../scripts/core-boot-proof.mjs
 
   # The one frontend (studio-frontend/: the FrontX shell and its kits,
   # ADR-0069), served on every host of an environment. A change to it must
@@ -449,6 +474,11 @@ jobs:
       # costs more than the second this takes, and a docs-only PR selects no
       # component job that could carry it.
       - run: node scripts/check-docs.mjs
+      # ADR-0079 Amendment 3: no kit's backend crate builds an identity of
+      # its own (a SecurityContext, a voucher, a proof); it hands on what the
+      # core proved. Here rather than in test-backend because it reads text
+      # with Node only, and a kit-only change still selects this job.
+      - run: node scripts/check-kit-identity.mjs
       # ADR-0075: every pin of gears-rust and the Gearbox engine (the images'
       # engine, the desktop's archives, product.gdl's rev, the corpus the stand
       # and Dev read, the toolkit in Cargo.lock, the matcher's fixture) agrees
@@ -567,19 +597,42 @@ jobs:
           bash scripts/check-keycloak-build-options.sh static "$RUNNER_TEMP/keycloak.yaml"
 
       # Every environment x edition the deploy offers renders, names its
-      # edition, and holds no DaemonSet (the deployer cannot create one).
+      # edition, and holds no DaemonSet (the deployer cannot create one). With
+      # its deploy-time values (deploy/helm/deploy-time-values.sh), as the
+      # deploy renders it: documentation addresses (RFC 5737) stand in for the
+      # Environments' own, and each refuses to go on without what it needs.
       - name: Render each environment and edition
+        env:
+          STUDIO_SPEC_QUALITY_URL: https://192.0.2.10
+          STUDIO_TOKEN_FACTORY_URL: https://198.51.100.10/v1
+          STUDIO_RESEARCH_ISSUER: https://203.0.113.10/idp
+          STUDIO_RESEARCH_API_URL: https://203.0.113.10/api/platform-account/v1
         run: |
           set -euo pipefail
+          deploy_time="$RUNNER_TEMP/deploy-time-values.yaml"
+          refuses_without() {
+            if env "$1=" bash deploy/helm/deploy-time-values.sh "$env" "$edition" >/dev/null 2>&1; then
+              echo "$env/$edition: deploy-time-values.sh went on without $1" >&2; exit 1
+            fi
+          }
           for env in dev test; do
             for edition in studio glasshouse; do
               mapfile -t args < <(bash deploy/helm/edition-values.sh "$env" "$edition")
-              out=$(helm template guard deploy/helm/studio-web "${args[@]}" \
+              bash deploy/helm/deploy-time-values.sh "$env" "$edition" > "$deploy_time"
+              out=$(helm template guard deploy/helm/studio-web "${args[@]}" -f "$deploy_time" \
                 --set-string backend.image.tag=t --set-string frontend.image.tag=t)
               grep -A1 -- '- name: STUDIO_EDITION$' <<<"$out" | grep -q "value: \"$edition\"" || {
                 echo "$env/$edition: the rendered STUDIO_EDITION is not $edition" >&2; exit 1; }
               if grep -q '^kind: DaemonSet' <<<"$out"; then
                 echo "$env/$edition renders a DaemonSet" >&2; exit 1
+              fi
+              grep -A1 -- '- name: STUDIO_SPEC_QUALITY_BASE_URL$' <<<"$out" | grep -q "value: \"$STUDIO_SPEC_QUALITY_URL\"" || {
+                echo "$env/$edition: the spec-quality address did not reach the backend" >&2; exit 1; }
+              refuses_without STUDIO_SPEC_QUALITY_URL
+              if [ "$env/$edition" = test/glasshouse ]; then
+                grep -A1 -- '- name: STUDIO_LLM_GATEWAYS$' <<<"$out" | grep -qF "$STUDIO_TOKEN_FACTORY_URL" || {
+                  echo "$env/$edition: the Token Factory address did not reach the backend" >&2; exit 1; }
+                refuses_without STUDIO_TOKEN_FACTORY_URL
               fi
               echo "ok  $env/$edition"
             done
@@ -636,6 +689,31 @@ jobs:
           helm template guard "$chart" "${base[@]}" "${one[@]}" \
             --set backend.artifactClone.persistence.enabled=false \
             --set backend.rollingUpdate.maxSurge=1 --set backend.rollingUpdate.maxUnavailable=0 >/dev/null
+
+      # One backend replica opens up to 68 PostgreSQL connections against
+      # `max_connections: 160` (deploy/k8s/cloudnative-pg/README.md), so two
+      # replicas fit and a third does not. The chart refuses a third, by
+      # autoscaler or by count; this asserts that it still does.
+      - name: Chart refuses more backend replicas than the connection budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          chart=deploy/helm/studio-web
+          base=(--set backend.image.tag=t --set frontend.image.tag=t)
+
+          # Renders: the defaults (an autoscaler up to two), and two replicas.
+          helm template guard "$chart" "${base[@]}" >/dev/null
+          helm template guard "$chart" "${base[@]}" \
+            --set backend.autoscaling.enabled=false --set backend.replicas=2 >/dev/null
+
+          refuses() {
+            if helm template guard "$chart" "${base[@]}" "$@" >/dev/null 2>&1; then
+              echo "Chart rendered with $*" >&2
+              exit 1
+            fi
+          }
+          refuses --set backend.autoscaling.maxReplicas=3
+          refuses --set backend.autoscaling.enabled=false --set backend.replicas=3
 
       # A claim the pod's fsGroup does not reach mounts root:root 755, and the
       # backend (uid 1000) then fails every clone with "Permission denied"
@@ -1019,12 +1097,17 @@ jobs:
       #
       # The action comes from this workflow's own commit, not from SOURCE_SHA:
       # a manual build of an older commit has no .github/actions/ci-cache.
+      # So does .github/ci-scripts/buildx-cached.sh, which the builds below
+      # run: it builds once more without importing the cache when the cache
+      # names a layer the bucket no longer has.
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
           path: .workflow-rev
-          sparse-checkout: .github/actions/ci-cache
+          sparse-checkout: |
+            .github/actions/ci-cache
+            .github/ci-scripts
       # The key only on our runners: a hosted runner (STUDIO_FORCE_GITHUB_HOSTED)
       # has no cache endpoint, and with a key the action would fail rather
       # than build uncached.
@@ -1101,8 +1184,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ steps.tags.outputs.immutable }}"
-          # shellcheck disable=SC2046
-          docker buildx build $(ci-cache-buildx-args studio-builder) --push --target builder \
+          .workflow-rev/.github/ci-scripts/buildx-cached.sh studio-builder --push --target builder \
             --metadata-file /tmp/studio-builder.json \
             -f studio-backend/Dockerfile -t "$IMAGE_PREFIX/studio-builder:$tag" studio-backend
           digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' /tmp/studio-builder.json)"
@@ -1122,8 +1204,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ steps.tags.outputs.immutable }}"
-          # shellcheck disable=SC2046 # the helper's arguments are meant to split
-          docker buildx build $(ci-cache-buildx-args studio-backend) --push \
+          .workflow-rev/.github/ci-scripts/buildx-cached.sh studio-backend --push \
             --build-arg "STUDIO_BUILDER_IMAGE_BUILT=${{ steps.builder.outputs.image }}" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             -f studio-backend/Dockerfile -t "$IMAGE_PREFIX/studio-backend:$tag" studio-backend
@@ -1135,8 +1216,7 @@ jobs:
           tag="${{ steps.tags.outputs.immutable }}"
           mv studio-backend/.release/file-storage-sidecar-download/sidecar \
             studio-backend/.release/file-storage-sidecar
-          # shellcheck disable=SC2046
-          docker buildx build $(ci-cache-buildx-args file-storage-sidecar) --push \
+          .workflow-rev/.github/ci-scripts/buildx-cached.sh file-storage-sidecar --push \
             -f studio-backend/Dockerfile.file-storage-sidecar \
             -t "$IMAGE_PREFIX/file-storage-sidecar:$tag" studio-backend
 
@@ -1148,8 +1228,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ steps.tags.outputs.immutable }}"
-          # shellcheck disable=SC2046
-          docker buildx build $(ci-cache-buildx-args studio-frontend) --push \
+          .workflow-rev/.github/ci-scripts/buildx-cached.sh studio-frontend --push \
             --build-arg "STUDIO_BUILD_COMMIT=$SOURCE_SHA" \
             --build-arg "STUDIO_BUILD_REF=$SOURCE_REF_NAME" \
             --build-arg "STUDIO_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -1657,6 +1736,32 @@ jobs:
         with:
           fetch-depth: 0
 
+      # First, before the source, the images or the cluster: the addresses
+      # this environment takes from its GitHub Environment rather than from
+      # the repository (deploy/helm/deploy-time-values.sh, which says what
+      # each environment and edition needs; docs/deploy/editions.md). Each is
+      # the Environment's secret of that name, else its variable. A
+      # variable's value shows in this step's log header (a secret's does
+      # not); it is masked from here on. A missing one stops the deploy here,
+      # named, and the values reach Helm as a file, never on a printed line.
+      - name: Deploy-time values
+        shell: bash
+        env:
+          DEPLOY_ENV: ${{ github.event.inputs.environment }}
+          STUDIO_SPEC_QUALITY_URL: ${{ secrets.STUDIO_SPEC_QUALITY_URL || vars.STUDIO_SPEC_QUALITY_URL }}
+          STUDIO_TOKEN_FACTORY_URL: ${{ secrets.STUDIO_TOKEN_FACTORY_URL || vars.STUDIO_TOKEN_FACTORY_URL }}
+          STUDIO_RESEARCH_ISSUER: ${{ secrets.STUDIO_RESEARCH_ISSUER || vars.STUDIO_RESEARCH_ISSUER }}
+          STUDIO_RESEARCH_API_URL: ${{ secrets.STUDIO_RESEARCH_API_URL || vars.STUDIO_RESEARCH_API_URL }}
+        run: |
+          set -euo pipefail
+          for name in STUDIO_SPEC_QUALITY_URL STUDIO_TOKEN_FACTORY_URL STUDIO_RESEARCH_ISSUER STUDIO_RESEARCH_API_URL; do
+            value="$(printf '%s' "${!name}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+          done
+          file="$RUNNER_TEMP/deploy-time-values.yaml"
+          bash deploy/helm/deploy-time-values.sh "$DEPLOY_ENV" "$EDITION" > "$file"
+          echo "DEPLOY_TIME_VALUES=$file" >> "$GITHUB_ENV"
+
       - name: Resolve source and validate target
         id: target
         shell: bash
@@ -2026,6 +2131,7 @@ jobs:
           args_file="$RUNNER_TEMP/helm-args"
           echo "HELM_ARGS_FILE=$args_file" >> "$GITHUB_ENV"
           bash deploy/helm/edition-values.sh "${{ github.event.inputs.environment }}" "$EDITION" > "$args_file"
+          printf -- '-f\n%s\n' "$DEPLOY_TIME_VALUES" >> "$args_file"
           set_string() { printf -- '--set-string\n%s\n' "$1" >> "$args_file"; }
           set_string "backend.image.tag=${{ steps.versions.outputs.backend_tag }}"
           set_string "backend.fileStorage.image.tag=${{ steps.versions.outputs.backend_tag }}"
@@ -2155,8 +2261,9 @@ jobs:
       # backend has started migrating turns one failed deploy into an outage
       # that only a roll forward ends. --rollback-on-failure stays only when
       # the revision Helm would roll back to (the last deployed one, not
-      # necessarily what runs now) has the backend this upgrade deploys: a
-      # frontend-only deploy, or a chart change (scripts/helm-rollback-is-safe.sh).
+      # necessarily what runs now) has the backend this upgrade deploys, and
+      # no other Keycloak than the one it keeps: a frontend-only deploy, or a
+      # chart change (scripts/helm-rollback-is-safe.sh).
       # docs/glasshouse/test-rollout.md, "Failed Services deploy".
       - name: Deploy (roll forward on a backend change)
         id: deploy
@@ -2164,11 +2271,12 @@ jobs:
         env:
           BACKEND_TAG: ${{ steps.versions.outputs.backend_tag }}
           RUNNING_BACKEND_TAG: ${{ steps.versions.outputs.running_backend_tag }}
+          KEYCLOAK_TAG: ${{ steps.versions.outputs.keycloak_tag }}
         run: |
           set -euo pipefail
           mapfile -t common_args < "$HELM_ARGS_FILE"
           rollback=()
-          if [ "$(bash scripts/helm-rollback-is-safe.sh studio "$NAMESPACE" "$BACKEND_TAG")" = true ]; then
+          if [ "$(bash scripts/helm-rollback-is-safe.sh studio "$NAMESPACE" "$BACKEND_TAG" "$KEYCLOAK_TAG")" = true ]; then
             echo "A failure rolls the release back: its last deployed revision runs backend $BACKEND_TAG too."
             rollback=(--rollback-on-failure)
             echo "backend_changed=false" >> "$GITHUB_OUTPUT"
@@ -2408,6 +2516,32 @@ jobs:
         with:
           fetch-depth: 0
 
+      # First, before the source, the images or the cluster: the addresses
+      # this environment takes from its GitHub Environment rather than from
+      # the repository (deploy/helm/deploy-time-values.sh, which says what
+      # each environment and edition needs; docs/deploy/editions.md). Each is
+      # the Environment's secret of that name, else its variable. A
+      # variable's value shows in this step's log header (a secret's does
+      # not); it is masked from here on. A missing one stops the deploy here,
+      # named, and the values reach Helm as a file, never on a printed line.
+      - name: Deploy-time values
+        shell: bash
+        env:
+          DEPLOY_ENV: ${{ github.event.inputs.environment }}
+          STUDIO_SPEC_QUALITY_URL: ${{ secrets.STUDIO_SPEC_QUALITY_URL || vars.STUDIO_SPEC_QUALITY_URL }}
+          STUDIO_TOKEN_FACTORY_URL: ${{ secrets.STUDIO_TOKEN_FACTORY_URL || vars.STUDIO_TOKEN_FACTORY_URL }}
+          STUDIO_RESEARCH_ISSUER: ${{ secrets.STUDIO_RESEARCH_ISSUER || vars.STUDIO_RESEARCH_ISSUER }}
+          STUDIO_RESEARCH_API_URL: ${{ secrets.STUDIO_RESEARCH_API_URL || vars.STUDIO_RESEARCH_API_URL }}
+        run: |
+          set -euo pipefail
+          for name in STUDIO_SPEC_QUALITY_URL STUDIO_TOKEN_FACTORY_URL STUDIO_RESEARCH_ISSUER STUDIO_RESEARCH_API_URL; do
+            value="$(printf '%s' "${!name}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+          done
+          file="$RUNNER_TEMP/deploy-time-values.yaml"
+          bash deploy/helm/deploy-time-values.sh "$DEPLOY_ENV" "$EDITION" > "$file"
+          echo "DEPLOY_TIME_VALUES=$file" >> "$GITHUB_ENV"
+
       - name: Validate the infrastructure release
         id: target
         env:
@@ -2552,6 +2686,7 @@ jobs:
           args_file="$RUNNER_TEMP/helm-args"
           echo "HELM_ARGS_FILE=$args_file" >> "$GITHUB_ENV"
           bash deploy/helm/edition-values.sh "${{ github.event.inputs.environment }}" "$EDITION" > "$args_file"
+          printf -- '-f\n%s\n' "$DEPLOY_TIME_VALUES" >> "$args_file"
           set_string() { printf -- '--set-string\n%s\n' "$1" >> "$args_file"; }
           set_string "backend.image.tag=$backend_tag"
           set_string "backend.builds.builderImage=$builder_image"
@@ -2632,20 +2767,23 @@ jobs:
 
       # The same release `studio` as Services: a rollback returns all of it,
       # backend included, to the last deployed revision. Only when that
-      # revision runs the backend kept here (scripts/helm-rollback-is-safe.sh);
-      # after a failed backend upgrade it does not, and a rollback would put
-      # the older backend on a migrated schema.
-      - name: Deploy Keycloak (rollback only to the same backend)
+      # revision runs the backend kept here and the Keycloak deployed here
+      # (scripts/helm-rollback-is-safe.sh): after a failed backend upgrade it
+      # does not, and a rollback would put the older backend on a migrated
+      # schema; after a new Keycloak has started, it would put the older
+      # Keycloak on the database the new one migrated.
+      - name: Deploy Keycloak (rollback only to the same backend and Keycloak)
         shell: bash
         run: |
           set -euo pipefail
           mapfile -t common_args < "$HELM_ARGS_FILE"
           backend_tag="$(sed -n 's/^backend\.image\.tag=//p' "$HELM_ARGS_FILE" | tail -n1)"
+          keycloak_tag="$(sed -n 's/^keycloak\.image\.tag=//p' "$HELM_ARGS_FILE" | tail -n1)"
           rollback=()
-          if [ "$(bash scripts/helm-rollback-is-safe.sh studio "$NAMESPACE" "$backend_tag")" = true ]; then
+          if [ "$(bash scripts/helm-rollback-is-safe.sh studio "$NAMESPACE" "$backend_tag" "$keycloak_tag")" = true ]; then
             rollback=(--rollback-on-failure)
           else
-            echo "::warning::No automatic rollback: the last deployed revision runs another backend than $backend_tag. A failure leaves the release failed; roll forward (docs/glasshouse/test-rollout.md)."
+            echo "::warning::No automatic rollback: the last deployed revision runs another backend than $backend_tag or another Keycloak than $keycloak_tag. A failure leaves the release failed; roll forward (docs/glasshouse/test-rollout.md)."
           fi
           helm upgrade --install studio deploy/helm/studio-web \
             -n "$NAMESPACE" \

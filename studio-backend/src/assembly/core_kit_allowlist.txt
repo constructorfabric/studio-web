@@ -1,17 +1,78 @@
-# Core-side modules that still name a kit (ADR-0079).
+# Where the core's production code under src/ still names a kit (ADR-0079,
+# docs/design/core-names-no-kit.md): `file token count  # reason`.
 #
-# One `from -> to  # why` per line. `from` is a top-level module under src/
-# that is not a kit gear, or the crate root (`lib`, `main`). `to` is either
-#   - a kit gear folder the module names as `crate::<to>::…` (in the crate
-#     root, also a bare `<to>::…`), or whose gear name or REST path
-#     (`"studio-documents"`, `"/studio-documents/v1/…"`) is in one of its
-#     string literals; or
-#   - `kit:<slug>`, a built-in kit's slug as one of its string literals.
-# Tests and comments are not read. `assembly/core_kit_tests.rs` fails on a
-# pair that is not listed here, and on a listed pair the code no longer has.
+# `file` is under src/; `token` is a kit's name as `core_kit_names.rs` reads
+# it from the kits (a slug, a gear or REST domain, a crate, a task type, an
+# inbox source, an MCP tool, a route or tab, a privilege `<resource>.*`, a
+# type namespace, a driver instance id, a kit gear's module `crate::<m>`);
+# `count` is how often the file names it outside tests and comments. The
+# reason is for the reader: its class from the baseline (A: a kit's code in
+# the core; B: the core names a kit but could be neutral; C: acceptable).
 #
-# This list only shrinks. Do not add a line: contribute through a core port
-# instead (MCP tools, Overview blocks, access rules, connector drivers, API
-# domains, command-line commands, status parts and tabs, model types,
-# background work, cost metering). When you remove a reference, remove its line.
+# This list only shrinks. `assembly/core_kit_tests.rs` fails on a count above
+# a line's (contribute through a core port instead: MCP tools, Overview
+# blocks, access rules, connector drivers, API domains, status parts and
+# tabs, model types, background work), and on one below it. When other work
+# moved counts without adding a reference, rewrite this file and its test
+# twin from the code, reasons kept:
+#
+#   UPDATE_KIT_ALLOWLIST=1 cargo test --lib assembly::core_kit
 
+api_contract.rs tests                                    1  # C: a file name's ending, not the tests kit's tab
+api_contract/schema_names.rs tests                       1  # C: a directory name, not the tests kit's tab
+assembly/rest.rs openapi.json                            1  # C: each gear's own OpenAPI document
+connectors/driver.rs build_log                           1  # C: a lint reason's prose
+connectors/github.rs /issues                             1  # C: GitHub's API path, not the kit's route
+connectors/gitlab/mod.rs /issues                         1  # C: GitLab's API path, not the kit's route
+connectors/gitlab/mod.rs /releases                       2  # C: GitLab's API path, not the kit's route
+connectors/gitlab/mod.rs issues                          1  # C: GitLab's API field, not the kit's tab
+connectors/gitlab/write.rs /issues                       1  # C: GitLab's API path, not the kit's route
+connectors/mcp.rs pull-requests                          8  # C: a Git host's pull requests, the driver's own resource
+connectors/rest.rs pull-requests                         1  # C: a Git host's pull requests, the driver's own resource
+connectors/rest/pulls.rs pull-requests                   8  # C: a Git host's pull requests, the driver's own resource
+domain_model/mcp.rs project_domain_model_facts           1  # B: the domain-model kit's tool, registered by the kit (wave 3)
+domain_model/ontology.studio.json activity               4  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json assistant              4  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json components             2  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json delivery               2  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json org-costs              1  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json org-reports            2  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json project-domain-model   4  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json project-git            7  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json project-lifecycle      6  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json project-product        2  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json project-specs          7  # C: the neutral model names the kits that own each type
+domain_model/ontology.studio.json project-tests          2  # C: the neutral model names the kits that own each type
+kit_registry/aliases.rs delivery                         3  # C: retired slugs kept readable
+kit_registry/aliases.rs project-domain-model             1  # C: retired slugs kept readable
+kit_registry/aliases.rs project-git                      2  # C: retired slugs kept readable
+kit_registry/aliases.rs project-lifecycle                1  # C: retired slugs kept readable
+kit_registry/aliases.rs project-product                  2  # C: retired slugs kept readable
+kit_registry/manifest.rs constructor-research            1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs dependency-map                  1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs gears-matcher                   1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs gears-project                   1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/assistant/                 1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/audit/                     1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/components/                1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/delivery/                  1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/gitea/                     1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/ide/                       1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/insight/                   1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/mna/                       1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs kits/quotas/                    1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs org-costs                       1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs org-reports                     1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs project-domain-model            1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs project-git                     1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs project-lifecycle               1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs project-product                 1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs project-specs                   1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs project-tests                   1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs spec-graph                      1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs spec-mapping                    1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs studio-api-docs                 1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs vendor-code                     1  # B: the built-in manifests, listed by build.rs (wave 5)
+mcp/mod.rs ide_agent_ask                                 1  # B: per-tool rate limits, from the kits that own the tools (wave 3)
+mcp/mod.rs spec_check                                    1  # B: per-tool rate limits, from the kits that own the tools (wave 3)
+organizations/status.rs repositories                     1  # C: the shell's own step's noun and unread source, not the kit's tab

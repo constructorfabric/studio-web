@@ -1,6 +1,13 @@
-//! An installer over memory, for the tests of the registry and of a kit's
-//! function (the kit-runtime port): one organization with one project, an
-//! organization administrator and a platform administrator.
+//! What the core's tests run the kit registry on: an installer over memory,
+//! for the tests of the registry and of a kit's function (the kit-runtime
+//! port), with one organization with one project, an organization
+//! administrator and a platform administrator; and a fake kit set in place of
+//! the built-in kits ([`fake_kits`], `testing_kits.rs`), so the core's tests
+//! name no kit and pass with any kit off (`docs/design/core-names-no-kit.md`).
+
+#[path = "testing_kits.rs"]
+mod kits;
+pub(crate) use kits::*;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
