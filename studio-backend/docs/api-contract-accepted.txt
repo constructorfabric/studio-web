@@ -1670,6 +1670,7 @@ request	PUT /studio-usage/v1/prices	models.output_per_mtok	f64	required
 request	PUT /studio-usage/v1/prices	models.provider	String	required
 request	PUT /studio-usage/v1/prices	session	{}	optional
 request	PUT /studio-usage/v1/prices	session.cpu_core_hour	f64	optional
+request	PUT /studio-usage/v1/prices	session.gpu_hour	f64	optional
 request	PUT /studio-usage/v1/prices	session.memory_gib_hour	f64	optional
 request	PUT /studio-user/v1/capacity/allocations	hours	f64	optional
 request	PUT /studio-user/v1/capacity/allocations	organization_id	String	required
@@ -7593,6 +7594,7 @@ response	GET /studio-usage/v1/prices	models.output_per_mtok	f64	always
 response	GET /studio-usage/v1/prices	models.provider	String	always
 response	GET /studio-usage/v1/prices	session	{}	optional
 response	GET /studio-usage/v1/prices	session.cpu_core_hour	f64	optional
+response	GET /studio-usage/v1/prices	session.gpu_hour	f64	optional
 response	GET /studio-usage/v1/prices	session.memory_gib_hour	f64	optional
 response	GET /studio-user/v1/capacity	items	Vec<{}>	always
 response	GET /studio-user/v1/capacity	items.allocated_hours	f64	always
@@ -12336,6 +12338,7 @@ response	PUT /studio-usage/v1/prices	models.output_per_mtok	f64	always
 response	PUT /studio-usage/v1/prices	models.provider	String	always
 response	PUT /studio-usage/v1/prices	session	{}	optional
 response	PUT /studio-usage/v1/prices	session.cpu_core_hour	f64	optional
+response	PUT /studio-usage/v1/prices	session.gpu_hour	f64	optional
 response	PUT /studio-usage/v1/prices	session.memory_gib_hour	f64	optional
 response	PUT /studio-user/v1/me/avatar	avatar_url	String	optional
 response	PUT /studio-user/v1/me/avatar	created_at_epoch_ms	i64	always

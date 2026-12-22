@@ -2272,7 +2272,10 @@ mod tests {
             assert_eq!(before.key, after.key);
         }
         let next = super::session_allocations(org, id, Uuid::from_u128(4), Some(&size));
-        assert!(next.iter().all(|a| allocations.iter().all(|b| a.key != b.key)));
+        assert!(
+            next.iter()
+                .all(|a| allocations.iter().all(|b| a.key != b.key))
+        );
     }
 
     /// THE IDE BOUNDARY IS DATA (#1146). An installation without one says so
