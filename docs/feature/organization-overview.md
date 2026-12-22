@@ -208,8 +208,8 @@ the backlog: the tiles that say it are the aggregate this screen is waiting for.
 
 - [ ] `p1` - **ID**: `cpt-studiofrontend-dod-organization-overview-leads`
 
-**Not done yet.** The crossing exists (`sectionActions.announceSection`) and
-nothing calls it, because there is no tile to activate.
+**Not done yet.** The crossing exists (mfe-shared `openScreen`, the shell's
+`screen.open`) and nothing calls it, because there is no tile to activate.
 
 The system **MUST** move to the level's own item when a tile is activated, by
 announcing that item's section, and **MUST NOT** mount a screen itself.

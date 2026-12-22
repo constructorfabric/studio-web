@@ -1017,7 +1017,7 @@ Specs section.
 By the path, not the name, as `project-specs.md` decides. It is on every row, a
 source with no specs included: the list then shows there are none. Specs is the
 Specs kit's tab, another realm (#1201): the path goes through the shared query
-cache (mfe-shared `documents/specs-handoff`), which the tab reads on mount, and
+cache (project-specs-shared `documents/specs-handoff`), which the tab reads on mount, and
 the frame opens the tab with the shell's `screen.open`, as it opens the tab a
 kit claims the first import for.
 Nothing shows the filter until the Specs list does (#692).
@@ -1027,7 +1027,7 @@ Nothing shows the filter until the Specs list does (#692).
 - `cpt-studiofrontend-flow-project-specs-from-source`
 
 **Touches**:
-- Entities: `useSourceRowActions`, `handOffSourceSpecs` (mfe-shared `documents/specs-handoff`), `announceSection`
+- Entities: `useSourceRowActions`, `handOffSourceSpecs` (project-specs-shared `documents/specs-handoff`), `openScreen`
 
 ### The repository's page opens from its clone URL
 

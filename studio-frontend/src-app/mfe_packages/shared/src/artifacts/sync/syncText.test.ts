@@ -23,7 +23,8 @@ describe("the sync engine's words", () => {
     expect(Object.keys(dictionary).sort()).toEqual(Object.keys(en).sort());
   });
 
-  it('names every reason the engine gives, and no other', () => {
+  // Read from the sources' text: a key assembled from parts is not seen, and a mention in a comment counts.
+  it("has a word for every literal `artifacts_reason_*` in the engine's sources, and for no other", () => {
     const given = new Set(`${syncEffects}\n${syncRequest}`.match(/artifacts_reason_[a-z_]+/g));
     expect([...given].sort()).toEqual(Object.keys(en).sort());
   });

@@ -106,7 +106,8 @@ interface ProjectScreenProps {
 
 export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
   const { isLoaded, error: translationsFailed } = useProjectScreenTranslations();
-  // The sync engine's words, for why a repository's sync stopped (Sources, Settings).
+  // The sync engine's words, for why a repository's sync stopped: the Last sync cell
+  // (`LastSyncCell`) says it in Sources and in Settings' Repositories card.
   useSyncTranslations();
   const t = useProjectText();
   const accounts = apiRegistry.getService(AccountsApiService);
