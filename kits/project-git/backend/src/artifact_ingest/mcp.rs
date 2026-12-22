@@ -21,9 +21,10 @@ const NODES: &str = "/studio-artifact-ingest/v1/nodes";
 const MAX_BUILDS: u64 = 200;
 const DEFAULT_BUILDS: u64 = 20;
 const ACTIVITY: &str = "/studio-artifact-ingest/v1/activity";
-/// The most documents (or, for one document, events) one read lists.
+/// The most events one read takes from the feed: the route's largest page.
 const MAX_ACTIVITY: u64 = 200;
-const DEFAULT_ACTIVITY: u64 = 30;
+/// The route's own page when a read does not say.
+const DEFAULT_ACTIVITY: u64 = 100;
 /// How many people a document's entry names before "and N more".
 const PEOPLE_SHOWN: usize = 5;
 
@@ -87,7 +88,12 @@ pub fn tools() -> Vec<Tool> {
                 `people` who took part, the first and latest time and the latest comment's \
                 opening words. Comments by automation accounts (CI bots, apps, project access \
                 tokens) are left out unless `include_bots`. Give `document` (an entry's \
-                `document.id`) to read that document's events one by one instead.",
+                `document.id`) to read that document's events one by one instead. One page of \
+                the feed at a time: the newest `limit` events, folded; `total` is how many the \
+                whole feed has. When older events follow, the answer carries `next_cursor`: \
+                pass it back as `cursor` (with the same `project_id`) for the next, older page, \
+                where a document can come back with its older events. It is absent on the last \
+                page, and once the page is older than `since`.",
             input_schema: || {
                 object(
                     json!({
@@ -99,9 +105,11 @@ pub fn tools() -> Vec<Tool> {
                         "since": { "type": "string",
                             "description": "Only what happened on or after this day, `YYYY-MM-DD` (UTC)." },
                         "document": { "type": "string",
-                            "description": "One document's events, newest first, instead of the folded list." },
+                            "description": "One document's events on the page, newest first, instead of the folded list." },
                         "limit": { "type": "integer", "minimum": 1, "maximum": MAX_ACTIVITY,
-                            "description": "How many documents (or events of one document). Default 30." }
+                            "description": "How many events the page reads from the feed, newest first. Default 100." },
+                        "cursor": { "type": "string",
+                            "description": "The `next_cursor` of the page before, unchanged: reads the next, older page." }
                     }),
                     &["project_id"],
                 )
@@ -172,9 +180,9 @@ impl ActivityFilter {
     }
 }
 
-/// The feed (`GET /activity`) folded by document, the most recently active
-/// first: what the Activity screen shows as a document's row.
-fn fold_activity(feed: &Value, filter: &ActivityFilter, limit: usize) -> Value {
+/// A page of the feed (`GET /activity`) folded by document, the most
+/// recently active first: what the Activity screen shows as a document's row.
+fn fold_activity(feed: &Value, filter: &ActivityFilter) -> Value {
     let documents: std::collections::HashMap<&str, &Value> = feed["included"]["documents"]
         .as_array()
         .map(|all| {
@@ -238,7 +246,6 @@ fn fold_activity(feed: &Value, filter: &ActivityFilter, limit: usize) -> Value {
     let total_documents = order.len();
     let entries: Vec<Value> = order
         .into_iter()
-        .take(limit)
         .filter_map(|k| groups.remove(&k))
         .map(|mut g| {
             if let Some(people) = g.get_mut("people").and_then(Value::as_array_mut)
@@ -259,8 +266,8 @@ fn fold_activity(feed: &Value, filter: &ActivityFilter, limit: usize) -> Value {
     })
 }
 
-/// One document's events, newest first, as the feed has them.
-fn document_events(feed: &Value, filter: &ActivityFilter, document: &str, limit: usize) -> Value {
+/// One document's events on a page of the feed, newest first.
+fn document_events(feed: &Value, filter: &ActivityFilter, document: &str) -> Value {
     let doc = feed["included"]["documents"]
         .as_array()
         .and_then(|all| all.iter().find(|d| d["id"] == document))
@@ -277,7 +284,6 @@ fn document_events(feed: &Value, filter: &ActivityFilter, document: &str, limit:
         .unwrap_or_default();
     let items: Vec<Value> = all
         .iter()
-        .take(limit)
         .map(|e| {
             json!({
                 "kind": e["kind"], "by": e["by"], "by_bot": e["by_bot"],
@@ -325,6 +331,37 @@ fn activity_filter(args: &Map<String, Value>) -> Result<ActivityFilter, ToolErro
     })
 }
 
+/// The query of one page of the feed.
+fn activity_query(project: String, limit: u64, cursor: Option<String>) -> Vec<(String, String)> {
+    let mut query = vec![
+        ("project_id".to_owned(), project),
+        ("limit".to_owned(), limit.to_string()),
+    ];
+    if let Some(cursor) = cursor {
+        query.push(("cursor".to_owned(), cursor));
+    }
+    query
+}
+
+/// The page's `next_cursor`, unless nothing after it can pass `since`: the
+/// feed runs newest first and undated last, so a page whose last event is
+/// older than `since` (or undated) ends what a read since that day wants.
+fn next_cursor(feed: &Value, filter: &ActivityFilter) -> Option<String> {
+    let next = feed["next_cursor"].as_str()?;
+    if let Some(since) = &filter.since {
+        let last = feed["items"].as_array().and_then(|items| items.last());
+        let passed = last.is_some_and(|e| {
+            e["recorded"]
+                .as_str()
+                .is_none_or(|recorded| recorded < since.as_str())
+        });
+        if passed {
+            return None;
+        }
+    }
+    Some(next.to_owned())
+}
+
 fn project_activity(api: Api, args: Map<String, Value>) -> ToolFuture {
     Box::pin(async move {
         let project = required_text(&args, "project_id")?;
@@ -334,14 +371,19 @@ fn project_activity(api: Api, args: Map<String, Value>) -> ToolFuture {
             .and_then(Value::as_u64)
             .unwrap_or(DEFAULT_ACTIVITY)
             .clamp(1, MAX_ACTIVITY);
-        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        let cursor = optional_text(&args, "cursor");
         let feed = api
-            .get(ACTIVITY, &[("project_id".to_owned(), project)])
+            .get(ACTIVITY, &activity_query(project, limit, cursor))
             .await?;
-        Ok(match optional_text(&args, "document") {
-            Some(document) => document_events(&feed, &filter, &document, limit),
-            None => fold_activity(&feed, &filter, limit),
-        })
+        let mut out = match optional_text(&args, "document") {
+            Some(document) => document_events(&feed, &filter, &document),
+            None => fold_activity(&feed, &filter),
+        };
+        out["total"] = feed["total"].clone();
+        if let Some(next) = next_cursor(&feed, &filter) {
+            out["next_cursor"] = json!(next);
+        }
+        Ok(out)
     })
 }
 
@@ -397,7 +439,7 @@ mod tests {
 
     #[test]
     fn activity_folds_by_document_latest_first_without_bots() {
-        let out = fold_activity(&feed(), &ActivityFilter::default(), 30);
+        let out = fold_activity(&feed(), &ActivityFilter::default());
         assert_eq!(out["events"], 4, "the bots' two comments are left out");
         let items = out["items"].as_array().unwrap();
         assert_eq!(items.len(), 3);
@@ -417,7 +459,7 @@ mod tests {
             include_bots: true,
             ..ActivityFilter::default()
         };
-        let out = fold_activity(&feed(), &with_bots, 30);
+        let out = fold_activity(&feed(), &with_bots);
         assert_eq!(out["events"], 6);
         assert_eq!(out["items"][0]["bot_events"], 1);
 
@@ -426,22 +468,54 @@ mod tests {
             since: Some("2026-12-14".to_owned()),
             ..ActivityFilter::default()
         };
-        let out = fold_activity(&feed(), &comments_since, 30);
+        let out = fold_activity(&feed(), &comments_since);
         assert_eq!(out["events"], 2);
         assert_eq!(out["documents"], 2);
-
-        let out = fold_activity(&feed(), &ActivityFilter::default(), 1);
-        assert_eq!(out["shown"], 1);
-        assert_eq!(out["documents"], 3, "how many there are, past the limit");
     }
 
     #[test]
     fn one_document_reads_as_its_events() {
-        let out = document_events(&feed(), &ActivityFilter::default(), "pr1", 30);
+        let out = document_events(&feed(), &ActivityFilter::default(), "pr1");
         assert_eq!(out["document"]["number"], 10);
         assert_eq!(out["events"], 2);
         assert_eq!(out["items"][0]["text"], "Thanks");
         assert_eq!(out["items"][1]["by"], "bob");
+    }
+
+    #[test]
+    fn a_page_is_asked_for_by_its_size_and_the_cursor_before_it() {
+        let first = activity_query("p".to_owned(), 100, None);
+        assert_eq!(
+            first,
+            [
+                ("project_id".to_owned(), "p".to_owned()),
+                ("limit".to_owned(), "100".to_owned())
+            ]
+        );
+        let next = activity_query("p".to_owned(), 50, Some("abc".to_owned()));
+        assert!(next.contains(&("cursor".to_owned(), "abc".to_owned())));
+        assert!(next.contains(&("limit".to_owned(), "50".to_owned())));
+    }
+
+    #[test]
+    fn the_next_page_is_offered_until_since_is_passed() {
+        let mut page = feed();
+        page["next_cursor"] = json!("more");
+        let any = ActivityFilter::default();
+        assert_eq!(next_cursor(&page, &any).as_deref(), Some("more"));
+        // The page ends on 2026-12-01: a read since the 1st may want what
+        // follows, one since the 10th does not.
+        let since = |day: &str| ActivityFilter {
+            since: Some(day.to_owned()),
+            ..ActivityFilter::default()
+        };
+        assert_eq!(
+            next_cursor(&page, &since("2026-12-01")).as_deref(),
+            Some("more")
+        );
+        assert_eq!(next_cursor(&page, &since("2026-12-10")), None);
+        // The last page has no cursor to offer.
+        assert_eq!(next_cursor(&feed(), &any), None);
     }
 
     #[test]

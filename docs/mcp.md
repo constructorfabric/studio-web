@@ -188,7 +188,7 @@ person see the same rows.
 | `project_status` | one verdict (`blocked`, `at_risk`, `on_track`) with its reason, the signals behind it worst first, and the path to a build with the next step; `unread` names what could not be read |
 | `project_create` | *changes:* creates a project as one background run -- the tenant, its configuration, its sources, a repository for its gears with a starter gear, a PRD from the brief, its kits; checked as you, carried out by Studio; answers `run_id` and `project_id`. The same `idempotency_key` again continues a run that stopped |
 | `project_create_status` | where a creation stands: the run's state and each step's |
-| `project_activity` | what happened in the project: comments and checks folded by the pull request, issue or document they happened to, most recently active first, with who took part and the latest words; automation accounts left out unless `include_bots`; `document` reads one document's events one by one |
+| `project_activity` | what happened in the project: comments and checks folded by the pull request, issue or document they happened to, most recently active first, with who took part and the latest words; automation accounts left out unless `include_bots`; `document` reads one document's events one by one. A page of the feed at a time: `limit` events (100 by default, at most 200), the feed's `total`, and `next_cursor` while older events follow (not past `since`), passed back as `cursor` |
 
 **The pipeline.** A project goes from its sources to a running product
 without the portal; each step is the REST route the portal calls for it.
