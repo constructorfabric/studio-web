@@ -4,11 +4,8 @@ set -euo pipefail
 cd /run/studio
 read -r port < port
 read -r backend < backend-ip
-read -r serial < workspace-serial
 [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]]
 [[ $backend =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]
-[[ $serial =~ ^[a-zA-Z0-9_-]{1,20}$ ]]
-test -s session.env
 # Before Docker DNAT. Drop metadata traffic from the guest and its containers.
 if ! nft list table inet studio >/dev/null 2>&1; then
   printf '%s\n' 'table inet studio {' \
@@ -20,7 +17,20 @@ if ! nft list table inet studio >/dev/null 2>&1; then
     'chain local { type filter hook output priority -150; policy accept;' \
     'ip daddr 169.254.169.254 drop' '}' '}' | nft -f -
 fi
-disk="/dev/disk/by-id/virtio-$serial"
+if [[ -f enroll ]]; then
+  python3 /opt/studio/enroll.py
+fi
+test -s session.env
+read -r serial < workspace-serial
+[[ $serial =~ ^[a-zA-Z0-9_-]{1,20}$ ]]
+# Hotplug completion can follow the cloud API response.
+for _ in {1..60}; do
+  disk="/dev/disk/by-id/virtio-$serial"
+  [[ -b $disk ]] && break
+  disk=$(lsblk -dnpo NAME,SERIAL | awk -v id="$serial" '$2 == id { print $1 }')
+  [[ -b $disk ]] && break
+  sleep 1
+done
 test -b "$disk"
 mkdir -p /workspace
 if ! mountpoint -q /workspace; then

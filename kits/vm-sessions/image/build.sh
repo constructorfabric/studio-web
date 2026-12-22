@@ -12,12 +12,13 @@ docker image save "$SESSION_IMAGE" -o "$work/session.tar"
 docker image inspect --format '{{.Id}}' "$SESSION_IMAGE" > "$work/image-id"
 qemu-img convert -f qcow2 -O qcow2 "$BASE_DISK" "$work/root.qcow2"
 virt-customize --format qcow2 -a "$work/root.qcow2" \
-  --install docker.io,qemu-guest-agent,nftables,cloud-init,e2fsprogs \
+  --install docker.io,qemu-guest-agent,nftables,cloud-init,e2fsprogs,python3-cryptography \
   --uninstall openssh-server \
   --mkdir /opt/studio \
   --upload "$work/session.tar:/opt/studio/session.tar" \
   --upload "$work/image-id:/opt/studio/image-id" \
   --upload boot.sh:/opt/studio/boot.sh \
+  --upload enroll.py:/opt/studio/enroll.py \
   --upload studio.service:/etc/systemd/system/studio.service \
   --run-command 'systemctl enable studio.service docker.service' \
   --run-command 'printf "datasource_list: [ ConfigDrive, NoCloud ]\n" > /etc/cloud/cloud.cfg.d/99-studio.cfg' \

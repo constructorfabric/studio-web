@@ -24,5 +24,5 @@
   "error": "تعذّر تحميل الإعدادات أو حفظها. تحقق من الأذونات والإعدادات.",
   "loading": "جارٍ تحميل الإعدادات…",
   "invalid": "تحقق من الأحجام والقيم الرقمية.",
-  "instructions": "أدخل vcpus وmemory_gib وgpus وwarm لكل حجم. أضف flavor لخدمة OpenStack أو gpu_resource لأجهزة GPU على KubeVirt."
+  "instructions": "أدخل vcpus وmemory_gib وgpus وwarm لكل حجم. أضف flavor لخدمة OpenStack أو gpu_resource لأجهزة GPU على KubeVirt. لنظام Windows أضف windows_image وأضف windows_sha512 في OpenStack. يبدأ Windows دون استخدام المخزون المسبق."
 }

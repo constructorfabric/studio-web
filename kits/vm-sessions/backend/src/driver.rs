@@ -64,6 +64,7 @@ pub struct Machine {
 pub trait Cloud: Send + Sync {
     async fn available(&self) -> Result<bool>;
     async fn create(&self, spec: &LaunchSpec, size: &Size, launch: Uuid) -> Result<Machine>;
+    async fn attach(&self, machine: &Machine, spec: &LaunchSpec) -> Result<(String, bool)>;
     async fn list(&self) -> Result<Vec<Machine>>;
     async fn state(&self, handle: &str) -> Result<Option<LaunchStage>>;
     async fn delete(&self, handle: &str) -> Result<()>;
@@ -81,11 +82,30 @@ pub fn user_data(
             .all(|line| !line.contains(['\r', '\n', '\0']) && line.contains('=')),
         "invalid guest environment"
     );
+    if spec
+        .size
+        .as_ref()
+        .and_then(|s| settings.sizes.get(&s.id))
+        .is_some_and(|s| s.windows_image.is_some())
+    {
+        let config = json!({"env":spec.env,"serial":serial,"new":new,"port":spec.runtime.container_port,"backend":settings.backend_ip});
+        return Ok(include_str!("../../image/windows.ps1")
+            .replace("__CONFIG__", &STANDARD.encode(config.to_string())));
+    }
     let mut files = vec![];
     let mut file = |name: &str, value: String| {
         files.push(json!({"path": format!("/run/studio/{name}"),"permissions":"0600","encoding":"b64","content":STANDARD.encode(format!("{value}\n"))}));
     };
-    file("session.env", spec.env.join("\n"));
+    if let Some(enrollment) = spec
+        .env
+        .first()
+        .and_then(|v| v.strip_prefix("STUDIO_POOL_KEY="))
+        .filter(|_| spec.labels.contains_key("cf.studio.pool"))
+    {
+        file("enroll", enrollment.to_owned());
+    } else {
+        file("session.env", spec.env.join("\n"));
+    }
     file("port", spec.runtime.container_port.to_string());
     file("backend-ip", settings.backend_ip.to_string());
     file("workspace-serial", serial.into());
@@ -97,6 +117,7 @@ pub fn user_data(
 
 #[derive(Serialize, Deserialize)]
 struct Record {
+    launch_id: Uuid,
     size: Option<SessionSize>,
     workspace_id: Uuid,
     tenant_id: Uuid,
@@ -113,7 +134,10 @@ fn key(launch: Uuid) -> String {
     format!("studio-vm-launch-{launch}")
 }
 
+mod pool;
+
 struct Driver {
+    pool: pool::Pool,
     cloud: Box<dyn Cloud>,
     vault: Vault,
     settings: Settings,
@@ -128,6 +152,7 @@ impl DriverFactory for Factory {
     async fn configured(
         &self,
         hub: &ClientHub,
+        runtime: &'static studio_kit_ports::ide::IdeRuntime,
     ) -> Result<Option<(&'static str, Arc<dyn SessionDriver>)>> {
         if !studio_kit_ports::composition::kit_on("vm-sessions") {
             return Ok(None);
@@ -156,15 +181,15 @@ impl DriverFactory for Factory {
                 )?),
             ),
         };
-        Ok(Some((
-            name,
-            Arc::new(Driver {
-                cloud,
-                vault,
-                settings,
-                probe: client().timeout(Duration::from_secs(2)).build()?,
-            }),
-        )))
+        let driver = Arc::new(Driver {
+            pool: pool::Pool::default(),
+            cloud,
+            vault,
+            settings,
+            probe: client().timeout(Duration::from_secs(2)).build()?,
+        });
+        pool::start(&driver, runtime);
+        Ok(Some((name, driver)))
     }
 }
 
@@ -223,6 +248,7 @@ impl SessionDriver for Driver {
                 .map(|(_, v)| v.to_owned())
         };
         let record = Record {
+            launch_id: launch,
             size: spec.size.clone(),
             workspace_id: label("cf.studio.workspace_id")?.parse()?,
             tenant_id: label("cf.studio.tenant_id")?.parse()?,
@@ -243,6 +269,9 @@ impl SessionDriver for Driver {
                 .find_map(|k| env(k))
                 .unwrap_or_default(),
         };
+        if let Some(guest) = self.pool.take(size_id).await {
+            return self.claim(guest, spec, &record).await;
+        }
         self.vault.write(&key(launch), &record, false).await?;
         let machine = match self.cloud.create(spec, size, launch).await {
             Ok(machine) => machine,
@@ -303,7 +332,7 @@ impl SessionDriver for Driver {
                 },
                 running: m.live,
                 created_at_epoch_secs: r.created,
-                launch_id: Some(m.launch),
+                launch_id: Some(r.launch_id),
                 session_token: r.session_token,
                 control_token: r.control_token,
                 ide: Some(r.ide),

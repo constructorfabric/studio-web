@@ -6,7 +6,7 @@ use credstore_sdk::{CredStoreClientV1, SecretRef, SecretValue, SharingMode, Writ
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
-use studio_kit_ports::mcp::{Effect, Run, Tool, ToolSet, object};
+use studio_kit_ports::mcp::{Effect, Run, Tool, ToolError, ToolSet, object, required_text};
 use studio_kit_ports::org::OrgAuthority;
 use studio_kit_ports::runtime::{GEAR, KitFunction, KitHost, KitRoutes, Refusal};
 use toolkit::api::canonical_prelude::*;
@@ -37,6 +37,33 @@ inventory::submit! {
         order: 152,
         tools: || vec![
             Tool {
+                name: "ide_session_pools",
+                description: "Read the configured number of Linux standby machines per size.",
+                input_schema: || object(json!({}), &[]),
+                effect: Effect::Read,
+                experimental: true,
+                run: Run::Custom(|api,_|Box::pin(async move {
+                    let view=api.get(PATH,&[]).await?;
+                    Ok(pool_targets(&view))
+                })),
+            },
+            Tool {
+                name: "ide_session_pool_set",
+                description: "Set the standby target for one size. Restart the backend to apply changes.",
+                input_schema: || object(json!({"size":{"type":"string"},"ready":{"type":"integer","minimum":0,"maximum":65535}}), &["size","ready"]),
+                effect: Effect::Destructive,
+                experimental: true,
+                run: Run::Custom(|api,args|Box::pin(async move {
+                    let id=required_text(&args,"size")?;
+                    let ready=args.get("ready").and_then(Value::as_u64).and_then(|n|u16::try_from(n).ok()).ok_or_else(||ToolError::new("Invalid pool target"))?;
+                    let mut view=api.get(PATH,&[]).await?;
+                    let size=view["settings"]["sizes"].get_mut(&id).ok_or_else(||ToolError::new("Unknown size"))?;
+                    size["warm"]=json!(ready);
+                    let saved=api.put(PATH,&[],&json!({"settings":view["settings"]})).await?;
+                    Ok(pool_targets(&saved))
+                })),
+            },
+            Tool {
                 name: "ide_session_settings",
                 description: "Read platform VM settings and whether an application credential is set.",
                 input_schema: || object(json!({}), &[]),
@@ -58,6 +85,17 @@ inventory::submit! {
             },
         ],
     }
+}
+
+fn pool_targets(view: &Value) -> Value {
+    Value::Object(
+        view["settings"]["sizes"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(id, size)| (id.clone(), size["warm"].clone()))
+            .collect(),
+    )
 }
 
 #[derive(Clone)]

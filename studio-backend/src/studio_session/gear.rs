@@ -95,7 +95,7 @@ impl Gear for StudioSessionGear {
         // boot with sessions unavailable instead.
         let mut selected = None;
         for factory in inventory::iter::<super::driver::DriverRegistration> {
-            match factory.0.configured(&ctx.client_hub()).await {
+            match factory.0.configured(&ctx.client_hub(), runtime).await {
                 Ok(None) => {}
                 Ok(Some(pair)) if selected.is_none() => selected = Some(pair),
                 Ok(Some(_)) | Err(_) => {

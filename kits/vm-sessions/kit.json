@@ -23,7 +23,9 @@
       "gear": "studio-kits",
       "mcp_tools": [
         "ide_session_settings",
-        "ide_session_settings_set"
+        "ide_session_settings_set",
+        "ide_session_pools",
+        "ide_session_pool_set"
       ]
     }
   ],

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use studio_kit_ports::session::{LaunchSpec, LaunchStage, NoCapacity};
 use uuid::Uuid;
 
-use crate::driver::{Cloud, Machine, READY, client, response, user_data};
+use crate::driver::{Cloud, Machine, client, response, user_data};
 use crate::settings::{Provider, Settings, Size};
 
 const ACCOUNT: &str = "/var/run/secrets/kubernetes.io/serviceaccount";
@@ -77,6 +77,36 @@ impl Cluster {
         }
         response(request).await
     }
+    async fn ensure_claim(&self, spec: &LaunchSpec, windows: bool) -> Result<(String, bool)> {
+        let volume = format!(
+            "ws-{}{}",
+            if windows { "win-" } else { "" },
+            spec.workspace_dir
+        );
+        let claim = self
+            .call(
+                Method::GET,
+                "persistentvolumeclaims",
+                &format!("/{volume}"),
+                None,
+            )
+            .await?;
+        if let Some(existing) = &claim {
+            ensure!(
+                existing["metadata"]["labels"]["cf.studio.workspace_id"]
+                    == spec.labels["cf.studio.workspace_id"]
+                    && existing["metadata"]["labels"]["cf.studio.owner"]
+                        == spec.labels["cf.studio.owner"],
+                "workspace claim ownership mismatch"
+            );
+        } else {
+            self.post("persistentvolumeclaims",json!({"apiVersion":"v1","kind":"PersistentVolumeClaim",
+                "metadata":{"name":volume,"labels":{"cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]}},
+                "spec":{"storageClassName":self.storage,"accessModes":["ReadWriteOnce"],"resources":{"requests":{"storage":format!("{}Gi",self.settings.workspace_gib)}}}
+            })).await?;
+        }
+        Ok((volume, claim.is_none()))
+    }
     async fn post(&self, kind: &str, body: Value) -> Result<()> {
         self.call(Method::POST, kind, "", Some(body))
             .await?
@@ -120,30 +150,14 @@ impl Cloud for Cluster {
     }
     async fn create(&self, spec: &LaunchSpec, size: &Size, launch: Uuid) -> Result<Machine> {
         let name = format!("studio-{}", launch.simple());
-        let volume = format!("ws-{}", spec.workspace_dir);
-        let claim = self
-            .call(
-                Method::GET,
-                "persistentvolumeclaims",
-                &format!("/{volume}"),
-                None,
-            )
-            .await?;
-        if let Some(existing) = &claim {
-            ensure!(
-                existing["metadata"]["labels"]["cf.studio.workspace_id"]
-                    == spec.labels["cf.studio.workspace_id"]
-                    && existing["metadata"]["labels"]["cf.studio.owner"]
-                        == spec.labels["cf.studio.owner"],
-                "workspace claim ownership mismatch"
-            );
+        let pooled = spec.labels.contains_key("cf.studio.pool");
+        let (volume, new) = if pooled {
+            (String::new(), false)
         } else {
-            self.post("persistentvolumeclaims",json!({"apiVersion":"v1","kind":"PersistentVolumeClaim",
-                "metadata":{"name":volume,"labels":{"cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]}},
-                "spec":{"storageClassName":self.storage,"accessModes":["ReadWriteOnce"],"resources":{"requests":{"storage":format!("{}Gi",self.settings.workspace_gib)}}}
-            })).await?;
-        }
-        let userdata = user_data(spec, &self.settings, "workspace", claim.is_none())?;
+            self.ensure_claim(spec, size.windows_image.is_some())
+                .await?
+        };
+        let userdata = user_data(spec, &self.settings, "workspace", new)?;
         let port = spec.runtime.container_port;
         let selector = json!({"cf.studio.pod":name});
         let mut labels = spec.labels.clone();
@@ -158,20 +172,38 @@ impl Cloud for Cluster {
                     .collect(),
             );
         }
-        let vm = json!({"apiVersion":"kubevirt.io/v1","kind":"VirtualMachine","metadata":{"name":name,"labels":labels},
+        let mut vm = json!({"apiVersion":"kubevirt.io/v1","kind":"VirtualMachine","metadata":{"name":name,"labels":labels},
         "spec":{"runStrategy":"Always","template":{"metadata":{"labels":labels},"spec":{
             "terminationGracePeriodSeconds":10,"evictionStrategy":"None",
             "domain":{"cpu":{"cores":size.vcpus},"resources":{"requests":{"memory":format!("{}Gi",size.memory_gib)}},"devices":devices},
             "networks":[{"name":"default","pod":{}}],
-            "volumes":[{"name":"root","containerDisk":{"image":self.image}},{"name":"workspace","persistentVolumeClaim":{"claimName":volume}},
-                {"name":"init","cloudInitNoCloud":{"userDataSecretRef":{"name":name}}}],
-            "readinessProbe":{"httpGet":{"path":READY,"port":port},"periodSeconds":3}
+            "volumes":[{"name":"root","containerDisk":{"image":size.windows_image.as_ref().unwrap_or(&self.image)}},{"name":"workspace","persistentVolumeClaim":{"claimName":volume}},
+                {"name":"init","cloudInitNoCloud":{"userDataSecretRef":{"name":name}}}]
         }}}});
+        if size.windows_image.is_some() {
+            let guest = &mut vm["spec"]["template"]["spec"];
+            guest["domain"]["features"] =
+                json!({"acpi":{},"apic":{},"hyperv":{"relaxed":{},"vapic":{}}});
+            guest["domain"]["clock"] = json!({"utc":{},"timer":{"hyperv":{}}});
+            guest["volumes"][2] =
+                json!({"name":"init","cloudInitConfigDrive":{"userDataSecretRef":{"name":name}}});
+        }
+        if pooled {
+            let guest = &mut vm["spec"]["template"]["spec"];
+            guest["volumes"]
+                .as_array_mut()
+                .ok_or_else(|| anyhow!("invalid VM volumes"))?
+                .remove(1);
+            guest["domain"]["devices"]["disks"]
+                .as_array_mut()
+                .ok_or_else(|| anyhow!("invalid VM disks"))?
+                .remove(1);
+        }
         self.post("networkpolicies",json!({"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":name},
             "spec":{"podSelector":{"matchLabels":selector},"policyTypes":["Ingress"],"ingress":[{"from":[{"ipBlock":{"cidr":format!("{}/32",self.settings.backend_ip)}}],"ports":[{"protocol":"TCP","port":port}]}]}})).await?;
         let created: Result<()> = async {
             self.post("secrets",json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":name},"stringData":{"userdata":userdata}})).await?;
-            self.post("services",json!({"apiVersion":"v1","kind":"Service","metadata":{"name":name},"spec":{"type":"ClusterIP","selector":selector,"ports":[{"port":port,"targetPort":port}]}})).await?;
+            self.post("services",json!({"apiVersion":"v1","kind":"Service","metadata":{"name":name},"spec":{"type":"ClusterIP","publishNotReadyAddresses":true,"selector":selector,"ports":[{"port":port,"targetPort":port}]}})).await?;
             self.post(VMS,vm).await
         }.await;
         if let Err(e) = created {
@@ -184,6 +216,21 @@ impl Cloud for Cluster {
             launch,
             live: true,
         })
+    }
+    async fn attach(&self, machine: &Machine, spec: &LaunchSpec) -> Result<(String, bool)> {
+        let (volume, new) = self.ensure_claim(spec, false).await?;
+        let bearer = std::fs::read_to_string(format!("{ACCOUNT}/token"))?;
+        let url = format!(
+            "{API}/apis/subresources.kubevirt.io/v1/namespaces/{}/virtualmachines/{}/addvolume",
+            self.ns, machine.handle
+        );
+        response(self.http.put(url).bearer_auth(bearer.trim()).json(&json!({
+            "name":"workspace","disk":{"serial":"workspace","disk":{"bus":"scsi"}},
+            "volumeSource":{"persistentVolumeClaim":{"claimName":volume}}
+        })))
+        .await?
+        .ok_or_else(|| anyhow!("volume hotplug unavailable"))?;
+        Ok(("workspace".into(), new))
     }
     async fn list(&self) -> Result<Vec<Machine>> {
         let list = self
@@ -288,7 +335,9 @@ async fn creates_a_private_guest_and_retains_its_claim() {
     assert_eq!(bodies[2]["kind"], "Secret");
     assert_eq!(bodies[3]["spec"]["type"], "ClusterIP");
     let spec = &bodies[4]["spec"]["template"]["spec"];
-    assert_eq!(spec["readinessProbe"]["httpGet"]["path"], READY);
+    // The backend owns the HTTP probe. Kubelet traffic is outside the allowed /32.
+    assert!(spec["readinessProbe"].is_null());
+    assert_eq!(bodies[3]["spec"]["publishNotReadyAddresses"], true);
     assert_eq!(
         spec["volumes"][2]["cloudInitNoCloud"]["userDataSecretRef"]["name"],
         vm.handle

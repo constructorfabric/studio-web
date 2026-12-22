@@ -287,6 +287,7 @@ pub trait DriverFactory: Sync {
     async fn configured(
         &self,
         hub: &toolkit::client_hub::ClientHub,
+        runtime: &'static crate::ide::IdeRuntime,
     ) -> anyhow::Result<Option<(&'static str, std::sync::Arc<dyn SessionDriver>)>>;
 }
 

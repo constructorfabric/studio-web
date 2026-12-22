@@ -25,6 +25,8 @@ pub struct Size {
     pub gpus: u16,
     pub warm: u16,
     pub flavor: Option<String>,
+    pub windows_image: Option<String>,
+    pub windows_sha512: Option<String>,
     pub gpu_resource: Option<String>,
 }
 
@@ -127,6 +129,28 @@ impl Settings {
                 dns(id) && size.vcpus > 0 && size.memory_gib > 0,
                 "invalid size or resource quantity"
             );
+            if let Some(image) = &size.windows_image {
+                ensure!(size.warm == 0, "Windows uses cold starts");
+                match self.provider {
+                    Provider::OpenStack { .. } => ensure!(
+                        Uuid::parse_str(image).is_ok_and(|id| !id.is_nil())
+                            && size
+                                .windows_sha512
+                                .as_deref()
+                                .is_some_and(|hash| digest(hash, 128)),
+                        "Windows requires a Glance ID and checksum"
+                    ),
+                    Provider::KubeVirt { .. } => ensure!(
+                        image
+                            .split_once("@sha256:")
+                            .is_some_and(|(name, hash)| name.contains('/')
+                                && !name.contains('@')
+                                && !name.contains(char::is_whitespace)
+                                && digest(hash, 64)),
+                        "Windows requires a pinned containerDisk"
+                    ),
+                }
+            }
             match self.provider {
                 Provider::OpenStack { .. } => ensure!(
                     size.flavor.as_ref().is_some_and(|f| !f.trim().is_empty()),

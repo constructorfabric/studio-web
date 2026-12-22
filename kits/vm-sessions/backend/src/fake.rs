@@ -30,6 +30,11 @@ pub async fn server() -> (String, Requests) {
                 return (StatusCode::NOT_FOUND, Json(Value::Null));
             }
             let answer = match path {
+                p if p.starts_with("/v2/images/") => json!({"status":"active","os_hash_algo":"sha512","os_hash_value":"a".repeat(128)}),
+                p if p.starts_with("/v2.0/security-groups/") => json!({"security_group":{"security_group_rules":[{"direction":"ingress","protocol":"tcp","port_range_min":3003,"port_range_max":3003,"remote_ip_prefix":"10.0.0.1/32"}]}}),
+                "/v2.0/ports" => json!({"port":{"id":Uuid::from_u128(7),"fixed_ips":[{"ip_address":"10.0.0.9"}]}}),
+                "/v2.1/servers" => json!({"server":{"id":Uuid::from_u128(8)}}),
+                p if p.starts_with("/v2.1/servers/") && method == Method::GET => return (StatusCode::NOT_FOUND,Json(Value::Null)),
                 "/volumes/detail" => json!({"volumes":[]}),
                 "/volumes" => json!({"volume":{"id":Uuid::from_u128(5)}}),
                 p if p.starts_with("/volumes/") => json!({"volume":{"status":"available"}}),

@@ -15,6 +15,8 @@ pub struct CloudApi {
     settings: Settings,
     http: Client,
     credential: (String, String),
+    #[cfg(test)]
+    local: Option<String>,
 }
 
 struct Catalog<'a> {
@@ -29,9 +31,20 @@ impl CloudApi {
             settings,
             credential,
             http: client().https_only(true).build()?,
+            #[cfg(test)]
+            local: None,
         })
     }
     async fn auth(&self) -> Result<Catalog<'_>> {
+        #[cfg(test)]
+        if let Some(url) = &self.local {
+            return Ok(Catalog {
+                http: &self.http,
+                services: Value::Array(["volumev3","image","compute","network"].map(|kind|
+                    json!({"type":kind,"endpoints":[{"interface":"public","url":url}]})).into()),
+                token: reqwest::header::HeaderValue::from_static(""),
+            });
+        }
         let Provider::OpenStack {
             auth_url, project, ..
         } = &self.settings.provider
@@ -125,8 +138,12 @@ impl Catalog<'_> {
             .await?
             .ok_or_else(|| anyhow!("missing {kind} resource"))
     }
-    async fn volume(&self, spec: &LaunchSpec, gib: u32) -> Result<(Uuid, bool)> {
-        let name = format!("studio-{}", spec.workspace_dir);
+    async fn volume(&self, spec: &LaunchSpec, gib: u32, windows: bool) -> Result<(Uuid, bool)> {
+        let name = format!(
+            "studio-{}{}",
+            if windows { "win-" } else { "" },
+            spec.workspace_dir
+        );
         let listed = self
             .get("volumev3", &format!("volumes/detail?name={name}"))
             .await?;
@@ -221,6 +238,18 @@ impl Cloud for CloudApi {
             "image unavailable or checksum mismatch"
         );
         let api = self.auth().await?;
+        let image = if let Some(id) = &size.windows_image {
+            let win = api.get("image", &format!("images/{id}")).await?;
+            ensure!(
+                win["status"] == "active"
+                    && win["os_hash_algo"] == "sha512"
+                    && win["os_hash_value"].as_str() == size.windows_sha512.as_deref(),
+                "Windows image verification failed"
+            );
+            Uuid::parse_str(id)?
+        } else {
+            *image
+        };
         let group = api
             .get("network", &format!("security-groups/{security_group}"))
             .await?;
@@ -229,8 +258,25 @@ impl Cloud for CloudApi {
             &format!("{}/32", self.settings.backend_ip),
             spec.runtime.container_port,
         )?;
-        let (volume, new) = api.volume(spec, self.settings.workspace_gib).await?;
-        let data = user_data(spec, &self.settings, &volume.to_string()[..20], new)?;
+        let pooled = spec.labels.contains_key("cf.studio.pool");
+        let (mapping, data) = if pooled {
+            (
+                json!([]),
+                user_data(spec, &self.settings, "pending", false)?,
+            )
+        } else {
+            let (volume, new) = api
+                .volume(
+                    spec,
+                    self.settings.workspace_gib,
+                    size.windows_image.is_some(),
+                )
+                .await?;
+            (
+                json!([{"uuid":volume,"source_type":"volume","destination_type":"volume","boot_index":-1,"delete_on_termination":false}]),
+                user_data(spec, &self.settings, &volume.to_string()[..20], new)?,
+            )
+        };
         let name = format!("studio-{}", launch.simple());
         let port=api.post("network","ports",json!({"port":{"name":name,"network_id":network,"security_groups":[security_group],"port_security_enabled":true}})).await?;
         let port_id = uuid(&port["port"]["id"])?;
@@ -242,7 +288,7 @@ impl Cloud for CloudApi {
                 "config_drive":true,"user_data":STANDARD.encode(data),"tags":["cf-studio-session"],
                 "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,
                     "cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]},
-                "block_device_mapping_v2":[{"uuid":volume,"source_type":"volume","destination_type":"volume","boot_index":-1,"delete_on_termination":false}]
+                "block_device_mapping_v2":mapping
             }})).await?;
             Ok(Machine{handle:format!("{}:{port_id}",uuid(&server["server"]["id"])?),host:fixed.to_string(),launch,live:true})
         }.await;
@@ -252,6 +298,21 @@ impl Cloud for CloudApi {
                 .await;
         }
         result
+    }
+    async fn attach(&self, machine: &Machine, spec: &LaunchSpec) -> Result<(String, bool)> {
+        let api = self.auth().await?;
+        let (volume, new) = api.volume(spec, self.settings.workspace_gib, false).await?;
+        let (server, _) = machine
+            .handle
+            .split_once(':')
+            .ok_or_else(|| anyhow!("invalid server handle"))?;
+        api.post(
+            "compute",
+            &format!("servers/{server}/os-volume_attachments"),
+            json!({"volumeAttachment":{"volumeId":volume}}),
+        )
+        .await?;
+        Ok((volume.to_string()[..20].into(), new))
     }
     async fn list(&self) -> Result<Vec<Machine>> {
         let api = self.auth().await?;
@@ -269,6 +330,17 @@ impl Cloud for CloudApi {
             let fixed: std::net::Ipv4Addr =
                 serde_json::from_value(meta["cf.studio.fixed_ip"].clone())?;
             ensure!(fixed.is_private(), "invalid session address");
+            let binding = api.get("network", &format!("ports/{port}")).await?;
+            let binding = &binding["port"];
+            let Provider::OpenStack { network, .. } = &self.settings.provider else {
+                anyhow::bail!("expected cloud settings")
+            };
+            ensure!(
+                binding["device_id"] == server["id"]
+                    && uuid(&binding["network_id"])? == *network
+                    && binding["fixed_ips"][0]["ip_address"] == meta["cf.studio.fixed_ip"],
+                "server port binding changed"
+            );
             machines.push(Machine {
                 handle: format!("{}:{port}", uuid(&server["id"])?),
                 host: fixed.to_string(),
@@ -342,6 +414,53 @@ fn metadata_and_broad_ingress_are_rejected() {
 }
 
 #[tokio::test]
+async fn nova_uses_verified_image_and_releases_only_the_private_port() {
+    let (local, requests) = crate::fake::server().await;
+    let mut settings = crate::fake::settings();
+    settings.provider = Provider::OpenStack {
+        auth_url: "https://keystone.example.com".into(),
+        project: Uuid::from_u128(1),
+        network: Uuid::from_u128(2),
+        security_group: Uuid::from_u128(3),
+        image: Uuid::from_u128(4),
+        sha512: "a".repeat(128),
+    };
+    let mut size = settings.sizes["standard"].clone();
+    size.flavor = Some("standard".into());
+    let api = CloudApi {
+        settings,
+        http: client().build().unwrap(),
+        credential: Default::default(),
+        local: Some(local),
+    };
+    let machine = api
+        .create(&crate::fake::launch(), &size, Uuid::from_u128(6))
+        .await
+        .unwrap();
+    assert_eq!(machine.host, "10.0.0.9");
+    api.delete(&machine.handle).await.unwrap();
+    let seen = requests.lock().unwrap();
+    let server = &seen.iter().find(|r| r.1 == "/v2.1/servers").unwrap().2["server"];
+    assert_eq!(server["networks"][0]["port"], json!(Uuid::from_u128(7)));
+    assert_eq!(
+        server["block_device_mapping_v2"][0]["delete_on_termination"],
+        false
+    );
+    let deleted: Vec<_> = seen
+        .iter()
+        .filter(|r| r.0 == Method::DELETE)
+        .map(|r| r.1.clone())
+        .collect();
+    assert_eq!(
+        deleted,
+        [
+            format!("/v2.1/servers/{}", Uuid::from_u128(8)),
+            format!("/v2.0/ports/{}", Uuid::from_u128(7))
+        ]
+    );
+}
+
+#[tokio::test]
 async fn cinder_creates_a_workspace_disk_and_waits_for_available() {
     let (local, requests) = crate::fake::server().await;
     let http = client().build().unwrap();
@@ -350,7 +469,7 @@ async fn cinder_creates_a_workspace_disk_and_waits_for_available() {
         services: json!([{"type":"volumev3","endpoints":[{"interface":"public","url":local}]}]),
         token: reqwest::header::HeaderValue::from_static(""),
     };
-    let (_, new) = api.volume(&crate::fake::launch(), 20).await.unwrap();
+    let (_, new) = api.volume(&crate::fake::launch(), 20, false).await.unwrap();
     assert!(new);
     let seen = requests.lock().unwrap();
     assert_eq!(seen.len(), 3);
