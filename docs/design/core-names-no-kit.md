@@ -137,7 +137,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 
 | file:line | names | class | change | size | depends |
 |---|---|---|---|---|---|
-| `sb/src/quotas/**`, `kit_registry/builtin/quotas.kit.json`, `lib.rs:58` | quotas kit gear in src | A | `kits/quotas/backend` crate | M | admission port into studio-kit-ports |
+| ~~`sb/src/quotas/**`, `kit_registry/builtin/quotas.kit.json`, `lib.rs:58`~~ | quotas kit gear in src | A | **done** (wave 2a): the Limits kit's gear is the crate `quotas-kit` in `kits/quotas/backend`, which names the core only through the ports; the admission port is `studio_kit_ports::admission`, on the core's proof of the organization (`&Reached`); the kit claims `organization_limits` | M | – |
 | ~~`sb/src/ide_theia/mod.rs`, `ide_vscode/mod.rs`, `lib.rs:33-34`~~ | ide-theia / ide-vscode runtimes | A | **done** (wave 2b): the runtimes are the ide kit's (`kits/ide/backend/src/runtimes/`), registered through the IDE runtime port; `ide_runtime.rs`, `ide_bridge.rs` stay (port); the core's tests run on runtimes of their own (`ide_runtime::testing`) | M | – |
 | ~~`sb/src/ide_bridge.rs:20`, `assembly/manifest.rs:236-240`, `Cargo.toml:30,36`~~ | theia-bridge / theia-event-broker features | B | **done** (wave 2b): the ide kit owns `theia-bridge` and `theia-event-broker`; the core's features of the same names only forward to them, for the builds that pass them to the core; the core asks the ports whether an `IdeBridge` gear is linked (`ide::IdeBridgeGear`) and which kit features the build has (`composition::LinkedFeature`), and compiles nothing on them | S | IDE move |
 | ~~`sb/src/connectors/research.rs`, `research_account.rs`, `plugins/research/`, `gts.rs:68`~~ | Research driver | A (was A/D) | **done** (wave 2c): the driver, its two calls of Research and `research-connector-plugin` are the kit's crate's; the kit registers the driver under its slot and stands it down with the kit off; its sign-in comes through the connector-driver port (`ProviderDriver`, `studio_kit_ports::oauth`); delivery reads the connections through `ConnectionCatalog` (§2.5) | M | – |
@@ -256,7 +256,18 @@ Taken on 2026-12-21; each D item above shows what it became.
    release. The allowlists were seeded after these, so their lines are
    not in them.
 2. **Moves:**
-   - 2a: the quotas crate plus the admission port;
+   - 2a: the quotas crate plus the admission port. Landed on
+     2026-12-22: the Limits kit's gear is its own crate, `quotas-kit` in
+     `kits/quotas/backend`. The admission port is
+     `studio_kit_ports::admission`: a reservation, a debit and a read of
+     the limits take the core's proof of the organization (`&Reached`) in
+     place of the caller's context and an id, and an allocation for an
+     organization other than the proof's is `Unavailable`, never counted.
+     Previews reach admission only through the port. The kit's manifest
+     claims `organization_limits`, so for an organization without the kit
+     MCP answers `KIT_NOT_INSTALLED` where it answered `applies: false`;
+     the wire is otherwise unchanged. The production allowlist went from
+     78 lines to 71.
    - 2b: the IDE runtimes and their features into the ide kit. Landed on
      2026-12-22: the Theia and VS Code runtimes are the ide kit's crate's
      (`kits/ide/backend/src/runtimes/`), registered through the IDE
