@@ -220,11 +220,21 @@
 //!   ([`documents::DOCUMENT_TYPE`]);
 //! - [`references`]: the one resolver of references (ADR-0047 §3)
 //!   ([`references::find`]);
+//! - [`repository_events`]: the repository-event port -- the run a kit
+//!   queues when a repository of an organization's Git space moves
+//!   ([`repository_events::RepositoryEventWork`]), queued by the core on its
+//!   proof of the organization;
 //! - [`rollups`]: the rollup counts port -- the columns a kit fills on a
 //!   project's row in the portfolio and the projects table
 //!   ([`rollups::RowContributor`], [`rollups::RowPart`]), and the counters
 //!   its gear publishes ([`rollups::DocumentCounter`],
 //!   [`rollups::ArtifactCounter`], [`rollups::RowSignalSource`]);
+//! - [`search`]: the search port -- what a kit's gear finds for a person's
+//!   words ([`search::SearchProvider`]), asked by the core's Search beside
+//!   its own places;
+//! - [`signals`]: the work-signals port -- where people work on a project,
+//!   as a kit's gear knows it ([`signals::WorkSignals`]): the open pull
+//!   requests and what happened, read by the core's People;
 //! - [`sources`]: a project's repositories as its configuration lists them
 //!   ([`sources::ProjectSource`], [`sources::parse`]) and what resolves their
 //!   connections ([`sources::SourceConnections`]);
@@ -299,10 +309,13 @@ pub mod registry;
 #[cfg(feature = "remote")]
 pub mod remote;
 pub mod repositories;
+pub mod repository_events;
 pub mod roadmap;
 pub mod rollups;
 pub mod runtime;
 pub mod runtime_api;
+pub mod search;
+pub mod signals;
 pub mod source_roles;
 pub mod sources;
 pub mod spec_needs;
