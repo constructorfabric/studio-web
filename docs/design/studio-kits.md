@@ -2669,7 +2669,12 @@ gear itself is [`studio-artifact-ingest.md`](studio-artifact-ingest.md).
     accounts it writes; under the core's proof of the organization, as the
     alias resolver is), `access::MirrorSyncSubject`, `inbox::InboxSource`,
     `project::ProjectPathOwner` and the ownership refusal
-    (`connectors::NotOwned`), each moved out of the core.
+    (`connectors::NotOwned`), each moved out of the core. Since wave 3d the
+    mirror's lookup is the kit's own: the kit links the github-mirror gear
+    (its `github-mirror` feature, which the Studio backend forwards) and
+    reserves the mirror's resources to the sync through
+    `access::ServiceOnlyResources`; the port no longer has
+    `MirrorSyncSubject`.
 - **Where a project's artifacts live.** In the model of the organization the
   project hangs under, whoever syncs or reads them: the gear asks the core's
   check for its proof that the caller reaches that organization
@@ -2842,11 +2847,20 @@ The waves, in short (the details are in
      Inbox) and the GitHub mirror gear with its PDP rule belong to the
      project-git kit; the core offers neutral ports (work signals, a
      search provider, inbox rows), and without the kit Sources lists the
-     sources with no activity;
+     sources with no activity (the mirror is done, 3d: the kit links the
+     gear behind its `github-mirror` feature, which the core forwards, and
+     reserves the mirror's resources to the sync through
+     `access::ServiceOnlyResources`, a rule the PDP applies to any family a
+     kit reserves);
    - `catalog_graph` keeps a neutral held-records store in the core; the
      component, snapshot and preview vocabulary goes into a shared
      `catalog-graph` crate that components and product link; the old v1→v2
-     ids stay readable;
+     ids stay readable (done, 3d: `kits/shared/catalog-graph`, a crate the
+     kits share, held to a kit crate's rule and linked by no core crate;
+     the vocabulary registers its types with the graph store
+     (`catalog_graph::GraphVocabulary`), records kept apart from the nodes
+     are described by the caller (`catalog_graph::Apart`), and the core's
+     stores name no type);
    - privileges declared by kits (done, 3a: each kit declares the
      privileges its gears ask through `studio_kit_ports::access::Privilege`,
      and the core composes the catalogue and the seeded ladder from its own

@@ -96,7 +96,7 @@ kit's gear registers in its own module, so adding a kit changes no core file.
 |---|---|---|
 | **MCP tools** | its tools, in a stable order | studio-mcp lists every gear's tools |
 | **Overview blocks** | the blocks on a project's and an organization's Overview | organizations composes them from kits' gears |
-| **Access rules** | the PDP's rules for its own resource types | ported: kits register `ServiceRule`, `GearHeldMetadata` (inventory) and `MirrorSyncSubject` (ClientHub); studio-authz-plugin names no kit |
+| **Access rules** | the PDP's rules for its own resource types | ported: kits register `ServiceRule`, `GearHeldMetadata` and `ServiceOnlyResources` (inventory); studio-authz-plugin names no kit |
 | **Connector drivers** | a driver behind a connection kind | studio-connector names llm-proxy |
 | **Background work** | task kinds and schedules | studio-session, studio-kits start kits' work |
 | **Cost metering** | what it meters and how it is priced | organizations ported: kits register `CostMeter` (inventory, studio-usage); sessions still read usage by name |
@@ -557,7 +557,11 @@ objects and moved there tenant by tenant. A gear asks for its store with
 `catalog_graph::store(hub, gear, StoreChoice { own_tenant, in_model })`; the core builds
 the graph or in-memory store, wraps it in the model's, and registers it with the start-up
 sweep, so a gear holds one handle and names neither store. With no core linked it is a
-`MemorySink`.
+`MemorySink`. (Since wave 3d of `docs/design/core-names-no-kit.md` the vocabulary is not
+the port's: it is the kits' shared crate `kits/shared/catalog-graph`, which registers its
+types with the graph store (`GraphVocabulary`); the store's snapshot and preview calls are
+calls for records kept apart, which the caller describes (`Apart`), and the core's stores
+name no type.)
 
 **Creation steps** (`studio_kit_ports::creation`). A kit's gear does a step of a
 project's creation (`repository`, `scaffold`, `prd`) and fills a field its

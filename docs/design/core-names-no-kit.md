@@ -155,8 +155,8 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `sb/src/kit_registry/manifest.rs:1287-1383` | `include_str!` of 25 kit.json files | B | build.rs generates the list | M | – |
 | ~~`sb/src/kit_registry/service.rs:779-820`, `contents.rs:274-287`, `manifests/*.toml`~~ | official shelf `sdlc`, `compete` | B | **done** (wave 3c): the shelf is `sb/shelves/official.json`, compiled in, with the manifest copies beside it (`shelves/official/`, listed by `build.rs`); the deployment's `kitCatalogue` (`STUDIO_KIT_CATALOGUE`) takes its place; the backend ratchet reads the file's slugs as kit names | M | – |
 | `sb/src/kit_registry/project_types.rs:36-49` | `SHELL_ROUTES` `/projects/artifacts`, `/projects/activity` | B | drop after the Artifacts move | S | Artifacts move |
-| `sb/src/catalog_graph/sink.rs`, `model_sink.rs:117-143,367-440` | component, snapshot and preview vocabulary; v1→v2 marker | A (was D); the store C | a neutral held-records store stays in the core; the vocabulary goes into a shared `catalog-graph` crate that components and product link; the v1→v2 markers stay, so old ids stay readable (C) (§2.5) | M-L | – |
-| `sb/Cargo.toml:79,326`, `registered_gears.rs:99`, `studio_authz_plugin/mod.rs:1118-1354` | GitHub mirror gear and its PDP rule | A (was D) | the project-git kit's: linked from the kit, its rule through the access-rules port (§2.5) | M | – |
+| `sb/src/catalog_graph/sink.rs`, `model_sink.rs:117-143,367-440` | component, snapshot and preview vocabulary; v1→v2 marker | A (was D); the store C | **done (wave 3d)**: a neutral held-records store stays in the core; the vocabulary goes into a shared `catalog-graph` crate (`kits/shared/catalog-graph`) that components and product link; the v1→v2 markers stay, so old ids stay readable (C) (§2.5) | M-L | – |
+| `sb/Cargo.toml:79,326`, `registered_gears.rs:99`, `studio_authz_plugin/mod.rs:1118-1354` | GitHub mirror gear and its PDP rule | A (was D) | **done (wave 3d)**: the project-git kit's: linked from the kit (its `github-mirror` feature, which the core forwards), its rule through the access-rules port (`access::ServiceOnlyResources`) (§2.5) | M | – |
 | `kit_registry/service.rs:465-469`, `rest.rs:3033`, `notify/service.rs:127`, `notify/rest.rs:225`, `studio_session/rest.rs:582`, `config.rs:262` | "Theia" wording; `theia_control_enabled` alias | B (alias C) | say "the IDE"; keep the alias | S | – |
 | `sb/src/connectors/git_space/rest/events.rs` | the signed Git event enqueues `artifact.ingest` | B | repository sync is the project-git kit's (§2.5): the event reaches it through a port | S | wave 3e |
 | `sb/src/connectors/rest/pulls.rs`, `connectors/mcp.rs` | `pull-requests` | C | a Git host's pull requests are the driver's own resource; the word is also project-git's inbox source | – | – |
@@ -334,7 +334,31 @@ Taken on 2026-12-21; each D item above shows what it became.
      API contract has no diff;
    - 3d: catalog_graph split into the core's neutral store and a shared
      `catalog-graph` crate; the GitHub mirror into project-git; CI options
-     registered by kits; the metrics field renamed with its alias;
+     registered by kits; the metrics field renamed with its alias. Landed
+     on 2026-12-22 (the CI options and the metrics field had landed with
+     wave 1): the catalogue's vocabulary (its type ids, instance ids and
+     schemas, the snapshots and the screen previews) is
+     `kits/shared/catalog-graph`, a crate the kits share, which the
+     components and project-product kits link and no core crate does; it
+     is held to a kit crate's rule, and the kit identity check reads it.
+     The core's `catalog_graph` names no type: the graph store registers
+     and lists the linked vocabularies (`catalog_graph::GraphVocabulary`),
+     a record kept apart from the nodes is described by the call
+     (`catalog_graph::Apart`: kept by day, or in the graph store whatever
+     the storage), and the model store moves a gear's daily records under
+     the ids the first move gave them, so stored ids, the retired marker
+     and both move markers read as before; its tests run on fixture types.
+     The GitHub mirror gear is linked by the project-git kit behind its
+     `github-mirror` feature, which the core's feature forwards, and the
+     kit reserves the mirror's resources to the artifact sync through
+     `access::ServiceOnlyResources`, which the PDP applies to any family a
+     kit reserves, where it applied the mirror's; `MirrorSyncSubject` left
+     the ports. With every kit on, the gears linked (82, the mirror among
+     them) and configured (40 in the postgres profile, 30 in dev), the
+     PDP's decisions, REST and MCP are unchanged. The tests' allowlist lost
+     the model store's tests, its one class B line and 12 hits (754 lines,
+     1720 hits); the production allowlist is unchanged (66 lines, 122
+     hits). The API contract has no diff;
    - 3e: repository sync into project-git behind the work-signals,
      search-provider and inbox-row ports.
 4. **Test decoupling:** fake-kit fixtures; kit tests into kit crates;
