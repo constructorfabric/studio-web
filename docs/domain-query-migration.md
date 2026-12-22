@@ -94,8 +94,10 @@ which holds:
 and the rest. They were in every organization's model and in no file, so the
 generated file did not have them and their reads were untyped.
 `gear-declared-types.json` is every gear's declarations, rendered from the
-gears' code by a backend test (`gear_types_snapshot_tests.rs`), which fails
-when the file says something else (`UPDATE_GOLDEN=1` rewrites it). The
+gears' code by a backend test of the assembly, which links the kits' gears
+(`studio-backend/assembly/src/core_over_kits/gear_types_snapshot.rs`), and
+which fails when the file says something else (`UPDATE_GOLDEN=1` rewrites
+it). The
 generator applies them after the seed and the kits the way
 `declare_gear_type` does: a type the model lacks is created, a field or
 relation it lacks is added, nothing it has changes.

@@ -75,15 +75,59 @@ mod test_pg; // one PostgreSQL for the whole test process, shared by the suites 
 #[cfg(any(test, feature = "assembly-tests"))]
 #[cfg_attr(not(test), allow(dead_code))]
 mod test_sql; // a test pool that counts the statements a read runs and the rows they return
-/// What the assembly's tests (`studio-backend/assembly/tests/`) need of the
-/// core to test a kit's code against the core's, which belongs to neither
-/// crate's own tests: the core depends on no kit. Behind the `assembly-tests`
-/// feature, which only the assembly's dev-dependencies turn on.
+/// What the assembly's tests need of the core to test a kit's code against
+/// the core's (`studio-backend/assembly/tests/`), and the core over the kits
+/// the assembly links (`studio-backend/assembly/src/core_over_kits/`), which
+/// belong to neither crate's own tests: the core depends on no kit, its tests
+/// included. Behind the `assembly-tests` feature, which only the assembly's
+/// dev-dependencies turn on.
 #[cfg(feature = "assembly-tests")]
 pub mod assembly_tests {
     pub use crate::domain_model::ReadModel;
     pub use crate::kit_config::configured_gears;
     pub use crate::test_sql::Tally;
+
+    /// Which kits run: the switch for one thread, and every kit known.
+    pub mod composition {
+        pub use crate::composition::{Composition, known_kits, with};
+    }
+    /// A project's status: the core's assembly of the kits' words.
+    pub mod status {
+        pub use crate::organizations::status::*;
+        /// Which kit owns which part of a project's status and path.
+        pub mod kit_parts {
+            pub use crate::organizations::kit_parts::*;
+        }
+    }
+    /// A project's one path, sources to running product.
+    pub mod project_path {
+        pub use crate::project_path::*;
+    }
+    /// The rows of a table of projects, and what they ask their sources.
+    pub mod rollups {
+        pub use crate::flight_cache::FlightCache;
+        pub use crate::organizations::rollups::*;
+    }
+    /// What the binary declares, as the files committed for it say it.
+    pub mod declared {
+        /// `docs/api-contract.json`, the rules' ratchet, and the core's
+        /// API domains.
+        pub use crate::api_contract::{
+            DOMAINS as CORE_API_DOMAINS, ratchet as api_rules, to_pretty_json as api_contract,
+        };
+        /// The linked gears, as `studio-backend gears` prints them.
+        pub use crate::assembly::gears_json;
+        /// Every type the linked gears declare (`gear-declared-types.json`).
+        pub use crate::domain_model::gear_declared_types;
+        /// `docs/gts-types.json`.
+        pub use crate::gts_inventory::to_pretty_json as gts_types;
+        /// The built-in kits' claims (ADR-0071 §3).
+        pub use crate::kit_registry::{CORE_GEAR_TYPES, Claims};
+        /// studio-mcp's `instructions`.
+        pub use crate::mcp::sdk::instructions as mcp_instructions;
+        /// The kinds of item the `inbox` tool lists, in their order.
+        pub use crate::user_profile::port::tool_sources as inbox_tool_sources;
+    }
 }
 /// The order the kit library lists the built-in kits in, by slug, which the
 /// binary that links them registers: Studio's assembly writes it from the

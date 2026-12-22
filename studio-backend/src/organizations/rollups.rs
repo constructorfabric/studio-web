@@ -875,9 +875,9 @@ fn flatten_projects(tree: Vec<(Tenant, Vec<Tenant>)>) -> Vec<OrgProject> {
         .collect()
 }
 
-#[cfg(test)]
-#[path = "rollups_tests.rs"]
-mod counting_tests;
+// What a table of projects asks its sources, counted, is the assembly's to
+// test (`assembly/src/core_over_kits/rollups.rs`): the columns are the kits'
+// contributors', and the core's tests link no kit.
 
 #[cfg(test)]
 mod tests {

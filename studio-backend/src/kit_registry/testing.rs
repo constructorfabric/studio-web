@@ -2,12 +2,17 @@
 //! for the tests of the registry and of a kit's function (the kit-runtime
 //! port), with one organization with one project, an organization
 //! administrator and a platform administrator; and a fake kit set in place of
-//! the built-in kits ([`fake_kits`], `testing_kits.rs`), so the core's tests
-//! name no kit and pass with any kit off (`docs/design/core-names-no-kit.md`).
+//! the built-in kits ([`fake_kits`], `testing_kits.rs`), and what their
+//! crates would register through the ports (`testing_ports.rs`), so the
+//! core's tests name no kit, link none and pass with any kit off
+//! (`docs/design/core-names-no-kit.md`). A check of the kits as the
+//! repository has them reads their files from disk ([`repository_kits`]).
 
 #[path = "testing_kits.rs"]
 mod kits;
 pub(crate) use kits::*;
+#[path = "testing_ports.rs"]
+mod ports;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

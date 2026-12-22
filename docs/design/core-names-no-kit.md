@@ -119,17 +119,16 @@ routes answer. The proof fails on two things: `studio-dependency-map`
 does not say in the log that it stands down, and mini-chat logs an error
 because its thread-summary model is not in the model catalogue.
 
-The compile proof is half in place since wave 5a: the core
+The compile proof is in place since wave 5c: the core
 (`cf-studio-backend`) depends on no kit's crate, so no build of the binary
 links a kit through it, and `cargo tree -p cf-studio-backend -e
 normal,build` names no `-kit` crate
 (`assembly::core_kit_tests::the_core_depends_on_no_kit_crate` checks the
-manifest). Its tests still link every kit the assembly links, as
-dev-dependencies in the same order
-(`the_core_tests_link_the_kits_the_assembly_links`): 85 of them read a
-real kit's registrations or check the whole product (§3, wave 5a). When
-they run on fixtures or move to the assembly, `cargo test -p
-cf-studio-backend` runs with no kit linked. The frontend proof (a build without the `kits/*/mfe`
+manifest, since wave 5a). Its tests link none either: its
+dev-dependencies name no kit (`the_core_tests_link_no_kit`), and
+`cargo test -p cf-studio-backend` runs with no kit linked (§3, wave 5c).
+A test of the core over the kits the binary links is the assembly's
+(`sb/assembly/src/core_over_kits/`). The frontend proof (a build without the `kits/*/mfe`
 workspaces, the shell's and core MFEs' tests, an e2e smoke) comes with wave
 6. Wave 7 makes the proofs blocking and drops the
 allowlists.
@@ -517,8 +516,8 @@ Taken on 2026-12-21; each D item above shows what it became.
      83 (the 25 `kit_registry/manifest.rs` lines); the tests' from 53 lines
      and 286 hits to 52 and 284 (the portal's reads). `--list-gears` on the
      dev, postgres and k8s profiles and the API contract are byte-identical.
-   - Left: the core's tests still link every kit the assembly links, as
-     dev-dependencies in its order
+   - Left (done in 5c, below): the core's tests still link every kit the
+     assembly links, as dev-dependencies in its order
      (`assembly::core_kit_tests::the_core_tests_link_the_kits_the_assembly_links`).
      85 of them read a real kit's registrations or check the whole
      product, and fail with no kit linked: the organization status's words
@@ -571,7 +570,62 @@ Taken on 2026-12-21; each D item above shows what it became.
    - Left: the chart's values, `GITHUB_TOKEN`, the volumes and claims,
      and the research-emulator and spec-graph templates; the
      types-registry's static entities of kit types in the profiles; kit
-     charts outside `kits/`; and the 85 core tests above.
+     charts outside `kits/`; and the 85 core tests above (5c, below).
+
+   Landed on 2026-12-22 (5c): the core's tests link no kit.
+   - The core's `Cargo.toml` lost its 26 kit dev-dependencies, and its
+     `build.rs` the `test_linked_kits.rs` it wrote for them;
+     `the_core_tests_link_no_kit` (`assembly/core_kit_tests.rs`) holds its
+     dev-dependencies to no `-kit` crate and no path under `kits/`, where
+     `the_core_tests_link_the_kits_the_assembly_links` held them to the
+     assembly's list. `cargo test -p cf-studio-backend` runs with no kit
+     linked.
+   - 23 of the 85 read the kits as the repository has them, from disk:
+     `kit_registry::testing::repository_kits()` puts in place of the
+     built-in kits the `kit.json` of each kit the assembly's `Cargo.toml`
+     names by path, in its order (read with `build/kit_crates.rs`, whose
+     tests moved to the assembly), the editions' files and the official
+     shelf: the editions (8), the model's kit lifecycle (8), the aliases
+     (4), the claimed routes, the kit kinds and the portal's MFEs. Three
+     that passed with no kit by checking nothing read them too: the
+     claims' conflicts and moved types, and the editions the built-in
+     kits name. What such a `kit.json` names of its crate's registrations
+     (a `studio` Inbox source, a next step done by a path step the kit
+     declares) is taken at its word, since the crate is not linked; the
+     assembly reads the kits it links with every check.
+   - 15 run on the fake kits, with what their crates would register
+     through the ports linked in their place
+     (`kit_registry/testing_ports.rs`: their kit gears, a document the
+     notes gear holds, a platform privilege and a seeded role's privilege;
+     beside the tests, two Organization blocks, two Inbox sources and a
+     source reading): the approval queue's answers (4), the kit records
+     (3), the Inbox (3), the catalogue's root reader, the organization
+     blocks, the grants, the sources' MCP round trip and the platform
+     shelf; the kit gears' owners, which the fixtures broke, too. Two
+     check the core's own: the MCP instructions and the Inbox tool's
+     kinds.
+   - 45 moved to the assembly, as unit tests of its binary
+     (`sb/assembly/src/core_over_kits/`, each module named for the core's
+     module it tests, so `cargo test api_contract` runs both): the
+     organization status's words (19), the project path's stages (9), the
+     rollups' rows (9), the API contract's snapshot and rules (2), the
+     declared-types claims (2), the GTS inventory's snapshot, the
+     declared-types snapshot, `product.gdl` and the PDP's service rules;
+     with them three that passed by checking nothing: the rollups of a
+     switched-off kit, `product.gdl`'s reader and the registered `studio`
+     Inbox sources. They reach the core through its `assembly-tests`
+     feature (`cf_studio_backend::assembly_tests`: the status, the path,
+     the rollups, the composition switch for one thread, and what the
+     binary declares). Beside them, over the linked kits: the product's
+     whole MCP instructions, the Inbox tool's kinds, the kit gears'
+     owners, and a check that each kit the assembly's `Cargo.toml` names
+     registers exactly its folder's `kit.json`, so what the core's tests
+     read from disk is what the binary links.
+   - Each kit's crate that uses the ports' test constructors
+     (`request_of`, `TaskContext::for_tests`, `SyncReporter::detached`)
+     takes `studio-kit-ports/test-support` as its own dev-dependency:
+     delivery, project-git, project-product and project-specs, so
+     `cargo test -p <kit>-kit` builds alone.
 6. **Frontend:** move `src-app/kits` and the kit code in mfe-shared
    (repository sync with it, behind the ports of 3e); slots; i18n from
    kit.json; stages and projectStatus from kit.json; `kitCategories`.
@@ -656,9 +710,9 @@ Taken on 2026-12-21; each D item above shows what it became.
 
 ### 3.1 What blocks the proof today
 
-- the core's dev-dependencies on every kit's crate, for the 85 tests
-  that read a real kit's registrations or check the whole product (wave 5,
-  "Left"); its normal dependencies, features, `registered_gears.rs`, the
+- ~~the core's dev-dependencies on every kit's crate~~ (wave 5c: its
+  tests run on the repository's files, on fake kits, or in the assembly);
+  its normal dependencies, features, `registered_gears.rs`, the
   `include_str!` of kit.json and the CI crate lists went in wave 5a;
 - ~~kit config in the core profiles~~ (wave 5b), but the
   types-registry's static entities of kit types;

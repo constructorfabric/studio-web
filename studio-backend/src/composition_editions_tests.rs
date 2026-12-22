@@ -1,4 +1,8 @@
 //! An edition's kit set (#1222): read, checked, and held at the start.
+//!
+//! The editions' files name the product's kits. The core's tests link none,
+//! so the checks of those files read the kits of this repository from disk
+//! (`repository_kits`); the rules run on kits made here.
 
 use std::collections::BTreeMap;
 
@@ -6,6 +10,7 @@ use serde_json::json;
 
 use super::super::{EDITION_GLASSHOUSE, EDITION_STUDIO, EDITIONS, edition_for_test, from_vendor};
 use super::*;
+use crate::kit_registry::testing::repository_kits;
 
 fn facts(version: &str, requires: &[&str]) -> Option<KitFacts> {
     Some(KitFacts {
@@ -31,6 +36,7 @@ fn read(body: serde_json::Value) -> Result<EditionManifest, String> {
 
 #[test]
 fn every_edition_has_a_file_that_reads() {
+    let _kits = repository_kits();
     let manifests = edition_manifests().unwrap();
     let editions: Vec<&str> = manifests.iter().map(|m| m.edition.as_str()).collect();
     assert_eq!(editions, EDITIONS);
@@ -42,6 +48,7 @@ fn every_edition_has_a_file_that_reads() {
 /// guarantee it keeps (ADR-0092).
 #[test]
 fn glasshouse_requires_the_kit_its_protection_goes_through() {
+    let _kits = repository_kits();
     let required = required_kits_of(EDITION_GLASSHOUSE).unwrap();
     assert_eq!(
         required.iter().map(|r| r.slug.as_str()).collect::<Vec<_>>(),
@@ -102,6 +109,7 @@ fn the_guarantees_are_read_and_absent_is_none() {
 /// file, and a test may say otherwise.
 #[test]
 fn the_deployment_is_guaranteed_what_its_edition_says() {
+    let _kits = repository_kits();
     assert!(
         edition_manifest(EDITION_STUDIO)
             .unwrap()
@@ -202,6 +210,7 @@ const KIT_SETS_BEFORE: &str =
 
 #[test]
 fn every_edition_has_the_kits_it_had_before_its_file_owned_them() {
+    let _kits = repository_kits();
     let before: BTreeMap<String, BTreeMap<String, Vec<String>>> =
         serde_json::from_str(KIT_SETS_BEFORE).unwrap();
     assert_eq!(before.keys().map(String::as_str).collect::<Vec<_>>(), {
@@ -240,6 +249,7 @@ fn vendor(kits: serde_json::Value) -> serde_json::Value {
 /// is not silently open; it does not start, and says which kit.
 #[test]
 fn glasshouse_does_not_start_without_its_required_kit() {
+    let _kits = repository_kits();
     for kits in [
         json!({ "edition": "glasshouse", "disabled": ["assistant"] }),
         json!({ "edition": "glasshouse", "disabled": "ide, assistant" }),
@@ -276,6 +286,7 @@ fn glasshouse_does_not_start_without_its_required_kit() {
 /// the edition does not list.
 #[test]
 fn a_deployment_narrows_its_edition_and_adds_nothing_to_it() {
+    let _kits = repository_kits();
     let c = from_vendor(Some(&vendor(
         json!({ "edition": "glasshouse", "disabled": ["org-costs", "vendor-code"] }),
     )))
@@ -303,6 +314,7 @@ fn a_deployment_narrows_its_edition_and_adds_nothing_to_it() {
 
 #[test]
 fn the_deployment_s_edition_says_which_kits_it_requires() {
+    let _kits = repository_kits();
     assert_eq!(required_by_edition("assistant"), None);
     {
         let _glasshouse = edition_for_test(EDITION_GLASSHOUSE);
@@ -322,6 +334,7 @@ fn the_deployment_s_edition_says_which_kits_it_requires() {
 /// outside the deployment's edition reads as the editions that list it say.
 #[test]
 fn an_optional_kit_is_opt_in_and_a_default_one_is_not() {
+    let _kits = repository_kits();
     assert_eq!(kit_level("assistant"), Some(KitLevel::Default));
     assert_eq!(kit_level("mna"), Some(KitLevel::Optional));
     assert_eq!(kit_level("vendor-code"), None);

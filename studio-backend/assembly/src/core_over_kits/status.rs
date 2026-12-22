@@ -1,12 +1,18 @@
-// Ported from the portal's project-path.test.ts and
-// project-overview-model.test.ts at 00828880: the same facts give the same
-// steps, signals and verdict. Since the kits word their own parts
-// (ADR-0079 §4), these run the core's assembly over the words of the kits
-// linked into this build: the same facts still give the same answer. They
-// name no kit: each is found by a part it declares.
+//! A project's status as the product says it: the core's assembly
+//! (`organizations::status`) over the words of the kits this binary links.
+//!
+//! Ported from the portal's project-path.test.ts and
+//! project-overview-model.test.ts at 00828880: the same facts give the same
+//! steps, signals and verdict. Since the kits word their own parts
+//! (ADR-0079 §4), these run the core's assembly over the words of the kits
+//! linked into this build: the same facts still give the same answer. They
+//! name no kit: each is found by a part it declares. Here rather than in the
+//! core's tests, which link no kit.
 
-use super::*;
+use cf_studio_backend::assembly_tests::composition;
+use cf_studio_backend::assembly_tests::status::{self, *};
 use studio_kit_ports::rollups::{RowPart, RowSignals, SpecSummary};
+use studio_kit_ports::status::{FindingFacts, ModelFacts, ProductFacts, SpecQueues};
 
 /// The linked kit that declares step or signal `part` among the parts it
 /// owns (`kit_parts.rs`), whichever kit that is.
@@ -77,8 +83,8 @@ struct PathFacts {
 }
 
 impl PathFacts {
-    fn facts(&self) -> super::Facts {
-        super::Facts {
+    fn facts(&self) -> status::Facts {
+        status::Facts {
             repositories: self.repositories,
             synced: self.synced,
             kits: StatusFacts {
@@ -112,7 +118,7 @@ struct Facts {
 }
 
 impl Facts {
-    fn facts(&self) -> super::Facts {
+    fn facts(&self) -> status::Facts {
         let mut f = self.path.as_ref().map(PathFacts::facts).unwrap_or_default();
         f.kits.part.pulls = self.pulls.clone();
         f.kits.part.deployments = self.deployments.clone();
@@ -136,20 +142,22 @@ impl Facts {
     }
 }
 
+/// The whole path, every kit installed.
 fn project_path(f: &PathFacts) -> Vec<Step> {
-    super::project_path(&f.facts())
+    status::project_path_for(&f.facts(), &Kits::All)
 }
 
 fn project_path_for(f: &PathFacts, kits: &Kits) -> Vec<Step> {
-    super::project_path_for(&f.facts(), kits)
+    status::project_path_for(&f.facts(), kits)
 }
 
+/// Every signal, every kit installed.
 fn project_signals(f: &Facts) -> Vec<Signal> {
-    super::project_signals(&f.facts())
+    status::project_signals_for(&f.facts(), &Kits::All)
 }
 
 fn project_signals_for(f: &Facts, kits: &Kits) -> Vec<Signal> {
-    super::project_signals_for(&f.facts(), kits)
+    status::project_signals_for(&f.facts(), kits)
 }
 
 fn empty() -> PathFacts {
@@ -700,9 +708,9 @@ fn a_signal_of_a_kit_not_installed_is_left_out_and_the_verdict_is_the_rest_s() {
 }
 
 /// The kits this binary knows, but for `off`, switched on.
-fn deployment_without(off: &[&str]) -> crate::composition::Composition {
-    crate::composition::Composition::Only(
-        crate::composition::known_kits()
+fn deployment_without(off: &[&str]) -> composition::Composition {
+    composition::Composition::Only(
+        composition::known_kits()
             .into_iter()
             .filter(|k| !off.contains(&k.as_str()))
             .collect(),
@@ -711,7 +719,7 @@ fn deployment_without(off: &[&str]) -> crate::composition::Composition {
 
 #[test]
 fn a_minimal_studio_has_no_path_and_its_verdict_never_speaks_of_one() {
-    use crate::composition::{Composition, with};
+    use composition::{Composition, with};
     // STUDIO_KITS_ENABLED=none: no kit runs, so nothing draws a path.
     with(Composition::Only(Default::default()), || {
         let mut f = facts();
@@ -786,7 +794,7 @@ fn the_unread_sources_stand_in_their_order_and_name_no_kit_off() {
         "repositories, pull requests, organization health"
     );
     // Switched off in this deployment: the same.
-    crate::composition::with(deployment_without(&[build_kit(), product_kit()]), || {
+    composition::with(deployment_without(&[build_kit(), product_kit()]), || {
         assert_eq!(
             unread_for(&f, &Kits::All).join(", "),
             "repositories, specs, project domain model, findings, pull requests, \
@@ -798,7 +806,7 @@ fn the_unread_sources_stand_in_their_order_and_name_no_kit_off() {
 #[test]
 fn a_switched_off_kit_says_no_step_and_no_signal() {
     let f = troubled();
-    crate::composition::with(deployment_without(&[build_kit(), specs_kit()]), || {
+    composition::with(deployment_without(&[build_kit(), specs_kit()]), || {
         let keys: Vec<&str> = project_signals(&f).iter().map(|s| s.key).collect();
         assert_eq!(
             keys,

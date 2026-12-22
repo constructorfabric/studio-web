@@ -392,11 +392,13 @@ fn gears_with_a_database(profile_text: &str) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests {
-    //! What these guard, in one line each: the snapshot is current; every
-    //! profile declares what the code expects and the same set as its
-    //! siblings; graph-storage documents derive from a family and
-    //! types-registry documents do not narrow their base; every id is a legal
-    //! GTS segment; and no two documents in one registry claim the same id.
+    //! What these guard, in one line each: every profile declares what the
+    //! code expects and the same set as its siblings; graph-storage
+    //! documents derive from a family and types-registry documents do not
+    //! narrow their base; every id is a legal GTS segment; and no two
+    //! documents in one registry claim the same id. That the snapshot is
+    //! current is the assembly's to check (`assembly/src/core_over_kits/`):
+    //! the kits' gears register types too, and the core's tests link no kit.
 
     use super::*;
 
@@ -467,21 +469,6 @@ mod tests {
                 .is_some_and(|id| id.starts_with("gts.cf.core.graph.edge.v1~"))),
             "no edge types in the inventory -- the prefix above is stale"
         );
-    }
-
-    #[test]
-    fn snapshot_matches_the_committed_inventory() -> anyhow::Result<()> {
-        let committed = include_str!("../docs/gts-types.json");
-        assert_eq!(
-            to_pretty_json()?,
-            committed,
-            "the GTS inventory changed — regenerate the snapshot with \
-             `cargo run --quiet -- gts-types > docs/gts-types.json` and review \
-             the diff. A changed schema under an unchanged type id is a \
-             graph-storage migration, not an edit: graph-storage treats a \
-             registered type's schema as immutable."
-        );
-        Ok(())
     }
 
     /// Gears a profile deliberately gives no database, and why.

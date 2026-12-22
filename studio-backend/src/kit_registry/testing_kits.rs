@@ -39,12 +39,19 @@
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::{LazyLock, OnceLock};
 
 use crate::kit_registry::claims::Claims;
 use crate::kit_registry::manifest::KitManifest;
 use crate::kit_registry::owners::KitOwners;
 use crate::kit_registry::service::KitDescriptor;
+
+// How the assembly finds the kit crates it links (`assembly/build.rs`), for
+// the order of the repository's kits ([`FakeKitSet::repository`]).
+#[path = "../../assembly/build/kit_crates.rs"]
+#[allow(dead_code)]
+mod kit_crates;
 
 pub(crate) const NOTES: &str = "fx-notes";
 pub(crate) const BOARD: &str = "fx-board";
@@ -443,6 +450,12 @@ pub(crate) struct FakeKitSet {
     /// and the copies of its kits' manifests, `(slug, body)`.
     pub(crate) official: &'static str,
     pub(crate) official_copies: &'static [(&'static str, &'static str)],
+    /// Whether the kits' crates are not linked ([`Self::repository`]): what
+    /// each registers through the ports, the Inbox sources Studio reads
+    /// itself among it, is not in the test binary, so a `kit.json` that
+    /// names one is taken at its word. The assembly, which links them, reads
+    /// them with the check.
+    pub(crate) unlinked: bool,
     // What the hooks read once from the above, as they read the real set
     // once: the manifests checked, the strategies, the claims, the owners,
     // the kits known, the editions read.
@@ -476,6 +489,7 @@ impl FakeKitSet {
             editions: editions.to_vec(),
             official: "[]",
             official_copies: &[],
+            unlinked: false,
             read: OnceLock::new(),
             strategies: OnceLock::new(),
             claims: OnceLock::new(),
@@ -550,6 +564,62 @@ impl FakeKitSet {
         &SET
     }
 
+    /// The kits of this repository as their files say, read from disk: each
+    /// kit's `kit.json`, in the order the assembly links their crates (its
+    /// `Cargo.toml`, as its `build.rs` reads it), each edition's file
+    /// (`editions/`) and the official shelf Studio ships with its manifests'
+    /// copies (`shelves/`). No kit gear: the composition switch knows none.
+    ///
+    /// The core's tests link no kit. A check of what the product's kits say
+    /// as data (an edition's kits, a retired slug's successors, the portal's
+    /// screens, the kits a moved type went to) reads them here instead, as
+    /// the core's tests read the kits' sections of the profiles from disk
+    /// (`kit_config::kits_on_disk`); the assembly checks that each kit it
+    /// links registers its folder's `kit.json`.
+    pub(crate) fn repository() -> &'static Self {
+        static SET: LazyLock<FakeKitSet> = LazyLock::new(|| {
+            fn read(path: &Path) -> &'static str {
+                let text = std::fs::read_to_string(path)
+                    .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                Box::leak(text.into_boxed_str())
+            }
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let assembly = root.join("assembly");
+            // A kit at a git tag has no folder here: only those by path.
+            let manifests: Vec<&'static str> =
+                kit_crates::kit_crate_paths(read(&assembly.join("Cargo.toml")))
+                    .into_iter()
+                    .filter_map(|(_, path)| path)
+                    .map(|path| read(&assembly.join(path).join("..").join("kit.json")))
+                    .collect();
+            let editions: Vec<(&'static str, &'static str)> = crate::composition::EDITIONS
+                .iter()
+                .map(|e| (*e, read(&root.join("editions").join(format!("{e}.json")))))
+                .collect();
+            let suffix = ".cf-studio-kit.toml";
+            let mut copies: Vec<(&'static str, &'static str)> =
+                std::fs::read_dir(root.join("shelves").join("official"))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|e| {
+                        let name = e.file_name().into_string().ok()?;
+                        let slug: &'static str =
+                            Box::leak(name.strip_suffix(suffix)?.to_owned().into_boxed_str());
+                        Some((slug, read(&e.path())))
+                    })
+                    .collect();
+            copies.sort_unstable();
+            let mut set = FakeKitSet::new(&manifests, &[], &editions).with_official(
+                read(&root.join("shelves").join("official.json")),
+                Box::leak(copies.into_boxed_slice()),
+            );
+            set.unlinked = true;
+            set
+        });
+        &SET
+    }
+
     /// Kit `slug`'s `kit.json` as written.
     pub(crate) fn body(&self, slug: &str) -> &'static str {
         self.index
@@ -590,6 +660,12 @@ pub(crate) fn use_kit_set(set: &'static FakeKitSet) -> KitSetReset {
 /// built-in kits on this thread until the answer is dropped.
 pub(crate) fn fake_kits() -> KitSetReset {
     use_kit_set(FakeKitSet::standard())
+}
+
+/// Use the repository's kits, read from disk ([`FakeKitSet::repository`]),
+/// in place of the built-in kits on this thread until the answer is dropped.
+pub(crate) fn repository_kits() -> KitSetReset {
+    use_kit_set(FakeKitSet::repository())
 }
 
 /// Use no kit at all in place of the built-in kits on this thread until the

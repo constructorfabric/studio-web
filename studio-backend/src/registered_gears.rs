@@ -24,14 +24,8 @@ use postgres_usage_collector_plugin as _;
 use usage_collector as _;
 
 // The kits' crates are the assembly's (`assembly/`, ADR-0079): the core
-// links no kit. Each kit crate names the core only through `studio_kit_ports`.
-//
-// Its own tests still link the kits its dev-dependencies name, in the
-// assembly's order, until they run with no kit
-// (docs/design/core-names-no-kit.md §3.1): `build.rs` writes one
-// `use <kit> as _;` each and the library's order.
-#[cfg(test)]
-include!(concat!(env!("OUT_DIR"), "/test_linked_kits.rs"));
+// links no kit, its tests included. Each kit crate names the core only
+// through `studio_kit_ports`.
 
 // Dev auth plugins (static tokens; swap for OIDC plugins in production)
 use oidc_authn_plugin as _; // real login (config/oidc.yaml profile)

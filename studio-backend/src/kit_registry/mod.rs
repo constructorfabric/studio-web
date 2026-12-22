@@ -48,6 +48,10 @@ pub(crate) use manifest::{STUDIO_VERSION, builtin_outside_studio_range};
 #[cfg(test)]
 pub(crate) use manifest::namesake_gears;
 pub(crate) use manifest::{builtin_manifest, builtin_manifests_ref};
+// The built-in kits' claims (ADR-0071 §3), for the assembly's tests
+// (`assembly-tests`), which hold them to what the linked gears declare.
+#[cfg(feature = "assembly-tests")]
+pub use claims::{CORE_GEAR_TYPES, Claims};
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // The kit library, and installing kits for everyone or one organization.
 inventory::submit! {

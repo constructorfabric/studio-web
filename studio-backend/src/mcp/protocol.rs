@@ -211,15 +211,16 @@ mod tests {
     use super::super::sdk::{Effect, Run, ToolError, ToolFuture, object};
     use super::*;
 
-    /// The gears' phrases compose the text the server said before they
-    /// registered them (ADR-0079 §4).
+    /// The gears' phrases compose the server's instructions (ADR-0079 §4):
+    /// here the one phrase a gear of the core registers, since the core's
+    /// tests link no kit. The product's whole text, with the kits' gears'
+    /// phrases in their order, is the assembly's to check
+    /// (`assembly/src/core_over_kits/`).
     #[test]
     fn the_instructions_are_the_gears_phrases_in_order() {
         assert_eq!(
             sdk::instructions(),
-            "Constructor Studio: a project's domain model (what its documents say, \
-`project_domain_model_*`), the requirements and capabilities its specifications state, the \
-spec-quality detectors, and the Studio domain model (Studio's own types and objects, \
+            "Constructor Studio: the Studio domain model (Studio's own types and objects, \
 `domain_model_*` and `domain_type*`; not a project's). Every call acts as the \
 person whose token this is, with exactly what they may do in the Studio portal. A project is \
 named by `project_id`, the id in the portal's address of that project. Text you send is checked \

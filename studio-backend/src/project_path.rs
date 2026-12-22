@@ -43,8 +43,6 @@ use crate::organizations::status::{self, Kits, Step};
 pub use studio_kit_ports::path::{
     DeliveryFacts, KitStage, ProjectStageActionDto, ProjectStageDto, StageAction, StageState,
 };
-#[cfg(test)]
-pub use studio_kit_ports::path::{DeliveryState, DeliveryStep};
 
 /// Sources: the shell's own stage, the first of the path.
 const SOURCES: &str = "sources";

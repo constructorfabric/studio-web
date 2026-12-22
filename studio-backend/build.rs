@@ -23,10 +23,8 @@
 //! It also writes the tables of which module uses which that the core's
 //! ratchets read, and the list of the official shelf's manifest copies
 //! (`official_manifests.rs`, from `shelves/official/`). Which kit crates the
-//! binary links is the assembly's (`assembly/build.rs`): the core links none.
-//! Its own tests still link the kits its dev-dependencies name
-//! (`test_linked_kits.rs`, read as the assembly reads its dependencies),
-//! until they run with no kit (`docs/design/core-names-no-kit.md` §3.1).
+//! binary links is the assembly's (`assembly/build.rs`): the core links none,
+//! its tests included.
 
 use std::env;
 use std::fmt::Write as _;
@@ -39,12 +37,6 @@ use std::path::Path;
 mod rust_code;
 
 use rust_code::{bare_paths, crate_paths, production_code};
-
-// How the assembly finds the kit crates it links, read here for the ones the
-// core's tests link.
-#[path = "assembly/build/kit_crates.rs"]
-#[allow(dead_code)]
-mod kit_crates;
 
 fn main() {
     println!("cargo::rerun-if-env-changed=STUDIO_BUILD_COMMIT");
@@ -144,19 +136,6 @@ fn main() {
         gear_uses(&dirs) + &module_refs(&src, &dirs, &kits),
     )
     .expect("write gear_uses.rs");
-
-    // The kit crates the core's own tests link, its dev-dependencies, in the
-    // order the assembly links them (src/registered_gears.rs, under
-    // `cfg(test)`); no build of the binary does.
-    fs::write(
-        Path::new(&out_dir).join("test_linked_kits.rs"),
-        kit_crates::linked_kits_of(
-            Path::new(&manifest_dir),
-            "dev-dependencies",
-            "crate::LibraryOrder",
-        ),
-    )
-    .expect("write test_linked_kits.rs");
 
     // The copies of the official shelf's manifests (src/kit_registry/contents.rs):
     // listed from the folder, so that no file of the core names an official kit.

@@ -89,3 +89,7 @@ libc = { version = "0.2", optional = true }
 # tests itself (`cargo test -p project-specs-kit`, or with the rest,
 # `--workspace`).
 project-specs-kit = { path = ".", features = ["test-support"] }
+# The ports' test constructors its tests use: the MCP tools' requests
+# (`mcp::request_of`), so `cargo test -p project-specs-kit` builds alone, not
+# only beside crates that turn them on.
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports", features = ["test-support"] }

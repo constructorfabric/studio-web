@@ -1,9 +1,9 @@
 # Constructor Studio Backend: the core (this crate, the library
 # `cf_studio_backend`) and the root of the backend's Cargo workspace. Every
 # gears-rust crate comes from crates.io (see the note on [dependencies]). The
-# core names no kit and depends on no kit's crate (ADR-0079; its tests still
-# link them, see [dev-dependencies]): the binary that links the kits is the
-# assembly's, `assembly/` (package `studio-backend`).
+# core names no kit and depends on no kit's crate, its tests included
+# (ADR-0079): the binary that links the kits is the assembly's, `assembly/`
+# (package `studio-backend`).
 
 [package]
 name = "cf-studio-backend"
@@ -96,8 +96,11 @@ graph = [
 ]
 # What the assembly's tests need of the core to test a kit's code against
 # the core's (`cf_studio_backend::assembly_tests`): the read model over a
-# throwaway PostgreSQL that counts what a read runs. Tests only: the
-# assembly's dev-dependencies turn it on, never a build of the binary.
+# throwaway PostgreSQL that counts what a read runs, and the core's reads
+# over the kits the assembly links (the status, the path, the rollups, the
+# snapshots of what the binary declares), which the core's own tests, linking
+# no kit, cannot see. Tests only: the assembly's dev-dependencies turn it on,
+# never a build of the binary.
 assembly-tests = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "toolkit-db/test-support"]
 
 [dependencies]
@@ -321,43 +324,11 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # The ports' test constructors: a task context with no queue behind it, a
 # progress reporter nobody reads. `remote`: the kit-runtime port's remote side,
 # tested against its routes in the core's tests (the production build never
-# turns it on). Each kit tests itself in the workspace, and a test of a kit's
-# code against the core's is the assembly's (assembly/tests/).
+# turns it on). The core's tests link no kit: they run on fake kits
+# (`kit_registry::testing`) or read the kits' files from disk. Each kit tests
+# itself in the workspace, and a test of the core over the kits the binary
+# links is the assembly's (assembly/src/core_over_kits/, assembly/tests/).
 studio-kit-ports = { path = "crates/studio-kit-ports", features = ["test-support", "remote"] }
-# The kits the core's own tests still link, until they run with no kit
-# (docs/design/core-names-no-kit.md §3.1): a test of the core's that reads a
-# kit's registrations (its words, its stages, its Inbox source) or checks the
-# whole product (the API contract, the editions) finds the kits here. Never in
-# a build of the binary, which takes them from the assembly
-# (assembly/Cargo.toml); the same crates in the same order, which
-# `assembly::core_kit_tests` holds the two lists to. `build.rs` links each
-# (`test_linked_kits.rs`). `graph` as the assembly's default turns it on.
-project-lifecycle-kit = { path = "../kits/project-lifecycle/backend" }
-project-tests-kit = { path = "../kits/project-tests/backend" }
-org-costs-kit = { path = "../kits/org-costs/backend" }
-org-reports-kit = { path = "../kits/org-reports/backend", features = ["graph"] }
-project-specs-kit = { path = "../kits/project-specs/backend" }
-studio-api-docs-kit = { path = "../kits/studio-api-docs/backend" }
-ide-kit = { path = "../kits/ide/backend" }
-components-kit = { path = "../kits/components/backend" }
-delivery-kit = { path = "../kits/delivery/backend" }
-dependency-map-kit = { path = "../kits/dependency-map/backend" }
-project-product-kit = { path = "../kits/project-product/backend" }
-project-domain-model-kit = { path = "../kits/project-domain-model/backend" }
-gears-project-kit = { path = "../kits/gears-project/backend" }
-constructor-research-kit = { path = "../kits/constructor-research/backend" }
-quotas-kit = { path = "../kits/quotas/backend" }
-gears-matcher-kit = { path = "../kits/gears-matcher/backend" }
-spec-mapping-kit = { path = "../kits/spec-mapping/backend" }
-spec-graph-kit = { path = "../kits/spec-graph/backend" }
-mna-kit = { path = "../kits/mna/backend" }
-gitea-kit = { path = "../kits/gitea/backend" }
-vendor-code-kit = { path = "../kits/vendor-code/backend" }
-vm-sessions-kit = { path = "../kits/vm-sessions/backend" }
-assistant-kit = { path = "../kits/assistant/backend" }
-insight-kit = { path = "../kits/insight/backend" }
-project-git-kit = { path = "../kits/project-git/backend", features = ["graph"] }
-audit-kit = { path = "../kits/audit/backend" }
 testcontainers = "0.23"
 testcontainers-modules = { version = "0.11", features = ["postgres"] }
 # For `atexit`, and for nothing else. The test PostgreSQL lives in a `static`,

@@ -86,8 +86,10 @@ This README is what you need to work in the directory.
   (MCP tool `project_status`, [`mcp.rs`](mcp.rs)). The other gears' facts are
   read through their REST routes as the caller (`crate::mcp::sdk::Api`), so
   the status never shows more than those routes would; a failed read lands in
-  `unread` and is never counted as nothing wrong. The rules are unit tests in
-  `status_tests.rs`, ported from the portal's. The health line (refused
+  `unread` and is never counted as nothing wrong. The rules are unit tests
+  over the kits' words, ported from the portal's: the assembly's, which links
+  the kits (`studio-backend/assembly/src/core_over_kits/status.rs`). The
+  health line (refused
   connection, quiet days, stuck pull requests) is the project's alone
   (`Overview::project_health`: its rollup row, the runs of the organization,
   its workspace and itself, its open pull requests), kept a minute, or the

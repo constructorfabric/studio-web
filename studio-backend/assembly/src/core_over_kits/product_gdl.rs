@@ -1,9 +1,11 @@
 //! `product.gdl` at the repository root is Studio as a Gearbox product. The
 //! engine writes it (`scripts/product-gdl.mjs`) from the gears this binary
-//! links; this keeps the two from drifting apart, the way `gts-types` and
-//! `api-contract` keep their snapshots.
+//! links, the kits' among them; this keeps the two from drifting apart, the
+//! way `gts-types` and `api-contract` keep their snapshots.
 
 use std::collections::BTreeSet;
+
+use cf_studio_backend::assembly_tests::declared::gears_json;
 
 /// Every gear id a product description names: `use_gear("…")` and
 /// `plugin("…")`. A line scan, enough for the file the engine writes.
@@ -46,19 +48,21 @@ fn a_product_description_names_its_gears_and_plugins() {
 #[cfg(all(feature = "llm", feature = "graph"))]
 #[test]
 fn product_gdl_names_what_this_binary_links() {
-    if crate::ide_bridge::compiled_in() {
+    if studio_kit_ports::ide::bridge_linked() {
         return;
     }
     // Linked, and named by no product: the toolkit's runtime, which every
     // assembly has and gears-rust gives no description.
     const RUNTIME: &[&str] = &["service-discovery"];
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../product.gdl");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../product.gdl");
     let gdl = std::fs::read_to_string(&path).expect("product.gdl at the repository root");
-    let linked: BTreeSet<String> = super::linked()
-        .expect("the gear registry")
-        .into_iter()
-        .map(|g| g.name)
-        .filter(|name| !RUNTIME.contains(&name.as_str()))
+    let gears: Vec<serde_json::Value> =
+        serde_json::from_str(&gears_json().expect("the gear registry")).expect("the gears");
+    let linked: BTreeSet<String> = gears
+        .iter()
+        .filter_map(|g| g["name"].as_str())
+        .filter(|name| !RUNTIME.contains(name))
+        .map(str::to_owned)
         .collect();
     let in_file = named(&gdl);
     let missing: Vec<&String> = linked.difference(&in_file).collect();

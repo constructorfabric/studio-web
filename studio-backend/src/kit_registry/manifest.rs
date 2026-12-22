@@ -392,6 +392,21 @@ pub fn next_step_done_when() -> Vec<&'static str> {
         .collect()
 }
 
+/// Whether the kits read are a test's, as the repository has them, without
+/// their crates (`kit_registry::testing::repository_kits`): what a kit's
+/// crate registers through the ports (the path steps it declares, the Inbox
+/// sources Studio reads itself) is not in the test binary, so a `kit.json`
+/// that names one is taken at its word. The assembly's tests read the kits
+/// it links with every check.
+#[cfg(test)]
+fn unlinked() -> bool {
+    super::testing::kit_set().is_some_and(|set| set.unlinked)
+}
+#[cfg(not(test))]
+const fn unlinked() -> bool {
+    false
+}
+
 /// The other form of a next step's `done_when`: `field:<name>`, a field of
 /// the kit's project type, done once the project's object in the model has
 /// it set (the portal reads the object; the path knows nothing of a kit's
@@ -682,7 +697,7 @@ fn check_creation(
                         n.id
                     )));
                 }
-            } else if !next_step_done_when().contains(&done) {
+            } else if !unlinked() && !next_step_done_when().contains(&done) {
                 return Err(at(format!(
                     "next step `{}`: `done_when` `{done}` is none of the project path's steps ({}), \
                      nor `{DONE_WHEN_FIELD}<a field of the kit's project type>`",
@@ -1868,7 +1883,7 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
                 let mut registered: Vec<&str> =
                     studio_kit_ports::inbox::sources().map(|s| s.id).collect();
                 registered.sort_unstable();
-                if !registered.contains(&s.id.as_str()) {
+                if !unlinked() && !registered.contains(&s.id.as_str()) {
                     return Err(format!(
                         "{KIT_JSON}: inbox source `{}`: a `{INBOX_KIND_STUDIO}` source is one \
                          Studio reads itself: {}",
