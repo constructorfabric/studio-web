@@ -10,14 +10,16 @@
  */
 
 import portal, { KIT_BOUNDARY } from '../studio-frontend/eslint.config.js';
+import { KIT_LIBRARY_FOLDERS, KIT_MFE_FOLDERS } from '../studio-frontend/scripts/lib/kits-layout.mjs';
 
 const PORTAL_MFES = 'src-app/mfe_packages/';
 /**
  * A kit's frontend package folders: its MFEs, `mfe/` and `mfe-<part>/`, its
- * shell module, `shell/`, and its shared code, `shared/`
- * (scripts/lib/kits-layout.mjs).
+ * shell module, `shell/`, and its shared code, `shared/`, as
+ * studio-frontend/scripts/lib/kits-layout.mjs names them
+ * (`*\/{mfe,mfe-*,shell,shared}/`).
  */
-const KIT_MFES = '*/{mfe,mfe-*,shell,shared}/';
+const KIT_MFES = `*/{${[...KIT_MFE_FOLDERS, ...KIT_LIBRARY_FOLDERS].join(',')}}/`;
 /**
  * How many folders below its package a kit MFE's file is held to exactly
  * (`src/screens/product/assembly/` is 4); a deeper file is held as one this

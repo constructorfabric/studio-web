@@ -21,18 +21,93 @@
 //   MFEs, the MFEs of kits that require it (kit.json `requires`), and, where
 //   the import rule's allowlist says so, a core MFE
 //   (src-app/app/kitImports.test.ts).
+//
+// Which folders of a kit are its packages is said once, here, by
+// `KIT_MFE_FOLDERS` and `KIT_LIBRARY_FOLDERS`. eslint.config.js and
+// kits/eslint.config.js build their patterns from them; the spellings a tool
+// takes only as a literal (package.json `workspaces`, .dependency-cruiser.cjs
+// `doNotFollow`) are held to them by __tests__/kits-layout.test.ts.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /**
  * @typedef {{ name: string, dir: string, kit: string | null }} MfePackage
- *   `kit` is the kit's slug for a package in `kits/<slug>/mfe` or
- *   `kits/<slug>/mfe-<part>`, else null.
+ *   `kit` is the kit's slug for a package in its kit's folder
+ *   (`kits/<slug>/mfe`, `kits/<slug>/mfe-<part>`, `kits/<slug>/shell`,
+ *   `kits/<slug>/shared`), else null.
  */
 
-/** A kit's MFE package folder: `mfe`, or `mfe-<part>` for a further one. */
-export const KIT_MFE_DIR = /^mfe(-[a-z0-9][a-z0-9-]*)?$/;
+/**
+ * A kit's MFE package folders, as package.json's `workspaces` names them
+ * under `../kits/*\/`: `mfe`, and `mfe-<part>` for a further one. A glob's
+ * only wildcard is `*`, any characters but `/`, as npm reads it.
+ */
+export const KIT_MFE_FOLDERS = Object.freeze(['mfe', 'mfe-*']);
+
+/** A kit's library package folders, the same way: its part in the shell, and its shared code. */
+export const KIT_LIBRARY_FOLDERS = Object.freeze(['shell', 'shared']);
+
+/**
+ * The folder names `globs` take, as one anchored pattern.
+ * @param {readonly string[]} globs
+ */
+function folderPattern(globs) {
+  const alternatives = globs.map((glob) => glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*'));
+  return new RegExp(`^(${alternatives.join('|')})$`);
+}
+
+/** A kit's MFE package folder: `mfe`, or `mfe-<part>` for a further one (`KIT_MFE_FOLDERS`). */
+export const KIT_MFE_DIR = folderPattern(KIT_MFE_FOLDERS);
+
+/** A kit's library package folder: its part in the shell, or its shared code (`KIT_LIBRARY_FOLDERS`). */
+export const KIT_LIBRARY_DIR = folderPattern(KIT_LIBRARY_FOLDERS);
+
+/**
+ * Every package in a kit's folder under `kitsDir` whose folder `pattern`
+ * takes, named by its package.json without the scope, with the kit's slug.
+ * A folder without a package.json is no package; a package without a name
+ * is an error.
+ * @param {string} kitsDir
+ * @param {RegExp} pattern
+ * @returns {MfePackage[]}
+ */
+function listKitParts(kitsDir, pattern) {
+  /** @type {MfePackage[]} */
+  const out = [];
+  if (!existsSync(kitsDir)) return out;
+  for (const kit of readdirSync(kitsDir, { withFileTypes: true })) {
+    if (!kit.isDirectory() || kit.name.startsWith('.') || kit.name === 'node_modules') continue;
+    const kitDir = join(kitsDir, kit.name);
+    for (const part of readdirSync(kitDir, { withFileTypes: true })) {
+      if (!part.isDirectory() || !pattern.test(part.name)) continue;
+      const dir = join(kitDir, part.name);
+      const pkgJson = join(dir, 'package.json');
+      if (!existsSync(pkgJson)) continue;
+      const { name } = JSON.parse(readFileSync(pkgJson, 'utf-8'));
+      if (typeof name !== 'string' || !name) {
+        throw new Error(`${pkgJson}: no "name"`);
+      }
+      out.push({ name: name.split('/').pop(), dir, kit: kit.name });
+    }
+  }
+  return out;
+}
+
+/**
+ * `packages` sorted by name, each name once.
+ * @param {MfePackage[]} packages
+ * @param {string} what
+ * @returns {MfePackage[]}
+ */
+function byName(packages, what) {
+  const seen = new Set();
+  for (const p of packages) {
+    if (seen.has(p.name)) throw new Error(`two ${what} are named ${p.name}`);
+    seen.add(p.name);
+  }
+  return packages.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
 
 /**
  * Every MFE package folder, sorted by name. `frontendRoot` is studio-frontend.
@@ -52,66 +127,21 @@ export function listMfePackages(frontendRoot) {
       out.push({ name: entry.name, dir, kit: null });
     }
   }
-  const kits = resolve(frontendRoot, '..', 'kits');
-  if (existsSync(kits)) {
-    for (const entry of readdirSync(kits, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-      const kitDir = join(kits, entry.name);
-      for (const part of readdirSync(kitDir, { withFileTypes: true })) {
-        if (!part.isDirectory() || !KIT_MFE_DIR.test(part.name)) continue;
-        const dir = join(kitDir, part.name);
-        const pkgJson = join(dir, 'package.json');
-        if (!existsSync(pkgJson)) continue;
-        const { name } = JSON.parse(readFileSync(pkgJson, 'utf-8'));
-        if (typeof name !== 'string' || !name) {
-          throw new Error(`${pkgJson}: no "name"`);
-        }
-        out.push({ name: name.split('/').pop(), dir, kit: entry.name });
-      }
-    }
-  }
-  const seen = new Set();
-  for (const p of out) {
-    if (seen.has(p.name)) throw new Error(`two MFE packages are named ${p.name}`);
-    seen.add(p.name);
-  }
-  return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  out.push(...listKitParts(resolve(frontendRoot, '..', 'kits'), KIT_MFE_DIR));
+  return byName(out, 'MFE packages');
 }
-
-/** A kit's library package folder: its part in the shell, or its shared code. */
-export const KIT_LIBRARY_DIR = /^(shell|shared)$/;
 
 /**
  * Every kit library package (`kits/<slug>/shell`, `kits/<slug>/shared`),
- * sorted by name: a
- * workspace with a package.json, not an MFE, so no build script reads it as
- * one. `name` is the package's name without the scope
+ * sorted by name: a workspace with a package.json, not an MFE, so no build
+ * script reads it as one. `name` is the package's name without the scope
  * (`@constructor-studio/ide-shell` is `ide-shell`). `frontendRoot` is
  * studio-frontend.
  * @param {string} frontendRoot
  * @returns {MfePackage[]}
  */
 export function listKitLibraries(frontendRoot) {
-  /** @type {MfePackage[]} */
-  const out = [];
-  const kits = resolve(frontendRoot, '..', 'kits');
-  if (!existsSync(kits)) return out;
-  for (const entry of readdirSync(kits, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-    const kitDir = join(kits, entry.name);
-    for (const part of readdirSync(kitDir, { withFileTypes: true })) {
-      if (!part.isDirectory() || !KIT_LIBRARY_DIR.test(part.name)) continue;
-      const dir = join(kitDir, part.name);
-      const pkgJson = join(dir, 'package.json');
-      if (!existsSync(pkgJson)) continue;
-      const { name } = JSON.parse(readFileSync(pkgJson, 'utf-8'));
-      if (typeof name !== 'string' || !name) {
-        throw new Error(`${pkgJson}: no "name"`);
-      }
-      out.push({ name: name.split('/').pop(), dir, kit: entry.name });
-    }
-  }
-  return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return byName(listKitParts(resolve(frontendRoot, '..', 'kits'), KIT_LIBRARY_DIR), 'kit library packages');
 }
 
 /**

@@ -4,6 +4,9 @@
  * failing touches no other.
  */
 
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FRONTX_ACTION_MOUNT_EXT, FRONTX_ACTION_UNMOUNT_EXT, type Action, type MfeRegistry } from '@gears-frontx/react';
 
@@ -14,6 +17,7 @@ vi.mock('./runtimeKits', () => ({ runtimeKitsOf: () => ({ mountFailed }) }));
 import { occupancyOf } from './domainOccupancy';
 import { createSlotMounts } from './slotMounts';
 import { SHELL_SLOTS, slotContributions, type SlotContribution } from './slots';
+import { listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
 
 const DOMAIN = SHELL_SLOTS.screenPanels.domainId;
 
@@ -168,17 +172,20 @@ describe('createSlotMounts', () => {
  */
 describe("the Overview's placements", () => {
   const overview = [SHELL_SLOTS.projectOverviewLead, SHELL_SLOTS.projectOverviewContent, SHELL_SLOTS.projectOverviewSide];
-  // A kit's packages sit in `kits/<slug>/mfe` and `kits/<slug>/mfe-<part>`; the shell's own in `mfe_packages/`.
-  const manifests = import.meta.glob(
-    ['../../mfe_packages/*/mfe.json', '../../../../kits/*/mfe/mfe.json', '../../../../kits/*/mfe-*/mfe.json'],
-    { eager: true, import: 'default' }
-  ) as Record<
-    string,
-    { extensions: Array<{ domain: string; presentation: { label: string } }> }
-  >;
+  // Every MFE package's manifest, wherever listMfePackages finds it: the
+  // shell's own and a kit's.
+  const manifests = listMfePackages(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'))
+    .map(({ dir }) => path.join(dir, 'mfe.json'))
+    .filter((file) => existsSync(file))
+    .map(
+      (file) =>
+        JSON.parse(readFileSync(file, 'utf8')) as {
+          extensions?: Array<{ domain: string; presentation: { label: string } }>;
+        }
+    );
   const placed = (label: string) =>
-    Object.values(manifests)
-      .flatMap((m) => m.extensions)
+    manifests
+      .flatMap((m) => m.extensions ?? [])
       .filter((e) => e.presentation.label === label && overview.some((slot) => slot.domainId === e.domain))
       .map((e) => overview.find((slot) => slot.domainId === e.domain)?.name);
 
