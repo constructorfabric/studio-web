@@ -78,7 +78,9 @@ const FRAME_DEADLINE_MS = 5 * 60_000;
 /** The whole wait on a frame that loads at once and never answers: the reload, then the deadline on the new frame. */
 const NEVER_ANSWERS_MS = RELOAD_AFTER_LOAD_MS + ANSWER_DEADLINE_MS;
 
-const EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~';
+const EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.editor.session.frame_url.v1~';
+/** The id the editor's frame-url property had before; a kit bundle built then still names it. */
+const LEGACY_EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~';
 const entry = (id: string, urlProperty = EDITOR_URL_PROPERTY): MfeEntryIframe => ({
   id,
   requiredProperties: [],
@@ -1442,6 +1444,14 @@ describe('createEditorSession', () => {
 
       expect(entries.filter(isEditorFrame).map((declared) => declared.id)).toEqual([EDITOR_FRAME_ENTRY]);
     });
+
+    it('attaches to a frame of a bundle built before the property had its id, and to no other frame', () => {
+      expect(isEditorFrame(entry('a', EDITOR_URL_PROPERTY))).toBe(true);
+      expect(isEditorFrame(entry('b', LEGACY_EDITOR_URL_PROPERTY))).toBe(true);
+      expect(isEditorFrame(entry('c', 'gts.frontx.mfes.comm.shared_property.v1~acme.demo.mfe.frame_url.v1~'))).toBe(false);
+      expect(isEditorFrame({})).toBe(false);
+    });
+
 
     it('opens without a clone status where no kit fills the port', async () => {
       const h = harness();

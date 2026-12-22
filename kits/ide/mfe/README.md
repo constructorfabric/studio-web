@@ -9,7 +9,9 @@ project's **IDE** tab (`presentation.route: '/space'`). The shell mounts it when
 the address names `screen=space`: from the tab, on the project's workspace, or
 on an artifact, since opening one is a navigation (#320).
 
-The frame loads the address in `…space.mfe.frame_url.v1~`: the project's Theia
+The frame loads the address in `…editor.session.frame_url.v1~`, the shell's
+property for the editor's frame (before 2026-12-22 `…space.mfe.frame_url.v1~`,
+which the shell still publishes for a bundle built then): the project's Theia
 session, which the shell reuses or launches when the editor opens and publishes
 once it answers (#322). The shell then talks to the IDE in the frame — the
 theme, the member's token, the file to open — and calls the editor ready when

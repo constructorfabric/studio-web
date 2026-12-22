@@ -20,7 +20,7 @@ import {
   ConnectorsApiService,
   PROJECT_CONFIG_TYPE,
   StudioEventsApiService,
-  STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  isEditorFrameUrlProperty,
   StudioTasksApiService,
   checkoutDirectory,
   createRunFollower,
@@ -107,12 +107,11 @@ const FRAME_DEADLINE_MS = 5 * 60_000;
 
 /**
  * The frame the editor's bridge attaches to: the one whose address is the
- * editor's frame-url property, which this shell publishes. The shell names the
- * property, its own port, and not the kit whose entry declares it (space-mfe,
- * kit `ide`; ADR-0079).
+ * editor's frame-url property, which this shell publishes, under its id or the
+ * one it had before (a kit bundle built before it). The shell names the
+ * property, its own port, and not the kit whose entry declares it (ADR-0079).
  */
-export const isEditorFrame = (entry: { urlProperty?: string }): boolean =>
-  entry.urlProperty === STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL;
+export const isEditorFrame = (entry: { urlProperty?: string }): boolean => isEditorFrameUrlProperty(entry.urlProperty);
 
 /** The portal's light themes; the IDE has one light theme, and every other portal theme is dark there. */
 const LIGHT_THEMES: ReadonlySet<string> = new Set([DEFAULT_THEME_ID, LIGHT_THEME_ID]);

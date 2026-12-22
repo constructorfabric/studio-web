@@ -17,8 +17,6 @@
 #   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
 
 src-app/app/layout/AvailableScreens.tsx /space                                                        1  # B: a requires_browser property (wave 6)
-src-app/app/mfe/schemas/shared_property_space_frame_url.v1.json constructor_studio.space.             1  # B: a neutral editor.frame_url property (wave 6)
-src-app/mfe_packages/_iframe-fixture/mfe.json constructor_studio.space.                               2  # C: the frame test fixture copies the IDE screen's ids
 src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-components-catalog                 4
 src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-environments                       1
 src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-llm                                2
@@ -91,7 +89,7 @@ src-app/mfe_packages/shared/src/artifacts/sync/syncEffects.ts artifacts         
 src-app/mfe_packages/shared/src/artifacts/sync/syncRequest.ts gitea                                 1
 src-app/mfe_packages/shared/src/connector/ConnectorsApiService.ts repositories                      1
 src-app/mfe_packages/shared/src/frames/frameMessages.ts message                                       2  # C: the DOM's message event, not the assistant's type
-src-app/mfe_packages/shared/src/host/hostProperties.ts constructor_studio.space.                      1  # B: a neutral editor.frame_url property (wave 6)
+src-app/mfe_packages/shared/src/host/hostProperties.ts constructor_studio.space.                      1  # C: the editor frame property's id before 2026-12-22, kept readable for a kit bundle built then
 src-app/mfe_packages/shared/src/path/stages.ts /domain-model                                          1  # B: stage to kit route map, from kit.json screens (wave 6)
 src-app/mfe_packages/shared/src/path/stages.ts /issues                                                1  # B: stage to kit route map, from kit.json screens (wave 6)
 src-app/mfe_packages/shared/src/path/stages.ts /product                                               1  # B: stage to kit route map, from kit.json screens (wave 6)

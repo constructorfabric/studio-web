@@ -12,7 +12,7 @@ Its extension is `placement: hidden` (#318): registered and mountable, but in
 no level's tabs.
 
 Its frame reads the same address property as the editor's,
-`…space.mfe.frame_url.v1~`, published once a project's session is ready and
+`…editor.session.frame_url.v1~`, published once a project's session is ready and
 cleared when the project changes (#322). This fixture is organization-level,
 so its frame only ever shows the frame handler's waiting state. That proves
 the same path; the page's content is not what the fixture is for.
