@@ -801,6 +801,15 @@ const OFFICIAL_SHELF: &str = include_str!("../../shelves/official.json");
 /// library's official shelf when the deployment names none, and the kits a
 /// deployment's catalogue may name.
 pub(crate) fn shipped_official_shelf() -> Result<&'static [KitDescriptor], String> {
+    // A test's fake kits (`kit_registry::testing::fake_kits`) and their shelf.
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return set
+            .official_read
+            .get_or_init(|| read_catalogue(set.official).map_err(|e| format!("{e:#}")))
+            .as_deref()
+            .map_err(Clone::clone);
+    }
     static READ: std::sync::OnceLock<Result<Vec<KitDescriptor>, String>> =
         std::sync::OnceLock::new();
     READ.get_or_init(|| {

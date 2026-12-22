@@ -256,6 +256,13 @@ impl Claims {
     /// that slipped through is logged and the later claim dropped rather
     /// than stopping the process.
     pub fn builtin() -> &'static Self {
+        // A test's fake kits (`kit_registry::testing::fake_kits`).
+        #[cfg(test)]
+        if let Some(set) = super::testing::kit_set() {
+            return set.claims.get_or_init(|| {
+                Self::of(&builtin_manifests()).expect("the fake kits' claims do not conflict")
+            });
+        }
         static CLAIMS: OnceLock<Claims> = OnceLock::new();
         CLAIMS.get_or_init(|| {
             let manifests = builtin_manifests();

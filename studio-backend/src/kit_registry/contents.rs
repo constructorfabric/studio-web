@@ -297,10 +297,20 @@ pub fn official_manifest_text(kit: &KitDescriptor) -> Option<&'static str> {
     {
         return None;
     }
-    OFFICIAL_MANIFEST_COPIES
+    official_manifest_copies()
         .iter()
         .find(|(slug, _)| *slug == kit.slug)
         .map(|(_, body)| *body)
+}
+
+/// [`OFFICIAL_MANIFEST_COPIES`], or a test's fake shelf's copies
+/// (`kit_registry::testing::fake_kits`).
+fn official_manifest_copies() -> &'static [(&'static str, &'static str)] {
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return set.official_copies;
+    }
+    OFFICIAL_MANIFEST_COPIES
 }
 
 /// The material and artifact kinds of kit `slug` in a `.cf-studio-kit.toml`

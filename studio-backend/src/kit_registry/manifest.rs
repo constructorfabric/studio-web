@@ -565,10 +565,8 @@ pub use studio_kit_ports::assembly::STRATEGY_CONTRACTS;
 /// screens and Inbox run and read every service strategy. Read without the
 /// manifest's checks, which call this.
 fn builtin_strategies() -> &'static [(String, String, bool)] {
-    static STRATEGIES: std::sync::OnceLock<Vec<(String, String, bool)>> =
-        std::sync::OnceLock::new();
-    STRATEGIES.get_or_init(|| {
-        builtin_index()
+    fn read(index: &[(String, &'static str)]) -> Vec<(String, String, bool)> {
+        index
             .iter()
             .filter_map(|(_, body)| {
                 let raw: KitManifest =
@@ -577,7 +575,15 @@ fn builtin_strategies() -> &'static [(String, String, bool)] {
                 Some((s.id, raw.slug, s.service.is_some()))
             })
             .collect()
-    })
+    }
+    // A test's fake kits (`kit_registry::testing::fake_kits`).
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return set.strategies.get_or_init(|| read(&set.index));
+    }
+    static STRATEGIES: std::sync::OnceLock<Vec<(String, String, bool)>> =
+        std::sync::OnceLock::new();
+    STRATEGIES.get_or_init(|| read(builtin_index()))
 }
 
 /// `assembly_strategy` as written: a `snake_case` id of at most 40
@@ -1391,6 +1397,11 @@ const BUILTIN_MANIFESTS: &[&str] = &[
 /// the manifest's checks, which themselves read the built-in kits
 /// ([`builtin_strategies`]).
 fn builtin_index() -> &'static [(String, &'static str)] {
+    // A test's fake kits (`kit_registry::testing::fake_kits`).
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return &set.index;
+    }
     static INDEX: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
     INDEX.get_or_init(|| {
         with_linked(
@@ -1429,15 +1440,21 @@ pub(crate) fn with_linked(
 /// Every built-in kit's `kit.json`, read and checked once, in the order the
 /// library lists them.
 fn builtin_read() -> &'static [KitManifest] {
-    static READ: std::sync::OnceLock<Vec<KitManifest>> = std::sync::OnceLock::new();
-    READ.get_or_init(|| {
-        builtin_index()
+    fn read(index: &[(String, &'static str)]) -> Vec<KitManifest> {
+        index
             .iter()
             .map(|(_, body)| {
                 read_manifest(body, Shelf::Builtin).expect("a built-in kit.json reads")
             })
             .collect()
-    })
+    }
+    // A test's fake kits (`kit_registry::testing::fake_kits`).
+    #[cfg(test)]
+    if let Some(set) = super::testing::kit_set() {
+        return set.read.get_or_init(|| read(&set.index));
+    }
+    static READ: std::sync::OnceLock<Vec<KitManifest>> = std::sync::OnceLock::new();
+    READ.get_or_init(|| read(builtin_index()))
 }
 
 /// Built-in kit `slug`'s `kit.json`, when it has one.
