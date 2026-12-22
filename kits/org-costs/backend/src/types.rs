@@ -37,6 +37,7 @@ pub const LLM_CACHE_WRITE: &str = "cf.studio.llm.cache_write_tokens.v1";
 pub const CI_SECONDS: &str = "cf.studio.ci.seconds.v1";
 pub const SESSION_SECONDS: &str = "cf.studio.session.seconds.v1";
 pub const SESSION_CPU: &str = "cf.studio.session.cpu_millicore_seconds.v1";
+pub const SESSION_GPU: &str = "cf.studio.session.gpu_seconds.v1";
 pub const SESSION_MEMORY: &str = "cf.studio.session.memory_mib_seconds.v1";
 
 const LLM_FIELDS: [&str; 3] = ["provider", "model", "payer"];
@@ -67,7 +68,13 @@ pub fn catalogue() -> Result<Vec<UsageType>, UsageCollectorError> {
             metadata_fields: fields(&LLM_FIELDS)?,
         });
     }
-    for name in [SESSION_SECONDS, SESSION_CPU, SESSION_MEMORY, CI_SECONDS] {
+    for name in [
+        SESSION_SECONDS,
+        SESSION_CPU,
+        SESSION_MEMORY,
+        SESSION_GPU,
+        CI_SECONDS,
+    ] {
         out.push(UsageType {
             gts_id: gts_id(name)?,
             kind: UsageKind::Counter,
@@ -112,6 +119,7 @@ pub fn collector_records(
                 ResourceRef::new(record.key.clone(), SESSION_RESOURCE)?,
                 vec![
                     (SESSION_SECONDS, r.seconds),
+                    (SESSION_GPU, r.seconds.saturating_mul(u64::from(r.gpus))),
                     (
                         SESSION_CPU,
                         r.seconds.saturating_mul(u64::from(r.cpu_millicores)),
@@ -201,7 +209,7 @@ mod tests {
     #[test]
     fn every_type_is_a_counter_under_the_collectors_base() {
         let types = catalogue().unwrap();
-        assert_eq!(types.len(), 8);
+        assert_eq!(types.len(), 9);
         for t in &types {
             assert_eq!(t.kind, UsageKind::Counter);
             assert!(t.gts_id.as_ref().starts_with(BASE), "{}", t.gts_id.as_ref());
@@ -251,6 +259,7 @@ mod tests {
             tokens: TokenCounts::default(),
             runtime: Runtime {
                 seconds: 300,
+                gpus: 2,
                 cpu_millicores: 250,
                 memory_mib: 512,
             },
@@ -258,7 +267,7 @@ mod tests {
         };
         let records = collector_records(&window).unwrap();
         let values: Vec<Decimal> = records.iter().map(|r| r.value).collect();
-        assert_eq!(values, [300, 75_000, 153_600].map(Decimal::from));
+        assert_eq!(values, [300, 600, 75_000, 153_600].map(Decimal::from));
         assert!(records.iter().all(|r| r.subject_ref.is_none()));
     }
 }

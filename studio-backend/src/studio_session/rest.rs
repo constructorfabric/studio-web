@@ -494,6 +494,15 @@ async fn create_session(
                     )
                     .create();
             }
+            if e.is::<super::service::SizeUnavailable>() {
+                return StudioSessionError::failed_precondition()
+                    .with_precondition_violation(
+                        "size".to_owned(),
+                        "Choose an available session size".to_owned(),
+                        "SESSION_SIZE_UNAVAILABLE",
+                    )
+                    .create();
+            }
             // The organization's limits (ADR-0085): reached, or unreadable.
             if let Some(problem) = limit_problem(&e) {
                 return problem;

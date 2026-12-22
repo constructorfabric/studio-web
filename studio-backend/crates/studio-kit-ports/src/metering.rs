@@ -90,6 +90,7 @@ pub struct Runtime {
     pub seconds: u64,
     pub cpu_millicores: u32,
     pub memory_mib: u32,
+    pub gpus: u16,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

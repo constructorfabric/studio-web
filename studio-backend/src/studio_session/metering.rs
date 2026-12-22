@@ -183,6 +183,7 @@ mod tests {
         };
         let size = Runtime {
             seconds: 0,
+            gpus: 0,
             cpu_millicores: 250,
             memory_mib: 512,
         };

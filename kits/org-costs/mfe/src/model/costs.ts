@@ -126,7 +126,7 @@ export function priceProblem(
     const values = [m.input_per_mtok, m.output_per_mtok, m.cache_read_per_mtok, m.cache_write_per_mtok];
     if (values.some((v) => !Number.isFinite(v) || v < 0)) return `${key}: a price is not a price.`;
   }
-  if (session && [session.cpu_core_hour, session.memory_gib_hour].some((v) => !Number.isFinite(v) || v < 0))
+  if (session && [session.cpu_core_hour, session.memory_gib_hour, session.gpu_hour ?? 0].some((v) => !Number.isFinite(v) || v < 0))
     return "An IDE session price is not a price.";
   return null;
 }

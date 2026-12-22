@@ -15,6 +15,17 @@ use super::config::StudioSessionConfig;
 use super::driver::{AdoptedSession, LaunchSpec, LocalBind, SessionAddress, SessionDriver};
 use super::presence::{BrowserPresence, Presence};
 
+#[derive(Debug)]
+pub(crate) struct SizeUnavailable;
+
+impl std::fmt::Display for SizeUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("unknown or disallowed session size")
+    }
+}
+
+impl std::error::Error for SizeUnavailable {}
+
 const SESSION_LABEL: &str = "cf.studio.session";
 const WS_LABEL: &str = "cf.studio.workspace_id";
 const TENANT_LABEL: &str = "cf.studio.tenant_id";
@@ -1292,7 +1303,7 @@ impl SessionService {
                 sizes
                     .into_iter()
                     .find(|s| s.id == id)
-                    .ok_or_else(|| anyhow::anyhow!("unknown or disallowed session size"))?,
+                    .ok_or(SizeUnavailable)?,
             ),
             None => sizes.into_iter().find(|s| s.default),
         };
@@ -1547,15 +1558,27 @@ impl SessionService {
     }
 
     async fn give_back(&self, session: &Session) {
-        let (Some(org), Some(launch)) = (session.limit_org, session.launch_id) else {
+        self.release_allocations(
+            session.id,
+            session.limit_org,
+            session.launch_id,
+            session.size.as_ref(),
+        )
+        .await;
+    }
+
+    async fn release_allocations(
+        &self,
+        id: Uuid,
+        org: Option<Uuid>,
+        launch: Option<Uuid>,
+        size: Option<&super::driver::SessionSize>,
+    ) {
+        let (Some(org), Some(launch)) = (org, launch) else {
             return;
         };
-        for allocation in session_allocations(org, session.id, launch, session.size.as_ref()) {
-            if session
-                .size
-                .as_ref()
-                .is_some_and(|s| !s.held.contains(&allocation.resource))
-            {
+        for allocation in session_allocations(org, id, launch, size) {
+            if size.is_some_and(|s| !s.held.contains(&allocation.resource)) {
                 continue;
             }
             if let Err(e) = self.admission().await.give_back(&allocation).await {
@@ -1952,6 +1975,7 @@ impl SessionService {
         use super::metering::{Running, mebibytes, millicores, records_of};
         let size = crate::metering::Runtime {
             seconds: 0,
+            gpus: 0,
             cpu_millicores: millicores(&self.cfg.k8s_session_cpu_request).unwrap_or(0),
             memory_mib: mebibytes(&self.cfg.k8s_session_memory_request).unwrap_or(0),
         };
@@ -1980,6 +2004,7 @@ impl SessionService {
                 .as_ref()
                 .map_or(size, |s| crate::metering::Runtime {
                     seconds: 0,
+                    gpus: s.gpus,
                     cpu_millicores: u32::from(s.vcpus) * 1000,
                     memory_mib: s.memory_gib.saturating_mul(1024),
                 });
@@ -2099,7 +2124,13 @@ impl SessionService {
                 Ok(()) => {
                     outcome.stopped += 1;
                     let id = session_id_for_owner(session.workspace_id, session.owner.as_deref());
-                    self.give_back(&session).await;
+                    self.release_allocations(
+                        id,
+                        session.limit_org,
+                        session.launch_id,
+                        session.size.as_ref(),
+                    )
+                    .await;
                     // Drop it from the cache too, so a listing still inside
                     // its TTL does not keep offering a session that is gone.
                     self.cache_forget(id).await;
@@ -2215,6 +2246,34 @@ mod tests {
     use uuid::Uuid;
 
     use super::{boundary_env, git_author_name, session_id_for};
+
+    #[test]
+    fn sized_allocations_are_reproducible_per_launch_and_skip_unused_devices() {
+        let mut size = super::super::driver::SessionSize {
+            id: "large".into(),
+            vcpus: 4,
+            memory_gib: 16,
+            gpus: 2,
+            default: false,
+            held: vec![],
+        };
+        let org = Uuid::from_u128(1);
+        let id = Uuid::from_u128(2);
+        let launch = Uuid::from_u128(3);
+        let allocations = super::session_allocations(org, id, launch, Some(&size));
+        assert_eq!(
+            allocations.iter().map(|a| a.amount).collect::<Vec<_>>(),
+            [1, 4, 16, 2]
+        );
+        size.gpus = 0;
+        let cpu = super::session_allocations(org, id, launch, Some(&size));
+        assert_eq!(cpu.len(), 3);
+        for (before, after) in allocations.iter().zip(cpu) {
+            assert_eq!(before.key, after.key);
+        }
+        let next = super::session_allocations(org, id, Uuid::from_u128(4), Some(&size));
+        assert!(next.iter().all(|a| allocations.iter().all(|b| a.key != b.key)));
+    }
 
     /// THE IDE BOUNDARY IS DATA (#1146). An installation without one says so
     /// (`off`), because an unset variable means a backend from before the

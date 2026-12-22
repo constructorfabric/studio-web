@@ -65,9 +65,11 @@ impl PricedUsage {
                 .prices
                 .tokens_cost(&fact.provider, &fact.item, fact.tokens),
             FactKind::Ci => None,
-            FactKind::Session => self
-                .prices
-                .session_cost(fact.cpu_millicore_seconds, fact.memory_mib_seconds),
+            FactKind::Session => self.prices.session_cost(
+                fact.cpu_millicore_seconds,
+                fact.memory_mib_seconds,
+                fact.gpu_seconds,
+            ),
         }
     }
 }
