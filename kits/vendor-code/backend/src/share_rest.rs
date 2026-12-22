@@ -592,11 +592,7 @@ pub struct OrgQuery {
 
 fn page<T>(items: Vec<T>, q: &PageQuery) -> (Vec<T>, u32) {
     let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
-    let items = items
-        .into_iter()
-        .skip(q.offset() as usize)
-        .take(q.limit() as usize)
-        .collect();
+    let items = items.into_iter().skip(q.offset()).take(q.limit()).collect();
     (items, total)
 }
 

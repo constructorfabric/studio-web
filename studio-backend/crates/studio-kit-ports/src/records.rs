@@ -138,6 +138,7 @@ pub fn model_kinds() -> impl Iterator<Item = &'static ModelKinds> {
 
 /// What the core answers [`client_for`] with, submitted once, by the core:
 /// `inventory::submit! { KeptInModel { client_for } }`.
+#[allow(clippy::type_complexity)] // the signature is the port: one place, read once
 pub struct KeptInModel {
     pub client_for: fn(
         &toolkit::GearCtx,

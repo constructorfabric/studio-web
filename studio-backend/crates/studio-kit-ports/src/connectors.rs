@@ -656,6 +656,7 @@ pub type Registering<'a> = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Sen
 
 /// How the core registers a kit's drivers, submitted once, by the core:
 /// `inventory::submit! { DriverRegistrar { register } }`.
+#[allow(clippy::type_complexity)] // the signature is the port: one place, read once
 pub struct DriverRegistrar {
     /// Publish the plugin's instance document and its drivers under
     /// `instance_id`, for the `vendor` studio-connector selects drivers by.

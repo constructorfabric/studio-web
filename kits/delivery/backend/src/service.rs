@@ -733,7 +733,7 @@ impl EnvironmentService {
         self.connections()
             .check_owned(ctx, org, org, Some(holder))
             .await
-            .map_err(|e| Refusal::Invalid(format!("{e}")))
+            .map_err(|e| Refusal::Invalid(e.to_string()))
     }
 
     /// The registry an environment names must be a `registry` connection the
@@ -782,7 +782,7 @@ impl EnvironmentService {
         self.connections()
             .check_owned(ctx, org, org, Some(holder))
             .await
-            .map_err(|e| Refusal::Invalid(format!("{e}")))
+            .map_err(|e| Refusal::Invalid(e.to_string()))
     }
 
     /// A Research environment signs in with a `research` connection. It is
@@ -845,7 +845,7 @@ impl EnvironmentService {
         self.connections()
             .check_owned(ctx, org, org, Some(holder))
             .await
-            .map_err(|e| Refusal::Invalid(format!("{e}")))
+            .map_err(|e| Refusal::Invalid(e.to_string()))
     }
 
     /* ── what the run will read, read before it is queued ── */

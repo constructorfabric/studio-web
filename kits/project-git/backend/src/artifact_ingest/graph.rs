@@ -1215,7 +1215,7 @@ mod tests {
             at: at.map(str::to_owned),
             id: id.to_owned(),
         };
-        let mut keys = vec![
+        let mut keys = [
             key(None, "b"),
             key(Some("2026-12-01T00:00:00Z"), "z"),
             key(None, "a"),

@@ -63,6 +63,8 @@ impl Pkce {
     /// A fresh pair. 32 bytes from two v4 UUIDs, which come from the OS's
     /// random source; RFC 7636 asks for 32 octets of entropy, and the version
     /// bits leave 244 of 256 random, far above what an attacker could guess.
+    // No `Default`: a fresh random pair is not a default value.
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         let mut bytes = [0u8; 32];
         bytes[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
