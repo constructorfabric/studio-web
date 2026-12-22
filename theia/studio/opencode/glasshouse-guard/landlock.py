@@ -2,8 +2,13 @@
 
 The guard (index.js) makes shell/bash the shell OpenCode starts for every
 command, and passes the policy in GLASSHOUSE_LOCK (base64 JSON {"workspace",
-"protectedPaths", "scratch"}; scratch is the session's private folder for temp
-files and caches). shell/bash runs this file, which restricts the process with
+"protectedPaths", "scratch", "mode"}; scratch is the session's private folder
+for temp files and caches). mode "lock" (the default) is described below.
+mode "outer" leaves the whole workspace writable, so builds can add and remove
+files anywhere in it, and keeps only the rest locked: outside the workspace a
+command writes in scratch and /dev alone, and the launcher still ends what it
+leaves running. The guard then puts the protected paths back after the command
+(commandMode "restore"). shell/bash runs this file, which restricts the process with
 Linux Landlock and then runs the real bash with the same arguments: writes are
 allowed only beneath the folders and files granted below, so the protected
 paths, the repository's .git folder, the IDE's own files and the home folder's
@@ -270,9 +275,15 @@ def main(argv):
         policy = json.loads(base64.b64decode(os.environ["GLASSHOUSE_LOCK"]))
         workspace, patterns = policy["workspace"], list(policy["protectedPaths"])
         scratch = policy.get("scratch")
-    except (KeyError, ValueError, TypeError):
+        mode = policy.get("mode", "lock")
+    except (KeyError, ValueError, TypeError, AttributeError):
         return refuse("the shell was started without the boundary's policy")
-    folders, files, _ = plan(workspace, patterns)
+    if mode == "outer":
+        folders, files = [workspace], []
+    elif mode == "lock":
+        folders, files, _ = plan(workspace, patterns)
+    else:
+        return refuse(f"the boundary's policy names no lock this launcher knows ({mode!r})")
     restrict(folders, files, version, workspace, scratch)
     bash = next((path for path in BASH if os.path.exists(path)), "/bin/sh")
     return run(bash, argv[2:])

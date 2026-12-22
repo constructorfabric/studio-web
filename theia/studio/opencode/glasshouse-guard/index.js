@@ -11,6 +11,9 @@
 // one is refused. What else guards them around a command is commandMode:
 // "restore" (the default) puts back what a command changed; "lock" makes them
 // read-only while it runs, where the system allows; "off" does neither. Under
+// "restore", where the system has Landlock, a command also runs in shell/bash
+// with an outer lock: the whole workspace writable, so builds work, and outside
+// it only its own scratch folder, with what it leaves running ended. Under
 // "lock", where the kernel has Landlock (ABI 3, Linux 6.2), OpenCode's shell is
 // shell/bash, which runs every command with the protected paths, .git and the
 // home folder's settings read-only for it and all it starts (landlock.py).
@@ -112,23 +115,30 @@ export default {
 
     // What guards the protected paths around a command (see the top of this file); anything else is the default.
     const mode = COMMAND_MODES.includes(options.commandMode) ? options.commandMode : "restore";
-    // Landlock, under "lock" and when the system has it: every shell OpenCode starts is the locked one, so each
-    // command, and everything it starts, runs with the protected paths read-only. The command itself is not changed.
-    // Without it, "lock" falls back to "restore", and the agent is told why.
+    // Landlock, when the system has it: every shell OpenCode starts is the launcher's, so each command, and
+    // everything it starts, runs under its lock; the command itself is not changed. Without it, "lock" falls back to
+    // "restore", and the agent is told why, and "restore" puts files back with nothing locked.
     const python = PYTHONS.find((path) => existsSync(path));
-    const probe = mode === "lock" && python && existsSync(LAUNCHER) && existsSync(LOCKED_SHELL)
+    const probe = mode !== "off" && python && existsSync(LAUNCHER) && existsSync(LOCKED_SHELL)
       ? spawnSync(python, [LAUNCHER, "--probe"], { encoding: "utf8", timeout: 10_000 })
       : undefined;
-    const locked = probe?.status === 0;
-    // The only folder outside the workspace a locked command may write in: its temp files and caches go there.
-    const scratch = locked ? scratchFolder(workspace) : undefined;
+    const landlock = probe?.status === 0;
+    // The protected paths read-only while a command runs.
+    const locked = mode === "lock" && landlock;
+    // A command runs in the launcher's shell: under "lock" with the protected paths locked, under "restore" with the
+    // outer lock only (everything outside the workspace but its scratch folder; leftover processes ended).
+    const fenced = landlock;
+    // The only folder outside the workspace a command in the launcher's shell may write in: temp files and caches.
+    const scratch = fenced ? scratchFolder(workspace) : undefined;
     const scratchEnv = scratch ? {
       TMPDIR: join(scratch, "tmp"), TMP: join(scratch, "tmp"), TEMP: join(scratch, "tmp"),
       XDG_CACHE_HOME: join(scratch, "cache"), npm_config_cache: join(scratch, "npm"),
     } : {};
     for (const folder of new Set(Object.values(scratchEnv))) mkdirSync(folder, { recursive: true });
-    const lock = Buffer.from(JSON.stringify({ workspace, protectedPaths: options.protectedPaths ?? [], scratch })).toString("base64");
-    if (locked) {
+    const lock = Buffer.from(JSON.stringify({
+      workspace, protectedPaths: options.protectedPaths ?? [], scratch, mode: locked ? "lock" : "outer",
+    })).toString("base64");
+    if (fenced) {
       process.env.SHELL = LOCKED_SHELL;
       process.env[LOCK_ENV] = lock;
     }
@@ -141,7 +151,7 @@ export default {
       }
     };
 
-    audit({ kind: "landlock", mode, available: locked, abi: Number(probe?.stdout?.trim()) || 0 });
+    audit({ kind: "landlock", mode, available: landlock, lock: locked ? "files" : fenced ? "outer" : "none", abi: Number(probe?.stdout?.trim()) || 0 });
 
     /** Why a path is off limits for this action, or undefined when it is fine. */
     const pathProblem = (path, writing) => {
@@ -594,6 +604,10 @@ export default {
             "file or folder (a lock or cache file) can be created by the developer in the IDE's explorer. Tell the user which it was");
         }
       }
+      if (fenced && !locked && REFUSED_WRITE.test(resultText(event))) {
+        notes.push("if the command was refused a write outside the workspace, that is the boundary: commands write only " +
+          "inside the workspace and in their own temp folder (TMPDIR). Do not try another route; tell the user what it tried to write");
+      }
       if (notes.length > 0) tell(event, PREFIX + notes.map((note, index) => (index === 0 ? note : note[0].toUpperCase() + note.slice(1))).join(". ") + ".");
     });
 
@@ -614,7 +628,7 @@ export default {
         if (SECRET_ENV.test(name)) delete event.env[name];
       }
       event.env[COMMAND_MARK] = "1";
-      if (locked) {
+      if (fenced) {
         Object.assign(event.env, scratchEnv);
         event.env.SHELL = LOCKED_SHELL;
         event.env[LOCK_ENV] = lock;

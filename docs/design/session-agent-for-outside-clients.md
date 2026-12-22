@@ -162,7 +162,13 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   `restore` (the default, and Glasshouse's), `lock`, or `off`;
 - `restore`: the guard copies the protected paths before a command and puts
   them back after it, keeping the changed version in the quarantine, and
-  tells the agent;
+  tells the agent. Where Landlock is usable, the command also runs in the
+  launcher below with an outer lock only: the whole workspace is writable, so
+  builds work, but outside it the command writes only in its scratch folder
+  and `/dev`, and the launcher ends what it leaves running (a detached writer
+  cannot change a protected file after the check; `/tmp`, where OpenCode and
+  the IDE load code from, stays read-only). `.git` is writable to commands in
+  this mode;
 - `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has
   Python 3 (the image build checks it), the guard sets OpenCode's `SHELL` to
   `glasshouse-guard/shell/bash`, which runs `landlock.py --shell`. The

@@ -420,16 +420,48 @@ test('under the lock, the scratch folder is one per workspace, private, and neve
 
 // What guards the protected paths around a command: restore unless the policy says lock or off.
 
-test('with no mode given, commands run in the ordinary shell and what they change in protected files is put back', async () => {
+test('with no mode given, the guard restores what commands change in protected files, under the outer lock where there is one', async () => {
     const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: undefined });
     const env = guarded.shellEnv({ PATH: '/usr/bin' });
-    assert.equal(env.SHELL, undefined);
-    assert.equal(env.GLASSHOUSE_LOCK, undefined);
     const entry = guarded.audit().find(event => event.kind === 'landlock');
-    assert.deepEqual([entry.mode, entry.available], ['restore', false]);
+    assert.deepEqual([entry.mode, entry.lock], ['restore', LANDLOCK ? 'outer' : 'none']);
+    if (LANDLOCK) {
+        assert.equal(env.SHELL, LOCKED_SHELL);
+        assert.equal(JSON.parse(Buffer.from(env.GLASSHOUSE_LOCK, 'base64').toString()).mode, 'outer');
+    } else {
+        assert.equal(env.GLASSHOUSE_LOCK, undefined);
+    }
     guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('AGENTS.md'), 'other rules\n'));
     assert.equal(guarded.read('AGENTS.md'), 'rules\n');
 });
+
+test('under the outer lock, a command adds and removes anything in the workspace, but writes outside it only in its scratch folder',
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const guarded = await load({ 'web/AGENTS.md': 'rules\n', 'web/package.json': '{}\n' }, { commandMode: 'restore' });
+        const env = guarded.shellEnv({ PATH: process.env.PATH });
+        const attempts = {
+            'cd web && mkdir dist && echo x > dist/a.js && rm -rf dist && mkdir dist': true,
+            'cd web && echo {} > .eslintcache && mkdir -p .next/cache && touch Cargo.lock tsconfig.tsbuildinfo': true,
+            'echo x > "$TMPDIR/x" && echo y > "$XDG_CACHE_HOME/y"': true,
+            'echo x > /tmp/glasshouse-outer-test-x': false,
+            'echo x > ~/.glasshouse-outer-test-x': false,
+        };
+        for (const [attempt, allowed] of Object.entries(attempts)) {
+            const run = spawnSync(env.SHELL, ['-c', attempt], { cwd: guarded.at(''), env, encoding: 'utf8' });
+            assert.deepEqual([attempt, run.status === 0], [attempt, allowed], run.stderr);
+        }
+        assert.equal(existsSync('/tmp/glasshouse-outer-test-x'), false);
+    });
+
+test('under the outer lock, a process a command detaches is ended with it, so it cannot change a protected file after the check',
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore' });
+        const env = guarded.shellEnv({ PATH: process.env.PATH });
+        const command = 'env -i /bin/sh -c "sleep 1; echo late > AGENTS.md" > /dev/null 2>&1 &';
+        guarded.call('shell', { command }, () => spawnSync(env.SHELL, ['-c', command], { cwd: guarded.at(''), env }));
+        spawnSync('sleep', ['2']);
+        assert.equal(guarded.read('AGENTS.md'), 'rules\n');
+    });
 
 test('with an unknown mode, the guard restores, as with none', async () => {
     const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'strict' });
