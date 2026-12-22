@@ -2,23 +2,28 @@
 // through the configuration it writes for the agent. It checks every tool call
 // in code, after OpenCode's own rules, and says why a call was refused.
 //
-// Options (from the backend): workspace, audit, shellAllow, protectedPaths;
-// quarantine (where removed entries go; default beside the audit file) and
-// landlock (false turns the lock off, for the fallback's tests).
-// The two lists are the installation's boundary policy (STUDIO_IDE_BOUNDARY,
-// #1146), so nothing here names a language or a build tool.
+// Options (from the backend): workspace, audit, shellAllow, protectedPaths,
+// commandMode; quarantine (where removed entries go; default beside the audit
+// file). The lists and the mode are the installation's boundary policy
+// (STUDIO_IDE_BOUNDARY, #1146), so nothing here names a language or a build tool.
 //
 // The protected paths hold across allowed commands too. A command that names
-// one is refused. Where the kernel has Landlock, OpenCode's shell is
+// one is refused. What else guards them around a command is commandMode:
+// "restore" (the default) puts back what a command changed; "lock" makes them
+// read-only while it runs, where the system allows; "off" does neither. Under
+// "lock", where the kernel has Landlock (ABI 3, Linux 6.2), OpenCode's shell is
 // shell/bash, which runs every command with the protected paths, .git and the
 // home folder's settings read-only for it and all it starts (landlock.py).
 // What the lock cannot stop is a new protected file in a folder that had none
 // (src/AGENTS.md): after each command the guard moves such new entries out of
-// the workspace, into a quarantine folder the developer can look at. Without
-// Landlock, the guard keeps a copy of the protected files around commands and
-// puts back what changed, keeping the changed version in the quarantine: a
-// safety net, not a lock, and the agent is told so. Processes a command leaves
-// running are ended before the check either way.
+// the workspace, into a quarantine folder the developer can look at. The lock
+// also stops a command adding or removing anything in a folder that holds
+// protected files, which is where builds write (dist, .next, Cargo.lock): so
+// "restore" is the default until builds pass under it. Under "restore" (or
+// "lock" without Landlock), the guard keeps a copy of the protected files
+// around commands and puts back what changed, keeping the changed version in
+// the quarantine: a safety net, not a lock, and the agent is told so.
+// Processes a command leaves running are ended before the check either way.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -40,6 +45,10 @@ const SKIPPED_FOLDERS = new Set(["node_modules", ".git", "target"]);
 // Under Landlock a command cannot add anything at the top of the workspace. The folders that builds and tests
 // usually make there are made for it before it runs, and taken away afterwards when it left them empty.
 const OUTPUT_FOLDERS = ["node_modules", "dist", "build", "out", "coverage", "target"];
+// Folders the session's own settings put at the top of the workspace (CARGO_TARGET_DIR=/workspace/.target): made too.
+const OUTPUT_FOLDER_SETTINGS = ["CARGO_TARGET_DIR", "CARGO_HOME"];
+// What guards the protected paths around a command; see the top of this file.
+const COMMAND_MODES = ["lock", "restore", "off"];
 // What a command prints when the lock stopped a write.
 const REFUSED_WRITE = /EACCES|EPERM|Permission denied|Operation not permitted/;
 // The most the guard keeps in memory as copies of protected files.
@@ -101,14 +110,16 @@ export default {
     const protectedPaths = (options.protectedPaths ?? []).map(glob);
     const isProtected = (name) => protectedPaths.some((pattern) => pattern.test(name));
 
-    // Landlock: when the system has it, every shell OpenCode starts is the locked one, so each command, and
-    // everything it starts, runs with the protected paths read-only. The command itself is not changed.
+    // What guards the protected paths around a command (see the top of this file); anything else is the default.
+    const mode = COMMAND_MODES.includes(options.commandMode) ? options.commandMode : "restore";
+    // Landlock, under "lock" and when the system has it: every shell OpenCode starts is the locked one, so each
+    // command, and everything it starts, runs with the protected paths read-only. The command itself is not changed.
+    // Without it, "lock" falls back to "restore", and the agent is told why.
     const python = PYTHONS.find((path) => existsSync(path));
-    const probe = python && existsSync(LAUNCHER) && existsSync(LOCKED_SHELL)
+    const probe = mode === "lock" && python && existsSync(LAUNCHER) && existsSync(LOCKED_SHELL)
       ? spawnSync(python, [LAUNCHER, "--probe"], { encoding: "utf8", timeout: 10_000 })
       : undefined;
-    // options.landlock false turns the lock off (tests of the copy-and-restore fallback).
-    const locked = probe?.status === 0 && options.landlock !== false;
+    const locked = probe?.status === 0;
     // The only folder outside the workspace a locked command may write in: its temp files and caches go there.
     const scratch = locked ? scratchFolder(workspace) : undefined;
     const scratchEnv = scratch ? {
@@ -130,7 +141,7 @@ export default {
       }
     };
 
-    audit({ kind: "landlock", available: locked, abi: locked ? Number(probe.stdout.trim()) : 0 });
+    audit({ kind: "landlock", mode, available: locked, abi: Number(probe?.stdout?.trim()) || 0 });
 
     /** Why a path is off limits for this action, or undefined when it is fine. */
     const pathProblem = (path, writing) => {
@@ -372,8 +383,12 @@ export default {
     let baseline;
     // Output folders the guard made at the top of the workspace for the commands now running.
     const madeFolders = new Set();
+    const settingFolders = OUTPUT_FOLDER_SETTINGS.map((setting) => process.env[setting])
+      .filter((value) => typeof value === "string" && value !== "")
+      .map((value) => relative(workspace, resolve(workspace, value)))
+      .filter((name) => name !== "" && !name.startsWith("..") && !isAbsolute(name) && !name.includes(sep));
     const makeOutputFolders = () => {
-      for (const name of OUTPUT_FOLDERS) {
+      for (const name of [...OUTPUT_FOLDERS, ...settingFolders]) {
         const path = join(workspace, name);
         if (isProtected(name) || madeFolders.has(path)) continue;
         try {
@@ -400,9 +415,14 @@ export default {
       }
       madeFolders.clear();
     };
-    /** The workspace paths a command's output names in lines where a write was refused, relative to the workspace. */
+    /**
+     * The workspace paths a command's output names in lines where a write was refused, relative to the workspace.
+     * `relativeOnly`: those it named only by a relative path, which is relative to wherever the command had gone (cd),
+     * so read against the workspace they may be in another folder.
+     */
     const refusedPaths = (text) => {
       const names = new Set();
+      const absolute = new Set();
       for (const line of text.split("\n").filter((line) => REFUSED_WRITE.test(line))) {
         const found = [...line.matchAll(/['"\u2018\u201c]([^'"\u2019\u201d]+)['"\u2019\u201d]/g)].map((match) => match[1]);
         const shell = line.match(/^(?:\S*sh: )?(?:line \d+: )?([^:\s][^:]*): (?:Permission denied|Operation not permitted)/);
@@ -416,10 +436,15 @@ export default {
           // Error codes (EACCES) and the like are quoted too: not paths.
           if (/^E[A-Z0-9]+$/.test(path.trim())) continue;
           const name = relative(workspace, resolve(workspace, path.trim()));
-          if (name && !name.startsWith("..") && !isAbsolute(name)) names.add(name.split(sep).join("/"));
+          if (name && !name.startsWith("..") && !isAbsolute(name)) {
+            names.add(name.split(sep).join("/"));
+            if (isAbsolute(path.trim())) absolute.add(name.split(sep).join("/"));
+          }
         }
       }
-      return [...names];
+      const found = [...names];
+      found.relativeOnly = new Set(found.filter((name) => !absolute.has(name)));
+      return found;
     };
     /** The text a tool call returned to the agent. */
     const resultText = (event) => {
@@ -463,6 +488,7 @@ export default {
       // note the protected entries before it, to check after it.
       if (event.tool === "shell") {
         const command = String(event.input?.command ?? "").trim();
+        if (mode === "off") return;
         if (locked) {
           if (!READ_ONLY_COMMAND.test(command)) makeOutputFolders();
           running.set(event.id ?? command, { command, entries: protectedEntries(false), processes: markedProcesses() });
@@ -527,29 +553,45 @@ export default {
         if (changes.length > 0) {
           notes.push(`the command changed protected files: ${describe(changes)}` +
             (changes.some((change) => change.kept) ? `; the versions it left are kept for the developer in ${quarantine}` : ""));
-          if (!locked) notes.push("this system cannot lock the protected files, so the guard puts them back after each command instead");
+          if (!locked) {
+            notes.push(mode === "lock"
+              ? "this system cannot lock the protected files, so the guard puts them back after each command instead"
+              : "the guard puts the protected files back after each command");
+          }
         }
         notes.push("protected files decide what the agent and the checks may run; the developer edits them by hand. " +
-          "Commands the agent runs must finish: start a long-running process from the terminal instead");
+          "Commands the agent runs must finish: a long-running process, such as a development server, is the developer's to start");
       }
       if (locked && REFUSED_WRITE.test(resultText(event))) {
         const refused = refusedPaths(resultText(event));
         const guarded = refused.filter((name) => isProtected(name) || name === ".git" || name.startsWith(".git/"));
-        const topLevel = refused.filter((name) => !guarded.includes(name) && !name.includes("/") && !existsSync(join(workspace, name)));
+        // A refused path that is not protected: the entry the command could not add (the first missing one on its
+        // way) or remove, in a folder the lock leaves without those rights because it holds protected files.
+        const blocked = new Map();
+        for (const name of refused.filter((name) => !guarded.includes(name))) {
+          let entry = name;
+          while (dirname(entry) !== "." && !existsSync(join(workspace, dirname(entry)))) entry = dirname(entry);
+          // A bare relative name: the folder the command was in when it wrote, which the guard does not know.
+          const folder = dirname(entry) === "." && refused.relativeOnly.has(name) ? "" : dirname(entry);
+          if (!blocked.has(folder)) blocked.set(folder, new Set());
+          blocked.get(folder).add(basename(entry));
+        }
+        const where = [...blocked].map(([folder, names]) =>
+          `${[...names].join(", ")} in ${folder === "" ? "the folder the command ran in" : folder === "." ? "the top of the workspace" : folder}`);
         audit({ kind: "write-refused", command: job.command, paths: refused });
         if (guarded.length > 0) {
           notes.push(`the command tried to change ${guarded.join(", ")}, which ${guarded.length === 1 ? "is" : "are"} protected, ` +
             "and the boundary stopped it, as it should. Do not run the command another way, or suggest running it outside " +
             "the boundary, to get round this: tell the user which protected file the command writes to, so they can look at why");
-        } else if (topLevel.length > 0) {
-          notes.push(`the command could not create ${topLevel.join(", ")} at the top of the workspace: commands the agent ` +
-            "runs can add files and folders only inside the workspace's folders. The developer can create it, or run the " +
-            "command once in their own terminal after checking what it does; after that it works. Do not try another route");
+        } else if (where.length > 0) {
+          notes.push(`the command could not add or remove ${where.join("; ")}: commands the agent runs cannot add, ` +
+            "remove or rename entries in a folder that holds protected files. The developer can create the file or " +
+            "folder in the IDE's explorer; after that the command can write in it. Do not try another route");
         } else {
           notes.push("if the command was refused a write, that is the boundary: commands run with the protected files, " +
-            "the .git folder and the home folder's settings read-only, and cannot add or remove anything at the top of the " +
-            "workspace. A write to a protected file is the protection working: do not get round it. A new top-level file " +
-            "or folder (a lock or cache file) can be created by the developer. Tell the user which it was");
+            "the .git folder and the home folder's settings read-only, and cannot add or remove entries in a folder that " +
+            "holds protected files. A write to a protected file is the protection working: do not get round it. A new " +
+            "file or folder (a lock or cache file) can be created by the developer in the IDE's explorer. Tell the user which it was");
         }
       }
       if (notes.length > 0) tell(event, PREFIX + notes.map((note, index) => (index === 0 ? note : note[0].toUpperCase() + note.slice(1))).join(". ") + ".");

@@ -157,10 +157,16 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   re-checks every tool call in code, refuses chained shell commands, keeps
   `package.json` scripts, strips secret-looking variables from the shell, and
   tells the model in the system context what is blocked;
-- the locked shell: an allowed command still runs the project's own scripts,
-  so where the kernel has Landlock (5.13+) and the image has Python 3, the
-  guard sets OpenCode's `SHELL` to `glasshouse-guard/shell/bash`, which runs
-  `landlock.py --shell`. The launcher restricts itself, then runs bash:
+- around each allowed command, which still runs the project's own scripts,
+  the policy's `commandMode` decides what guards the protected paths:
+  `restore` (the default, and Glasshouse's), `lock`, or `off`;
+- `restore`: the guard copies the protected paths before a command and puts
+  them back after it, keeping the changed version in the quarantine, and
+  tells the agent;
+- `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has
+  Python 3 (the image build checks it), the guard sets OpenCode's `SHELL` to
+  `glasshouse-guard/shell/bash`, which runs `landlock.py --shell`. The
+  launcher restricts itself, then runs bash:
   - a command may write ordinary files in the workspace, a private scratch
     folder (`TMPDIR`, `XDG_CACHE_HOME` and npm's cache point there) and
     `/dev`; the protected paths, `.git`, `/app`, the home folder and `/tmp`
@@ -172,16 +178,28 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
     that had none (`src/AGENTS.md`) can still be created. After each command
     the guard moves such entries to `glasshouse-quarantine/` beside the audit
     file and tells the agent; nothing is deleted;
-  - commands cannot create or remove entries at the workspace's top level,
-    which holds protected files; the guard makes the usual output folders
-    (`node_modules`, `dist`, `build`, `out`, `coverage`, `target`) before a
-    command and removes those left empty;
-  - without Landlock, the guard copies the protected paths before a command
-    and puts them back after it, keeping the changed version in the
-    quarantine, and tells the agent that they are restored, not locked;
-  - the lock covers files. Network access and signals need newer Landlock
-    versions (Linux 6.7 and 6.12); the IDE's and the server's processes run as
-    the same user in the same container.
+  - commands cannot create, remove or rename entries in a folder that holds
+    a protected file: the top of a repository with `AGENTS.md`, a package
+    with its own `jest.config.js`. Builds write there (`dist/`, `.next/`,
+    `.tsbuildinfo`, `Cargo.lock`, `target/`), so `npm run build`, a clean
+    rebuild and `cargo test` fail under the lock in the `/workspace/<name>`
+    layout (checked 23 Dec 2026). The guard makes the usual output folders
+    (`node_modules`, `dist`, `build`, `out`, `coverage`, `target`, and the
+    workspace-top folders `CARGO_TARGET_DIR` and `CARGO_HOME` name) at the
+    workspace's top before a command and removes those left empty; that does
+    not help inside a repository. This is why `restore` is the default;
+  - without Landlock ABI 3, `lock` falls back to `restore`, and the agent is
+    told the files are restored, not locked;
+  - from Landlock ABI 6 (Linux 6.12) a locked command also cannot send
+    signals to, or connect to the abstract Unix sockets of, processes outside
+    its lock. Network access (ABI 4, by port only) and pathname Unix sockets
+    (ABI 9) are not limited; the IDE's and the server's processes run as the
+    same user in the same container;
+- `off`: neither; the guard still refuses the agent's own edits.
+- in every mode, a command can still change files outside `protectedPaths`,
+  such as the `scripts` section of `package.json`: the guard keeps the agent's
+  own edits to it, not a command's. Comparing it before and after each command
+  is a follow-up.
 
 The boundary governs what the **agent** may do. It does not govern what a
 **client of the agent's server** may ask the server for: the server's own

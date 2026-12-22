@@ -15,7 +15,11 @@ children's subreaper the launcher ends all of them when the command ends.
 Usage: python3 landlock.py --probe            prints the Landlock ABI version, exit 0 when usable
        python3 landlock.py --shell ARGS...    restricts itself, then runs bash ARGS
 
-Without Landlock or without the policy, no command runs (exit 126).
+Usable means ABI 3 (Linux 6.2) or later: below it Landlock cannot stop a
+command from truncating a protected file. Without a usable Landlock or without
+the policy, no command runs (exit 126). From ABI 6 (Linux 6.12) a command also
+cannot send signals to, or connect to the abstract Unix sockets of, processes
+outside its lock: the IDE, the agent's server and the relay.
 
 What a command can still do: read anything, run anything, and change files that
 no protected path lives beside. In a folder that holds a protected path (the
@@ -33,12 +37,16 @@ import signal
 import sys
 
 SYS_CREATE_RULESET, SYS_ADD_RULE, SYS_RESTRICT_SELF = 444, 445, 446
+# The oldest Landlock the lock accepts: ABI 3 (Linux 6.2) adds the right to truncate.
+MIN_ABI = 3
 PR_SET_NO_NEW_PRIVS = 38
 RULE_PATH_BENEATH = 1
 
 WRITE_FILE, REMOVE_DIR, REMOVE_FILE = 1 << 1, 1 << 4, 1 << 5
 MAKE_CHAR, MAKE_DIR, MAKE_REG, MAKE_SOCK = 1 << 6, 1 << 7, 1 << 8, 1 << 9
 MAKE_FIFO, MAKE_BLOCK, MAKE_SYM, REFER, TRUNCATE = 1 << 10, 1 << 11, 1 << 12, 1 << 13, 1 << 14
+# ABI 6: what a locked process may not reach outside its own lock.
+SCOPE_ABSTRACT_UNIX_SOCKET, SCOPE_SIGNAL = 1 << 0, 1 << 1
 
 # Folders the search for protected paths leaves out (as the guard's own search does).
 SKIPPED = {"node_modules", "target"}
@@ -52,7 +60,15 @@ libc = ctypes.CDLL(None, use_errno=True)
 
 
 class RulesetAttr(ctypes.Structure):
-    _fields_ = [("handled_access_fs", ctypes.c_uint64)]
+    # The kernel reads only as much as the size it is given: the first field up to ABI 5, all three from ABI 6.
+    _fields_ = [("handled_access_fs", ctypes.c_uint64), ("handled_access_net", ctypes.c_uint64), ("scoped", ctypes.c_uint64)]
+
+
+def ruleset_attr(handled, version):
+    """The ruleset's attributes, and the size to give the kernel for this ABI."""
+    if version >= 6:
+        return RulesetAttr(handled, 0, SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL), ctypes.sizeof(RulesetAttr)
+    return RulesetAttr(handled, 0, 0), ctypes.sizeof(ctypes.c_uint64)
 
 
 class PathBeneath(ctypes.Structure):
@@ -136,8 +152,8 @@ def restrict(folders, files, version, workspace, scratch=None):
     if version >= 3:
         handled |= TRUNCATE
     file_rights = handled & (WRITE_FILE | TRUNCATE)
-    attr = RulesetAttr(handled)
-    ruleset = libc.syscall(SYS_CREATE_RULESET, ctypes.byref(attr), ctypes.sizeof(attr), 0)
+    attr, size = ruleset_attr(handled, version)
+    ruleset = libc.syscall(SYS_CREATE_RULESET, ctypes.byref(attr), size, 0)
     if ruleset < 0:
         raise OSError(ctypes.get_errno(), "landlock_create_ruleset")
 
@@ -242,12 +258,14 @@ def main(argv):
     if argv[1:] == ["--probe"]:
         version = abi()
         print(version)
-        return 0 if version > 0 else 1
+        return 0 if version >= MIN_ABI else 1
     if argv[1:2] != ["--shell"]:
         return refuse("this launcher was started without --shell")
     version = abi()
     if version == 0:
         return refuse("this system cannot make the protected files read-only (no Landlock)")
+    if version < MIN_ABI:
+        return refuse(f"this system's Landlock (ABI {version}) cannot keep the protected files whole; it needs ABI {MIN_ABI}, Linux 6.2")
     try:
         policy = json.loads(base64.b64decode(os.environ["GLASSHOUSE_LOCK"]))
         workspace, patterns = policy["workspace"], list(policy["protectedPaths"])
