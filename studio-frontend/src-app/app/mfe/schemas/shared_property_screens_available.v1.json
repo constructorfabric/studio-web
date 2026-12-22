@@ -31,7 +31,17 @@
               "order": { "type": "number" },
               "kit": { "type": ["string", "null"] },
               "modelTab": { "type": "string" },
-              "entry": { "type": "string" }
+              "entry": { "type": "string" },
+              "landing": {
+                "type": "array",
+                "items": { "type": "string" },
+                "$comment": "The moments a project frame brings the person to this tab, as its kit claims them (presentation.landing): first-import, uploads. Absent when it claims none."
+              },
+              "holds": {
+                "type": "array",
+                "items": { "type": "string" },
+                "$comment": "The names a project's status gives what this tab holds beyond its own name, as its kit claims them (presentation.holds); mfe-shared's projectTabRoute reads them. Absent when it claims none."
+              }
             },
             "required": ["level", "route", "label", "placement", "order", "kit", "modelTab", "entry"]
           }

@@ -16,6 +16,10 @@ Amended 2026-10-01 by #323: the handler tells a hook of every frame it makes,
 makes a new frame for every address, and puts it in no `sandbox` — see
 [the amendment](#amendment-2026-10-01--the-editors-frame).
 
+Amended 2026-12-22: the address property is the editor's own,
+`…editor.session.frame_url.v1~`, and the old id stays for kit bundles built
+before — see [the amendment](#amendment-2026-12-22--the-address-property-is-the-editors).
+
 ## Table of Contents
 
 <!-- toc -->
@@ -274,6 +278,25 @@ surface. "The loader is built on `ChildMfeBridgeImpl`" no longer holds:
 `MfeHandlerIframe` still passes the `bridgeFactory` that `MfeHandler`
 requires, and that factory throws if it is ever called, which the runtime does
 not do. The `0.3.0-alpha.2` pin went with it. The rest of this record stands.
+
+### Amendment 2026-12-22 — the address property is the editor's
+
+The address property is now
+`gts.frontx.mfes.comm.shared_property.v1~constructor_studio.editor.session.frame_url.v1~`
+(`STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL` in `@constructor-studio/mfe-shared`),
+the shell's own. The id in
+[the section above](#the-address-property-is-the-one-from-the-310-contract-and-the-shell-seeds-it)
+was named after the IDE kit's screen, and the core names no kit
+(ADR-0079). The IDE kit's frame entry and the fixture name the new id.
+
+The old id, `…constructor_studio.space.mfe.frame_url.v1~`
+(`STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY`), stays registered with the
+same schema, is declared on the screen domain beside the new one and carries
+the same address, and the editor's bridge attaches to a frame that names
+either. That is for a kit bundle built before the rename, which still names
+the old id. The shell also reads such a bundle's project tab as holding its
+kit's slug, the name the IDE kit's tab claims now (`presentation.holds`), so
+Open IDE still finds it (`docs/kits-in-their-own-repository.md` §6).
 
 ## Traceability
 
