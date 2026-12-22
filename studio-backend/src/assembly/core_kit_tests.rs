@@ -2,8 +2,8 @@
 //! still there (`docs/design/core-names-no-kit.md`).
 //!
 //! The main one reads the kits' vocabulary from the kits themselves
-//! (`core_kit_names.rs`: every `kit.json`, every kit crate's declarations)
-//! and counts, file by file, where the core's files under `src/` name it: in
+//! (`core_kit_names.rs`: every `kit.json`, every kit crate's declarations,
+//! the official shelf's file) and counts, file by file, where the core's files under `src/` name it: in
 //! string literals, as identifiers (`ide_kit`), as paths into a kit gear's
 //! module. Production code and test code are counted apart, each against its
 //! own allowlist, one `file token count` line per pair:
@@ -546,6 +546,10 @@ fn the_vocabulary_is_read_from_the_kits() {
     );
     assert!(has("/space", Form::Route), "no screen route from kit.json");
     assert!(has("specs", Form::Exact), "no screen tab from kit.json");
+    assert!(
+        v.needles.iter().any(|n| n.what == "official kit"),
+        "no slug from the official shelf's file"
+    );
     assert!(
         has("cost.*", Form::Privilege),
         "no privilege from a kit crate"

@@ -6,8 +6,9 @@
 //! (its slug, the gears and REST domains its routes and permissions name, its
 //! MCP tools, inbox sources and screens) and from every kit crate (its crate
 //! name, the gears it declares, the API domains, task types, privileges and
-//! driver instance ids it declares as constants). A kit added tomorrow is
-//! looked for tomorrow.
+//! driver instance ids it declares as constants), and the slugs of the
+//! official shelf Studio ships (`shelves/official.json`). A kit added
+//! tomorrow is looked for tomorrow.
 //!
 //! Each name is looked for in the form that cannot be an ordinary word
 //! ([`Form`]): a one-word slug only as a whole string, a gear name or a task
@@ -229,6 +230,25 @@ impl Vocabulary {
                 for p in declared.privileges {
                     privileges.push((p, slug.clone()));
                 }
+            }
+        }
+
+        // The official shelf Studio ships (`shelves/official.json`): kits in
+        // their own repositories, which only that file names. Each slug is
+        // looked for as a built-in kit's is, with its folder and file names.
+        let shelf = crate_root.join("shelves").join("official.json");
+        let text =
+            std::fs::read_to_string(&shelf).unwrap_or_else(|e| panic!("{}: {e}", shelf.display()));
+        let official: Value =
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", shelf.display()));
+        for kit in official.as_array().into_iter().flatten() {
+            let Some(slug) = kit["slug"].as_str() else {
+                continue;
+            };
+            v.add_name(slug, slug, "official kit");
+            if !slug.contains('-') {
+                v.add(format!("kits/{slug}/"), Form::Prefix, slug, "kit folder");
+                v.add(format!("{slug}.kit."), Form::Prefix, slug, "kit file");
             }
         }
 
