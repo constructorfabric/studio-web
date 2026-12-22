@@ -28,7 +28,8 @@
       "gears-project",
       "mna",
       "quotas",
-      "spec-graph"
+      "spec-graph",
+      "vm-sessions"
     ]
   }
 }
