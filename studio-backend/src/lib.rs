@@ -6,7 +6,9 @@
 //! `gears-rust/apps/cf-gears-example-server`: all gear logic lives in the gear
 //! modules and the linked gear crates (see `registered_gears.rs`); [`run_cli`]
 //! only loads layered config and hands control to `toolkit::bootstrap`. The
-//! `studio-backend` binary is `main.rs`, which calls it.
+//! core links no kit (ADR-0079): the `studio-backend` binary is the
+//! assembly's (`assembly/src/main.rs`), which links the kits' crates and
+//! calls it.
 
 mod access_config; // the Studio access-config document: one shape, one reader, one writer
 mod admission; // organization limits: the admission port a creating gear asks, filled by a kit (ADR-0085)
@@ -65,10 +67,25 @@ mod tasks; // studio-tasks: durable background runs (queue + history + cancel)
 mod test_env; // one lock for the process environment, shared by every test that sets a variable
 #[cfg(all(test, feature = "graph"))]
 mod test_graph; // the graph-storage gear in process, over its in-memory store
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
+#[cfg_attr(not(test), allow(dead_code))]
 mod test_pg; // one PostgreSQL for the whole test process, shared by the suites that keep tables
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
+#[cfg_attr(not(test), allow(dead_code))]
 mod test_sql; // a test pool that counts the statements a read runs and the rows they return
+/// What the assembly's tests (`studio-backend/assembly/tests/`) need of the
+/// core to test a kit's code against the core's, which belongs to neither
+/// crate's own tests: the core depends on no kit. Behind the `assembly-tests`
+/// feature, which only the assembly's dev-dependencies turn on.
+#[cfg(feature = "assembly-tests")]
+pub mod assembly_tests {
+    pub use crate::domain_model::ReadModel;
+    pub use crate::test_sql::Tally;
+}
+/// The order the kit library lists the built-in kits in, by slug, which the
+/// binary that links them registers: Studio's assembly writes it from the
+/// order its `Cargo.toml` names the kits in. The core names no kit.
+pub use kit_registry::LibraryOrder;
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
 

@@ -4,13 +4,11 @@
 # A crate of its own, as the other kits' are: it depends on the kits' ports
 # (`studio-kit-ports`) and on external crates only, never on
 # cf-studio-backend. The Studio backend links it by path
-# (studio-backend/Cargo.toml, src/registered_gears.rs), in process (ADR-0077
+# (studio-backend/assembly/Cargo.toml), in process (ADR-0077
 # Amendment 2 decision 11): it fills a ClientHub port, the recorder, which
-# the core's guarantee needs at boot (ADR-0092 D2). A path dependency that is
-# not a workspace member gets no dev-dependencies resolved, so what its tests
-# use is a dependency here; its tests on PostgreSQL take a throwaway server
-# behind `test-support`, which the Studio backend turns on (as the delivery
-# kit's).
+# the core's guarantee needs at boot (ADR-0092 D2). Its tests on PostgreSQL
+# take a throwaway server behind `test-support`, which its own
+# dev-dependencies turn on (as the delivery kit's).
 [package]
 name = "audit-kit"
 description = "Constructor Studio audit kit: the append-only store of the audit's events, a hash chain per organization, and the recorder that fills the audit port"
@@ -26,9 +24,8 @@ name = "audit_kit"
 doctest = false
 
 [features]
-# The store tests' throwaway PostgreSQL (`src/test_pg.rs`). Cargo takes no
-# `--features` for a package outside the workspace, so the Studio backend
-# turns it on from its dev-dependencies.
+# The store tests' throwaway PostgreSQL (`src/test_pg.rs`), turned on for the
+# crate's own tests by its dev-dependencies.
 test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
 
 [dependencies]
@@ -70,3 +67,8 @@ testcontainers = { version = "0.23", optional = true }
 testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
 libc = { version = "0.2", optional = true }
 tokio-postgres = { version = "0.7", optional = true }
+
+[dev-dependencies]
+# The crate's own tests take its `test-support`: a member of the workspace
+# tests itself (`cargo test -p audit-kit`, or with the rest, `--workspace`).
+audit-kit = { path = ".", features = ["test-support"] }

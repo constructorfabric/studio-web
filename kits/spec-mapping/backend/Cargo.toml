@@ -8,10 +8,9 @@
 # tag. It reads the components catalogue through the catalogue port, the
 # documents' needs and the decisions through the document-capability port, and
 # gives the documents gear its reading of a document through the reading hook.
-# Until it moves the Studio backend links it by path (studio-backend/Cargo.toml,
-# src/registered_gears.rs) and its Cargo.lock records every version this crate
-# resolves to. A path dependency that is not a workspace member gets no
-# dev-dependencies resolved, so what its tests use is a dependency here.
+# Until it moves the Studio backend links it by path
+# (studio-backend/assembly/Cargo.toml) and its Cargo.lock records every version
+# this crate resolves to.
 [package]
 name = "spec-mapping-kit"
 description = "Constructor Studio Spec mapping kit: from a project's specification to the gears that build it"

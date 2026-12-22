@@ -59,9 +59,10 @@ pub struct LinkedFeature(pub &'static str);
 inventory::collect!(LinkedFeature);
 
 /// A kit's `kit.json`, compiled into the kit's own crate and registered
-/// there, so Studio reads it as it reads a built-in kit's (#1200). This is
-/// how a kit crate taken as a git dependency, pinned to a tag, brings its
-/// manifest: Studio's tree has no `kits/<slug>/kit.json` for it.
+/// there: what makes it a built-in kit of the Studio that links the crate
+/// (#1200). Every kit's crate registers its own, in Studio's tree or in a
+/// repository of its own taken as a git dependency pinned to a tag; the core
+/// compiles no kit's manifest in.
 ///
 /// ```ignore
 /// inventory::submit! {
@@ -69,8 +70,9 @@ inventory::collect!(LinkedFeature);
 /// }
 /// ```
 ///
-/// A slug the core already compiles in is read from the core's copy; the
-/// registration then changes nothing.
+/// The kit library lists the linked kits in the order the binary that links
+/// them registers (Studio's assembly, from its `Cargo.toml`), then the
+/// others by slug. A slug registered twice is one kit.
 pub struct LinkedKit {
     /// The `kit.json`, as written.
     pub kit_json: &'static str,

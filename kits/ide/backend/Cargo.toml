@@ -3,12 +3,10 @@
 # IDE of a session (ADR-0022; ADR-0079 §7, #1201).
 #
 # A crate of its own, as the other kits' are: it depends on the kits' ports
-# (`studio-kit-ports`) and on external crates only, never on
-# cf-studio-backend. Until the kit has its own repository the Studio backend
-# links it by path (studio-backend/Cargo.toml, src/registered_gears.rs) and its
-# Cargo.lock records every version this crate resolves to. A path dependency
-# that is not a workspace member gets no dev-dependencies resolved, so what its
-# tests use is a dependency here.
+# (`studio-kit-ports`) and on external crates only, never on cf-studio-backend.
+# Until the kit has its own repository the Studio backend links it by path
+# (studio-backend/assembly/Cargo.toml) and its Cargo.lock records every version
+# this crate resolves to.
 #
 # The runtimes and the kit's registrations (its gear's kit, its API domain,
 # its status parts) are always compiled; the gear itself only with this

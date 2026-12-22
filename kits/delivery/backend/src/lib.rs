@@ -33,6 +33,15 @@
 //! #9): an environment records its database mode, nothing hands it on. Images
 //! are built and pushed before a deploy, by CI or by the desktop.
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 // The ports this crate reads the core through, and the small helpers it keeps
 // a copy of (a kit's crate names `studio-kit-ports` and external crates only,
 // ADR-0079): see each module's head.

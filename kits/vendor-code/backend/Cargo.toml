@@ -4,7 +4,7 @@
 # ports (`studio-kit-ports`) and on external crates only, never on
 # cf-studio-backend, so it can move to the kit's own repository and be
 # published as a versioned crate. Until then the Studio backend links it by
-# path (studio-backend/Cargo.toml, src/registered_gears.rs) and its Cargo.lock
+# path (studio-backend/assembly/Cargo.toml) and its Cargo.lock
 # records every version this crate resolves to.
 [package]
 name = "vendor-code-kit"

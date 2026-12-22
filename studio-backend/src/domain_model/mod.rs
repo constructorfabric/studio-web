@@ -63,6 +63,9 @@ mod kept_by_gear_tests;
 mod kit_overlay;
 mod migrations;
 mod mirror;
+// The read model for the assembly's tests of a kit's reads (`assembly-tests`).
+#[cfg(feature = "assembly-tests")]
+pub use mirror::read_model_harness::ReadModel;
 mod mutate;
 pub(crate) mod ontology;
 pub mod port;

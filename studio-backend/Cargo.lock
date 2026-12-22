@@ -461,6 +461,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "audit-kit",
  "axum",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
@@ -2767,7 +2768,6 @@ dependencies = [
  "chrono",
  "clap",
  "components-kit",
- "constructor-research-e2e",
  "constructor-research-kit",
  "crc32fast",
  "delivery-kit",
@@ -2775,6 +2775,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "gears-matcher-kit",
+ "gears-project-kit",
  "gitea-kit",
  "gts",
  "hex",
@@ -2788,14 +2789,15 @@ dependencies = [
  "k8s-openapi",
  "kube",
  "libc",
- "mimalloc",
  "mna-kit",
  "org-costs-kit",
  "org-reports-kit",
+ "project-domain-model-kit",
  "project-git-kit",
  "project-lifecycle-kit",
  "project-product-kit",
  "project-specs-kit",
+ "project-tests-kit",
  "quotas-kit",
  "regex",
  "reqwest 0.12.28",
@@ -2811,6 +2813,7 @@ dependencies = [
  "sha2 0.10.9",
  "spec-graph-kit",
  "spec-mapping-kit",
+ "studio-api-docs-kit",
  "studio-kit-ports",
  "studio-postgres-usage-collector-plugin",
  "testcontainers",
@@ -3412,6 +3415,7 @@ dependencies = [
  "cf-gears-toolkit-security",
  "cf-gears-types-registry",
  "clap",
+ "delivery-kit",
  "futures-util",
  "gts",
  "hex",
@@ -4108,8 +4112,17 @@ dependencies = [
 name = "gears-matcher-kit"
 version = "0.1.0"
 dependencies = [
+ "inventory",
  "serde",
  "serde_json",
+ "studio-kit-ports",
+]
+
+[[package]]
+name = "gears-project-kit"
+version = "0.1.0"
+dependencies = [
+ "inventory",
  "studio-kit-ports",
 ]
 
@@ -6810,6 +6823,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-domain-model-kit"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "studio-kit-ports",
+]
+
+[[package]]
 name = "project-git-kit"
 version = "0.1.0"
 dependencies = [
@@ -6837,6 +6858,7 @@ dependencies = [
  "gts",
  "inventory",
  "libc",
+ "project-git-kit",
  "quick-xml",
  "reqwest 0.12.28",
  "sea-orm",
@@ -6868,6 +6890,7 @@ dependencies = [
  "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
  "inventory",
+ "project-lifecycle-kit",
  "serde",
  "serde_json",
  "studio-kit-ports",
@@ -6902,6 +6925,7 @@ dependencies = [
  "hex",
  "inventory",
  "libc",
+ "project-product-kit",
  "regex",
  "reqwest 0.12.28",
  "sea-orm",
@@ -6941,6 +6965,7 @@ dependencies = [
  "hex",
  "inventory",
  "libc",
+ "project-specs-kit",
  "regex",
  "reqwest 0.12.28",
  "sea-orm",
@@ -6956,6 +6981,14 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
+]
+
+[[package]]
+name = "project-tests-kit"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "studio-kit-ports",
 ]
 
 [[package]]
@@ -7155,6 +7188,7 @@ dependencies = [
  "cf-gears-toolkit-security",
  "chrono",
  "inventory",
+ "quotas-kit",
  "secrecy",
  "serde",
  "serde_json",
@@ -8768,6 +8802,55 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "studio-api-docs-kit"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "studio-kit-ports",
+]
+
+[[package]]
+name = "studio-backend"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assistant-kit",
+ "audit-kit",
+ "cf-gears-toolkit-security",
+ "cf-studio-backend",
+ "chrono",
+ "components-kit",
+ "constructor-research-kit",
+ "delivery-kit",
+ "dependency-map-kit",
+ "gears-matcher-kit",
+ "gears-project-kit",
+ "gitea-kit",
+ "ide-kit",
+ "insight-kit",
+ "inventory",
+ "mimalloc",
+ "mna-kit",
+ "org-costs-kit",
+ "org-reports-kit",
+ "project-domain-model-kit",
+ "project-git-kit",
+ "project-lifecycle-kit",
+ "project-product-kit",
+ "project-specs-kit",
+ "project-tests-kit",
+ "quotas-kit",
+ "serde_json",
+ "spec-graph-kit",
+ "spec-mapping-kit",
+ "studio-api-docs-kit",
+ "studio-kit-ports",
+ "tokio",
+ "uuid",
+ "vendor-code-kit",
 ]
 
 [[package]]

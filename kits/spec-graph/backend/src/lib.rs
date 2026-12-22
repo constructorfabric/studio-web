@@ -23,6 +23,15 @@
 //! tools, the service's access rule, the claimed routes' check, and a project
 //! as a kit reads it.
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 mod client;
 pub mod config;
 mod mcp;

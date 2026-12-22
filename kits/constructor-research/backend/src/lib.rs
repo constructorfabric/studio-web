@@ -52,6 +52,15 @@
 //! and brings its command through the command-line port
 //! (`studio_kit_ports::cli::CliCommand`).
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 mod account; // the two calls the Research connector makes of Research itself (ADR-0049 §6)
 mod driver; // the Research connector driver (ADR-0049 §1)
 mod oidc;

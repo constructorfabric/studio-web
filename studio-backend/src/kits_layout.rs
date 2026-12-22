@@ -1,12 +1,13 @@
 //! Where a kit lives in the tree: `kits/<slug>/` at the repository root.
 //!
-//! * `kits/<slug>/kit.json` -- the kit's manifest (compiled in by
-//!   `kit_registry::manifest`);
+//! * `kits/<slug>/kit.json` -- the kit's manifest, compiled in and
+//!   registered by the kit's crate (`studio_kit_ports::composition::LinkedKit`),
+//!   which `kit_registry::manifest` reads;
 //! * `kits/<slug>/backend/<module>/` -- its gear folders, modules of this one
 //!   crate that `lib.rs` declares by `#[path]`; or, once the kit's backend is
-//!   a crate of its own, `kits/<slug>/backend/{Cargo.toml,src/}`, which this
-//!   crate links as a dependency and which names the core only through
-//!   `studio-kit-ports` ([`is_kit_crate`], issue #1158);
+//!   a crate of its own, `kits/<slug>/backend/{Cargo.toml,src/}`, which
+//!   Studio's assembly (`studio-backend/assembly`) links and which names the
+//!   core only through `studio-kit-ports` ([`is_kit_crate`], issue #1158);
 //! * `kits/<slug>/mfe/` -- its micro-frontend, a workspace of the portal
 //!   (`studio-frontend`), built into the one portal image; a kit that came
 //!   with two whole packages keeps the second beside it as

@@ -1250,7 +1250,7 @@ const MIRROR_WRITE_ATTEMPTS: u32 = 3;
 ///
 /// One replica fills a tenant at a time (an advisory lock): the others would
 /// read the same graph for the same rows.
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 async fn fill_tenant(
     inner: &dyn DomainStore,
     mirror: &DomainMirror,
@@ -1659,6 +1659,8 @@ impl DomainStore for IndexedDomainStore {
 #[path = "mirror_tests.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "portal_reads_tests.rs"]
-mod portal_reads_tests; // what the portal's reads cost the rows (studio-web#1077)
+// The read model as a test of a kit's reads over it needs it: what the
+// portal's reads cost the rows (studio-web#1077), tested in the assembly.
+#[cfg(feature = "assembly-tests")]
+#[path = "read_model_harness.rs"]
+pub mod read_model_harness;

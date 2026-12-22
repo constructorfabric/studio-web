@@ -16,6 +16,15 @@
 //! IDE runtimes a session runs (`runtimes`, ADR-0080) and the kit's
 //! registrations below always are.
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 #[cfg(feature = "theia-bridge")]
 pub mod commands;
 #[cfg(feature = "theia-bridge")]

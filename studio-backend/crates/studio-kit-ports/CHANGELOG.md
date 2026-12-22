@@ -13,6 +13,8 @@ kit pins too.
 
 ## [Unreleased]
 
+- `composition::LinkedKit` is how every built-in kit's manifest reaches Studio, not only a kit's at a git tag: the core compiles no `kit.json` in, so a kit's crate that does not register its own is not a built-in kit. The library lists the linked kits in the order Studio's assembly registers, then the others by slug. No item changed.
+
 ## [0.3.0]
 
 - Added `events::PublishedKinds` and `events::published_kinds`: the kinds a kit's gear publishes under one prefix, registered by its crate whatever its features. The core's check of the events catalogue reads every registration and names no producer; nothing reads them at run time.

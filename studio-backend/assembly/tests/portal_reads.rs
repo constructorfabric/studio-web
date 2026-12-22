@@ -1,6 +1,11 @@
 //! What the portal's reads cost the read model (studio-web#1077), measured
 //! on the engine the assembly runs: statements per call and the rows they
-//! return ([`crate::test_sql`]), on an organization of realistic shape.
+//! return, on an organization of realistic shape.
+//!
+//! The reads are the Project Git kit's, over the core's read model through
+//! the objects port: a test of the two together, so the assembly's, which
+//! links both (`cf_studio_backend::assembly_tests`, the kit's
+//! `test-support`).
 //!
 //! The projects table's rows (`GET /studio-organizations/v1/rollups`, and the
 //! Overview built from them) fold each project's findings, comments, pull
@@ -13,22 +18,10 @@
 //! issue and repository to name what the comments are on; it is now read a
 //! page at a time, and a page reads about the page.
 
-use std::sync::Arc;
-
+use cf_studio_backend::assembly_tests::{ReadModel, Tally};
 use serde_json::{Value, json};
-use toolkit::client_hub::ClientHub;
-use toolkit_db::migration_runner::run_migrations_for_testing;
-use toolkit_db::sea_orm_migration::MigratorTrait;
-use toolkit_db::{ConnectOpts, DBProvider, connect_db};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
-
-use super::super::migrations::Migrator;
-use super::super::port::{KitObjectsPort, Objects};
-use super::super::service::DomainModelService;
-use super::super::store::{DomainStore, InMemoryDomainStore};
-use super::{DomainMirror, FillState, IndexedDomainStore, fill_tenant};
-use crate::test_sql::Recorder;
 
 /// An organization of the shape the slow stand had: 19 projects in three
 /// workspaces, each with a repository and a history of pull requests,
@@ -137,7 +130,7 @@ fn project_artifacts(project: &str, workspace: &str) -> Vec<(&'static str, Strin
 /// An organization of [`PROJECTS`] projects over the read model, its reads
 /// as the kit makes them, and the pool they run on, counted.
 struct Fixture {
-    recorder: Recorder,
+    model: ReadModel,
     reads: project_git_kit::artifact_ingest::for_tests::Reads,
     ctx: SecurityContext,
     workspaces: Vec<String>,
@@ -147,45 +140,16 @@ struct Fixture {
 
 impl Fixture {
     async fn new(name: &str) -> Self {
-        let dsn = crate::test_pg::fresh_database(name).await;
-        let conn = connect_db(&dsn, ConnectOpts::default())
-            .await
-            .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
-        run_migrations_for_testing(&conn, Migrator::migrations())
-            .await
-            .expect("run migrations");
-        let (recorder, db) = Recorder::connect(&dsn).await;
-        let mirror = Arc::new(DomainMirror::new(DBProvider::<anyhow::Error>::new(db).db()));
-        let inner = Arc::new(InMemoryDomainStore::default());
-        let service = Arc::new(DomainModelService::new(Arc::new(IndexedDomainStore::new(
-            inner.clone(),
-            mirror.clone(),
-        ))));
+        let model = ReadModel::new(name).await;
         let ctx = ctx_in(Uuid::new_v4());
         // The organization reads from the rows from the start, as one does
         // once its fill completed: no fill runs behind the reads measured.
-        let fill = || async {
-            let model = service.tenant_model(&ctx).await.expect("model");
-            fill_tenant(
-                inner.as_ref() as &dyn DomainStore,
-                &mirror,
-                &FillState::default(),
-                &ctx,
-                &model,
-            )
-            .await
-            .expect("fill");
-        };
-        fill().await;
+        model.fill(&ctx).await;
 
-        let hub = Arc::new(ClientHub::new());
-        hub.register::<dyn studio_kit_ports::objects::OrgObjects>(Arc::new(KitObjectsPort(
-            Arc::new(Objects(Arc::clone(&service))),
-            None,
-        )));
-        let reads = project_git_kit::artifact_ingest::for_tests::reads_over_model(hub, &ctx)
-            .await
-            .expect("the kit's reads over the model");
+        let reads =
+            project_git_kit::artifact_ingest::for_tests::reads_over_model(model.hub(), &ctx)
+                .await
+                .expect("the kit's reads over the model");
 
         let workspaces: Vec<String> = (0..3).map(|_| Uuid::new_v4().to_string()).collect();
         let projects: Vec<String> = (0..PROJECTS).map(|_| Uuid::new_v4().to_string()).collect();
@@ -200,9 +164,9 @@ impl Fixture {
                 .expect("the fixture's artifacts");
         }
         // Everything written is in the rows, whatever the writes mirrored.
-        fill().await;
+        model.fill(&ctx).await;
         Self {
-            recorder,
+            model,
             reads,
             ctx,
             workspaces,
@@ -213,15 +177,15 @@ impl Fixture {
 
     /// What `read` costs: statements and rows, after a first call that
     /// warms what is cached per organization (its model, its fill).
-    async fn measure<T, F, Fut>(&self, read: F) -> (T, crate::test_sql::Tally)
+    async fn measure<T, F, Fut>(&self, read: F) -> (T, Tally)
     where
         F: Fn() -> Fut,
         Fut: std::future::Future<Output = T>,
     {
         let _ = read().await;
-        self.recorder.clear();
+        self.model.clear();
         let out = read().await;
-        (out, self.recorder.tally().await)
+        (out, self.model.tally().await)
     }
 }
 

@@ -1,0 +1,26 @@
+# The Project model kit's backend: its `kit.json`, and nothing else.
+# What a project's documents say (ADR-0071 §6): two screens, whose claims are
+# on the Specs, Project Git and Spec mapping kits' gears.
+#
+# Studio links it as it links every kit's crate
+# (studio-backend/assembly/Cargo.toml): the crate registers the manifest
+# (`studio_kit_ports::composition::LinkedKit`), so the kit is a built-in kit
+# and the core compiles no kit's manifest in. It depends on the kits' ports
+# only, never on cf-studio-backend.
+[package]
+name = "project-domain-model-kit"
+description = "Constructor Studio: Project model kit's manifest"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
+
+[lib]
+name = "project_domain_model_kit"
+doctest = false
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+inventory = "0.3"

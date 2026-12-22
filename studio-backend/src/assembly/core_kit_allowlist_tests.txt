@@ -40,7 +40,6 @@ domain_model/gear-declared-types.json studio-product             21  # B: declar
 domain_model/gear-declared-types.json studio-reports              2  # B: declared types by registration (wave 4)
 domain_model/gear-declared-types.json studio-usage                4  # B: declared types by registration (wave 4)
 domain_model/ontology.core.json activity                          4  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
-domain_model/portal_reads_tests.rs project_git_kit                2  # B: the guard on the portal's reads runs a kit's reads over the core's read model (issue 1077); the kit's own test once it can run the model (wave 4)
 gts_inventory.rs studio-artifact-ingest                           1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 gts_inventory.rs studio-documents                                 1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 gts_inventory.rs studio-product                                   1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)

@@ -12,6 +12,15 @@
 //! kit -- the project's server checkouts, the artifact graph -- comes through
 //! the ports' contracts, and an absent provider is "no data".
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 pub mod product;
 
 mod org_scope; // `?organization_id=`, resolved on the core's proof

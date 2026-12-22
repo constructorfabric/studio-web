@@ -39,6 +39,15 @@
 //! Amendment 4), and does its step of a project's creation through the
 //! creation-step port (`studio_kit_ports::creation`).
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 use studio_kit_ports::composition;
 use studio_kit_ports::mcp as mcp_port;
 

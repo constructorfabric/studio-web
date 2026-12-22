@@ -2,13 +2,11 @@
 # where each one's data comes from in an organization (ADR-0033, #1201).
 #
 # A crate of its own, as the other kits' are: it depends on the kits' ports
-# (`studio-kit-ports`) and on external crates only, never on
-# cf-studio-backend, so it can move to the kit's own repository and depend on
-# the ports by a git tag. Until then the Studio backend links it by path
-# (studio-backend/Cargo.toml, src/registered_gears.rs) and its Cargo.lock
-# records every version this crate resolves to. A path dependency that is not
-# a workspace member gets no dev-dependencies resolved, so what its tests use
-# is a dependency here.
+# (`studio-kit-ports`) and on external crates only, never on cf-studio-backend,
+# so it can move to the kit's own repository and depend on the ports by a git
+# tag. Until then the Studio backend links it by path
+# (studio-backend/assembly/Cargo.toml) and its Cargo.lock records every version
+# this crate resolves to.
 #
 # What it reads of the core is all through the ports: the roadmap board
 # (`roadmap`, the components catalogue's), the organization's domain objects
@@ -32,9 +30,8 @@ doctest = false
 [features]
 # The legacy store of report sources, graph-storage, which a source moves
 # out of into the domain model on first read (`storage.sources`). The Studio
-# backend's own `graph` feature turns it on; Cargo takes no `--features` for
-# a package outside the workspace, so `cargo test -p org-reports-kit` builds
-# without it.
+# backend's own `graph` feature turns it on (studio-backend/assembly/Cargo.toml);
+# `cargo test -p org-reports-kit` builds without it.
 graph = ["dep:graph_storage_sdk", "dep:toolkit-odata"]
 
 [dependencies]
