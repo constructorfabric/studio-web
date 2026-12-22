@@ -506,8 +506,6 @@
   "int_months_ago_one": "{count} месяц назад",
   "int_months_ago_few": "{count} месяца назад",
   "int_months_ago_many": "{count} месяцев назад",
-  "int_used_envs": "окружения: {names}",
-  "int_used_none": "пока ни одного окружения",
   "int_used_gear_repos": "Компоненты › Репозитории",
   "int_scope_organization": "организация",
   "int_scope_workspace": "рабочее пространство",

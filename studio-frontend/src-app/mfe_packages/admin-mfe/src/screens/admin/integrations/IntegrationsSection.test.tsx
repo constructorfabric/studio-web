@@ -124,7 +124,6 @@ function serve(over: Record<string, unknown> = {}) {
         connection({ id: 'c3', label: 'My own', scope: 'personal', mine: true }),
       ],
     }),
-    environments: read('environments', { items: [] }),
     testConnection: (id: string, tenant: string) => ({
       fetch: () => {
         calls.push({ what: 'testConnection', arg: [id, tenant] });
@@ -167,6 +166,26 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Integrations: the list', () => {
+  it('leaves what deploys with a cluster to a kit: an anchor below the list, and no read of its own', async () => {
+    serve({
+      storedConnections: read('storedConnections', {
+        items: [connection({}), connection({ id: 'k1', provider: 'kubernetes', label: 'Prod cluster' })],
+      }),
+    });
+    render(<IntegrationsSection />);
+    const cluster = await row('Prod cluster');
+    // The core says nothing of a cluster's environments: the kit does, below the list.
+    expect(within(cluster).getAllByText('—').length).toBeGreaterThan(0);
+    expect(cluster.textContent).not.toContain('int_used');
+    const below = document.querySelector('[data-connections-content]') as HTMLElement;
+    const anchor = below.querySelector('[data-kit-content-anchor]') as HTMLElement;
+    expect(anchor.dataset.kitContentAnchor).toBe('admin.connections.content');
+    expect(anchor.childElementCount).toBe(0);
+    const table = document.querySelector('table') as HTMLElement;
+    expect(table.compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(calls.some((c) => c.what === 'environments')).toBe(false);
+  });
+
   it('lists the organization’s shared connections, never a person’s own, with each one’s answer', async () => {
     render(<IntegrationsSection />);
     const own = await row('Acme GitHub');

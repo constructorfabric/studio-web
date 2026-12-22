@@ -548,8 +548,6 @@
   "int_months_ago_few": "قبل {count} أشهر",
   "int_months_ago_many": "قبل {count} شهرًا",
   "int_months_ago_other": "قبل {count} شهر",
-  "int_used_envs": "البيئات: {names}",
-  "int_used_none": "لا توجد بيئة بعد",
   "int_used_gear_repos": "المكوّنات › المستودعات",
   "int_scope_organization": "مؤسسة",
   "int_scope_workspace": "مساحة عمل",

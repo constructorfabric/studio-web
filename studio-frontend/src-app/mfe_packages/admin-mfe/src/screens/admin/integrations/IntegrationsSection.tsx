@@ -8,20 +8,19 @@
  * and the repository browser of a source-code connection. A person's own
  * connections are not listed here; they are on the profile, which renders this
  * same screen with `personal` (the prototype's `ConnectorsView owner="personal"`).
+ *
+ * What a kit says of the organization's connections — which environments
+ * deploy with a cluster or a registry — the kit draws below the list
+ * (`admin.connections.content`), so the screen names no kit.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Card, CardContent } from '@gears-frontx/ui-kit';
-import { responseStatus, useOrganization, type OrganizationRef } from '@constructor-studio/mfe-shared';
+import { KitContentSlot, responseStatus, useOrganization, type OrganizationRef } from '@constructor-studio/mfe-shared';
 import { AdminApiService } from '../../../api/AdminApiService';
 import type { ConnectorProvider, StoredConnection } from '../../../api/types';
-import {
-  environmentsByConnection,
-  personalConnections,
-  personalProviders,
-  sharedConnections,
-} from '../../../model/connections';
+import { personalConnections, personalProviders, sharedConnections } from '../../../model/connections';
 import { ErrorLine, Header, errText, useAdmin } from '../common';
 import { AddConnection } from './AddConnection';
 import { ConnectionTable } from './ConnectionTable';
@@ -60,22 +59,6 @@ export function Integrations({ org, personal = false }: { org: OrganizationRef; 
   const [adding, setAdding] = useState<string | null>(null);
   /** Bumped when a repository is attached, so the browsers' "attached" marks follow. */
   const [sourcesTick, setSourcesTick] = useState(0);
-  const [envUses, setEnvUses] = useState<Map<string, string[]>>(new Map());
-
-  // Which environments deploy with each cluster, for Used by. A failure leaves the column quiet.
-  // A person's own connections are never a cluster or a registry, so the profile does not ask.
-  useEffect(() => {
-    if (personal) return;
-    let live = true;
-    api
-      .environments({ orgId: org.id })
-      .fetch({ staleTime: 0 })
-      .then((r) => live && setEnvUses(environmentsByConnection(r.items ?? [])))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [api, org.id, personal]);
 
   const reload = useCallback(
     () =>
@@ -179,13 +162,18 @@ export function Integrations({ org, personal = false }: { org: OrganizationRef; 
           // A failed read stays "reading" under its error, never "nothing connected".
           loading={listed === null}
           sourcesTick={sourcesTick}
-          envUses={envUses}
           adding={adding !== null}
           onAdd={(category) => setAdding(category ?? '')}
           onSourcesChanged={() => setSourcesTick((n) => n + 1)}
           onChanged={() => void reload()}
           onNote={setNote}
         />
+      )}
+      {/* What a kit says of the organization's connections (`admin.connections.content`); never on the profile. */}
+      {!disabled && !personal && (
+        <div data-connections-content>
+          <KitContentSlot name="admin.connections.content" />
+        </div>
       )}
     </>
   );

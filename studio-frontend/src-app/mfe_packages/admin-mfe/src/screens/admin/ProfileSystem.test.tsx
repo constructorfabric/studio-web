@@ -111,7 +111,6 @@ function serve(over: Record<string, unknown> = {}) {
         { id: 'c2', owner_tenant_id: 'o1', provider: 'slack', label: 'Team chat', account: 'bot', base_url: '', scope: 'organization', secret_ref: 'r2', created_at_epoch_secs: 0 },
       ],
     }),
-    environments: read('environments', { items: [] }),
     testConnection: write('testConnection', { ok: true, account: 'ann' }),
     connectionRepositories: read('connectionRepositories', { items: [] }),
     presenceOnline: read('presenceOnline', {
@@ -264,6 +263,8 @@ describe('Profile', () => {
     expect(anchor.compareDocumentPosition(document.querySelector('[data-my-connections="o1"]') as Node)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING
     );
+    // What deploys with an organization's cluster is not the profile's: no such anchor here.
+    expect(document.querySelector('[data-kit-content-anchor="admin.connections.content"]')).toBeNull();
   });
 });
 

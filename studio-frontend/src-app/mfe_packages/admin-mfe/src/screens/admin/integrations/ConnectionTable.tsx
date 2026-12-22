@@ -341,7 +341,6 @@ export function ConnectionTable({
   connections,
   loading,
   sourcesTick,
-  envUses,
   adding,
   onAdd,
   onSourcesChanged,
@@ -354,8 +353,6 @@ export function ConnectionTable({
   connections: StoredConnection[];
   loading: boolean;
   sourcesTick: number;
-  /** Environments by the cluster or registry connection they deploy with. */
-  envUses: Map<string, string[]>;
   /** Whether the picker is open above. */
   adding: boolean;
   /** Open the provider picker, on one kind or on all. */
@@ -438,15 +435,11 @@ export function ConnectionTable({
 
   const usedBy = useCallback(
     (c: StoredConnection) => {
-      // What uses a connection follows from its kind: an environment deploys with a cluster or a registry.
-      const used = usedByKind(categoryOf(c.provider));
-      if (used === 'environments') {
-        const names = envUses.get(c.id);
-        return names?.length ? t('int_used_envs', { names: names.join(', ') }) : t('int_used_none');
-      }
-      return used === 'gear_repositories' ? t('int_used_gear_repos') : '—';
+      // What uses a connection follows from its kind. Which environments deploy with a cluster
+      // or a registry is the kit's to say, below the list (`admin.connections.content`).
+      return usedByKind(categoryOf(c.provider)) === 'gear_repositories' ? t('int_used_gear_repos') : '—';
     },
-    [categoryOf, envUses, t]
+    [categoryOf, t]
   );
 
   const remove = useCallback(

@@ -23,6 +23,10 @@ export default defineConfig({
         // Second entry: Organization › Constructor Research, the constructor-research
         // kit's screen (its own lifecycle: one singleton holds one root).
         './researchLifecycle': './src/researchLifecycle.tsx',
+        // Third entry: which environments deploy with each cluster and registry,
+        // the delivery kit's section of Admin › Connections (the shell's
+        // `admin.connections.content` slot).
+        './connectionUsesLifecycle': './src/connectionUsesLifecycle.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.
       // Shared deps are externalized via rollupOptions.external and provided
@@ -43,7 +47,7 @@ export default defineConfig({
     /** Default Vite prod behavior; MfeHandlerMF integration test asserts compatibility. */
     minify: true,
     /*
-     * OFF with two exposes, as in projects-mfe: Rollup would lift the parts
+     * OFF with several exposes, as in projects-mfe: Rollup would lift the parts
      * both screens share into a common chunk whose CSS `mf-manifest.json`
      * credits to neither expose, and the handler would never inject it.
      */

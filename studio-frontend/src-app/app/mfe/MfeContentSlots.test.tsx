@@ -80,6 +80,9 @@ it("mounts the admin screens' slots into their anchors, where a kit draws its se
         <section data-objects-section>
           <KitContentSlot name="admin.objects.content" />
         </section>
+        <section data-connections-content>
+          <KitContentSlot name="admin.connections.content" />
+        </section>
       </>
     )
   );
@@ -88,6 +91,9 @@ it("mounts the admin screens' slots into their anchors, where a kit draws its se
   );
   expect(shadow.querySelector('[data-objects-section] [data-kit-content-anchor]')?.textContent).toBe(
     'admin.objects.content contribution'
+  );
+  expect(shadow.querySelector('[data-connections-content] [data-kit-content-anchor]')?.textContent).toBe(
+    'admin.connections.content contribution'
   );
 
   await act(() => screenRoot.unmount());

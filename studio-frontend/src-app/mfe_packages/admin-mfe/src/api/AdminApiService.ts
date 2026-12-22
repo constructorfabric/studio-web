@@ -47,7 +47,6 @@ import type {
   DomainObjectsGraph,
   DomainTypeCounts,
   DomainTypesResponse,
-  EnvironmentUse,
   Group,
   MemberDirectory,
   MemberIdentities,
@@ -453,12 +452,7 @@ export class AdminApiService extends BaseApiService {
     { provider: string; label: string; scope: string; owner_tenant_id: string; redirect_uri: string }
   >('POST', '/studio-connector/v1/oauth/start');
 
-  /* ── studio-environments, studio-components-catalog: what Integrations reads beside ── */
-
-  /** The organization's environments, for the clusters' and registries' Used by. */
-  readonly environments = this.protocol(RestEndpointProtocol).queryWith<{ items: EnvironmentUse[] }, { orgId: string }>(
-    ({ orgId }) => `/studio-environments/v1/environments?${q({ organization_id: orgId })}`
-  );
+  /* ── studio-components-catalog: what Integrations' repository browser asks ── */
 
   /** Read a tenant's repositories into its own catalogue now. */
   syncProjectCatalogue(projectId: string) {

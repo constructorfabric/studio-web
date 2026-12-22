@@ -358,13 +358,6 @@ export interface RemoteRepo {
   visibility?: string | null;
 }
 
-/** What Integrations reads of studio-environments: the cluster and registry each environment uses. */
-export interface EnvironmentUse {
-  name: string;
-  connection_id: string;
-  registry_connection_id?: string | null;
-}
-
 /** `GET /studio-domain-model/v1/types`: the organization's Studio domain model (ADR-0066), shared with the shell. */
 export type { DomainTypesResponse } from '@constructor-studio/mfe-shared';
 

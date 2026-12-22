@@ -492,8 +492,6 @@
   "int_days_ago_many": "{count} days ago",
   "int_months_ago_one": "{count} month ago",
   "int_months_ago_many": "{count} months ago",
-  "int_used_envs": "environments: {names}",
-  "int_used_none": "no environment yet",
   "int_used_gear_repos": "Components › Repositories",
   "int_scope_organization": "organization",
   "int_scope_workspace": "workspace",
