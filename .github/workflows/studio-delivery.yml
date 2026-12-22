@@ -690,6 +690,31 @@ jobs:
             --set backend.artifactClone.persistence.enabled=false \
             --set backend.rollingUpdate.maxSurge=1 --set backend.rollingUpdate.maxUnavailable=0 >/dev/null
 
+      # One backend replica opens up to 68 PostgreSQL connections against
+      # `max_connections: 160` (deploy/k8s/cloudnative-pg/README.md), so two
+      # replicas fit and a third does not. The chart refuses a third, by
+      # autoscaler or by count; this asserts that it still does.
+      - name: Chart refuses more backend replicas than the connection budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          chart=deploy/helm/studio-web
+          base=(--set backend.image.tag=t --set frontend.image.tag=t)
+
+          # Renders: the defaults (an autoscaler up to two), and two replicas.
+          helm template guard "$chart" "${base[@]}" >/dev/null
+          helm template guard "$chart" "${base[@]}" \
+            --set backend.autoscaling.enabled=false --set backend.replicas=2 >/dev/null
+
+          refuses() {
+            if helm template guard "$chart" "${base[@]}" "$@" >/dev/null 2>&1; then
+              echo "Chart rendered with $*" >&2
+              exit 1
+            fi
+          }
+          refuses --set backend.autoscaling.maxReplicas=3
+          refuses --set backend.autoscaling.enabled=false --set backend.replicas=3
+
       # A claim the pod's fsGroup does not reach mounts root:root 755, and the
       # backend (uid 1000) then fails every clone with "Permission denied"
       # while lint and a dry-run stay green (#854). Every claim the backend

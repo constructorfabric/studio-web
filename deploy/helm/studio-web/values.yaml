@@ -477,10 +477,16 @@ backend:
   resources:
     requests: { cpu: 200m, memory: 256Mi }
     limits: { cpu: "1", memory: 1Gi }
+  # At most two backend replicas, by autoscaler or by `replicas`: that is what
+  # the PostgreSQL connection budget allows (deploy/k8s/cloudnative-pg/README.md,
+  # "Connections"). One replica opens up to 68 connections against
+  # `max_connections: 160`, and everyone else holds about 23, so two fit (159)
+  # and a third does not. The chart refuses to render above two
+  # (templates/backend/deployment.yaml); raise that with the budget, not here.
   autoscaling:
     enabled: true
     minReplicas: 1
-    maxReplicas: 4
+    maxReplicas: 2
     targetCPUUtilizationPercentage: 80
   # IDE sessions (studio-session Kubernetes driver, ADR-0003). Off by default;
   # the config profile also has to select driver=kubernetes. When on, the

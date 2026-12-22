@@ -31,6 +31,21 @@
 {{- end }}
 {{- end }}
 {{- /*
+  The PostgreSQL connection budget (deploy/k8s/cloudnative-pg/README.md,
+  "Connections"): one backend replica opens up to 68 connections against
+  `max_connections: 160`, and everyone else holds about 23, so two replicas fit
+  (159) and a third does not. Past the budget PostgreSQL refuses new
+  connections, to every gear and to Keycloak at once. Raise this number with
+  the budget's table, never alone.
+*/}}
+{{- $maxBackendReplicas := 2 }}
+{{- if and .Values.backend.autoscaling.enabled (gt (int .Values.backend.autoscaling.maxReplicas) $maxBackendReplicas) }}
+{{- fail (printf "backend.autoscaling.maxReplicas is %d: at most %d backend replicas fit the PostgreSQL connection budget (68 connections each against max_connections 160, deploy/k8s/cloudnative-pg/README.md)" (int .Values.backend.autoscaling.maxReplicas) $maxBackendReplicas) }}
+{{- end }}
+{{- if and (not .Values.backend.autoscaling.enabled) (gt (int .Values.backend.replicas) $maxBackendReplicas) }}
+{{- fail (printf "backend.replicas is %d: at most %d backend replicas fit the PostgreSQL connection budget (68 connections each against max_connections 160, deploy/k8s/cloudnative-pg/README.md)" (int .Values.backend.replicas) $maxBackendReplicas) }}
+{{- end }}
+{{- /*
   A preStop that outlives the grace period is worse than none: the kubelet
   SIGKILLs the container mid-sleep, so the drain never finishes AND the process
   never gets its SIGTERM. Catch it at render time rather than at the first
