@@ -2891,16 +2891,17 @@ from growing until the waves below empty it.
   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
   ```
 
-- **The proof jobs.** `scripts/core-boot-proof.mjs`, a step of
-  `test-backend` that is not blocking yet, boots the smoke step's binary on
+- **The proof jobs.** `scripts/core-boot-proof.mjs`, a blocking step of
+  `test-backend` since wave 7, boots the smoke step's binary on
   the Postgres profile with `STUDIO_EDITION=studio STUDIO_KITS_ENABLED=none`
   and checks that no kit gear starts, that MCP lists only core tools, that
   the core's routes answer and that the log has no error. It prints each
-  failed check. On 2026-12-21 the core boots and its routes answer with
-  no kit tool listed; the proof fails, as expected, on a kit gear that
-  does not say it stands down and on an error in the log. The compile
-  proof (the core library with no `-kit` crate in its tree) and the
-  frontend proof (a build without `kits/*/mfe`) come with waves 5 and 6.
+  failed check and writes them to the step summary. On 2026-12-21 it
+  failed on a kit gear that did not say it stands down and on an error in
+  the log; since 2026-12-22 it passes, and a red step fails the job. The
+  compile proof (the core library with no `-kit` crate in its tree, wave
+  5) is tests and blocks with them; the frontend proof (a build without
+  `kits/*/mfe`) is not built yet.
 
 The waves, in short (the details are in
 [core-names-no-kit §3](core-names-no-kit.md#3-the-waves)):
@@ -2981,7 +2982,10 @@ The waves, in short (the details are in
    names a project's status gives its tab (`presentation.holds`), the path
    strip and the Overview find a tab among the shell's project tabs, and
    the editor's frame address is a property of the shell's own.
-7. The proof jobs block; the allowlists go.
+7. The proof jobs block; the allowlists go. The boot proof blocks since
+   2026-12-22; the allowlists stay as ratchets until the reworks wave 6d
+   left (the Sources slot, the projects list's columns, Settings' build
+   setup) empty them.
 
 ## 4. Additional context
 

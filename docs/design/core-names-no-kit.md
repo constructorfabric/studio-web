@@ -97,8 +97,8 @@ A rewrite that adds a line is a new reference: review it as one.
 
 The ratchets read the code. The proof boots it:
 [`scripts/core-boot-proof.mjs`](../../scripts/core-boot-proof.mjs), a
-step of `test-backend` in `.github/workflows/studio-delivery.yml`, not
-blocking. It takes the smoke step's binary, starts the graph PostgreSQL
+step of `test-backend` in `.github/workflows/studio-delivery.yml`,
+blocking since wave 7. It takes the smoke step's binary, starts the graph PostgreSQL
 image, runs `bootstrap --apply` and boots `config/postgres.yaml` with
 `STUDIO_EDITION=studio STUDIO_KITS_ENABLED=none`. It then checks:
 
@@ -110,14 +110,27 @@ image, runs `bootstrap --apply` and boots `config/postgres.yaml` with
 4. the log has no `ERROR` line.
 
 Each failed check is printed with what came back, and the step summary
-lists them. `CORE_PROOF_PG_EXTERNAL=1` runs it against a PostgreSQL already
-listening on `127.0.0.1:5433`.
+lists them (or says the proof passed). `CORE_PROOF_PG_EXTERNAL=1` runs it
+against a PostgreSQL already listening on `127.0.0.1:5433`. Run it where
+`/etc/machine-id` exists, as on CI's runners: without it the toolkit logs
+an `ERROR` as it derives the node's id, and check 4 fails. In a container,
+mount one.
 
-On 2026-12-21 the core boots with every kit off: no kit REST domain
-answers, `tools/list` holds 70 tools and none of a kit, and the core's
-routes answer. The proof fails on two things: `studio-dependency-map`
-does not say in the log that it stands down, and mini-chat logs an error
-because its thread-summary model is not in the model catalogue.
+On 2026-12-21 the core booted with every kit off: no kit REST domain
+answered, `tools/list` held 70 tools and none of a kit, and the core's
+routes answered. The proof failed on two things: `studio-dependency-map`
+did not say in the log that it stands down, and mini-chat logged an error
+because its thread-summary model was not in the model catalogue (the
+profile named none, and the gear asked for a model of its own choice).
+Both were fixed on 2026-12-22: `studio-dependency-map` asks `stands_down`
+at `init`, and each profile names the summary model its catalogue lists
+(`config_expansion_tests::every_profiles_thread_summary_model_is_in_its_catalogue`
+holds them to it). The Gitea kit's `studio-gitea`, a gear of that day,
+did not say it stands down either; wave 7 made it ask too and the step
+blocking. Since then the proof passes: no kit REST domain answers,
+`tools/list` holds 72 tools and none of a kit, the core's routes answer,
+each of the 25 kit gears says it does not start, and the log has no
+`ERROR` line.
 
 The compile proof is in place since wave 5c: the core
 (`cf-studio-backend`) depends on no kit's crate, so no build of the binary
@@ -128,10 +141,11 @@ manifest, since wave 5a). Its tests link none either: its
 dev-dependencies name no kit (`the_core_tests_link_no_kit`), and
 `cargo test -p cf-studio-backend` runs with no kit linked (§3, wave 5c).
 A test of the core over the kits the binary links is the assembly's
-(`sb/assembly/src/core_over_kits/`). The frontend proof (a build without the `kits/*/mfe`
-workspaces, the shell's and core MFEs' tests, an e2e smoke) comes with wave
-6. Wave 7 makes the proofs blocking and drops the
-allowlists.
+(`sb/assembly/src/core_over_kits/`). The compile proof is tests, so it
+blocks with `cargo test`. The frontend proof (a build without the `kits/*/mfe`
+workspaces, the shell's and core MFEs' tests, an e2e smoke) is not built
+yet. Wave 7 made the boot proof blocking; the allowlists stay as ratchets
+until the reworks §3 lists empty them.
 
 ## 2. The baseline (2026-12-21)
 
@@ -708,7 +722,18 @@ Taken on 2026-12-21; each D item above shows what it became.
    docs link, and Insight's metrics read.
 7. **Make the proof jobs blocking** and drop the allowlists.
 
-### 3.1 What blocks the proof today
+   Landed on 2026-12-22 (the blocking part): the boot proof is a blocking
+   step of `test-backend` (§1.3), its step summary kept. It first found
+   `studio-gitea` silent with its kit off, and the gear now says it stands
+   down as every kit gear does. The compile proof was already blocking, as
+   tests. Left: the allowlists stay as ratchets, since their lines wait on
+   larger reworks (the Sources slot, the projects list's columns, Settings'
+   build setup, the rest wave 6d lists), and the frontend proof is not
+   built yet.
+
+### 3.1 What is left before the allowlists go
+
+The boot proof blocks since wave 7. What keeps the allowlists:
 
 - ~~the core's dev-dependencies on every kit's crate~~ (wave 5c: its
   tests run on the repository's files, on fake kits, or in the assembly);

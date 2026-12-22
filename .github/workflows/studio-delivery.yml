@@ -313,14 +313,12 @@ jobs:
       # build, booted on the Postgres profile with STUDIO_EDITION=studio and
       # STUDIO_KITS_ENABLED=none. It checks that no kit gear starts, that MCP
       # lists only core tools, that the core's routes answer and that the log
-      # has no error, and prints each failed check. Not blocking until the
-      # separation's last wave makes it so; a red step here is expected today.
+      # has no error, prints each failed check and writes them to the step
+      # summary. Blocking since wave 7: a red step fails the job.
       - uses: actions/setup-node@v6
-        continue-on-error: true
         with:
           node-version: 22
-      - name: "Proof (not blocking): the core boots with every kit off"
-        continue-on-error: true
+      - name: "Proof: the core boots with every kit off"
         timeout-minutes: 20
         run: node ../scripts/core-boot-proof.mjs
 

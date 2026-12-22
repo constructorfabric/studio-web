@@ -13,8 +13,8 @@
 // The kit vocabulary is read from the kits themselves (kits/*/kit.json, the
 // kit crates' `#[toolkit::gear(name = …)]`), as the ratchets read it. Every
 // failure is printed with what was expected and what came back, and the exit
-// status is 1 when any check failed. CI runs it without blocking until the
-// last wave of the separation (see the doc).
+// status is 1 when any check failed. CI runs it as a blocking step of
+// test-backend (wave 7 of the doc), and the step summary says how it went.
 //
 // Usage, from the repository root, with Docker and a built backend
 // (`cargo build --features theia-bridge` in studio-backend):
@@ -364,6 +364,9 @@ try {
 section('Summary');
 if (failures.length === 0) {
   console.log('The core boots with every kit off.');
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Core boot proof (kits off): passed\n');
+  }
 } else {
   console.log(`${failures.length} check(s) failed:`);
   for (const f of failures) console.log(`  - ${f}`);
