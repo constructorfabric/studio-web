@@ -1,9 +1,10 @@
 # This package's passport, for the tools that assemble a product (Gearbox,
 # Constructor Studio): a library kits build against, not a micro-frontend.
-# It holds the shared-dependency contract, the kit.json studio range and the
-# build and test helpers a kit's micro-frontend takes from the shell. It
-# restates what package.json says, and those tools check that the two agree,
-# so keep them in step when either changes.
+# It holds the shared-dependency contract, the kit.json studio range, the
+# shell's ports a kit's shell module fills, and the build and test helpers a
+# kit's micro-frontend takes from the shell. It restates what package.json
+# says, and those tools check that the two agree, so keep them in step when
+# either changes.
 gdl_version = "1.5"
 
 library(
