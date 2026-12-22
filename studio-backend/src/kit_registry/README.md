@@ -10,15 +10,21 @@ This README is what you need to work in the directory.
 ## In the assembly
 
 - Gear `studio-kits`, capabilities `[rest]`, deps `account_management`.
-- `STUDIO_KIT_CATALOGUE`: the catalogue, as a JSON array of kits
-  (`slug`, `name`, `repository_url`, `default_version` required;
-  `description`, `publisher`, `visibility` = `public`, `source` = `github`,
-  `manifest_path` = `.cf-studio-kit.toml` optional). Unset, it is
-  `official_catalogue()` in `service.rs`, Constructor's own kits; moving their
-  pinned default commits is a change there. A value that does not read stops
-  the gear at start rather than offering other kits; `[]` offers none. Each
-  entry must be a kit the IDE's installer allow-lists (`sdlc`, `compete`),
-  from that kit's own repository: the installer installs by slug.
+- `STUDIO_KIT_CATALOGUE` (Helm `backend.kitCatalogue`): the catalogue, as a
+  JSON array of kits (`slug`, `name`, `repository_url`, `default_version`
+  required; `description`, `publisher`, `visibility` = `public`, `source` =
+  `github`, `manifest_path` = `.cf-studio-kit.toml`, `shelf` = `official`,
+  `levels`, `icon` optional). Unset, it is the official shelf Studio ships:
+  [`studio-backend/shelves/official.json`](../../shelves/official.json), in
+  the same form, compiled in and read once (`official_catalogue()` in
+  `service.rs`; a file that does not read stops the gear at start). Moving a
+  pin or adding a kit is a change to that file, not to code; the core names
+  none of the kits. A value that does not read stops the gear at start
+  rather than offering other kits; `[]` offers none. Each entry must be a kit
+  of the shipped shelf, which is the IDE's installer's allow-list, from that
+  kit's own repository: the installer installs by slug. A deployment may
+  drop, reorder, re-describe or re-pin those kits; the file is a template to
+  copy.
 - Materialize, reconcile and the repository list call the project's session
   through the core's IDE port (`ide_bridge.rs`, filled by
   [`kits/ide/backend`](../../../kits/ide/backend)), so they need a backend built
@@ -178,7 +184,8 @@ This README is what you need to work in the directory.
   - `built-in`: everything from its compiled-in `kit.json`, only what Studio has today (the tab, its route,
     the gears' routes its screen calls). Change it when the screen changes.
   - `.cf-studio-kit.toml`: an official kit, read from the copy of its
-    manifest in `manifests/` at the commit `official_catalogue()` pins
+    manifest beside the shipped shelf, `shelves/official/<slug>.cf-studio-kit.toml`
+    (listed by `build.rs`), at the commit `shelves/official.json` pins
     (material = each resource's `install_path`, kinds = the
     `[kits.resources.artifacts.<KIND>]` keys). Nothing is fetched on request.
     **Moving a pin means replacing that copy** — a test holds the two

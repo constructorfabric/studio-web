@@ -358,8 +358,10 @@ backend:
     shellTemplate: ""
     source: ""
   # The kit catalogue (kit_registry/README.md): a JSON array of kits, each
-  # `slug`, `name`, `repository_url`, `default_version`. Empty is
-  # Constructor's own kits; a value that does not read stops the backend.
+  # `slug`, `name`, `repository_url`, `default_version`, in place of the
+  # official shelf Studio ships. Empty is that shelf, as
+  # studio-backend/shelves/official.json says it (a value to copy); a value
+  # that does not read stops the backend.
   kitCatalogue: ""
   # The platform shelf's kits a fresh installation comes up with
   # (kit_registry/README.md, #1156): a JSON array of `{connection_id,

@@ -396,7 +396,8 @@ spec:
             - name: STUDIO_LLM_GATEWAYS
               value: {{ include "studio-web.llmGateways" . | quote }}
             {{- end }}
-            # The kit catalogue (kit_registry); unset is Constructor's own kits.
+            # The kit catalogue (kit_registry); unset is the official shelf
+            # Studio ships (studio-backend/shelves/official.json).
             {{- with .Values.backend.kitCatalogue }}
             - name: STUDIO_KIT_CATALOGUE
               value: {{ . | quote }}

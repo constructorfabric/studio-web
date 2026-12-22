@@ -1,6 +1,6 @@
 use super::{
-    KitContents, MANIFEST_BUILTIN, MANIFEST_CF_STUDIO_KIT, MANIFEST_COPIES, describe, find,
-    read_manifest,
+    KitContents, MANIFEST_BUILTIN, MANIFEST_CF_STUDIO_KIT, OFFICIAL_MANIFEST_COPIES, describe,
+    find, read_manifest,
 };
 use crate::kit_registry::service::{builtin_catalogue, official_catalogue};
 
@@ -374,19 +374,29 @@ fn the_official_kits_are_read_from_their_pinned_manifests() {
 
 #[test]
 fn each_manifest_copy_is_at_the_commit_the_catalogue_pins() {
-    // Moving a pin in `official_catalogue()` without replacing the copy would
-    // describe a version nobody installs.
-    for copy in MANIFEST_COPIES {
+    // Moving a pin in `shelves/official.json` without replacing the copy
+    // would describe a version nobody installs: each copy says, in its
+    // header, the repository and the commit it was taken from.
+    assert!(
+        !OFFICIAL_MANIFEST_COPIES.is_empty(),
+        "build.rs listed no copy"
+    );
+    for (slug, body) in OFFICIAL_MANIFEST_COPIES {
         let kit = official_catalogue()
             .into_iter()
-            .find(|kit| kit.slug == copy.slug)
-            .unwrap();
-        assert_eq!(kit.default_version, copy.commit, "{}", copy.slug);
-        assert!(super::same_repository(
-            copy.repository_url,
-            &kit.repository_url
-        ));
-        assert!(copy.body.contains(copy.commit), "{}", copy.slug);
+            .find(|kit| kit.slug == *slug)
+            .unwrap_or_else(|| {
+                panic!("a copy of `{slug}`, which the official shelf does not hold")
+            });
+        assert!(body.contains(&kit.default_version), "{slug}");
+        let repository = kit
+            .repository_url
+            .trim_start_matches("https://github.com/")
+            .trim_end_matches(".git");
+        assert!(
+            body.contains(repository),
+            "{slug}: not a copy from {repository}"
+        );
     }
 }
 

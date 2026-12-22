@@ -6,7 +6,7 @@
 //! | [`KIND_RUNTIME`] | brings its own code that runs in Studio: micro-frontend bundles loaded at run time (ADR-0068 phase 5), WebAssembly or agent functions (§8, §9), a kit service container, or a gear run beside Studio (ADR-0077 §3) | a bundle kit (`STUDIO_KIT_BUNDLES_DIR`), a shelf kit's `kit.json` with `mfe`, `functions` or `services`, a platform shelf kit's with `run_gears` |
 //! | [`KIND_GEARS`] | is built on Studio's gears: its screens are Studio's own and its data is held by gears it claims or calls | every built-in kit |
 //! | [`KIND_MODEL`] | brings types, fields and rules only, no code: the generic screens show its objects | an organization's `kit.json` with a model and nothing else |
-//! | [`KIND_MATERIAL`] | brings working material only, files `cfs` writes into a project's checkout | `sdlc`, `compete` (`.cf-studio-kit.toml`) |
+//! | [`KIND_MATERIAL`] | brings working material only, files `cfs` writes into a project's checkout | the official shelf's kits (`.cf-studio-kit.toml`, `shelves/official.json`) |
 //!
 //! A kit that brings several gets the strongest, in the order above, and
 //! lists them all in `brings`, strongest first. A kit nothing reliable
