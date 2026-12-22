@@ -4,81 +4,49 @@
 //! requires. Once a switched-off kit's gear does not start (ADR-0079 §5), an
 //! undeclared read is a screen that breaks with nobody told.
 //!
-//! **Who owns a gear.** Several kits claim one gear (studio-artifact-ingest
-//! is claimed by project-git, project-tests, delivery, spec-mapping and
-//! project-domain-model), so a claim does not say whose gear it is. The
-//! owner is ADR-0079 §7's placement, written once in [`GEAR_OWNERS`]: the kit
-//! the gear starts and stops with. A gear in [`CORE_GEARS`] is the core's and
-//! needs no `requires`. A route of a gear in neither list fails the test:
-//! place the gear first.
+//! **Who owns a gear.** Several kits claim one gear, so a claim does not say
+//! whose gear it is. The owner is the kit the gear starts and stops with
+//! (ADR-0079 §7), as this build registers it, so the test names no kit
+//! ([`owner`]):
+//!
+//! - a domain of the core's ([`crate::api_contract::DOMAINS`]) is nobody's:
+//!   any kit may read it;
+//! - a kit gear ([`KitGear`]) is its kit's; a gear two kits bring is its
+//!   namesake's (`studio-<slug>`), whose function it serves, and one that is
+//!   none's namesake fails the test: place it;
+//! - a kit gear's API domain that is not the gear's name ([`ApiDomain`]) is
+//!   the gear's whose name it begins (`studio-x` of `studio-x-proxy`);
+//! - a gear only a `kit.json` places (its kit claims its namesake gear) is
+//!   that kit's;
+//! - any other is no gear of this build: its kit is not linked here, and
+//!   what reads it is checked where it is.
 //!
 //! **What counts.** Every `permissions.reads` route (`METHOD /studio-<gear>/…`;
-//! a route outside a gear, such as `/openapi.json`, is the shell's) and every
-//! `gears[]` claim. A claim stands for the gear's types, tools or routes, so
-//! the gear has to run.
+//! a route outside a gear, such as a document at the root, is the shell's)
+//! and every `gears[]` claim. A claim stands for the gear's types, tools or
+//! routes, so the gear has to run.
 //!
 //! **The ratchet.** A pair `kit -> other-kit` not covered by `requires` fails
 //! unless `requires_allowlist.txt` lists it; a listed pair that is covered or
 //! gone fails too, so the list only shrinks. A pair stays listed where a
 //! `requires` would be wrong today: it would close a cycle, forbid removing a
-//! kit an organization may remove (spec-mapping, ADR-0074), or name a kit the
-//! read only enriches; those reads move to the model's `/query` (ADR-0079).
+//! kit an organization may remove (ADR-0074), or name a kit the read only
+//! enriches; those reads move to the model's `/query` (ADR-0079). The list
+//! is this check's own data, the reviewed exceptions over the kits of this
+//! repository; a listed pair this build cannot judge (its kit is not built
+//! in, or the other kit places no gear here) is passed over.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use studio_kit_ports::composition::{ApiDomain, KitGear};
+
 use crate::kit_registry::claims::builtin_manifests;
 use crate::kit_registry::manifest::KitManifest;
-
-/// ADR-0079 §7: the kit each kit gear belongs to, by the gear's route name.
-/// `studio-insight` is the Insight kit's (`kits/insight/`); no built-in kit
-/// reads it. `studio-theia` is the `ide` kit's, which claims its
-/// MCP tools (ADR-0082).
-const GEAR_OWNERS: &[(&str, &str)] = &[
-    ("studio-artifact-ingest", "project-git"),
-    ("studio-git", "project-git"),
-    ("studio-documents", "project-specs"),
-    ("studio-spec-quality", "project-specs"),
-    // It starts with Project model too (`crate::composition::KitGear`), but
-    // its plan and product findings answer only with Spec mapping: a read of
-    // them is Spec mapping's.
-    ("studio-spec-mapping", "spec-mapping"),
-    ("studio-spec-graph", "spec-graph"),
-    ("studio-vendor-code", "vendor-code"),
-    ("studio-dependency-map", "dependency-map"),
-    ("studio-environments", "delivery"),
-    ("studio-product", "project-product"),
-    ("studio-components-catalog", "components"),
-    ("studio-reports", "org-reports"),
-    ("studio-usage", "org-costs"),
-    ("studio-llm", "assistant"),
-    ("studio-theia", "ide"),
-    // The audit's store (ADR-0092); only the audit kit reads it.
-    ("studio-audit", "audit"),
-    // An organization's limits (ADR-0085); the Limits kit claims its tool.
-    ("studio-quotas", "quotas"),
-];
-
-/// ADR-0079 §1, §7: the core's gears, by route name. Any kit may read them.
-/// `studio-kits` serves a kit's own data too (mna's routes): the registry is
-/// the core's.
-const CORE_GEARS: &[&str] = &[
-    "studio-user",
-    "studio-organizations",
-    "studio-session",
-    "studio-kits",
-    "studio-domain-model",
-    "studio-tasks",
-    "studio-events",
-    "studio-scheduler",
-    "studio-identity",
-    "studio-connector",
-    "studio-mcp",
-    "studio-notify",
-    "studio-presence",
-    "studio-assembly",
-];
+use crate::kit_registry::testing::{
+    BOARD, BOARD_GEAR, NOTES, NOTES_GEAR, SHARED, TOOLS, fake_kits,
+};
 
 const ALLOWLIST: &str = include_str!("requires_allowlist.txt");
 
@@ -113,23 +81,78 @@ fn gear_of_route(route: &str) -> Option<&str> {
     gear.starts_with("studio-").then_some(gear)
 }
 
-/// Resolve a kit's own namesake gear from its manifest. All other
-/// placements must be explicit, including gears shared by several kits.
-fn owner(gear: &str) -> Option<&'static str> {
-    if CORE_GEARS.contains(&gear) {
-        return None;
+/// Whose a gear a kit reads or claims is.
+#[derive(Debug, PartialEq, Eq)]
+enum Owner {
+    /// The core's: any kit may read it.
+    Core,
+    /// A kit's, by slug.
+    Kit(&'static str),
+    /// No gear of this build: its kit is not linked.
+    Absent,
+}
+
+/// The kit that brings gear `gear` ([`KitGear`]): the one kit, or of
+/// several the namesake (`studio-<slug>`).
+fn kit_gear_owner(gear: &str) -> Option<&'static str> {
+    let kits = crate::composition::kits_of(gear);
+    match kits.as_slice() {
+        [] => None,
+        [kit] => Some(*kit),
+        several => Some(
+            several
+                .iter()
+                .copied()
+                .find(|k| gear.strip_prefix("studio-") == Some(*k))
+                .unwrap_or_else(|| {
+                    panic!(
+                        "`{gear}` is brought by {several:?} and is none's namesake: place it \
+                         (ADR-0079 §7)"
+                    )
+                }),
+        ),
+    }
+}
+
+/// Whose gear `gear` is, as this build registers it (the module's list).
+fn owner(gear: &str) -> Owner {
+    if crate::api_contract::DOMAINS.contains(&gear) {
+        return Owner::Core;
+    }
+    if let Some(kit) = kit_gear_owner(gear) {
+        return Owner::Kit(kit);
+    }
+    if inventory::iter::<ApiDomain>
+        .into_iter()
+        .any(|d| d.0 == gear)
+    {
+        let prefix = format!("{gear}-");
+        let named: BTreeSet<&'static str> = inventory::iter::<KitGear>
+            .into_iter()
+            .map(|g| g.gear)
+            .filter(|g| g.starts_with(&prefix))
+            .collect();
+        let named: Vec<&'static str> = named.into_iter().collect();
+        let [gear_named] = named.as_slice() else {
+            panic!("the API domain `{gear}` begins the names of the kit gears {named:?}: place it");
+        };
+        return Owner::Kit(kit_gear_owner(gear_named).expect("a kit gear's kit"));
     }
     if let Some((_, kit)) = crate::kit_registry::namesake_gears().find(|(g, _)| *g == gear) {
-        return Some(kit);
+        return Owner::Kit(kit);
     }
-    let found = GEAR_OWNERS.iter().find(|(g, _)| *g == gear);
-    Some(
-        found
-            .unwrap_or_else(|| {
-                panic!("`{gear}` is in neither GEAR_OWNERS nor CORE_GEARS: place it (ADR-0079 §7)")
-            })
-            .1,
-    )
+    Owner::Absent
+}
+
+/// The kits that own a gear this build places: the kits [`owner`] can
+/// answer.
+fn placing_kits() -> BTreeSet<&'static str> {
+    let mut kits: BTreeSet<&'static str> = inventory::iter::<KitGear>
+        .into_iter()
+        .filter_map(|g| kit_gear_owner(g.gear))
+        .collect();
+    kits.extend(crate::kit_registry::namesake_gears().map(|(_, kit)| kit));
+    kits
 }
 
 /// `kit` and every kit it requires, transitively.
@@ -174,7 +197,7 @@ fn undeclared() -> BTreeMap<(String, String), Vec<String>> {
             .iter()
             .map(|c| (c.gear.to_ascii_lowercase(), format!("claims `{}`", c.gear)));
         for (gear, why) in reads.chain(claims) {
-            if let Some(other) = owner(&gear)
+            if let Owner::Kit(other) = owner(&gear)
                 && !reach.contains(other)
             {
                 out.entry((slug.clone(), other.to_owned()))
@@ -186,34 +209,32 @@ fn undeclared() -> BTreeMap<(String, String), Vec<String>> {
     out
 }
 
+/// Whether this build can judge a listed pair: its kit is built in, and the
+/// other kit places a gear here.
+fn judged(
+    kits: &BTreeMap<String, KitManifest>,
+    placing: &BTreeSet<&'static str>,
+    (kit, other): &(String, String),
+) -> bool {
+    kits.contains_key(kit) && placing.contains(other.as_str())
+}
+
+/// Each kit gear is a built-in kit's, and none is a domain of the core's.
 #[test]
-fn every_owner_is_a_built_in_kit_and_no_gear_is_placed_twice() {
+fn every_kit_gear_is_a_built_in_kit_s_and_none_is_the_core_s() {
     let kits = by_slug();
-    for (gear, kit) in GEAR_OWNERS {
+    for g in inventory::iter::<KitGear> {
         assert!(
-            kits.contains_key(*kit),
-            "`{gear}`'s owner `{kit}` is no built-in kit"
+            kits.contains_key(g.kit),
+            "`{}`'s kit `{}` is no built-in kit",
+            g.gear,
+            g.kit
         );
         assert!(
-            !CORE_GEARS.contains(gear),
-            "`{gear}` is both core and `{kit}`'s"
-        );
-    }
-    let gears: BTreeSet<&str> = GEAR_OWNERS.iter().map(|(g, _)| *g).collect();
-    assert_eq!(gears.len(), GEAR_OWNERS.len(), "a gear has two owners");
-    // An owner stands for at least one of the gears it owns: it claims or
-    // reads it (project-git owns studio-git without naming it).
-    for kit in GEAR_OWNERS.iter().map(|(_, k)| *k).collect::<BTreeSet<_>>() {
-        let m = &kits[kit];
-        let own = |gear: &str| GEAR_OWNERS.iter().any(|(g, k)| *g == gear && *k == kit);
-        let names_one = m.gears.iter().any(|c| own(&c.gear))
-            || m.permissions
-                .reads
-                .iter()
-                .any(|r| gear_of_route(r).is_some_and(own));
-        assert!(
-            names_one,
-            "`{kit}` neither claims nor reads any gear it owns"
+            !crate::api_contract::DOMAINS.contains(&g.gear),
+            "`{}` is both the core's and `{}`'s",
+            g.gear,
+            g.kit
         );
     }
 }
@@ -249,9 +270,10 @@ fn a_kit_requires_every_kit_whose_gear_it_reads_or_claims() {
 #[test]
 fn the_requires_allowlist_only_lists_pairs_still_undeclared() {
     let found = undeclared();
+    let (kits, placing) = (by_slug(), placing_kits());
     let gone: Vec<String> = allowlist()
         .into_keys()
-        .filter(|pair| !found.contains_key(pair))
+        .filter(|pair| judged(&kits, &placing, pair) && !found.contains_key(pair))
         .map(|(kit, other)| format!("{kit} -> {other}"))
         .collect();
     assert!(
@@ -261,16 +283,43 @@ fn the_requires_allowlist_only_lists_pairs_still_undeclared() {
     );
 }
 
+/// The check on the fake kits: a kit that claims a tool of a gear another
+/// kit brings, without requiring it, is found; a kit that reads another's
+/// gear and requires it is not; a gear two kits bring is its namesake's.
+#[test]
+fn a_kit_that_claims_another_kit_s_gear_without_requiring_it_is_found() {
+    let _kits = fake_kits();
+    assert_eq!(owner(NOTES_GEAR), Owner::Kit(NOTES));
+    assert_eq!(owner(BOARD_GEAR), Owner::Kit(BOARD));
+    assert_eq!(owner("studio-kits"), Owner::Core);
+    assert_eq!(owner("studio-fx-nowhere"), Owner::Absent);
+    // `requires` reaches through a kit it requires.
+    assert!(closure(&by_slug(), TOOLS).contains(NOTES));
+    let pairs: Vec<(String, String)> = undeclared().into_keys().collect();
+    assert_eq!(pairs, [(SHARED.to_owned(), NOTES.to_owned())]);
+}
+
 #[test]
 fn the_scan_sees_reads_and_claims() {
     // Guard against an empty scan passing every check above.
     assert_eq!(
-        gear_of_route("GET /studio-product/v1/gearbox"),
-        Some("studio-product")
+        gear_of_route("GET /studio-fx-notes/v1/notes"),
+        Some("studio-fx-notes")
     );
-    assert_eq!(gear_of_route("GET /openapi.json"), None);
+    assert_eq!(gear_of_route("GET /fx-docs.json"), None);
     let kits = by_slug();
-    let reach = closure(&kits, "gears-project");
-    assert!(reach.contains("project-product") && reach.contains("delivery"));
-    assert!(!undeclared().is_empty() || allowlist().is_empty());
+    for (slug, m) in &kits {
+        let reach = closure(&kits, slug);
+        assert!(m.requires.iter().all(|r| reach.contains(r)), "{slug}");
+    }
+    // Every kit gear of this build is placed.
+    for g in inventory::iter::<KitGear> {
+        if g.gear.starts_with("studio-") {
+            assert!(matches!(owner(g.gear), Owner::Kit(_)), "{}", g.gear);
+        }
+    }
+    let placing = placing_kits();
+    assert!(
+        !undeclared().is_empty() || !allowlist().keys().any(|pair| judged(&kits, &placing, pair))
+    );
 }

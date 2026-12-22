@@ -3,7 +3,9 @@
 #
 # One `kit -> other-kit  # reason` per line. `requires_reads_tests.rs` fails
 # on an undeclared pair that is not listed here, and on a listed pair that is
-# declared or no longer read, so this list only shrinks.
+# declared or no longer read, so this list only shrinks. A pair this build
+# cannot judge (its kit is not built in, or the other kit places no gear
+# here: it is not linked) is passed over.
 #
 # Do not add a line for a real dependency: add the kit to `requires`. A line
 # stays where a `requires` would be wrong today (a cycle, a kit an

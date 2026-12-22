@@ -1,4 +1,5 @@
 use super::*;
+use crate::kit_registry::testing::{DEAL, DOCS, GLASS, NOTES, fake_kits};
 
 const OPS: &str = r#"{
   "slug": "ops-runbooks",
@@ -16,6 +17,48 @@ const OPS: &str = r#"{
   "permissions": {"reads": ["gts.cf.studio.domain.project.v1~"]},
   "material": [{"path": "runbooks/"}],
   "kinds": ["RUNBOOK"]
+}"#;
+
+/// A kit that brings a model as the core's types once were: a type of its
+/// own, a type it moves out of the core whole (`id` and `entity`), fields
+/// and a lifecycle on `project`, a tab of the workspace (a `shows` relation
+/// it moves out), and an Inbox source over the project's fields.
+const PLAN: &str = r#"{
+  "slug": "fx-plan",
+  "name": "Fixture plan",
+  "levels": ["organization", "project"],
+  "model": {
+    "types": [
+      {"name": "stage", "label": "Stage", "description": "One of the stages a project moves through",
+       "fields": [{"name": "order", "type": "integer", "description": "Where the stage sits"}]},
+      {"name": "fx-checkpoint", "id": "fx-checkpoint", "label": "Checkpoint",
+       "entity": {"id": "fx-checkpoint", "name": "Checkpoint", "properties": [
+         {"name": "name", "type": "string", "required": true, "description": ""},
+         {"name": "tracks", "type": "Project", "description": "", "relation": "project",
+          "relationType": "references", "relationLabel": "tracks", "required": false, "extends": "edge"}
+       ]}}
+    ],
+    "fields": [
+      {"on": "project", "name": "stage", "type": "draft | done", "description": "The stage the project is in"},
+      {"on": "project", "name": "stage_owner", "type": "string?", "description": "Who moves it on"}
+    ],
+    "lifecycles": [
+      {"on": "project", "field": "stage", "states": ["draft", "done"], "initial": "draft",
+       "transitions": [{"name": "finish", "from": ["draft"], "to": "done"}]}
+    ],
+    "properties": [
+      {"on": "workspace", "property": {"name": "stages", "type": "stage", "relation": "stage",
+        "extends": "edge", "relationType": "shows", "relationLabel": "Stages and checkpoints",
+        "description": "A tab of the workspace: what it shows."}}
+    ]
+  },
+  "inbox": [
+    {"id": "fx-plan-waiting", "label": "A project waiting in its stage on its owner",
+     "query": {"type": "project", "where": {"stage_owner": {"_eq": "$me"}},
+               "fields": ["name", "tenant_id", "parent_tenant_id", "stage"]},
+     "title": "{name} waits in its {stage} stage",
+     "workspace_field": "parent_tenant_id"}
+  ]
 }"#;
 
 #[test]
@@ -39,28 +82,46 @@ fn a_kit_json_says_every_section_a_kit_brings() {
     assert_eq!(c.kinds, ["RUNBOOK"]);
 }
 
+/// A built-in kit is what its compiled-in `kit.json` says: its model, read
+/// as an overlay, its types under the kit's namespace, its Inbox sources;
+/// a kit with no model and no gear, a section of the product menu, too
+/// (ADR-0071 §6).
 #[test]
-fn project_lifecycle_is_a_built_in_kit_that_brings_a_model() {
-    let m = builtin_manifest("project-lifecycle").expect("compiled in");
+fn a_built_in_kit_brings_the_model_and_sources_its_kit_json_says() {
+    let _kits = fake_kits();
+    let m = builtin_manifest(NOTES).expect("compiled in");
+    let overlay = overlay_of(&m).unwrap().expect("it brings a model");
+    assert_eq!(overlay.types[0].name, "fx-note");
+    assert_eq!(contents_of(&m).types[0].gts, kit_type_gts(NOTES, "fx-note"));
+    let docs = builtin_manifest(DOCS).expect("compiled in");
+    assert!(docs.model.is_none() && docs.gears.is_empty());
+    assert_eq!(docs.permissions.reads, ["GET /fx-docs.json"]);
+    // And its one Inbox source.
+    let source = &m.inbox[0];
+    assert_eq!(source.id, "fx-notes-review");
+    assert_eq!(source.kind(), INBOX_KIND_ENDPOINT);
+}
+
+/// A kit's model as an overlay: its fields on Studio's types, a lifecycle of
+/// one of them, and a `query` Inbox source over them for the person reading.
+#[test]
+fn a_kit_s_model_reads_as_an_overlay_with_its_fields_and_lifecycles() {
+    let m = read_kit_json(PLAN).unwrap();
     let overlay = overlay_of(&m).unwrap().expect("it brings a model");
     assert!(
         overlay
             .fields
             .iter()
-            .any(|f| f.on == "project" && f.name == "phase")
+            .any(|f| f.on == "project" && f.name == "stage")
     );
-    assert_eq!(overlay.lifecycles[0].field, "phase");
+    assert_eq!(overlay.lifecycles[0].field, "stage");
     assert_eq!(
         contents_of(&m).types[0].gts,
-        "gts.cf.studio.kit.project_lifecycle.phase.v1~"
+        "gts.cf.studio.kit.fx_plan.stage.v1~"
     );
-    // Every built-in kit has its kit.json now, Docs & API too (ADR-0071 §6).
-    let docs = builtin_manifest("studio-api-docs").expect("compiled in");
-    assert!(docs.model.is_none() && docs.gears.is_empty());
-    assert_eq!(docs.permissions.reads, ["GET /openapi.json"]);
-    // And one Inbox source: a project waiting in its phase on its owner.
+    // A project waiting in its stage on its owner.
     let source = &m.inbox[0];
-    assert_eq!(source.id, "phase-waiting");
+    assert_eq!(source.kind(), INBOX_KIND_QUERY);
     assert_eq!(source.query.as_ref().unwrap()["type"], "project");
     assert!(source.query.as_ref().unwrap().to_string().contains("$me"));
 }
@@ -118,8 +179,8 @@ fn a_kit_json_that_does_not_check_is_refused() {
         v["permissions"]["reads"] = serde_json::from_str(reads).unwrap();
         read_kit_json(&v.to_string())
     };
-    let ok = r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-environments/v1/research/inbox/deploys"}]"#;
-    let reads = r#"["GET /studio-environments/v1/research/inbox/deploys"]"#;
+    let ok = r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-fx-env/v1/inbox/deploys"}]"#;
+    let reads = r#"["GET /studio-fx-env/v1/inbox/deploys"]"#;
     let m = endpoint(ok, reads).unwrap();
     assert_eq!(m.inbox[0].kind(), INBOX_KIND_ENDPOINT);
     assert!(
@@ -129,17 +190,17 @@ fn a_kit_json_that_does_not_check_is_refused() {
     for bad in [
         r#"[{"id": "a", "label": "x", "kind": "endpoint"}]"#,
         r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "https://evil.example/v1/x"}]"#,
-        r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-environments/v1/x?all=1"}]"#,
-        r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-environments/v1/{id}"}]"#,
-        r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-environments/v1/../v2"}]"#,
-        r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-environments/v1/research/inbox/deploys", "query": {"type": "project"}}]"#,
-        r#"[{"id": "a", "label": "x", "kind": "webhook", "path": "/studio-environments/v1/research/inbox/deploys"}]"#,
-        r#"[{"id": "a", "label": "x", "path": "/studio-environments/v1/research/inbox/deploys"}]"#,
+        r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-fx-env/v1/x?all=1"}]"#,
+        r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-fx-env/v1/{id}"}]"#,
+        r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-fx-env/v1/../v2"}]"#,
+        r#"[{"id": "a", "label": "x", "kind": "endpoint", "path": "/studio-fx-env/v1/inbox/deploys", "query": {"type": "project"}}]"#,
+        r#"[{"id": "a", "label": "x", "kind": "webhook", "path": "/studio-fx-env/v1/inbox/deploys"}]"#,
+        r#"[{"id": "a", "label": "x", "path": "/studio-fx-env/v1/inbox/deploys"}]"#,
     ] {
         assert!(
             endpoint(
                 bad,
-                r#"["GET /studio-environments/v1/research/inbox/deploys", "GET https://evil.example/v1/x", "GET /studio-environments/v1/x?all=1", "GET /studio-environments/v1/{id}", "GET /studio-environments/v1/../v2"]"#
+                r#"["GET /studio-fx-env/v1/inbox/deploys", "GET https://evil.example/v1/x", "GET /studio-fx-env/v1/x?all=1", "GET /studio-fx-env/v1/{id}", "GET /studio-fx-env/v1/../v2"]"#
             )
             .is_err(),
             "{bad}"
@@ -193,58 +254,54 @@ fn a_cf_studio_kit_toml_brings_material_for_one_kit() {
     assert!(read_cf_studio_kit("", None).is_err());
 }
 
+/// A built-in project type whose model is its subtypes of Project and
+/// nothing else (ADR-0073): every organization carries it, so it is still
+/// installed for one project. A built-in kit's endpoint sources are its
+/// gear's routes; the catalogue and the kit.json agree.
 #[test]
-fn constructor_research_brings_two_endpoint_sources_and_only_its_project_type() {
-    let m = builtin_manifest("constructor-research").expect("compiled in");
+fn a_built_in_project_type_s_model_is_its_types_and_the_catalogue_agrees() {
+    let _kits = fake_kits();
+    let m = builtin_manifest(GLASS).expect("compiled in");
     assert_eq!(m.levels, ["organization", "project"]);
-    // Its model is its subtype of Project and nothing else (ADR-0073): every
-    // organization carries it, so it is still installed for one project.
     let overlay = overlay_of(&m).unwrap().expect("a project type");
-    assert_eq!(overlay.types.len(), 1);
-    assert!(!overlay.project_subtypes().is_empty());
+    assert_eq!(overlay.types.len(), 2);
+    assert_eq!(overlay.project_subtypes().len(), 2);
     assert!(overlay.fields.is_empty() && overlay.relations.is_empty() && overlay.tabs.is_empty());
-    let sources: Vec<(&str, &str, Option<&str>)> = m
+    let notes = builtin_manifest(NOTES).expect("compiled in");
+    let sources: Vec<(&str, &str, Option<&str>)> = notes
         .inbox
         .iter()
         .map(|s| (s.id.as_str(), s.kind(), s.path.as_deref()))
         .collect();
     assert_eq!(
         sources,
-        [
-            (
-                "deploy-failed",
-                INBOX_KIND_ENDPOINT,
-                Some("/studio-environments/v1/research/inbox/deploys")
-            ),
-            (
-                "sign-in-expires",
-                INBOX_KIND_ENDPOINT,
-                Some("/studio-environments/v1/research/inbox/sign-in")
-            ),
-        ]
+        [(
+            "fx-notes-review",
+            INBOX_KIND_ENDPOINT,
+            Some("/studio-fx-notes/v1/inbox")
+        )]
     );
     let catalogue = crate::kit_registry::service::builtin_catalogue();
-    let kit = catalogue
-        .iter()
-        .find(|k| k.slug == "constructor-research")
-        .unwrap();
-    assert_eq!(kit.levels, m.levels, "the catalogue and the kit.json agree");
-    assert_eq!(kit.name, m.name);
+    for m in [m, notes] {
+        let kit = catalogue.iter().find(|k| k.slug == m.slug).unwrap();
+        assert_eq!(kit.levels, m.levels, "the catalogue and the kit.json agree");
+        assert_eq!(kit.name, m.name);
+    }
 }
 
 #[test]
 fn a_kit_json_names_the_kits_it_requires() {
     let body = r#"{"slug": "ops-runbooks", "name": "Ops", "levels": ["project"],
-                   "requires": ["project-specs"]}"#;
+                   "requires": ["fx-specs"]}"#;
     let m = read_kit_json(body).unwrap();
-    assert_eq!(m.requires, ["project-specs"]);
-    assert_eq!(contents_of(&m).requires, ["project-specs"]);
+    assert_eq!(m.requires, ["fx-specs"]);
+    assert_eq!(contents_of(&m).requires, ["fx-specs"]);
     for (bad, why) in [
         (r#"["ops-runbooks"]"#, "itself"),
-        (r#"["project-specs", "project-specs"]"#, "twice"),
-        (r#"["Project-Specs"]"#, "lowercase"),
+        (r#"["fx-specs", "fx-specs"]"#, "twice"),
+        (r#"["Fx-Specs"]"#, "lowercase"),
     ] {
-        let body = body.replace(r#"["project-specs"]"#, bad);
+        let body = body.replace(r#"["fx-specs"]"#, bad);
         let err = read_kit_json(&body).unwrap_err();
         assert!(err.contains(why), "{bad}: {err}");
     }
@@ -299,26 +356,48 @@ fn a_studio_source_is_one_studio_reads_and_its_kit_declares() {
         v["inbox"] = serde_json::from_str(source).unwrap();
         read_kit_json(&v.to_string())
     };
-    let m = studio(r#"[{"id": "pull-requests", "label": "x", "kind": "studio"}]"#).unwrap();
-    assert_eq!(m.inbox[0].kind(), INBOX_KIND_STUDIO);
-    for bad in [
-        r#"[{"id": "anything", "label": "x", "kind": "studio"}]"#,
-        r#"[{"id": "review-requests", "label": "x", "kind": "studio", "path": "/studio-documents/v1/review-requests"}]"#,
-        r#"[{"id": "review-requests", "label": "x", "kind": "studio", "query": {"type": "document"}}]"#,
-        r#"[{"id": "review-requests", "label": "x", "kind": "studio", "title": "{title}"}]"#,
-    ] {
-        assert!(studio(bad).is_err(), "{bad}");
-    }
-    // The built-in kits that own Studio's two sources declare them.
-    let declares = |slug: &str, id: &str| {
-        builtin_manifest(slug)
-            .unwrap()
-            .inbox
-            .iter()
-            .any(|s| s.id == id && s.kind() == INBOX_KIND_STUDIO)
+    // One no gear of this build registers is not one.
+    assert!(studio(r#"[{"id": "fx-anything", "label": "x", "kind": "studio"}]"#).is_err());
+    // Studio's own sources are what the kits' gears of this build register
+    // (`studio_kit_ports::inbox::InboxSource`): one of them, by its id.
+    let Some(id) = studio_kit_ports::inbox::sources().map(|s| s.id).min() else {
+        return;
     };
-    assert!(declares("project-git", "pull-requests"));
-    assert!(declares("project-specs", "review-requests"));
+    let source = |extra: serde_json::Value| {
+        let mut s = serde_json::json!({"id": id, "label": "x", "kind": "studio"});
+        for (k, v) in extra.as_object().unwrap() {
+            s[k] = v.clone();
+        }
+        studio(&serde_json::json!([s]).to_string())
+    };
+    let m = source(serde_json::json!({})).unwrap();
+    assert_eq!(m.inbox[0].kind(), INBOX_KIND_STUDIO);
+    // Studio reads it: a kit says nothing of how.
+    for extra in [
+        serde_json::json!({"path": "/studio-fx-notes/v1/inbox"}),
+        serde_json::json!({"query": {"type": "document"}}),
+        serde_json::json!({"title": "{title}"}),
+    ] {
+        assert!(source(extra.clone()).is_err(), "{extra}");
+    }
+}
+
+/// Every source of Studio's own a gear of this build registers is declared,
+/// as a `studio` source, by the built-in kit that turns it on (ADR-0070 §7):
+/// whichever kits are linked.
+#[test]
+fn every_registered_studio_source_is_a_built_in_kit_s() {
+    for registered in studio_kit_ports::inbox::sources() {
+        assert!(
+            builtin_manifests_ref().iter().any(|m| m
+                .inbox
+                .iter()
+                .any(|s| s.id == registered.id && s.kind() == INBOX_KIND_STUDIO)),
+            "{} (registered by {}) is no built-in kit's `studio` source",
+            registered.id,
+            registered.gear
+        );
+    }
 }
 
 /// OPS with `icon` and, when given, the bundles it declares.
@@ -412,27 +491,28 @@ fn builtin_kits_name_their_icon_once() {
 
 #[test]
 fn a_model_says_its_types_fields_relations_and_tabs_by_model_id() {
-    // project-lifecycle: its own `phase` with declared fields, types moved
-    // out of the core (adopted by id, fields and relations as the core had
-    // them), fields on `project`, and a tab it writes.
-    let c = contents_of(&builtin_manifest("project-lifecycle").expect("compiled in"));
-    let phase = c.types.iter().find(|t| t.id == "project-lifecycle-phase");
-    let phase = phase.expect("a kit's own type is `<slug>-<name>`");
-    assert!(!phase.adopts);
-    assert!(!phase.fields.is_empty());
+    // Its own `stage` with declared fields, a type moved out of the core
+    // (adopted by id, fields and relations as the core had them), fields on
+    // `project`, and a tab it writes.
+    let c = contents_of(&read_kit_json(PLAN).unwrap());
+    let stage = c.types.iter().find(|t| t.id == "fx-plan-stage");
+    let stage = stage.expect("a kit's own type is `<slug>-<name>`");
+    assert!(!stage.adopts);
+    assert!(!stage.fields.is_empty());
     assert!(
-        phase
+        stage
             .fields
             .iter()
             .all(|f| f.origin == ORIGIN_KIT && f.on.is_none())
     );
 
-    let milestone = c.types.iter().find(|t| t.id == "milestone");
-    let milestone = milestone.expect("declared by id");
-    assert!(milestone.adopts, "a type the core has is adopted");
-    assert!(milestone.fields.iter().all(|f| f.origin == ORIGIN_CORE));
+    let checkpoint = c.types.iter().find(|t| t.id == "fx-checkpoint");
+    let checkpoint = checkpoint.expect("declared by id");
+    assert!(checkpoint.adopts, "a type the core has is adopted");
+    assert!(!checkpoint.fields.is_empty());
+    assert!(checkpoint.fields.iter().all(|f| f.origin == ORIGIN_CORE));
     assert!(
-        c.model.relations.iter().any(|r| r.on == "milestone"
+        c.model.relations.iter().any(|r| r.on == "fx-checkpoint"
             && r.target == "project"
             && r.label.as_deref() == Some("tracks")),
         "a moved type's relations are edges, labelled"
@@ -442,24 +522,23 @@ fn a_model_says_its_types_fields_relations_and_tabs_by_model_id() {
             .fields
             .iter()
             .any(|f| f.on.as_deref() == Some("project")
-                && f.name == "phase"
+                && f.name == "stage"
                 && f.origin == ORIGIN_KIT)
     );
-    // The phase is a field of the project, shown in the projects list and
-    // on its Overview: no project tab lists the `phase` type's objects
-    // (which nothing writes). A `shows` relation the kit moved out of the
-    // core is a tab, not an edge.
+    // The stage is a field of the project: no project tab lists the `stage`
+    // type's objects. A `shows` relation the kit moved out of the core is a
+    // tab, not an edge.
     assert!(
         !c.model
             .tabs
             .iter()
-            .any(|t| t.level == "project" && t.target == "project-lifecycle-phase")
+            .any(|t| t.level == "project" && t.target == "fx-plan-stage")
     );
     assert!(
         c.model
             .tabs
             .iter()
-            .any(|t| t.level == "workspace" && t.label == "Templates & phases")
+            .any(|t| t.level == "workspace" && t.label == "Stages and checkpoints")
     );
     assert!(
         !c.model
@@ -493,13 +572,13 @@ fn with_gears(gears: serde_json::Value, writes: &[&str]) -> Result<KitManifest, 
 fn a_kit_claims_a_gears_types_tools_and_write_routes() {
     let m = with_gears(
         serde_json::json!([{
-            "gear": "studio-usage",
+            "gear": "studio-fx-usage",
             "types": ["budget"],
             "mcp_tools": ["budget_set"],
-            "routes": ["PUT /studio-usage/v1/budgets"],
+            "routes": ["PUT /studio-fx-usage/v1/budgets"],
             "sync_only_with_kit": true
         }]),
-        &["PUT /studio-usage/v1/budgets"],
+        &["PUT /studio-fx-usage/v1/budgets"],
     )
     .unwrap();
     assert_eq!(m.gears[0].types, ["budget"]);
@@ -511,10 +590,13 @@ fn a_kit_claims_a_gears_types_tools_and_write_routes() {
         "a claimed tool is one of the kit's tools"
     );
     // Off by default, and written back as it was read.
-    let plain = with_gears(serde_json::json!([{"gear": "studio-usage"}]), &[]).unwrap();
+    let plain = with_gears(serde_json::json!([{"gear": "studio-fx-usage"}]), &[]).unwrap();
     assert!(!plain.gears[0].sync_only_with_kit);
     let back = serde_json::to_value(&plain).unwrap();
-    assert_eq!(back["gears"], serde_json::json!([{"gear": "studio-usage"}]));
+    assert_eq!(
+        back["gears"],
+        serde_json::json!([{"gear": "studio-fx-usage"}])
+    );
     assert!(
         serde_json::to_value(read_kit_json(OPS).unwrap())
             .unwrap()
@@ -530,7 +612,7 @@ fn a_claim_is_refused_when_it_names_no_write_route_of_its_gear() {
     // A read is never claimed.
     assert!(
         refused(
-            serde_json::json!([{"gear": "studio-usage", "routes": ["GET /studio-usage/v1/budgets"]}]),
+            serde_json::json!([{"gear": "studio-fx-usage", "routes": ["GET /studio-fx-usage/v1/budgets"]}]),
             &[],
         )
         .contains("reads are not claimed")
@@ -538,15 +620,15 @@ fn a_claim_is_refused_when_it_names_no_write_route_of_its_gear() {
     // Another gear's route.
     assert!(
         refused(
-            serde_json::json!([{"gear": "studio-usage", "routes": ["PUT /studio-reports/v1/x"]}]),
-            &["PUT /studio-reports/v1/x"],
+            serde_json::json!([{"gear": "studio-fx-usage", "routes": ["PUT /studio-fx-reports/v1/x"]}]),
+            &["PUT /studio-fx-reports/v1/x"],
         )
-        .contains("not a route of `studio-usage`")
+        .contains("not a route of `studio-fx-usage`")
     );
     // A claimed route is one the kit writes.
     assert!(
         refused(
-            serde_json::json!([{"gear": "studio-usage", "routes": ["PUT /studio-usage/v1/budgets"]}]),
+            serde_json::json!([{"gear": "studio-fx-usage", "routes": ["PUT /studio-fx-usage/v1/budgets"]}]),
             &[],
         )
         .contains("permissions.writes")
@@ -554,14 +636,14 @@ fn a_claim_is_refused_when_it_names_no_write_route_of_its_gear() {
     // Twice, or under a name that is not a gear's.
     assert!(
         refused(
-            serde_json::json!([{"gear": "studio-usage", "types": ["budget", "budget"]}]),
+            serde_json::json!([{"gear": "studio-fx-usage", "types": ["budget", "budget"]}]),
             &[],
         )
         .contains("claimed twice")
     );
     assert!(
         refused(
-            serde_json::json!([{"gear": "studio-usage"}, {"gear": "studio-usage"}]),
+            serde_json::json!([{"gear": "studio-fx-usage"}, {"gear": "studio-fx-usage"}]),
             &[]
         )
         .contains("named twice")
@@ -569,7 +651,7 @@ fn a_claim_is_refused_when_it_names_no_write_route_of_its_gear() {
     assert!(refused(serde_json::json!([{"gear": "usage"}]), &[]).contains("gear's name"));
     assert!(
         refused(
-            serde_json::json!([{"gear": "studio-usage", "unknown": []}]),
+            serde_json::json!([{"gear": "studio-fx-usage", "unknown": []}]),
             &[]
         )
         .contains("does not read")
@@ -622,18 +704,18 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
     assert!(bare.creation_takes("prd") && bare.creation_takes("repository"));
     assert_eq!(bare.creation_mode(), "greenfield");
     // The built-in types are such kits, and nothing else built in is.
-    for slug in [
-        "gears-project",
-        "constructor-research",
-        "mna",
-        "vendor-code",
-    ] {
-        let kit = project_type_kit(slug).expect(slug);
-        assert!(kit.project_subtype().is_some());
-        assert!(
-            kit.project_creation
-                .is_some_and(|c| !c.next_steps.is_empty())
-        );
+    {
+        let _kits = fake_kits();
+        for slug in [DEAL, GLASS] {
+            let kit = project_type_kit(slug).expect(slug);
+            assert!(kit.project_subtype().is_some());
+            assert!(
+                kit.project_creation
+                    .is_some_and(|c| !c.next_steps.is_empty())
+            );
+        }
+        let types: Vec<String> = project_type_kits().map(|k| k.slug).collect();
+        assert_eq!(types, [DEAL, GLASS]);
     }
     // A kit may declare several (ADR-0073 Amendment 3).
     let two = read_kit_json(&TYPED.replace(
@@ -652,25 +734,33 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
     );
     // Without its own creation a type takes the kit's.
     assert_eq!(subtypes[1].creation_mode(), "modernize");
-    // Vendor code's two, offered alike (sharing is the vendor organization's,
-    // ADR-0073 Amendment 4, not a project type's).
-    let vendor = project_type_kit("vendor-code").expect("vendor-code");
-    let names: Vec<String> = vendor
+    // A built-in kit's two, offered alike (sharing is the vendor
+    // organization's, ADR-0073 Amendment 4, not a project type's).
+    let _kits = fake_kits();
+    let glass = project_type_kit(GLASS).expect(GLASS);
+    let names: Vec<String> = glass
         .project_subtypes()
         .into_iter()
         .map(|t| t.name)
         .collect();
-    assert_eq!(names, ["Work on vendor code", "Existing product"]);
-    let types: Vec<String> = project_type_kits().map(|k| k.slug).collect();
-    assert_eq!(
-        types,
-        [
-            "gears-project",
-            "constructor-research",
-            "mna",
-            "vendor-code"
-        ]
-    );
+    assert_eq!(names, ["Work on glass", "Existing glass"]);
+}
+
+/// Every built-in project type, whichever kits are linked, says how a
+/// project of it is created and what to do next: what the project creation
+/// screen and the project's next steps read.
+#[test]
+fn every_built_in_project_type_says_its_creation_and_next_steps() {
+    for kit in every_project_type_kit() {
+        assert!(kit.project_subtype().is_some(), "{}", kit.slug);
+        assert!(
+            kit.project_creation
+                .as_ref()
+                .is_some_and(|c| !c.next_steps.is_empty()),
+            "{}: a built-in project type names its next steps",
+            kit.slug
+        );
+    }
 }
 
 #[test]
@@ -847,19 +937,28 @@ fn a_linked_kit_crate_brings_its_kit_json() {
         ["listed", "another", "partner"]
     );
     assert_eq!(index[0].1, LISTED);
-    // M&A due diligence's crate registers its own, as a kit at a git tag
-    // would; Studio lists it once.
-    assert!(
-        studio_kit_ports::composition::linked_kits().any(|body| body.contains(r#""slug": "mna""#)),
-        "mna-kit registers its kit.json"
-    );
-    assert_eq!(
-        builtin_manifests_ref()
-            .iter()
-            .filter(|m| m.slug == "mna")
-            .count(),
-        1
-    );
+}
+
+/// #1200: whatever kit crates this build links register their own
+/// `kit.json`, as a kit at a git tag would; Studio lists each once. (That a
+/// kit's crate registers it is tested in the crate.)
+#[test]
+fn a_linked_kit_s_kit_json_is_listed_once() {
+    for body in studio_kit_ports::composition::linked_kits() {
+        let slug =
+            serde_json::from_str::<serde_json::Value>(body).expect("a kit.json reads")["slug"]
+                .as_str()
+                .expect("a kit.json has a slug")
+                .to_owned();
+        assert_eq!(
+            builtin_manifests_ref()
+                .iter()
+                .filter(|m| m.slug == slug)
+                .count(),
+            1,
+            "{slug}"
+        );
+    }
 }
 
 /// The pilot's kit (ADR-0077 Amendment 2, decision 1).
@@ -1163,7 +1262,7 @@ fn a_kit_s_several_gears_each_name_themselves_once() {
     });
     let why = read_kit_json(&v.to_string()).unwrap_err();
     assert!(why.contains("named twice in the kit"), "{why}");
-    v["gears"][0]["mcp_tools"][0] = "project_phase".into();
+    v["gears"][0]["mcp_tools"][0] = "fx_stage_read".into();
     read_kit_json(&v.to_string()).unwrap();
 }
 

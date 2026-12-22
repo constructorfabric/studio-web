@@ -51,6 +51,8 @@ inventory::submit! {
         phrase: "the requirements and capabilities its specifications state",
     }
 }
+#[cfg(test)]
+mod kit_json_tests;
 mod org_scope;
 mod plan;
 mod product;
