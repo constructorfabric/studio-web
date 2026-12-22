@@ -17,6 +17,8 @@ use super::service::DomainModelService;
 use super::store::InMemoryDomainStore;
 
 const ORG: Uuid = Uuid::from_u128(7);
+/// A kit's gear, which the kits' records know: the one these tests name.
+const KIT_GEAR: &str = "studio-components-catalog";
 const PROJECT: Uuid = Uuid::from_u128(70);
 
 /// A member of the organization on the `roles` model with no grant here.
@@ -118,7 +120,7 @@ async fn a_member_without_a_grant_gets_a_gears_records_through_the_gear() {
 async fn a_kit_gears_reader_of_the_root_reads_and_writes_nothing() {
     use crate::organizations::kit_records;
     use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
-    let gear = "studio-components-catalog";
+    let gear = KIT_GEAR;
     let policy = GearsKeepTheirOwn(Arc::new(NoGrant));
 
     let reader = kit_records::root_reader_context(gear).unwrap();
@@ -270,9 +272,9 @@ async fn an_organization_asks_the_platform_through_the_core_and_writes_nothing_e
     let admin = member();
     let org = Reached::vouch(crate::org_scope::voucher(), &admin, ORG).unwrap();
     let other = Reached::vouch(crate::org_scope::voucher(), &admin, OTHER).unwrap();
-    let reader = kit_records::root_reader_context("studio-components-catalog").unwrap();
+    let reader = kit_records::root_reader_context(KIT_GEAR).unwrap();
     let need = TypeNeed {
-        declared_by: "studio-components-catalog".to_owned(),
+        declared_by: KIT_GEAR.to_owned(),
         id: APPROVAL_REQUEST.to_owned(),
         fields: vec![
             ("kind".into(), "string".into(), String::new()),

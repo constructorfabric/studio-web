@@ -27,7 +27,7 @@ api_contract/events.rs ide_kit                                                  
 api_contract/events.rs project_specs_kit                                               1  # B: kits register their event kinds (wave 4)
 api_contract/events.rs studio-documents                                                2  # B: kits register their event kinds (wave 4)
 assembly/product_tests.rs studio-documents                                             2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
-catalog_graph/model_sink_tests.rs studio-components-catalog                           11  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
+catalog_graph/model_sink_tests.rs studio-components-catalog                           12  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 composition_editions_tests.rs assistant                                               13  # C: an edition's kit set
 composition_editions_tests.rs audit                                                   15  # C: an edition's kit set
 composition_editions_tests.rs ide                                                      8  # C: an edition's kit set
@@ -154,6 +154,7 @@ domain_model/gear_types_snapshot_tests.rs studio-product                        
 domain_model/gts.rs cf.studio.kit_mna.                                                 2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 domain_model/held_tests.rs project-git                                                 6  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 domain_model/held_tests.rs studio-artifact-ingest                                      1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
+domain_model/kept_by_gear_tests.rs studio-components-catalog                           1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 domain_model/kit_lifecycle_tests.rs project-lifecycle                                  2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 domain_model/kit_overlay_tests.rs cf.studio.kit_mna.                                   1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 domain_model/kit_overlay_tests.rs deal                                                 1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
@@ -689,6 +690,7 @@ mcp/tools_order.txt studio-spec-mapping                                         
 mcp/tools_order.txt studio-spec-quality                                                2  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)
 mcp/tools_order.txt studio-theia                                                       2  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)
 mcp/tools_order.txt studio-vendor-code                                                13  # B: the core's list holds core tools; kit tools checked against kit.json (wave 4)
+org_scope_gear_tests.rs studio-components-catalog                                      1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 organizations/archive_tests.rs studio-documents                                        1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 organizations/archive_tests.rs studio-environments                                     2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 organizations/blocks_tests.rs components                                               2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
@@ -703,7 +705,7 @@ organizations/kit_project_create.rs dependency-map                              
 organizations/kit_project_create.rs vendor-code                                        2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 organizations/kit_records.rs cf.studio.vendor_code.                                    2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 organizations/kit_records.rs gitea_kit                                                 3  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
-organizations/kit_records.rs studio-vendor-code                                        4  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
+organizations/kit_records.rs studio-vendor-code                                        5  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 organizations/metrics_tests.rs insight                                                 1  # C: the old field name, emitted beside repository_metrics for one release
 organizations/overview_tests.rs artifact.ingest                                        1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 organizations/overview_tests.rs costs                                                  2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
