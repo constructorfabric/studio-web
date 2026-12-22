@@ -8,7 +8,7 @@ date: 2026-11-23
 
 **ID**: `cpt-studio-adr-kit-gears-at-runtime`
 
-Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendments 3 and 4) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
+Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendments 3 and 4; Amendment 5 proposed 2026-12-22) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
 
 ## Table of Contents
 
@@ -30,6 +30,7 @@ Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; 
 - [Amendment 2: wave 4's decisions; the kit's CI builds the gear's image](#amendment-2-wave-4s-decisions-the-kits-ci-builds-the-gears-image)
 - [Amendment 3: the pilot runs on Dev](#amendment-3-the-pilot-runs-on-dev)
 - [Amendment 4: a kit gear's proofs and credentials out of process](#amendment-4-a-kit-gears-proofs-and-credentials-out-of-process)
+- [Amendment 5: the external deployer stays, for an installation deployed by GitOps](#amendment-5-the-external-deployer-stays-for-an-installation-deployed-by-gitops)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -347,7 +348,8 @@ so the pilot runs on Dev. What that changes:
   no kit gear ever holds a person's token unchecked.
 - **Decision 7.** The deployer port comes with its `kubernetes` driver first, with the
   pilot. The `external` driver, there for the stand's compose script, is deferred, and
-  dropped unless a future stand needs it. Studio still never runs compose.
+  dropped unless a future stand needs it (Amendment 5 proposes to keep it). Studio still
+  never runs compose.
 - **Decision 10.** The gear's identity is a `kube` platform-plane identity from the start.
   The egress check is enforced on Dev; there is no report-mode phase. `shared_secret` (§2's
   setting for the stand) is not used for kit gears.
@@ -435,6 +437,65 @@ yet tagged) has `runtime_api`, the routes and their check (`KitGearCheck`), and,
 feature `remote`, `remote` and `oop`. studio-kits serves the routes over its in-process
 ports, with the fail-closed gear check above. The Project lifecycle kit's tests run over
 both implementations (`remote-tests`).
+
+## Amendment 5: the external deployer stays, for an installation deployed by GitOps
+
+Date: 2026-12-22 · #1202 (wave 4 of #1197) · **Proposed**, for the owner to decide. Changes
+the part of Amendment 3 that defers the `external` driver of Amendment 2, decision 7, and
+drops it unless a future stand needs it. Everything else in Amendment 3 stands.
+
+**The need.** The `kubernetes` driver assumes that Studio may create releases in the cluster
+it runs in, and that the cluster may pull from the publisher's registry. A self-managed
+installation may allow neither: its cluster changes only through a Git repository that a
+GitOps controller applies, and its images come only from a registry inside its network.
+Without `external`, such an installation cannot run a platform kit's gear at all.
+
+**Proposed:**
+
+- **`external` is a supported driver**, built after the pilot and after `kubernetes`. The
+  deployment's configuration names one driver for the whole installation. The kit does not
+  know which, and its `kit.json` is the same for both.
+- **Studio decides what runs, and the installation's operator runs it.** On install, the run
+  `kit_gear.deploy` records the desired state (the gear, its version and its image digest)
+  and waits. `kit_gears` and Platform › Kits show it. The operator puts that digest in Git,
+  and the controller deploys it. Studio writes to neither the Git repository nor the cluster.
+- **The kit's contributions follow the running gear.** They go live when the gear is
+  registered, `ready`, and reports the desired digest. Until then the run says it waits for
+  the operator; waiting is not a failure. During an upgrade the digest being replaced keeps
+  serving. An instance that reports any other digest is not routed, and `kit_gears` shows
+  both digests.
+- **The reported digest is a statement, not a proof.** The chart hands the gear its digest,
+  and the gear puts it in its registration. This catches a forgotten or mistaken rollout. It
+  does not protect against the installation's own operator, who controls the cluster anyway.
+  Whether an image is genuine is the signatures' question (step 9).
+- **The deployment may name another registry and repository, never another digest.** A mirror
+  that copies the image by digest holds the same image, so the kit's digest and signature
+  still hold. The override is the deployment's configuration and is not in `kit.json`
+  (Amendment 2, decision 4). It serves both drivers.
+- **One chart.** The gear chart is published with each Studio release, and both drivers
+  install it. The service account, the NetworkPolicy, the limits and the values are therefore
+  the same.
+- **Nothing about trust changes.** The gear has a `kube` identity, the egress check is
+  enforced, and the gear runs in a namespace named in `platform_namespaces` (Amendment 2,
+  decision 8). That namespace may itself be kept by GitOps here, because the release is in Git.
+- **Uninstall and rollback** change the desired state the same way. Uninstall switches the
+  contributions off at once, and the operator removes the release; the database stays until
+  `kit_gear_purge`. A rollback follows Amendment 2, decision 9.
+
+*Why:* a platform kit should install from the same manifest and the same image wherever Studio
+runs. The deployer port already separates what should run from who runs it, so the second
+driver adds no second model. *Consequence:* on such an installation an install or an upgrade
+takes two acts, one in Studio and one in Git, and the port has two drivers to test.
+
+**Considered and not proposed:**
+
+- *Studio commits to the GitOps repository.* It would need write access to a repository that
+  can change the whole cluster.
+- *Linking every kit into Studio's build* (§8). It works today for a kit whose code the build
+  can fetch. It gives up the kit's own release cycle and does not serve a private kit.
+
+**Pending (#1202), if accepted:** step 10 of studio-kits §3.23. The pilot and steps 4 to 9 do
+not wait for it.
 
 ## Consequences
 

@@ -1749,7 +1749,9 @@ Dev; 12 waits for an ADR of its own)
    digest and waits for the registration; the stand's compose script reads
    the desired state and starts the container). Studio never runs compose.
    *Changed* (Amendment 3): `kubernetes` first, with the pilot; `external`
-   is deferred, and dropped unless a future stand needs it.
+   is deferred, and dropped unless a future stand needs it. *Proposed*
+   (Amendment 5): `external` stays, for an installation deployed by GitOps
+   (step 10).
 8. *Which namespace on Dev and Test.* A namespace kept by GitOps prunes a
    release that is not in Git. Recommended: a namespace of its own beside
    Studio's (`<studio>-kits`), outside the GitOps application, named in
@@ -1779,7 +1781,7 @@ Dev; 12 waits for an ADR of its own)
 is ADR-0077 Amendment 3's, and the steps keep their numbers: after 0,
 steps 1–3 go in parallel; 4 needs 3; 6 needs 1, 2 and 4, and merges
 before the pilot gear runs anywhere; 7 needs 6; 5 needs 7 and runs on
-Dev; 8 needs 5; 9 needs 8.
+Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
 
 0. *ADR-0077 Amendment 2* (docs only): decisions 1–11 above, the `run_gears`
    id rule, deployment by the kit's CI image. **Done** (2026-12-17). Acceptance: `check-docs`
@@ -1990,6 +1992,21 @@ Dev; 8 needs 5; 9 needs 8.
    `kit-publish.yml` and the image workflow (signing). MCP: the refusal on
    the install tools; `kits_describe` shows the publisher and signature.
    Closes the trust half of #1159 and #1009.
+10. *The `external` deployer* (proposed, ADR-0077 Amendment 5). The deployer
+    port's second driver, chosen by the deployment's configuration: the run
+    `kit_gear.deploy` records the desired digest and waits; the gear's
+    registration carries the digest its chart gave it; an instance with
+    another digest is not routed, except the one an upgrade replaces. The
+    deployment may name another registry and repository for the image, with
+    either driver. The gear chart is published with a Studio release.
+    Acceptance: with `external`, Studio's service account has no right to
+    create a release; install, upgrade, rollback and uninstall each complete
+    once the chart is applied by hand at the desired digest; a wrong digest
+    leaves the contributions off, and `kit_gears` shows both digests; an image
+    copied by digest to another registry is accepted. Touches the deployer
+    port in `kits/delivery/backend/src/`, `kit_registry/`, `deploy/` (the
+    chart's publishing and values). MCP: `kit_gears` answers the desired and
+    the reported digest; the waiting run in `task_*`.
 
 Platform › Kits shows each gear's state, digest and log after steps 5 and 8,
 through the same routes the tools call; no step has a screen without a tool.
