@@ -898,14 +898,15 @@ async fn stored_runner_settings_keep_the_token_write_only() {
         Some(ADMIN.to_string().as_str())
     );
     // The token is in credstore, trimmed, and nowhere in the ledger.
-    let s = w.backing.store.lock().unwrap();
-    assert_eq!(s.runner_token.as_deref(), Some("deployer-token"));
-    assert!(
-        !serde_json::to_string(&s.ledger)
-            .unwrap()
-            .contains("deployer-token")
-    );
-    drop(s);
+    {
+        let s = w.backing.store.lock().unwrap();
+        assert_eq!(s.runner_token.as_deref(), Some("deployer-token"));
+        assert!(
+            !serde_json::to_string(&s.ledger)
+                .unwrap()
+                .contains("deployer-token")
+        );
+    }
 
     // Set again without a token: the kept one stays.
     let mut again = runner_input(None);
@@ -983,27 +984,28 @@ async fn provisioning_reads_the_stored_settings_with_their_own_token() {
         .unwrap();
     // Without the token (credstore lost it): no fallback to the variables.
     w.backing.store.lock().unwrap().runner_token = None;
-    let mut s = w.backing.store.lock().unwrap();
-    s.ledger.requests.push(super::model::GitSpaceRequest {
-        organization_id: ORG,
-        organization_name: "Acme Corp".into(),
-        status: STATUS_READY.into(),
-        requested_by: OWNER.to_string(),
-        requested_at: "t".into(),
-        note: None,
-        decided_by: None,
-        decided_at: None,
-        reason: None,
-        progress: super::model::Progress {
-            gitea_org: Some("acme-corp".into()),
-            connection_id: Some(Uuid::from_u128(7)),
-            ..Default::default()
-        },
-        last_error: None,
-        run_id: None,
-        updated_at: "t".into(),
-    });
-    drop(s);
+    {
+        let mut s = w.backing.store.lock().unwrap();
+        s.ledger.requests.push(super::model::GitSpaceRequest {
+            organization_id: ORG,
+            organization_name: "Acme Corp".into(),
+            status: STATUS_READY.into(),
+            requested_by: OWNER.to_string(),
+            requested_at: "t".into(),
+            note: None,
+            decided_by: None,
+            decided_at: None,
+            reason: None,
+            progress: super::model::Progress {
+                gitea_org: Some("acme-corp".into()),
+                connection_id: Some(Uuid::from_u128(7)),
+                ..Default::default()
+            },
+            last_error: None,
+            run_id: None,
+            updated_at: "t".into(),
+        });
+    }
     let refused = w
         .svc
         .ci_runner(
