@@ -138,8 +138,8 @@ boundary's model filter (`log`, `replace`, `off`) and writes
 ### 3.4 The boundary around the agent
 
 The installation's policy reaches the session as `STUDIO_IDE_BOUNDARY`
-(`deploy/helm/editions/glasshouse.yaml`, `backend.sessions.boundary`: on, not
-locked, no terminal, `shellAllow`, `protectedPaths` that include
+(`deploy/helm/editions/glasshouse.yaml`, `backend.sessions.boundary`: on and
+locked, so a member cannot turn it off, no terminal, `shellAllow`, `protectedPaths` that include
 `opencode.json`, `.opencode/*` and `.claude/*`). When it is on, the relay adds
 `boundaryOpenCodeConfig` (`theia/studio/src/common/glasshouse-boundary.ts`) to
 the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:

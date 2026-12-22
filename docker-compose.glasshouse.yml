@@ -61,7 +61,7 @@ services:
       # the Glasshouse edition's lists, as deploy/helm/editions/glasshouse.yaml
       # sets them on a cluster. Unset, the IDE has no boundary.
       STUDIO_IDE_BOUNDARY: >-
-        {"enabled": true, "locked": false, "terminal": false, "textFiles": ["txt", "md", "csv"],
+        {"enabled": true, "locked": true, "terminal": false, "textFiles": ["txt", "md", "csv"],
         "shellAllow": ["git status*", "git diff*", "git log*", "git blame*", "git show*",
         "cd *", "npm test*", "npm run *", "npm --prefix * run *", "pnpm run *", "pnpm test*", "yarn run *", "yarn test*",
         "npx tsc*", "npx jest*", "npx eslint*", "npx prettier*",
