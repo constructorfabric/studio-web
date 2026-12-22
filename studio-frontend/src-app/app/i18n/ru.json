@@ -1,6 +1,7 @@
 {
   "editor_session_launching": "Запускаем редактор…",
   "editor_launch_step_workspace": "Запускаем рабочее пространство",
+  "editor_launch_step_booting": "Запускаем виртуальную машину",
   "editor_launch_step_volume": "Подключаем том рабочего пространства",
   "editor_launch_step_clone": "Клонируем исходники",
   "editor_launch_step_cloning": "Клонируем {repository} ({index} из {total})",

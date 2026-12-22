@@ -18,6 +18,8 @@ export function launchStageOf(phase: string | null | undefined): EditorLaunchSta
       return 'workspace';
     case 'attaching_volume':
       return 'volume';
+    case 'booting':
+      return 'booting';
     case 'starting_editor':
       return 'editor';
     default:
@@ -25,7 +27,7 @@ export function launchStageOf(phase: string | null | undefined): EditorLaunchSta
   }
 }
 
-export type LaunchStepId = 'workspace' | 'volume' | 'clone' | 'editor' | 'opening';
+export type LaunchStepId = 'workspace' | 'volume' | 'booting' | 'clone' | 'editor' | 'opening';
 export type LaunchStepState = 'done' | 'active' | 'pending';
 
 export interface LaunchStep {
@@ -43,7 +45,7 @@ export interface LaunchProgress {
   fraction: number;
 }
 
-const ORDER: readonly LaunchStepId[] = ['workspace', 'volume', 'clone', 'editor', 'opening'];
+const ORDER: readonly LaunchStepId[] = ['workspace', 'volume', 'booting', 'clone', 'editor', 'opening'];
 
 /**
  * Where a launch is. The sources are cloned by the session once its container
@@ -57,7 +59,10 @@ export function launchProgress(stage: EditorLaunchStage | null, clones: readonly
   const settled = clones.filter((c) => c.state !== 'never').length;
   const clonesRunning = ORDER.indexOf('editor') <= atIndex;
 
-  const steps: LaunchStep[] = ORDER.filter((id) => id !== 'clone' || clones.length > 0).map((id) => {
+  const steps: LaunchStep[] = ORDER.filter((id) => {
+    if (id === 'booting') return at === 'booting';
+    return id !== 'clone' || clones.length > 0;
+  }).map((id) => {
     if (id === 'clone') {
       const state: LaunchStepState = settled === clones.length ? 'done' : clonesRunning ? 'active' : 'pending';
       return { id, state };

@@ -20,6 +20,9 @@ describe('launchStageOf', () => {
     expect(launchStageOf('starting')).toBe('workspace');
     expect(launchStageOf('scheduling')).toBe('workspace');
     expect(launchStageOf('attaching_volume')).toBe('volume');
+    expect(launchStageOf('booting')).toBe('booting');
+    expect(states('booting')).toContain('booting:active');
+    expect(states('volume')).not.toContain('booting:pending');
     expect(launchStageOf('starting_editor')).toBe('editor');
   });
 
