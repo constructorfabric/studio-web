@@ -18,6 +18,13 @@ its DTOs `…/documents/types`, and the read of a project's documents,
 so an upload in one refreshes the others). They are server state only: every
 realm's reads land in the one query cache the host shares.
 
+## Opening a document
+
+`@constructor-studio/project-specs-shared/documents/open`
+(`requestOpenDocument`) opens a Studio document through the shell, as
+mfe-shared's `requestOpenArtifact` opens any other row. It brings no
+stylesheet and no dictionary, so a tab that only lists rows takes it alone.
+
 ## Upload documents
 
 `@constructor-studio/project-specs-shared/documents/upload` (a stylesheet and
@@ -27,9 +34,8 @@ registers"), on the realm's `ProjectScopeSource`:
 `registerSlice(documentUploadSlice, (dispatch) =>
 initDocumentUploadEffects(dispatch, app, scope))`. Then
 `UploadDocumentsButton` and `UploadPanel`, each given its tab's `section`
-(`sources`, `artifacts`, `specs`); `useUploadToasts()`, once in the realm's
-root; and `requestOpenArtifact`/`requestOpenDocument`, which open a row or
-an added document through the shell. The button and the panel draw nothing
+(`sources`, `artifacts`, `specs`); and `useUploadToasts()`, once in the
+realm's root. The button and the panel draw nothing
 where `project-specs` is not installed (`useScreenAvailability().kit`). The
 panel empties when the scope opens another project.
 

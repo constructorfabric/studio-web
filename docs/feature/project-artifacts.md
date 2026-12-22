@@ -1007,7 +1007,7 @@ refuses is dropped without a word to the MFE, and the row stays on screen.
 **Touches**:
 - Action: `constructor_studio.context.artifact.open.v1~`
 - Property: `constructor_studio.context.artifact.selected.v1~` (published by the shell from the address)
-- Entities: `openArtifact` (mfe-shared `documents/upload`), `opensInEditor`, `artifactColumns`, `ArtifactsSection`, `createArtifactOpenHandler`
+- Entities: `requestOpenArtifact` (mfe-shared `host/openArtifact`), `opensInEditor`, `artifactColumns`, `ArtifactsSection`, `createArtifactOpenHandler`
 
 ### Nothing is invented where the gear is silent
 

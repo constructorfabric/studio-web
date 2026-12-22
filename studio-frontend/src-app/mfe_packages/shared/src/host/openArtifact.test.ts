@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { createMfeBridgeFixture } from '@constructor-studio/shell-sdk/testing';
-import { STUDIO_ACTION_ARTIFACT_OPEN } from '@constructor-studio/mfe-shared';
-import { requestOpenArtifact, requestOpenDocument, type OpenableArtifact } from './openArtifact';
+import { describe, expect, it, vi } from 'vitest';
+import type { ChildMfeBridge } from '@gears-frontx/react';
+import { STUDIO_ACTION_ARTIFACT_OPEN } from './hostActions';
+import { requestOpenArtifact, type OpenableArtifact } from './openArtifact';
 
 const FILE: OpenableArtifact = {
   id: 'node-1',
@@ -10,15 +10,15 @@ const FILE: OpenableArtifact = {
   path: 'docs/README.md',
 };
 
-const opened = (open: (bridge: ReturnType<typeof createMfeBridgeFixture>['bridge']) => void) => {
-  const { bridge, executeActionsChain } = createMfeBridgeFixture({ domainId: 'screen', instanceId: 'inst' });
-  open(bridge);
+const opened = (row: OpenableArtifact) => {
+  const executeActionsChain = vi.fn();
+  requestOpenArtifact({ executeActionsChain } as unknown as ChildMfeBridge, 'proj-1', row);
   return executeActionsChain.mock.calls.map(([chain]) => chain.action);
 };
 
 describe('requestOpenArtifact', () => {
   it('tells the shell which artifact was asked for, and nothing else', () => {
-    const actions = opened((bridge) => requestOpenArtifact(bridge, 'proj-1', { ...FILE, url: 'https://forge.example' } as OpenableArtifact));
+    const actions = opened({ ...FILE, url: 'https://forge.example' } as OpenableArtifact);
 
     expect(actions).toHaveLength(1);
     expect(actions[0].type).toBe(STUDIO_ACTION_ARTIFACT_OPEN);
@@ -34,19 +34,10 @@ describe('requestOpenArtifact', () => {
   });
 
   it('asks for nothing without a kind', () => {
-    expect(opened((bridge) => requestOpenArtifact(bridge, 'proj-1', { ...FILE, kind: null }))).toEqual([]);
+    expect(opened({ ...FILE, kind: null })).toEqual([]);
   });
 
   it('publishes nothing without a bridge', () => {
     expect(() => requestOpenArtifact(null, 'proj-1', FILE)).not.toThrow();
-  });
-});
-
-describe('requestOpenDocument', () => {
-  it('opens a Studio document by its id, its title where a file has its path', () => {
-    const actions = opened((bridge) => requestOpenDocument(bridge, 'proj-1', { id: 'doc-3', title: 'Payments PRD' }));
-    expect(actions.map((action) => action.payload)).toEqual([
-      { projectId: 'proj-1', artifactId: 'doc-3', repository: '', path: 'Payments PRD', kind: 'document' },
-    ]);
   });
 });

@@ -59,6 +59,7 @@ export {
   type StudioArtifactKind,
   type StudioArtifactRequest,
 } from './host/hostActions';
+export { requestOpenArtifact, type OpenableArtifact } from './host/openArtifact';
 export {
   STUDIO_ACTION_CHAIN_DONE,
   STUDIO_ACTION_CHAIN_FAILED,

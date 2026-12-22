@@ -3,12 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "The project-specs kit's documents client other kits' and the portal's micro-frontends share: the Documents API, a project's documents, the upload button and panel, the specs hand-off. Not a micro-frontend.",
+  "description": "The project-specs kit's documents client other kits' and the portal's micro-frontends share: the Documents API, a project's documents, the upload button and panel, opening a document, the specs hand-off. Not a micro-frontend.",
   "exports": {
     "./documents": "./src/documents/DocumentsApiService.ts",
     "./documents/types": "./src/documents/documentTypes.ts",
     "./documents/read": "./src/documents/useProjectDocuments.ts",
     "./documents/upload": "./src/documents/upload/index.ts",
+    "./documents/open": "./src/documents/openDocument.ts",
     "./documents/specs-handoff": "./src/documents/specsHandoff.ts"
   },
   "scripts": {

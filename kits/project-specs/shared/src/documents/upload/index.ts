@@ -11,8 +11,6 @@
  * - `UploadDocumentsButton` and `UploadPanel`, each given the tab's
  *   `section`; both draw nothing where `project-specs` is not installed.
  * - `useUploadToasts()`, once in the realm's root.
- * - `requestOpenArtifact`, `requestOpenDocument`: open a row, or the document
- *   an upload added, through the shell.
  *
  * The files and their progress are the realm's: an upload shows in the realm
  * that started it. What it added reaches every realm through the shared
@@ -50,4 +48,3 @@ export { UploadDocumentsButton } from './UploadDocumentsButton';
 export { UploadPanel } from './UploadPanel';
 export { useUploadToasts } from './useUploadToasts';
 export { useUploadText } from './uploadText';
-export { requestOpenArtifact, requestOpenDocument, type OpenableArtifact } from './openArtifact';

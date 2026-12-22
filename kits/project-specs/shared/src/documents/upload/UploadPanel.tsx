@@ -31,7 +31,7 @@ import { DocumentsApiService } from '../DocumentsApiService';
 import type { DocumentTypeDto } from '../documentTypes';
 import { useProjectDocuments } from '../useProjectDocuments';
 import { DOCUMENTS_KIT } from './documentsKit';
-import { requestOpenDocument } from './openArtifact';
+import { requestOpenDocument } from '../openDocument';
 import { requestDocumentsUpload } from './uploadActions';
 import { useUploadText } from './uploadText';
 import {

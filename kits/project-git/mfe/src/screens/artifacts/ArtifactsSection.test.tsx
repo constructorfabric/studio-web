@@ -23,6 +23,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   useMfeBridge: () => ({}),
 }));
 vi.mock('@constructor-studio/mfe-shared', () => ({
+  requestOpenArtifact: vi.fn(),
   useOrganization: () => ({ org: { id: 'org-1', name: 'Acme' } }),
   useWorkspace: () => ({ workspace: null }),
 }));
@@ -75,7 +76,8 @@ vi.mock('./useArtifacts', () => {
 });
 vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
   UploadPanel: () => null,
-  requestOpenArtifact: vi.fn(),
+}));
+vi.mock('@constructor-studio/project-specs-shared/documents/open', () => ({
   requestOpenDocument: vi.fn(),
 }));
 

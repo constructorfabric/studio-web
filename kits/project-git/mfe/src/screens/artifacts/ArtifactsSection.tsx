@@ -17,7 +17,7 @@ import {
   type DataGridLoadResult,
 } from '@gears-frontx/ui-kit';
 import { useFormatters, useMfeBridge } from '@gears-frontx/react';
-import { useOrganization, useWorkspace } from '@constructor-studio/mfe-shared';
+import { requestOpenArtifact, useOrganization, useWorkspace } from '@constructor-studio/mfe-shared';
 import {
   GridClearFilters,
   GridEmpty,
@@ -36,7 +36,8 @@ import { ReadFailed, SectionSkeleton } from './SectionStates';
 import type { ArtifactRow } from '../../model/artifact';
 import type { ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
 import type { DocumentDto } from '@constructor-studio/project-specs-shared/documents/types';
-import { UploadPanel, requestOpenArtifact, requestOpenDocument } from '@constructor-studio/project-specs-shared/documents/upload';
+import { requestOpenDocument } from '@constructor-studio/project-specs-shared/documents/open';
+import { UploadPanel } from '@constructor-studio/project-specs-shared/documents/upload';
 import {
   ARTIFACT_COLUMN_IDS,
   ArtifactCellsProvider,
