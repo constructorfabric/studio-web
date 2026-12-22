@@ -11,6 +11,17 @@ tag `shell-sdk-v<version>`, which CI cuts when a merge to main raises
 change raises is the README's "Versions"; how a kit installs the SDK is
 `docs/kits-in-their-own-repository.md` §2.
 
+## [Unreleased]
+
+Additions only (a patch while the version is 0.x); `version` is unchanged
+until a release is cut.
+
+- `KitContentSlotName` names `organization.workspaces.content`, the anchor
+  Organization › Workspaces draws above its list (its shell slot domain
+  `…shell.slots.organization_workspaces_content.v1`). A kit contributes to it
+  in its `mfe.json`, as to any slot; only a screen that draws the anchor
+  needs the name.
+
 ## [0.2.0]
 
 This release raises the minor. `@constructor-studio/mfe-shared` no longer

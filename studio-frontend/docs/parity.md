@@ -213,8 +213,9 @@ count, and its origin badges classify each type by its visible provenance.
   Overview and Inbox expose in-page slots `project.overview.lead`,
   `project.overview.content`, `project.overview.side` (main column top,
   main column, sidebar),
-  `organization.overview.content` and `organization.inbox.content`; a workspace's Projects exposes
-  `workspace.projects.content` above its list (Vendor code's invitations from vendors). Profile, Objects and
+  `organization.overview.content` and `organization.inbox.content`; Organization › Workspaces exposes
+  `organization.workspaces.content` and a workspace's Projects `workspace.projects.content`, each above its
+  list (Vendor code's invitations from vendors fill both, and the Inbox's). Profile, Objects and
   Connections expose `admin.profile.connections`, `admin.objects.content` and `admin.connections.content`,
   which the assistant, components and delivery kits fill. The hello-kit example calculates a delivery
   estimate in the Overview slot. A public FrontX API to evict a loaded

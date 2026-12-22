@@ -26,6 +26,11 @@ export default defineConfig({
         // Third entry: "Invitations from vendors", the company's block above a
         // workspace's project list (the shell's `workspace.projects.content` slot).
         './invitationsLifecycle': './src/invitationsLifecycle.tsx',
+        // Fourth and fifth: the same block outside a workspace, in the Inbox
+        // (`organization.inbox.content`) and on Organization › Workspaces
+        // (`organization.workspaces.content`), each with a root of its own.
+        './invitationsInboxLifecycle': './src/invitationsInboxLifecycle.tsx',
+        './invitationsWorkspacesLifecycle': './src/invitationsWorkspacesLifecycle.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.
       // Shared deps are externalized via rollupOptions.external and provided

@@ -420,3 +420,38 @@ async fn a_write_to_an_archived_project_answers_project_archived_in_any_gear() {
         .unwrap();
     assert_eq!(restored.text().await.unwrap(), "restored");
 }
+
+/// ADR-0086 Amendment 4: a tool its built-in kit names in
+/// `every_organization` (answering a vendor's invitation) answers in an
+/// organization that did not install the kit, wherever the deployment runs
+/// the kit; the kit's other tools keep `KIT_NOT_INSTALLED`. The kit is a
+/// linked one (the fake set's [`NOTES`]): the composition switches only the
+/// kits this binary links, and leaves any other kit on.
+#[test]
+fn a_tool_that_reaches_every_organization_answers_wherever_its_kit_runs() {
+    let _kits = fake_kits();
+    let manifest: crate::kit_registry::manifest::KitManifest = serde_json::from_value(json!({
+        "slug": NOTES, "name": "Notes",
+        "gears": [{"gear": NOTES_GEAR,
+                   "mcp_tools": ["fx_notes_answer", "fx_notes_start"]}],
+        "every_organization": {"mcp_tools": ["fx_notes_answer"]}
+    }))
+    .unwrap();
+    let claims = Claims::of(&[manifest]).unwrap();
+    let answer = claims.tool_claim("fx_notes_answer").unwrap();
+    let start = claims.tool_claim("fx_notes_start").unwrap();
+    assert!(answer.every_organization);
+    assert!(!start.every_organization, "only the tools it names");
+    assert_eq!(answer.kit, NOTES);
+    assert_eq!(every_organization_refusal(answer), None);
+    // A deployment that does not run the kit has none of it anywhere.
+    crate::composition::with(
+        crate::composition::Composition::Only(Default::default()),
+        || {
+            assert_eq!(
+                every_organization_refusal(answer),
+                Some(KitRefusal::NotInstalled { kit: NOTES.into() })
+            );
+        },
+    );
+}

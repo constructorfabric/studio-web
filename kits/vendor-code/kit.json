@@ -179,6 +179,17 @@
       }
     }
   ],
+  "every_organization": {
+    "inbox": [
+      "share-invitations"
+    ],
+    "mcp_tools": [
+      "project_share_invitations",
+      "project_share_workspace",
+      "project_share_accept",
+      "project_share_decline"
+    ]
+  },
   "mcp_tools": [
     {
       "name": "project_share_plan",

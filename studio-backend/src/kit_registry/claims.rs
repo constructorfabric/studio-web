@@ -172,6 +172,10 @@ pub struct Claim {
     pub gear: String,
     /// Whether the gear may skip its sync where the kit does not apply.
     pub sync_only_with_kit: bool,
+    /// A tool the kit's `every_organization` names: it answers in every
+    /// organization while the deployment runs the kit, installed there or
+    /// not (`gate::tool_refusal`). Always false for a type or a route.
+    pub every_organization: bool,
 }
 
 /// A claimed write route: its method and path template.
@@ -206,6 +210,7 @@ impl Claims {
                     kit: m.slug.clone(),
                     gear: g.gear.clone(),
                     sync_only_with_kit: g.sync_only_with_kit,
+                    every_organization: false,
                 };
                 for t in &g.types {
                     if let Some(other) = out.types.insert(t.clone(), claim.clone()) {
@@ -216,7 +221,11 @@ impl Claims {
                     }
                 }
                 for t in &g.mcp_tools {
-                    if let Some(other) = out.tools.insert(t.clone(), claim.clone()) {
+                    let claim = Claim {
+                        every_organization: m.every_organization.mcp_tools.contains(t),
+                        ..claim.clone()
+                    };
+                    if let Some(other) = out.tools.insert(t.clone(), claim) {
                         return Err(format!(
                             "the tool `{t}` is claimed by `{}` and `{}`",
                             other.kit, m.slug

@@ -16,6 +16,7 @@ import {
 } from "@gears-frontx/react";
 import { Button, Skeleton } from "@gears-frontx/ui-kit";
 import {
+  KitContentSlot,
   openPlace,
   useOrganization,
   AccountsApiService,
@@ -148,6 +149,12 @@ const WorkspaceList: React.FC<{
         projectTotal={projectTotal}
         organizationName={organization.name}
       />
+
+      {/* A kit's block above the list (`organization.workspaces.content`), such
+          as an invitation to a project that is in no workspace yet: drawn while
+          the list is read, failed or empty too, since Projects leads here
+          before the organization has a workspace. The screen names no kit. */}
+      <KitContentSlot name="organization.workspaces.content" />
 
       <div className={styles.panel}>
         {pending ? (
