@@ -5,14 +5,16 @@
  * list used to say it in its Used by column; the screen now names no kit, and
  * shows none of this where the kit is not installed.
  *
- * Read once when drawn. A read that fails leaves the section out, as the
- * column stayed quiet: no claim nothing checked.
+ * Read when drawn, and again each time the screen says its list changed (a
+ * connection added, edited or removed: `useKitContentChanges`), so a removed
+ * cluster leaves the section with its row. A read that fails leaves the
+ * section out, as the column stayed quiet: no claim nothing checked.
  */
 
 import { useEffect, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Card, CardContent } from '@gears-frontx/ui-kit';
-import { useHostChrome, useOrganizationId, type ScreenText } from '@constructor-studio/mfe-shared';
+import { useHostChrome, useKitContentChanges, useOrganizationId, type ScreenText } from '@constructor-studio/mfe-shared';
 import { InfrastructureApiService } from '../../api/InfrastructureApiService';
 import { connectionUses, type ConnectionUse } from '../../model/connection-uses';
 import { useConnectionUsesTranslations } from '../../i18n';
@@ -32,6 +34,7 @@ export function ConnectionUses() {
 function Uses({ orgId, t }: { orgId: string; t: ScreenText }) {
   const api = apiRegistry.getService(InfrastructureApiService);
   const [uses, setUses] = useState<ConnectionUse[] | null>(null);
+  const changes = useKitContentChanges('admin.connections.content');
 
   useEffect(() => {
     let live = true;
@@ -45,7 +48,7 @@ function Uses({ orgId, t }: { orgId: string; t: ScreenText }) {
     return () => {
       live = false;
     };
-  }, [api, orgId]);
+  }, [api, orgId, changes]);
 
   if (!uses?.length) return null;
   return (

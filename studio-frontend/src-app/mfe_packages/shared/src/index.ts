@@ -70,7 +70,14 @@ export {
   type ChainOutcomes,
 } from './host/chainOutcome';
 export { useNotify } from './host/useNotify';
-export { KitContentSlot, KIT_CONTENT_SLOT_EVENT, type KitContentSlotName } from './host/KitContentSlot';
+export {
+  KitContentSlot,
+  KIT_CONTENT_SLOT_EVENT,
+  KIT_CONTENT_CHANGED_EVENT,
+  useKitContentChanges,
+  type KitContentSlotName,
+  type KitContentSlotProps,
+} from './host/KitContentSlot';
 export { OverviewSideNote, OverviewSideSection, overviewSideClasses, type OverviewSideSectionProps } from './overview/OverviewSideSection';
 export {
   BUILT_PREVIEWS_DIR,

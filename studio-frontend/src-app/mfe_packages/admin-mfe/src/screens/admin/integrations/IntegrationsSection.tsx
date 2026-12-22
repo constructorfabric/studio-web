@@ -11,7 +11,9 @@
  *
  * What a kit says of the organization's connections — which environments
  * deploy with a cluster or a registry — the kit draws below the list
- * (`admin.connections.content`), so the screen names no kit.
+ * (`admin.connections.content`), so the screen names no kit. Once the list is
+ * read again after a connection was added, edited or removed, the anchor
+ * tells it to read again too (`revision`), so the two never disagree.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -59,6 +61,8 @@ export function Integrations({ org, personal = false }: { org: OrganizationRef; 
   const [adding, setAdding] = useState<string | null>(null);
   /** Bumped when a repository is attached, so the browsers' "attached" marks follow. */
   const [sourcesTick, setSourcesTick] = useState(0);
+  /** Bumped once the list is read again after a change, so a kit's section below reads again too. */
+  const [changes, setChanges] = useState(0);
 
   const reload = useCallback(
     () =>
@@ -90,6 +94,9 @@ export function Integrations({ org, personal = false }: { org: OrganizationRef; 
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  /** A connection was added, edited or removed: the list, then what a kit says of it below. */
+  const changed = useCallback(() => reload().then(() => setChanges((n) => n + 1)), [reload]);
 
   // The grid reloads on a new array: kept the same while nothing was read again.
   const listed = useMemo(
@@ -148,7 +155,7 @@ export function Integrations({ org, personal = false }: { org: OrganizationRef; 
                 : t('int_connected_as', { account: r.account })
             );
             setAdding(null);
-            void reload();
+            void changed();
           }}
         />
       )}
@@ -165,14 +172,14 @@ export function Integrations({ org, personal = false }: { org: OrganizationRef; 
           adding={adding !== null}
           onAdd={(category) => setAdding(category ?? '')}
           onSourcesChanged={() => setSourcesTick((n) => n + 1)}
-          onChanged={() => void reload()}
+          onChanged={() => void changed()}
           onNote={setNote}
         />
       )}
       {/* What a kit says of the organization's connections (`admin.connections.content`); never on the profile. */}
       {!disabled && !personal && (
         <div data-connections-content>
-          <KitContentSlot name="admin.connections.content" />
+          <KitContentSlot name="admin.connections.content" revision={changes} />
         </div>
       )}
     </>

@@ -71,6 +71,12 @@
  * A placement is a slot of its own rather than a field on the contribution:
  * a slot domain mounts its contributions into one container, so two places
  * on one screen are two domains.
+ *
+ * A screen whose own list a contribution reads too (Connections, and the
+ * clusters a kit says deploy) tells it when that list changed: the anchor's
+ * `revision` (mfe-shared `KitContentSlot`) says so with a DOM event that
+ * leaves the screen's shadow root, and the contribution reads again on it
+ * (`useKitContentChanges`). No shell code is involved.
  */
 
 import type { Extension, ExtensionPresentation } from '@gears-frontx/react';

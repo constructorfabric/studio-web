@@ -950,6 +950,10 @@ container.
 status chip. A slot inside a micro-frontend's own page is an anchor the page
 draws (mfe-shared `KitContentSlot`, by one of the names above): the shell
 mounts the slot's contributions into it, and the page itself hosts no domain.
+Where a contribution reads the same things the page lists (the delivery
+kit's clusters below Connections), the page raises the anchor's `revision`
+once it has read its list again after a change, and the contribution, which
+counts those with `useKitContentChanges`, reads again too.
 
 **Repository-backed bundles** (issue #1045).
 1. *Which bundles.* `kit.json` names them: `"mfe": ["mfe/<package>"]`, as

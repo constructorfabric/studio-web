@@ -102,6 +102,10 @@ stage.
   `STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY` and
   `isEditorFrameUrlProperty`.
 - `KitContentSlotName` names `workspace.projects.content`.
+- `KitContentSlot`'s `revision` (and `KitContentSlotProps`),
+  `KIT_CONTENT_CHANGED_EVENT` and `useKitContentChanges`: a screen says that
+  what it shows beside an anchor changed, and the contributions there read
+  again.
 - `STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT`: the projects screens' Connect
   source overlay.
 - `useSourceConnections`, `projectConnectionsParams`, `ConnectionsView` and

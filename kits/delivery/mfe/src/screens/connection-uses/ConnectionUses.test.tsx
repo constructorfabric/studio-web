@@ -1,5 +1,6 @@
 import { cleanup, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { KitContentSlot } from '@constructor-studio/mfe-shared';
 
 const { service, org, calls } = vi.hoisted(() => ({
   service: {} as Record<string, unknown>,
@@ -102,6 +103,23 @@ describe('what the delivery kit says of the connections', () => {
     await waitFor(() => expect(calls.some((c) => c.what === 'connections')).toBe(true));
     await Promise.resolve();
     expect(document.querySelector('[data-connection-uses]')).toBeNull();
+  });
+
+  it('lets a cluster removed on the screen go once the screen says its list changed', async () => {
+    // The screen's anchor, as Admin › Integrations draws it below its list.
+    const screenWith = (revision: number) => (
+      <>
+        <KitContentSlot name="admin.connections.content" revision={revision} />
+        <ConnectionUses />
+      </>
+    );
+    const view = render(screenWith(0));
+    await waitFor(() => expect(document.querySelector('[data-connection-use="k1"]')).toBeTruthy());
+
+    serve({ connections: read('connections', { items: [connection('r1', 'registry', 'GHCR')] }) });
+    view.rerender(screenWith(1));
+    await waitFor(() => expect(document.querySelector('[data-connection-use="k1"]')).toBeNull());
+    expect(document.querySelector('[data-connection-use="r1"]')).toBeTruthy();
   });
 
   it('draws nothing and reads nothing with no organization in scope', () => {

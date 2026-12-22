@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { KIT_CONTENT_CHANGED_EVENT } from '@constructor-studio/mfe-shared';
 import type { ConnectorProvider, ProviderField, StoredConnection } from '../../../api/types';
 
 // The kit's DataGrid measures its table.
@@ -282,6 +283,31 @@ describe('Integrations: the list', () => {
     click(own, '[data-connection-remove]');
     fireEvent.click(await waitFor(() => document.querySelector('[data-admin-confirm-go]') as HTMLElement));
     await waitFor(() => expect(calls.find((c) => c.what === 'deleteConnection')?.arg).toEqual(['c1', 'o1']));
+  });
+
+  it('tells the section below to read again once a removed connection has left the list', async () => {
+    const said: unknown[] = [];
+    const listen = (event: Event) => said.push((event as CustomEvent).detail);
+    window.addEventListener(KIT_CONTENT_CHANGED_EVENT, listen);
+    try {
+      serve({
+        storedConnections: read('storedConnections', {
+          items: [connection({}), connection({ id: 'k1', provider: 'kubernetes', label: 'Prod cluster' })],
+        }),
+      });
+      render(<IntegrationsSection />);
+      const cluster = await row('Prod cluster');
+      // Reading the list the first time says nothing: the section reads when it mounts.
+      expect(said).toEqual([]);
+
+      serve({ storedConnections: read('storedConnections', { items: [connection({})] }) });
+      click(cluster, '[data-connection-remove]');
+      fireEvent.click(await waitFor(() => document.querySelector('[data-admin-confirm-go]') as HTMLElement));
+      await waitFor(() => expect(screen.queryByText('Prod cluster')).toBeNull());
+      await waitFor(() => expect(said).toEqual([{ name: 'admin.connections.content' }]));
+    } finally {
+      window.removeEventListener(KIT_CONTENT_CHANGED_EVENT, listen);
+    }
   });
 });
 
