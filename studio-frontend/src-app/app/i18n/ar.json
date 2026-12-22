@@ -1,6 +1,8 @@
 {
   "editor_session_launching": "جارٍ تشغيل المحرّر…",
   "editor_launch_step_workspace": "جارٍ تشغيل مساحة العمل",
+  "editor_choose_size": "اختر حجم الجلسة",
+  "editor_launch_step_booting": "جارٍ تشغيل الجهاز الافتراضي",
   "editor_launch_step_volume": "جارٍ إرفاق وحدة تخزين مساحة العمل",
   "editor_launch_step_clone": "جارٍ استنساخ المصادر",
   "editor_launch_step_cloning": "جارٍ استنساخ {repository} ({index} من {total})",

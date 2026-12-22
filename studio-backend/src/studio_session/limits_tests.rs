@@ -31,10 +31,24 @@ const WS: Uuid = Uuid::from_u128(0x5e);
 struct Runtime {
     listed: Mutex<Vec<AdoptedSession>>,
     refuse_launch: bool,
+    sized: bool,
 }
 
 #[async_trait]
 impl SessionDriver for Runtime {
+    fn sizes(&self, _: Option<Uuid>) -> Vec<super::driver::SessionSize> {
+        if !self.sized {
+            return vec![];
+        }
+        vec![super::driver::SessionSize {
+            id: "large".into(),
+            vcpus: 4,
+            memory_gib: 16,
+            gpus: 2,
+            default: true,
+            held: vec![],
+        }]
+    }
     async fn image_present(&self) -> bool {
         true
     }
@@ -47,6 +61,7 @@ impl SessionDriver for Runtime {
         }
         let label = |k: &str| spec.labels.get(k).and_then(|v| v.parse::<Uuid>().ok());
         self.listed.lock().unwrap().push(AdoptedSession {
+            size: None,
             workspace_id: WS,
             tenant_id: Uuid::nil(),
             handle: spec.name.clone(),
@@ -92,7 +107,11 @@ struct Limit {
     held: Mutex<u64>,
     down: bool,
     calls: Mutex<Vec<String>>,
+    quantities: Mutex<Vec<ReservationEvent>>,
+    sized: bool,
 }
+
+type ReservationEvent = (String, String, u64, String);
 
 impl Limit {
     fn of(cap: u64) -> Arc<Self> {
@@ -101,11 +120,21 @@ impl Limit {
             held: Mutex::new(0),
             down: false,
             calls: Mutex::new(Vec::new()),
+            quantities: Mutex::default(),
+            sized: false,
         })
     }
     fn note(&self, call: &str, allocation: &Allocation) {
         assert_eq!(allocation.org, ORG);
-        assert_eq!(allocation.resource, resources::SESSIONS_RUNNING);
+        if !self.sized {
+            assert_eq!(allocation.resource, resources::SESSIONS_RUNNING);
+        }
+        self.quantities.lock().unwrap().push((
+            call.into(),
+            allocation.resource.clone(),
+            allocation.amount,
+            allocation.key.clone(),
+        ));
         self.calls.lock().unwrap().push(call.to_owned());
     }
     fn calls(&self) -> Vec<String> {
@@ -365,4 +394,39 @@ fn a_refusal_alone_is_a_429_and_other_errors_are_not_limits() {
         StatusCode::TOO_MANY_REQUESTS
     );
     assert!(limit_problem(&anyhow::anyhow!("boom")).is_none());
+}
+
+#[tokio::test]
+async fn failed_sized_launch_releases_each_reservation_by_its_original_key() {
+    let runtime = Arc::new(Runtime {
+        refuse_launch: true,
+        sized: true,
+        ..Runtime::default()
+    });
+    let mut limit = Limit::of(4);
+    Arc::get_mut(&mut limit).unwrap().sized = true;
+    let (service, root) = service(runtime, &limit).await;
+    let error = service
+        .create_sized(&ctx(), WS, None, None, vec![], Some("large".into()))
+        .await
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("the runtime refused the launch"));
+    let events = limit.quantities.lock().unwrap();
+    assert_eq!(events.len(), 8);
+    for (resource, amount) in [
+        (resources::SESSIONS_RUNNING, 1),
+        (resources::SESSION_VCPUS, 4),
+        (resources::SESSION_MEMORY_GIB, 16),
+        (resources::SESSION_GPUS, 2),
+    ] {
+        let matching: Vec<_> = events.iter().filter(|event| event.1 == resource).collect();
+        assert_eq!(matching.len(), 2);
+        assert_eq!(matching[0].0, "reserve");
+        assert_eq!(matching[1].0, "release");
+        assert_eq!(matching[0].2, amount);
+        assert_eq!(matching[1].2, amount);
+        assert_eq!(matching[0].3, matching[1].3);
+    }
+    assert_eq!(*limit.held.lock().unwrap(), 0);
+    let _ = std::fs::remove_dir_all(root);
 }

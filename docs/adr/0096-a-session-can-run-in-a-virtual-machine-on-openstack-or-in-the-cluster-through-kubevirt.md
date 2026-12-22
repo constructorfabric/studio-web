@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-12-21
 ---
 
@@ -8,9 +8,9 @@ date: 2026-12-21
 
 **ID**: `cpt-studio-adr-vm-sessions`
 
-Status: **proposed** (2026-12-21: the owner decided that a session may run in a virtual machine through two session drivers, `openstack` and `kubevirt`, built in parallel, each deployment choosing one by configuration, and that Kata Containers is not chosen; the rest is recommended) · Date: 2026-12-21 · Builds on `cpt-studio-adr-theia-sessions` (ADR-0003: the driver behind one contract), `cpt-studio-adr-a-desktop-session-keeps-the-secrets-on-the-server` (ADR-0027), `cpt-studio-adr-a-shared-session-is-many-people-each-as-themselves` (ADR-0030), `cpt-studio-adr-ide-runtime-port` (ADR-0080: the IDE is a kit behind a core port), `cpt-studio-adr-organization-limits` (ADR-0085), `cpt-studio-adr-the-ide-is-a-micro-frontend-of-the-portal` (ADR-0093) and `cpt-studio-adr-an-outside-client-drives-the-sessions-agent-through-studio` (ADR-0094: one door into a session) · Amends ADR-0003 (two more drivers) · Design: [`docs/design/vm-sessions.md`](../design/vm-sessions.md)
+Status: **accepted** · Date: 2026-12-21 · Amended: 2026-12-22 · Builds on `cpt-studio-adr-theia-sessions` (ADR-0003: the driver behind one contract), `cpt-studio-adr-a-desktop-session-keeps-the-secrets-on-the-server` (ADR-0027), `cpt-studio-adr-a-shared-session-is-many-people-each-as-themselves` (ADR-0030), `cpt-studio-adr-ide-runtime-port` (ADR-0080: the IDE is a kit behind a core port), `cpt-studio-adr-organization-limits` (ADR-0085), `cpt-studio-adr-the-ide-is-a-micro-frontend-of-the-portal` (ADR-0093) and `cpt-studio-adr-an-outside-client-drives-the-sessions-agent-through-studio` (ADR-0094: one door into a session) · Amends ADR-0003 (two more drivers) · Design: [`docs/design/vm-sessions.md`](../design/vm-sessions.md)
 
-Numbered 0096 as the next free number on 2026-12-21; it may be renumbered at merge.
+The implementation amendment below takes precedence over earlier recommendations and open questions. Acceptance records the design choice. Deployment confirmation remains an operator exercise.
 
 ## Table of Contents
 
@@ -36,6 +36,7 @@ Numbered 0096 as the next free number on 2026-12-21; it may be renumbered at mer
   - [What this changes in earlier records](#what-this-changes-in-earlier-records)
   - [Consequences](#consequences)
   - [Confirmation](#confirmation)
+- [Implementation amendment](#implementation-amendment)
 - [More Information](#more-information)
   - [Phases](#phases)
   - [Open questions](#open-questions)
@@ -736,6 +737,50 @@ Flagged as `docs/agents/domain.md` asks. Each is amended when its phase lands.
 - On KubeVirt: a node drain moves the session to another node with its files.
 - Through MCP alone, an agent opens a session, follows its stage, asks its
   agent and stops it.
+
+## Implementation amendment
+
+The virtualization kit owns provider selection, infrastructure clients, settings,
+tools and the administration screen. The core discovers a driver factory through
+the session port. An unconfigured deployment keeps its existing driver.
+A configuration change takes effect on backend restart. Drain live sessions
+before changing the provider, network, namespace or project. Never share a
+deployment's project or namespace with another Studio deployment.
+
+1. The unit of isolation is a person in a workspace. The persistent disk follows
+   that identity, with separate NTFS and ext4 disks. One active guest may use a disk. Backups, retention and
+   eventual deletion are operator responsibilities.
+2. An administrator sets the provider in Studio. Store settings and the
+   application credential in a private service record in credstore. Return
+   only the presence of the credential. Require replacement on a change of
+   Keystone endpoint or project. In-cluster calls use the mounted service account.
+3. The provider selector takes either a Glance UUID and SHA-512 or a containerDisk
+   reference pinned by SHA-256. Offline Packer customization produces one qcow2
+   for both outputs. Publishing and distribution are separate operator actions.
+4. The browser uses Studio's authenticated proxy. Select a private backend IPv4
+   source and a single gate port. Require an HTTP 204 on the readiness path
+   from the backend. KubeVirt publishes the private endpoint during boot
+   so the probe needs no ingress exception for cluster nodes.
+   The guest receives launch data on a config drive or through a Secret
+   reference. Adoption needs the private launch record. No credential is
+   recovered from the cloud's user data.
+5. The size catalogue uses vCPUs, GiB and device counts. Nova uses the mapped
+   flavor. KubeVirt uses direct guest quantities and named GPU devices.
+   Reserve quantities through organization admission. A GPU also needs a
+   platform grant and a counted GPU lease. Platform operators choose the
+   flavor's extra specs, device resources and licensing terms.
+6. A Linux standby guest holds no workspace. Claim once, attach the person's
+   volume, then send an authenticated encrypted assignment on the session port.
+   A failed claim discards the guest. Pools are local to the backend process.
+   Use one pool keeper per deployment. Cold starts use boot-time configuration.
+7. Windows uses a browser IDE behind the same gate. The operator supplies the
+   Windows image with Cloudbase-Init, virtio drivers and a compatible native
+   launcher. The guest disables RDP. No desktop gateway or direct client
+   connection is required. Windows sessions start cold. The operator must
+   license Windows, the IDE and any installed software for this use.
+8. Session tools use the same authorization as REST and return only session
+   progress and identifiers. Size and pool configuration are available through
+   the settings tools. Never give an agent the browser capability URL.
 
 ## More Information
 

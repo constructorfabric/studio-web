@@ -1,0 +1,41 @@
+{
+  "manifest_version": "1",
+  "slug": "vm-sessions",
+  "version": "0.1.0",
+  "icon": "lucide:monitor",
+  "name": "Virtual machines",
+  "description": "Open, inspect and stop an individual project's IDE session.",
+  "publisher": "Constructor Fabric",
+  "levels": [
+    "project"
+  ],
+  "gears": [
+    {
+      "gear": "studio-session",
+      "mcp_tools": [
+        "ide_session_open",
+        "ide_session",
+        "ide_session_stop",
+        "ide_session_sizes"
+      ]
+    },
+    {
+      "gear": "studio-kits",
+      "mcp_tools": [
+        "ide_session_settings",
+        "ide_session_settings_set",
+        "ide_session_pools",
+        "ide_session_pool_set"
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "kind": "section",
+      "level": "platform",
+      "label": "Virtual machines",
+      "route": "/admin/virtual-machines",
+      "mfe": "vm-sessions-mfe"
+    }
+  ]
+}

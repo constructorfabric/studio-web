@@ -54,6 +54,7 @@
   "remove": "Удалить",
   "no_model_priced": "Ни у одной модели нет цены: вызовы моделей учитываются, но в отчёте ничего не стоят.",
   "session_cpu": "IDE-сессия, за час ядра CPU",
+  "session_gpu": "GPU в час",
   "session_memory": "за час GiB",
   "currency": "Валюта",
   "unpriced": "без цены",

@@ -19,6 +19,7 @@ export interface ModelPrice {
 export interface SessionPrice {
   cpu_core_hour: number;
   memory_gib_hour: number;
+  gpu_hour?: number | null;
 }
 
 export interface PriceList {

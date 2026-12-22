@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Run from this directory with packer init . && packer build .
+set -euo pipefail
+umask 077
+: "${BASE_DISK:?local Ubuntu cloud qcow2}" "${BASE_SHA256:?base checksum}" "${SESSION_IMAGE:?local image pinned by digest}"
+[[ $BASE_SHA256 =~ ^[a-f0-9]{64}$ && $SESSION_IMAGE =~ ^[a-z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]] || exit 2
+[[ $(sha256sum < "$BASE_DISK" | cut -d' ' -f1) == "$BASE_SHA256" ]] || exit 3
+out=$(mktemp -d ./session-build.XXXXXXXX)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+docker image save "$SESSION_IMAGE" -o "$work/session.tar"
+docker image inspect --format '{{.Id}}' "$SESSION_IMAGE" > "$work/image-id"
+qemu-img convert -f qcow2 -O qcow2 "$BASE_DISK" "$work/root.qcow2"
+virt-customize --format qcow2 -a "$work/root.qcow2" \
+  --install docker.io,qemu-guest-agent,nftables,cloud-init,e2fsprogs,python3-cryptography \
+  --uninstall openssh-server \
+  --mkdir /opt/studio \
+  --upload "$work/session.tar:/opt/studio/session.tar" \
+  --upload "$work/image-id:/opt/studio/image-id" \
+  --upload boot.sh:/opt/studio/boot.sh \
+  --upload enroll.py:/opt/studio/enroll.py \
+  --upload studio.service:/etc/systemd/system/studio.service \
+  --run-command 'systemctl enable studio.service docker.service' \
+  --run-command 'printf "datasource_list: [ ConfigDrive, NoCloud ]\n" > /etc/cloud/cloud.cfg.d/99-studio.cfg' \
+  --run-command 'cloud-init clean --logs --machine-id && apt-get clean && rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*'
+qemu-img convert -c -f qcow2 -O qcow2 "$work/root.qcow2" "$out/session.qcow2"
+qemu-img check "$out/session.qcow2"
+sha512sum "$out/session.qcow2" > "$out/SHA512SUMS"
+docker buildx build --network none --file Containerfile \
+  --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+  --label "studio.session.image=$SESSION_IMAGE" \
+  --label "studio.disk.sha512=$(cut -d' ' -f1 "$out/SHA512SUMS")" \
+  --output "type=oci,dest=$work/containerdisk.tar" "$out"
+mv "$work/containerdisk.tar" "$out/"
+printf 'Local artifacts in %s\n' "$out"

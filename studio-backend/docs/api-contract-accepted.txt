@@ -1161,6 +1161,7 @@ request	POST /studio-session/v1/sessions	root_branch	String	optional
 request	POST /studio-session/v1/sessions	root_path	String	optional
 request	POST /studio-session/v1/sessions	root_repo_url	String	optional
 request	POST /studio-session/v1/sessions	root_token_ref	String	optional
+request	POST /studio-session/v1/sessions	size	String	optional
 request	POST /studio-session/v1/sessions	workspace_id	Uuid	required
 request	POST /studio-spec-graph/v1/checks	branch	String	optional
 request	POST /studio-spec-graph/v1/findings/{}/decision	decision	String	required
@@ -1554,6 +1555,9 @@ request	PUT /studio-kits/v1/organization-kits/{}	version	String	optional
 request	PUT /studio-kits/v1/project-kits/{}	version	String	optional
 request	PUT /studio-kits/v1/project-phase	owner	String	optional
 request	PUT /studio-kits/v1/project-phase	phase	String	required
+request	PUT /studio-kits/v1/session-settings	application_credential_id	String	optional
+request	PUT /studio-kits/v1/session-settings	application_credential_secret	String	optional
+request	PUT /studio-kits/v1/session-settings	settings	Value	required
 request	PUT /studio-organizations/v1/access-config	document	Value	required
 request	PUT /studio-organizations/v1/access-config	expected_version	i64	required
 request	PUT /studio-organizations/v1/access-grants	role_key	String	required
@@ -1671,6 +1675,7 @@ request	PUT /studio-usage/v1/prices	models.output_per_mtok	f64	required
 request	PUT /studio-usage/v1/prices	models.provider	String	required
 request	PUT /studio-usage/v1/prices	session	{}	optional
 request	PUT /studio-usage/v1/prices	session.cpu_core_hour	f64	optional
+request	PUT /studio-usage/v1/prices	session.gpu_hour	f64	optional
 request	PUT /studio-usage/v1/prices	session.memory_gib_hour	f64	optional
 request	PUT /studio-user/v1/capacity/allocations	hours	f64	optional
 request	PUT /studio-user/v1/capacity/allocations	organization_id	String	required
@@ -6255,6 +6260,8 @@ response	GET /studio-kits/v1/projects/{}/repositories	items.kind	String	always
 response	GET /studio-kits/v1/projects/{}/repositories	items.label	String	always
 response	GET /studio-kits/v1/projects/{}/repositories	items.repository_id	String	always
 response	GET /studio-kits/v1/projects/{}/repositories	total	u32	always
+response	GET /studio-kits/v1/session-settings	credential_set	bool	always
+response	GET /studio-kits/v1/session-settings	settings	Value	optional
 response	GET /studio-llm/v1/client-config	developer_message_settings	String	always
 response	GET /studio-llm/v1/client-config	model	String	optional
 response	GET /studio-llm/v1/client-config	provider	String	optional
@@ -7299,27 +7306,36 @@ response	GET /studio-session/v1/desktop-sessions	items.workspace_id	Uuid	always
 response	GET /studio-session/v1/desktop-sessions	total	u32	always
 response	GET /studio-session/v1/sessions	items	Vec<{}>	always
 response	GET /studio-session/v1/sessions	items.created_at_epoch_secs	u64	always
+response	GET /studio-session/v1/sessions	items.driver	String	always
 response	GET /studio-session/v1/sessions	items.id	Uuid	always
 response	GET /studio-session/v1/sessions	items.ide	{}	optional
 response	GET /studio-session/v1/sessions	items.ide.capabilities	Vec<String>	optional
 response	GET /studio-session/v1/sessions	items.ide.id	String	optional
 response	GET /studio-session/v1/sessions	items.ide.label	String	optional
+response	GET /studio-session/v1/sessions	items.last_seen_epoch_secs	u64	optional
 response	GET /studio-session/v1/sessions	items.ready_run_id	String	optional
+response	GET /studio-session/v1/sessions	items.size	String	optional
 response	GET /studio-session/v1/sessions	items.sources	Vec<String>	always
+response	GET /studio-session/v1/sessions	items.stage	String	optional
 response	GET /studio-session/v1/sessions	items.state	String	always
 response	GET /studio-session/v1/sessions	items.url	String	always
 response	GET /studio-session/v1/sessions	items.workspace_id	Uuid	always
 response	GET /studio-session/v1/sessions/{}	created_at_epoch_secs	u64	always
+response	GET /studio-session/v1/sessions/{}	driver	String	always
 response	GET /studio-session/v1/sessions/{}	id	Uuid	always
 response	GET /studio-session/v1/sessions/{}	ide	{}	optional
 response	GET /studio-session/v1/sessions/{}	ide.capabilities	Vec<String>	optional
 response	GET /studio-session/v1/sessions/{}	ide.id	String	optional
 response	GET /studio-session/v1/sessions/{}	ide.label	String	optional
+response	GET /studio-session/v1/sessions/{}	last_seen_epoch_secs	u64	optional
 response	GET /studio-session/v1/sessions/{}	ready_run_id	String	optional
+response	GET /studio-session/v1/sessions/{}	size	String	optional
 response	GET /studio-session/v1/sessions/{}	sources	Vec<String>	always
+response	GET /studio-session/v1/sessions/{}	stage	String	optional
 response	GET /studio-session/v1/sessions/{}	state	String	always
 response	GET /studio-session/v1/sessions/{}	url	String	always
 response	GET /studio-session/v1/sessions/{}	workspace_id	Uuid	always
+response	GET /studio-session/v1/workspaces/{}/sizes	items	Vec<Value>	always
 response	GET /studio-spec-graph/v1/calibration	answer	Value	always
 response	GET /studio-spec-graph/v1/findings	dismissed	u32	always
 response	GET /studio-spec-graph/v1/findings	items	Vec<Value>	always
@@ -7592,6 +7608,7 @@ response	GET /studio-usage/v1/prices	models.output_per_mtok	f64	always
 response	GET /studio-usage/v1/prices	models.provider	String	always
 response	GET /studio-usage/v1/prices	session	{}	optional
 response	GET /studio-usage/v1/prices	session.cpu_core_hour	f64	optional
+response	GET /studio-usage/v1/prices	session.gpu_hour	f64	optional
 response	GET /studio-usage/v1/prices	session.memory_gib_hour	f64	optional
 response	GET /studio-user/v1/capacity	items	Vec<{}>	always
 response	GET /studio-user/v1/capacity	items.allocated_hours	f64	always
@@ -10786,13 +10803,17 @@ response	POST /studio-session/v1/desktop-sessions	member_id	String	always
 response	POST /studio-session/v1/desktop-sessions	started_at_epoch_secs	u64	always
 response	POST /studio-session/v1/desktop-sessions	workspace_id	Uuid	always
 response	POST /studio-session/v1/sessions	created_at_epoch_secs	u64	always
+response	POST /studio-session/v1/sessions	driver	String	always
 response	POST /studio-session/v1/sessions	id	Uuid	always
 response	POST /studio-session/v1/sessions	ide	{}	optional
 response	POST /studio-session/v1/sessions	ide.capabilities	Vec<String>	optional
 response	POST /studio-session/v1/sessions	ide.id	String	optional
 response	POST /studio-session/v1/sessions	ide.label	String	optional
+response	POST /studio-session/v1/sessions	last_seen_epoch_secs	u64	optional
 response	POST /studio-session/v1/sessions	ready_run_id	String	optional
+response	POST /studio-session/v1/sessions	size	String	optional
 response	POST /studio-session/v1/sessions	sources	Vec<String>	always
+response	POST /studio-session/v1/sessions	stage	String	optional
 response	POST /studio-session/v1/sessions	state	String	always
 response	POST /studio-session/v1/sessions	url	String	always
 response	POST /studio-session/v1/sessions	workspace_id	Uuid	always
@@ -11918,6 +11939,8 @@ response	PUT /studio-kits/v1/project-phase	phase_owner	String	optional
 response	PUT /studio-kits/v1/project-phase	phase_since	String	optional
 response	PUT /studio-kits/v1/project-phase	project_id	String	always
 response	PUT /studio-kits/v1/project-phase	states	Vec<String>	always
+response	PUT /studio-kits/v1/session-settings	credential_set	bool	always
+response	PUT /studio-kits/v1/session-settings	settings	Value	optional
 response	PUT /studio-organizations/v1/access-config	document	Value	always
 response	PUT /studio-organizations/v1/access-config	version	i64	always
 response	PUT /studio-organizations/v1/access-grants	id	String	always
@@ -12338,6 +12361,7 @@ response	PUT /studio-usage/v1/prices	models.output_per_mtok	f64	always
 response	PUT /studio-usage/v1/prices	models.provider	String	always
 response	PUT /studio-usage/v1/prices	session	{}	optional
 response	PUT /studio-usage/v1/prices	session.cpu_core_hour	f64	optional
+response	PUT /studio-usage/v1/prices	session.gpu_hour	f64	optional
 response	PUT /studio-usage/v1/prices	session.memory_gib_hour	f64	optional
 response	PUT /studio-user/v1/me/avatar	avatar_url	String	optional
 response	PUT /studio-user/v1/me/avatar	created_at_epoch_ms	i64	always
@@ -12676,6 +12700,7 @@ route	GET /studio-kits/v1/project-phase
 route	GET /studio-kits/v1/project-phases
 route	GET /studio-kits/v1/projects/{}/installations
 route	GET /studio-kits/v1/projects/{}/repositories
+route	GET /studio-kits/v1/session-settings
 route	GET /studio-llm/v1/client-config
 route	GET /studio-llm/v1/keys
 route	GET /studio-llm/v1/models
@@ -12740,6 +12765,7 @@ route	GET /studio-scheduler/v1/schedules/{}
 route	GET /studio-session/v1/desktop-sessions
 route	GET /studio-session/v1/sessions
 route	GET /studio-session/v1/sessions/{}
+route	GET /studio-session/v1/workspaces/{}/sizes
 route	GET /studio-spec-graph/v1/calibration
 route	GET /studio-spec-graph/v1/findings
 route	GET /studio-spec-graph/v1/graph/neighbors
@@ -13069,6 +13095,7 @@ route	PUT /studio-kits/v1/mna/risks/{}
 route	PUT /studio-kits/v1/organization-kits/{}
 route	PUT /studio-kits/v1/project-kits/{}
 route	PUT /studio-kits/v1/project-phase
+route	PUT /studio-kits/v1/session-settings
 route	PUT /studio-organizations/v1/access-config
 route	PUT /studio-organizations/v1/access-grants
 route	PUT /studio-organizations/v1/ci

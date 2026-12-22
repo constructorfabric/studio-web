@@ -114,6 +114,7 @@ mna-kit = { path = "../../kits/mna/backend" }
 # The installation's own Git (ADR-0090 §1): the Gitea driver and Git spaces.
 gitea-kit = { path = "../../kits/gitea/backend" }
 vendor-code-kit = { path = "../../kits/vendor-code/backend" }
+vm-sessions-kit = { path = "../../kits/vm-sessions/backend" }
 # studio-llm-proxy and the model providers' drivers.
 assistant-kit = { path = "../../kits/assistant/backend" }
 # What moved in an organization's repositories (studio-insight).

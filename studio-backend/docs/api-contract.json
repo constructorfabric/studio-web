@@ -4037,6 +4037,22 @@
     },
     {
       "method": "GET",
+      "path": "/studio-kits/v1/session-settings",
+      "operation_id": "studio_kits.get_session_settings",
+      "tag": "StudioKits",
+      "summary": "Read virtual machine settings",
+      "authenticated": true,
+      "responses": [
+        "View"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-llm/v1/client-config",
       "operation_id": "studio_llm.client_config",
       "tag": "StudioLlm",
@@ -5034,6 +5050,22 @@
       "authenticated": true,
       "responses": [
         "SessionDto"
+      ],
+      "errors": [
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-session/v1/workspaces/{id}/sizes",
+      "operation_id": "studio_session.list_session_sizes",
+      "tag": "StudioSessions",
+      "summary": "Session sizes available in a workspace",
+      "authenticated": true,
+      "responses": [
+        "SessionSizesDto"
       ],
       "errors": [
         "401",
@@ -10691,6 +10723,24 @@
         "401",
         "403",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/session-settings",
+      "operation_id": "studio_kits.update_session_settings",
+      "tag": "StudioKits",
+      "summary": "Replace virtual machine settings",
+      "authenticated": true,
+      "request": "Update",
+      "responses": [
+        "View"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "500"
       ]
     },
