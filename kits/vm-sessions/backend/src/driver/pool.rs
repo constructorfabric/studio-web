@@ -67,7 +67,7 @@ impl Driver {
                 "guest enrollment failed"
             );
             self.vault
-                .write(&key(machine.launch), record, false)
+                .create(machine.launch, serde_json::to_vec(record)?)
                 .await?;
             Ok(())
         }
@@ -120,8 +120,8 @@ impl Driver {
     }
 
     async fn maintain(&self, runtime: &'static IdeRuntime) -> Result<bool> {
-        let stored: Option<Stored> = self.vault.read(CONFIG).await?;
-        let changed = stored.is_none_or(|s| json!(s.settings) != json!(self.settings));
+        let stored = self.vault.settings().await?;
+        let changed = stored.is_none_or(|s| s != json!(self.settings));
         for (id, size) in &self.settings.sizes {
             let target = if changed { 0 } else { usize::from(size.warm) };
             let snapshot = {

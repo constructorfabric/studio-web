@@ -217,6 +217,8 @@ pub trait ProjectAccess: Send + Sync + 'static {
 
 /// What a kit's function is started with.
 pub struct KitHost {
+    /// Platform settings with a write-only credential, scoped by the host.
+    pub settings: Option<Arc<dyn crate::session::SettingsStore>>,
     /// The kit's state where it acts.
     pub objects: Arc<dyn KitObjects>,
     /// Whether the caller reaches a project.

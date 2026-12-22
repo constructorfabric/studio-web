@@ -95,7 +95,16 @@ impl Gear for StudioSessionGear {
         // boot with sessions unavailable instead.
         let mut selected = None;
         for factory in inventory::iter::<super::driver::DriverRegistration> {
-            match factory.0.configured(&ctx.client_hub(), runtime).await {
+            if !studio_kit_ports::composition::kit_on(factory.1) {
+                continue;
+            }
+            let storage = Arc::new(crate::kit_storage::Store::new(ctx.client_hub(), factory.1));
+            let configured = async {
+                let config = storage.driver_config().await?;
+                factory.0.configured(storage, config, runtime).await
+            }
+            .await;
+            match configured {
                 Ok(None) => {}
                 Ok(Some(pair)) if selected.is_none() => selected = Some(pair),
                 Ok(Some(_)) | Err(_) => {

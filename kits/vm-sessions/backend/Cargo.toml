@@ -11,7 +11,6 @@ anyhow = "1"
 async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
-credstore-sdk = { package = "cf-gears-credstore-sdk", version = "=0.2.27" }
 inventory = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 ring = "0.17"
