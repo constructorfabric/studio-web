@@ -982,7 +982,7 @@ impl SessionService {
         let runtime = crate::ide_runtime::resolve(self.cfg.ide.as_deref())?;
         let owner = (self.driver.per_person()
             || !runtime.can(crate::ide_runtime::Capability::SharedSession))
-            .then(|| ctx.subject_id().to_string());
+        .then(|| ctx.subject_id().to_string());
         // Until this create has reused or launched: a second one for the same
         // session waits here, then finds this one's session (`launching`).
         let launch_lock = self.launch_lock(session_id_for_owner(workspace_id, owner.as_deref()));
