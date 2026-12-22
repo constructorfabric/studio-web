@@ -3195,7 +3195,7 @@ mod kit_runtime_tests {
         for (token, kit) in [
             (None, None),
             (Some("a-token"), None),
-            (Some("a-token"), Some("project-lifecycle-phase")),
+            (Some("a-token"), Some("fx-notes-phase")),
         ] {
             let refused = GearIdentityPending.admit(token, kit).await.unwrap_err();
             assert_eq!(refused.status_code(), 403);
@@ -3208,6 +3208,7 @@ mod kit_runtime_tests {
 #[cfg(test)]
 mod icon_tests {
     use super::*;
+    use crate::kit_registry::testing::{NOTES, SHARED, fake_kits};
 
     fn bundles() -> KitBundles {
         KitBundles::new(Vec::new(), b"a key of sixteen bytes or more".to_vec())
@@ -3215,19 +3216,21 @@ mod icon_tests {
 
     #[test]
     fn the_catalogue_entry_carries_the_kits_icon() {
+        let _kits = fake_kits();
         let kit = super::super::service::builtin_catalogue()
             .into_iter()
-            .find(|k| k.slug == "project-tests")
+            .find(|k| k.slug == NOTES)
             .unwrap();
         let dto = kit_dto(&super::super::contents::describe(kit), &bundles(), None);
-        assert_eq!(dto.icon.as_deref(), Some("lucide:flask-conical"));
+        assert_eq!(dto.icon.as_deref(), Some("lucide:notebook"));
         assert_eq!(dto.icon_url, None, "a lucide icon is drawn by the shell");
         let json = serde_json::to_value(&dto).unwrap();
-        assert_eq!(json["icon"], "lucide:flask-conical");
+        assert_eq!(json["icon"], "lucide:notebook");
     }
 
     #[test]
     fn a_described_kit_carries_its_icon_and_where_a_bundled_one_is_served() {
+        let _kits = fake_kits();
         let org = Uuid::new_v4();
         let b = bundles();
         let mut kit = super::super::service::builtin_catalogue().remove(0);
@@ -3254,8 +3257,9 @@ mod icon_tests {
 
     #[test]
     fn an_installed_kit_starts_without_an_icon_until_its_entry_is_found() {
+        let _kits = fake_kits();
         let dto: InstalledKitDto = InstalledKit {
-            kit_slug: "project-tests".into(),
+            kit_slug: NOTES.into(),
             version: "1".into(),
             shelf: "builtin".into(),
             kind: super::super::installed::KIND_BASE,
@@ -3288,23 +3292,25 @@ mod icon_tests {
     /// the installed list and in the library alike.
     #[test]
     fn a_switched_off_kit_is_not_available_in_the_deployment() {
-        let off: std::collections::BTreeSet<String> = crate::composition::known_kits()
+        let _kits = fake_kits();
+        // Every kit but one no other kit requires.
+        let on: std::collections::BTreeSet<String> = crate::composition::known_kits()
             .into_iter()
-            .filter(|k| k != "project-tests")
+            .filter(|k| k != SHARED)
             .collect();
-        crate::composition::with(crate::composition::Composition::Only(off), || {
-            assert!(!installed("project-tests").available_in_deployment);
-            assert!(installed("project-lifecycle").available_in_deployment);
+        crate::composition::with(crate::composition::Composition::Only(on), || {
+            assert!(!installed(SHARED).available_in_deployment);
+            assert!(installed(NOTES).available_in_deployment);
             let library: Vec<KitDto> = super::super::service::builtin_catalogue()
                 .into_iter()
                 .map(KitDto::from)
                 .collect();
-            let tests = library.iter().find(|k| k.slug == "project-tests").unwrap();
-            assert!(!tests.available_in_deployment);
+            let shared = library.iter().find(|k| k.slug == SHARED).unwrap();
+            assert!(!shared.available_in_deployment);
             assert!(
                 library
                     .iter()
-                    .filter(|k| k.slug != "project-tests")
+                    .filter(|k| k.slug != SHARED)
                     .all(|k| k.available_in_deployment)
             );
             // A kit this build does not link (an official or an

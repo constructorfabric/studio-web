@@ -4,16 +4,17 @@ use crate::kit_registry::manifest::{contents_of, read_kit_json};
 use crate::kit_registry::service::{
     KitDescriptor, SHELF_ORGANIZATION, builtin_catalogue, official_catalogue,
 };
+use crate::kit_registry::testing::{BOARD, DEAL, NOTES, fake_kits};
 
 fn kind(detail: &KitDetail) -> (&'static str, Vec<&'static str>) {
     let KitKind { kind, brings } = kind_of(detail);
     (kind, brings)
 }
 
-#[test]
-fn every_built_in_kit_is_built_on_the_gears() {
-    // A built-in kit's screens ship in Studio's portal and its data is the
-    // gears': `gears`, plus `model` where its kit.json brings types or fields.
+/// Every built-in kit's kind, checked: a built-in kit's screens ship in
+/// Studio's portal and its data is the gears': `gears`, plus `model` where
+/// its kit.json brings types or fields.
+fn built_in_kinds() -> Vec<(String, Vec<&'static str>)> {
     let mut seen = Vec::new();
     for kit in builtin_catalogue() {
         let slug = kit.slug.clone();
@@ -31,17 +32,29 @@ fn every_built_in_kit_is_built_on_the_gears() {
         assert_eq!(brings.contains(&KIND_MODEL), has_model, "{slug}");
         seen.push((slug, brings));
     }
-    // The ones with types of their own say so.
+    seen
+}
+
+/// On the kits this build links, naming none.
+#[test]
+fn every_built_in_kit_is_built_on_the_gears() {
+    assert!(!built_in_kinds().is_empty());
+}
+
+#[test]
+fn a_built_in_kit_with_types_of_its_own_says_so() {
+    let _kits = fake_kits();
+    let seen = built_in_kinds();
     let brings = |slug: &str| {
         seen.iter()
             .find(|(s, _)| s == slug)
             .map(|(_, b)| b.clone())
             .unwrap()
     };
-    assert_eq!(brings("project-lifecycle"), [KIND_GEARS, KIND_MODEL]);
+    assert_eq!(brings(NOTES), [KIND_GEARS, KIND_MODEL]);
     // Its subtype of Project (ADR-0073).
-    assert_eq!(brings("constructor-research"), [KIND_GEARS, KIND_MODEL]);
-    assert_eq!(brings("studio-api-docs"), [KIND_GEARS]);
+    assert_eq!(brings(DEAL), [KIND_GEARS, KIND_MODEL]);
+    assert_eq!(brings(BOARD), [KIND_GEARS]);
 }
 
 #[test]

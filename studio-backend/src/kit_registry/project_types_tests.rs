@@ -22,6 +22,7 @@ use crate::kit_registry::manifest::KIT_JSON;
 use crate::kit_registry::models::FixedModels;
 use crate::kit_registry::service::{builtin_catalogue, official_catalogue};
 use crate::kit_registry::shelf::{Fetched, KitSourceReader, SourceInput};
+use crate::kit_registry::testing::{DEAL, GLASS, fake_kits};
 use crate::organizations::project_create::{Plan, store_typed_project_object};
 
 const ORG: Uuid = Uuid::from_u128(0xc31d);
@@ -194,6 +195,7 @@ fn plan() -> Plan {
 
 #[tokio::test]
 async fn an_organizations_kit_from_its_shelf_becomes_a_project_type_and_types_the_project() {
+    let _kits = fake_kits();
     let (installer, repo, model) = setup(deals("/projects/sources", &["prd"]));
     let admin = caller(ADMIN, ORG);
     installer
@@ -213,14 +215,7 @@ async fn an_organizations_kit_from_its_shelf_becomes_a_project_type_and_types_th
     let types = installer.project_types(ORG).await.unwrap();
     assert_eq!(
         slugs(&types),
-        [
-            "gears-project",
-            "constructor-research",
-            "mna",
-            "vendor-code",
-            "vendor-code",
-            "deals"
-        ],
+        [DEAL, GLASS, GLASS, "deals"],
         "the built-in types, then the organization's own"
     );
     let own = types.iter().find(|t| t.manifest.slug == "deals").unwrap();
@@ -287,10 +282,10 @@ async fn an_organizations_kit_from_its_shelf_becomes_a_project_type_and_types_th
     );
 }
 
-const VENDOR_CODE_GTS: &str =
-    "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~";
-const EXISTING_PRODUCT_GTS: &str =
-    "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.existing_product.v1~";
+/// The fake Glasshouse kit's two project types.
+const GLASS_GTS: &str = "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_glass.project.v1~";
+const EXISTING_GLASS_GTS: &str =
+    "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_glass.fx_glass_existing.v1~";
 
 /// The names of `kit`'s types among `types`, in order.
 fn names_of(types: &[OrgProjectType], kit: &str) -> Vec<String> {
@@ -301,32 +296,32 @@ fn names_of(types: &[OrgProjectType], kit: &str) -> Vec<String> {
         .collect()
 }
 
-/// Glasshouse's Vendor code kit declares two project types (ADR-0073
-/// Amendments 3 and 4), both offered to every organization: "Work on vendor
-/// code" and "Existing product", a project on the organization's existing
-/// repositories. Sharing a project's code is not a type's: it is the vendor
-/// organization's.
+/// A built-in kit may declare two project types (ADR-0073 Amendments 3 and
+/// 4), both offered to every organization: the fake Glasshouse kit's "Work on
+/// glass" and "Existing glass", a project on the organization's existing
+/// repositories.
 #[tokio::test]
-async fn vendor_codes_two_project_types_are_offered_to_every_organization() {
+async fn a_built_in_kit_s_two_project_types_are_offered_to_every_organization() {
+    let _kits = fake_kits();
     let (installer, ..) = setup(deals("/projects/sources", &["prd"]));
     for org in [ORG, Uuid::from_u128(0xc0de)] {
         assert_eq!(
-            names_of(&installer.project_types(org).await.unwrap(), "vendor-code"),
-            ["Work on vendor code", "Existing product"]
+            names_of(&installer.project_types(org).await.unwrap(), GLASS),
+            ["Work on glass", "Existing glass"]
         );
         let first = installer
-            .project_type(org, "vendor-code", None)
+            .project_type(org, GLASS, None)
             .await
             .unwrap()
-            .expect("Work on vendor code");
-        assert_eq!(first.subtype.gts, VENDOR_CODE_GTS);
+            .expect("Work on glass");
+        assert_eq!(first.subtype.gts, GLASS_GTS);
         assert_eq!(first.shelf, "builtin");
         let product = installer
-            .project_type(org, "vendor-code", Some(EXISTING_PRODUCT_GTS))
+            .project_type(org, GLASS, Some(EXISTING_GLASS_GTS))
             .await
             .unwrap()
-            .expect("Existing product");
-        assert_eq!(product.subtype.name, "Existing product");
+            .expect("Existing glass");
+        assert_eq!(product.subtype.name, "Existing glass");
         assert_eq!(product.shelf, "builtin");
         // A plain create: no repository asked for; connecting the
         // product's repositories is the first thing after it.
@@ -341,12 +336,12 @@ async fn vendor_codes_two_project_types_are_offered_to_every_organization() {
             &run_in_project(),
             PROJECT,
             ORG,
-            "vendor-code",
-            Some(EXISTING_PRODUCT_GTS),
+            GLASS,
+            Some(EXISTING_GLASS_GTS),
         )
         .await
         .unwrap();
-    assert_eq!(installed.kit_slug, "vendor-code");
+    assert_eq!(installed.kit_slug, GLASS);
 }
 
 /// An organization's own kit with two project types (ADR-0073 Amendment 3):
@@ -406,7 +401,7 @@ async fn an_organizations_kit_may_declare_two_project_types() {
     // A type the kit does not declare is none of the organization's.
     assert!(
         installer
-            .project_type(ORG, "deals", Some(VENDOR_CODE_GTS))
+            .project_type(ORG, "deals", Some(GLASS_GTS))
             .await
             .unwrap()
             .is_none()

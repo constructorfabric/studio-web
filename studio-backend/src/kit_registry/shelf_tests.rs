@@ -1,11 +1,15 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use super::*;
 use crate::kit_registry::installed::{
     InstalledDocument, InstalledKit, InstalledStore, KitAuthority, KitInstaller, Refusal,
 };
+use crate::kit_registry::manifest::STRATEGY_CONTRACTS;
 use crate::kit_registry::service::{builtin_catalogue, official_catalogue};
+use crate::kit_registry::testing::{
+    FakeKitSet, KitSetReset, NOTES, SHELF_ONE, fake_kits, use_kit_set,
+};
 
 const ORG: Uuid = Uuid::from_u128(0xc31d);
 const OTHER_ORG: Uuid = Uuid::from_u128(0xc31e);
@@ -238,11 +242,12 @@ async fn a_preview_keeps_nothing() {
 
 #[tokio::test]
 async fn a_shelf_kit_may_not_shadow_the_library() {
-    let (installer, _) = setup("sdlc");
+    let _kits = fake_kits();
+    let (installer, _) = setup(SHELF_ONE);
     let admin = caller(ADMIN, ORG);
     assert!(matches!(
         installer.add_shelf_kit(&admin, ORG, source()).await,
-        Err(Refusal::SlugTaken(slug)) if slug == "sdlc"
+        Err(Refusal::SlugTaken(slug)) if slug == SHELF_ONE
     ));
 }
 
@@ -362,37 +367,112 @@ async fn refreshing_the_shelf_keeps_the_installed_manifest_until_upgrade() {
     ));
 }
 
+/// The pipeline kit whose gear matches run a service strategy: a built-in
+/// kit an organization asks for, its strategy run by a service.
+const PIPELINE: &str = "fx-match";
+
+/// A base kit whose strategy Studio runs itself, with no service.
+const MAPPING: &str = "fx-map";
+
+const MAPPING_JSON: &str = r#"{
+  "manifest_version": "1",
+  "slug": "fx-map",
+  "version": "0.1.0",
+  "name": "Map",
+  "description": "A fixture kit whose assembly strategy Studio runs itself.",
+  "publisher": "Fixture",
+  "levels": ["organization", "project"],
+  "assembly_strategy": { "id": "fx_map", "name": "Map", "description": "Maps what is asked to what exists." }
+}"#;
+
+/// The standard Studio edition with [`MAPPING`] by default and
+/// [`PIPELINE`] as an option.
+const STUDIO_WITH_STRATEGIES: &str = r#"{
+  "edition": "studio",
+  "kits": {
+    "required": [],
+    "default": ["fx-notes", "fx-board", "fx-shared", "fx-guard", "fx-docs", "fx-map"],
+    "optional": ["fx-tools", "fx-deal", "fx-match"]
+  }
+}"#;
+
+/// The standard fake kits with [`PIPELINE`] and [`MAPPING`]. The pipeline's
+/// `kit.json` names the contract Studio speaks, [`STRATEGY_CONTRACTS`].
+static STRATEGY_KITS: LazyLock<FakeKitSet> = LazyLock::new(|| {
+    let pipeline: &'static str = Box::leak(
+        format!(
+            r#"{{
+  "manifest_version": "1",
+  "slug": "fx-match",
+  "version": "0.1.0",
+  "name": "Match",
+  "description": "A fixture kit whose gear matches run a service strategy.",
+  "publisher": "Fixture",
+  "levels": ["organization", "project"],
+  "assembly_strategy": {{ "id": "fx_match", "name": "Match", "service": {{ "contract": "{}" }} }}
+}}"#,
+            STRATEGY_CONTRACTS[0]
+        )
+        .into_boxed_str(),
+    );
+    let standard = FakeKitSet::standard();
+    let mut manifests: Vec<&'static str> = standard.index.iter().map(|(_, body)| *body).collect();
+    manifests.extend([pipeline, MAPPING_JSON]);
+    let editions: Vec<(&'static str, &'static str)> = standard
+        .editions
+        .iter()
+        .map(|&(edition, body)| {
+            if edition == crate::composition::EDITION_STUDIO {
+                (edition, STUDIO_WITH_STRATEGIES)
+            } else {
+                (edition, body)
+            }
+        })
+        .collect();
+    FakeKitSet::new(&manifests, &standard.gears, &editions)
+        .with_official(standard.official, standard.official_copies)
+});
+
+fn strategy_kits() -> KitSetReset {
+    use_kit_set(&STRATEGY_KITS)
+}
+
+/// An organization's kit whose strategy a service runs, speaking the
+/// contract Studio speaks, `requires` as given.
+fn service_strategy_kit(requires: &str) -> String {
+    format!(
+        r#"{{"slug": "acme-matcher", "name": "Acme",
+        "levels": ["organization", "project"]{requires},
+        "assembly_strategy": {{"id": "acme_matcher", "name": "Acme matcher",
+            "service": {{"contract": "{}"}}}}}}"#,
+        STRATEGY_CONTRACTS[0]
+    )
+}
+
 /// ADR-0074, amendment: an organization's own kit provides an assembly
 /// strategy run by a service; the shelf checks the section when the kit is
 /// added, and the strategies read where the kit applies include it.
 #[tokio::test]
 async fn an_organization_kit_provides_a_service_strategy() {
     use crate::kit_registry::port::KitPresence;
+    let _kits = strategy_kits();
     let (installer, repo) = setup("acme-matcher");
     let admin = caller(ADMIN, ORG);
-    // Without `requires: gears-matcher` the section does not check.
-    *repo.body.lock().unwrap() = r#"{"slug": "acme-matcher", "name": "Acme",
-        "levels": ["organization", "project"],
-        "assembly_strategy": {"id": "acme_matcher", "name": "Acme matcher",
-            "service": {"contract": "gears-matcher/v1"}}}"#
-        .into();
+    // Without requiring the pipeline kit the section does not check.
+    *repo.body.lock().unwrap() = service_strategy_kit("");
     assert!(
         installer
             .add_shelf_kit(&admin, ORG, source())
             .await
             .is_err()
     );
-    *repo.body.lock().unwrap() = r#"{"slug": "acme-matcher", "name": "Acme",
-        "levels": ["organization", "project"], "requires": ["gears-matcher"],
-        "assembly_strategy": {"id": "acme_matcher", "name": "Acme matcher",
-            "service": {"contract": "gears-matcher/v1"}}}"#
-        .into();
+    *repo.body.lock().unwrap() = service_strategy_kit(r#", "requires": ["fx-match"]"#);
     installer
         .add_shelf_kit(&admin, ORG, source())
         .await
         .unwrap();
     installer
-        .install_for_organization(&admin, ORG, "gears-matcher", None)
+        .install_for_organization(&admin, ORG, PIPELINE, None)
         .await
         .unwrap();
     installer
@@ -400,6 +480,13 @@ async fn an_organization_kit_provides_a_service_strategy() {
         .await
         .unwrap();
     let presence = crate::kit_registry::port::InstalledKits::new(Arc::new(installer));
+    // The base kit applies by default.
+    assert!(
+        presence
+            .applies(&caller(MEMBER, ORG), ORG, MAPPING)
+            .await
+            .unwrap()
+    );
     let ids: Vec<(String, Option<String>)> = presence
         .strategies(&caller(MEMBER, ORG), ORG)
         .await
@@ -407,15 +494,14 @@ async fn an_organization_kit_provides_a_service_strategy() {
         .into_iter()
         .map(|p| (p.id, p.service))
         .collect();
+    let contract = Some(STRATEGY_CONTRACTS[0].to_owned());
     assert!(
-        ids.contains(&("acme_matcher".into(), Some("gears-matcher/v1".into()))),
+        ids.contains(&("acme_matcher".into(), contract.clone())),
         "{ids:?}"
     );
-    assert!(
-        ids.contains(&("gears_matcher".into(), Some("gears-matcher/v1".into()))),
-        "{ids:?}"
-    );
-    assert!(ids.contains(&("spec_mapping".into(), None)), "{ids:?}");
+    assert!(ids.contains(&("fx_match".into(), contract)), "{ids:?}");
+    // A base kit's own, which Studio runs.
+    assert!(ids.contains(&("fx_map".into(), None)), "{ids:?}");
 }
 
 fn manifest_with(slug: &str, extra: &str) -> String {
@@ -634,6 +720,7 @@ async fn a_studio_range_that_does_not_read_is_refused() {
 /// of them. A refresh is not an addition.
 #[tokio::test]
 async fn the_platform_shelf_may_not_take_an_organizations_slug() {
+    let _kits = fake_kits();
     let (installer, repo) = setup("ops");
     let platform_admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
     for org in [ORG, OTHER_ORG] {
@@ -671,7 +758,7 @@ async fn the_platform_shelf_may_not_take_an_organizations_slug() {
         .await
         .unwrap();
     // A built-in or official kit's slug is refused as before.
-    for taken in ["project-tests", "sdlc"] {
+    for taken in [NOTES, SHELF_ONE] {
         *repo.body.lock().unwrap() = manifest(taken);
         assert!(matches!(
             installer.add_platform_shelf_kit(&platform_admin, source()).await,
@@ -850,20 +937,21 @@ async fn a_platform_kit_runs_gears_and_the_preview_shows_them() {
 }
 
 /// ADR-0077 §6: a kit gear's tools are served beside Studio's own, so one
-/// may not take a name a built-in kit claims (`project_phase_set` is the
-/// Project lifecycle kit's).
+/// may not take a name a built-in kit claims (`fx_note_write` is the fake
+/// Notes kit's).
 #[tokio::test]
 async fn a_kit_gear_serving_a_tool_a_built_in_kit_claims_is_refused() {
+    let _kits = fake_kits();
     let (installer, repo) = setup("phase");
     *repo.body.lock().unwrap() =
-        manifest_running("phase", "kit-phase").replace("kit_phase_set", "project_phase_set");
+        manifest_running("phase", "kit-phase").replace("kit_phase_set", "fx_note_write");
     let platform_admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
     match installer
         .preview_platform_shelf_kit(&platform_admin, source())
         .await
     {
         Err(Refusal::ModelConflict(why)) => assert!(
-            why.contains("`project_phase_set`") && why.contains("`project-lifecycle`"),
+            why.contains("`fx_note_write`") && why.contains("`fx-notes`"),
             "{why}"
         ),
         other => panic!("{other:?}"),

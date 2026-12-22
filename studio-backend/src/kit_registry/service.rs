@@ -1091,20 +1091,24 @@ mod tests {
         normalize_scope, normalize_slug, normalize_version, official_catalogue, parse_catalogue,
         reconciliation_targets, record_outcome, upgrade_installation, upsert_materialization,
     };
+    use crate::kit_registry::testing::{SHELF_ONE, SHELF_TWO, STANDARD, fake_kits};
 
+    /// The official catalogue is the shelf Studio ships, in its order, each
+    /// kit at its canonical Git repository.
     #[test]
     fn official_catalogue_uses_the_canonical_git_kits() {
+        let _kits = fake_kits();
         let kits = official_catalogue();
         assert_eq!(kits.len(), 2);
-        assert_eq!(kits[0].slug, "sdlc");
+        assert_eq!(kits[0].slug, SHELF_ONE);
         assert_eq!(
             kits[0].repository_url,
-            "https://github.com/constructorfabric/studio-kit-sdlc"
+            "https://github.com/example/fx-shelf-one"
         );
-        assert_eq!(kits[1].slug, "compete");
+        assert_eq!(kits[1].slug, SHELF_TWO);
         assert_eq!(
             kits[1].repository_url,
-            "https://github.com/constructorfabric/studio-kits-pm"
+            "https://github.com/example/fx-shelf-two"
         );
     }
 
@@ -1144,8 +1148,9 @@ mod tests {
 
     #[test]
     fn a_deployment_names_its_own_kits() {
+        let _kits = fake_kits();
         let kits = parse_catalogue(
-            r#"[{"slug": "sdlc", "name": "Delivery", "repository_url": "https://github.com/constructorfabric/studio-kit-sdlc.git",
+            r#"[{"slug": "fx-shelf-one", "name": "Delivery", "repository_url": "https://github.com/example/fx-shelf-one.git",
                  "default_version": "v1.2.0"}]"#,
         )
         .unwrap();
@@ -1163,16 +1168,13 @@ mod tests {
 
     #[test]
     fn a_catalogue_that_does_not_read_is_refused() {
+        let _kits = fake_kits();
         let kit = |slug: &str, url: &str, version: &str| {
             format!(
                 r#"{{"slug": "{slug}", "name": "n", "repository_url": "{url}", "default_version": "{version}"}}"#
             )
         };
-        let ok = kit(
-            "sdlc",
-            "https://github.com/constructorfabric/studio-kit-sdlc",
-            "main",
-        );
+        let ok = kit(SHELF_ONE, "https://github.com/example/fx-shelf-one", "main");
         assert!(parse_catalogue(&format!("[{ok}]")).is_ok());
         assert!(parse_catalogue("{}").is_err());
         assert!(parse_catalogue(&format!("[{ok}, {ok}]")).is_err());
@@ -1188,7 +1190,7 @@ mod tests {
         assert!(
             parse_catalogue(&format!(
                 "[{}]",
-                kit("sdlc", "https://github.com/acme/kit-sdlc", "main")
+                kit(SHELF_ONE, "https://github.com/acme/fx-shelf-one", "main")
             ))
             .is_err()
         );
@@ -1197,40 +1199,20 @@ mod tests {
         assert!(parse_catalogue(&format!("[{}]", kit("ops", "https://x/y", "../main"))).is_err());
     }
 
+    /// The library lists the built-in kits in their `kit.json` files' order.
     #[test]
-    fn the_builtin_kits_are_today_s_tabs_on_their_own_shelf() {
+    fn the_builtin_kits_are_listed_in_the_library_s_order() {
+        let _kits = fake_kits();
         let kits = super::builtin_catalogue();
         let slugs: Vec<&str> = kits.iter().map(|k| k.slug.as_str()).collect();
-        assert_eq!(
-            slugs,
-            [
-                "project-lifecycle",
-                "project-tests",
-                "org-costs",
-                "org-reports",
-                "project-specs",
-                "studio-api-docs",
-                "ide",
-                "components",
-                "delivery",
-                "dependency-map",
-                "project-product",
-                "project-domain-model",
-                "gears-project",
-                "constructor-research",
-                "quotas",
-                "gears-matcher",
-                "spec-mapping",
-                "spec-graph",
-                "mna",
-                "gitea",
-                "vendor-code",
-                "assistant",
-                "insight",
-                "project-git",
-                "audit"
-            ]
-        );
+        assert_eq!(slugs, STANDARD);
+    }
+
+    /// The assembly's check, on the kits this build links: each built-in kit
+    /// is on its own shelf, compiled in, and shadows no official kit.
+    #[test]
+    fn the_builtin_kits_are_on_their_own_shelf() {
+        let kits = super::builtin_catalogue();
         for kit in &kits {
             assert_eq!(kit.shelf, super::SHELF_BUILTIN);
             // Compiled in: nothing for `cfs` to fetch.
@@ -1254,9 +1236,10 @@ mod tests {
 
     #[test]
     fn a_deployment_names_official_kits_only() {
+        let _kits = fake_kits();
         let kit = |shelf: &str| {
             format!(
-                r#"[{{"slug": "sdlc", "name": "n", "repository_url": "https://github.com/constructorfabric/studio-kit-sdlc", "default_version": "main", "shelf": "{shelf}"}}]"#
+                r#"[{{"slug": "fx-shelf-one", "name": "n", "repository_url": "https://github.com/example/fx-shelf-one", "default_version": "main", "shelf": "{shelf}"}}]"#
             )
         };
         assert!(parse_catalogue(&kit("official")).is_ok());
@@ -1266,8 +1249,8 @@ mod tests {
 
     #[test]
     fn request_fields_are_shell_safe_and_bounded() {
-        assert_eq!(normalize_slug("SDLC").unwrap(), "sdlc");
-        assert!(normalize_slug("sdlc; rm").is_err());
+        assert_eq!(normalize_slug("FX-KIT").unwrap(), "fx-kit");
+        assert!(normalize_slug("fx-kit; rm").is_err());
         assert!(normalize_version("\nmain").is_err());
         assert!(normalize_version("--help").is_err());
         assert!(normalize_version("feature/../main").is_err());
@@ -1277,10 +1260,10 @@ mod tests {
     #[test]
     fn a_document_written_before_materializations_upgrades_on_read() {
         let legacy = serde_json::json!({
-            "kit_slug": "sdlc",
+            "kit_slug": "fx-shelf-one",
             "version": "main",
             "source": "github",
-            "repository_url": "https://github.com/constructorfabric/studio-kit-sdlc",
+            "repository_url": "https://github.com/example/fx-shelf-one",
             "install_mode": "copy",
             "status": "installed",
             "requested_by": "user-1",
@@ -1314,10 +1297,10 @@ mod tests {
     #[test]
     fn upgrade_leaves_an_already_migrated_document_alone() {
         let current = serde_json::json!({
-            "kit_slug": "sdlc",
+            "kit_slug": "fx-shelf-one",
             "version": "main",
             "source": "github",
-            "repository_url": "https://github.com/constructorfabric/studio-kit-sdlc",
+            "repository_url": "https://github.com/example/fx-shelf-one",
             "install_mode": "copy",
             "status": "installed",
             "requested_by": "user-1",
@@ -1538,10 +1521,10 @@ b",
         materializations: Vec<KitMaterialization>,
     ) -> KitInstallation {
         KitInstallation {
-            kit_slug: "sdlc".to_owned(),
+            kit_slug: SHELF_ONE.to_owned(),
             version: version.to_owned(),
             source: "github".to_owned(),
-            repository_url: "https://github.com/constructorfabric/studio-kit-sdlc".to_owned(),
+            repository_url: "https://github.com/example/fx-shelf-one".to_owned(),
             shelf_origin: None,
             install_mode: "copy".to_owned(),
             status: "installed".to_owned(),

@@ -3,6 +3,7 @@ use crate::kit_registry::archive::{overlay_of, rendered_from};
 use crate::kit_registry::contents::describe;
 use crate::kit_registry::kind::kind_of;
 use crate::kit_registry::service::{SHELF_BUILTIN, builtin_catalogue, official_catalogue};
+use crate::kit_registry::testing::{BOARD, DEAL, NOTES, SHELF_ONE, fake_kits};
 
 /// `slug`'s rendered kit.gdl; a built-in kit at a fixed version, so the
 /// golden file does not move with every Studio release.
@@ -44,29 +45,34 @@ fn golden(file: &str, actual: &str) {
     );
 }
 
+// The golden files render fake kits (`kit_registry::testing`), so a real
+// kit's change moves none of them.
+
 #[test]
 fn a_built_in_kit_renders_as_its_golden_file() {
-    golden(
-        "constructor-research.kit.gdl",
-        &rendered("constructor-research"),
-    );
+    let _kits = fake_kits();
+    golden("fx-board.kit.gdl", &rendered(BOARD));
 }
 
 #[test]
 fn a_built_in_kit_with_a_model_renders_as_its_golden_file() {
-    golden("project-lifecycle.kit.gdl", &rendered("project-lifecycle"));
+    let _kits = fake_kits();
+    golden("fx-notes.kit.gdl", &rendered(NOTES));
 }
 
 #[test]
 fn a_project_type_renders_with_its_subtype_and_its_own_types() {
-    golden("mna.kit.gdl", &rendered("mna"));
+    let _kits = fake_kits();
+    golden("fx-deal.kit.gdl", &rendered(DEAL));
 }
 
 #[test]
 fn an_official_kit_renders_from_its_cf_studio_kit_toml() {
-    golden("sdlc.kit.gdl", &rendered("sdlc"));
+    let _kits = fake_kits();
+    golden("fx-shelf-one.kit.gdl", &rendered(SHELF_ONE));
 }
 
+/// On the kits this build links and its official shelf, naming none.
 #[test]
 fn every_kit_of_the_library_renders_and_says_from_what() {
     for kit in builtin_catalogue().into_iter().chain(official_catalogue()) {

@@ -130,13 +130,14 @@ pub(super) fn register_edition_route(router: Router, openapi: &dyn OpenApiRegist
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kit_registry::testing::{BOARD, DEAL, DOCS, GLASS, GUARD, fake_kits};
 
     /// The issue's read: Glasshouse lists its required kit with the reason,
     /// its default and optional kits, and what the deployment switched off.
     #[test]
     fn the_edition_lists_its_kits_by_level_with_what_runs() {
-        let dto =
-            edition_dto(composition::EDITION_GLASSHOUSE, &|slug| slug != "org-costs").unwrap();
+        let _kits = fake_kits();
+        let dto = edition_dto(composition::EDITION_GLASSHOUSE, &|slug| slug != BOARD).unwrap();
         assert_eq!(dto.edition, "glasshouse");
         assert_eq!(dto.levels, ["required", "default", "optional"]);
         assert_eq!(dto.total as usize, dto.kits.len());
@@ -146,23 +147,24 @@ mod tests {
                 .unwrap()
                 .guarantees
         );
-        let assistant = &dto.kits[0];
+        let guard = &dto.kits[0];
         assert_eq!(
-            (assistant.slug.as_str(), assistant.level.as_str()),
-            ("assistant", "required")
+            (guard.slug.as_str(), guard.level.as_str()),
+            (GUARD, "required")
         );
-        assert!(assistant.reason.as_deref().is_some_and(|r| !r.is_empty()));
-        assert_eq!(assistant.version_range.as_deref(), Some("^0.1"));
-        assert!(assistant.version.is_some());
+        assert!(guard.reason.as_deref().is_some_and(|r| !r.is_empty()));
+        assert_eq!(guard.version_range.as_deref(), Some("^0.1"));
+        assert_eq!(guard.version.as_deref(), Some("0.1.3"));
+        assert_eq!(guard.name, "Guard");
         let level = |slug: &str| {
             dto.kits
                 .iter()
                 .find(|k| k.slug == slug)
                 .map(|k| (k.level.as_str(), k.runs, k.reason.is_none()))
         };
-        assert_eq!(level("org-costs"), Some(("default", false, true)));
-        assert_eq!(level("vendor-code"), Some(("optional", true, true)));
-        assert_eq!(level("org-reports"), None, "Studio's only");
+        assert_eq!(level(BOARD), Some(("default", false, true)));
+        assert_eq!(level(GLASS), Some(("optional", true, true)));
+        assert_eq!(level(DOCS), None, "Studio's only");
         // Strongest level first.
         let order: Vec<&str> = dto.kits.iter().map(|k| k.level.as_str()).collect();
         let mut sorted = order.clone();
@@ -176,13 +178,14 @@ mod tests {
 
     #[test]
     fn studio_requires_nothing_and_lists_its_optional_kits() {
+        let _kits = fake_kits();
         let dto = edition_dto(composition::EDITION_STUDIO, &|_| true).unwrap();
         assert!(dto.kits.iter().all(|k| k.level != "required"));
         assert!(dto.guarantees.is_empty(), "Studio guarantees nothing");
         assert!(
             dto.kits
                 .iter()
-                .any(|k| k.slug == "mna" && k.level == "optional")
+                .any(|k| k.slug == DEAL && k.level == "optional")
         );
         assert!(edition_dto("nowhere", &|_| true).is_err());
     }

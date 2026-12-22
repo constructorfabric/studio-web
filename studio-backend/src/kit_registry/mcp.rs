@@ -468,9 +468,9 @@ mod tests {
     #[test]
     fn each_tool_sends_the_route_a_person_would() {
         let all = tools();
-        let r = request_of(&all, "kits_describe", json!({"kit_slug": "sdlc"}));
+        let r = request_of(&all, "kits_describe", json!({"kit_slug": "fx-shelf-one"}));
         assert_eq!(r.method, Method::Get);
-        assert_eq!(r.path, "/studio-kits/v1/catalog/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/catalog/fx-shelf-one");
         assert!(r.query.is_empty());
 
         let r = request_of(&all, "kits_installed", json!({"organization_id": "o-1"}));
@@ -484,41 +484,37 @@ mod tests {
         let r = request_of(
             &all,
             "kit_organization_install",
-            json!({"organization_id": "o-1", "kit_slug": "sdlc", "version": "v1"}),
+            json!({"organization_id": "o-1", "kit_slug": "fx-shelf-one", "version": "v1"}),
         );
         assert_eq!(r.method, Method::Put);
-        assert_eq!(r.path, "/studio-kits/v1/organization-kits/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/organization-kits/fx-shelf-one");
         assert_eq!(
             r.query,
             vec![("organization_id".to_owned(), "o-1".to_owned())]
         );
         assert_eq!(r.body, json!({"version": "v1"}));
 
-        let r = request_of(
-            &all,
-            "kit_base_install",
-            json!({"kit_slug": "project-tests"}),
-        );
-        assert_eq!(r.path, "/studio-kits/v1/base-kits/project-tests");
+        let r = request_of(&all, "kit_base_install", json!({"kit_slug": "fx-notes"}));
+        assert_eq!(r.path, "/studio-kits/v1/base-kits/fx-notes");
         assert_eq!(r.body, json!({}));
 
         let r = request_of(
             &all,
             "kit_project_install",
-            json!({"project_id": "p-1", "kit_slug": "sdlc", "version": "v2"}),
+            json!({"project_id": "p-1", "kit_slug": "fx-shelf-one", "version": "v2"}),
         );
         assert_eq!(r.method, Method::Put);
-        assert_eq!(r.path, "/studio-kits/v1/project-kits/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/project-kits/fx-shelf-one");
         assert_eq!(r.query, vec![("project_id".to_owned(), "p-1".to_owned())]);
         assert_eq!(r.body, json!({"version": "v2"}));
 
         let r = request_of(
             &all,
             "kit_project_uninstall",
-            json!({"project_id": "p-1", "kit_slug": "sdlc"}),
+            json!({"project_id": "p-1", "kit_slug": "fx-shelf-one"}),
         );
         assert_eq!(r.method, Method::Delete);
-        assert_eq!(r.path, "/studio-kits/v1/project-kits/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/project-kits/fx-shelf-one");
         assert_eq!(r.query, vec![("project_id".to_owned(), "p-1".to_owned())]);
 
         let r = request_of(
@@ -573,10 +569,10 @@ mod tests {
         let r = request_of(
             &all,
             "kit_organization_uninstall",
-            json!({"organization_id": "o-1", "kit_slug": "sdlc"}),
+            json!({"organization_id": "o-1", "kit_slug": "fx-shelf-one"}),
         );
         assert_eq!(r.method, Method::Delete);
-        assert_eq!(r.path, "/studio-kits/v1/organization-kits/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/organization-kits/fx-shelf-one");
         assert_eq!(
             r.query,
             vec![("organization_id".to_owned(), "o-1".to_owned())]
