@@ -246,3 +246,34 @@ describe("the admin screens' anchors", () => {
     expect(contributed(slot.domainId), slot.name).toEqual([{ package: kit, kit, entry: true }]);
   });
 });
+
+/**
+ * A vendor's invitation is answered where the company's owner can reach it
+ * with no workspace yet (ADR-0086 Amendment 4): the Inbox, where the header's
+ * button and the item lead, and Organization › Workspaces, where Projects
+ * leads before the first workspace; and still above a workspace's project
+ * list. The domain ids in the kit's manifest are the only link, so a typo
+ * there would take the block away with the screens' tests still green.
+ */
+describe("the invitation block's anchors", () => {
+  const block = (domainId: string) =>
+    manifests.flatMap((m) =>
+      (m.extensions ?? [])
+        .filter((e) => e.domain === domainId && e.presentation.label === 'Invitations from vendors')
+        .map((e) => ({ package: m.kit, kit: e.presentation.kit, entry: e.entry, own: (m.entries ?? []).some((x) => x.id === e.entry) }))
+    );
+  const anchors = [SHELL_SLOTS.organizationInboxContent, SHELL_SLOTS.organizationWorkspacesContent, SHELL_SLOTS.workspaceProjectsContent];
+
+  it.each(anchors)('$name has the block of the vendor-code kit', (slot) => {
+    expect(
+      block(slot.domainId).map((b) => ({ package: b.package, kit: b.kit, own: b.own })),
+      slot.name
+    ).toEqual([{ package: 'vendor-code', kit: 'vendor-code', own: true }]);
+  });
+
+  it('mounts it from an entry of its own in each place: one lifecycle holds one root', () => {
+    const entries = anchors.flatMap((slot) => block(slot.domainId).map((b) => b.entry));
+    expect(entries).toHaveLength(anchors.length);
+    expect(new Set(entries).size).toBe(anchors.length);
+  });
+});

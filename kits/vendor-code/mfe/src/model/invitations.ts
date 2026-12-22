@@ -1,8 +1,11 @@
 /**
  * The rules of the company's "Invitations from vendors" block (ADR-0086 §5),
- * apart from React. The block sits above a workspace's project list (the
- * shell's `workspace.projects.content` slot): a vendor shares a project with
- * this organization, and an owner accepts or declines it there.
+ * apart from React. The block sits in the Inbox, on Organization › Workspaces
+ * and above a workspace's project list (the shell's
+ * `organization.inbox.content`, `organization.workspaces.content` and
+ * `workspace.projects.content` slots; Amendment 4): a vendor shares a project
+ * with this organization, and an owner accepts or declines it there, with or
+ * without a workspace.
  *
  * - The list is the gear's (`GET /studio-vendor-code/v1/share-invitations`):
  *   every share the organization received, newest first, read page by page.
@@ -232,11 +235,15 @@ export function acceptBody(place: Place): AcceptShareBody {
   return place.kind === 'existing' ? { workspace_id: place.id } : { workspace_name: place.name.trim() };
 }
 
-/** What an accepted entry says of its workspace: made by the accept, or one the company had. */
-export function workspaceNote(answer: Answer | undefined): { key: string; workspace: string } | null {
+/**
+ * What an accepted entry says of its workspace: made by the accept, or one the
+ * company had; and which it is, for the entry's way to open it.
+ */
+export function workspaceNote(answer: Answer | undefined): { key: string; workspace: string; id: string } | null {
   if (answer?.kind !== 'accepted' || !answer.workspace) return null;
   return {
     key: answer.workspace.created ? 'invitation_workspace_made' : 'invitation_workspace_used',
     workspace: answer.workspace.name,
+    id: answer.workspace.id,
   };
 }

@@ -148,6 +148,7 @@
   "invitation_decline": "Decline",
   "invitation_declining": "Declining…",
   "invitation_open_project": "Open project",
+  "invitation_open_workspace": "Open workspace",
   "invitation_decline_title": "Decline {project} from {vendor}?",
   "invitation_decline_body": "A declined share stays declined: {vendor} would have to share the project with {org} again.",
   "invitation_declined_note": "Declined. {vendor} may share the project again.",

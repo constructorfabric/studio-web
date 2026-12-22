@@ -1562,11 +1562,16 @@ impl Ports {
         )))
     }
 
-    /// The caller's Inbox items: the invitations waiting on an owner of the
-    /// caller's organization. None for anybody else; a revoked share has
-    /// none.
-    pub async fn inbox(&self, ctx: &SecurityContext) -> Result<Vec<ProjectShare>, Denied> {
-        let org = ctx.subject_tenant_id();
+    /// The caller's Inbox items: the invitations waiting on an owner of
+    /// `org`, the organization the Inbox is read for (the caller's home when
+    /// `None`), so an item is answered where the Inbox shows it. None for
+    /// anybody but its owner; a revoked share has none.
+    pub async fn inbox(
+        &self,
+        ctx: &SecurityContext,
+        org: Option<Uuid>,
+    ) -> Result<Vec<ProjectShare>, Denied> {
+        let org = org.unwrap_or_else(|| ctx.subject_tenant_id());
         if !self.directory.is_owner(ctx, org).await {
             return Ok(Vec::new());
         }

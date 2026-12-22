@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AcceptShareBody, ProjectShare, ShareWorkspacePlan } from '../../api/types';
 
-const { service, accounts, cache, bridge, openPlace, live, invitations } = vi.hoisted(() => ({
+const { service, accounts, cache, bridge, openPlace, live, invitations, scope } = vi.hoisted(() => ({
   service: {} as Record<string, unknown>,
   accounts: {
     getProjects: (p: { parentId: string }) => ({ key: ['projects', p.parentId] }),
@@ -13,6 +13,8 @@ const { service, accounts, cache, bridge, openPlace, live, invitations } = vi.ho
   openPlace: vi.fn(),
   live: { matches: null as null | ((event: unknown) => boolean), refresh: null as null | (() => void) },
   invitations: { value: [] as unknown[] | Error },
+  /** The workspace the block is told of: a workspace's project list, or none (the Inbox, Organization › Workspaces). */
+  scope: { workspace: { id: 'ws-1', name: 'Main' } as { id: string; name: string } | null },
 }));
 
 vi.mock('../../i18n', () => {
@@ -23,7 +25,7 @@ vi.mock('../../i18n', () => {
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useOrganization: () => ({ org: { id: 'company', name: 'Northwind' }, loading: false, failed: false }),
-  useWorkspace: () => ({ workspace: { id: 'ws-1', name: 'Main' }, loading: false }),
+  useWorkspace: () => ({ workspace: scope.workspace, loading: false }),
   useHostChrome: () => ({ containerRef: { current: null }, dataTheme: 'light', language: 'en' }),
   useScreenLanguage: () => 'en',
   openPlace,
@@ -84,6 +86,7 @@ let answerWith: (answer: string, body?: AcceptShareBody) => Promise<unknown>;
 let plan: ShareWorkspacePlan | Error;
 
 beforeEach(() => {
+  scope.workspace = { id: 'ws-1', name: 'Main' };
   answered.length = 0;
   bodies.length = 0;
   plan = withVendors;
@@ -201,6 +204,8 @@ describe('Invitations from vendors', () => {
     act(() => live.refresh?.());
     expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-1'] });
     expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-acme'] });
+    // The workspace it went to counts one project more on Organization › Workspaces.
+    expect(cache.invalidate).toHaveBeenCalledWith({ key: ['workspaces', 'company'] });
   });
 
   it('says when the company project asked to open is not there yet', async () => {
@@ -304,6 +309,19 @@ describe("where the company's project goes", () => {
     // No workspace was made: the organization's list stands, and the shell is told nothing.
     expect(cache.invalidate).not.toHaveBeenCalledWith({ key: ['workspaces', 'company'] });
     expect(bridge.executeActionsChain).not.toHaveBeenCalled();
+    // It is not the workspace on screen: the entry leads there.
+    fireEvent.click(row().querySelector('[data-invitation-open-workspace="ws-acme"]') as HTMLElement);
+    expect(openPlace).toHaveBeenCalledWith(bridge, { organizationId: 'company', workspaceId: 'ws-acme' });
+  });
+
+  it('offers no way to the workspace on screen when the project goes there', async () => {
+    scope.workspace = { id: 'ws-acme', name: 'Acme — projects' };
+    render(<ShareInvitations />);
+    await ready();
+    fireEvent.click(acceptButton());
+
+    await waitFor(() => expect(row().querySelector('[data-invitation-workspace="invitation_workspace_used"]')).not.toBeNull());
+    expect(row().querySelector('[data-invitation-open-workspace]')).toBeNull();
   });
 
   it('asks first when the company has none: a new workspace named after the vendor, editable', async () => {
@@ -390,5 +408,109 @@ describe("where the company's project goes", () => {
 
     await waitFor(() => expect(row().querySelector('[data-invitation-project-error]')).not.toBeNull());
     expect(row().querySelector('[data-invitation-project-error]')?.textContent).toContain('studio-tasks is not running here');
+  });
+});
+
+/**
+ * The Inbox and Organization › Workspaces draw the block outside any
+ * workspace (ADR-0086 Amendment 4): a company that has none yet answers there.
+ */
+describe('with no workspace at all', () => {
+  /** The keys of the reads asked again, in order. */
+  const invalidated = () => (cache.invalidate.mock.calls as unknown as Array<[{ key: unknown }]>).map(([d]) => d.key);
+  /** The company has no workspace: none of the vendor's, none to choose. */
+  const nothing: ShareWorkspacePlan = { workspace: null, default_name: 'Acme — projects', workspaces: [] };
+
+  beforeEach(() => {
+    scope.workspace = null;
+    plan = nothing;
+  });
+
+  it('lists the invitation outside a workspace', async () => {
+    render(<ShareInvitations />);
+
+    await waitFor(() => expect(row()).not.toBeNull());
+    expect(row().textContent).toContain('invitation_title {"vendor":"Acme","project":"Shop"}');
+    expect(row().querySelector('[data-invitation-accept]')).not.toBeNull();
+    expect(row().querySelector('[data-invitation-decline]')).not.toBeNull();
+  });
+
+  it('draws nothing for anybody but an owner: no block, no error', async () => {
+    invitations.value = refusal(403, { context: { reason: 'NOT_AN_OWNER' } });
+    render(<ShareInvitations />);
+
+    await act(async () => {});
+    expect(document.querySelector('[data-share-invitations]')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('accepts into a new workspace named after the vendor, assuming none on screen, and leads to it and the project', async () => {
+    service.tenant = ({ tenantId }: { tenantId: string }) => ({
+      fetch: () => Promise.resolve({ id: tenantId, name: 'Shop', parent_id: 'ws-new' }),
+    });
+    render(<ShareInvitations />);
+    await ready();
+
+    fireEvent.click(acceptButton());
+    await waitFor(() => expect(document.querySelector('[data-invitation-place="s1"]')).not.toBeNull());
+    // Nothing to choose but a new workspace.
+    const where = document.querySelector('[data-invitation-place-where]') as HTMLSelectElement;
+    expect([...where.options].map((o) => o.value)).toEqual(['']);
+    fireEvent.submit(document.querySelector('[data-invitation-place="s1"]') as HTMLElement);
+
+    await waitFor(() => expect(row().querySelector('[data-invitation-workspace="invitation_workspace_made"]')).not.toBeNull());
+    expect(answered).toEqual([{ shareId: 's1', organizationId: 'company', answer: 'accept' }]);
+    expect(bodies).toEqual([{ workspace_name: 'invitation_place_default_name {"vendor":"Acme"}' }]);
+    // What is read again: the organization's workspaces and the new one's projects, nothing of a workspace on screen.
+    expect(invalidated()).toEqual(
+      expect.arrayContaining([['workspaces', 'company'], ['projects', 'ws-new']])
+    );
+    expect(cache.invalidate).toHaveBeenCalledTimes(2);
+    // The shell's workspace menu gains the new workspace.
+    expect(bridge.executeActionsChain).toHaveBeenCalledWith({
+      action: expect.objectContaining({
+        payload: { kind: 'created', workspace: { id: 'ws-new', name: 'invitation_place_default_name {"vendor":"Acme"}' }, organizationId: 'company' },
+      }),
+    });
+
+    fireEvent.click(row().querySelector('[data-invitation-open-workspace="ws-new"]') as HTMLElement);
+    expect(openPlace).toHaveBeenCalledWith(bridge, { organizationId: 'company', workspaceId: 'ws-new' });
+
+    await waitFor(() => expect(row().querySelector('[data-invitation-open]')).not.toBeNull());
+    fireEvent.click(row().querySelector('[data-invitation-open]') as HTMLElement);
+    await waitFor(() =>
+      expect(openPlace).toHaveBeenCalledWith(bridge, { organizationId: 'company', workspaceId: 'ws-new', projectId: 'cp1' })
+    );
+  });
+
+  it("accepts at once into the vendor's workspace when the company has one, still with none on screen", async () => {
+    plan = withVendors;
+    render(<ShareInvitations />);
+    await ready();
+
+    fireEvent.click(acceptButton());
+
+    await waitFor(() => expect(row().querySelector('[data-invitation-workspace="invitation_workspace_used"]')).not.toBeNull());
+    expect(bodies).toEqual([undefined]);
+    expect(invalidated()).toEqual([['projects', 'ws-acme']]);
+    expect(row().querySelector('[data-invitation-open-workspace="ws-acme"]')).not.toBeNull();
+  });
+
+  it('reads the workspaces and the projects again when a run ends while the company project is being made', async () => {
+    render(<ShareInvitations />);
+    await ready();
+    fireEvent.click(acceptButton());
+    await waitFor(() => expect(document.querySelector('[data-invitation-place="s1"]')).not.toBeNull());
+    fireEvent.submit(document.querySelector('[data-invitation-place="s1"]') as HTMLElement);
+    await waitFor(() => expect(row().querySelector('[data-invitation-open]')).not.toBeNull());
+
+    const runEnding = { seq: 1, kind: 'task.succeeded', subject_type: 'task_run', subject_id: 'r1', payload: { state: 'succeeded', task_type: 'organizations.project_create' } };
+    expect(live.matches?.(runEnding)).toBe(true);
+    cache.invalidate.mockClear();
+    act(() => live.refresh?.());
+    expect(invalidated()).toEqual(
+      expect.arrayContaining([['projects', 'ws-new'], ['workspaces', 'company']])
+    );
+    expect(cache.invalidate).toHaveBeenCalledTimes(2);
   });
 });

@@ -39,14 +39,15 @@
  * | `screen.toolbar.actions` | the end of the level's tab row | an action button for the level or one screen |
  * | `screen.panels` | above the screen, for the screen it names | a panel on Project › Overview |
  *
- * Overview, Inbox and a workspace's Projects also expose named anchors inside
- * their screen. The host mounts the slot domain into each anchor while keeping
- * ownership of the lifecycle and contribution visibility:
+ * Overview, Inbox, Workspaces and a workspace's Projects also expose named
+ * anchors inside their screen. The host mounts the slot domain into each
+ * anchor while keeping ownership of the lifecycle and contribution visibility:
  *
  * | Slot | Where |
  * |---|---|
  * | `organization.overview.content` | Organization › Overview, after its tiles |
- * | `organization.inbox.content` | the Inbox, above its list |
+ * | `organization.inbox.content` | the Inbox, above its list (a block that answers an item of the list, such as an invitation) |
+ * | `organization.workspaces.content` | Organization › Workspaces, above the list (a block about workspaces or projects not in it yet, such as an invitation to answer; it is drawn with no workspace at all, where Projects leads before the first one) |
  * | `workspace.projects.content` | a workspace's Projects, above the project list (a block about projects not in the list yet, such as an invitation to answer) |
  *
  * Project › Overview is laid out like a repository's home page: a wide main
@@ -102,6 +103,7 @@ export const SHELL_SLOTS = {
   projectOverviewSide: { name: 'project.overview.side', domainId: slotDomain('project_overview_side') },
   organizationOverviewContent: { name: 'organization.overview.content', domainId: slotDomain('organization_overview_content') },
   organizationInboxContent: { name: 'organization.inbox.content', domainId: slotDomain('organization_inbox_content') },
+  organizationWorkspacesContent: { name: 'organization.workspaces.content', domainId: slotDomain('organization_workspaces_content') },
   workspaceProjectsContent: { name: 'workspace.projects.content', domainId: slotDomain('workspace_projects_content') },
   adminProfileConnections: { name: 'admin.profile.connections', domainId: slotDomain('admin_profile_connections') },
   adminObjectsContent: { name: 'admin.objects.content', domainId: slotDomain('admin_objects_content') },

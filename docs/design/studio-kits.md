@@ -447,9 +447,15 @@ repositories in the same order through the core's
 `studio_kit_ports::project::ProjectCreation` port, under an id derived from
 the share, and extends it with each later version's new repositories.
 
-The company's owners answer above their project list: vendor-code-mfe
-contributes "Invitations from vendors" to the `workspace.projects.content`
-slot (a workspace's Projects; the shell names no kit). It reads
+The company's owners answer where they land with or without a workspace
+(ADR-0086 Amendments 2 and 4): vendor-code-mfe contributes "Invitations from
+vendors" to the `organization.inbox.content` slot (the Inbox, above its
+list, where the header's Inbox button leads), to
+`organization.workspaces.content` (Organization › Workspaces, above the
+list, where Projects leads while the organization has no workspace) and to
+`workspace.projects.content` (a workspace's Projects, above the project
+list), each from an entry of its own; the shell names no kit. Outside a
+workspace the block is told none and accepting assumes none. It reads
 `GET /studio-vendor-code/v1/share-invitations?organization_id=` (MCP
 `project_share_invitations`) and shows each invitation waiting for an answer
 with the vendor, the project, the kinds of parts offered and the day it was
@@ -458,11 +464,15 @@ sent; Accept and Decline (asked first) are `POST …/shares/{id}/accept` and
 answer the entry keeps the share's state, the gear's refusal in the person's
 language (`NOT_AN_OWNER`, `SHARE_ANSWERED`, `SHARE_REVOKED`; any other in the
 gear's words), and on accept the company's project, which opens from there,
-while the workspace's project list is read again. Anybody but an owner is
-refused the read and sees nothing. The Inbox keeps its item (kind `endpoint`,
-`GET /studio-vendor-code/v1/share-inbox`), whose title says where to answer:
-an Inbox item's `destination.route` may name only the kit's own screens, and
-the Projects screen is the core's.
+and the workspace it went to, each with a way to open it, while the
+workspace's project list (and, when the accept made a workspace, the
+organization's workspaces) is read again. Anybody but an owner is refused the
+read and sees nothing. The Inbox keeps its item (kind `endpoint`,
+`GET /studio-vendor-code/v1/share-inbox?organization_id=`, the organization
+the Inbox is read for), whose title says where to answer: "… accept or
+decline it in Invitations from vendors, at the top of the Inbox". An Inbox
+item's `destination.route` may name only the kit's own screens, so the item
+opens nothing; the block is above the list it is in.
 
 The company's project goes to the vendor's workspace in the company (ADR-0086
 Amendment 3), not the first workspace: the one the gear marked as the
@@ -935,7 +945,8 @@ is tried again only when its registration changes.
 | `project.overview.content` | `…shell.slots.project_overview_content.v1` | Project › Overview, main column after What to do now (cards) |
 | `project.overview.side` | `…shell.slots.project_overview_side.v1` | Project › Overview, the sidebar after About and Repositories (compact sections drawn with `OverviewSideSection`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
-| `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox |
+| `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox, above its list (Vendor code's "Invitations from vendors") |
+| `organization.workspaces.content` | `…shell.slots.organization_workspaces_content.v1` | Organization › Workspaces, above the list, drawn with no workspace too (Vendor code's "Invitations from vendors") |
 | `workspace.projects.content` | `…shell.slots.workspace_projects_content.v1` | a workspace's Projects, above the project list (Vendor code's "Invitations from vendors") |
 | `admin.profile.connections` | `…shell.slots.admin_profile_connections.v1` | Profile › Your connections, before each organization's (the assistant's model keys) |
 | `admin.objects.content` | `…shell.slots.admin_objects_content.v1` | Objects, below its title (the components kit's types and which of them are components) |

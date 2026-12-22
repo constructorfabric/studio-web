@@ -36,6 +36,7 @@ Status: **proposed** · Date: 2026-12-15 · Builds on ADR-0073 Amendment 4 (a ve
 - [Amendment 1: one Share project copies every repository and makes the company's project with its map](#amendment-1-one-share-project-copies-every-repository-and-makes-the-companys-project-with-its-map)
 - [Amendment 2: the company answers above its project list](#amendment-2-the-company-answers-above-its-project-list)
 - [Amendment 3: the company's project goes to the vendor's workspace](#amendment-3-the-companys-project-goes-to-the-vendors-workspace)
+- [Amendment 4: the company answers where it lands without a workspace](#amendment-4-the-company-answers-where-it-lands-without-a-workspace)
 - [Open questions](#open-questions)
 - [More Information](#more-information)
 - [Traceability](#traceability)
@@ -419,7 +420,8 @@ workspace, never another screen (a kit's `destination.route` names only the kit'
    `project_share_decline`): anybody but an owner of the company organization is refused
    the read and sees no block, not an error.
 4. **The Inbox** keeps its item, now titled "… accept or decline it in Projects": it opens
-   nothing, and says where the answer is given.
+   nothing, and says where the answer is given. (Amendment 4 moves that answer to the
+   Inbox too, since a company with no workspace has no project list.)
 
 Code: `studio-frontend/src-app/app/mfe/slots.ts` (`workspace.projects.content`),
 `studio-frontend/src-app/mfe_packages/projects-mfe/src/screens/project-list/ProjectListScreen.tsx`,
@@ -487,6 +489,44 @@ Code: `kits/vendor-code/backend/src/workspace.rs`, `kits/vendor-code/backend/src
 `studio-backend/src/organizations/kit_project_create.rs`,
 `kits/vendor-code/mfe/src/screens/share-invitations/ShareInvitations.tsx`,
 `kits/vendor-code/mfe/src/model/invitations.ts`.
+
+## Amendment 4: the company answers where it lands without a workspace
+
+Date: 2026-12-22 · Amendment 2 put the answer above a workspace's project list, which is
+drawn only inside a workspace. A company that gets its first vendor's invitation often has
+none: its Projects shows Organization › Workspaces ("No workspaces yet"), the Inbox item
+said "accept or decline it in Projects", and there was no place to answer. Amendment 3
+already makes the vendor's workspace on accept, so answering needs no workspace.
+
+1. **Where.** "Invitations from vendors" is also drawn in two places outside a workspace:
+   the Inbox, above its list (`organization.inbox.content`), where the header's Inbox
+   button and the item lead; and Organization › Workspaces, above the list, a new generic
+   slot `organization.workspaces.content`, where Projects leads before the first
+   workspace. The block above a workspace's project list stays. The Overview is not one of
+   them: it is every member's landing page, and its "For you" copy of the item points to
+   the Inbox. The core names no kit (ADR-0079).
+2. **Outside a workspace** the block is told none (its entries ask for no workspace
+   property): Accept assumes no current workspace, and the project goes where Amendment 3
+   says, a new workspace named after the vendor when the company has none. After an accept
+   the entry names that workspace with a way to open it, and the company's project with a
+   way to open it once made; the organization's workspaces are read again when the accept
+   made one, and when a run ends while the project is being made. Anybody but an owner sees
+   no block, not an error.
+3. **One root per place.** A lifecycle holds one root, so each place has an entry of its
+   own (three entries of one block).
+4. **The Inbox** item is now titled "… accept or decline it in Invitations from vendors,
+   at the top of the Inbox"; it still opens nothing. Its source takes the
+   `organization_id` the core's Inbox sends to every `endpoint` source
+   (`GET …/share-inbox?organization_id=`), so its items are the invitations of the
+   organization on screen, the same ones the block above it reads; it read the caller's
+   home organization before. The header's Inbox count already counted the item: it
+   answers from the same read as the Inbox list.
+Code: `studio-frontend/src-app/app/mfe/slots.ts` (`organization.workspaces.content`),
+`studio-frontend/src-app/mfe_packages/organization-mfe/src/screens/workspaces/WorkspacesScreen.tsx`,
+`kits/vendor-code/mfe/mfe.json`, `kits/vendor-code/mfe/src/shareInvitationsLifecycle.tsx`,
+`kits/vendor-code/mfe/src/screens/share-invitations/ShareInvitations.tsx`,
+`kits/vendor-code/backend/src/share_rest.rs` (`inbox_title`, `share_inbox`),
+`kits/vendor-code/backend/src/service.rs` (`inbox`).
 
 ## Open questions
 

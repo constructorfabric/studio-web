@@ -482,10 +482,37 @@ async fn a_vendor_starts_a_share_and_the_company_owner_finds_the_invitation() {
     let invitations = w.ports.received(&owner(), None).await.unwrap();
     assert_eq!(invitations.len(), 1);
     assert_eq!(invitations[0].id, share.id);
-    let inbox = w.ports.inbox(&owner()).await.unwrap();
+    let inbox = w.ports.inbox(&owner(), None).await.unwrap();
     assert_eq!(inbox.len(), 1);
+    // The item says where it is answered: the block at the top of the Inbox,
+    // which needs no workspace (ADR-0086 Amendment 4).
+    assert_eq!(
+        crate::share_rest::inbox_title(&inbox[0]),
+        "Acme shares Shop with your organization: accept or decline it in Invitations from \
+         vendors, at the top of the Inbox"
+    );
+    // The organization the Inbox is read for: the company's own, the same
+    // item; another one the caller owns none of, nothing.
+    assert_eq!(
+        w.ports.inbox(&owner(), Some(COMPANY)).await.unwrap().len(),
+        1
+    );
+    assert!(
+        w.ports
+            .inbox(&owner(), Some(VENDOR))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // A member who is no owner has no item, and may not list.
-    assert!(w.ports.inbox(&member()).await.unwrap().is_empty());
+    assert!(w.ports.inbox(&member(), None).await.unwrap().is_empty());
+    assert!(
+        w.ports
+            .inbox(&member(), Some(COMPANY))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         w.ports.received(&member(), None).await,
         Err(Denied::NotAnOwner)
@@ -644,7 +671,7 @@ async fn only_an_owner_of_the_company_accepts_or_declines() {
         Err(Denied::State { .. })
     ));
     // An accepted share is no invitation any more.
-    assert!(w.ports.inbox(&owner()).await.unwrap().is_empty());
+    assert!(w.ports.inbox(&owner(), None).await.unwrap().is_empty());
     assert!(actions(&w).contains(&"project_share.accepted".to_owned()));
 }
 
@@ -843,7 +870,7 @@ async fn after_revoke_nothing_is_published_and_the_invitation_is_gone() {
             ..
         })
     ));
-    assert!(w.ports.inbox(&owner()).await.unwrap().is_empty());
+    assert!(w.ports.inbox(&owner(), None).await.unwrap().is_empty());
     assert!(
         w.ports
             .answer(&owner(), share.id, None, true)
