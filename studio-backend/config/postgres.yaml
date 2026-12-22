@@ -72,16 +72,6 @@ vendor:
       disabled: "${STUDIO_KITS_DISABLED:-}"
 
 gears:
-  # Wrapper over the external spec-quality detector service (bloat / purpose /
-  # leak / traceability). Its address comes from STUDIO_SPEC_QUALITY_BASE_URL
-  # and its OWN bearer secret from STUDIO_SPEC_QUALITY_API_KEY, which never
-  # reaches the browser. Either unset = the detectors are off: the backend
-  # logs so and still boots, and analysis calls 500 with a clear message.
-  studio-spec-quality:
-    config:
-      base_url: "${STUDIO_SPEC_QUALITY_BASE_URL:-}"
-      api_key_env: "STUDIO_SPEC_QUALITY_API_KEY"
-
   api-gateway:
     config:
       # Throttling zones the mini-chat create-chat route names (its ThrottlingSpec);
@@ -549,27 +539,6 @@ gears:
     config:
       max_field_length: 200
 
-  # Document types, journey stages, capabilities and the documents themselves
-  # (ADR-0014). Without this section the gear stands down and registers no
-  # routes -- not a boot error, just a portal where the catalogue endpoints
-  # 404. It was configured in docker.yaml, k8s.yaml and oidc.yaml and missing
-  # here, so a backend run from this profile silently lost the whole gear.
-  #
-  # PostgreSQL only: its migrations refuse any other backend, which is why
-  # dev.yaml (SQLite) has no counterpart to this and cannot.
-  studio-documents:
-    database:
-      server: "pg_main"
-      dbname: "studio_documents"
-    config:
-      # Where each kind of this gear's data is kept (ADR-0066): `model` as
-      # domain objects in the graph, read through POST /query; `tables` in
-      # this database. Rows of a kind switched to `model` move on first read.
-      storage:
-        process: "model"
-        reviews: "model"
-        documents: "model"
-
   studio-user:
     database:
       server: "pg_main"
@@ -679,63 +648,6 @@ gears:
         max_lifetime: "30m"
     config: {}
 
-  # ── studio-product (a product's description by revision, ADR-0053) ──
-  studio-product:
-    database:
-      server: "pg_main"
-      dbname: "studio_product"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-
-  # ── studio-environments (slugs, namespace assignments, image records, ADR-0062) ──
-  # A few rows per build and deploy. One connection: each one here is one
-  # more per replica on pg_main's budget.
-  studio-environments:
-    database:
-      server: "pg_main"
-      dbname: "studio_environments"
-      pool:
-        max_conns: 1
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── studio-audit (the audit trail, ADR-0092) ──
-  # The audit kit's store: each organization's append-only chain of events.
-  # Every gated action writes its event here before it changes anything, so
-  # the gear has a pool of its own: two connections, a gated action's write
-  # and the buffer's flush.
-  studio-audit:
-    database:
-      server: "pg_main"
-      dbname: "studio_audit"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── studio-quotas (the Limits kit: organization limits, ADR-0085) ──
-  # Off by default: with `enforce: false` a counted creation (an IDE session)
-  # is admitted and logged. On, a session of an organization the kit is
-  # installed for takes a lease from the platform's quota-resolver at
-  # `resolver_url`, given back when the session ends; at the limit it is
-  # refused with 429 ORGANIZATION_LIMIT_EXHAUSTED, and with the resolver down
-  # with 503 ORGANIZATION_LIMITS_UNAVAILABLE. Enforcing with no URL refuses
-  # with 503. The platform-plane credential is never written here: a
-  # projected ServiceAccount token file, or a shared secret in the variable
-  # `resolver_token_env` names.
-  studio-quotas:
-    config:
-      enforce: ${STUDIO_QUOTAS_ENFORCE:-false}
-      resolver_url: "${STUDIO_QUOTAS_RESOLVER_URL:-}"
-      resolver_token_path: "${STUDIO_QUOTAS_RESOLVER_TOKEN_PATH:-}"
-      resolver_token_env: "STUDIO_QUOTAS_RESOLVER_TOKEN"
-
   # ── usage-collector (the platform's metering store, issue #781) ──
   # What model calls and IDE sessions use is recorded here by studio-llm-proxy
   # and studio-session; the records live with the storage plugin below.
@@ -768,36 +680,6 @@ gears:
       pool_size_max: 2
       vendor: "constructorfabric"
 
-  # ── studio-artifact-ingest (the artifact index) ──
-  # A mirror of the artifact graph's listing fields — scope, repo, type,
-  # updated_at — as indexed columns, so a project's artifacts, specs and
-  # source activity are one query instead of a walk of the tenant's whole
-  # graph (kits/project-git/backend/src/artifact_ingest/index.rs). Filled from the graph on a tenant's
-  # first read and kept current by every ingest. Drop the block and nothing is
-  # lost but speed: every listing walks the graph as before.
-  #
-  # `pool` is small for the same reason as studio-events': each read is one
-  # indexed query, and every connection is counted against pg_main's budget.
-  studio-artifact-ingest:
-    database:
-      server: "pg_main"
-      dbname: "studio_artifact_index"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-    config:
-      client_credentials:
-        client_id: "mini-chat"
-        client_secret: "mini-chat-dev-secret"
-      mirror_base_url: "http://127.0.0.1:8090/cf"
-      # The artifact graph as domain objects (ADR-0066 §8a): `model`, or
-      # `graph` for the gear's own graph types and the index above.
-      storage:
-        artifacts: "model"
-
   # ── studio-domain-model (the domain read model) ──
   # Every live domain object and relation as rows, so POST /query runs in
   # Postgres with no bound on a type's size, follows relations both ways and
@@ -816,13 +698,6 @@ gears:
         idle_timeout: "5m"
         max_lifetime: "30m"
     config: {}
-
-  github-mirror:
-    database:
-      server: "pg_main"
-      dbname: "studio_github_mirror"
-    config:
-      api_base_url: "https://api.github.com"
 
   # ── studio-scheduler (cron/interval schedules) ──
   # Owns schedules and nothing else: each tick it enqueues due runs into

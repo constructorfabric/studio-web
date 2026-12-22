@@ -5,14 +5,12 @@
 # A crate of its own, as the other kits' are: it depends on the kits' ports
 # (`studio-kit-ports`) and on external crates only, never on
 # cf-studio-backend. The Studio backend links it by path
-# (studio-backend/Cargo.toml, src/registered_gears.rs). What the core keeps of
+# (studio-backend/assembly/Cargo.toml). What the core keeps of
 # limits is the admission port (`studio_kit_ports::admission`, re-exported by
 # the core's `crate::admission`): a creating gear asks it, this gear fills it
-# on the ClientHub, and without it everything is admitted. A path dependency
-# that is not a workspace member gets no dev-dependencies resolved, so what
-# its tests use is a dependency here; its tests on the wire take the
-# quota-resolver SDK's server routes behind `test-support`, which the Studio
-# backend turns on (as the delivery kit's).
+# on the ClientHub, and without it everything is admitted. Its tests on the
+# wire take the quota-resolver SDK's server routes behind `test-support`,
+# which its own dev-dependencies turn on (as the delivery kit's).
 [package]
 name = "quotas-kit"
 description = "Constructor Studio Limits kit: an organization's IDE sessions and other resources counted against the limits the platform sets in quota-enforcement"
@@ -20,6 +18,8 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "quotas_kit"
@@ -27,9 +27,8 @@ doctest = false
 
 [features]
 # The tests on the wire: the quota-resolver SDK's own platform-plane routes
-# on a free port, over a fake resolver (`src/fake_resolver.rs`). Cargo takes
-# no `--features` for a package outside the workspace, so the Studio backend
-# turns it on from its dev-dependencies.
+# on a free port, over a fake resolver (`src/fake_resolver.rs`), turned on
+# for the crate's own tests by its dev-dependencies.
 test-support = ["quota-resolver-sdk/rest-server", "tokio/net", "dep:chrono"]
 
 [dependencies]
@@ -66,3 +65,8 @@ toolkit-contract = { package = "cf-gears-toolkit-contract", version = "=0.5.3", 
 
 # `test-support` only: the fake resolver's lease expiry.
 chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
+
+[dev-dependencies]
+# The crate's own tests take its `test-support`: a member of the workspace
+# tests itself (`cargo test -p quotas-kit`, or with the rest, `--workspace`).
+quotas-kit = { path = ".", features = ["test-support"] }

@@ -25,6 +25,15 @@
 //! starts, the metering, Overview and records ports, an organization's
 //! projects and who may administer it, the claimed-route check.
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 mod budgets;
 mod costs;
 mod metering; // its meter behind the cost metering port (ADR-0079)

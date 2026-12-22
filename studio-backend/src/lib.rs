@@ -6,7 +6,9 @@
 //! `gears-rust/apps/cf-gears-example-server`: all gear logic lives in the gear
 //! modules and the linked gear crates (see `registered_gears.rs`); [`run_cli`]
 //! only loads layered config and hands control to `toolkit::bootstrap`. The
-//! `studio-backend` binary is `main.rs`, which calls it.
+//! core links no kit (ADR-0079): the `studio-backend` binary is the
+//! assembly's (`assembly/src/main.rs`), which links the kits' crates and
+//! calls it.
 
 mod access_config; // the Studio access-config document: one shape, one reader, one writer
 mod admission; // organization limits: the admission port a creating gear asks, filled by a kit (ADR-0085)
@@ -32,6 +34,7 @@ mod ide_bridge; // a workspace's IDE as the core reaches it: a port the IDE kit'
 mod ide_runtime; // the IDE a session runs: image, port, control endpoint, capabilities; a port IDE kits fill (ADR-0080)
 mod idempotency; // the Idempotency-Key request header every 202 operation takes, parsed once
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
+mod kit_config; // the kits' sections of the deployment profiles, laid under a profile as it loads (wave 5b)
 mod kit_gears_host; // whether the directory takes kit gears over TCP, and the start-time check (studio-kits §3.23)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
 mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
@@ -65,10 +68,26 @@ mod tasks; // studio-tasks: durable background runs (queue + history + cancel)
 mod test_env; // one lock for the process environment, shared by every test that sets a variable
 #[cfg(all(test, feature = "graph"))]
 mod test_graph; // the graph-storage gear in process, over its in-memory store
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
+#[cfg_attr(not(test), allow(dead_code))]
 mod test_pg; // one PostgreSQL for the whole test process, shared by the suites that keep tables
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
+#[cfg_attr(not(test), allow(dead_code))]
 mod test_sql; // a test pool that counts the statements a read runs and the rows they return
+/// What the assembly's tests (`studio-backend/assembly/tests/`) need of the
+/// core to test a kit's code against the core's, which belongs to neither
+/// crate's own tests: the core depends on no kit. Behind the `assembly-tests`
+/// feature, which only the assembly's dev-dependencies turn on.
+#[cfg(feature = "assembly-tests")]
+pub mod assembly_tests {
+    pub use crate::domain_model::ReadModel;
+    pub use crate::kit_config::configured_gears;
+    pub use crate::test_sql::Tally;
+}
+/// The order the kit library lists the built-in kits in, by slug, which the
+/// binary that links them registers: Studio's assembly writes it from the
+/// order its `Cargo.toml` names the kits in. The core names no kit.
+pub use kit_registry::LibraryOrder;
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
 
@@ -251,8 +270,9 @@ pub async fn run_cli() -> Result<()> {
     // provider the rest of the stack already uses; a no-op if one is set.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
-    // Layered config: defaults -> YAML (env-expanded, #65) -> env (APP__*)
-    // -> CLI overrides.
+    // Layered config: defaults -> the linked kits' sections for the profile
+    // (kit_config) -> YAML (env-expanded, #65) -> env (APP__*) -> overlays ->
+    // CLI overrides.
     let mut config = load_config(cli.config.as_ref(), &cli.overlays)?;
     config.apply_cli_overrides(cli.verbose);
     // Which kits start is the deployment's choice (ADR-0079 §5), fixed
@@ -311,16 +331,19 @@ pub async fn run_cli() -> Result<()> {
 /// `${VAR}`-shaped example in a comment is expanded (or rejected) like
 /// everything else, so config comments must spell placeholders differently.
 ///
-/// Each `--overlay` is then laid over the gear sections ([`config_overlay`]),
-/// in the order given.
+/// The profile names no kit: what it loaded (with its `APP__` variables) is
+/// laid over the linked kits' sections for it ([`kit_config`]). Each
+/// `--overlay` is then laid over the gear sections ([`config_overlay`]), in
+/// the order given.
 fn load_config(config_path: Option<&PathBuf>, overlays: &[String]) -> Result<AppConfig> {
     let mut config = load_profile(config_path)?;
-    if overlays.is_empty() {
-        return Ok(config);
-    }
     let Some(profile) = config_path else {
+        if overlays.is_empty() {
+            return Ok(config);
+        }
         anyhow::bail!("--overlay needs --config: an overlay is laid over a profile");
     };
+    kit_config::lay_under(profile, &mut config.gears)?;
     for name in overlays {
         config_overlay::read(profile, name)?.apply(&mut config.gears);
     }
@@ -469,8 +492,14 @@ mod config_expansion_tests {
             std::fs::write(&tmp, expanded).expect("write the expanded profile");
             let loaded = super::AppConfig::load_or_default(Some(&tmp));
             let _ = std::fs::remove_file(&tmp);
-            if let Err(e) = loaded {
-                panic!("{name} must load: {e:#}");
+            let mut loaded = loaded.unwrap_or_else(|e| panic!("{name} must load: {e:#}"));
+            // And with the kits' sections for it, as `load_config` lays a
+            // linked kit's (this crate's tests link none, so every kit in
+            // the tree).
+            let profile = name.trim_end_matches(".yaml");
+            let kits = crate::kit_config::kits_on_disk();
+            if let Err(e) = crate::kit_config::lay_under_from(profile, &kits, &mut loaded.gears) {
+                panic!("{name} must load with its kits' sections: {e:#}");
             }
         }
     }

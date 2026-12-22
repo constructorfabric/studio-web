@@ -181,12 +181,12 @@ jobs:
           filters: |
             backend:
               - 'studio-backend/**'
-              # A kit's folder: its gears are the backend crate's modules
-              # and its kit.json is compiled in (kits/<slug>/).
-              - 'kits/*/kit.json'
-              - 'kits/*/backend/**'
-              # The crates the kits share, linked by kits' crates.
-              - 'kits/shared/**'
+              # Every kit's folder: its crate (backend/, e2e/) and the crates
+              # the kits share (shared/) are members of the backend's Cargo
+              # workspace, its kit.json is compiled into its crate, and what
+              # the core's ratchets and tests read of a kit (its folders,
+              # its kit.json) is anywhere under kits/<slug>/.
+              - 'kits/**'
               - '!studio-backend/docker/graph-postgres/**'
               - 'rust-toolchain.toml'
               # The IDE bridge protocol: the core's ide_runtime_tests and the
@@ -275,8 +275,13 @@ jobs:
           # and evicted main's, and a cold release build takes ~19 min, not ~6.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # `--all`: the kits' ports and a kit's own crate are path dependencies,
-      # not this crate's modules (#1158); plain `cargo fmt` skips them.
+      # The backend is one Cargo workspace (studio-backend/Cargo.toml): the
+      # core, the assembly that links the kits and builds the binary, the
+      # kits' ports, the vendored plugin and every kit's crate under kits/.
+      # fmt, Lint and Test take all of it (`--all`, `--workspace`), so a
+      # kit's crate added later is checked without a list to edit; Build and
+      # the smoke run take the default members, the core and the assembly,
+      # which builds the binary.
       - name: Format
         run: cargo fmt --all --check
       # `--features theia-bridge` on the two gates that judge code, not just on
@@ -287,30 +292,17 @@ jobs:
       # command covers both, and it is also what the compose stack builds for
       # `backend`. Build and the smoke run take the same set too: on default
       # features they compiled the crate once more than Test, which reuses
-      # this build's library for its doc tests.
+      # this build's library for its doc tests. A feature reaches every member
+      # that has it: the assembly's, and the kits' own of the same names.
       - name: Lint
-        run: cargo clippy --locked --all-targets --features theia-bridge,github-mirror -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --features theia-bridge,github-mirror -- -D warnings
       - name: Build
         run: cargo build --locked --features theia-bridge,github-mirror
       - name: Test
-        # The IDE kit's crate is tested here, not with the kits below: its gear
-        # is behind the kit's own `theia-bridge`, which this crate's feature of
-        # the same name forwards to, and cargo refuses `--features` for a
-        # package outside the workspace.
-        # The delivery, audit, Project Git, Specs and Project product kits'
-        # likewise: their store tests' `test-support` comes from this crate's
-        # dev-dependencies. So do the ports' `remote` and the Project
-        # lifecycle kit's `remote-tests`: the kit-runtime port's remote side
-        # against its routes (studio-kits §3.23 step 3). The delivery kit's
-        # Research client against the Constructor Research kit's emulator
-        # (`constructor-research-e2e`) is here too, so both kits build once.
-        # And the Limits kit's `test-support`: its client against the
-        # quota-resolver's own routes.
-        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit -p delivery-kit -p constructor-research-e2e -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit -p studio-kit-ports -p project-lifecycle-kit -p quotas-kit
-      # A kit's own crate keeps its tests (#1158); `cargo test` above runs
-      # only the crates it names.
-      - name: Test the kit crates
-        run: cargo test --locked -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit -p catalog-graph
+        # Each crate with its own tests and the test features its own
+        # manifest turns on (a kit's `test-support`, the ports' `remote`);
+        # the assembly's tests are a kit's code against the core's.
+        run: cargo test --locked --workspace --features theia-bridge,github-mirror
       - name: "Smoke: the assembly resolves its gears"
         run: |
           cargo run --locked --features theia-bridge -- --config config/dev.yaml --list-gears | tee gears.txt

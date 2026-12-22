@@ -1390,24 +1390,30 @@ for a digest until #1159. Three additions make that usable:
   backend still runs only at platform level, linked into Studio's build
   (ADR-0077 is the gear beside Studio); the ports take a caller and a
   project, not a layer, so a layered kit model (ADR-0070) fits them.
-- **A kit crate by git tag** (#1200): studio-backend links every dependency
-  named `*-kit` in its `Cargo.toml`, a path under `kits/` or a kit in its
-  own repository pinned to a tag
-  (`partner-kit = { git = "…", tag = "partner-kit-v1.2.0" }`): `build.rs`
-  reads them (`build/kit_crates.rs`) and writes one `use` each, which
-  `src/registered_gears.rs` includes. The crate registers its own
-  `kit.json` (`studio_kit_ports::composition::LinkedKit`, as `mna-kit`
-  does), which the registry reads as a built-in kit's after the ones it
-  compiles in (`manifest::with_linked`), and its gears (`KitGear`). From
+- **A kit crate by git tag** (#1200): Studio's assembly
+  (`studio-backend/assembly`, the crate that builds the `studio-backend`
+  binary; the core links no kit) links every dependency named `*-kit` in
+  its `Cargo.toml`, a path under `kits/` or a kit in its own repository
+  pinned to a tag
+  (`partner-kit = { git = "…", tag = "partner-kit-v1.2.0" }`): its
+  `build.rs` reads them (`assembly/build/kit_crates.rs`) and writes one
+  `use` each, which `assembly/src/main.rs` includes, and the order the
+  library lists them in (`cf_studio_backend::LibraryOrder`). Every kit's
+  crate registers its own `kit.json`
+  (`studio_kit_ports::composition::LinkedKit`), which the registry reads
+  as a built-in kit's, in that order, a kit at a git tag after the others
+  by slug (`manifest::in_library_order`); the core compiles no kit's
+  manifest in. The crate registers its gears too (`KitGear`). From
   then on it is a built-in kit: listed, part of an edition only where the
   edition's file lists it (§3.25), installed by default unless that level is
   `optional`, and switched by `vendor.studio.kits` (edition, `enabled`,
   `disabled`) at start, with no rebuild. Which kits are compiled in is the
   build's (`Cargo.toml` and `Cargo.lock`); which of them run is the
   deployment's. The kit names `studio-kit-ports` by this repository's tag;
-  studio-backend patches that source to its own copy
-  (`[patch."https://github.com/constructorfabric/studio-web"]`, added with
-  the first such kit), so both register into the same tables, and a kit
+  the backend's workspace patches that source to its own copy
+  (`[patch."https://github.com/constructorfabric/studio-web"]` in
+  `studio-backend/Cargo.toml`, uncommented with the first such kit), so both
+  register into the same tables, and a kit
   built against an incompatible ports release fails the build. A git
   dependency is fetched by cargo, so the CI runner and the docker build
   (`Dockerfile.src`'s cargo-chef cook) need network access to the kit's
@@ -1707,7 +1713,7 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
 
 | Wave-4 item | On main | Missing |
 |---|---|---|
-| Pilot kit in its own repository | The phase function is a crate on the ports, `kits/project-lifecycle/backend` (`project-lifecycle-kit`), mounted on studio-kits through `runtime::KitFunction`; `studio-kit-ports` is tagged (0.2.0, `release-tags.yml`); a kit's repository, `kit-dist` branch and `kit-publish.yml` work for screens (§3.17, `docs/kits-in-their-own-repository.md`); a kit crate can be linked by git tag (`build/kit_crates.rs`, `composition::LinkedKit`, the commented `[patch."https://github.com/constructorfabric/studio-web"]` in `studio-backend/Cargo.toml`) | An out-of-process entry point and image; remote implementations of the ports the crate reads in process (`runtime::KitObjects`, `ProjectAccess`; `ProjectPhases` is answered on the ClientHub); the kit's own repository; `run_gears` in `kit.json` |
+| Pilot kit in its own repository | The phase function is a crate on the ports, `kits/project-lifecycle/backend` (`project-lifecycle-kit`), mounted on studio-kits through `runtime::KitFunction`; `studio-kit-ports` is tagged (0.3.0, `release-tags.yml`); a kit's repository, `kit-dist` branch and `kit-publish.yml` work for screens (§3.17, `docs/kits-in-their-own-repository.md`); a kit crate can be linked by git tag (`studio-backend/assembly/build/kit_crates.rs`, `composition::LinkedKit`, the commented `[patch."https://github.com/constructorfabric/studio-web"]` in `studio-backend/Cargo.toml`) | An out-of-process entry point and image; remote implementations of the ports the crate reads in process (`runtime::KitObjects`, `ProjectAccess`; `ProjectPhases` is answered on the ClientHub); the kit's own repository; `run_gears` in `kit.json` |
 | Install and remove | Platform shelf add, refresh and remove, base install and uninstall, all with MCP tools (`kit_platform_shelf_*`, `kit_base_install`, `kit_base_uninstall`); the run model (studio-tasks, `task_run`, `task_retry`); the Studio range at add, install and load (`KIT_STUDIO_INCOMPATIBLE`, `builtin_outside_studio_range`, `kitStudio.ts`); shared-module ranges at load (`kitShared.ts`); edition checks; dormant and not-installed refusals in the model (`DOMAIN_TYPE_DORMANT`, `DOMAIN_TYPE_NOT_INSTALLED`) and on claims (`KIT_NOT_INSTALLED`) | `run_gears` read and checked; the refusal of a backend in an organization's kit (today `functions` and `services` only classify a kit as `runtime`, `kind.rs`); a deploy run; the host configuration (grpc-hub listens on a Unix socket in every profile, no `gateway_proxy`); MCP tools and Inbox sources on a gear's routes (tools are `&'static` inventory entries, `mcp/mod.rs`; an Inbox `endpoint` must start with `/studio-`, `manifest.rs`) |
 | Egress check | `permissions.reads` and `permissions.writes` in `kit.json`, checked against claims and Inbox sources; the installation's API gate as a router layer (`studio_session::gate_api`) | The check itself: a gear's platform-plane identity mapped to its kit and held to its `permissions` on Studio's routes; the NetworkPolicy |
 | Upgrade and rollback | A shelf kit is pinned to a `kit-dist` commit; versions a refresh replaces are kept for installations elsewhere | An image digest on the installation, the previous digest kept, a rollback act, the migration rule, signatures (#1159, #1009) |
@@ -2840,7 +2846,7 @@ from growing until the waves below empty it.
 
   ```sh
   # studio-backend/
-  UPDATE_KIT_ALLOWLIST=1 cargo test --features theia-bridge,github-mirror --lib assembly::core_kit
+  UPDATE_KIT_ALLOWLIST=1 cargo test -p cf-studio-backend --lib assembly::core_kit
   # studio-frontend/
   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
   ```

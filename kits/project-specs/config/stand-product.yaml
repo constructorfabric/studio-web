@@ -1,0 +1,36 @@
+# The Specs (project-specs) kit's gears in Studio's `stand-product` profile
+# (studio-backend/config/stand-product.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # Wrapper over the external spec-quality detector service (bloat / purpose /
+  # leak / traceability). Its address comes from STUDIO_SPEC_QUALITY_BASE_URL
+  # and its OWN bearer secret from STUDIO_SPEC_QUALITY_API_KEY, which never
+  # reaches the browser. Either unset = the detectors are off: the backend
+  # logs so and still boots, and analysis calls 500 with a clear message.
+  studio-spec-quality:
+    config:
+      base_url: "${STUDIO_SPEC_QUALITY_BASE_URL:-}"
+      api_key_env: "STUDIO_SPEC_QUALITY_API_KEY"
+
+  # Document types, journey stages, capabilities and the documents themselves
+  # (ADR-0014). Without this section the gear stands down and registers no
+  # routes -- not a boot error, just a portal where the catalogue endpoints
+  # 404. It was configured in docker.yaml, k8s.yaml and oidc.yaml and missing
+  # here, so a backend run from this profile silently lost the whole gear.
+  #
+  # PostgreSQL only: its migrations refuse any other backend, which is why
+  # dev.yaml (SQLite) has no counterpart to this and cannot.
+  studio-documents:
+    database:
+      server: "pg_main"
+      dbname: "studio_documents"
+    config:
+      # Where each kind of this gear's data is kept (ADR-0066): `model` as
+      # domain objects in the graph, read through POST /query; `tables` in
+      # this database. Rows of a kind switched to `model` move on first read.
+      storage:
+        process: "model"
+        reviews: "model"
+        documents: "model"

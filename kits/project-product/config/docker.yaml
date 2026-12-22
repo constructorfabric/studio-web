@@ -1,0 +1,25 @@
+# The Product (project-product) kit's gears in Studio's `docker` profile
+# (studio-backend/config/docker.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # ── studio-product (a product's description by revision, ADR-0053) ──
+  studio-product:
+    # Gear matches (docs/design/product-gear-match.md): the gears-matcher
+    # service on the stand's network. Its shared secret is
+    # STUDIO_GEARS_MATCHER_SECRET (docker-compose.yml, no default); without it
+    # the match routes answer 503 and the rest of the product is unchanged.
+    config:
+      gears_matcher:
+        base_url: "http://gears-matcher:8080"
+        secret_env: "STUDIO_GEARS_MATCHER_SECRET"
+    database:
+      server: "pg_main"
+      dbname: "studio_product"
+      pool:
+        max_conns: 2
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"
+        max_lifetime: "30m"

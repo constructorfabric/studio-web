@@ -1,0 +1,22 @@
+# The Insight kit's gears in Studio's `docker` profile
+# (studio-backend/config/docker.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # Integration seam to Constructor Insight (external decision-intelligence
+  # service). Its REST root is /api — NOT /api/v1, which this gear assumed
+  # until the contract was checked against the live deployment — and the one
+  # endpoint it exposes today is the read-only analytics SQL query at
+  # /api/sql/query, surfaced as POST /cf/studio-insight/v1/query.
+  # The host is named here; only the instance TOKEN comes from the environment
+  # (STUDIO_INSIGHT_API_KEY), so the credential is never in the repository.
+  # Without it every call answers 503 and /studio-insight/v1/health reports
+  # configured=false.
+  studio-insight:
+    config:
+      base_url: "https://insight.cfabric.org"
+      base_url_env: "STUDIO_INSIGHT_BASE_URL"
+      api_key_env: "STUDIO_INSIGHT_API_KEY"
+      api_path: "/api"
+      sql_resource: "sql/query"

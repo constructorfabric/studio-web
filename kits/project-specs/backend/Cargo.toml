@@ -6,11 +6,10 @@
 # kits' ports (`studio-kit-ports`) and on external crates only, never on
 # cf-studio-backend, so it can move to the kit's own repository and depend on
 # the ports by a git tag. Until then the Studio backend links it by path
-# (studio-backend/Cargo.toml, src/registered_gears.rs) and its Cargo.lock
-# records every version this crate resolves to. A path dependency that is not
-# a workspace member gets no dev-dependencies resolved, so what its tests use
-# is a dependency here (the PostgreSQL ones behind `test-support`, which the
-# Studio backend turns on in its dev-dependencies).
+# (studio-backend/assembly/Cargo.toml) and its Cargo.lock
+# records every version this crate resolves to. What its tests use on
+# PostgreSQL is behind `test-support`, which its own dev-dependencies turn
+# on.
 #
 # studio-documents moved here from the core's crate (#1201): it reads the
 # core through the ports, and the kits it works with through the contracts
@@ -22,15 +21,16 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "project_specs_kit"
 doctest = false
 
 [features]
-# The documents' store tests' throwaway PostgreSQL (`src/test_pg.rs`). Cargo
-# takes no `--features` for a package outside the workspace, so the Studio
-# backend turns it on from its dev-dependencies.
+# The documents' store tests' throwaway PostgreSQL (`src/test_pg.rs`), turned
+# on for the crate's own tests by its dev-dependencies.
 test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc"]
 
 [dependencies]
@@ -83,3 +83,9 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
 testcontainers = { version = "0.23", optional = true }
 testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
 libc = { version = "0.2", optional = true }
+
+[dev-dependencies]
+# The crate's own tests take its `test-support`: a member of the workspace
+# tests itself (`cargo test -p project-specs-kit`, or with the rest,
+# `--workspace`).
+project-specs-kit = { path = ".", features = ["test-support"] }

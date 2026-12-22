@@ -39,9 +39,10 @@
 //! fails the start (add it to the edition's file instead). `disabled` takes a
 //! `default` or `optional` kit out; a `required` one fails the start.
 //!
-//! Which kits are linked is the build's: each kit crate studio-backend's
-//! `Cargo.toml` depends on (a path under `kits/`, or a git dependency pinned
-//! to a tag, #1200), registered by `build.rs`. A linked kit whose `kit.json`
+//! Which kits are linked is the build's: each kit crate the assembly's
+//! `Cargo.toml` (`studio-backend/assembly/`) depends on (a path under
+//! `kits/`, or a git dependency pinned to a tag, #1200), linked by its
+//! `build.rs`. A linked kit whose `kit.json`
 //! `studio` range does not admit this Studio does not run, whatever the
 //! setting says.
 

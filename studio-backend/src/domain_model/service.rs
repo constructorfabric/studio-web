@@ -653,7 +653,7 @@ impl DomainModelService {
     /// one extra single-row read on the endpoints where being a version behind
     /// would be visibly wrong.
     /// The tenant's model as the read model's fill sees it, for tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "assembly-tests"))]
     pub(crate) async fn tenant_model(
         &self,
         ctx: &SecurityContext,

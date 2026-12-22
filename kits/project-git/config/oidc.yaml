@@ -1,0 +1,42 @@
+# The Git collaboration (project-git) kit's gears in Studio's `oidc` profile
+# (studio-backend/config/oidc.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # ── studio-artifact-ingest (the artifact index) ──
+  # A mirror of the artifact graph's listing fields — scope, repo, type,
+  # updated_at — as indexed columns, so a project's artifacts, specs and
+  # source activity are one query instead of a walk of the tenant's whole
+  # graph (kits/project-git/backend/src/artifact_ingest/index.rs). Filled from the graph on a tenant's
+  # first read and kept current by every ingest. Drop the block and nothing is
+  # lost but speed: every listing walks the graph as before.
+  #
+  # `pool` is small for the same reason as studio-events': each read is one
+  # indexed query, and every connection is counted against pg_main's budget.
+  studio-artifact-ingest:
+    database:
+      server: "pg_main"
+      dbname: "studio_artifact_index"
+      pool:
+        max_conns: 2
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"
+        max_lifetime: "30m"
+    config:
+      client_credentials:
+        client_id: "mini-chat"
+        client_secret: "mini-chat-dev-secret"
+      mirror_base_url: "http://127.0.0.1:8090/cf"
+      # The artifact graph as domain objects (ADR-0066 §8a): `model`, or
+      # `graph` for the gear's own graph types and the index above.
+      storage:
+        artifacts: "model"
+
+  github-mirror:
+    database:
+      server: "pg_main"
+      dbname: "studio_github_mirror"
+    config:
+      api_base_url: "https://api.github.com"

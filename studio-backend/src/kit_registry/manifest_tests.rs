@@ -922,21 +922,35 @@ fn every_builtin_kit_runs_in_this_studio() {
     }
 }
 
-/// #1200: a kit crate's own `kit.json` (`studio_kit_ports::composition::LinkedKit`)
-/// joins the built-in kits after the listed ones, by slug; a slug the list
-/// already has is the same kit and is read once.
+/// #1200: each kit crate registers its own `kit.json`
+/// (`studio_kit_ports::composition::LinkedKit`); the library lists them in
+/// the order the assembly registers (`LibraryOrder`), then the ones it does
+/// not order, by slug, each slug once whatever the order they were linked in.
 #[test]
-fn a_linked_kit_crate_brings_its_kit_json() {
-    const LISTED: &str = r#"{"slug": "listed", "name": "Listed"}"#;
+fn linked_kits_are_listed_in_the_library_order_then_by_slug() {
+    const FIRST: &str = r#"{"slug": "first", "name": "First"}"#;
+    const SECOND: &str = r#"{"slug": "second", "name": "Second"}"#;
     const PARTNER: &str = r#"{"slug": "partner", "name": "Partner", "studio": ">=0.1.0"}"#;
     const ANOTHER: &str = r#"{"slug": "another", "name": "Another"}"#;
-    const AGAIN: &str = r#"{"slug": "listed", "name": "Listed again"}"#;
-    let index = with_linked(&[LISTED], [PARTNER, AGAIN, ANOTHER, PARTNER]);
+    const AGAIN: &str = r#"{"slug": "second", "name": "Second again"}"#;
+    let order = ["second", "first", "absent"];
+    let index = in_library_order(&order, [PARTNER, FIRST, AGAIN, ANOTHER, SECOND, PARTNER]);
     assert_eq!(
         index.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(),
-        ["listed", "another", "partner"]
+        ["second", "first", "another", "partner"]
     );
-    assert_eq!(index[0].1, LISTED);
+    // The same slug twice: the text that sorts first, whatever the link order.
+    assert_eq!(index[0].1, AGAIN);
+    let reversed = in_library_order(&order, [SECOND, ANOTHER, AGAIN, FIRST, PARTNER]);
+    assert_eq!(index, reversed);
+    // No order registered: every kit by slug.
+    assert_eq!(
+        in_library_order(&[], [SECOND, FIRST])
+            .iter()
+            .map(|(s, _)| s.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
 }
 
 /// #1200: whatever kit crates this build links register their own

@@ -112,6 +112,47 @@ exports. Never `crate::<gear>::<private module>`:
 `assembly::manifest::tests::no_gear_reaches_into_another_gears_private_modules`
 fails. Need more? Add it to the owner's `sdk` or `port`.
 
+## The workspace: the core, the assembly, the kits' crates
+
+`Cargo.toml` here is the core (`cf-studio-backend`, the library
+`cf_studio_backend`) and the root of one Cargo workspace, with one
+`Cargo.lock` and one `target/`: the assembly (`assembly/`, package
+`studio-backend`, which builds the `studio-backend` binary), the kits' ports
+(`crates/*`), the vendored plugin (`plugins/*`) and every kit's crate
+(`../kits/*/backend`, `../kits/*/e2e`, `../kits/shared/*`).
+
+- **The core depends on no kit's crate**
+  (`assembly::core_kit_tests::the_core_depends_on_no_kit_crate`), so no
+  build of the binary links a kit through it. Its own tests still do, for
+  now: its dev-dependencies name the kits the assembly links, in the same
+  order (`the_core_tests_link_the_kits_the_assembly_links`), until the tests
+  that read a kit's registrations run on fixtures
+  (`../docs/design/core-names-no-kit.md` §3.1). Do not add a test that needs
+  a real kit to the core: a kit's behaviour is tested in its own crate, and
+  a test of a kit's code against the core's goes in `assembly/tests/`, with
+  what the core's `assembly-tests` feature exposes
+  (`cf_studio_backend::assembly_tests`).
+- **The assembly links the kits.** Every `*-kit` dependency of
+  `assembly/Cargo.toml` is linked by its `build.rs`
+  (`assembly/build/kit_crates.rs`), and the order they are named in is the
+  order the kit library lists them (`cf_studio_backend::LibraryOrder`; the
+  New project wizard's order of the project types). Each kit's crate
+  registers its own `kit.json` (`studio_kit_ports::composition::LinkedKit`);
+  the core compiles none in. A new kit: its crate under
+  `../kits/<slug>/backend`, then one line in `assembly/Cargo.toml`.
+- **Commands.** Plain `cargo build`, `cargo run` and `cargo test` take the
+  default members, the core and the assembly: the binary at
+  `target/<profile>/studio-backend`, and the core's tests by filter
+  (`cargo test api_contract`). The kits' features (`theia-bridge`,
+  `theia-event-broker`, `github-mirror`) are the assembly's and reach it
+  from the command line as before. Everything: `--workspace`; one crate:
+  `-p <crate>`.
+- **The allowlists of the names-no-kit ratchet**
+  (`src/assembly/core_kit_allowlist*.txt`) are rewritten from the code
+  after a rebase that only moved lines:
+  `scripts/backend-gate.sh --raw "UPDATE_KIT_ALLOWLIST=1 cargo test -p cf-studio-backend --lib assembly::core_kit"`
+  (`docs/design/core-names-no-kit.md` §1.2).
+
 ## Running the gates
 
 One command, from the repository root:
@@ -146,7 +187,10 @@ does what such a run would need to do by hand:
   of ~25.
 - **Touches the changed sources** inside the container, so stale mtimes
   through the bind mount cannot make it pass on an old binary.
-- **Builds CI's feature set** (`theia-bridge,github-mirror`).
+- **Builds CI's feature set** (`theia-bridge,github-mirror`) and **covers
+  the whole Cargo workspace**: fmt with `--all`, clippy and the tests with
+  `--workspace`, so every kit's crate is linted and tested with its own test
+  features, and a kit's crate added under `kits/` needs no list edited.
 
 Times on this machine (24 cores, 20 GB WSL), measured 2026-11-16:
 

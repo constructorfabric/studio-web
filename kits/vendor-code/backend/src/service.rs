@@ -1094,7 +1094,7 @@ impl Ports {
         if seen == Seen::Company {
             versions.retain(|v| v.state == super::share::VersionState::Published);
         }
-        versions.sort_by(|a, b| b.number.cmp(&a.number));
+        versions.sort_by_key(|v| std::cmp::Reverse(v.number));
         Ok((share, seen, versions))
     }
 

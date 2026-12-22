@@ -832,10 +832,10 @@ pub(crate) fn official_catalogue() -> Vec<KitDescriptor> {
 /// is compiled into its image and changes only with a Studio release.
 pub const BUILTIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The kits shipped in Studio's image (ADR-0068 §7), each read from its
-/// compiled-in `kit.json` (`manifest::BUILTIN_MANIFESTS`): its name,
-/// description, publisher, icon and levels, the platform first where one
-/// of its screens is there. No repository: `cfs` never installs them and
+/// The kits shipped in Studio's image (ADR-0068 §7), each read from the
+/// `kit.json` its linked crate registers (`manifest::builtin_manifests_ref`):
+/// its name, description, publisher, icon and levels, the platform first
+/// where one of its screens is there. No repository: `cfs` never installs them and
 /// `repository_url` is empty.
 pub fn builtin_catalogue() -> Vec<KitDescriptor> {
     super::manifest::builtin_manifests_ref()

@@ -50,8 +50,10 @@
 //!   the API domain it serves ([`composition::ApiDomain`]), and whether it
 //!   starts in this deployment ([`composition::gear_on`],
 //!   [`composition::stands_down`]), answered by the core through a hook,
-//!   and the features of a kit's crate the build was compiled with
-//!   ([`composition::LinkedFeature`]);
+//!   the features of a kit's crate the build was compiled with
+//!   ([`composition::LinkedFeature`]), and the sections a kit gives its
+//!   gears in the deployment profiles Studio ships
+//!   ([`composition::KitConfig`]);
 //! - [`tasks`]: the background-work contract (a [`tasks::TaskHandler`] and
 //!   its process-wide registry) and the queue's client traits
 //!   ([`tasks::TaskQueue`], [`tasks::RecentRuns`]) as the ClientHub has them;

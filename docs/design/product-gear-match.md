@@ -203,7 +203,8 @@ MCP: `product_assembly_strategy` (the read; the Product kit's).
 
 ## 6. Deployment
 
-- Compose: `config/docker.yaml` names `http://gears-matcher:8080`; the secret
+- Compose: the Product kit's section of the docker profile
+  (`kits/project-product/config/docker.yaml`) names `http://gears-matcher:8080`; the secret
   is `STUDIO_GEARS_MATCHER_SECRET` from `.env`, no default.
 - Helm: `backend.gearsMatcher.url` (the gears-matcher release's Service) and
   the `gears_matcher_secret` key of the app Secret, both optional.

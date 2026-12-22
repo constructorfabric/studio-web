@@ -1284,118 +1284,36 @@ pub struct ManifestMaterial {
 /// `gts.cf.studio.kit.<slug>.<type>.v1~`, each token with `-` as `_`.
 pub use crate::domain_model::port::kit_type_gts;
 
-/// The `kit.json` of every built-in kit, compiled in and read like any
-/// other: the one source of what the library says of a built-in kit (its
-/// name, description, levels, icon, whether it is opt-in), what it brings,
-/// and what it claims. In the order the library lists them; the project
-/// types among them in the order the New project wizard offers them
-/// (`project_type_kits`). A kit's slug is in its `kit.json` alone: the
-/// registry names no built-in kit (`assembly::core_kit_tests`).
-const BUILTIN_MANIFESTS: &[&str] = &[
-    // Phases, milestones, risks and the project's Timeline. Its folder is
-    // `kits/project-lifecycle/`; its function is the crate in `backend/`
-    // there (project-lifecycle-kit), on the kit-runtime port.
-    include_str!("../../../kits/project-lifecycle/kit.json"),
-    // The Tests tab (ADR-0091). Its folder is `kits/project-tests/` (its
-    // screen); its claims are on studio-artifact-ingest, a core gear.
-    include_str!("../../../kits/project-tests/kit.json"),
-    // What an organization's model calls and IDE sessions cost: its gear,
-    // studio-usage, is the crate in `kits/org-costs/backend/`.
-    include_str!("../../../kits/org-costs/kit.json"),
-    // `report` and the organization's Reports tab, moved out of the core
-    // (ADR-0070 phase 5): declared with their existing ids. Its folder is
-    // `kits/org-reports/`: its screen, and its gear, studio-reports, the
-    // crate in `backend/` (org-reports-kit).
-    include_str!("../../../kits/org-reports/kit.json"),
-    // Its gears, studio-spec-quality and studio-documents, are the crate in
-    // `kits/project-specs/backend/` (project-specs-kit).
-    include_str!("../../../kits/project-specs/kit.json"),
-    // The API reference: a screen and the route it reads. Its folder is
-    // `kits/studio-api-docs/` (its screen; the route is the gateway's).
-    include_str!("../../../kits/studio-api-docs/kit.json"),
-    // A project's IDE (`space-mfe`) and the desktop hand-off (studio-theia),
-    // out of the shell (ADR-0079); a base kit by default. Its folder is
-    // `kits/ide/` (the studio-theia gear, the crate ide-kit).
-    include_str!("../../../kits/ide/kit.json"),
-    // The catalogue of our gears and the component registry. Its folder is
-    // `kits/components/`; its gear is studio-components-catalog.
-    include_str!("../../../kits/components/kit.json"),
-    // From a build to a running environment (ADR-0071 §6): org-infrastructure
-    // and product-releases' Releases, merged. Its folder is `kits/delivery/`.
-    include_str!("../../../kits/delivery/kit.json"),
-    // A project's dependency map, read from its own repositories and
-    // documents (#1220): out of project-product; in both editions, a base
-    // kit. Its folder is `kits/dependency-map/`.
-    include_str!("../../../kits/dependency-map/kit.json"),
-    // What the product is made of (ADR-0071 §6): product-releases' Product
-    // and the project's Components. Its folder is `kits/project-product/`,
-    // its gear the crate `project-product-kit` there.
-    include_str!("../../../kits/project-product/kit.json"),
-    // What a project's documents say (ADR-0071 §6). Its folder is
-    // `kits/project-domain-model/` (its two screens); its claims are on
-    // studio-documents (kits/project-specs), studio-artifact-ingest
-    // (kits/project-git) and studio-spec-mapping (kits/spec-mapping).
-    include_str!("../../../kits/project-domain-model/kit.json"),
-    // The project types come in the wizard's order: Gears, Constructor
-    // Research, M&A due diligence, Vendor code. The Gears project type has
-    // no gear and no screen of its own: its folder is `kits/gears-project/`.
-    include_str!("../../../kits/gears-project/kit.json"),
-    // Its folder is `kits/constructor-research/` (the Research emulator).
-    include_str!("../../../kits/constructor-research/kit.json"),
-    // An organization within the platform's limits (ADR-0085): fills the
-    // core's admission port; opt-in, extends Costs. Its folder is
-    // `kits/quotas/`; its gear, studio-quotas, is the crate in `backend/`
-    // there (quotas-kit).
-    include_str!("../../../kits/quotas/kit.json"),
-    // What the gears-matcher service reads in a project's specifications
-    // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
-    // out of project-product; opt-in. Its folder is `kits/gears-matcher/`.
-    include_str!("../../../kits/gears-matcher/kit.json"),
-    // studio-spec-mapping's plan and the `spec_mapping` assembly strategy
-    // (ADR-0074), out of project-domain-model (tools) and project-product
-    // (the decision route); a base kit by default, which an organization
-    // may uninstall for itself. Its folder is `kits/spec-mapping/` (the
-    // gear is spec-mapping-kit, #1201).
-    include_str!("../../../kits/spec-mapping/kit.json"),
-    // A project's spec graph through the external spec-graph service
-    // (studio-spec-graph): its tools and write routes; opt-in, extends
-    // Project model. Its folder is `kits/spec-graph/` (the kit/core
-    // boundary in the tree).
-    include_str!("../../../kits/spec-graph/kit.json"),
-    // Technical due diligence of an acquisition target (studio-web#1024):
-    // a deal is a project of this type; its function is the crate in
-    // `kits/mna/backend/` (mna-kit), on the kit-runtime port.
-    include_str!("../../../kits/mna/kit.json"),
-    // The installation's own Git (ADR-0090 §1): the Gitea driver and the
-    // organizations' Git spaces; a base kit in both editions, which an
-    // organization may remove for itself. Vendor code requires it. Its folder
-    // is `kits/gitea/`, its gear the crate in `backend/` (gitea-kit).
-    include_str!("../../../kits/gitea/kit.json"),
-    // Glasshouse's project types (`docs/glasshouse-plan.md`): a company's
-    // work on its vendor's code, and the vendor's product shared with
-    // companies (ADR-0073 Amendment 3: two types in one kit; the vendor's is
-    // `granted`, offered where a platform administrator granted it).
-    include_str!("../../../kits/vendor-code/kit.json"),
-    // Its folder is `kits/assistant/` (studio-llm-proxy and the model
-    // providers' drivers).
-    include_str!("../../../kits/assistant/kit.json"),
-    // What moved in an organization's repositories, from Constructor
-    // Insight (ADR-0079 §7): studio-insight, the crate in
-    // `kits/insight/backend/` (insight-kit).
-    include_str!("../../../kits/insight/kit.json"),
-    // Its folder is `kits/project-git/` (the studio-git gear).
-    include_str!("../../../kits/project-git/kit.json"),
-    // The audit trail (ADR-0092): its gear, studio-audit, is the crate in
-    // `kits/audit/backend/` (audit-kit), the recorder the core's guarantee
-    // needs. Required in Glasshouse, a base kit in Studio.
-    include_str!("../../../kits/audit/kit.json"),
-];
+/// The order the kit library lists the built-in kits in, by slug: the
+/// project types among them come in the New project wizard in the same order
+/// (`project_type_kits`). Registered by the binary that links the kits
+/// (Studio's assembly, `studio-backend/assembly`, writes it from the order
+/// its `Cargo.toml` names them in):
+/// `inventory::submit! { cf_studio_backend::LibraryOrder(&["…", …]) }`. The
+/// core names no kit; without a registration the built-in kits are listed by
+/// slug.
+#[derive(Debug)]
+pub struct LibraryOrder(pub &'static [&'static str]);
 
-/// Each built-in `kit.json` with its slug, in [`BUILTIN_MANIFESTS`]' order,
-/// then each kit crate's own (`studio_kit_ports::composition::LinkedKit`)
-/// that the list does not have ([`with_linked`]). The slug is read without
-/// the manifest's checks, which themselves read the built-in kits
-/// ([`builtin_strategies`]).
+inventory::collect!(LibraryOrder);
+
+/// Every slug a [`LibraryOrder`] registration lists, in its order.
+fn library_order() -> Vec<&'static str> {
+    inventory::iter::<LibraryOrder>
+        .into_iter()
+        .flat_map(|order| order.0.iter().copied())
+        .collect()
+}
+
+/// Each built-in `kit.json` with its slug: the one source of what the
+/// library says of a built-in kit (its name, description, levels, icon,
+/// whether it is opt-in), what it brings, and what it claims. A built-in kit
+/// is one whose crate this build links: each kit crate registers its own
+/// (`studio_kit_ports::composition::LinkedKit`), and the core compiles no
+/// kit's manifest in. In the library's order ([`in_library_order`]). A kit's
+/// slug is in its `kit.json` alone: the registry names no built-in kit
+/// (`assembly::core_kit_tests`). The slug is read without the manifest's
+/// checks, which themselves read the built-in kits ([`builtin_strategies`]).
 fn builtin_index() -> &'static [(String, &'static str)] {
     // A test's fake kits (`kit_registry::testing::fake_kits`).
     #[cfg(test)]
@@ -1404,36 +1322,40 @@ fn builtin_index() -> &'static [(String, &'static str)] {
     }
     static INDEX: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
     INDEX.get_or_init(|| {
-        with_linked(
-            BUILTIN_MANIFESTS,
+        in_library_order(
+            &library_order(),
             studio_kit_ports::composition::linked_kits(),
         )
     })
 }
 
-/// `listed` with each slug, then every `linked` manifest whose slug is not
-/// listed, by slug (#1200). A kit crate linked as a git dependency pinned to
-/// a tag brings its `kit.json` this way, and is a built-in kit from then on:
-/// `vendor.studio.kits` switches it like any other (`crate::composition`).
-/// A linked manifest of a listed slug is the same kit, compiled in twice.
-pub(crate) fn with_linked(
-    listed: &[&'static str],
+/// `linked` with each slug, in `order`, then every manifest whose slug
+/// `order` does not list, by slug (#1200): a kit crate taken as a git
+/// dependency pinned to a tag comes after the kits the assembly orders, and
+/// is a built-in kit from then on: `vendor.studio.kits` switches it like any
+/// other (`crate::composition`). Each slug once: a manifest registered twice
+/// is the same kit, compiled in twice, and the one whose text sorts first is
+/// kept, so the choice does not hang on the order the linker put them in.
+pub(crate) fn in_library_order(
+    order: &[&str],
     linked: impl IntoIterator<Item = &'static str>,
 ) -> Vec<(String, &'static str)> {
     let slug_of = |body: &str| -> String {
         let raw: KitManifest = serde_json::from_str(body).expect("a built-in kit.json reads");
         raw.slug
     };
-    let mut out: Vec<(String, &'static str)> =
-        listed.iter().map(|body| (slug_of(body), *body)).collect();
-    let mut extra: Vec<(String, &'static str)> = linked
+    let place = |slug: &str| order.iter().position(|s| *s == slug).unwrap_or(order.len());
+    let mut out: Vec<(String, &'static str)> = linked
         .into_iter()
         .map(|body| (slug_of(body), body))
-        .filter(|(slug, _)| !out.iter().any(|(s, _)| s == slug))
         .collect();
-    extra.sort_by(|a, b| a.0.cmp(&b.0));
-    extra.dedup_by(|a, b| a.0 == b.0);
-    out.extend(extra);
+    out.sort_by(|a, b| {
+        place(&a.0)
+            .cmp(&place(&b.0))
+            .then_with(|| a.0.cmp(&b.0))
+            .then_with(|| a.1.cmp(b.1))
+    });
+    out.dedup_by(|a, b| a.0 == b.0);
     out
 }
 

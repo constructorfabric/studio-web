@@ -28,10 +28,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && cargo install cargo-chef --version 0.1.78 --locked
 WORKDIR /src/studio-backend
 
-# The recipe is a dependency-only projection of the manifest: it changes when
-# dependencies change and not when our sources do.
+# The recipe is a dependency-only projection of the manifests: it changes when
+# dependencies change and not when our sources do. The backend is one Cargo
+# workspace (studio-backend/Cargo.toml) whose members include every kit's
+# crate under kits/, so the planner reads kits/ too; cargo-chef finds the
+# members through `cargo metadata` and keeps their paths, `../kits/...`
+# among them, so no list of crates is written here.
 FROM chef AS planner
 COPY studio-backend/ .
+COPY kits/ /src/kits/
 # Cargo.lock is the source of truth for every gear's version and every other
 # registry dependency. Do not run `cargo update` in an image build: it would
 # silently produce a binary different from the checked-in source tree.
@@ -44,48 +49,14 @@ COPY --from=planner /src/studio-backend/recipe.json recipe.json
 # rather than local to one BuildKit daemon.
 # The generated recipe includes the committed lockfile. `cargo chef cook`
 # therefore resolves the same dependency graph without a separate update step.
-# A vendored plugin is a path dependency outside the recipe's skeletons, so the
-# cook needs its source; without it the build stops at "failed to read
-# plugins/…/Cargo.toml".
-COPY studio-backend/plugins/ plugins/
-# The same for the kits' ports and a kit whose backend is a crate of its own
-# (issue #1158): path dependencies the cook must read. A change in such a kit
-# re-cooks the dependency layer; that is the price until it is published.
-COPY studio-backend/crates/ crates/
-COPY kits/vendor-code/backend/ /src/kits/vendor-code/backend/
-COPY kits/spec-graph/backend/ /src/kits/spec-graph/backend/
-COPY kits/dependency-map/backend/ /src/kits/dependency-map/backend/
-COPY kits/constructor-research/backend/ /src/kits/constructor-research/backend/
-COPY kits/assistant/backend/ /src/kits/assistant/backend/
-COPY kits/gears-matcher/backend/ /src/kits/gears-matcher/backend/
-COPY kits/insight/backend/ /src/kits/insight/backend/
-COPY kits/project-specs/backend/ /src/kits/project-specs/backend/
-COPY kits/ide/backend/ /src/kits/ide/backend/
-COPY kits/project-git/backend/ /src/kits/project-git/backend/
-COPY kits/gitea/backend/ /src/kits/gitea/backend/
-COPY kits/delivery/backend/ /src/kits/delivery/backend/
-COPY kits/spec-mapping/backend/ /src/kits/spec-mapping/backend/
-# M&A due diligence's crate compiles its kit.json in (its vocabulary), so the
-# manifest beside it comes along.
-COPY kits/mna/backend/ /src/kits/mna/backend/
-COPY kits/mna/kit.json /src/kits/mna/kit.json
-# Project lifecycle's crate compiles its kit.json in (its lifecycle), the same
-# way.
-COPY kits/project-lifecycle/backend/ /src/kits/project-lifecycle/backend/
-COPY kits/project-lifecycle/kit.json /src/kits/project-lifecycle/kit.json
-COPY kits/org-costs/backend/ /src/kits/org-costs/backend/
-COPY kits/org-reports/backend/ /src/kits/org-reports/backend/
-COPY kits/audit/backend/ /src/kits/audit/backend/
-COPY kits/quotas/backend/ /src/kits/quotas/backend/
-COPY kits/components/backend/ /src/kits/components/backend/
-COPY kits/project-product/backend/ /src/kits/project-product/backend/
-# The crates the kits share (kits/shared/): the catalogue graph's vocabulary,
-# a path dependency of the Components and Project product kits' crates.
-COPY kits/shared/catalog-graph/ /src/kits/shared/catalog-graph/
+# Every crate of ours is a workspace member (the core, the assembly, the
+# kits' ports, the vendored plugin, the kits' crates), so the recipe holds a
+# skeleton of each, at its own path: the cook needs none of our sources, and
+# a change in a kit's code does not re-cook the dependency layer.
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY studio-backend/ .
-# The kits' own folders (kits/<slug>/): their gear folders are modules of this
-# crate (`#[path]` in src/lib.rs) and their kit.json is compiled in. The MFEs
+# The kits' own folders (kits/<slug>/): their crates, linked by the assembly
+# (studio-backend/assembly), each with its kit.json compiled in. The MFEs
 # beside them come along; they are small and the frontend image builds them.
 COPY kits/ /src/kits/
 # The gear designs, for studio-assembly: build.rs compiles each one's purpose
@@ -104,9 +75,10 @@ ARG STUDIO_BUILD_COMMIT=""
 ARG STUDIO_BUILD_REF=""
 ARG STUDIO_BUILD_TIME=""
 # CARGO_FEATURES picks the cargo features of the binary (compose passes
-# `--features theia-bridge`). Default is empty = the default features, `llm`
-# and `graph`. The cargo-chef dep layer above is unchanged by it, so every
-# variant shares it and only the final app compile differs.
+# `--features theia-bridge`), the assembly's, which builds it (a default
+# member of the workspace, with the core). Default is empty = the default
+# features, `llm` and `graph`. The cargo-chef dep layer above is unchanged
+# by it, so every variant shares it and only the final app compile differs.
 ARG CARGO_FEATURES=""
 RUN cargo build --locked --release ${CARGO_FEATURES} \
  && cp target/release/studio-backend /studio-backend

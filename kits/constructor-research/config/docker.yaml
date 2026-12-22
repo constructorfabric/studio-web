@@ -1,0 +1,16 @@
+# The Constructor Research kit's gears in Studio's `docker` profile
+# (studio-backend/config/docker.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # Constructor Research (ADR-0049). docker-compose points it at the Research
+  # emulator (`research-emulator` service, docs/research-emulator.md) unless
+  # .env names a real stand. Empty values leave Constructor Research out.
+  research-connector-plugin:
+    config:
+      issuer: "${STUDIO_RESEARCH_ISSUER:-}"
+      client_id: "${STUDIO_RESEARCH_CLIENT_ID:-}"
+      client_secret: "${STUDIO_RESEARCH_CLIENT_SECRET:-}"
+      redirect_uri: "${STUDIO_RESEARCH_REDIRECT_URI:-}"
+      api_url: "${STUDIO_RESEARCH_API_URL:-}"

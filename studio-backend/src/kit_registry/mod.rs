@@ -38,6 +38,9 @@ mod sweep;
 pub(crate) mod testing; // an installer over memory and fake kits, for the registry's and the kit-runtime port's tests
 
 pub(crate) use installed::KITS_INSTALLED_METADATA_TYPE;
+// The order the library lists the built-in kits in, registered by the binary
+// that links them (the crate root re-exports it).
+pub use manifest::LibraryOrder;
 // What the composition switch reads of the built-in kits.
 pub(crate) use manifest::{STUDIO_VERSION, builtin_outside_studio_range};
 // What an edition's file checks its kits against, and the built-in kits

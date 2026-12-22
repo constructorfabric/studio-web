@@ -1,0 +1,21 @@
+# The Insight kit's gears in Studio's `k8s` profile
+# (studio-backend/config/k8s.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # Integration seam to Constructor Insight (external decision-intelligence
+  # service). Its REST root is /api and the one endpoint it exposes today is
+  # the read-only analytics SQL query at /api/sql/query, surfaced as
+  # POST /cf/studio-insight/v1/query. The instance TOKEN has its own secret
+  # (env STUDIO_INSIGHT_API_KEY, wired by the Helm chart from the app Secret)
+  # and never reaches the browser. Unset = every Insight call answers 503 with
+  # a clear message and /studio-insight/v1/health reports configured=false;
+  # the backend still boots.
+  studio-insight:
+    config:
+      base_url: "https://insight.cfabric.org"
+      base_url_env: "STUDIO_INSIGHT_BASE_URL"
+      api_key_env: "STUDIO_INSIGHT_API_KEY"
+      api_path: "/api"
+      sql_resource: "sql/query"
