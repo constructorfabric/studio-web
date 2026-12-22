@@ -6,8 +6,7 @@ import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 // The kit's DataGrid measures its header.
 stubResizeObserver();
 
-const { service, org, calls, opened, gitHere } = vi.hoisted(() => ({
-  gitHere: { value: true },
+const { service, org, calls, opened } = vi.hoisted(() => ({
   service: {} as Record<string, unknown>,
   org: { value: { id: 'o1', name: 'Acme' } as { id: string; name: string } | null },
   calls: [] as { what: string; arg?: unknown; body?: unknown }[],
@@ -20,8 +19,6 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   OrganizationProvider: ({ children }: { children: React.ReactNode }) => children,
   useHostChrome: () => ({ containerRef: { current: null }, dataTheme: 'light', language: 'en' }),
   openProjectTeam: (_bridge: unknown, target: unknown) => opened.push(target),
-  // Whether project-git's pull requests are here: unknown (every source read) unless a test says.
-  useScreenAvailability: () => ({ route: () => true, kit: () => true, type: () => gitHere.value }),
 }));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
@@ -53,6 +50,21 @@ const fetching = (what: string, value: unknown) =>
   );
 
 const tenant = (id: string, name: string) => ({ id, name });
+
+/** The work-signals port: `providers` apply, and each project asked about answers `part`. */
+const signalsFrom =
+  (providers: string[], part: (projectId: string) => Record<string, unknown> = () => ({})) =>
+  (arg: { organizationId: string; projectIds: string[] }) => ({
+    fetch: () => {
+      calls.push({ what: 'workSignals', arg });
+      return Promise.resolve({
+        providers,
+        projects: providers.length
+          ? arg.projectIds.map((id) => ({ project_id: id, open_pull_requests: [], events: [], unread: [], ...part(id) }))
+          : [],
+      });
+    },
+  });
 
 function serve(over: Record<string, unknown> = {}) {
   for (const key of Object.keys(service)) delete service[key];
@@ -92,8 +104,7 @@ function serve(over: Record<string, unknown> = {}) {
     getWorkspaces: fetching('getWorkspaces', { items: [tenant('w1', 'Web')] }),
     getProjects: fetching('getProjects', { items: [tenant('p1', 'Alpha'), tenant('p2', 'Beta')] }),
     memberIdentities: fetching('memberIdentities', { user_id: 'u1', logins: [], aliases: [] }),
-    openPullRequests: fetching('openPullRequests', { items: [] }),
-    activityFeed: fetching('activityFeed', { items: [] }),
+    workSignals: signalsFrom(['sources']),
     desktopSessions: () => Promise.resolve([]),
     presenceOnline: fetching('presenceOnline', { items: [] }),
     insightPeople: fetching('insightPeople', { logins: [], authored: [], reviewed: [], truncated: false }),
@@ -115,7 +126,6 @@ const rowOf = (id: string) => document.querySelector(`[data-person="${id}"]`)?.c
 beforeEach(() => {
   calls.length = 0;
   opened.length = 0;
-  gitHere.value = true;
   org.value = { id: 'o1', name: 'Acme' };
   try {
     sessionStorage.clear();
@@ -250,19 +260,34 @@ describe('Organization › People', () => {
     expect(document.querySelector('[data-matrix-cell="u1:p1"]')?.textContent).toBe('');
   });
 
-  it("reads no pull request or feed where project-git's type is not installed", async () => {
-    gitHere.value = false;
+  it("reads every project's pull requests and feed in one read of the work-signals port", async () => {
     render(<PeopleScreen bridge={bridge} />);
     expect(await screen.findByRole('button', { name: 'Ann' })).toBeTruthy();
     await waitFor(() => expect(calls.some((c) => c.what === 'presenceOnline')).toBe(true));
-    expect(calls.filter((c) => c.what === 'openPullRequests' || c.what === 'activityFeed')).toEqual([]);
+    expect(calls.filter((c) => c.what === 'workSignals').map((c) => c.arg)).toEqual([{ organizationId: 'o1', projectIds: ['p1', 'p2'] }]);
   });
 
-  it('counts an absent artifact graph or Insight as nothing to show, not a source lost', async () => {
+  it('says a project\'s pull requests were not read where a registration could not read them', async () => {
+    serve({
+      workSignals: signalsFrom(['sources'], (id) =>
+        id === 'p2' ? { unread: [{ provider: 'sources', part: 'open_pull_requests', detail: 'the host refused' }] } : {}
+      ),
+    });
+    render(<PeopleScreen bridge={bridge} />);
+    expect(await screen.findByRole('button', { name: 'Ann' })).toBeTruthy();
+    const unread = await waitFor(() => {
+      const badge = document.querySelector('[data-people-unread]');
+      if (!badge) throw new Error('no badge');
+      return badge.getAttribute('title') ?? '';
+    });
+    expect(unread).toContain('missing_pulls:1');
+    expect(unread).not.toContain('missing_feeds');
+  });
+
+  it('counts no work-signals registration or an absent Insight as nothing to show, not a source lost', async () => {
     const absent = Object.assign(new Error('Request failed with status code 404'), { response: { status: 404, data: '' } });
     serve({
-      openPullRequests: fetching('openPullRequests', absent),
-      activityFeed: fetching('activityFeed', absent),
+      workSignals: signalsFrom([]),
       insightPeople: fetching('insightPeople', absent),
       // Ann has a git account of her own, so Insight is asked about her.
       memberIdentities: ({ userId }: { userId: string }) => ({

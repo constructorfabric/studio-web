@@ -19,7 +19,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => {
     apiRegistry: {
       getService: (service: { name: string }) =>
         service.name === 'SearchApiService'
-          ? { artifacts: { fetch: (body: unknown) => search(body) } }
+          ? { found: (params: unknown) => ({ fetch: () => search(params) }) }
           : {
               getWorkspaces: (args: unknown) => ({ fetch: () => accounts.workspaces(args) }),
               getProjects: (args: { parentId: string }) => ({ fetch: () => accounts.projects(args) }),
@@ -43,7 +43,6 @@ import {
   STUDIO_ACTION_PLACE_OPEN,
   STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
-  STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
 } from '@constructor-studio/mfe-shared';
 import { FRONTX_ACTION_UNMOUNT_EXT, FRONTX_OVERLAY_DOMAIN } from '@gears-frontx/react';
 import { SearchScreen } from './SearchScreen';
@@ -62,7 +61,7 @@ describe('SearchScreen', () => {
     accounts.projects.mockImplementation(async ({ parentId }: { parentId: string }) => ({
       items: parentId === 'w1' ? [{ id: 'p1', name: 'Portal' }] : [{ id: 'p2', name: 'Pipeline' }],
     }));
-    search.mockResolvedValue({ nodes: [], total: 0 });
+    search.mockResolvedValue({ items: [], total: 0, providers: ['sources'], unread: [] });
   });
 
   afterEach(() => {
@@ -91,19 +90,27 @@ describe('SearchScreen', () => {
 
   it('opens a file of the workspace on screen in the IDE, with the keyboard', async () => {
     search.mockResolvedValue({
-      nodes: [
+      items: [
         {
-          type_id: 'gts.cf.studio.artifact.file.v1~',
-          instance_id: 'n1',
-          value: { path: 'docs/prd.md', project_id: 'p1', workspace_id: 'w1' },
+          provider: 'sources',
+          id: 'n1',
+          kind: 'file',
+          title: 'prd.md',
+          detail: 'docs/prd.md',
+          path: 'docs/prd.md',
+          project_id: 'p1',
+          workspace_id: 'w1',
         },
       ],
       total: 1,
+      providers: ['sources'],
+      unread: [],
     });
     render(<SearchScreen bridge={bridge} />);
     typeIn('prd');
     expect(await screen.findByText('prd.md')).toBeTruthy();
-    expect(search).toHaveBeenCalledWith({ text: 'prd', limit: 20 });
+    expect(search).toHaveBeenCalledWith({ organizationId: 'o1' });
+    expect(search).toHaveBeenCalledWith({ organizationId: 'o1', text: 'prd', limit: 20 });
     fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
     expect(sent()[0]).toEqual({
       type: STUDIO_ACTION_ARTIFACT_OPEN,
@@ -121,26 +128,31 @@ describe('SearchScreen', () => {
     expect(document.querySelector('[data-places-failed]')?.textContent).toBe('places_failed:403');
   });
 
-  it("leaves the sources out where the artifact graph's kit is not installed, and does not ask it", async () => {
-    properties.set(STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE, { routes: [], kits: [], types: [] });
+  it('leaves the sources out where no provider applies, and asks nobody with the words', async () => {
+    search.mockResolvedValue({ items: [], total: 0, providers: [], unread: [] });
     render(<SearchScreen bridge={bridge} />);
+    await waitFor(() => expect(search).toHaveBeenCalledWith({ organizationId: 'o1' }));
     typeIn('portal');
     expect(await screen.findByText('Portal')).toBeTruthy();
     expect(document.querySelector('[data-artifacts]')).toBeNull();
-    expect(search).not.toHaveBeenCalled();
+    expect(search).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves the sources out, with no failure, where the graph answers that its kit is absent', async () => {
-    search.mockRejectedValue(
-      Object.assign(new Error('Request failed with status code 400'), {
-        response: { status: 400, data: { context: { violations: [{ type: 'KIT_NOT_INSTALLED', subject: 'project-git' }] } } },
-      })
+  it('says which provider could not be read, beside what the others found', async () => {
+    search.mockImplementation(async (params: { text?: string }) =>
+      params.text
+        ? {
+            items: [{ provider: 'sources', id: 'i1', kind: 'issue', title: '#7 Portal', detail: '', url: 'https://x/7' }],
+            total: 1,
+            providers: ['sources', 'tracker'],
+            unread: ['tracker: the host refused'],
+          }
+        : { items: [], total: 0, providers: ['sources', 'tracker'], unread: [] }
     );
     render(<SearchScreen bridge={bridge} />);
     typeIn('portal');
-    await waitFor(() => expect(search).toHaveBeenCalled());
-    await waitFor(() => expect(document.querySelector('[data-artifacts]')).toBeNull());
-    expect(document.querySelector('[data-artifacts-failed]')).toBeNull();
+    expect(await screen.findByText('#7 Portal')).toBeTruthy();
+    expect(document.querySelector('[data-artifacts-failed]')?.textContent).toBe('artifacts_failed:tracker: the host refused');
   });
 
   it('says so when a workspace’s projects could not be read, instead of passing them over', async () => {
