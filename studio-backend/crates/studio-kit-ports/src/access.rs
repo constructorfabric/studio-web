@@ -130,6 +130,37 @@ pub fn declared_privileges() -> impl Iterator<Item = &'static Privilege> {
     inventory::iter::<Privilege>.into_iter()
 }
 
+/// A privilege of the platform's tier a kit declares (ADR-0079 §4): answering
+/// the requests of the platform's approval queue
+/// (`objects::APPROVAL_REQUEST`) of the kinds it names, which the kit's gears
+/// keep (the components catalogue's curators answering an organization's
+/// publication request). Not an organization's privilege: no organization's
+/// role holds it, and the organizations' access catalogue does not list it.
+/// Held by the platform's administrators and by the people a platform
+/// administrator named (`reach::TenantReach::set_platform_contributors`, the
+/// core's own list); a kit grants it to nobody. The core proves it
+/// (`reach::TenantReach::answer_approval`) only while the kit that declares
+/// it is switched on.
+#[derive(Debug)]
+pub struct PlatformPrivilege {
+    /// The kit that declares it, by slug.
+    pub kit: &'static str,
+    /// `<resource>.<action>`.
+    pub id: &'static str,
+    /// The approval queue's kinds its holders answer.
+    pub answers: &'static [&'static str],
+    /// What a screen calls it, in the kit's words.
+    pub label: &'static str,
+}
+
+inventory::collect!(PlatformPrivilege);
+
+/// Every platform privilege the linked kits declare, switched on or off, in
+/// no fixed order.
+pub fn declared_platform_privileges() -> impl Iterator<Item = &'static PlatformPrivilege> {
+    inventory::iter::<PlatformPrivilege>.into_iter()
+}
+
 /// Who the artifact sync is when it reads through the GitHub mirror (#1094).
 ///
 /// The gear that runs the sync registers this in the ClientHub as

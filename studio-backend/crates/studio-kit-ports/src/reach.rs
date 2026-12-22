@@ -147,6 +147,75 @@ impl PlatformContribution {
     }
 }
 
+/// The core's word that the caller answers one open request of the
+/// platform's approval queue (`objects::APPROVAL_REQUEST`): the request of
+/// `kind` for `key` that `organization` asked, as the core holds it, on a
+/// platform privilege a switched-on kit declared for that kind
+/// (`access::PlatformPrivilege`), which the caller holds: a platform
+/// administrator, or a person a platform administrator named
+/// ([`TenantReach::set_platform_contributors`]). Narrower than a proof of the
+/// organization: the caller does not reach it by this, and it is no proof of
+/// the platform's root. What the answer reads and writes in the organization
+/// is the kit gear's, as itself ([`TenantReach::reach_answering`]), and the
+/// core takes the request out of the queue
+/// (`objects::OrgObjects::close_answered`). Made by the core only
+/// ([`TenantReach::answer_approval`]), with the process's [`Voucher`].
+#[derive(Debug, Clone)]
+pub struct ApprovalAnswer {
+    caller: SecurityContext,
+    privilege: String,
+    kind: String,
+    organization: Uuid,
+    key: String,
+}
+
+impl ApprovalAnswer {
+    /// The core's word for `caller`, answering `organization`'s request of
+    /// `kind` for `key` on `privilege`.
+    pub fn vouch(
+        voucher: &Voucher,
+        caller: &SecurityContext,
+        privilege: &str,
+        kind: &str,
+        organization: Uuid,
+        key: &str,
+    ) -> Self {
+        let _ = voucher;
+        Self {
+            caller: caller.clone(),
+            privilege: privilege.to_owned(),
+            kind: kind.to_owned(),
+            organization,
+            key: key.to_owned(),
+        }
+    }
+
+    /// The person answering, as the request had them.
+    pub fn caller(&self) -> &SecurityContext {
+        &self.caller
+    }
+
+    /// The platform privilege they answer on.
+    pub fn privilege(&self) -> &str {
+        &self.privilege
+    }
+
+    /// The request's kind.
+    pub fn kind(&self) -> &str {
+        &self.kind
+    }
+
+    /// The organization that asked.
+    pub fn organization(&self) -> Uuid {
+        self.organization
+    }
+
+    /// What the request is about, as the organization asked it.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+}
+
 /// What the core vouches for a background run (`studio-tasks`): the run's
 /// tenant, which the run's worker acts in, and the person who asked for the
 /// run, whom [`TenantReach::reach_for_run`] checks again for any other
@@ -349,6 +418,46 @@ pub trait TenantReach: Send + Sync + 'static {
         let _ = (ctx, people);
         Err(NotReached::Refused(crate::connectors::PLATFORM_ROOT_TENANT))
     }
+
+    /// May `ctx`'s subject answer the open request of `kind` for `key` that
+    /// `organization` asked (ADR-0042 §4's curators answering an
+    /// organization's publication request)? Only a kind a switched-on kit's
+    /// platform privilege answers (`access::PlatformPrivilege`); only its
+    /// holder, a platform administrator or a person a platform administrator
+    /// named ([`Self::set_platform_contributors`]), never a list a kit
+    /// keeps; and only while the core holds the request open in the
+    /// platform's approval queue. A caller who may not is refused with the
+    /// platform's root (`NotReached::Refused`), a request that is not open
+    /// with the organization. Provided as refused.
+    async fn answer_approval(
+        &self,
+        ctx: &SecurityContext,
+        kind: &str,
+        organization: Uuid,
+        key: &str,
+    ) -> Result<ApprovalAnswer, NotReached> {
+        let _ = (ctx, kind, key);
+        Err(NotReached::Refused(organization))
+    }
+
+    /// The kit gear `gear`, as itself, proven in `tenant` for the answer
+    /// `answer`: the organization that asked, or a tenant under it, while
+    /// the request is still open. What the answer reads there (what the
+    /// request is about, through the organization's own connection) and
+    /// writes onto the organization's record of it. Made for a gear of the
+    /// kit that declared the privilege only, as the gear's own service
+    /// subject (as [`Self::as_gear`] makes it), never as the caller, who does
+    /// not reach the organization by it; never the platform's root. Provided
+    /// as refused.
+    async fn reach_answering(
+        &self,
+        answer: &ApprovalAnswer,
+        gear: &str,
+        tenant: Uuid,
+    ) -> Result<Reached, NotReached> {
+        let _ = (answer, gear);
+        Err(NotReached::Refused(tenant))
+    }
 }
 
 /// The core's check, as `hub` has it.
@@ -420,6 +529,29 @@ pub async fn set_platform_contributors(
     people: &[String],
 ) -> Result<(), NotReached> {
     check(hub)?.set_platform_contributors(ctx, people).await
+}
+
+/// [`TenantReach::answer_approval`] over `hub`.
+pub async fn answer_approval(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    kind: &str,
+    organization: Uuid,
+    key: &str,
+) -> Result<ApprovalAnswer, NotReached> {
+    check(hub)?
+        .answer_approval(ctx, kind, organization, key)
+        .await
+}
+
+/// [`TenantReach::reach_answering`] over `hub`.
+pub async fn reach_answering(
+    hub: &ClientHub,
+    answer: &ApprovalAnswer,
+    gear: &str,
+    tenant: Uuid,
+) -> Result<Reached, NotReached> {
+    check(hub)?.reach_answering(answer, gear, tenant).await
 }
 
 /// [`TenantReach::reach_asker`] over `hub`.

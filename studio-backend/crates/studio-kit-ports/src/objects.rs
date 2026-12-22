@@ -26,7 +26,7 @@ use serde_json::Value;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use crate::reach::Reached;
+use crate::reach::{ApprovalAnswer, Reached};
 
 /// A type a gear needs in the model, with the fields it writes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -310,11 +310,22 @@ pub trait OrgObjects: Send + Sync + 'static {
     /// Take the request of `kind` for `key` of the organization `org`
     /// proves out of the platform's approval queue, on the core's proof that
     /// the caller reaches that organization: its administrator's withdrawal,
-    /// or the answer of a curator acting in it. Only that organization's
-    /// request is taken, and one that is not there is no error. Provided as
-    /// not offered.
+    /// or the answer of a platform administrator acting in it. Only that
+    /// organization's request is taken, and one that is not there is no
+    /// error. Provided as not offered.
     async fn withdraw_approval(&self, org: &Reached, kind: &str, key: &str) -> anyhow::Result<()> {
         let _ = (org, kind, key);
+        anyhow::bail!("the platform's approval queue is not offered here")
+    }
+
+    /// Take the request `answer` answers out of the platform's approval
+    /// queue, on the core's word that its caller answers it
+    /// (`reach::TenantReach::answer_approval`): a curator who need not reach
+    /// the organization that asked. The core removes that one request, as it
+    /// wrote it, and nothing else; one that is no longer there is no error.
+    /// Provided as not offered.
+    async fn close_answered(&self, answer: &ApprovalAnswer) -> anyhow::Result<()> {
+        let _ = answer;
         anyhow::bail!("the platform's approval queue is not offered here")
     }
 
@@ -869,6 +880,15 @@ impl OrgObjects for MemoryObjects {
         let at = (
             crate::connectors::PLATFORM_ROOT_TENANT,
             approval_id(kind, org.tenant(), key),
+        );
+        self.lock().objects.remove(&at);
+        Ok(())
+    }
+
+    async fn close_answered(&self, answer: &ApprovalAnswer) -> anyhow::Result<()> {
+        let at = (
+            crate::connectors::PLATFORM_ROOT_TENANT,
+            approval_id(answer.kind(), answer.organization(), answer.key()),
         );
         self.lock().objects.remove(&at);
         Ok(())

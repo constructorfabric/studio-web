@@ -8,7 +8,9 @@
 //!   ([`access::ServiceRule`]), the metadata types only a gear writes
 //!   ([`access::GearHeldMetadata`]), and the privileges a kit's gears ask,
 //!   which the core composes the catalogue and the seeded role ladder from
-//!   ([`access::Privilege`]);
+//!   ([`access::Privilege`]), and the platform's privileges a kit declares,
+//!   answering its kinds of the platform's approval queue
+//!   ([`access::PlatformPrivilege`]);
 //! - [`admission`]: the admission port -- whether an organization may run
 //!   one more of something within its limits ([`admission::AdmissionPort`],
 //!   filled by the kit that counts them), asked through one handle
@@ -136,7 +138,9 @@
 //! - [`reach`]: the reachability proof -- a subject reaches a tenant, a
 //!   value only the core makes ([`reach::Reached`], [`reach::Voucher`]) and
 //!   the core's check that makes it ([`reach::TenantReach`]); every port that
-//!   acts in a tenant other than the caller's takes one;
+//!   acts in a tenant other than the caller's takes one; and the core's word
+//!   that a curator answers an open request of the platform's approval queue
+//!   ([`reach::ApprovalAnswer`]);
 //! - [`overview`]: the Overview port -- a block a kit puts on an
 //!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
