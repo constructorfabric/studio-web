@@ -66,7 +66,9 @@ export const CLONE_ACTIONS = ['connect', 'reconnect', 'ask_admin', 'check_reposi
 export type CloneAction = (typeof CLONE_ACTIONS)[number];
 
 /** Who cloned: a desktop through Studio's Git remote, an IDE session's launch, or the server's sync of the shared checkout. */
-export type CloneChannel = 'desktop' | 'ide_session' | 'sync' | null;
+const channelLabels = ['clone_when_by_desktop', 'clone_when_by_ide_session', 'clone_when_by_sync'] as const;
+type ChannelOfLabel<T> = T extends `clone_when_by_${infer Channel}` ? Channel : never;
+export type CloneChannel = ChannelOfLabel<(typeof channelLabels)[number]> | null;
 
 /**
  * The last clone or fetch of a source (#1071). `unknown` when the clone
@@ -249,7 +251,7 @@ function oneOf<T extends string>(known: readonly T[], value: string | null | und
 }
 
 function channelOf(by: string | null | undefined): CloneChannel {
-  return by === 'desktop' || by === 'ide_session' || by === 'sync' ? by : null;
+  return channelLabels.some((label) => label === `clone_when_by_${by}`) ? (by as CloneChannel) : null;
 }
 
 /**
