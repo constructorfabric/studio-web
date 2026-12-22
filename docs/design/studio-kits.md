@@ -2087,7 +2087,11 @@ Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
   the moment in its manifest, `presentation.landing` (`first-import`,
   `uploads`), which the shell publishes in `AvailableScreens.tabs`
   (`ShellTab.landing`). With the kit off no tab claims it, and the frame
-  stays where it is.
+  stays where it is. A kit claims the names a project's status gives its tab the
+  same way (`presentation.holds`: the IDE's tab holds `ide`, the open
+  questions' tab `findings`), and the Overview and the path strip open the
+  tab that answers a name (mfe-shared `projectTabRoute`): a claimed name,
+  else the tab's name in the model, else its route's last segment.
 
 A kit with no screen and no gear left in the core moves its manifest alone:
 `gears-project` (the Gears project type, a model and its project creation)
@@ -2898,7 +2902,12 @@ The waves, in short (the details are in
 6. The frontend: `src-app/kits` and the kits' code in `mfe-shared` move
    out; slots; labels and stages from `kit.json`. Wave 6a moved the code:
    the kits' shell modules and their shared code are packages under
-   `kits/<slug>/` (§3.24), and the IDE's layout is a port.
+   `kits/<slug>/` (§3.24), and the IDE's layout is a port. Wave 6b took
+   the kits' names out of the shell's words and maps: a screen's manifest
+   carries its label in every language (`presentation.labels`) and the
+   names a project's status gives its tab (`presentation.holds`), the path
+   strip and the Overview find a tab among the shell's project tabs, and
+   the editor's frame address is a property of the shell's own.
 7. The proof jobs block; the allowlists go.
 
 ## 4. Additional context

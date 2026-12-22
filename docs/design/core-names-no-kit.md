@@ -192,13 +192,13 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 |---|---|---|---|---|
 | `fe/kits/ide/*`, `fe/kits/project-git/shell.ts:12`, glob `fe/app/main.tsx:74` | kit shell code in the shell tree | A | **done (wave 6a)**: `kits/ide/shell`, `kits/project-git/shell`, globbed as `kits/*/shell`; port types in `@constructor-studio/shell-sdk/ports` | M |
 | `fe/app/config/ideLayout.ts:1-31` | Theia `studioLayout` | A | **done (wave 6a)**: the `editor.url` port, filled by the ide kit | S |
-| `fe/app/layout/useInboxEntry.ts:66-67`; `fe/app/i18n/{en,ru,ar}.json:183-252,126-144` | `review_request`; kit screen labels; clone codes | B | `moves_on` in kit.json; labels from kit.json/mfe.json | M |
-| `M/shared/src/host/hostProperties.ts:38-39`, `schemas/shared_property_space_frame_url.v1.json` | `…space.mfe.frame_url` | B | neutral `editor.frame_url` plus a migration | S-M |
-| `M/shared/src/path/stages.ts:80-99`, `M/projects-mfe/src/model/projectStatus.ts:78-90` | stage/tab → kit route maps | B | resolve through kit.json screens | M |
+| `fe/app/layout/useInboxEntry.ts:66-67`; `fe/app/i18n/{en,ru,ar}.json:183-252,126-144` | `review_request`; kit screen labels; clone codes | B | `moves_on` in kit.json; labels from kit.json/mfe.json. **Labels done (wave 6b)**: a screen's mfe.json carries its label in the other languages (`presentation.labels`), and the 34 labels only kits used left the shell's dictionaries; the clone codes are the `CloneCause` port's own words (class C). Open: `moves_on` and the labels of kit.json's next steps need a kit.json field, which the server reads (`deny_unknown_fields`) | M |
+| `M/shared/src/host/hostProperties.ts:38-39`, `schemas/shared_property_space_frame_url.v1.json` | `…space.mfe.frame_url` | B | neutral `editor.frame_url` plus a migration. **Done (wave 6b)**: `…editor.session.frame_url.v1~`; the shell still registers and publishes the old id for a bundle built before, whose constant is a class C line | S-M |
+| `M/shared/src/path/stages.ts:80-99`, `M/projects-mfe/src/model/projectStatus.ts:78-90` | stage/tab → kit route maps | B | resolve through kit.json screens. **Done (wave 6b)**: a stage's tab and a step's target are found among the shell's project tabs (`projectTabRoute`), by a name the kit claims (`presentation.holds`), the tab's name in the model or its route; stage ids, numbers and shapes are the server's and the kits' (`StageShape`) | M |
 | `M/shared/src/{documents,assembly,builds,components,llm}/**` | kits' API code in mfe-shared | A | **done (wave 6a)**: `kits/<slug>/shared` packages (project-specs, project-product, project-git, components, assistant) and the import rule (`kitImports.test.ts`); `builds/projectArtifacts.ts` went to `artifacts/`, with the sync code it serves; the core MFEs' imports are class B lines of the rule's list | M-L |
 | `M/shared/src/artifacts/**`, `people/types.ts:78-156`, projects-mfe `useSources*` | artifact-ingest sync used by Sources, Search, People and Inbox | A (was D) | the project-git kit's; the core offers neutral ports: work signals, a search provider, inbox rows; without the kit, Sources lists the sources with no activity (§2.5). **Partly done** (wave 3e): the ports are there and Search and People use them; Inbox already reads kits' rows through `InboxSource`; Sources lists the sources with no activity where the sync is not here. The sync code itself stays in mfe-shared until the Sources slot (wave 6): moved now, every core import of it would be a new class B line | L |
-| `M/admin-mfe/src/api/AdminApiService.ts:341-345,464-493`, `ObjectsSection.tsx:48-117`, `ProfileSection.tsx:513-551` | llm keys; components lens; environments "Used by" | A/B | slots | M |
-| `M/kits-mfe/src/model/kitCategories.ts:13-41`, `HomeScreen.tsx:44-45` | slug → category | B | a `category` field in kit.json; a previews port | S |
+| `M/admin-mfe/src/api/AdminApiService.ts:341-345,464-493`, `ObjectsSection.tsx:48-117`, `ProfileSection.tsx:513-551` | llm keys; components lens; environments "Used by" | A/B | slots. Open (wave 6b): each moves a section with its reads and words into its kit, behind a new admin slot | M |
+| `M/kits-mfe/src/model/kitCategories.ts:13-41`, `HomeScreen.tsx:44-45` | slug → category | B | a `category` field in kit.json; a previews port. Open (wave 6b): neither kit.json nor the shelf carries a category, and kit.json is the server's to widen | S |
 | `M/organization-mfe/src/inbox/**`, `OverviewScreen.tsx:379-402`, `WorkspacesGrid.tsx:67-324`, `settings/model.ts:83` | inbox rows, delivery routes, columns, `gitea-actions` | A/B | slots per source; contributed columns; CI options from kits | L |
 | `M/people-mfe/src/api/WorkSignalsApiService.ts:17-45`; `M/search-mfe/**` | project-git and insight signals; artifact search | B | **done** (wave 3e) for project-git: the work-signals and search ports (`GET /studio-user/v1/me/{work-signals,search}`, `studio_kit_ports::{signals,search}`); Insight's figures stay a kit-named read (`insight`) until the metrics rename | M |
 | `M/projects-mfe/src/api/ProjectStatusApiService.ts:28-60,163-183` | dead phase and delivery services | A | **done (wave 6a)**: deleted | S |
@@ -418,6 +418,19 @@ Taken on 2026-12-21; each D item above shows what it became.
    clients are gone. Repository sync stays in mfe-shared: 3e put
    Search and People on the core's ports, and its code moves with the
    Sources slot.
+
+   Landed on 2026-12-22 (6b): the editor's frame address is the
+   shell's `…editor.session.frame_url.v1~`, with the old id kept
+   readable; a kit claims the names its project tab holds
+   (`presentation.holds`), and the Overview and the path strip find a
+   step's or a stage's tab among the shell's project tabs
+   (`projectTabRoute`), so `stages.ts` and `projectStatus.ts` name no
+   kit's stage, tab or route; a kit's screen brings its label in every
+   language (`presentation.labels`) and the shell's dictionaries lost
+   the 34 only kits used. Left for a later wave: the admin MFE's model
+   keys, components lens and environments "Used by" as slots; and, with
+   a server change, `moves_on` for an inbox source, a kit's category and
+   its next steps' labels in kit.json.
 7. **Make the proof jobs blocking** and drop the allowlists.
 
 ### 3.1 What blocks the proof today
