@@ -19,7 +19,15 @@
 //!     }
 //! }
 //! ```
+//!
+//! The other way round, a kit reserves a family of resource types to one
+//! service of its own ([`ServiceOnlyResources`]): the PDP refuses them to
+//! everybody else, a person whatever their roles or token scopes.
 
+use std::future::Future;
+use std::pin::Pin;
+
+use toolkit::client_hub::ClientHub;
 use uuid::Uuid;
 
 /// One service identity a gear vouches for.
@@ -161,13 +169,50 @@ pub fn declared_platform_privileges() -> impl Iterator<Item = &'static PlatformP
     inventory::iter::<PlatformPrivilege>.into_iter()
 }
 
-/// Who the artifact sync is when it reads through the GitHub mirror (#1094).
+/// Who the one service a family of resources is reserved to is, asked on the
+/// ClientHub per request ([`ServiceOnlyResources::subject`]): a gear may
+/// publish it after the PDP has started.
+pub type ServiceSubject =
+    for<'a> fn(&'a ClientHub) -> Pin<Box<dyn Future<Output = Option<Uuid>> + Send + 'a>>;
+
+/// A family of PDP resource types one service alone reaches: the resources of
+/// a gear a kit links that work on the platform's credential, so what they
+/// hold is no one person's to read or refresh. The core's PDP refuses them to
+/// everybody but that service -- a person whatever their roles or token
+/// scopes, a first-party token's `*` included -- and answers the service with
+/// the tenant clamp, no more. A service token reaches them untyped through
+/// the gateway, or typed as a service.
 ///
-/// The gear that runs the sync registers this in the ClientHub as
-/// `dyn MirrorSyncSubject`; the PDP asks it per request. No registration, or
-/// `None`, means nobody is the sync and every mirror request is refused.
-#[async_trait::async_trait]
-pub trait MirrorSyncSubject: Send + Sync {
-    /// The subject the sync's client-credentials token carries.
-    async fn subject_id(&self) -> Option<Uuid>;
+/// The kit registers it in its own module, whether or not the gear is linked
+/// or the kit runs in a deployment: with the kit off nobody is the service,
+/// and the family is refused to everybody.
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::access::ServiceOnlyResources {
+///         kit: "example",
+///         what: "the example mirror",
+///         prefix: "example_mirror.",
+///         actions: &["list", "get", "sync"],
+///         subject: example_service_subject,
+///     }
+/// }
+/// ```
+pub struct ServiceOnlyResources {
+    /// The kit that registered it.
+    pub kit: &'static str,
+    /// What the resources are, as the log of a refusal names them.
+    pub what: &'static str,
+    /// The prefix every resource type of the family starts with. Matched as a
+    /// family, so a type a later version of the gear adds is refused to
+    /// people from the start.
+    pub prefix: &'static str,
+    /// The actions the service may take. Any other is refused to everybody,
+    /// the service included, until it is looked at.
+    pub actions: &'static [&'static str],
+    /// The subject the service's token carries; `None` when this deployment
+    /// configures none, and then nobody is the service.
+    pub subject: ServiceSubject,
 }
+
+inventory::collect!(ServiceOnlyResources);

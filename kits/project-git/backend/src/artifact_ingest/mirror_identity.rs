@@ -82,10 +82,11 @@ impl MirrorSyncIdentity {
     }
 }
 
-/// The Studio PDP asks this port who the sync is (ADR-0079 §4 access rules):
-/// it lets that identity, and no person, reach the GitHub mirror (#1094).
+/// The Studio PDP asks who the sync is through this kit's registration
+/// (`super::mirror_access`, ADR-0079 §4 access rules): it lets that identity,
+/// and no person, reach the GitHub mirror (#1094).
 #[async_trait::async_trait]
-impl studio_kit_ports::access::MirrorSyncSubject for MirrorSyncIdentity {
+impl super::mirror_access::MirrorSyncSubject for MirrorSyncIdentity {
     async fn subject_id(&self) -> Option<Uuid> {
         MirrorSyncIdentity::subject_id(self).await
     }

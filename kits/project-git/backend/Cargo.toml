@@ -13,6 +13,11 @@
 # repositories into the artifact graph), moved here from the core's crate
 # (#1201): it reads the source hosts through `git_host::SourceHosts` and keeps
 # its artifacts through the objects port.
+#
+# It links the github-mirror gear the sync reads GitHub through with the
+# platform's credential (`github-mirror`), and tells the core's PDP that the
+# mirror's resources are the sync's alone through the access-rules port
+# (`artifact_ingest::mirror_access`).
 [package]
 name = "project-git-kit"
 description = "Constructor Studio Project Git kit: the Git remote a desktop session clones from and pushes to"
@@ -33,6 +38,10 @@ graph = ["dep:graph_storage_sdk"]
 # The index and clone-status tests' throwaway PostgreSQL (`src/test_pg.rs`),
 # turned on from the Studio backend's dev-dependencies.
 test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
+# The github-mirror gear (cf-gears-github-mirror), which a connection with
+# `platform_auth` is read through (#1094). The Studio backend forwards its own
+# `github-mirror` feature here (CI, the gate, the Dockerfiles).
+github-mirror = ["dep:github_mirror"]
 
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
@@ -84,6 +93,9 @@ toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 toolkit-odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
 types-registry-sdk = { package = "cf-gears-types-registry-sdk", version = "=0.7.0" }
+
+# `github-mirror` only: the gear itself, linked for its registration.
+github_mirror = { package = "cf-gears-github-mirror", version = "=0.4.0", optional = true }
 
 # `graph` only: the artifact graph in graph-storage.
 graph_storage_sdk = { package = "cf-gears-graph-storage-sdk", version = "=0.4.2", optional = true }

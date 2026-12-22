@@ -101,10 +101,66 @@ pub(super) fn is_gear_held(type_id: &str) -> bool {
         .any(|held| held.type_ids.contains(&type_id))
 }
 
-/// Who the artifact sync is when it reads through the GitHub mirror (#1094):
-/// the access-rules port's (`studio_kit_ports::access`), registered by the
-/// sync in the Project Git kit's crate (#1201).
-pub use studio_kit_ports::access::MirrorSyncSubject;
+/// A family of resource types one service alone reaches: the access-rules
+/// port's (`studio_kit_ports::access`), registered by the kit whose gear
+/// keeps them.
+pub use studio_kit_ports::access::ServiceOnlyResources;
+
+/// Every linked family of resources one service alone reaches, whether or
+/// not its kit runs here: with the kit off nobody is the service, and the
+/// family is refused to everybody.
+pub(super) fn service_only() -> Vec<&'static ServiceOnlyResources> {
+    #[cfg(test)]
+    if let Some(held) = testing::held() {
+        return held.to_vec();
+    }
+    inventory::iter::<ServiceOnlyResources>
+        .into_iter()
+        .collect()
+}
+
+/// The family `resource_type` belongs to, if one service alone reaches it.
+pub(super) fn service_only_for(resource_type: &str) -> Option<&'static ServiceOnlyResources> {
+    service_only()
+        .into_iter()
+        .find(|family| resource_type.starts_with(family.prefix))
+}
+
+/// A test's families of resources, in place of the linked ones, so the
+/// PDP's tests decide on families of their own.
+#[cfg(test)]
+pub(super) mod testing {
+    use std::cell::Cell;
+
+    use super::ServiceOnlyResources;
+
+    type Held = &'static [&'static ServiceOnlyResources];
+
+    thread_local! {
+        static HELD: Cell<Option<Held>> = const { Cell::new(None) };
+    }
+
+    pub(in crate::studio_authz_plugin) fn held() -> Option<Held> {
+        HELD.with(Cell::get)
+    }
+
+    /// Puts the linked families back on this thread when dropped.
+    pub(in crate::studio_authz_plugin) struct Reset;
+
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            HELD.with(|h| h.set(None));
+        }
+    }
+
+    /// Read `held` in place of the linked families on this thread until the
+    /// answer is dropped: across the awaits of a current-thread test runtime
+    /// too.
+    pub(in crate::studio_authz_plugin) fn hold(held: Held) -> Reset {
+        HELD.with(|h| h.set(Some(held)));
+        Reset
+    }
+}
 
 #[cfg(all(test, feature = "graph"))]
 mod graph_resources_tests {

@@ -37,6 +37,11 @@ pub mod refresh;
 pub mod rest;
 pub mod sources;
 
+// The github-mirror gear the sync reads GitHub through, linked with the
+// `github-mirror` feature (the Studio backend forwards its own).
+#[cfg(feature = "github-mirror")]
+use github_mirror as _;
+
 mod graph_error; // a graph-storage refusal, said in words
 mod idempotency; // the `Idempotency-Key` header, as the routes document it
 mod pg_text; // text PostgreSQL takes: no NUL

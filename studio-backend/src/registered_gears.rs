@@ -76,9 +76,6 @@ use mini_chat as _;
 #[cfg(feature = "graph")]
 use graph_storage as _;
 
-#[cfg(feature = "github-mirror")]
-use github_mirror as _;
-
 // How `build.rs` finds the kit crates, tested here (it runs no tests itself).
 #[cfg(test)]
 #[path = "../build/kit_crates.rs"]

@@ -66,6 +66,7 @@ mod ingest_task;
 /// (`crate::refresh`).
 pub(crate) use ingest_task::{IngestPayload, TASK_TYPE as INGEST_TASK_TYPE};
 mod migrations;
+mod mirror_access; // the GitHub mirror's resources, the sync's alone, told to the PDP (#1094)
 mod mirror_identity; // who the sync is to the GitHub mirror (#1094)
 mod mirror_sync;
 mod model_store;
@@ -303,12 +304,12 @@ fn platform_client(ctx: &GearCtx) -> anyhow::Result<Option<service::PlatformClie
         creds.client_secret,
     ));
     // Published for the Studio PDP, which lets this identity, and no person,
-    // reach the GitHub mirror's resources (#1094), through the PDP's port
-    // (ADR-0079 §4 access rules).
-    let sync: Arc<dyn studio_kit_ports::access::MirrorSyncSubject> =
+    // reach the GitHub mirror's resources (#1094), through this kit's
+    // registration with the access-rules port (`mirror_access`, ADR-0079 §4).
+    let sync: Arc<dyn mirror_access::MirrorSyncSubject> =
         Arc::<mirror_identity::MirrorSyncIdentity>::clone(&identity);
     ctx.client_hub()
-        .register::<dyn studio_kit_ports::access::MirrorSyncSubject>(sync);
+        .register::<dyn mirror_access::MirrorSyncSubject>(sync);
     Ok(Some(service::PlatformClient {
         identity,
         mirror_base_url,
