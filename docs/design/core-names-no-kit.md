@@ -183,7 +183,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | ~~`api_contract/events.rs:256-300`~~ | `ide_kit::kinds` (compiled whatever the kit's features since wave 2b), `project_specs_kit::review_event_kinds` | B | **done** (wave 4b): each kit registers the kinds it publishes, by prefix (`studio_kit_ports::events::PublishedKinds`), and the catalogue's check reads the registrations | S |
 | ~~`lib.rs:520-621` (`REST_MODULES`)~~ | `include_str!` of 22 kit `rest.rs` | B | **done** (wave 4b): the operation checks walk `kits_layout::rust_source_roots` for every file that starts an operation | S |
 | ~~`mcp/tools_order.txt`, `mcp/mod.rs:274,304`~~ | about 150 kit tools | B | **done** (wave 4b): the list holds the core's tools; each kit's served tools are its `kit.json` claims (`gears[].mcp_tools`); the kits' pipeline steps are the kits' tests | S |
-| ~~`studio_authz_plugin/mod.rs:2041`, `organizations/kit_records.rs:250-274`, `connectors/gts.rs:274`, `connectors/service.rs:3285`, `domain_model/core_layer.rs:835`~~, `gts_inventory.rs:560-580` | kit constants in core tests | B | **done** but one (`access_config.rs`'s in wave 3a, the rest in wave 4a): fixture ids, an id taken from the registrations, or the check in the kit's crate (the Gitea kit's default host and ledger, the Costs and Product kits' held documents). Left: `gts_inventory.rs`'s `DATABASE_OMISSIONS`, which the core's config profiles make name kit gears (it goes with per-kit config, wave 5) | S |
+| ~~`studio_authz_plugin/mod.rs:2041`, `organizations/kit_records.rs:250-274`, `connectors/gts.rs:274`, `connectors/service.rs:3285`, `domain_model/core_layer.rs:835`, `gts_inventory.rs:560-580`~~ | kit constants in core tests | B | **done** (`access_config.rs`'s in wave 3a, the rest in wave 4a, `gts_inventory.rs`'s in wave 5b): fixture ids, an id taken from the registrations, or the check in the kit's crate (the Gitea kit's default host and ledger, the Costs and Product kits' held documents). `DATABASE_OMISSIONS` keeps the core's gears; a kit's omission is its own, `without_database:` in its config file | S |
 | ~~about 40 files (`composition_tests.rs:22-40`, `kit_registry/*_tests.rs`, `user_profile/inbox_tests.rs`, `model_sink_tests.rs`, golden `*.kit.gdl`)~~ | the real built-in kit set | B | **done** (wave 4a): the fake kits of `kit_registry::testing` (`fake_kits()`), which the library, the claims, the owners, the composition switch, the editions and the official shelf read on the test's thread; checks of the real set as a whole name no kit. Left, all assembly-level: `requires_allowlist.txt` (the kits' reads of each other's gears, the check's own data, passed over for a kit not linked), `portal_reads_tests.rs` (a kit's reads over the core's read model; in the assembly's tests since wave 5a, `sb/assembly/tests/portal_reads.rs`), `ontology.core.json`'s `activity` (the model's own type, a kit's tab by the same name) | L |
 | ~~`sb/Cargo.toml:360-389`~~ | eight kits' test-support as dev-dependencies | B | **done** (wave 5a): each kit's crate is a workspace member and turns its own test feature on for its tests (a dev-dependency on itself); the portal's reads test, the one core test that ran a kit's code, is the assembly's (`sb/assembly/tests/`, over the core's `assembly-tests` feature) | S |
 
@@ -191,9 +191,9 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 
 | where | what | class | change | size |
 |---|---|---|---|---|
-| `sb/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml` | kit config blocks | B | `kits/<slug>/config/<profile>.yaml` overlays | M-L |
+| ~~`sb/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml`~~ | kit config blocks | B | **done** (wave 5b): `kits/<slug>/config/<profile>.yaml`, registered by the kit's crate (`composition::KitConfig`) and laid under the profile as it loads (`sb/src/kit_config.rs`). Left: the types-registry's static entities of kit types, which are lists (an overlay replaces a list) | M-L |
 | ~~`sb/Cargo.toml:66-78`~~ | `graph` turns on kit features; `theia-bridge` / `theia-event-broker` forward to the ide kit's (wave 2b) | B | **done** (wave 5a): the assembly crate (`sb/assembly/Cargo.toml`) owns `theia-bridge`, `theia-event-broker`, `github-mirror` and the kits' part of `graph`; the same flags reach it | S |
-| `deploy/helm/studio-web/values.yaml`, `templates/backend/deployment.yaml`, `templates/{research-emulator,spec-graph}/` | kit env and values | B | per-kit fragments; templates under `kits/<slug>/deploy` | L |
+| `deploy/helm/studio-web/values.yaml`, ~~`templates/backend/deployment.yaml`~~, `templates/{research-emulator,spec-graph}/` | kit env and values | B | the Deployment's kit env **done** (wave 5b): a partial per kit, `templates/kits/_<slug>.tpl`, rendered where the Deployment asks for its place (`studio-web.kitEnv`). Left: the values (Helm reads one values file unless every call passes more), `GITHUB_TOKEN` (two kits read it), the clone and gearbox volumes and claims, and the research-emulator and spec-graph templates (moving a manifest changes its `# Source:`) | L |
 | `deploy/helm/{gears-matcher,spec-graph}`, `deploy/glasshouse/gitea`, `deploy/k8s/studio-environments` | kit charts outside `kits/` | B | move under the kit | M |
 | ~~`.github/workflows/studio-delivery.yml:290-307,850`~~ | hand-written kit crate lists | B | **done** (wave 5a): one Cargo workspace; CI and the gate lint and test `--workspace`, the paths filter takes `kits/**`, and `Dockerfile.src`'s cargo-chef stages take the members from `cargo metadata` | S |
 | `.github/workflows/gears-matcher.yml`, root `gears-matcher/`, `theia/`, `ide-bridge/` | kit code outside `kits/` | C now | when kits get their own repositories | – |
@@ -532,6 +532,46 @@ Taken on 2026-12-21; each D item above shows what it became.
      PDP's service rules and the sources' MCP round trip. Each runs on
      fixtures or moves to the assembly; then the core drops the
      dev-dependencies. Per-kit config and chart fragments are wave 5b.
+
+   Landed on 2026-12-22 (5b): the profiles and the backend Deployment
+   name no kit.
+   - Each kit keeps its gears' sections of a profile in
+     `kits/<slug>/config/<profile>.yaml`, and its crate registers them
+     (`studio_kit_ports::composition::KitConfig`). Loading
+     `config/<name>.yaml` lays, each over the one before: the toolkit's
+     defaults, the linked kits' sections for `<name>` in slug order, the
+     profile, its `APP__` variables, each `--overlay`
+     (`sb/src/kit_config.rs`). A mapping merges, anything else replaces; a
+     gear's section comes from one kit; a kit this build does not link
+     brings none. Eleven kits moved their sections out of the six
+     profiles: assistant, audit, constructor-research, delivery, gitea,
+     ide, insight, project-git, project-product, project-specs, quotas.
+   - A kit's omission in a profile (a gear given no database there, and
+     why) is the kit's, `without_database:` in the same file; the GTS
+     inventory's check reads the profile with its kits' files, and
+     `DATABASE_OMISSIONS` keeps the seven core gears.
+   - The core's tests read the kits' files from disk, so they need no kit
+     linked; the assembly's check that a linked kit registers exactly its
+     folder's files, and configures only its own gears.
+   - The backend Deployment's kit env is a partial per kit,
+     `templates/kits/_<slug>.tpl`, rendered at the place the Deployment
+     asks for (`studio-web.kitEnv`), in the order `studio-web.kits` lists
+     the kits. The values keep their paths, so `edition-values.sh`,
+     `deploy-time-values.sh` and `backend.installationGit` are unchanged.
+   - The effective configuration is unchanged on every profile, and on
+     k8s with the `kit-gears` overlay: `--list-gears` and the API contract
+     are byte-identical, `--dump-gears-config` and `--print-config` equal
+     as data (they are not byte-stable between two runs of one binary: a
+     DSN's query parameters and the printed maps come out of hash maps).
+     The chart's renders for dev and test, each for the studio and the
+     glasshouse edition, are byte-identical.
+   - The tests allowlist went from 52 lines and 284 hits to 49 and 281
+     (`gts_inventory.rs`'s three); the production allowlist is unchanged
+     (33 lines, 83 hits).
+   - Left: the chart's values, `GITHUB_TOKEN`, the volumes and claims,
+     and the research-emulator and spec-graph templates; the
+     types-registry's static entities of kit types in the profiles; kit
+     charts outside `kits/`; and the 85 core tests above.
 6. **Frontend:** move `src-app/kits` and the kit code in mfe-shared
    (repository sync with it, behind the ports of 3e); slots; i18n from
    kit.json; stages and projectStatus from kit.json; `kitCategories`.
@@ -590,7 +630,8 @@ Taken on 2026-12-21; each D item above shows what it became.
   that read a real kit's registrations or check the whole product (wave 5,
   "Left"); its normal dependencies, features, `registered_gears.rs`, the
   `include_str!` of kit.json and the CI crate lists went in wave 5a;
-- kit config in the core profiles;
+- ~~kit config in the core profiles~~ (wave 5b), but the
+  types-registry's static entities of kit types;
 - the repository sync code in mfe-shared, and the core MFEs' imports of
   kit packages (`kitImports.allowlist.txt`).
 

@@ -118,8 +118,8 @@ cargo run --quiet -- gts-audit   --base-url http://127.0.0.1:8090/cf --token stu
 It reads `GET /types-registry/v1/entities` and `GET /graph-storage/v1/types`,
 compares both to what this binary would register, and exits non-zero on any
 disagreement — so it can gate a deploy. A gear that stands down in a profile
-takes its types with it (`dev.yaml` configures no database for
-`studio-documents`, so its nine `doc.*` types are absent there), and the audit
+takes its types with it (the dev profile gives `studio-documents` no
+database, so its nine `doc.*` types are absent there), and the audit
 names them rather than leaving you to notice an empty screen.
 
 `gts-types` needs no config, database or registry. The nine tests in
