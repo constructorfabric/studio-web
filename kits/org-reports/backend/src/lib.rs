@@ -36,10 +36,17 @@ pub mod source;
 mod store;
 pub mod xlsx;
 
-/// Every type this gear declares in the model, for the core's kits' claims
-/// test and its declared-types snapshot.
-pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
+/// Every type this gear declares in the model.
+fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     vec![store::ModelStore::need()]
+}
+
+// For the core's kits' claims test and its declared-types snapshot.
+inventory::submit! {
+    studio_kit_ports::objects::DeclaredTypes {
+        gear: "studio-reports",
+        types: declared_types,
+    }
 }
 
 use std::sync::Arc;

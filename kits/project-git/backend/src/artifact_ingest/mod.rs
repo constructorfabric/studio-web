@@ -55,10 +55,17 @@ inventory::submit! {
     }
 }
 
-/// Every type this gear declares in the model, for the core's claims and
-/// model snapshot tests.
-pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
+/// Every type this gear declares in the model.
+fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     model_store::needs()
+}
+
+// For the core's claims and model snapshot tests.
+inventory::submit! {
+    studio_kit_ports::objects::DeclaredTypes {
+        gear: "studio-artifact-ingest",
+        types: declared_types,
+    }
 }
 mod detach_task; // a source taken out of a project as one run (#1042)
 mod ingest_task;

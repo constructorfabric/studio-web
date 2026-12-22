@@ -112,14 +112,21 @@ mod test_reach; // the core's reachability check, faked
 mod tiers;
 pub(crate) mod values;
 
-/// The types this gear declares in the model itself, for the kits' claims
-/// test: its publication requests and its derived view. The catalogue's own
-/// node types are the catalogue graph's to declare
-/// (`catalog_graph::needs_of`), which a test adds.
-pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
+/// The types this gear declares in the model itself: its publication
+/// requests and its derived view. The catalogue's own node types are the
+/// catalogue graph's to declare, from the node types the gear registers.
+fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     let mut out = vec![registry_curation::request_need()];
     out.extend(project_components::VIEW.needs());
     out
+}
+
+// For the core's claims test and its declared-types snapshot.
+inventory::submit! {
+    studio_kit_ports::objects::DeclaredTypes {
+        gear: model_types::GEAR,
+        types: declared_types,
+    }
 }
 
 /// The catalogue's node vocabulary: the catalogue graph's, shared with the

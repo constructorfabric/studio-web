@@ -128,7 +128,9 @@
 //!   provider ([`models::ModelProviders`]), and the model names a session's
 //!   agents ask for ([`models::SessionModelNames`]);
 //! - [`objects`]: an organization's domain objects as a gear keeps and
-//!   mirrors them ([`objects::OrgObjects`]);
+//!   mirrors them ([`objects::OrgObjects`]); the types a kit's gear declares
+//!   in the model, registered for the core's tests
+//!   ([`objects::DeclaredTypes`]);
 //! - [`oauth`]: the sign-in a driver signed in to makes -- OAuth 2.0
 //!   authorization code with PKCE ([`oauth::OAuthClient`], [`oauth::Pkce`],
 //!   [`oauth::Tokens`]);

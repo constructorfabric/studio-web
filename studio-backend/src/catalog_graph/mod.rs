@@ -20,8 +20,16 @@ mod model_sink;
 mod model_sink_tests;
 mod sink;
 
+/// The types the gears that keep catalogue nodes declare for them
+/// (`model_sink::needs_of`), for the kits' claims test and the declared-types
+/// snapshot: those gears are the ones that register node types
+/// (`HeldNodeTypes`), so none is named here.
 #[cfg(test)]
-pub(crate) use model_sink::needs_of;
+pub(crate) fn declared_needs() -> Vec<crate::domain_model::port::TypeNeed> {
+    let gears: std::collections::BTreeSet<&str> =
+        held::node_types().into_iter().map(|h| h.gear).collect();
+    gears.into_iter().flat_map(model_sink::needs_of).collect()
+}
 
 use std::sync::Arc;
 

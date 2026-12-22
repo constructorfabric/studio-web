@@ -53,6 +53,32 @@ pub struct TypeNeed {
     pub searchable: bool,
 }
 
+/// The types a kit's gear declares in the model ([`TypeNeed`]), registered by
+/// the kit's crate (`inventory::submit!`):
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::objects::DeclaredTypes { gear: "studio-reports", types: declared_types }
+/// }
+/// ```
+///
+/// For the core's tests, which name no kit: the kits' claims test holds each
+/// type to a kit's claim, and the declared-types snapshot writes them down for
+/// the portal's type generator. Nothing reads them at run time; the gear still
+/// declares its types itself as it starts.
+pub struct DeclaredTypes {
+    /// The gear that declares them.
+    pub gear: &'static str,
+    pub types: fn() -> Vec<TypeNeed>,
+}
+
+inventory::collect!(DeclaredTypes);
+
+/// Every registered [`DeclaredTypes`].
+pub fn declared_types() -> impl Iterator<Item = &'static DeclaredTypes> {
+    inventory::iter::<DeclaredTypes>.into_iter()
+}
+
 /// One object a gear writes with its own id.
 #[derive(Clone, Debug)]
 pub struct OwnedObject {

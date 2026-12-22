@@ -9,8 +9,10 @@
 //! gears declare. `UPDATE_GOLDEN=1` writes it instead; then run the
 //! generator.
 //!
-//! The list of gears is the kits' claims test's (`kit_registry`): a gear that
-//! starts declaring types belongs in both.
+//! A kit's gears are read from their registrations
+//! (`studio_kit_ports::objects::DeclaredTypes`, and the catalogue's node types
+//! `HeldNodeTypes`), as the kits' claims test (`kit_registry`) reads them; a
+//! core gear that starts declaring types belongs in both.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -21,15 +23,16 @@ use super::port::TypeNeed;
 /// (the model merges them in that order).
 fn declared() -> Vec<TypeNeed> {
     let mut needs: Vec<TypeNeed> = Vec::new();
-    needs.extend(project_git_kit::artifact_ingest::declared_types());
-    needs.extend(project_specs_kit::documents::declared_types());
-    needs.extend(components_kit::components_catalog::declared_types());
-    // The catalogue's node types, which the catalogue graph declares.
-    needs.extend(crate::catalog_graph::needs_of("studio-components-catalog"));
+    // The kits' gears', as each registers them, in the gears' order.
+    let mut kits: Vec<_> = studio_kit_ports::objects::declared_types().collect();
+    kits.sort_by_key(|k| k.gear);
+    for kit in kits {
+        needs.extend((kit.types)());
+    }
+    // The catalogue's node types, which the catalogue graph declares for each
+    // gear that keeps them.
+    needs.extend(crate::catalog_graph::declared_needs());
     needs.extend(crate::organizations::declared_view_types());
-    // The Project product kit's: the catalogue holds its two types.
-    needs.extend(crate::catalog_graph::needs_of("studio-product"));
-    needs.extend(org_reports_kit::declared_types());
     for kinds in [
         crate::connectors::gts::MODEL_KINDS,
         crate::kit_registry::service::MODEL_KINDS,

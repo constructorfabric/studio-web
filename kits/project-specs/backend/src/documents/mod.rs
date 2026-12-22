@@ -97,10 +97,9 @@ inventory::submit! {
     }
 }
 
-/// Every type this gear declares in the model, for the core's claims and
-/// model snapshot tests: its tables' rows, their chunks, the review records
-/// and the process's.
-pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
+/// Every type this gear declares in the model: its tables' rows, their
+/// chunks, the review records and the process's.
+fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     let mut out = data::table_needs();
     out.push(model_table::chunk_need("studio-documents"));
     out.push(process_store::stage_need());
@@ -108,6 +107,14 @@ pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     out.extend(review_store::needs());
     out.extend(pipeline::VIEW.needs());
     out
+}
+
+// For the core's claims and model snapshot tests.
+inventory::submit! {
+    studio_kit_ports::objects::DeclaredTypes {
+        gear: "studio-documents",
+        types: declared_types,
+    }
 }
 
 /// The `review_request.*` kinds this gear publishes on `studio-events`.

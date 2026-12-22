@@ -15,15 +15,16 @@ use crate::domain_model::port::TypeNeed;
 /// held or open, read from the gears' own declarations.
 fn declared() -> BTreeSet<(String, String)> {
     let mut needs: Vec<TypeNeed> = Vec::new();
-    needs.extend(project_git_kit::artifact_ingest::declared_types());
-    needs.extend(project_specs_kit::documents::declared_types());
-    needs.extend(components_kit::components_catalog::declared_types());
-    // The catalogue's node types, which the catalogue graph declares.
-    needs.extend(crate::catalog_graph::needs_of("studio-components-catalog"));
+    // The kits' gears', as each registers them, in the gears' order.
+    let mut kits: Vec<_> = studio_kit_ports::objects::declared_types().collect();
+    kits.sort_by_key(|k| k.gear);
+    for kit in kits {
+        needs.extend((kit.types)());
+    }
+    // The catalogue's node types, which the catalogue graph declares for each
+    // gear that keeps them.
+    needs.extend(crate::catalog_graph::declared_needs());
     needs.extend(crate::organizations::declared_view_types());
-    // The Project product kit's: the catalogue holds its two types.
-    needs.extend(crate::catalog_graph::needs_of("studio-product"));
-    needs.extend(org_reports_kit::declared_types());
     for kinds in [
         crate::connectors::gts::MODEL_KINDS,
         super::super::service::MODEL_KINDS,
