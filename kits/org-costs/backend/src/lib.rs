@@ -179,3 +179,20 @@ inventory::submit! {
     }
 }
 inventory::submit! { composition::ApiDomain("studio-usage") }
+
+/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with the kit, held here, beside their
+/// registrations, rather than in a list of every kit's in the core.
+#[cfg(test)]
+mod kit_gears_tests {
+    #[test]
+    fn the_crate_registers_its_kit_gears() {
+        let mut registered: Vec<(&str, &str)> =
+            inventory::iter::<studio_kit_ports::composition::KitGear>
+                .into_iter()
+                .map(|g| (g.gear, g.kit))
+                .collect();
+        registered.sort_unstable();
+        assert_eq!(registered, [("studio-usage", "org-costs")]);
+    }
+}
