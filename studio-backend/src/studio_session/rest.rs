@@ -155,6 +155,8 @@ pub struct RepoSpecDto {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
 pub struct CreateSessionRequest {
+    #[serde(default)]
+    pub size: Option<String>,
     /// Workspace tenant id the IDE session is for.
     #[schema(value_type = String)]
     pub workspace_id: Uuid,
@@ -184,6 +186,10 @@ pub struct CreateSessionRequest {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct SessionDto {
+    pub size: Option<String>,
+    pub driver: String,
+    pub last_seen_epoch_secs: Option<u64>,
+    pub stage: Option<String>,
     #[schema(value_type = String)]
     pub id: Uuid,
     #[schema(value_type = String)]
@@ -237,6 +243,10 @@ fn to_dto(svc: &SessionService, s: Session) -> SessionDto {
         format!("{}?token={}", svc.session_url(&s), s.session_token)
     };
     SessionDto {
+        size: s.size.map(|size| size.id),
+        driver: svc.driver_name().to_owned(),
+        stage: None,
+        last_seen_epoch_secs: svc.presence().last_seen(s.id),
         id: s.id,
         workspace_id: s.workspace_id,
         state: s.state.as_str().to_string(),
@@ -453,7 +463,14 @@ async fn create_session(
     };
 
     let (session, existed) = svc
-        .create(&ctx, req.workspace_id, req.root_path, root_repo, repos)
+        .create_sized(
+            &ctx,
+            req.workspace_id,
+            req.root_path,
+            root_repo,
+            repos,
+            req.size,
+        )
         .await
         .map_err(|e| {
             // A workspace the caller does not reach is not an internal error
@@ -520,6 +537,32 @@ async fn create_session(
     Ok((status, Json(dto)))
 }
 
+#[toolkit_macros::api_dto(response)]
+struct SessionSizesDto {
+    items: Vec<serde_json::Value>,
+}
+
+async fn session_sizes(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(sessions): Extension<Sessions>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<JsonBody<SessionSizesDto>> {
+    let svc = sessions.get()?;
+    if !svc.may_reach(&ctx, id).await {
+        return Err(StudioSessionError::not_found("Workspace not found")
+            .with_resource(id.to_string())
+            .create());
+    }
+    Ok(Json(SessionSizesDto {
+        items: svc
+            .sizes(&ctx, id)
+            .await
+            .into_iter()
+            .map(|size| serde_json::json!(size))
+            .collect(),
+    }))
+}
+
 async fn list_sessions(
     Extension(ctx): Extension<SecurityContext>,
     Extension(sessions): Extension<Sessions>,
@@ -548,7 +591,11 @@ async fn get_session(
             .with_resource(id.to_string())
             .create()
     })?;
-    Ok(Json(to_dto(svc, session)))
+    let mut dto = to_dto(svc, session);
+    if dto.state == "starting" {
+        dto.stage = svc.launch_stage(id).await.map(|s| s.as_str().to_owned());
+    }
+    Ok(Json(dto))
 }
 
 async fn delete_session(
@@ -577,6 +624,22 @@ pub fn register_routes(
     service: Option<Arc<SessionService>>,
     hub: Arc<ClientHub>,
 ) -> Router {
+    router = OperationBuilder::get("/studio-session/v1/workspaces/{id}/sizes")
+        .operation_id("studio_session.list_session_sizes")
+        .summary("Session sizes available in a workspace")
+        .description(
+            "The configured sizes that the organization may use. Capacity is reserved at launch.",
+        )
+        .tag("StudioSessions")
+        .authenticated()
+        .require_license_features::<License>([])
+        .handler(session_sizes)
+        .json_response_with_schema::<SessionSizesDto>(openapi, StatusCode::OK, "Sizes")
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
     router = OperationBuilder::post("/studio-session/v1/sessions")
         .operation_id("studio_session.create_session")
         .summary("Launch (or reuse) an IDE session for a workspace")

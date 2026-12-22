@@ -224,6 +224,7 @@ fn session_names(workspace_id: Uuid, owner: Option<&str>) -> (String, String) {
 
 #[derive(Debug, Clone)]
 pub struct Session {
+    pub size: Option<super::driver::SessionSize>,
     pub id: Uuid,
     pub workspace_id: Uuid,
     pub tenant_id: Uuid,
@@ -482,6 +483,7 @@ impl SessionService {
                     ide: crate::ide_runtime::of_label(a.ide.as_deref()),
                     owner: a.owner,
                     limit_org: a.limit_org,
+                    size: a.size,
                 };
                 (id, session)
             })
@@ -952,6 +954,7 @@ impl SessionService {
     /// `.workspace-sources/` for its sources). Cloned into the managed
     /// directory on first launch; `root_path` takes precedence when both are
     /// given.
+    #[cfg(test)]
     pub async fn create(
         &self,
         ctx: &SecurityContext,
@@ -959,6 +962,31 @@ impl SessionService {
         root_path: Option<String>,
         root_repo: Option<RepoSpec>,
         repos: Vec<RepoSpec>,
+    ) -> anyhow::Result<(Session, bool /* already_existed */)> {
+        self.create_sized(ctx, workspace_id, root_path, root_repo, repos, None)
+            .await
+    }
+
+    pub fn driver_name(&self) -> &str {
+        &self.cfg.driver
+    }
+
+    pub async fn sizes(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+    ) -> Vec<super::driver::SessionSize> {
+        self.driver.sizes(self.limits_org(ctx, workspace_id).await)
+    }
+
+    pub async fn create_sized(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        root_path: Option<String>,
+        root_repo: Option<RepoSpec>,
+        repos: Vec<RepoSpec>,
+        requested_size: Option<String>,
     ) -> anyhow::Result<(Session, bool /* already_existed */)> {
         // Both come from the caller's context — passing them separately
         // only invites a mismatch between the identity we authorize with
@@ -1028,8 +1056,7 @@ impl SessionService {
                         "studio-session: the dead session's runtime could not be removed"
                     );
                 }
-                self.give_back(existing.id, existing.launch_id, existing.limit_org)
-                    .await;
+                self.give_back(&existing).await;
                 self.cache_forget(existing.id).await;
             }
         }
@@ -1259,15 +1286,29 @@ impl SessionService {
 
         // Per launch, and on the runtime so every replica and every listing agree.
         let launch_id = Uuid::new_v4();
+        let sizes = self.sizes(ctx, workspace_id).await;
+        let mut size = match requested_size {
+            Some(id) => Some(
+                sizes
+                    .into_iter()
+                    .find(|s| s.id == id)
+                    .ok_or_else(|| anyhow::anyhow!("unknown or disallowed session size"))?,
+            ),
+            None => sizes.into_iter().find(|s| s.default),
+        };
         // One running session of the organization's limit (ADR-0085), held
         // from here to the launch's outcome. Refused: 429; unanswerable: 503.
-        let lease = self
-            .reserve_session(ctx, workspace_id, session_id, launch_id)
+        let leases = self
+            .reserve_session(ctx, workspace_id, session_id, launch_id, size.as_ref())
             .await?;
-        let limit_org = lease
-            .as_ref()
-            .filter(|l| l.holds())
-            .map(|l| l.allocation.org);
+        let limit_org = leases.iter().find(|l| l.holds()).map(|l| l.allocation.org);
+        if let Some(size) = &mut size {
+            size.held = leases
+                .iter()
+                .filter(|l| l.holds())
+                .map(|l| l.allocation.resource.clone())
+                .collect();
+        }
         let mut labels: HashMap<String, String> = HashMap::from([
             (SESSION_LABEL.into(), "1".into()),
             (WS_LABEL.into(), workspace_id.to_string()),
@@ -1276,6 +1317,9 @@ impl SessionService {
             (LAUNCH_LABEL.into(), launch_id.to_string()),
             (crate::ide_runtime::LABEL.into(), runtime.id.into()),
         ]);
+        if let Some(size) = &size {
+            labels.insert("cf.studio.size".into(), size.id.clone());
+        }
         if let Some(owner) = &owner {
             labels.insert(OWNER_LABEL.into(), owner.clone());
         }
@@ -1301,6 +1345,7 @@ impl SessionService {
             .collect();
 
         let spec = LaunchSpec {
+            size: size.clone(),
             image: self.cfg.image_for(runtime),
             runtime,
             workspace_dir,
@@ -1333,11 +1378,11 @@ impl SessionService {
                          reusing the session that won ({e:#})"
                     );
                     // The winner holds its own unit; this one launched nothing.
-                    self.release_session(lease.as_ref()).await;
+                    self.release_session(&leases).await;
                     let id = existing.id;
                     return Ok((self.probe(id).await.unwrap_or(existing), true));
                 }
-                self.release_session(lease.as_ref()).await;
+                self.release_session(&leases).await;
                 return Err(e);
             }
         };
@@ -1356,6 +1401,7 @@ impl SessionService {
             ide: Some(runtime),
             owner,
             limit_org,
+            size,
             sources: root_repo
                 .iter()
                 .map(|_| "workspace root (git)".to_string())
@@ -1373,20 +1419,20 @@ impl SessionService {
         };
         // It runs: the held unit stays counted until it ends. A commit that
         // fails leaves it uncounted, so it does not stay (fail closed).
-        if let Some(lease) = &lease
-            && let Err(e) = self.admission().await.commit(lease).await
-        {
-            tracing::warn!(
-                session_id = %session.id,
-                "studio-session: the organization's limit could not count the session ({e:#}); stopping it"
-            );
-            if let Err(error) = self.driver.destroy(&session.handle).await {
-                tracing::warn!(%error, handle = %session.handle, "studio-session: the uncounted session could not be stopped");
+        for (index, lease) in leases.iter().enumerate() {
+            let admission = self.admission().await;
+            if let Err(e) = admission.commit(lease).await {
+                if let Err(error) = self.driver.destroy(&session.handle).await {
+                    tracing::warn!(%error, handle = %session.handle, "studio-session: the uncounted session could not be stopped");
+                }
+                for committed in &leases[..index] {
+                    if committed.holds() {
+                        let _ = admission.give_back(&committed.allocation).await;
+                    }
+                }
+                self.release_session(&leases[index..]).await;
+                return Err(crate::admission::LimitsUnavailable(format!("{e:#}")).into());
             }
-            self.give_back(session.id, session.launch_id, session.limit_org)
-                .await;
-            self.release_session(Some(lease)).await;
-            return Err(crate::admission::LimitsUnavailable(format!("{e:#}")).into());
         }
         self.cache_put(session.clone()).await;
         Ok((session, false))
@@ -1451,9 +1497,16 @@ impl SessionService {
         workspace_id: Uuid,
         session_id: Uuid,
         launch_id: Uuid,
-    ) -> anyhow::Result<Option<crate::admission::Lease>> {
+        size: Option<&super::driver::SessionSize>,
+    ) -> anyhow::Result<Vec<crate::admission::Lease>> {
         let Some(org) = self.limits_org(ctx, workspace_id).await else {
-            return Ok(None);
+            if size.is_some() {
+                return Err(crate::admission::LimitsUnavailable(
+                    "session organization unavailable".into(),
+                )
+                .into());
+            }
+            return Ok(vec![]);
         };
         // The port acts in the organization on the core's proof: `create`
         // checked that the caller reaches the workspace, and the
@@ -1464,41 +1517,50 @@ impl SessionService {
                     "the organization {org} could not be acted in: {e}"
                 ))
             })?;
-        let lease = self
-            .admission()
-            .await
-            .reserve(&within, session_allocation(org, session_id, launch_id))
-            .await
-            .into_lease()?;
-        Ok(Some(lease))
+        let mut leases = Vec::new();
+        let admission = self.admission().await;
+        for allocation in session_allocations(org, session_id, launch_id, size) {
+            let gpu = allocation.resource == crate::admission::resources::SESSION_GPUS;
+            match admission.reserve(&within, allocation).await.into_lease() {
+                Ok(lease) if !gpu || lease.holds() => leases.push(lease),
+                Ok(_) => {
+                    self.release_session(&leases).await;
+                    return Err(
+                        crate::admission::LimitsUnavailable("GPU quota required".into()).into(),
+                    );
+                }
+                Err(e) => {
+                    self.release_session(&leases).await;
+                    return Err(e);
+                }
+            }
+        }
+        Ok(leases)
     }
 
-    /// Let go of a launch's unit: the launch did not happen. Best effort:
-    /// an unreleased lease expires by itself.
-    async fn release_session(&self, lease: Option<&crate::admission::Lease>) {
-        let Some(lease) = lease else { return };
-        if let Err(e) = self.admission().await.release(lease).await {
-            tracing::warn!(
-                key = %lease.allocation.key,
-                "studio-session: a launch's held session could not be released ({e:#}); it expires by itself"
-            );
+    async fn release_session(&self, leases: &[crate::admission::Lease]) {
+        for lease in leases {
+            if let Err(e) = self.admission().await.release(lease).await {
+                tracing::warn!(key=%lease.allocation.key,"session reservation release failed ({e:#})");
+            }
         }
     }
 
-    /// The session has ended: give its unit back to the organization's limit.
-    /// Nothing when none was held. Best effort, and logged: the kit that
-    /// counts keeps a give-back it could not hand over and retries it, and
-    /// what a restart loses is what the sweep of ADR-0085 §8 (phase 2) finds.
-    async fn give_back(&self, session_id: Uuid, launch_id: Option<Uuid>, limit_org: Option<Uuid>) {
-        let (Some(org), Some(launch_id)) = (limit_org, launch_id) else {
+    async fn give_back(&self, session: &Session) {
+        let (Some(org), Some(launch)) = (session.limit_org, session.launch_id) else {
             return;
         };
-        let allocation = session_allocation(org, session_id, launch_id);
-        if let Err(e) = self.admission().await.give_back(&allocation).await {
-            tracing::warn!(
-                key = %allocation.key,
-                "studio-session: an ended session could not be given back to its organization's limit ({e:#})"
-            );
+        for allocation in session_allocations(org, session.id, launch, session.size.as_ref()) {
+            if session
+                .size
+                .as_ref()
+                .is_some_and(|s| !s.held.contains(&allocation.resource))
+            {
+                continue;
+            }
+            if let Err(e) = self.admission().await.give_back(&allocation).await {
+                tracing::warn!(key=%allocation.key,"session quota return failed ({e:#})");
+            }
         }
     }
 
@@ -1819,8 +1881,7 @@ impl SessionService {
             return Ok(false); // not yours == not there, as in `get`
         }
         self.driver.destroy(&session.handle).await?;
-        self.give_back(session.id, session.launch_id, session.limit_org)
-            .await;
+        self.give_back(&session).await;
         self.cache_forget(id).await;
         Ok(true)
     }
@@ -1841,8 +1902,7 @@ impl SessionService {
                 continue;
             }
             self.driver.destroy(&session.handle).await?;
-            self.give_back(session.id, session.launch_id, session.limit_org)
-                .await;
+            self.give_back(&session).await;
             self.cache_forget(session.id).await;
             ended += 1;
         }
@@ -1915,7 +1975,15 @@ impl SessionService {
                 launch,
                 created_at,
             };
-            out.extend(records_of(&running, now, &self.cfg.driver, size));
+            let actual = session
+                .size
+                .as_ref()
+                .map_or(size, |s| crate::metering::Runtime {
+                    seconds: 0,
+                    cpu_millicores: u32::from(s.vcpus) * 1000,
+                    memory_mib: s.memory_gib.saturating_mul(1024),
+                });
+            out.extend(records_of(&running, now, &self.cfg.driver, actual));
         }
         Ok(out)
     }
@@ -2031,8 +2099,7 @@ impl SessionService {
                 Ok(()) => {
                     outcome.stopped += 1;
                     let id = session_id_for_owner(session.workspace_id, session.owner.as_deref());
-                    self.give_back(id, session.launch_id, session.limit_org)
-                        .await;
+                    self.give_back(&session).await;
                     // Drop it from the cache too, so a listing still inside
                     // its TTL does not keep offering a session that is gone.
                     self.cache_forget(id).await;
@@ -2055,6 +2122,33 @@ impl SessionService {
 /// What one launch of a session holds of its organization's limit: one
 /// `studio.sessions.running`, keyed by the session and the launch, so the
 /// same launch is the same allocation in every process that ends it.
+fn session_allocations(
+    org: Uuid,
+    id: Uuid,
+    launch: Uuid,
+    size: Option<&super::driver::SessionSize>,
+) -> Vec<crate::admission::Allocation> {
+    use crate::admission::resources;
+    let mut allocations = vec![session_allocation(org, id, launch)];
+    if let Some(size) = size {
+        for (resource, amount) in [
+            (resources::SESSION_VCPUS, u64::from(size.vcpus)),
+            (resources::SESSION_MEMORY_GIB, u64::from(size.memory_gib)),
+            (resources::SESSION_GPUS, u64::from(size.gpus)),
+        ] {
+            if amount > 0 {
+                allocations.push(crate::admission::Allocation {
+                    org,
+                    resource: resource.into(),
+                    amount,
+                    key: format!("studio-session:{id}:{launch}:{resource}"),
+                });
+            }
+        }
+    }
+    allocations
+}
+
 fn session_allocation(
     org: Uuid,
     session_id: Uuid,
@@ -2327,6 +2421,7 @@ mod tests {
             ide: None,
             owner: None,
             limit_org: None,
+            size: None,
             sources: vec!["docs (git)".into()],
         }
     }
