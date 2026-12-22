@@ -228,6 +228,7 @@ jobs:
               - 'scripts/check-keycloak-build-options.sh'
               - 'scripts/helm-rollback-is-safe.sh'
               - 'scripts/check-chart-routes.sh'
+              - 'scripts/glasshouse/test-gitea.sh'
               - '.github/workflows/studio-delivery.yml'
             # Narrower than `deployment` on purpose: a Grafana board is the
             # one thing under deploy/ that can be shipped on its own, to a
@@ -636,6 +637,31 @@ jobs:
               fi
               echo "ok  $env/$edition"
             done
+          done
+
+      # The glasshouse edition's Gitea, as "3. Deploy Infrastructure" fills it
+      # in for each environment: no placeholder left, the environment's
+      # namespace and host, and exactly the objects TEST's Gitea was made
+      # with. Those names are how a deploy adopts it; another name would make
+      # a second Gitea beside it, on a claim of its own.
+      - name: Gitea manifests render for each environment
+        run: |
+          set -euo pipefail
+          expected="ConfigMap gitea-proxy,Deployment gitea,Ingress gitea,PersistentVolumeClaim gitea-data,Service gitea"
+          for env in dev test; do
+            out="$(GITEA_ENVIRONMENT="$env" bash scripts/glasshouse/test-gitea.sh render)"
+            objects="$(awk '/^kind:/ { kind = $2 } /^  name:/ { print kind " " $2 }' <<<"$out" | sort | paste -sd, -)"
+            if [ "$objects" != "$expected" ]; then
+              echo "$env: Gitea's objects are '$objects', not '$expected'" >&2; exit 1
+            fi
+            if [ "$(grep -c "^  namespace: studio-$env\$" <<<"$out")" != 5 ]; then
+              echo "$env: not every object is in studio-$env" >&2; exit 1
+            fi
+            grep -q "^    - host: \"studio-$env.cfabric.org\"\$" <<<"$out" || {
+              echo "$env: the Ingress is not on studio-$env.cfabric.org" >&2; exit 1; }
+            grep -q "value: \"https://studio-$env.cfabric.org/gitea/\"" <<<"$out" || {
+              echo "$env: Gitea's ROOT_URL is not on studio-$env.cfabric.org" >&2; exit 1; }
+            echo "ok  $env"
           done
 
       # The Gateway API routes (httpRoute, keycloak.httpRoute) stand in for the
@@ -2707,8 +2733,19 @@ jobs:
 
       - name: Render and validate infrastructure changes
         shell: bash
+        env:
+          GITEA_NAMESPACE: ${{ env.NAMESPACE }}
+          GITEA_HOST: ${{ steps.target.outputs.host }}
         run: |
           set -euo pipefail
+          # The glasshouse edition's Gitea, filled in for this environment,
+          # through the API server's admission (LimitRange, quota) unchanged.
+          if [ "$EDITION" = glasshouse ]; then
+            KUBE_CONTEXT="$(kubectl config current-context)"
+            export KUBE_CONTEXT
+            bash scripts/glasshouse/test-gitea.sh up --dry-run
+          fi
+
           template="deploy/k8s/cloudnative-pg/${{ github.event.inputs.environment }}-cluster.template.yaml"
           graph_image="$IMAGE_PREFIX/graph-postgres:$INFRA_TAG"
           sed "s#\${GRAPH_POSTGRES_IMAGE}#$graph_image#g" "$template" \
@@ -2818,3 +2855,44 @@ jobs:
 
           kubectl get cluster,pods -n "$NAMESPACE"
           helm status studio -n "$NAMESPACE"
+
+      # The glasshouse edition's installation Git (ADR-0087; the vendor-code
+      # kit needs it): Gitea beside Studio in this namespace, served at
+      # https://<host>/gitea/, and the Secret gitea-admin that the backend
+      # connects to it from (backend.installationGit). Installs, or upgrades
+      # and adopts the Gitea already there (the same names, its claim and
+      # Secret kept), and makes the administrator, the organization and
+      # Studio's token without `kubectl exec`, which this account may not do
+      # (scripts/glasshouse/test-gitea.sh says how). Nothing secret is
+      # printed. The backend reads the Secret at its start only, so it is
+      # restarted when this changed the Secret.
+      - name: Gitea, the installation's Git (edition glasshouse)
+        if: env.EDITION == 'glasshouse'
+        shell: bash
+        env:
+          GITEA_NAMESPACE: ${{ env.NAMESPACE }}
+          GITEA_HOST: ${{ steps.target.outputs.host }}
+        run: |
+          set -euo pipefail
+          KUBE_CONTEXT="$(kubectl config current-context)"
+          export KUBE_CONTEXT
+          secret_version() {
+            kubectl get secret gitea-admin -n "$NAMESPACE" \
+              -o jsonpath='{.metadata.resourceVersion}' 2>/dev/null || true
+          }
+          before="$(secret_version)"
+          bash scripts/glasshouse/test-gitea.sh up
+          echo "Gitea: https://$GITEA_HOST/gitea/ (Secret gitea-admin in $NAMESPACE)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(secret_version)" = "$before" ]; then
+            echo "The Secret gitea-admin is unchanged: the backend keeps running."
+            exit 0
+          fi
+          reads="$(kubectl get deployment studio-studio-web-backend -n "$NAMESPACE" \
+            -o jsonpath='{.spec.template.spec.containers[?(@.name=="backend")].env[?(@.name=="STUDIO_INSTALLATION_GIT_URL")].valueFrom.secretKeyRef.name}')"
+          if [ "$reads" != gitea-admin ]; then
+            echo "::warning::The Secret gitea-admin changed, but the backend does not read it (backend.installationGit): not restarted."
+            exit 0
+          fi
+          echo "The Secret gitea-admin changed: the backend restarts to connect the installation Git."
+          kubectl rollout restart deployment/studio-studio-web-backend -n "$NAMESPACE"
+          kubectl rollout status deployment/studio-studio-web-backend -n "$NAMESPACE" --timeout=15m

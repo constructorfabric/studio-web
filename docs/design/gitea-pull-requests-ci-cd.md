@@ -67,7 +67,7 @@ host's refusal. Record the actor, revision, style and result.
 
 ## C. Event delivery
 
-The image in `deploy/glasshouse/gitea/gitea.yaml` pins 28.4.0-rootless.
+The image in `deploy/glasshouse/gitea/gitea.template.yaml` pins 28.4.0-rootless.
 The kit requires the same version and all six event families. Compare the [webhook guide](https://docs.gitea.com/usage/repository/webhooks/)
 with the [28.4.0 event definitions](https://github.com/go-gitea/gitea/blob/v28.4.0/modules/webhook/type.go).
 
