@@ -1,9 +1,9 @@
 import { renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Only source-code drivers reach the picker (algo `...-project-create-repos`, `inst-1`). */
 
-const { providers, connections } = vi.hoisted(() => ({
+const { providers, connections, connectionsRead } = vi.hoisted(() => ({
   providers: {
     items: [
       { provider: 'github', display_name: 'GitHub', category: 'source_code' },
@@ -16,12 +16,14 @@ const { providers, connections } = vi.hoisted(() => ({
       { id: 'c-openai', provider: 'openai', label: 'llm' },
     ],
   },
+  /** The connections read, by its parameters. */
+  connectionsRead: vi.fn((_params: unknown) => 'connections'),
 }));
 
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: {
-    getService: () => ({ providers: 'providers', connections: () => 'connections' }),
+    getService: () => ({ providers: 'providers', connections: connectionsRead }),
   },
   useApiQuery: (read: string) => ({
     data: read === 'providers' ? providers : connections,
@@ -32,7 +34,19 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 
 import { useSourceConnections } from './useSourceConnections';
 
+beforeEach(() => {
+  connectionsRead.mockClear();
+});
+
 describe('the source connections', () => {
+  it("are the organization's alone, and a project's own with everything above it (#1043)", () => {
+    renderHook(() => useSourceConnections('org-1'));
+    expect(connectionsRead).toHaveBeenLastCalledWith({ tenantId: 'org-1' });
+
+    renderHook(() => useSourceConnections('org-1', 'p-1'));
+    expect(connectionsRead).toHaveBeenLastCalledWith({ tenantId: 'p-1', withAncestors: true });
+  });
+
   it('leave out a provider that is not a source-code driver, and its connections', () => {
     const { result } = renderHook(() => useSourceConnections('org-1'));
 

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { RunUpdate } from '../../tasks/runs';
 import reducer, {
+  importAbandoned,
+  importLookedUp,
   importResumed,
   importStarted,
+  lookupStarted,
   projectImport,
   repoCancelling,
   repoControlRefused,
@@ -160,5 +163,42 @@ describe('syncs found again on the gear', () => {
       ['acme/web', 'r-9', 'running'],
     ]);
     expect(imported(state)).toMatchObject({ phase: 'running', attempted: true });
+  });
+});
+
+describe('the lookup of syncs in flight', () => {
+  const lookedUp = (state: ArtifactSyncState | undefined) => reducer(state, importLookedUp(PROJECT));
+
+  it("starts on opening: it keeps an import's lines and phase, and no sync may start on its own until it answers", () => {
+    const before = lookedUp(started('acme/api'));
+    expect(imported(before)).toMatchObject({ phase: 'running', lookedUp: true });
+
+    const state = reducer(before, lookupStarted(PROJECT));
+
+    expect(imported(state)).toMatchObject({ phase: 'running', attempted: true, lookedUp: false });
+    expect(imported(state).repos.map((line) => [line.repo, line.runId, line.status])).toEqual([
+      ['acme/api', 'r-1', 'queued'],
+    ]);
+  });
+
+  it('answered for a project with no import, leaves it idle and looked up', () => {
+    expect(imported(lookedUp(undefined))).toEqual({ phase: 'idle', attempted: false, lookedUp: true, repos: [] });
+  });
+
+  it('is kept by an import that starts after it, and by repositories added to it', () => {
+    let state = reducer(lookedUp(undefined), importStarted({ projectId: PROJECT, repos: ['acme/api'], unsyncable: [] }));
+    expect(imported(state).lookedUp).toBe(true);
+
+    state = reducer(state, reposAdded({ projectId: PROJECT, repos: ['acme/web'], unsyncable: [] }));
+    expect(imported(state).lookedUp).toBe(true);
+
+    const unasked = reducer(undefined, importStarted({ projectId: PROJECT, repos: ['acme/api'], unsyncable: [] }));
+    expect(imported(unasked).lookedUp).toBe(false);
+  });
+
+  it('is asked again after an import is abandoned, which keeps only that one was tried', () => {
+    const state = reducer(lookedUp(started('acme/api')), importAbandoned(PROJECT));
+
+    expect(imported(state)).toEqual({ phase: 'idle', attempted: true, lookedUp: false, repos: [] });
   });
 });
