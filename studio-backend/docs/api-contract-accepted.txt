@@ -5607,6 +5607,7 @@ response	GET /studio-kits/v1/catalog	details.gdl_rendered_from	String	optional
 response	GET /studio-kits/v1/catalog	details.kit	{}	optional
 response	GET /studio-kits/v1/catalog	details.kit.available_in_deployment	bool	optional
 response	GET /studio-kits/v1/catalog	details.kit.brings	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.kit.category	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.default_version	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.description	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.icon	String	optional
@@ -5638,6 +5639,7 @@ response	GET /studio-kits/v1/catalog	details.source_manifest	String	optional
 response	GET /studio-kits/v1/catalog	items	Vec<{}>	always
 response	GET /studio-kits/v1/catalog	items.available_in_deployment	bool	always
 response	GET /studio-kits/v1/catalog	items.brings	Vec<String>	always
+response	GET /studio-kits/v1/catalog	items.category	String	optional
 response	GET /studio-kits/v1/catalog	items.default_version	String	always
 response	GET /studio-kits/v1/catalog	items.description	String	always
 response	GET /studio-kits/v1/catalog	items.icon	String	optional
@@ -5750,6 +5752,7 @@ response	GET /studio-kits/v1/catalog/{}	gdl_rendered_from	String	optional
 response	GET /studio-kits/v1/catalog/{}	kit	{}	always
 response	GET /studio-kits/v1/catalog/{}	kit.available_in_deployment	bool	always
 response	GET /studio-kits/v1/catalog/{}	kit.brings	Vec<String>	always
+response	GET /studio-kits/v1/catalog/{}	kit.category	String	optional
 response	GET /studio-kits/v1/catalog/{}	kit.default_version	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.description	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.icon	String	optional
@@ -5800,6 +5803,7 @@ response	GET /studio-kits/v1/inbox-sources	items.kit_name	String	always
 response	GET /studio-kits/v1/inbox-sources	items.kit_slug	String	always
 response	GET /studio-kits/v1/inbox-sources	items.kit_version	String	always
 response	GET /studio-kits/v1/inbox-sources	items.label	String	always
+response	GET /studio-kits/v1/inbox-sources	items.moves_on	Vec<String>	always
 response	GET /studio-kits/v1/inbox-sources	items.path	String	optional
 response	GET /studio-kits/v1/inbox-sources	items.query	Value	always
 response	GET /studio-kits/v1/inbox-sources	items.title	String	optional
@@ -6062,6 +6066,7 @@ response	GET /studio-kits/v1/organization-shelf	items.gdl_rendered_from	String	o
 response	GET /studio-kits/v1/organization-shelf	items.kit	{}	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.available_in_deployment	bool	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.brings	Vec<String>	always
+response	GET /studio-kits/v1/organization-shelf	items.kit.category	String	optional
 response	GET /studio-kits/v1/organization-shelf	items.kit.default_version	String	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.description	String	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.icon	String	optional
@@ -6188,6 +6193,7 @@ response	GET /studio-kits/v1/platform-shelf	items.gdl_rendered_from	String	optio
 response	GET /studio-kits/v1/platform-shelf	items.kit	{}	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.available_in_deployment	bool	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.brings	Vec<String>	always
+response	GET /studio-kits/v1/platform-shelf	items.kit.category	String	optional
 response	GET /studio-kits/v1/platform-shelf	items.kit.default_version	String	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.description	String	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.icon	String	optional
@@ -6454,9 +6460,11 @@ response	GET /studio-organizations/v1/project-creation-types	items.mode	String	a
 response	GET /studio-organizations/v1/project-creation-types	items.name	String	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps	Vec<{}>	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.description	String	always
+response	GET /studio-organizations/v1/project-creation-types	items.next_steps.descriptions	BTreeMap<String,String>	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.done_when	String	optional
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.id	String	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.label	String	always
+response	GET /studio-organizations/v1/project-creation-types	items.next_steps.labels	BTreeMap<String,String>	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.route	String	always
 response	GET /studio-organizations/v1/project-creation-types	items.shelf	String	always
 response	GET /studio-organizations/v1/project-creation-types	items.slug	String	always
@@ -9779,6 +9787,7 @@ response	POST /studio-kits/v1/organization-shelf	gdl_rendered_from	String	option
 response	POST /studio-kits/v1/organization-shelf	kit	{}	always
 response	POST /studio-kits/v1/organization-shelf	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/organization-shelf	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/organization-shelf	kit.category	String	optional
 response	POST /studio-kits/v1/organization-shelf	kit.default_version	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.description	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.icon	String	optional
@@ -9903,6 +9912,7 @@ response	POST /studio-kits/v1/organization-shelf/preview	gdl_rendered_from	Strin
 response	POST /studio-kits/v1/organization-shelf/preview	kit	{}	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/organization-shelf/preview	kit.category	String	optional
 response	POST /studio-kits/v1/organization-shelf/preview	kit.default_version	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.description	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.icon	String	optional
@@ -10027,6 +10037,7 @@ response	POST /studio-kits/v1/organization-shelf/{}/refresh	gdl_rendered_from	St
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit	{}	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.category	String	optional
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.default_version	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.description	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.icon	String	optional
@@ -10151,6 +10162,7 @@ response	POST /studio-kits/v1/platform-shelf	gdl_rendered_from	String	optional
 response	POST /studio-kits/v1/platform-shelf	kit	{}	always
 response	POST /studio-kits/v1/platform-shelf	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/platform-shelf	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/platform-shelf	kit.category	String	optional
 response	POST /studio-kits/v1/platform-shelf	kit.default_version	String	always
 response	POST /studio-kits/v1/platform-shelf	kit.description	String	always
 response	POST /studio-kits/v1/platform-shelf	kit.icon	String	optional
@@ -10275,6 +10287,7 @@ response	POST /studio-kits/v1/platform-shelf/preview	gdl_rendered_from	String	op
 response	POST /studio-kits/v1/platform-shelf/preview	kit	{}	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/platform-shelf/preview	kit.category	String	optional
 response	POST /studio-kits/v1/platform-shelf/preview	kit.default_version	String	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.description	String	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.icon	String	optional
@@ -10399,6 +10412,7 @@ response	POST /studio-kits/v1/platform-shelf/{}/refresh	gdl_rendered_from	String
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit	{}	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.category	String	optional
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.default_version	String	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.description	String	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.icon	String	optional
