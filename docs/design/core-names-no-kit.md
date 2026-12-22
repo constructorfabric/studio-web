@@ -197,7 +197,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `M/shared/src/path/stages.ts:80-99`, `M/projects-mfe/src/model/projectStatus.ts:78-90` | stage/tab → kit route maps | B | resolve through kit.json screens. **Done (wave 6b)**: a stage's tab and a step's target are found among the shell's project tabs (`projectTabRoute`), by a name the kit claims (`presentation.holds`), the tab's name in the model or its route; stage ids, numbers and shapes are the server's and the kits' (`StageShape`) | M |
 | `M/shared/src/{documents,assembly,builds,components,llm}/**` | kits' API code in mfe-shared | A | **done (wave 6a)**: `kits/<slug>/shared` packages (project-specs, project-product, project-git, components, assistant) and the import rule (`kitImports.test.ts`); `builds/projectArtifacts.ts` went to `artifacts/`, with the sync code it serves; the core MFEs' imports are class B lines of the rule's list | M-L |
 | `M/shared/src/artifacts/**`, `people/types.ts:78-156`, projects-mfe `useSources*` | artifact-ingest sync used by Sources, Search, People and Inbox | A (was D) | the project-git kit's; the core offers neutral ports: work signals, a search provider, inbox rows; without the kit, Sources lists the sources with no activity (§2.5). **Partly done** (wave 3e): the ports are there and Search and People use them; Inbox already reads kits' rows through `InboxSource`; Sources lists the sources with no activity where the sync is not here. The sync code itself stays in mfe-shared until the Sources slot (wave 6): moved now, every core import of it would be a new class B line | L |
-| `M/admin-mfe/src/api/AdminApiService.ts:341-345,464-493`, `ObjectsSection.tsx:48-117`, `ProfileSection.tsx:513-551` | llm keys; components lens; environments "Used by" | A/B | slots. Open (wave 6b): each moves a section with its reads and words into its kit, behind a new admin slot | M |
+| `M/admin-mfe/src/api/AdminApiService.ts:341-345,464-493`, `ObjectsSection.tsx:48-117`, `ProfileSection.tsx:513-551` | llm keys; components lens; environments "Used by" | A/B | slots. **Done (wave 6c)**: Profile › Your connections draws `admin.profile.connections`, Objects `admin.objects.content` and Connections `admin.connections.content`; the assistant, components and delivery kits contribute the model keys, the types grid and what deploys with each cluster and registry, with their reads, clients and words; `AdminApiService` lost their calls, and the admin MFE imports no kit package. The repository browser's catalogue sync stays a class B line | M |
 | `M/kits-mfe/src/model/kitCategories.ts:13-41`, `HomeScreen.tsx:44-45` | slug → category | B | a `category` field in kit.json; a previews port. Open (wave 6b): neither kit.json nor the shelf carries a category, and kit.json is the server's to widen | S |
 | `M/organization-mfe/src/inbox/**`, `OverviewScreen.tsx:379-402`, `WorkspacesGrid.tsx:67-324`, `settings/model.ts:83` | inbox rows, delivery routes, columns, `gitea-actions` | A/B | slots per source; contributed columns; CI options from kits | L |
 | `M/people-mfe/src/api/WorkSignalsApiService.ts:17-45`; `M/search-mfe/**` | project-git and insight signals; artifact search | B | **done** (wave 3e) for project-git: the work-signals and search ports (`GET /studio-user/v1/me/{work-signals,search}`, `studio_kit_ports::{signals,search}`); Insight's figures stay a kit-named read (`insight`) until the metrics rename | M |
@@ -458,6 +458,22 @@ Taken on 2026-12-21; each D item above shows what it became.
    keys, components lens and environments "Used by" as slots; and, with
    a server change, `moves_on` for an inbox source, a kit's category and
    its next steps' labels in kit.json.
+
+   Landed on 2026-12-22 (6c): the admin MFE's screens draw anchors
+   (`KitContentSlot`) where a kit's section was, and the owning kit
+   fills each from an entry of its own MFE: Profile › Your connections
+   `admin.profile.connections` (the assistant's model keys), Objects
+   `admin.objects.content` below its title (the components kit's types
+   and which of them are components) and Connections
+   `admin.connections.content` below the list (the delivery kit's
+   environments by cluster and registry, which was the Used by column;
+   the column now shows a dash for a cluster or a registry). Without the
+   kit, the anchor stays empty. The admin MFE lost the kits' calls,
+   types and words, and its two imports of the assistant's shared
+   package; the names allowlist went from 72 lines (98 hits) to 69
+   (89), the imports allowlist from 37 lines to 35. Left: the
+   repository browser's catalogue sync and Profile's API docs link, and
+   the server changes above.
 7. **Make the proof jobs blocking** and drop the allowlists.
 
 ### 3.1 What blocks the proof today

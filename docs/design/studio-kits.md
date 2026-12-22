@@ -937,6 +937,9 @@ is tried again only when its registration changes.
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
 | `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox |
 | `workspace.projects.content` | `…shell.slots.workspace_projects_content.v1` | a workspace's Projects, above the project list (Vendor code's "Invitations from vendors") |
+| `admin.profile.connections` | `…shell.slots.admin_profile_connections.v1` | Profile › Your connections, before each organization's (the assistant's model keys) |
+| `admin.objects.content` | `…shell.slots.admin_objects_content.v1` | Objects, below its title (the components kit's types and which of them are components) |
+| `admin.connections.content` | `…shell.slots.admin_connections_content.v1` | Connections and Admin › Integrations, below the list, never on the profile (the delivery kit's environments by cluster and registry) |
 
 Project › Overview is laid out like a repository's home page — a wide main
 column and a narrow sidebar — and a kit places its block by the slot it names:
@@ -944,8 +947,9 @@ the placement is a slot of its own, since one slot domain mounts into one
 container.
 
 `examples/kits/hello-kit` contributes a panel to Project › Overview and a
-status chip. A slot inside a micro-frontend's own page is not offered: the
-screen would have to host a domain in its shadow root.
+status chip. A slot inside a micro-frontend's own page is an anchor the page
+draws (mfe-shared `KitContentSlot`, by one of the names above): the shell
+mounts the slot's contributions into it, and the page itself hosts no domain.
 
 **Repository-backed bundles** (issue #1045).
 1. *Which bundles.* `kit.json` names them: `"mfe": ["mfe/<package>"]`, as
