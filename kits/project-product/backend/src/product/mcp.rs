@@ -686,4 +686,18 @@ mod tests {
         );
         assert!(body.get("write").is_none());
     }
+
+    /// The product's steps of the pipeline an agent runs through MCP alone
+    /// (`docs/mcp.md`): read the product's description, save it, check it.
+    #[test]
+    fn every_pipeline_step_has_its_tools() {
+        let all = tools();
+        for step in [
+            "product_description",
+            "product_description_save",
+            "product_description_check",
+        ] {
+            assert!(all.iter().any(|t| t.name == step), "no tool {step}");
+        }
+    }
 }

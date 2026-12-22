@@ -572,8 +572,13 @@ A tool lives with the gear whose routes it calls, in that gear's `mcp.rs`
 (`src/domain_model/mcp.rs` is the pattern). The gear registers its tools
 itself with `inventory::submit!` of a `crate::mcp::sdk::ToolSet` (its gear
 name, an `order` in `tools/list`, its `tools` function) in its own module;
-studio-mcp names no gear (ADR-0079). A new tool also takes its line in
-`studio-backend/src/mcp/tools_order.txt`. A tool is a route and a description: `Run::Get` and
+studio-mcp names no gear (ADR-0079). `tools/list` gives the sets by their
+`order`, each set's tools in the order its `tools` function gives them. A new
+tool of the core's gears also takes its line in
+`studio-backend/src/mcp/tools_order.txt`, which lists the core's tools only;
+a kit's tool is claimed instead in the kit's `kit.json`
+(`gears[].mcp_tools`, on the gear that serves it), and the core's test holds
+each kit's served tools to those claims. A tool is a route and a description: `Run::Get` and
 `Run::Post`, `Run::Put`, `Run::Patch` and `Run::Delete` send the arguments to one route; `Run::Custom` is for more than one
 request, as `spec_check` submits and then waits. Write the description for the
 agent: what the tool answers, when to call it, what it does not do. That text
