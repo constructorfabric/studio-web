@@ -77,7 +77,8 @@ vi.mock('@constructor-studio/mfe-shared/artifacts/read', () => ({
   repositoryNodesParams: (scope: string) => ({ scope, type: 'repo', limit: 200 }),
 }));
 
-import type { SourceRow, SourcesTableRow } from '../model/sourceRows';
+import { neverSynced, type SourceRow, type SourcesTableRow } from '../model/sourceRows';
+import { sourceRowMenu } from '../model/sourceRowMenu';
 import { SOURCES_FILTER_KEYS, useSourcesLoad, type SourcesLoad } from './useSourcesLoad';
 
 const answered = (data: unknown): Query => ({ data, isLoading: false, isError: false });
@@ -282,11 +283,20 @@ describe('useSourcesLoad', () => {
     queries.current.clones = { ...failedQuery, error };
     const { view } = mount();
     expect(view.failed).toBe(false);
+    expect(view.syncAbsent).toBe(true);
     expect(view.rows).toHaveLength(3);
     expect(view.rows[0]).toMatchObject({ activity: null });
+    // No row reads Not synced, so none is counted as never synced or offers Sync now.
+    expect(repositories(view.rows).map((row) => row.lastSync.kind)).toEqual(['absent', 'absent', 'absent']);
+    expect(neverSynced(view.rows)).toBe(0);
+    expect(repositories(view.rows).flatMap((row) => sourceRowMenu(row, true)).map((item) => item.kind)).not.toContain(
+      'sync_now'
+    );
 
     queries.current.nodes = { ...failedQuery, error: { status: 503 } };
-    expect(mount().view.failed).toBe(true);
+    const failing = mount().view;
+    expect(failing.failed).toBe(true);
+    expect(failing.syncAbsent).toBe(false);
   });
 
   it('with no config written yet, is ready with no rows and does not fail', () => {

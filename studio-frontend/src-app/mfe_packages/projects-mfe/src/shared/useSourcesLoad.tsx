@@ -37,6 +37,8 @@ export const SOURCES_FILTER_KEYS = {
 export interface SourcesLoad {
   ready: boolean;
   failed: boolean;
+  /** The repository sync is not here: the rows say nothing of a sync, and the footer counts none. */
+  syncAbsent: boolean;
   rows: SourcesTableRow[];
   footer: SourcesFooter;
   windowDays: number | null;
@@ -79,7 +81,7 @@ const RUNS_PAGE = 200;
  * its kit does not apply (`KIT_NOT_INSTALLED`), or its gear does not run (a
  * 404: the listing never answers one for a project it holds nothing of). The
  * sync is a kit's (ADR-0079): without it the sources are listed with no
- * activity, not as a failure.
+ * activity and no sync state, not as a failure.
  */
 function syncAbsent(error: unknown): boolean {
   return kitAbsent(error) !== null || responseStatus(error) === 404;
@@ -149,6 +151,7 @@ export function useSourcesLoad(
   const runs = useApiQuery(tasks.runs(runsParams), { staleTime: 0 });
   const studio = useProjectDocuments(workspaceId, projectId);
   const { repos: lines } = useProjectImport(projectId);
+  const absent = nodes.isError && syncAbsent(nodes.error);
 
   const answers = useMemo<SourcesAnswers>(
     () => ({
@@ -162,6 +165,7 @@ export function useSourcesLoad(
       uploads: workspaceId === null || studio.failed ? null : studio.own,
       clones: clones.isError ? null : (clones.data?.items ?? null),
       runs: runs.isError ? null : (runs.data?.items ?? null),
+      syncAbsent: absent,
     }),
     [
       config.config,
@@ -180,6 +184,7 @@ export function useSourcesLoad(
       clones.data,
       runs.isError,
       runs.data,
+      absent,
     ]
   );
   const rows = useMemo(() => buildSourceRows(answers), [answers]);
@@ -231,7 +236,8 @@ export function useSourcesLoad(
       !activity.isLoading &&
       !specs.isLoading &&
       !studio.loading,
-    failed: config.failed || (nodes.isError && !syncAbsent(nodes.error)),
+    failed: config.failed || (nodes.isError && !absent),
+    syncAbsent: absent,
     rows,
     footer,
     windowDays: answers.activity?.days ?? null,

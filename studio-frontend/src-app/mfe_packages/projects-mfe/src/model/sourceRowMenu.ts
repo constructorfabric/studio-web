@@ -75,7 +75,8 @@ function syncItemOf(row: SourceRow, connectionsRead: boolean): SourceMenuItem {
 
 export function sourceRowMenu(row: SourceRow, connectionsRead: boolean): SourceMenuItem[] {
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-1
-  const items: SourceMenuItem[] = [syncItemOf(row, connectionsRead)];
+  // With no sync here there is nothing to start or cancel: no sync item at all.
+  const items: SourceMenuItem[] = row.lastSync.kind === 'absent' ? [] : [syncItemOf(row, connectionsRead)];
   // @cpt-end:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-1
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-8
   items.push({ kind: 'open_specs' });

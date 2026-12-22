@@ -312,7 +312,7 @@ extensions, the shell's overlay frame and connections-mfe.
 5. [ ] - `p1` - `API: GET /cf/studio-artifact-ingest/v1/source-activity?scope={project} (pull requests and commits per repository)` - `inst-5`
 6. [ ] - `p1` - `API: GET /cf/studio-documents/v1/specs-per-source?scope={project} (specs per repository)` - `inst-6`
 7. [ ] - `p1` - `API: GET /cf/studio-documents/v1/workspaces/{workspace}/projects/{project}/documents?limit=200&offset={read so far} (the project's Studio documents, every page)` - `inst-7`
-8. [ ] - `p1` - **IF** the config or the repository nodes cannot be read - `inst-8`
+8. [ ] - `p1` - **IF** the config or the repository nodes cannot be read, other than because the sync is not here (its kit does not apply, or its gear does not run) - `inst-8`
    1. [ ] - `p1` - **RETURN** the section says so - `inst-9`
 9. [ ] - `p1` - Run `cpt-studiofrontend-algo-project-sources-rows` and `cpt-studiofrontend-algo-project-sources-footer` - `inst-10`
 10. [ ] - `p1` - Member searches; the rows whose name or path holds the text stay, and the footer does not change - `inst-11`
@@ -408,7 +408,7 @@ so it is found the next time the project screen reads the project.
 
 - [x] `p2` - **ID**: `cpt-studiofrontend-algo-project-sources-rows`
 
-**Input**: the project's sources; its repository nodes; the organization's connections, the activity, the specs per repository and the project's own Studio documents, each read or not; the import's lines for the project
+**Input**: the project's sources; its repository nodes; the organization's connections, the activity, the specs per repository and the project's own Studio documents, each read or not; the import's lines for the project; whether the sync is here
 
 **Output**: one row per source, in the config's order, and the Uploaded files row after them
 
@@ -420,8 +420,8 @@ so it is found the next time the project screen reads the project.
    4. [x] - `p1` - Name it by the last segment of its path; keep the path and the clone URL, and the config's `branch` when it has one - `inst-5`
    5. [x] - `p1` - **IF** the specs could not be read, the documents gear does not know the files (`files_known` false), or the source has no node, its specs are missing; **ELSE** they are the count listed for its node, 0 when the node is not listed - `inst-6`
    6. [x] - `p1` - **IF** the activity could not be read or the source has no node, its pull requests and commits are missing; **ELSE** they are its node's, none on every day of the window when the node is not listed - `inst-7`
-   7. [x] - `p1` - Take its last sync: Not connected **IF** the connections were read and its connection is not among them; **ELSE** unavailable **IF** its provider cannot sync (`cpt-studiofrontend-dod-project-artifacts-syncable-providers`); **ELSE** the node's `synced_at` **IF** it has one; **ELSE** Not synced - `inst-8`
-   8. [x] - `p1` - Take the sync this tab follows, from the import's line of the same path: in flight **IF** it is queued or running, with whether a cancel is pending and whether it can be cancelled; stopped **IF** it failed, was cancelled or was lost, with its reason and whether its run can be retried; none otherwise - `inst-9`
+   7. [x] - `p1` - Take its last sync: Not connected **IF** the connections were read and its connection is not among them; **ELSE** none **IF** the sync is not here; **ELSE** unavailable **IF** its provider cannot sync (`cpt-studiofrontend-dod-project-artifacts-syncable-providers`); **ELSE** the node's `synced_at` **IF** it has one; **ELSE** Not synced - `inst-8`
+   8. [x] - `p1` - Take the sync this tab follows, from the import's line of the same path: in flight **IF** it is queued or running, with whether a cancel is pending and whether it can be cancelled; stopped **IF** it failed, was cancelled or was lost, with its reason and whether its run can be retried; none otherwise, and none **IF** the sync is not here - `inst-9`
 2. [x] - `p1` - **RETURN** the rows, and after them the Uploaded files row **IF** the project's own Studio documents were read and there is one: their number as its specs, the newest `created_at` as its last sync - `inst-10`
 
 ### Count the Sources footer
@@ -448,7 +448,7 @@ so it is found the next time the project screen reads the project.
 **Output**: the menu's items in order, each with what it does, or disabled with the reason
 
 **Steps**:
-1. [x] - `p1` - Take the sync item - `inst-1`
+1. [x] - `p1` - Take the sync item, none at all **IF** the sync is not here - `inst-1`
    1. [x] - `p1` - **IF** the sync is in flight: Cancel sync; disabled with "Cancelling…" while a cancel is pending, and with "The sync is being requested" while the gear has not given it a run - `inst-2`
    2. [x] - `p1` - **ELSE IF** the row reads Not connected: Sync now, disabled with "Its connection is gone" - `inst-3`
    3. [x] - `p1` - **ELSE IF** its provider cannot sync: Sync now, disabled with `Sync isn't available for {provider} yet` - `inst-4`
@@ -765,6 +765,10 @@ queued or running, Cancelling… once a cancel is asked for and the gear has not
 recorded it, and Last attempt failed or Last attempt cancelled, with the reason
 as the line's title, once it stopped; nothing otherwise. A lost sync, one the
 gear stopped answering for, reads Last attempt failed, as Artifacts shows it.
+
+Where the sync is not here (its kit does not apply, or its gear does not run),
+a connected source **MUST** show neither line, its menu **MUST NOT** offer a
+sync, and the footer **MUST NOT** count it as never synced or say all synced.
 
 The phase, the counts and the gear's summary that the import's lines hold
 (`cpt-studiofrontend-dod-project-artifacts-run-control`) are not shown in the

@@ -11,7 +11,7 @@ import type { SourcesLoad } from '../../../../shared/useSourcesLoad';
 /** The Sources section on the kit's DataGrid (#688). */
 
 const { sources, scope, translations, loadArgs } = vi.hoisted(() => ({
-  sources: { current: { ready: true, failed: false, rows: [] as SourceRow[] } },
+  sources: { current: { ready: true, failed: false, syncAbsent: false, rows: [] as SourceRow[] } },
   scope: {
     current: {
       org: { id: 'org-1', name: 'Acme' } as { id: string; name: string } | null,
@@ -67,10 +67,11 @@ vi.mock('../../../../i18n', async () => {
 vi.mock('../../../../shared/useSourcesLoad', () => ({
   useSourcesLoad: (...args: unknown[]): SourcesLoad => {
     loadArgs.push(args);
-    const { ready, failed, rows } = sources.current;
+    const { ready, failed, syncAbsent, rows } = sources.current;
     return {
       ready,
       failed,
+      syncAbsent,
       rows,
       footer: { sources: rows.length, specs: 3, openPullRequests: 0 },
       windowDays: 7,
@@ -122,7 +123,7 @@ const FOOTER = /sources · 3 specs from sources · 0 open pull requests( · all 
 
 beforeEach(() => {
   stubResizeObserver();
-  sources.current = { ready: true, failed: false, rows: [] };
+  sources.current = { ready: true, failed: false, syncAbsent: false, rows: [] };
   scope.current = {
     org: { id: 'org-1', name: 'Acme' },
     orgLoading: false,
@@ -217,6 +218,30 @@ describe('SourcesSection', () => {
     fireEvent.change(search(), { target: { value: 'ACME' } });
     await waitFor(() => expect(shownRows()).toBe(2));
     expect(screen.getByText(FOOTER).textContent).toMatch(/^3 sources/);
+  });
+
+  it('counts the repositories never synced, and says nothing of a sync where the sync is not here', async () => {
+    sources.current.rows = [
+      ...rows(1),
+      ...rows(1, () => 'acme/web').map((row) => ({ ...row, lastSync: { kind: 'not_synced' } as const })),
+    ];
+    section();
+    await waitFor(() => expect(shownRows()).toBe(2));
+    expect(screen.getByText(/1 never synced$/)).toBeTruthy();
+    cleanup();
+
+    sources.current = {
+      ...sources.current,
+      syncAbsent: true,
+      rows: rows(2).map((row) => ({ ...row, lastSync: { kind: 'absent' } as const })),
+    };
+    section();
+    await waitFor(() => expect(shownRows()).toBe(2));
+    expect(screen.getByText(FOOTER).textContent).toBe('2 sources · 3 specs from sources · 0 open pull requests');
+    expect(screen.queryByText('Not synced')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Actions for / })[0]);
+    expect(await screen.findByText('Open specs from this source')).toBeTruthy();
+    expect(screen.queryByText('Sync now')).toBeNull();
   });
 
   it('says when nothing matches, and Clear search brings the rows back', async () => {

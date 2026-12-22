@@ -27,6 +27,11 @@ describe('the row menu', () => {
     );
     expect(items.map((item) => item.kind)).toEqual(['sync_now', 'open_specs', 'change_branch', 'disconnect']);
   });
+
+  it('offers no sync item where the sync is not here', () => {
+    const items = sourceRowMenu(sourceRow({ lastSync: { kind: 'absent' } }), true);
+    expect(items.map((item) => item.kind)).toEqual(['open_specs', 'open_in', 'change_branch', 'disconnect']);
+  });
 });
 
 describe("the uploads row's menu", () => {

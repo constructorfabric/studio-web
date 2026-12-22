@@ -147,6 +147,48 @@ describe('a source in the config is a row', () => {
     expect(neverSynced(rows)).toBe(1);
   });
 
+  it('where the sync is not here, says nothing of a sync, and is not counted as never synced', () => {
+    // A run the listing still holds from before.
+    const run = {
+      id: 'r-9',
+      state: 'failed',
+      payload: { project_id: 'p-1', repo_full_path: 'acme/web' },
+      attempts: 1,
+      progress: null,
+      summary: null,
+      result: null,
+      last_error: 'boom',
+      created_at: '2026-11-26T07:00:00Z',
+    } as unknown as NonNullable<SourcesAnswers['runs']>[number];
+    expect(only(answers({ sources: [source('acme/web')], runs: [run] })).syncRun).not.toBeNull();
+
+    const rows = buildSourceRows(
+      answers({
+        sources: [source('acme/api'), source('acme/web'), source('lab/tool', 'c-bitbucket'), source('acme/gone', 'c-missing')],
+        nodes: [],
+        activity: null,
+        lines: [line('acme/web', { status: 'failed' })],
+        runs: [run],
+        syncAbsent: true,
+      })
+    ).filter((row): row is SourceRow => row.kind === 'repository');
+
+    expect(rows.map((row) => [row.fullPath, row.lastSync])).toEqual([
+      ['acme/api', { kind: 'absent' }],
+      ['acme/web', { kind: 'absent' }],
+      ['lab/tool', { kind: 'absent' }],
+      // Its connection is gone whatever syncs it.
+      ['acme/gone', { kind: 'not_connected' }],
+    ]);
+    expect(rows.map((row) => [row.sync.kind, row.syncRun])).toEqual([
+      ['none', null],
+      ['none', null],
+      ['none', null],
+      ['none', null],
+    ]);
+    expect(neverSynced(rows)).toBe(0);
+  });
+
   it('with no repository node reads Not synced, its numbers missing, the provider its connection’s', () => {
     expect(only(answers({ nodes: [] }))).toMatchObject({
       provider: 'github',

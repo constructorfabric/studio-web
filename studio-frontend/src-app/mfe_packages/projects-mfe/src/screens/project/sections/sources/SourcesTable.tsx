@@ -137,7 +137,8 @@ export const SourcesTable: React.FC<SourcesTableProps> = ({
           {sources.rowsBridge}
         </DataGrid>
       </div>
-      <SourcesFooter footer={sources.footer} synced={unsynced} />
+      {/* With no sync here, "all synced" or "N never synced" would be a claim about nothing. */}
+      <SourcesFooter footer={sources.footer} synced={sources.syncAbsent ? undefined : unsynced} />
     </div>
   );
 };

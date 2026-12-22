@@ -404,6 +404,8 @@ export const LastSyncCell: React.FC<{
         return (
           <span>{t('sync_unavailable', { provider: actions.providerName(lastSync.provider) })}</span>
         );
+      case 'absent':
+        return null;
     }
   };
 
