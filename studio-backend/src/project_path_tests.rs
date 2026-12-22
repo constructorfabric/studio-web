@@ -1,11 +1,19 @@
-//! The one path: the same stages, numbers and words whichever gear asks.
+//! The one path: the same stages, numbers and words whichever gear asks,
+//! assembled from what the kits linked into this build declare and decide.
+//! How each kit decides its own stages is tested in its crate.
 
 use serde_json::json;
 use uuid::Uuid;
 
 use super::DeliveryState as D;
 use super::*;
-use crate::organizations::status::{FindingFacts, ModelFacts, PathFacts, SpecQueues};
+use crate::organizations::status::{
+    BuildFacts, FindingFacts, ModelFacts, ProductFacts, SpecQueues, StatusFacts, StatusPart,
+};
+
+// The kits as they declare the stages they own.
+const PRODUCT_KIT: &str = "project-product";
+const DELIVERY_KIT: &str = "delivery";
 
 fn step(id: &'static str, state: D, reason: &str) -> DeliveryStep {
     DeliveryStep {
@@ -38,89 +46,26 @@ fn ids(stages: &[Stage]) -> Vec<&'static str> {
 
 #[test]
 fn every_stage_has_its_one_number() {
-    let numbers: Vec<u32> = STAGES.iter().map(|id| number_of(id)).collect();
+    assert_eq!(
+        stage_ids(),
+        [
+            "sources",
+            "documents",
+            "model",
+            "findings",
+            "product",
+            "build",
+            "images",
+            "environment",
+            "deploy"
+        ]
+    );
+    let numbers: Vec<u32> = stage_ids().iter().map(|id| number_of(id)).collect();
     assert_eq!(numbers, (1..=9).collect::<Vec<u32>>());
     assert_eq!(Stage::new("product", StageState::Todo, "").number, 5);
     assert_eq!(Stage::new("deploy", StageState::Todo, "").tab, "releases");
     assert_eq!(Stage::new("findings", StageState::Todo, "").tab, "issues");
     assert_eq!(number_of("kind"), 0);
-}
-
-#[test]
-fn the_product_is_configured_then_saved() {
-    let unknown = product_stage(None, None, None);
-    assert_eq!(unknown.state, StageState::Unknown);
-
-    let empty = product_stage(Some(&gears(0)), None, None);
-    assert_eq!(empty.state, StageState::Todo);
-    assert_eq!(
-        empty.action.as_ref().map(|a| a.kind.as_str()),
-        Some("open_product")
-    );
-
-    let picked = product_stage(Some(&gears(3)), None, None);
-    assert_eq!(picked.state, StageState::Todo);
-    assert_eq!(
-        picked.cause,
-        "3 gears, resolves, not saved to product.gdl yet."
-    );
-    assert_eq!(
-        picked.action.as_ref().map(|a| a.kind.as_str()),
-        Some("save_product")
-    );
-
-    let saved = product_stage(Some(&gears(3)), Some(4), None);
-    assert_eq!(saved.state, StageState::Done);
-    assert_eq!(saved.cause, "3 gears, resolves, saved as revision 4.");
-    assert!(saved.action.is_none());
-
-    let in_repository = product_stage(Some(&gears(0)), Some(0), None);
-    assert_eq!(in_repository.state, StageState::Done);
-}
-
-#[test]
-fn the_verdict_on_the_saved_revision_beats_an_older_preview() {
-    let mut p = gears(2);
-    p.resolves = Some(false);
-    p.errors = 5;
-    // The preview failed; the check kept for revision 7 resolves.
-    let ok = CheckFacts {
-        ok: true,
-        errors: 0,
-        revision: Some(7),
-    };
-    assert_eq!(
-        product_stage(Some(&p), Some(7), Some(&ok)).state,
-        StageState::Done
-    );
-    // A check of another revision says nothing of this one: the preview speaks.
-    let stale = CheckFacts {
-        revision: Some(6),
-        ..ok
-    };
-    let failed = product_stage(Some(&p), Some(7), Some(&stale));
-    assert_eq!(failed.state, StageState::Failed);
-    assert_eq!(
-        failed.cause,
-        "2 gears as configured, does not resolve (5 errors)."
-    );
-    // The kept check of this revision fails: said as the saved revision's.
-    let bad = CheckFacts {
-        ok: false,
-        errors: 49,
-        revision: Some(7),
-    };
-    assert_eq!(
-        product_stage(Some(&p), Some(7), Some(&bad)).cause,
-        "2 gears; revision 7 as saved does not resolve (49 errors)."
-    );
-    // Never checked, never previewed: saved, not checked yet.
-    let mut fresh = gears(2);
-    fresh.resolves = None;
-    assert_eq!(
-        product_stage(Some(&fresh), Some(1), None).cause,
-        "2 gears, not checked yet, saved as revision 1."
-    );
 }
 
 #[test]
@@ -139,52 +84,6 @@ fn the_kept_check_is_the_newest_of_any_profile() {
         })
     );
     assert_eq!(check_facts(&json!({})), None);
-}
-
-#[test]
-fn a_studio_build_record_comes_first_then_the_ci_run() {
-    let mut record = step(
-        "build",
-        D::Failed,
-        "Build b-7 failed: the gear api did not build.",
-    );
-    record.build_id = Some("b-7".into());
-    record.action = action("open_gear", "Open the gear");
-    let passed = BuildFacts::Last {
-        status: "passed".into(),
-        sha: "abc1234".into(),
-    };
-    let s = build_stage(Some(&record), Some(&passed));
-    assert_eq!(s.state, StageState::Failed);
-    assert_eq!(s.object.as_deref(), Some("b-7"));
-    assert_eq!(
-        s.action.as_ref().map(|a| a.kind.as_str()),
-        Some("open_gear")
-    );
-
-    // No record in Studio: the CI run on the main branch says it.
-    let nothing = step("build", D::Next, "Nothing is built yet.");
-    let s = build_stage(Some(&nothing), Some(&passed));
-    assert_eq!(s.state, StageState::Done);
-    assert_eq!(
-        s.cause,
-        "The last CI build on the main branch passed at abc1234."
-    );
-    let failed = BuildFacts::Last {
-        status: "failed".into(),
-        sha: String::new(),
-    };
-    assert_eq!(
-        build_stage(Some(&nothing), Some(&failed)).state,
-        StageState::Failed
-    );
-    // Neither: the delivery path's own word.
-    let s = build_stage(Some(&nothing), Some(&BuildFacts::Never));
-    assert_eq!(
-        (s.state, s.cause.as_str()),
-        (StageState::Todo, "Nothing is built yet.")
-    );
-    assert_eq!(build_stage(None, None).state, StageState::Unknown);
 }
 
 #[test]
@@ -264,26 +163,31 @@ fn without_the_delivery_path_the_stages_after_the_build_are_not_known() {
     assert!(stages.iter().all(|s| !s.focus));
 }
 
-fn status_facts() -> PathFacts {
-    PathFacts {
+fn status_facts() -> status::Facts {
+    status::Facts {
         repositories: Some(1),
         synced: Some(1),
-        specs: Some(SpecQueues {
-            bound: 10,
-            needs_review: 0,
-            not_scanned: 0,
-            history: 0,
-        }),
-        model: Some(ModelFacts {
-            documents: 10,
-            extracted: 10,
-            facts: 40,
-            running: false,
-        }),
-        findings: Some(FindingFacts { open: 2, high: 1 }),
-        kind: None,
-        product: Some(gears(2)),
-        build: Some(BuildFacts::Never),
+        kits: StatusFacts {
+            part: StatusPart {
+                specs: Some(SpecQueues {
+                    bound: 10,
+                    needs_review: 0,
+                    not_scanned: 0,
+                    history: 0,
+                }),
+                model: Some(ModelFacts {
+                    documents: 10,
+                    extracted: 10,
+                    facts: 40,
+                    running: false,
+                }),
+                findings: Some(FindingFacts { open: 2, high: 1 }),
+                product: Some(gears(2)),
+                build: Some(BuildFacts::Never),
+                ..StatusPart::default()
+            },
+            ..StatusFacts::default()
+        },
     }
 }
 
@@ -291,15 +195,15 @@ fn status_facts() -> PathFacts {
 fn the_whole_path_is_the_status_then_the_delivery_with_one_focus() {
     let facts = status_facts();
     let steps = status::project_path_for(&facts, &Kits::All);
-    let up = upstream(&steps, &facts);
+    let up = upstream(&steps);
     assert_eq!(ids(&up), ["sources", "documents", "model", "findings"]);
     // A high finding blocks.
     assert_eq!(up[3].state, StageState::Blocked);
     let down = delivery_stages(&DeliveryFacts {
-        product: facts.product.as_ref(),
+        product: facts.kits.part.product.as_ref(),
         revision: None,
         check: None,
-        ci: facts.build.as_ref(),
+        ci: facts.kits.part.build.as_ref(),
         path: None,
     });
     let all = join(up, down, &Kits::All);
@@ -317,17 +221,17 @@ fn a_deployment_without_the_kit_that_draws_the_path_has_no_stages() {
     let facts = status_facts();
     let down = || {
         delivery_stages(&DeliveryFacts {
-            product: facts.product.as_ref(),
+            product: facts.kits.part.product.as_ref(),
             revision: None,
             check: None,
-            ci: facts.build.as_ref(),
+            ci: facts.kits.part.build.as_ref(),
             path: None,
         })
     };
     // STUDIO_KITS_ENABLED=none: not even Sources, the shell's own stage.
     with(Composition::Only(Default::default()), || {
         let steps = status::project_path_for(&facts, &Kits::All);
-        assert!(join(upstream(&steps, &facts), down(), &Kits::All).is_empty());
+        assert!(join(upstream(&steps), down(), &Kits::All).is_empty());
     });
     // Every kit but the one that draws the path: still none.
     let others = crate::composition::known_kits()
@@ -336,22 +240,22 @@ fn a_deployment_without_the_kit_that_draws_the_path_has_no_stages() {
         .collect();
     with(Composition::Only(others), || {
         let steps = status::project_path_for(&facts, &Kits::All);
-        assert!(join(upstream(&steps, &facts), down(), &Kits::All).is_empty());
+        assert!(join(upstream(&steps), down(), &Kits::All).is_empty());
     });
 }
 
 #[test]
 fn a_kit_that_does_not_apply_leaves_its_stages_out_and_the_numbers_stay() {
     let mut facts = status_facts();
-    facts.findings = Some(FindingFacts { open: 0, high: 0 });
-    let kits = Kits::Only(vec!["project-product".to_owned(), "delivery".to_owned()]);
+    facts.kits.part.findings = Some(FindingFacts { open: 0, high: 0 });
+    let kits = Kits::Only(vec![PRODUCT_KIT.to_owned(), DELIVERY_KIT.to_owned()]);
     let steps = status::project_path_for(&facts, &kits);
-    let up = upstream(&steps, &facts);
+    let up = upstream(&steps);
     let down = delivery_stages(&DeliveryFacts {
-        product: facts.product.as_ref(),
+        product: facts.kits.part.product.as_ref(),
         revision: None,
         check: None,
-        ci: facts.build.as_ref(),
+        ci: facts.kits.part.build.as_ref(),
         path: None,
     });
     let all = join(up, down, &kits);
@@ -373,6 +277,48 @@ fn a_kit_that_does_not_apply_leaves_its_stages_out_and_the_numbers_stay() {
 }
 
 #[test]
+fn a_switched_off_kit_decides_none_of_its_stages_and_the_numbers_stay() {
+    use crate::composition::{Composition, with};
+    let facts = status_facts();
+    let without = |kit: &str| {
+        Composition::Only(
+            crate::composition::known_kits()
+                .into_iter()
+                .filter(|k| k != kit)
+                .collect(),
+        )
+    };
+    let down = || {
+        delivery_stages(&DeliveryFacts {
+            product: facts.kits.part.product.as_ref(),
+            ci: facts.kits.part.build.as_ref(),
+            ..DeliveryFacts::default()
+        })
+    };
+    with(without(DELIVERY_KIT), || {
+        assert_eq!(ids(&down()), ["product"]);
+    });
+    with(without(PRODUCT_KIT), || {
+        let steps = status::project_path_for(&facts, &Kits::All);
+        let all = join(upstream(&steps), down(), &Kits::All);
+        assert_eq!(
+            ids(&all),
+            [
+                "sources",
+                "documents",
+                "model",
+                "findings",
+                "build",
+                "images",
+                "environment",
+                "deploy"
+            ]
+        );
+        assert_eq!(all[4].number, 6);
+    });
+}
+
+#[test]
 fn the_wire_carries_every_stage_as_it_is() {
     let mut s = Stage::new("deploy", StageState::Running, "Deploying to dev.");
     s.focus = true;
@@ -385,7 +331,7 @@ fn the_wire_carries_every_stage_as_it_is() {
     assert_eq!(v["cause"], "Deploying to dev.");
     assert_eq!(v["tab"], "releases");
     assert_eq!(v["object"], "d-1");
-    assert_eq!(v["kit"], "delivery");
+    assert_eq!(v["kit"], DELIVERY_KIT);
     assert_eq!(v["focus"], true);
 }
 

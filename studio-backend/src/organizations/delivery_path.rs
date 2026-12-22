@@ -1,7 +1,8 @@
 //! Stages 5-9 of a project's path from a delivering kit's steps
-//! (`studio_kit_ports::path::DeliveryPath`, ADR-0079 §4): the stage ids, their
-//! order and their rules are the core's (`project_path`); the build stage
-//! falls back to the CI runs the sync of a project's repositories keeps
+//! (`studio_kit_ports::path::DeliveryPath`, ADR-0079 §4): each stage is
+//! declared and decided by its kit (`StatusWords::delivery_stages`), the core
+//! assembles them (`project_path`); the build stage falls back to the CI
+//! runs the sync of a project's repositories keeps
 //! (`studio_kit_ports::artifacts::DeliveryEvidence`). The delivery kit's
 //! crate (#1201) asks it for its `GET /project-path` stages. Moved here from
 //! the sync's own module when the sync moved into the Project Git kit's crate

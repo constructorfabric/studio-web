@@ -76,11 +76,4 @@ kit_registry/manifest.rs studio-api-docs                 1  # B: the built-in ma
 kit_registry/manifest.rs vendor-code                     1  # B: the built-in manifests, listed by build.rs (wave 5)
 mcp/mod.rs ide_agent_ask                                 1  # B: per-tool rate limits, from the kits that own the tools (wave 3)
 mcp/mod.rs spec_check                                    1  # B: per-tool rate limits, from the kits that own the tools (wave 3)
-organizations/rest.rs deployments                        1  # B: path steps and stages contributed by the kits (wave 3b)
-organizations/rest.rs releases                           1  # B: path steps and stages contributed by the kits (wave 3b)
-organizations/rest.rs repositories                       1  # B: path steps and stages contributed by the kits (wave 3b)
-organizations/rest.rs specs                              1  # B: path steps and stages contributed by the kits (wave 3b)
-organizations/status.rs activity                         3  # B: path steps, signals and stages contributed by the kits (wave 3b)
-organizations/status.rs releases                         3  # B: path steps, signals and stages contributed by the kits (wave 3b)
-organizations/status.rs repositories                     1  # B: path steps, signals and stages contributed by the kits (wave 3b)
-organizations/status.rs specs                            3  # B: path steps, signals and stages contributed by the kits (wave 3b)
+organizations/status.rs repositories                     1  # C: the shell's own step's noun and unread source, not the kit's tab

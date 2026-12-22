@@ -144,10 +144,11 @@
 //! - [`overview`]: the Overview port -- a block a kit puts on an
 //!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
-//! - [`path`]: a project's path from its product to running -- the core's
-//!   stages 5-9 laid over a kit's steps ([`path::DeliveryPath`]), and what a
-//!   project's status reads of the delivery kit
-//!   ([`path::ProjectDeliveryStages`], [`path::ProjectDeployments`]);
+//! - [`path`]: a project's path from its product to running -- stages 5-9,
+//!   which the kits decide ([`path::KitStage`]) and the core assembles over
+//!   a kit's steps ([`path::DeliveryPath`]), and what a project's status
+//!   reads of the delivery kit ([`path::ProjectDeliveryStages`],
+//!   [`path::ProjectDeployments`]);
 //! - [`product`]: a project's product description as Studio keeps it
 //!   ([`product::ProductDescriptions`]), and a file written into the
 //!   project's repository ([`product::ProjectFiles`]);
@@ -170,7 +171,8 @@
 //!   organization ([`project::ProjectPhases`]), its repository and this
 //!   server's checkouts of its sources ([`project::ProjectRepository`],
 //!   [`project::SourceCheckouts`]), and which kit owns which
-//!   part of its status and path ([`project::ProjectKitParts`]);
+//!   part of its status and path, with its words for it
+//!   ([`project::ProjectKitParts`]);
 //! - [`url_guard`]: the check every configured URL a credential goes to
 //!   passes ([`url_guard::check_url`]);
 //! - [`spec_needs`]: the document-capability port -- what a project's
@@ -214,8 +216,10 @@
 //!   ([`documents::DOCUMENT_TYPE`]);
 //! - [`references`]: the one resolver of references (ADR-0047 §3)
 //!   ([`references::find`]);
-//! - [`rollups`]: the rollup counts port -- what a kit's gear counts for a
-//!   project's row in the portfolio ([`rollups::DocumentCounter`],
+//! - [`rollups`]: the rollup counts port -- the columns a kit fills on a
+//!   project's row in the portfolio and the projects table
+//!   ([`rollups::RowContributor`], [`rollups::RowPart`]), and the counters
+//!   its gear publishes ([`rollups::DocumentCounter`],
 //!   [`rollups::ArtifactCounter`], [`rollups::RowSignalSource`]);
 //! - [`sources`]: a project's repositories as its configuration lists them
 //!   ([`sources::ProjectSource`], [`sources::parse`]) and what resolves their
@@ -224,7 +228,9 @@
 //!   ([`synced::RepositorySynced`], [`synced::notify`]);
 //! - [`status`]: the project status port -- a kit's facts about a project's
 //!   status and delivery path ([`status::StatusContributor`],
-//!   [`status::StatusPart`]), merged by the core.
+//!   [`status::StatusPart`]), merged by the core, and its words for them:
+//!   its steps, signals and stages ([`status::StatusWords`]), assembled by
+//!   the core.
 //!
 //! The core re-exports each item from the module it used to live in, so its
 //! own code names them as before.

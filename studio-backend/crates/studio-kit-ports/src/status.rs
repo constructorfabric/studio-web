@@ -25,15 +25,26 @@
 //! the readings a kit makes of its own answers ([`spec_queues`],
 //! [`product_record_facts`]) moved here from the core's
 //! `organizations::{status, status_port, status_read}` and `project_path`,
-//! which re-export them (#1201). How the facts are worded into a verdict, its
-//! signals and the path stays the core's.
+//! which re-export them (#1201).
+//!
+//! **What the facts say is the kits' too** ([`StatusWords`]): the kit that
+//! owns a part of the status (`project::ProjectKitParts`) words its steps of
+//! the status path ([`PathStep`]), its signals ([`StatusSignal`]), the sources
+//! it could not read ([`Unread`]) and its stages of the delivery path
+//! (`path::KitStage`) from the facts every contributor read
+//! ([`StatusFacts`]). The words read nothing: the facts are read once per
+//! project, whatever number of kits word them. The core keeps the shell's own
+//! parts (the repositories, a refused connection) and assembles the rest: the
+//! path in its stages' order, the step to do now, the signals worst first,
+//! the verdict.
 
 use async_trait::async_trait;
 use serde_json::Value;
 use toolkit::client_hub::ClientHub;
 
-use crate::path::ProjectStageDto;
+use crate::path::{DeliveryFacts, KitStage, ProjectStageDto};
 use crate::reach::Reached;
+use crate::rollups::RowPart;
 
 /// A kit's contribution to a project's status, registered by its gear.
 pub struct StatusContributor {
@@ -104,6 +115,155 @@ impl StatusPart {
         take(&mut self.delivery, other.delivery);
     }
 }
+
+// ── What the kits say of the facts ──────────────────────────────────────────
+
+/// A project's line of its organization's health, as the core's overview
+/// reads it: what a kit's signal may read beside the facts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Health {
+    /// A connection the project's repositories sync through is refused.
+    pub refused: bool,
+    /// Days without activity, when the project is quiet.
+    pub quiet_days: Option<u32>,
+    /// Its specs that fail their checks.
+    pub specs_failing: Option<u32>,
+    /// Its pull requests stuck, as the kits' Overview blocks count them.
+    pub stuck: u32,
+}
+
+/// What every kit's words read: the facts every contributor said, and what
+/// the core read of the project beside them. Read once per project, and
+/// handed to each kit whole.
+#[derive(Clone, Debug, Default)]
+pub struct StatusFacts {
+    /// Every contributor's [`StatusPart`], merged.
+    pub part: StatusPart,
+    /// The project's row of the projects table, as the kits filled it
+    /// (`rollups::RowPart`); `None` when it could not be read.
+    pub row: Option<RowPart>,
+    /// The project's line of its organization's health; `None` when it
+    /// could not be read.
+    pub health: Option<Health>,
+    /// Comment threads waiting on the caller: read in the IDE's sessions,
+    /// which the server does not walk, so `None` there.
+    pub waiting_on_me: Option<u32>,
+}
+
+/// How much a signal weighs on the verdict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    /// The project cannot go on until it is fixed.
+    Blocked,
+    /// At risk.
+    Risk,
+    /// Said, and moves no verdict.
+    Info,
+}
+
+impl Level {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Level::Blocked => "blocked",
+            Level::Risk => "risk",
+            Level::Info => "info",
+        }
+    }
+}
+
+/// One reason behind a project's verdict, as the kit it is read for words
+/// it: one of the kit's `project::ProjectKitParts::signals`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusSignal {
+    pub key: &'static str,
+    pub level: Level,
+    /// Where it stands among the signals of its level, every kit's, lowest
+    /// first: the core lists the signals by level, then by this. The shell's
+    /// own (a refused connection) is 0.
+    pub order: u16,
+    /// The reason in a few words.
+    pub phrase: String,
+    pub detail: Option<String>,
+    /// What its button says (`Open Releases`).
+    pub action_label: &'static str,
+    /// The project tab its button opens, `pulls` (the pull requests list) or
+    /// `ide`; a running kit that names a tab for the key
+    /// (`project::ProjectKitParts::opens`) has its say over it.
+    pub action_target: &'static str,
+}
+
+/// One step of a project's status path, as the kit whose tab holds it words
+/// it: one of the kit's `project::ProjectKitParts::steps`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathStep {
+    pub id: &'static str,
+    /// The stage of the delivery path it is done for (`documents`,
+    /// `product`): the status path lists its steps in their stages' order
+    /// (`project::PathStage::number`), and one kit's steps of one stage in
+    /// the order the kit gives them.
+    pub stage: &'static str,
+    /// The stage says what this step says: its state and its cause are the
+    /// step's (Documents, Domain model, Findings). `false` where the kit
+    /// decides the stage itself ([`StatusWords::delivery_stages`]).
+    pub says_stage: bool,
+    pub title: &'static str,
+    /// Done or not; `None` when its read failed: never current, and never
+    /// counted as not done.
+    pub done: Option<bool>,
+    /// One line from the data, e.g. "74 of 75 documents typed."
+    pub status: String,
+    /// The project tab where it is done; a running kit that names a tab for
+    /// the step (`project::ProjectKitParts::opens`) has its say over it.
+    pub tab: &'static str,
+    /// Its button.
+    pub action: &'static str,
+    /// How the path strip draws it where its state does not say it:
+    /// `failed` (a failed build, a product that does not resolve), `warn`
+    /// (open high findings). `None`: by its state.
+    pub flow: Option<&'static str>,
+}
+
+/// A source of a project's status a kit could not read, as it names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unread {
+    /// Where it stands among every kit's, lowest first; the shell's own
+    /// repositories are 0.
+    pub order: u16,
+    /// What could not be read (`pull requests`).
+    pub name: &'static str,
+}
+
+/// What a kit says of a project's status from the facts: its steps of the
+/// status path, its signals, the sources it could not read and its stages of
+/// the delivery path. Registered with the kit's parts
+/// (`project::ProjectKitParts::words`); asked only where the kit applies to
+/// the project, and never for a switched-off kit. Pure: it reads nothing.
+pub trait StatusWords: Send + Sync {
+    /// Its steps of the status path, in its order.
+    fn steps(&self, _facts: &StatusFacts) -> Vec<PathStep> {
+        Vec::new()
+    }
+
+    /// Its signals: only the ones that have something to say.
+    fn signals(&self, _facts: &StatusFacts) -> Vec<StatusSignal> {
+        Vec::new()
+    }
+
+    /// The sources of its parts it could not read: their parts are not
+    /// known, never counted as nothing wrong or nothing done.
+    fn unread(&self, _facts: &StatusFacts) -> Vec<Unread> {
+        Vec::new()
+    }
+
+    /// Its stages of the delivery path from the product to running, from
+    /// `facts`: the same on the project's Overview and on the delivering
+    /// kit's tab. Stages 1-4 are said by the steps ([`PathStep::says_stage`]).
+    fn delivery_stages(&self, _facts: &DeliveryFacts<'_>) -> Vec<KitStage> {
+        Vec::new()
+    }
+}
+
+// ── The facts ───────────────────────────────────────────────────────────────
 
 /// The Specs queues: typed (bound), waiting for a decision, not read yet, and
 /// history (an OpenSpec archive), which is none of the other three.

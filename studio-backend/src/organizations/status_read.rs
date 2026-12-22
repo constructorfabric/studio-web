@@ -6,7 +6,7 @@
 //! ([`super::status_port`]) -- the same reads their routes make -- as this
 //! gear's service identity in the project's organization: the status is
 //! computed in the background and kept (`status_view.rs`), with no reader's
-//! credentials. A read that fails is `None`, which the status words as not
+//! credentials. A read that fails is `None`, which the kits' words say as not
 //! known.
 
 use serde_json::Value;
@@ -15,7 +15,7 @@ use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::status::{BuildFacts, Deploy, PathFacts, Pull};
+use super::status::{BuildFacts, Deploy, StatusPart};
 #[cfg(test)]
 use super::status::{ProductFacts, SpecQueues};
 
@@ -129,21 +129,6 @@ pub fn deploys(page: &Value) -> Vec<Deploy> {
         .collect()
 }
 
-/// The reads of the path and the other gears' signals, side by side.
-pub struct Read {
-    pub path: PathFacts,
-    pub pulls: Option<Vec<Pull>>,
-    pub deployments: Option<Vec<Deploy>>,
-    /// The engine's last verdict kept on the product record.
-    pub product_check: Option<crate::project_path::CheckFacts>,
-    /// The saved description's revision; `Some(0)` for one in the
-    /// repository only; `None` before one, or when it could not be read.
-    pub product_revision: Option<i64>,
-    /// Stages 5-9 as studio-environments decides them (`project_path.rs`),
-    /// read as this gear; `None` when they could not be read.
-    pub delivery: Option<Vec<crate::project_path::Stage>>,
-}
-
 /// The service identity this gear reads a project's status with: its own
 /// principal, scoped to the project's organization (`org`).
 pub fn service_ctx(org: Uuid) -> anyhow::Result<SecurityContext> {
@@ -156,49 +141,19 @@ pub fn service_ctx(org: Uuid) -> anyhow::Result<SecurityContext> {
         .map_err(|e| anyhow::anyhow!("studio-organizations: cannot build a service context: {e}"))
 }
 
-/// Every read of the path and the signals, side by side, through the other
-/// gears' ports, as `ctx`: this gear's own identity in the project's
+/// Every contributor's facts of the project, read side by side through the
+/// other gears' ports, as `ctx`: this gear's own identity in the project's
 /// organization (`service_ctx`), which found the project there. The kits'
 /// sources get the core's proof of the project made for it (ADR-0079
-/// Amendment 3); none when it cannot be made.
-pub async fn read(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> Read {
-    let part = match studio_kit_ports::reach::Reached::vouch(
-        crate::org_scope::voucher(),
-        ctx,
-        project,
-    ) {
+/// Amendment 3); none when it cannot be made, and then every kit's fact is
+/// not known.
+pub async fn read(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart {
+    match studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), ctx, project) {
         Ok(reached) => super::status_port::read_all(hub, &reached).await,
         Err(e) => {
             tracing::warn!(%project, error = %e, "studio-organizations: no proof of the project for its status; the kits' parts are left out");
-            super::status_port::StatusPart::default()
+            StatusPart::default()
         }
-    };
-    Read {
-        path: PathFacts {
-            repositories: None,
-            // Which repositories a sync read needs their graph nodes matched
-            // to the config by connection and path; not read here.
-            synced: None,
-            specs: part.specs,
-            model: part.model,
-            findings: part.findings,
-            // What the product is, proposed from the facts, is still the
-            // portal's (product-kind.ts): the path leaves that step out.
-            kind: None,
-            product: part.product,
-            build: part.build,
-        },
-        deployments: part.deployments,
-        pulls: part.pulls,
-        product_check: part.product_check,
-        product_revision: part.product_revision,
-        // Said on the wire by the delivering kit; the stages this core numbers.
-        delivery: part.delivery.map(|stages| {
-            stages
-                .iter()
-                .filter_map(crate::project_path::stage_of)
-                .collect()
-        }),
     }
 }
 

@@ -1,23 +1,117 @@
 //! The rollup counts port (ADR-0079 §4): what the portfolio and the projects
 //! table count per project, declared here and answered by the kits that hold
 //! the rows -- the documents a project binds and how its specs stand, the
-//! artifact graph's nodes, and the project's review and pull request signals.
+//! artifact graph's nodes, the project's review and pull request signals, and
+//! the phase a kit keeps it in.
 //!
-//! Each is a seam a kit's gear publishes on the ClientHub in its own module
-//! (`register::<dyn studio_kit_ports::rollups::DocumentCounter>`); the core's
-//! rollup (studio-organizations) resolves them in its REST phase, and each is
-//! optional: a missing one leaves its columns unknown, never zero. Moved from
-//! the core's `organizations::port`, which re-exports each item, when the
-//! sync that answers two of them moved into the Project Git kit's crate
-//! (#1201).
+//! **A row's columns are the kits'** ([`RowContributor`]): the core walks the
+//! organization's tree once per workspace and asks every registered
+//! contributor whose gear runs for the projects of that workspace together;
+//! each fills the columns it owns in a [`RowPart`], and the core merges the
+//! parts lowest `order` first. A column no running kit fills stays unknown,
+//! never zero: a switched-off kit's columns are null on the wire. The core
+//! names no column's source: which node type a count reads, which signal a
+//! column folds, whose phase a project is in are the contributing kit's.
+//!
+//! The counters ([`DocumentCounter`], [`ArtifactCounter`],
+//! [`RowSignalSource`]) are seams a kit's gear publishes on the ClientHub in
+//! its own module (`register::<dyn studio_kit_ports::rollups::DocumentCounter>`)
+//! and its contributor reads. Moved from the core's `organizations::port`,
+//! which re-exports each item, when the sync that answers two of them moved
+//! into the Project Git kit's crate (#1201).
+
+use std::collections::HashMap;
 
 use async_trait::async_trait;
+use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use crate::reach::Reached;
+
+/// A kit's columns on the rows of the projects table and the portfolio,
+/// registered by the gear that reads them, in its own module:
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::rollups::RowContributor {
+///         gear: "studio-documents",
+///         order: 10,
+///         source: &DocumentRows,
+///     }
+/// }
+/// ```
+pub struct RowContributor {
+    /// The gear that reads it: asked only where that gear starts.
+    pub gear: &'static str,
+    /// Where its part stands when two fill the same column, lowest first.
+    pub order: u16,
+    pub source: &'static dyn RowSource,
+}
+
+inventory::collect!(RowContributor);
+
+/// What a row contributor reads.
+#[async_trait]
+pub trait RowSource: Send + Sync {
+    /// The columns this kit fills for `projects`, every one of them a
+    /// project of the workspace `workspace` in the organization `org` proves
+    /// (ADR-0079 Amendment 3). `org.caller()` is what the counts are read
+    /// as: the caller, acting in the workspace's organization. A project
+    /// missing from the answer, or a column left `None`, is unknown.
+    ///
+    /// Read for all of them at once: one read per seam the kit asks, per
+    /// workspace, whatever the number of projects in it. The core keeps the
+    /// rows 30 s per caller and shares them between the projects table and
+    /// the Overview; a contributor that read per project would multiply its
+    /// reads by every row of every screen (studio-web#1077).
+    async fn rows_in(
+        &self,
+        hub: &ClientHub,
+        org: &Reached,
+        workspace: Uuid,
+        projects: &[Uuid],
+    ) -> HashMap<Uuid, RowPart>;
+}
+
+/// The columns of a project's row a kit fills; `None` is a number nobody
+/// could tell. The wire's shape is fixed: a column no running kit fills is
+/// null.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowPart {
+    /// Files bound to a document type, or still undecided.
+    pub documents: Option<u32>,
+    /// How its specs stand.
+    pub specs: Option<SpecSummary>,
+    /// Verdicts its detectors recorded across its documents.
+    pub findings: Option<u32>,
+    /// Open findings and comments, pull requests over [`ACTIVITY_DAYS`] and
+    /// the last thing that happened.
+    pub signals: Option<RowSignals>,
+    /// The phase a kit keeps the project in (`idea`, `discovery`, `build`,
+    /// `run`).
+    pub phase: Option<String>,
+}
+
+impl RowPart {
+    /// `other`'s columns where this part has none.
+    pub fn absorb(&mut self, other: RowPart) {
+        fn take<T>(into: &mut Option<T>, from: Option<T>) {
+            if into.is_none() {
+                *into = from;
+            }
+        }
+        take(&mut self.documents, other.documents);
+        take(&mut self.specs, other.specs);
+        take(&mut self.findings, other.findings);
+        take(&mut self.signals, other.signals);
+        take(&mut self.phase, other.phase);
+    }
+}
+
 /// The window a projects-table row draws its pull requests over: the
-/// `days` the core asks [`RowSignalSource::row_signals_in`] for, and what a
-/// kit's screen says the window is.
+/// `days` a row's signals are read for ([`RowSignalSource::row_signals_in`]),
+/// and what a kit's screen says the window is.
 pub const ACTIVITY_DAYS: usize = 7;
 
 /// How much a project has in it, as the gear holding its documents counts it.

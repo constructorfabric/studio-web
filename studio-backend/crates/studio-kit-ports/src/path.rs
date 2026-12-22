@@ -1,7 +1,9 @@
 //! A project's delivery path as the delivering kit and the core both name it
-//! (ADR-0079 §4, "Project status"): the stage ids and their order stay the
-//! core's (`project_path::STAGES`); a kit says its delivery steps in these
-//! words, and the core answers stages 5-9 on the wire.
+//! (ADR-0079 §4, "Project status"): each stage is declared by the kit whose
+//! tab holds it, with its place on the path (`project::PathStage::number`);
+//! a kit says its delivery steps in these words, decides its stages from the
+//! facts ([`KitStage`], `status::StatusWords::delivery_stages`), and the core
+//! assembles them and answers them on the wire.
 //!
 //! - [`DeliveryPath`]: the core's, on the ClientHub: stages 5-9 of a project
 //!   from the kit's steps, the product record's facts and the project's CI
@@ -14,6 +16,8 @@
 use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
+
+use crate::status::{BuildFacts, CheckFacts, ProductFacts};
 
 /// What moves a stage on: the action's kind (`open` a tab, `build`,
 /// `deploy`, `save_product`, `open_product`, and path.rs' kinds) and its
@@ -71,6 +75,97 @@ pub struct DeliveryStep {
     pub deployment_id: Option<Uuid>,
 }
 
+/// Where a stage of the path stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageState {
+    Done,
+    /// The stage to do now: the focus, with nothing in its way.
+    Current,
+    /// Something is missing before it can go on; the cause says what.
+    Blocked,
+    Todo,
+    /// A build or a deploy runs.
+    Running,
+    /// The last attempt failed, or the product does not resolve.
+    Failed,
+    /// Its read failed: not known, never counted as not done.
+    Unknown,
+    /// Was done, but holds code older than the tip of the project's branch.
+    Stale,
+}
+
+impl StageState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::Current => "current",
+            Self::Blocked => "blocked",
+            Self::Todo => "todo",
+            Self::Running => "running",
+            Self::Failed => "failed",
+            Self::Unknown => "unknown",
+            Self::Stale => "stale",
+        }
+    }
+}
+
+/// A stage of the delivery path as the kit whose tab holds it decides it
+/// (`status::StatusWords::delivery_stages`): the core gives it its number,
+/// title, tab and kit from the kit's `project::PathStage`, and marks the
+/// focus across the whole path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KitStage {
+    /// One of the kit's `project::PathStage` ids (`build`).
+    pub id: &'static str,
+    pub state: StageState,
+    /// Why it is where it is, in one line.
+    pub cause: String,
+    /// The object on its tab the cause is about: a build id, a deploy or an
+    /// environment id.
+    pub object: Option<String>,
+    /// What moves it on; none for a stage that is done.
+    pub action: Option<StageAction>,
+}
+
+impl KitStage {
+    /// Stage `id` in `state`, for `cause`, with no object and no action.
+    pub fn new(id: &'static str, state: StageState, cause: impl Into<String>) -> Self {
+        Self {
+            id,
+            state,
+            cause: cause.into(),
+            object: None,
+            action: None,
+        }
+    }
+
+    /// The same stage, moved on by an action of `kind` labelled `label`.
+    pub fn with_action(mut self, kind: &str, label: &str) -> Self {
+        self.action = Some(StageAction::new(kind, label));
+        self
+    }
+}
+
+/// What the stages from the product to running are decided from, handed to
+/// every kit that decides one (`status::StatusWords::delivery_stages`).
+/// `None` on any of them: that read failed (or, for `path`, the delivering
+/// kit's steps were not read at all).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DeliveryFacts<'a> {
+    /// The product record: gears picked, the last preview, saved or not.
+    pub product: Option<&'a ProductFacts>,
+    /// The saved description's revision Studio keeps; `Some(0)` for one in
+    /// the repository only.
+    pub revision: Option<i64>,
+    /// The engine's last verdict kept on the product record.
+    pub check: Option<&'a CheckFacts>,
+    /// The newest finished CI run on the main branch.
+    pub ci: Option<&'a BuildFacts>,
+    /// The delivering kit's steps: its builds, images, environments and
+    /// deploys.
+    pub path: Option<&'a [DeliveryStep]>,
+}
+
 /// What moves a stage on.
 #[derive(Debug, Clone)]
 #[toolkit_macros::api_dto(response)]
@@ -119,8 +214,9 @@ pub struct ProjectStageDto {
     pub focus: bool,
 }
 
-/// Stages 5-9 of a project's path, as the core decides them (`project_path.rs`):
-/// published on the ClientHub by the core's studio-organizations.
+/// Stages 5-9 of a project's path, as the core assembles them from the kits
+/// that decide them (`status::StatusWords::delivery_stages`): published on
+/// the ClientHub by the core's studio-organizations.
 #[async_trait]
 pub trait DeliveryPath: Send + Sync + 'static {
     /// Stages 5-9 of `project`, the focus among them marked: the product

@@ -748,7 +748,7 @@ organizations/status_tests.rs project-specs                                     
 organizations/status_tests.rs specs                                                    3  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 organizations/tenant_delete_tests.rs document.*                                        1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 presence/registry.rs specs                                                             2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
-project_path_tests.rs delivery                                                         2  # A: the kit's tests, into its crate (wave 4)
+project_path_tests.rs delivery                                                         1  # A: the kit's tests, into its crate (wave 4)
 project_path_tests.rs delivery_kit                                                     1  # A: the kit's tests, into its crate (wave 4)
 project_path_tests.rs issues                                                           1  # A: the kit's tests, into its crate (wave 4)
 project_path_tests.rs project-git                                                      1  # A: the kit's tests, into its crate (wave 4)

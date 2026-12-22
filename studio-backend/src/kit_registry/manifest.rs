@@ -229,11 +229,15 @@ pub const PROJECT_CREATION_STEPS: [&str; 4] = ["repository", "sources", "scaffol
 pub const PROJECT_MODES: [&str; 2] = ["greenfield", "modernize"];
 
 /// What a next step may be done by: a step of the project's path as
-/// `GET /studio-organizations/v1/project-status` answers it (`path[].step`,
-/// `organizations/status.rs`).
-pub const NEXT_STEP_DONE_WHEN: [&str; 7] = [
-    "repos", "types", "model", "findings", "kind", "product", "build",
-];
+/// `GET /studio-organizations/v1/project-status` answers it (`path[].step`):
+/// the shell's own `repos`, and every step a kit linked into this build
+/// declares (`studio_kit_ports::project::ProjectKitParts::steps`,
+/// `organizations/kit_parts.rs`).
+pub fn next_step_done_when() -> Vec<&'static str> {
+    std::iter::once("repos")
+        .chain(crate::organizations::port::path_steps())
+        .collect()
+}
 
 /// The other form of a next step's `done_when`: `field:<name>`, a field of
 /// the kit's project type, done once the project's object in the model has
@@ -312,7 +316,7 @@ pub struct ManifestNextStep {
     /// The shell route of the screen where it is done, a screen's
     /// `presentation.route` (`/projects/sources`, `/product`, `/releases`).
     pub route: String,
-    /// The project path step ([`NEXT_STEP_DONE_WHEN`]) whose being done
+    /// The project path step ([`next_step_done_when`]) whose being done
     /// makes this one done; absent, the step is done when it is dismissed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
@@ -509,12 +513,12 @@ fn check_creation(
                         n.id
                     )));
                 }
-            } else if !NEXT_STEP_DONE_WHEN.contains(&done) {
+            } else if !next_step_done_when().contains(&done) {
                 return Err(at(format!(
                     "next step `{}`: `done_when` `{done}` is none of the project path's steps ({}), \
                      nor `{DONE_WHEN_FIELD}<a field of the kit's project type>`",
                     n.id,
-                    NEXT_STEP_DONE_WHEN.join(", ")
+                    next_step_done_when().join(", ")
                 )));
             }
         }

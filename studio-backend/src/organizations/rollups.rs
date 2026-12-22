@@ -44,7 +44,7 @@ use crate::flight_cache::FlightCache;
 use crate::kit_registry::port::ProjectPhases;
 use crate::user_profile::{OrganizationRoster, RosterMember};
 use studio_kit_ports::rollups::{
-    ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowSignalSource, RowSignals,
+    ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowPart, RowSignalSource, RowSignals,
     SpecSummary,
 };
 
@@ -135,6 +135,18 @@ pub struct Rollup {
 }
 
 impl Rollup {
+    /// The kits' columns of a project's row, as they filled them: what a
+    /// kit's words of the project's status read beside its own facts.
+    pub fn part(&self) -> RowPart {
+        RowPart {
+            documents: self.documents,
+            specs: self.specs,
+            findings: self.findings,
+            signals: self.signals.clone(),
+            phase: self.phase.clone(),
+        }
+    }
+
     fn workspace(id: Uuid, name: String, projects: u32, icon: Option<(String, String)>) -> Self {
         Self {
             id,

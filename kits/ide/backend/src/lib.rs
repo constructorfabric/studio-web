@@ -85,5 +85,6 @@ inventory::submit! {
         signals: &[],
         stages: &[],
         opens: &[("threads-me", "ide")],
+        words: None,
     }
 }

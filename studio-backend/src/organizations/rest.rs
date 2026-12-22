@@ -1840,14 +1840,13 @@ pub(super) async fn compute_project_status(
             None => None,
         }
     };
-    let (rollup, read) = tokio::join!(sources.one_project(&ctx, id), reads);
-    let mut read = read.ok_or_else(|| {
+    let (rollup, part) = tokio::join!(sources.one_project(&ctx, id), reads);
+    let part = part.ok_or_else(|| {
         CanonicalError::service_unavailable()
             .with_detail("the organization overview is not available, so nothing can be read")
             .create()
     })?;
     let rollup = rollup.ok_or_else(not_found)?;
-    read.path.repositories = rollup.repos;
     // This project's line of the overview, computed for it alone: building
     // the organization's whole overview for one line took 5.5 s on Dev.
     let health = async {
@@ -1870,8 +1869,8 @@ pub(super) async fn compute_project_status(
         })
     };
     // The kits installed for the project: what each signal and step belongs
-    // to (ADR-0070 §7). Read beside the health; a kit that does not apply
-    // leaves its facts unread-and-unsaid rather than unknown.
+    // to (ADR-0070 §7). Read beside the health; a kit that does not apply is
+    // not asked, so its facts are left unsaid rather than unknown.
     let kits = async {
         match overview.as_ref() {
             Some(overview) => overview.kits(&ctx, id).await,
@@ -1879,94 +1878,45 @@ pub(super) async fn compute_project_status(
         }
     };
     let (health, kits) = tokio::join!(health, kits);
-    let mut unread = Vec::new();
-    for (name, missing, kit) in [
-        ("repositories", read.path.repositories.is_none(), None),
-        (
-            "specs",
-            read.path.specs.is_none(),
-            status::step_kit("types"),
-        ),
-        (
-            "project domain model",
-            read.path.model.is_none(),
-            status::step_kit("model"),
-        ),
-        (
-            "findings",
-            read.path.findings.is_none(),
-            status::step_kit("findings"),
-        ),
-        (
-            "product",
-            read.path.product.is_none(),
-            status::step_kit("product"),
-        ),
-        (
-            "builds",
-            read.path.build.is_none(),
-            status::step_kit("build"),
-        ),
-        (
-            "pull requests",
-            read.pulls.is_none(),
-            status::signal_kit("stuck"),
-        ),
-        (
-            "deployments",
-            read.deployments.is_none(),
-            status::signal_kit("deploy"),
-        ),
-        ("organization health", health.is_none(), None),
-        (
-            "releases",
-            read.delivery.is_none(),
-            crate::project_path::stage_kit("deploy"),
-        ),
-    ] {
-        if missing && kits.has(kit) {
-            unread.push(name.to_string());
-        }
-    }
     // Stages 5-9 as Releases says them; when they could not be read, the
-    // same rules over what this status read itself (the product, the CI
-    // runs), the stages after the build not known.
-    let delivery = read.delivery.take().unwrap_or_else(|| {
-        crate::project_path::delivery_stages(&crate::project_path::DeliveryFacts {
-            product: read.path.product.as_ref(),
-            revision: read.product_revision,
-            check: read.product_check.as_ref(),
-            ci: read.path.build.as_ref(),
+    // same kits' words over what this status read itself (the product, the
+    // CI runs), the stages after the build not known.
+    let delivery = match part.delivery.as_deref() {
+        Some(stages) => stages
+            .iter()
+            .filter_map(crate::project_path::stage_of)
+            .collect(),
+        None => crate::project_path::delivery_stages(&crate::project_path::DeliveryFacts {
+            product: part.product.as_ref(),
+            revision: part.product_revision,
+            check: part.product_check.as_ref(),
+            ci: part.build.as_ref(),
             path: None,
-        })
-    });
-    let facts = status::Facts {
-        specs: rollup.specs.as_ref().map(|s| s.specs),
-        specs_failing: rollup.specs.as_ref().map(|s| s.failing),
-        open_comments: rollup.signals.as_ref().and_then(|s| s.open_comments),
-        pulls: read.pulls,
-        deployments: read.deployments,
-        health,
-        // Comment threads waiting on the caller are read in the IDE's
-        // sessions, which the server does not walk; the rollup's unanswered
-        // threads stand in for them.
-        waiting_on_me: None,
-        path: Some(read.path),
+        }),
     };
-    let path = facts
-        .path
-        .as_ref()
-        .map(|p| status::project_path_for(p, &kits))
-        .unwrap_or_default();
+    // What every kit's words read: the kits' facts, the project's row as the
+    // kits filled it, and its line of the organization's health. Comment
+    // threads waiting on the caller are read in the IDE's sessions, which
+    // the server does not walk; the row's unanswered threads stand in for
+    // them.
+    let facts = status::Facts {
+        repositories: rollup.repos,
+        // Which repositories a sync read needs their graph nodes matched to
+        // the config by connection and path; not read here.
+        synced: None,
+        kits: status::StatusFacts {
+            part,
+            row: Some(rollup.part()),
+            health,
+            waiting_on_me: None,
+        },
+    };
+    let unread = status::unread_for(&facts, &kits);
+    let path = status::project_path_for(&facts, &kits);
     let signals = status::project_signals_for(&facts, &kits);
     let verdict = status::project_verdict(&signals, Some(&path));
     let next = status::next_step(&path).map(|s| s.id.to_string());
-    let path_facts = facts.path.clone().unwrap_or_default();
-    let stages = crate::project_path::join(
-        crate::project_path::upstream(&path, &path_facts),
-        delivery,
-        &kits,
-    );
+    let stages = crate::project_path::join(crate::project_path::upstream(&path), delivery, &kits);
     Ok(ProjectStatusDto {
         stages: crate::project_path::stages_dto(&stages),
         project_id: id.to_string(),
@@ -1994,7 +1944,7 @@ pub(super) async fn compute_project_status(
                 step: s.id.to_string(),
                 title: s.title.to_string(),
                 state: s.state.as_str().to_string(),
-                flow: status::flow_state(s, &path_facts).to_string(),
+                flow: status::flow_state(s).to_string(),
                 status: s.status.clone(),
                 tab: s.tab.to_string(),
                 action: s.action.to_string(),

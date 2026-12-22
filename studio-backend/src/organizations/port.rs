@@ -42,9 +42,10 @@ impl ProjectsOf for TenantTreeProjects {
     }
 }
 
-/// Which parts of a project's status and delivery path a kit owns (ADR-0079
-/// §4): what a kit's gear registers so the core names no kit.
-pub use super::kit_parts::{path_on, stage as path_stage};
+/// Whether this deployment draws a project's path at all (ADR-0079 §5), and
+/// the steps of it the kits linked into this build declare: what a project
+/// type's next step may be done by (`kit_registry/manifest.rs`).
+pub use super::kit_parts::{path_on, steps as path_steps};
 /// The project status port (ADR-0079 §4): what a kit's gear registers to
 /// say its facts about a project's status and delivery path.
 pub use super::status::{BuildFacts, Pull};
