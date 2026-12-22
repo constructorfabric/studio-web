@@ -10,10 +10,10 @@
 //!   what a gear asks before it does what only a kit brings (ADR-0070 §7,
 //!   decision 5: `KIT_NOT_INSTALLED`). Each gear names the kit it asks for
 //!   itself: the registry names no kit.
-//! - [`ProjectPhases`]: every project's phase in an organization (the kit
-//!   keeping it registers it) -- what studio-organizations' rollups carry on
-//!   a project's row, so the projects list shows it without a request per
-//!   row.
+//! - `studio_kit_ports::project::ProjectPhases`: every project's phase in
+//!   an organization, which the kit keeping it registers and its own row
+//!   contributor reads for studio-organizations' rollups, so the projects
+//!   list shows it without a request per row.
 
 use std::sync::Arc;
 
@@ -356,8 +356,3 @@ impl KitPresence for InstalledKits {
         Ok(out)
     }
 }
-
-/// Every project's phase in an organization: the port's (#1201), which the
-/// kit keeping a project's phase registers on the hub, started through the
-/// kit-runtime port (ADR-0079).
-pub use studio_kit_ports::project::ProjectPhases;

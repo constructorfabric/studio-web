@@ -10,7 +10,8 @@
 //!   (whether the kit applies, the organization's model in step with its
 //!   kits, the project's own object), the ClientHub and the organization
 //!   access check. What the function registers on the hub for other gears
-//!   (a project's phase, [`super::port::ProjectPhases`]) it registers there.
+//!   (a project's phase, `studio_kit_ports::project::ProjectPhases`) it
+//!   registers there.
 //! - **in `register_rest`** it mounts the routes each started function serves
 //!   on its own router ([`mount`]), in [`KitFunction::order`], under the same
 //!   `KIT_NOT_INSTALLED` layer as studio-kits' other claimed writes.

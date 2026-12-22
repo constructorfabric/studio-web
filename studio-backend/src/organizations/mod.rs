@@ -398,12 +398,13 @@ impl RestApiCapability for StudioOrganizationsGear {
         let service = build_service(ctx);
         let _ = self.service.set(service.clone());
         let creation = self.creation.get().copied().unwrap_or_default();
-        // The rollup's sources are resolved here, in the REST phase, because
-        // that is when every gear has registered what it publishes. Each is
-        // optional on purpose: a deployment without the documents database or
-        // without a connector driver still renders a portfolio, with the
-        // columns those gears would have filled reported as unknown rather
-        // than as zero.
+        // The rollup's sources: the tree and the roster are resolved here,
+        // in the REST phase; the kits' columns are read by their row
+        // contributors from what their gears publish on the ClientHub, when
+        // asked. Each is optional on purpose: a deployment without the
+        // documents database or without a connector driver still renders a
+        // portfolio, with the columns those gears would have filled reported
+        // as unknown rather than as zero.
         let sources = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()
@@ -411,18 +412,12 @@ impl RestApiCapability for StudioOrganizationsGear {
             .map(|am| {
                 Arc::new(rollups::Sources {
                     am,
-                    documents: ctx.client_hub().get::<dyn port::DocumentCounter>().ok(),
-                    artifacts: ctx.client_hub().get::<dyn port::ArtifactCounter>().ok(),
-                    signals: ctx.client_hub().get::<dyn port::RowSignalSource>().ok(),
+                    hub: ctx.client_hub(),
                     roster: ctx
                         .client_hub()
                         .get_scoped::<dyn crate::user_profile::OrganizationRoster>(
                             &ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
                         )
-                        .ok(),
-                    phases: ctx
-                        .client_hub()
-                        .get::<dyn crate::kit_registry::port::ProjectPhases>()
                         .ok(),
                     kept: crate::flight_cache::FlightCache::new(rollups::ROLLUPS_KEPT_FOR),
                 })

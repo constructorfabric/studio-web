@@ -6840,6 +6840,7 @@ dependencies = [
  "studio-kit-ports",
  "time",
  "tokio",
+ "tracing",
  "utoipa",
  "uuid",
 ]

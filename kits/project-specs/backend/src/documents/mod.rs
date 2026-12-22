@@ -51,6 +51,7 @@ mod repo_tests;
 mod rest;
 mod review_guide;
 mod review_store;
+mod row_part; // its columns on a project's row (ADR-0079)
 mod service;
 mod sources_flight;
 mod spec_model;

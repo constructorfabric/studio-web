@@ -6,7 +6,8 @@
 //! `studio_kit_ports::runtime`): studio-kits starts it and mounts its routes
 //! on its own router, held to what the kit's `kit.json` claims, and names it
 //! nowhere. Its MCP tools go through the MCP port; its function also answers
-//! the rollups' [`ProjectPhases`] port, registered on the ClientHub.
+//! the rollups' [`ProjectPhases`] port, registered on the ClientHub, which
+//! its row contributor reads for the phase column (`rows.rs`).
 //!
 //! A crate of its own (issue #1201): it names the core only through
 //! `studio_kit_ports` -- the kit runtime (its kit's state in a project and
@@ -16,6 +17,7 @@
 mod mcp;
 mod phase;
 mod rest;
+mod rows; // its column on a project's row (ADR-0079)
 
 pub use phase::{
     DOMAIN_EDIT_REQUIRED, Lifecycle, NO_SUCH_TRANSITION, Phase, ProjectLifecycle, SLUG, lifecycle,

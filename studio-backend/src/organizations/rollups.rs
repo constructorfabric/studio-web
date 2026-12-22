@@ -30,23 +30,35 @@
 //! **Counts come from the store's total, never from `len()`.** Each source is
 //! asked for a single row and reports how many there are. Fetching the rows to
 //! count them reads a project's whole document set to render one cell.
+//!
+//! ── Whose columns ───────────────────────────────────────────────────────────
+//!
+//! The tree, a project's configuration (its kind, brief, repositories, icon)
+//! and its team are the core's. Every other column of a project's row (its
+//! documents and specs, its findings, its review and pull request signals,
+//! its phase) is a kit's: registered as a
+//! `studio_kit_ports::rollups::RowContributor` in the kit's own crate and
+//! asked once per workspace for all its projects ([`Sources::counts`]). The
+//! core names none of them, nor what they read; a switched-off kit's columns
+//! stay unknown.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use account_management_sdk::AccountManagementClient;
+use toolkit::client_hub::ClientHub;
 use toolkit_odata::ODataQuery;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use crate::access_config::AccessConfig;
 use crate::flight_cache::FlightCache;
-use crate::kit_registry::port::ProjectPhases;
 use crate::user_profile::{OrganizationRoster, RosterMember};
-use studio_kit_ports::rollups::{
-    ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowPart, RowSignalSource, RowSignals,
-    SpecSummary,
-};
+use studio_kit_ports::rollups::{RowContributor, RowPart, RowSignals, SpecSummary};
+
+/// The window a projects-table row draws its pull requests over: the rollup
+/// counts port's (`studio_kit_ports::rollups`).
+pub use studio_kit_ports::rollups::ACTIVITY_DAYS;
 
 /// Tenant type of a workspace, as account-management records it.
 pub const WORKSPACE_TENANT_TYPE: &str =
@@ -60,11 +72,6 @@ const PROJECT_CONFIG_TYPE: &str = "gts.cf.core.am.tenant_metadata.v1~cf.studio.p
 /// A workspace's settings, where its chosen icon is kept.
 const WORKSPACE_SETTINGS_TYPE: &str =
     "gts.cf.core.am.tenant_metadata.v1~cf.studio.workspace.settings.v1~";
-/// The node type a detector writes its verdicts as.
-const FINDING_TYPE_LEAF: &str = "spec_finding";
-/// The window a projects-table row draws its pull requests over: the rollup
-/// counts port's (`studio_kit_ports::rollups`).
-pub use studio_kit_ports::rollups::ACTIVITY_DAYS;
 
 /// Which kind of row this is. A workspace is counted by what it holds; a
 /// project by what is in it.
@@ -84,7 +91,10 @@ impl RollupKind {
 }
 
 /// One row's counts. Every number is optional, and the option carries the
-/// difference between "none" and "nobody could tell me".
+/// difference between "none" and "nobody could tell me". The documents,
+/// specs, findings, signals and phase are the kits' columns
+/// (`studio_kit_ports::rollups::RowPart`): unknown where no running kit
+/// fills them.
 #[derive(Debug, Clone)]
 pub struct Rollup {
     pub id: Uuid,
@@ -125,9 +135,8 @@ pub struct Rollup {
     /// configuration (a project) or settings (a workspace). `None` when none
     /// was chosen: a portal draws the one its kind implies.
     pub icon: Option<(String, String)>,
-    /// Projects only: the phase Project lifecycle has it in (`project.phase`
-    /// in the organization's model). `None` when it has none, the kit does
-    /// not apply, or the phases could not be read.
+    /// Projects only: the phase a kit keeps it in. `None` when it has none,
+    /// no running kit keeps one, or the phases could not be read.
     pub phase: Option<String>,
     /// Projects only: archived, read only until restored (`archive`). A row
     /// that could not be read counts as not archived.
@@ -172,20 +181,18 @@ impl Rollup {
 
 /// The sources a rollup reads.
 ///
-/// Each counter is optional because each gear stands down independently — no
+/// The kits' columns are read by their contributors from what their gears
+/// publish on the ClientHub: each gear stands down independently — no
 /// database, no connector driver — and a rollup missing one number is worth
 /// more than no rollup at all.
 pub struct Sources {
     pub am: Arc<dyn AccountManagementClient>,
-    pub documents: Option<Arc<dyn DocumentCounter>>,
-    pub artifacts: Option<Arc<dyn ArtifactCounter>>,
-    pub signals: Option<Arc<dyn RowSignalSource>>,
+    /// Where the kits' row contributors find the counters their gears
+    /// publish.
+    pub hub: Arc<ClientHub>,
     /// studio-user's memberships: who belongs to the organization, which is
     /// what a project's team is counted from (ADR-0011 §2).
     pub roster: Option<Arc<dyn OrganizationRoster>>,
-    /// studio-kits' Project lifecycle: every project's phase, read once per
-    /// workspace's organization.
-    pub phases: Option<Arc<dyn ProjectPhases>>,
     /// `GET /rollups` answers, one read per key at a time and kept for
     /// [`ROLLUPS_KEPT_FOR`] ([`Sources::answer`]).
     pub kept: FlightCache<RollupKey, Vec<Rollup>>,
@@ -429,8 +436,9 @@ impl Sources {
         out
     }
 
-    /// What every project of one workspace counts, asked of each source once
-    /// for all of them: a few statements per workspace, whatever its size.
+    /// What every project of one workspace counts, asked of each kit's row
+    /// contributor once for all of them: a few statements per workspace,
+    /// whatever its size.
     ///
     /// Asking per project is what made this endpoint slow once the counts
     /// moved into the domain model (studio-web#1077): each project's read
@@ -442,9 +450,9 @@ impl Sources {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         projects: &[(Uuid, String)],
-    ) -> ProjectCounts {
+    ) -> HashMap<Uuid, RowPart> {
         if projects.is_empty() {
-            return ProjectCounts::default();
+            return HashMap::new();
         }
         // The counts live in the workspace's organization's model, whatever
         // tenant the caller's token names. A platform administrator's home is
@@ -459,57 +467,22 @@ impl Sources {
         } else {
             ctx.clone()
         };
-        let ctx = &in_org;
+        // The kits' contributors take the core's proof that the caller
+        // reaches the organization: the workspace was just listed as the
+        // caller.
+        let reached = match studio_kit_ports::reach::Reached::vouch(
+            crate::org_scope::voucher(),
+            &in_org,
+            org,
+        ) {
+            Ok(reached) => reached,
+            Err(e) => {
+                tracing::warn!(organization_id = %org, error = %e, "studio-organizations: no proof of the organization for its rows; the kits' columns are left unknown");
+                return HashMap::new();
+            }
+        };
         let ids: Vec<Uuid> = projects.iter().map(|(id, _)| *id).collect();
-        let scopes: Vec<String> = ids.iter().map(Uuid::to_string).collect();
-        let documents = async {
-            match &self.documents {
-                Some(counter) => counter.project_documents(ctx, workspace_id, &ids).await,
-                None => HashMap::new(),
-            }
-        };
-        let findings = async {
-            match &self.artifacts {
-                Some(counter) => {
-                    counter
-                        .count_nodes_in_projects(ctx, FINDING_TYPE_LEAF, &scopes)
-                        .await
-                }
-                None => HashMap::new(),
-            }
-        };
-        let signals = async {
-            match &self.signals {
-                Some(source) => source.row_signals_in(ctx, &scopes, ACTIVITY_DAYS).await,
-                None => HashMap::new(),
-            }
-        };
-        // The organization's phases, one read for the workspace: the model
-        // answers every project of the organization, and the rows below keep
-        // the ones listed here.
-        let phases = async {
-            let source = self.phases.as_ref()?;
-            // The kit's port takes the core's proof that the caller reaches
-            // the organization: the workspace was just listed as the caller.
-            let reached =
-                studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), ctx, org)
-                    .ok()?;
-            match source.phases_in(&reached).await {
-                Ok(phases) => phases,
-                Err(e) => {
-                    tracing::warn!(organization_id = %org, error = %e, "studio-organizations: the projects' phases could not be read");
-                    None
-                }
-            }
-        };
-        let (documents, findings, signals, phases) =
-            tokio::join!(documents, findings, signals, phases);
-        ProjectCounts {
-            documents,
-            findings,
-            signals,
-            phases: phases.unwrap_or_default(),
-        }
+        row_parts(&self.hub, &reached, workspace_id, &ids).await
     }
 
     /// One project, for a screen that shows a project rather than a portfolio.
@@ -632,14 +605,40 @@ impl Sources {
     }
 }
 
-/// What a workspace's projects count, keyed by project: see
-/// [`Sources::counts`]. A project missing from a map is unknown there.
-#[derive(Default)]
-struct ProjectCounts {
-    documents: HashMap<Uuid, ProjectDocumentCounts>,
-    findings: HashMap<String, u32>,
-    signals: HashMap<String, RowSignals>,
-    phases: HashMap<Uuid, String>,
+/// The kits' row contributors whose gear runs, lowest `order` first, then
+/// by gear.
+fn row_contributors() -> Vec<&'static RowContributor> {
+    let mut out: Vec<&'static RowContributor> = inventory::iter::<RowContributor>
+        .into_iter()
+        .filter(|c| crate::composition::contributes(c.gear))
+        .collect();
+    out.sort_by(|a, b| a.order.cmp(&b.order).then(a.gear.cmp(b.gear)));
+    out
+}
+
+/// Every running kit's columns of the workspace's `projects`, asked side by
+/// side, once each, and merged per project lowest `order` first. A project
+/// no kit answered for is unknown in every kit's column.
+async fn row_parts(
+    hub: &ClientHub,
+    org: &studio_kit_ports::reach::Reached,
+    workspace_id: Uuid,
+    projects: &[Uuid],
+) -> HashMap<Uuid, RowPart> {
+    let contributors = row_contributors();
+    let parts = futures_util::future::join_all(
+        contributors
+            .iter()
+            .map(|c| c.source.rows_in(hub, org, workspace_id, projects)),
+    )
+    .await;
+    let mut out: HashMap<Uuid, RowPart> = HashMap::new();
+    for part in parts {
+        for (project, columns) in part {
+            out.entry(project).or_default().absorb(columns);
+        }
+    }
+    out
 }
 
 /// One project's row, every part settled on its own: its counts out of what
@@ -649,15 +648,17 @@ fn project(
     project_id: Uuid,
     name: String,
     team: Option<&TeamBasis>,
-    counts: &ProjectCounts,
+    counts: &HashMap<Uuid, RowPart>,
     config: Option<serde_json::Value>,
 ) -> Rollup {
     let scope = project_id.to_string();
-    let docs = counts.documents.get(&project_id);
-    let documents = docs.and_then(|d| d.bindings);
-    let specs = docs.and_then(|d| d.specs);
-    let findings = counts.findings.get(&scope).copied();
-    let signals = counts.signals.get(&scope).cloned();
+    let RowPart {
+        documents,
+        specs,
+        findings,
+        signals,
+        phase,
+    } = counts.get(&project_id).cloned().unwrap_or_default();
     let team = team.map(|basis| team_of(basis, &scope));
     let repos = repos_in(config.as_ref());
     let text = |key: &str| {
@@ -685,7 +686,7 @@ fn project(
         signals,
         team,
         icon: icon_in(config.as_ref()),
-        phase: counts.phases.get(&project_id).cloned(),
+        phase,
         archived: None,
     }
 }
