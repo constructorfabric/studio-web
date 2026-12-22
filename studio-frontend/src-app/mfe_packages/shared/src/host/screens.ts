@@ -145,6 +145,12 @@ const lastSegment = (route: string): string | undefined => route.split('/').filt
  * A key a tab claims wins over the tab the status names: findings open on
  * the tab that claims `findings`. Null when no project tab answers, or before
  * the shell has published its tabs.
+ *
+ * A kit bundle built before tabs claimed names (SDK 0.1.x) claims none. The
+ * shell reads an editor's tab of that age, whose frame names the frame
+ * property's old id, as holding its kit's slug (`withLegacyEditorClaims`),
+ * and infers nothing else: such a tab's other names answer once it is
+ * rebuilt (docs/kits-in-their-own-repository.md §6).
  */
 export function projectTabRoute(
   tabs: readonly ShellTab[] | null,

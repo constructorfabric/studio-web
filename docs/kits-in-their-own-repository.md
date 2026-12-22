@@ -267,6 +267,17 @@ its slug to that edition's file in a Studio release.
 | install | levels, `requires`, the model overlay, the edition, the `studio` range |
 | load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12), including `kit_shared` against the shell SDK's contract: a version outside a module's range is refused, and the tile names the module, the range and what the shell runs; and the `studio` range again: an installed kit it no longer admits (Studio was upgraded) stays installed, is not served, and its tile says which Studio it is built for (the backend at `mfe-manifests`, the shell from `kit_studio` in the bundle's `mfe-manifest.json`) |
 
+A bundle built on SDK 0.1.x is older than a project tab's `holds` claim and
+than the editor's frame property's id (`…editor.session.frame_url.v1~`).
+The shell still registers and publishes the property's old id
+(`…space.mfe.frame_url.v1~`), and reads a project tab whose frame entry
+names it as holding the tab's kit slug, so an IDE built then keeps Open IDE
+on the project's Overview. Nothing else is inferred: a tab of that age that
+held a step or signal of the project's status (`findings`) claims it once it
+is rebuilt with `holds`, and until then the step opens the tab the status
+names. The kits in this repository are built with the shell, so only a kit
+in its own repository can be that old.
+
 ## 7. Open
 
 - The rest of #1155: a template repository (or `create-studio-kit`) that

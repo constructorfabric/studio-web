@@ -1,4 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { screenDomain } from '@gears-frontx/react';
+import {
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
+  projectTabRoute,
+} from '@constructor-studio/mfe-shared';
+import { listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
+import { withLegacyEditorClaims, type MfeManifestConfig } from '@/app/mfe/bootstrap';
 import type { StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { availableScreens, IDE_ROUTE, shellTabs } from './AvailableScreens';
 
@@ -118,5 +129,111 @@ describe('shellTabs', () => {
       ['/odd', undefined],
     ]);
     expect('holds' in tabs[0]).toBe(false);
+  });
+});
+
+/** Every MFE package's manifest in this repository, the core's and the kits', as the shell registers it. */
+function realManifests(): MfeManifestConfig[] {
+  const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+  return listMfePackages(frontendRoot).flatMap((pkg) => {
+    const file = path.join(pkg.dir, 'mfe.json');
+    if (!fs.existsSync(file)) return [];
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<MfeManifestConfig>;
+    return [{ entries: manifest.entries ?? [], extensions: manifest.extensions ?? [] }];
+  });
+}
+
+const tabsOf = (configs: readonly MfeManifestConfig[]) =>
+  shellTabs(
+    configs
+      .map(withLegacyEditorClaims)
+      .flatMap((config) => config.extensions ?? [])
+      .filter((extension) => extension.domain === screenDomain.id) as unknown as StudioScreenExtension[]
+  );
+
+describe("the project tab a project's status names, from the kits' own manifests", () => {
+  const manifests = realManifests();
+  const tabs = tabsOf(manifests);
+
+  it('answers every tab, stage and step name the status and the Overview use', () => {
+    const answers = Object.fromEntries(
+      ['sources', 'specs', 'model', 'issues', 'components', 'product', 'releases', 'activity', 'ide'].map((name) => [
+        name,
+        projectTabRoute(tabs, name),
+      ])
+    );
+    expect(answers).toEqual({
+      sources: '/projects/sources',
+      specs: '/projects/specs',
+      model: '/domain-model',
+      issues: '/issues',
+      components: '/product',
+      product: '/product',
+      releases: '/releases',
+      activity: '/projects/activity',
+      ide: '/space',
+    });
+  });
+
+  it('opens findings on the tab that claims them, not on the tab the signal names', () => {
+    expect(projectTabRoute(tabs, 'model', 'findings')).toBe('/issues');
+    expect(projectTabRoute(tabs, 'model')).toBe('/domain-model');
+  });
+
+  it('keeps Open IDE for an IDE bundle built before its tab claimed a name and the frame property was renamed', () => {
+    const older = manifests.map((config) => {
+      const editor = config.entries.some(
+        (entry) => (entry as { urlProperty?: string }).urlProperty === STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL
+      );
+      if (!editor) return config;
+      return {
+        entries: config.entries.map((entry) => ({
+          ...entry,
+          requiredProperties: [STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY],
+          urlProperty: STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
+        })),
+        extensions: (config.extensions ?? []).map((extension) => {
+          const { holds: _holds, ...presentation } = (extension as unknown as { presentation: Record<string, unknown> })
+            .presentation;
+          return { ...extension, presentation } as typeof extension;
+        }),
+      } as MfeManifestConfig;
+    });
+    expect(projectTabRoute(tabsOf(older), 'ide')).toBe('/space');
+    // Without the shell's reading, such a bundle's tab answers nothing for it.
+    const unread = shellTabs(
+      older.flatMap((config) => config.extensions ?? []).filter((e) => e.domain === screenDomain.id) as unknown as StudioScreenExtension[]
+    );
+    expect(projectTabRoute(unread, 'ide')).toBeNull();
+  });
+});
+
+describe('withLegacyEditorClaims', () => {
+  const frame = (urlProperty: string) => ({
+    id: 'entry.editor',
+    requiredProperties: [urlProperty],
+    actions: [],
+    domainActions: [],
+    urlProperty,
+    publicPath: '/mfes/editor/',
+  });
+  const tab = (presentation: Record<string, unknown>, domain = screenDomain.id) =>
+    ({ id: 'ext.editor', domain, entry: 'entry.editor', presentation: { label: 'Editor', route: '/editor', ...presentation } }) as never;
+  const holdsOf = (config: MfeManifestConfig) =>
+    (withLegacyEditorClaims(config).extensions?.[0] as unknown as { presentation: { holds?: string[] } }).presentation.holds;
+
+  it("reads a project tab of an entry that names the old frame property as holding its kit's slug", () => {
+    expect(holdsOf({ entries: [frame(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY)], extensions: [tab({ level: 'project', kit: 'some-editor' })] })).toEqual([
+      'some-editor',
+    ]);
+  });
+
+  it('reads nothing into a tab that claims names, of the new property, of no kit, or off the project level', () => {
+    const legacy = frame(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY);
+    expect(holdsOf({ entries: [legacy], extensions: [tab({ level: 'project', kit: 'ed', holds: ['other'] })] })).toEqual(['other']);
+    expect(holdsOf({ entries: [frame(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL)], extensions: [tab({ level: 'project', kit: 'ed' })] })).toBeUndefined();
+    expect(holdsOf({ entries: [legacy], extensions: [tab({ level: 'project' })] })).toBeUndefined();
+    expect(holdsOf({ entries: [legacy], extensions: [tab({ level: 'workspace', kit: 'ed' })] })).toBeUndefined();
+    expect(holdsOf({ entries: [legacy], extensions: [tab({ level: 'project', kit: 'ed' }, 'another.domain')] })).toBeUndefined();
   });
 });

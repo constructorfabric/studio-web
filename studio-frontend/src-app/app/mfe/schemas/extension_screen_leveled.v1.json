@@ -101,7 +101,7 @@
           "items": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
           "minItems": 1,
           "uniqueItems": true,
-          "$comment": "Names a project's status gives what this tab holds, beyond the tab's own name (modelTab, else its route's last segment): a tab the status names by another word ('ide' for the IDE's tab), or a step or signal whose evidence is here rather than on the tab the status names ('findings', decided on the open questions' tab). The kit that brings the tab claims them, so the project frame and the path strip name no kit's tab. The shell publishes them in the screens-available property (tabs[].holds)."
+          "$comment": "Names a project's status gives what this tab holds, beyond the tab's own name (modelTab, else its route's last segment): a tab the status names by another word ('ide' for the IDE's tab), or a step or signal whose evidence is here rather than on the tab the status names ('findings', decided on the open questions' tab). The kit that brings the tab claims them, so the project frame and the path strip name no kit's tab. The shell publishes them in the screens-available property (tabs[].holds). A bundle built before this property claims nothing: the shell reads a project tab whose frame entry names the editor's frame property by its old id as holding its kit's slug, and infers nothing else."
         },
         "opens": {
           "type": "object",
