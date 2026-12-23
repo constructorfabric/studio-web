@@ -465,19 +465,28 @@ Without `external`, such an installation cannot run a platform kit's gear at all
   before the operator acts. The record stays `waiting for the operator`, which is not a
   failure, and a schedule compares it with the directory's registrations until they agree. A
   pass only reads both and applies what changed, so a failed or missed one is made up by the
-  next, and no run has to be resumed.
+  next, and no run has to be resumed. It applies a change only to the version of the record
+  it read, so a pass that began before an uninstall cannot switch the contributions back on.
+- **The operator creates the gear's database and secrets.** The chart takes the name of a
+  Kubernetes Secret and its keys, never a value, as Studio's other charts do
+  (`existingSecret`). The operator creates the database, its role and that Secret the way the
+  installation keeps its secrets, so Git holds only the Secret's name. `kit_gears` says which
+  Secret and keys the gear needs. No password passes through Studio, and the platform-plane
+  token is no such secret: the kubelet projects it.
 - **The kit's contributions follow the running gear.** They go live when the gear is
-  registered, `ready`, and reports the desired digest. During an upgrade the digest being
-  replaced keeps serving, and the contributions stay on. An instance that reports any other
-  digest switches nothing on, and `kit_gears` shows both digests.
+  registered, `ready`, and reports the desired digest. During an upgrade they stay on while
+  an instance with the digest being replaced is ready. An instance that reports any other
+  digest switches nothing on, and when only such instances are left the contributions go off.
+  `kit_gears` shows both digests.
 - **A wrong digest is shown, not cut off.** The gateway picks an instance by its state, not by
   its digest, so the REST routes of a ready instance answer whatever digest it reports, until
   the operator corrects Git. Refusing it traffic would take a filter in the gateway or the
   directory, which this amendment does not propose.
 - **The reported digest is a statement, not a proof.** The chart hands the gear its digest,
-  and the gear puts it in its registration. This catches a forgotten or mistaken rollout. It
-  does not protect against the installation's own operator, who controls the cluster anyway.
-  Whether an image is genuine is the signatures' question (step 9).
+  and the gear puts it in its registration. One value of the chart sets both the image and
+  the reported digest, so they cannot differ by a slip in the values. This catches a forgotten
+  or mistaken rollout. It does not protect against the installation's own operator, who
+  controls the cluster anyway. Whether an image is genuine is the signatures' question (step 9).
 - **The deployment may name another registry and repository, never another digest.** A mirror
   that copies the image by digest holds the same image, so the kit's digest and signature
   still hold. The override is the deployment's configuration and is not in `kit.json`
@@ -488,9 +497,24 @@ Without `external`, such an installation cannot run a platform kit's gear at all
 - **Nothing about trust changes.** The gear has a `kube` identity, the egress check is
   enforced, and the gear runs in a namespace named in `platform_namespaces` (Amendment 2,
   decision 8). That namespace may itself be kept by GitOps here, because the release is in Git.
-- **Uninstall and rollback** change the desired state the same way. Uninstall switches the
-  contributions off at once, and the operator removes the release; the database stays until
-  `kit_gear_purge`. A rollback follows Amendment 2, decision 9.
+- **Uninstall takes effect at once, before the operator acts.** Studio switches the
+  contributions off, refuses the gear's own calls (the egress check: the kit has no approved
+  `permissions` any more) and removes the gear's registrations, so the gateway stops routing
+  to it within one proxy sync. Removing them is not enough: a running gear registers again
+  within 30 s. So the directory also refuses a registration of a gear that no installation
+  record asks for. The refusal is one the gear retries, so that a reinstall needs no restart.
+  service-discovery has no such check today, only of the peer's name and namespace; it is a
+  change upstream and serves both drivers. The operator then removes the release, and Studio
+  takes it for removed when the gear has stopped trying to register.
+- **The database outlives the release.** After `kit_gear_purge` Studio forgets the gear, and
+  with `external` the operator drops the database and the Secret.
+- **The gear itself refuses a schema of a later minor.** A rollback follows Amendment 2,
+  decision 9, but Studio can refuse only the state it records, and an operator can still
+  apply an older digest. So the gear keeps in its database the kit's version that last
+  migrated it. `studio_kit_ports::oop::run` reads it before any migration, and a gear of an
+  earlier minor does not start (`KIT_ROLLBACK_ACROSS_MIGRATION`). An earlier digest of the
+  same minor starts: its migrations only expand, and decision 9 allows that rollback. This
+  protects both drivers.
 
 *Why:* a platform kit should install from the same manifest and the same image wherever Studio
 runs. The deployer port already separates what should run from who runs it, so the second
@@ -503,9 +527,15 @@ takes two acts, one in Studio and one in Git, and the port has two drivers to te
   can change the whole cluster.
 - *Linking every kit into Studio's build* (§8). It works today for a kit whose code the build
   can fetch. It gives up the kit's own release cycle and does not serve a private kit.
+- *A GitOps controller that reads the desired state from Studio* (for example a generator
+  plugin of an Argo CD ApplicationSet). Studio still writes nothing, and the act in Git goes
+  away. It is not needed for the first version and can be added over the same record.
 
 **Pending (#1202), if accepted:** step 10 of studio-kits §3.23. The pilot and steps 4 to 9 do
-not wait for it.
+not wait for it, except that the schema check belongs in the gear's first version, since a
+gear without it cannot refuse. After step 10: a tool that answers the values to put in Git
+(digest, registry, namespace, the Secret's name), and in `kit_gears` how long a record has
+waited for the operator.
 
 ## Consequences
 

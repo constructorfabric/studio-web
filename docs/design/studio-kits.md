@@ -2044,9 +2044,17 @@ Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
     record and ends, since no run can wait for a person
     (`cpt-studio-constraint-tasks-hand-over`). The record waits: a schedule
     compares it with the directory's registrations, and switches the
-    contributions once they agree. The gear's registration carries the
-    digest its chart gave it; an instance with another digest switches no
-    contribution on, though the gateway still routes to it. The deployment
+    contributions on once an instance is `ready` at the desired digest. It
+    writes only to the version of the record it read, so an uninstall is not
+    undone by a pass under way. The gear's registration carries the digest
+    its chart gave it, from the same value that names the image; an instance
+    with another digest switches no contribution on, though the gateway still
+    routes to it. The operator creates the database and the Secret, which the
+    chart takes by name. Uninstall also removes the gear's registrations, and
+    the directory refuses new ones of a gear no record asks for (a change in
+    service-discovery, for both drivers). The gear does not start on a schema
+    that a later minor migrated (`studio_kit_ports::oop::run`, for both
+    drivers, from the gear's first version). The deployment
     may name another registry and repository for the image, with either
     driver. The gear chart is published with a Studio release.
     Acceptance: with `external`, Studio's service account has no right to
@@ -2054,15 +2062,21 @@ Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
     chart is applied by hand and the gear is registered, `ready`, at the
     desired digest, a day after the request as well as a minute after it,
     with no run left open or dead-lettered; uninstall switches the
-    contributions off at once and completes once the release is removed by
-    hand and the gear's registration is gone; on a first install a wrong
-    digest leaves the contributions off, and on an upgrade the replaced
-    instance keeps serving with them on; in both cases `kit_gears` shows
-    both digests; an image copied by digest to another registry is accepted.
+    contributions off at once, the gear's routes are gone within one proxy
+    sync and stay gone while its pod still runs, and it completes once the
+    release is removed by hand; a reinstall brings them back without a
+    restart; on a first install a wrong digest leaves the contributions off,
+    and on an upgrade they stay on while the replaced instance is ready and
+    go off when only the wrong digest is left; in both cases `kit_gears`
+    shows both digests; an image copied by digest to another registry is
+    accepted; a digest of an earlier minor applied by hand does not start,
+    and one of the same minor does; no secret's value is in the chart's
+    values or in Studio.
     Touches the deployer port in `kits/delivery/backend/src/`,
     `kit_registry/` (the record, the schedule), `deploy/` (the chart's
-    publishing and values). MCP: `kit_gears` answers the desired and the
-    reported digest, and what waits for the operator; the run in `task_*`.
+    publishing and values), `studio-kit-ports` `oop`. MCP: `kit_gears`
+    answers the desired and the reported digest, the Secret the gear needs,
+    and what waits for the operator; the run in `task_*`.
 
 Platform › Kits shows each gear's state, digest and log after steps 5 and 8,
 through the same routes the tools call; no step has a screen without a tool.
