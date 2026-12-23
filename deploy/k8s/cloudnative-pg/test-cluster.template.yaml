@@ -26,21 +26,21 @@ spec:
     name: studio-postgres-images
     major: 19
   primaryUpdateStrategy: unsupervised
-  # The ceiling every consumer is counted against: 160 rather than
+  # The ceiling every consumer is counted against: 164 rather than
   # PostgreSQL's default 100, and the number is load-bearing.
-  # studio-backend/config/k8s.yaml sizes its gear pools against it (66 per
+  # studio-backend/config/k8s.yaml sizes its gear pools against it (69 per
   # replica) and the Keycloak chart caps its pool against it. Two backend
-  # replicas need 132, and 155 with Keycloak, the gears-matcher, the bootstrap Job, the operator
+  # replicas need 138, and 161 with Keycloak, the gears-matcher, the bootstrap Job, the operator
   # and the superuser reserve; README.md carries the table. When a new gear
   # pool does not fit, lower the shared pool or give the gear a small one of
-  # its own before raising this: every backend is a process, so 160 of them
+  # its own before raising this: every backend is a process, so 164 of them
   # is roughly 450 MB more resident memory at saturation (this cluster's 4 Gi
   # already covers it; dev needed a bump).
   #
   # NOT RELOADABLE — changing it restarts PostgreSQL.
   postgresql:
     parameters:
-      max_connections: "160"
+      max_connections: "164"
   enableSuperuserAccess: false
   managed:
     roles:

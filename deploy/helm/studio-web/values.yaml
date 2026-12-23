@@ -129,10 +129,11 @@ backend:
   # gears_matcher_secret [optional]. Empty: gear matches answer 503.
   gearsMatcher:
     url: ""
-  # The spec-graph service (the Spec graph kit): its address, e.g.
+  # The service that runs the Spec graph kit's jobs with a model: its address, e.g.
   # "http://spec-graph:8099", and the gateway address it clones projects' sources
   # through (this backend's, with /cf); its API key is appSecrets key
-  # spec_graph_secret [optional]. Empty: the spec-graph routes answer 503.
+  # spec_graph_secret [optional]. Empty: those jobs
+  # answer 503, and the rest of the kit works.
   specGraph:
     url: ""
     gitUrl: ""
@@ -479,8 +480,8 @@ backend:
     limits: { cpu: "1", memory: 1Gi }
   # At most two backend replicas, by autoscaler or by `replicas`: that is what
   # the PostgreSQL connection budget allows (deploy/k8s/cloudnative-pg/README.md,
-  # "Connections"). One replica opens up to 68 connections against
-  # `max_connections: 160`, and everyone else holds about 23, so two fit (159)
+  # "Connections"). One replica opens up to 69 connections against
+  # `max_connections: 164`, and everyone else holds about 23, so two fit (161)
   # and a third does not. The chart refuses to render above two
   # (templates/backend/deployment.yaml); raise that with the budget, not here.
   autoscaling:
@@ -840,7 +841,7 @@ researchEmulator:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { cpu: 500m, memory: 256Mi }
 
-# The spec-graph service, the Spec graph kit's engine, run IN THIS RELEASE
+# The spec-graph service, which runs the Spec graph kit's jobs with a model, run IN THIS RELEASE
 # (opt-in; templates/spec-graph). The same service as the standalone chart
 # deploy/helm/spec-graph, for an installation that wants one release (the
 # Glasshouse demo). On, it sets the backend's backend.specGraph.url, gitUrl

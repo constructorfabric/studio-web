@@ -3,8 +3,8 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 use uuid::Uuid;
 
-/// `gears.studio-spec-graph.config`: where the spec-graph service is and how to
-/// reach it. Every value has an environment override, the literal-or-env
+/// `gears.studio-spec-graph.config`: where the service for the jobs that ask
+/// models is and how to reach it. Every value has an environment override, the literal-or-env
 /// convention of `studio-spec-quality` and `studio-insight`, so wiring a
 /// deployment is a restart:
 ///
@@ -18,8 +18,8 @@ use uuid::Uuid;
 ///                              it clones a project's sources through the Git
 ///                              proxy there
 ///
-/// Unconfigured is a valid state: the gear loads, and every call answers 503
-/// naming what to set.
+/// Unconfigured is a valid state: those jobs answer 503 naming what to set,
+/// and all else works.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct SpecGraphConfig {

@@ -323,8 +323,8 @@ down rather than fixed because both ways out are closed today:
   the subscribers their own half of the events.
 
 Where neither applies, the chart still allows **at most 2 backend
-replicas**: one replica opens up to 68 PostgreSQL connections against
-`max_connections: 160` ([the connection budget](k8s/cloudnative-pg/README.md)),
+replicas**: one replica opens up to 69 PostgreSQL connections against
+`max_connections: 164` ([the connection budget](k8s/cloudnative-pg/README.md)),
 so a third does not fit. `backend.autoscaling.maxReplicas` is 2 by default,
 and the chart refuses to render above 2, by autoscaler or by
 `backend.replicas`.

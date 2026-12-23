@@ -27,13 +27,19 @@ impl std::fmt::Display for UpstreamError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Unconfigured(what) => {
-                write!(f, "the spec-graph service is not configured: set {what}")
+                write!(
+                    f,
+                    "this needs the spec-graph service, which asks the models, and it is not \
+                     configured: set {what}"
+                )
             }
             Self::Unavailable(e) => write!(f, "the spec-graph service is unavailable: {e}"),
             Self::Refused(code, e) => write!(f, "the spec-graph service answered {code}: {e}"),
         }
     }
 }
+
+impl std::error::Error for UpstreamError {}
 
 #[derive(Clone)]
 pub struct Client {
@@ -58,6 +64,17 @@ impl Client {
         }
     }
 
+    /// What has to be set for the service to be called.
+    pub fn missing(&self) -> Option<&'static str> {
+        if self.base_url.is_empty() {
+            Some("STUDIO_SPEC_GRAPH_URL")
+        } else if self.secret.is_none() {
+            Some("STUDIO_SPEC_GRAPH_SECRET")
+        } else {
+            None
+        }
+    }
+
     /// One call: JSON in, JSON out (`Value::Null` for 204).
     pub async fn call(
         &self,
@@ -67,12 +84,10 @@ impl Client {
         body: Option<&Value>,
         headers: &CallHeaders,
     ) -> Result<Value, UpstreamError> {
-        if self.base_url.is_empty() {
-            return Err(UpstreamError::Unconfigured("STUDIO_SPEC_GRAPH_URL"));
+        if let Some(missing) = self.missing() {
+            return Err(UpstreamError::Unconfigured(missing));
         }
-        let Some(secret) = self.secret.as_deref() else {
-            return Err(UpstreamError::Unconfigured("STUDIO_SPEC_GRAPH_SECRET"));
-        };
+        let secret = self.secret.as_deref().unwrap_or_default();
         let mut req = self
             .http
             .request(method, format!("{}{path}", self.base_url))

@@ -1,0 +1,20 @@
+# The Spec graph kit's gears in Studio's `stand-product` profile
+# (studio-backend/config/stand-product.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # ── studio-spec-graph ──
+  # What a project's people set and decided for its spec graph: which documents
+  # to read, changes to its profile and rules, labels and dismissals of findings,
+  # and each branch's latest review.
+  # Two connections: each call is one short statement.
+  studio-spec-graph:
+    database:
+      server: "pg_main"
+      dbname: "studio_spec_graph"
+      pool:
+        max_conns: 2
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"

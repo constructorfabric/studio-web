@@ -1,20 +1,26 @@
 //! studio-spec-graph: a project's documents as a typed graph, checked by
 //! deterministic rules and judged by models.
 //!
-//! What the graph holds (`/graph/*`) the kit's engine (`spec-graph-engine`)
-//! reads from graph-storage here, as the caller. The rest goes through the
-//! external spec-graph service (the neurosymbolic stand's `specq.server`)
-//! until the engine has it too:
+//! The kit's engine (`spec-graph-engine`) does all that needs no model: checks,
+//! reviews, the index and what the screens read of the graph. The jobs that ask
+//! models go through the external spec-graph service (the neurosymbolic
+//! stand's `specq.server`) until the engine has them too; a deployment without
+//! it has all the rest:
 //! - [`config`]: where the service is, its key, and how the service reaches
 //!   this backend's Git proxy;
+//! - `store`: what a project's people set and decided, in the gear's own
+//!   database;
+//! - `scope`: which documents of a repository are read;
+//! - `work`: the engine over a project's repository and graph;
+//! - `runs`: the index as a background run;
 //! - `graph`: a project's graph in graph-storage, for the engine;
-//! - `client`: the service's REST API (its contract: `GET /v1/openapi.json`);
+//! - `client`, `service`: the service's REST API (its contract:
+//!   `GET /v1/openapi.json`), and what it is told before a job;
 //! - `rest`: the routes under `/studio-spec-graph/v1`, each for one project;
 //! - `mcp`: the same as MCP tools.
 //!
-//! The service keeps the project's graph in the project's own graph-storage
-//! tenant, runs the long jobs itself (index, contradiction search, judges),
-//! and keeps labels and dismissals per project; decisions are Application model's.
+//! The graph lies in the project's own graph-storage tenant; decisions are
+//! Application model's, and are kept here too for the rules' calibration.
 //! The Spec graph kit (`kits/spec-graph/kit.json`) claims the
 //! tools and the write routes, so where it is not installed they answer
 //! `KIT_NOT_INSTALLED` (ADR-0071). The integration's design is the neurosymbolic
@@ -31,6 +37,21 @@
 inventory::submit! {
     studio_kit_ports::composition::LinkedKit {
         kit_json: include_str!("../../kit.json"),
+    }
+}
+
+// Its database in each of Studio's config profiles.
+inventory::submit! {
+    composition::KitConfig {
+        kit: "spec-graph",
+        profiles: &[
+            ("dev", include_str!("../../config/dev.yaml")),
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+            ("oidc", include_str!("../../config/oidc.yaml")),
+            ("postgres", include_str!("../../config/postgres.yaml")),
+            ("stand-product", include_str!("../../config/stand-product.yaml")),
+        ],
     }
 }
 
@@ -59,7 +80,13 @@ inventory::submit! {
     }
 }
 mod rest;
+mod runs;
 mod scope;
+mod service;
+mod store;
+#[cfg(all(test, feature = "test-support"))]
+mod test_pg;
+mod work;
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -70,16 +97,17 @@ use studio_kit_ports::claims::RouteClaims;
 use studio_kit_ports::mcp as mcp_port;
 use studio_kit_ports::{access, composition, gate};
 use toolkit::api::OpenApiRegistry;
-use toolkit::contracts::RestApiCapability;
+use toolkit::contracts::{DatabaseCapability, RestApiCapability};
 use toolkit::{Gear, GearCtx};
 use tracing::{info, warn};
 
 use config::SpecGraphConfig;
 
-#[toolkit::gear(name = "studio-spec-graph", capabilities = [rest])]
+#[toolkit::gear(name = "studio-spec-graph", capabilities = [db, rest])]
 #[derive(Default)]
 pub struct SpecGraphGear {
-    config: OnceLock<SpecGraphConfig>,
+    /// `None` while its kit is switched off.
+    state: OnceLock<Arc<rest::State>>,
 }
 
 #[async_trait]
@@ -108,20 +136,53 @@ impl Gear for SpecGraphGear {
             cfg.resolve_git_url(),
         );
         if url.is_empty() || secret.is_none() || git.is_empty() {
-            warn!(
+            info!(
                 url_set = !url.is_empty(),
                 secret_set = secret.is_some(),
                 git_url_set = !git.is_empty(),
-                "studio-spec-graph: not (fully) configured; its routes answer 503. Set \
-                 STUDIO_SPEC_GRAPH_URL, STUDIO_SPEC_GRAPH_SECRET and STUDIO_SPEC_GRAPH_GIT_URL"
+                "studio-spec-graph: no service for the jobs that ask models; those answer 503. \
+                 Set STUDIO_SPEC_GRAPH_URL, STUDIO_SPEC_GRAPH_SECRET and STUDIO_SPEC_GRAPH_GIT_URL"
             );
         } else {
             info!(url = %url, "studio-spec-graph: configured");
         }
-        self.config
-            .set(cfg)
+        let store = match ctx.db_required() {
+            Ok(db) => Some(store::Store::new(db.db())),
+            Err(e) => {
+                warn!(
+                    "studio-spec-graph: no database configured; its routes answer 503 (add a \
+                     `database:` section with server and dbname `studio_spec_graph`): {e}"
+                );
+                None
+            }
+        };
+        // The service checks and reviews in seconds; a run is submitted and
+        // followed, and a wait is at most 25 s, so 60 s bounds every call.
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            .build()?;
+        let state = Arc::new(rest::State {
+            client: client::Client::new(http, url, secret),
+            git_url: git,
+            hub: ctx.client_hub(),
+            store,
+        });
+        studio_kit_ports::tasks::register(Arc::new(runs::IndexTask(Arc::clone(&state))))?;
+        self.state
+            .set(state)
             .map_err(|_| anyhow::anyhow!("studio-spec-graph gear already initialized"))?;
         Ok(())
+    }
+}
+
+impl DatabaseCapability for SpecGraphGear {
+    fn migrations(&self) -> Vec<Box<dyn toolkit_db::sea_orm_migration::MigrationTrait>> {
+        use toolkit_db::sea_orm_migration::MigratorTrait;
+        if !composition::gear_on(Self::MODULE_NAME) {
+            return Vec::new();
+        }
+        store::migrations::Migrator::migrations()
     }
 }
 
@@ -136,19 +197,11 @@ impl RestApiCapability for SpecGraphGear {
         if !composition::gear_on(Self::MODULE_NAME) {
             return Ok(gate::gate_api(router));
         }
-        let cfg = self.config.get().cloned().unwrap_or_default();
-        // A check or a review answers in seconds; a run is submitted and
-        // followed, and a wait is at most 25 s, so 60 s bounds every call.
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(60))
-            .build()?;
-        let state = Arc::new(rest::State {
-            client: client::Client::new(http, cfg.resolve_base_url(), cfg.resolve_secret()),
-            git_url: cfg.resolve_git_url(),
-            hub: ctx.client_hub(),
-        });
-        let router = rest::register_routes(router, openapi, state);
+        let state = self
+            .state
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("studio-spec-graph is not initialized"))?;
+        let router = rest::register_routes(router, openapi, Arc::clone(state));
         // The write routes the Spec graph kit claims answer KIT_NOT_INSTALLED
         // without it (ADR-0071 §4): studio-kits' one shared check.
         let claims = ctx.client_hub().get::<dyn RouteClaims>().map_err(|_| {

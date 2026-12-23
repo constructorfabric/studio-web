@@ -50,13 +50,13 @@ use self::common::stored::{indexed, judged};
 use self::common::{Changed, unpacked};
 use super::*;
 
-const PROJECT: Uuid = Uuid::from_u128(7);
+pub(crate) const PROJECT: Uuid = Uuid::from_u128(7);
 const HOME: Uuid = Uuid::from_u128(1);
 
 /// Lets the caller into the project alone, and keeps which tenants it was
 /// asked about.
 #[derive(Default)]
-struct OnlyTheProject(Mutex<Vec<Option<Uuid>>>);
+pub(crate) struct OnlyTheProject(Mutex<Vec<Option<Uuid>>>);
 
 impl OnlyTheProject {
     fn decide(&self, request: &EvaluationRequest) -> EvaluationResponse {
@@ -107,7 +107,7 @@ fn config() -> GraphStorageConfig {
     }
 }
 
-fn hub() -> (ClientHub, Arc<OnlyTheProject>) {
+pub(crate) fn hub() -> (ClientHub, Arc<OnlyTheProject>) {
     let store = Arc::new(FakeGraphStore::new().with_max_chain_depth(4));
     let engine = Arc::new(FakeGraphEngine::new(Arc::clone(&store)));
     hub_over(store, engine)

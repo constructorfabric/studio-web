@@ -44,11 +44,13 @@ export const DEFAULT_CAP = 60;
 /**
  * Start Build graph: an index run (the structure and the deterministic findings; with `facts`, the
  * model's facts too), then, with `contradictions`, a contradictions run, which reads those facts.
- * The service runs one job of a project at a time, so the second waits for the first.
+ * The jobs with a model run in a service of their own, one of a project at a time: `then_model` has
+ * the index run there too, so that the next waits for it.
  */
 export async function startBuild(api: SpecGraphApiService, projectId: string, o: BuildOptions): Promise<void> {
   const facts = o.facts || o.contradictions;
-  await api.startRun(projectId).fetch({ job: 'index', params: { facts, findings: true } });
+  const params = { facts, findings: true, ...(o.realization && !facts ? { then_model: true } : {}) };
+  await api.startRun(projectId).fetch({ job: 'index', params });
   if (o.contradictions) await api.startRun(projectId).fetch({ job: 'contradictions', params: { cap: o.cap } });
   if (o.realization) await api.startRun(projectId).fetch({ job: 'realization', params: {} });
 }

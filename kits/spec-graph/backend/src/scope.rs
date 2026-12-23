@@ -15,6 +15,76 @@
 //! (`ProjectCheckout`), at the commit the last sync read; a source never
 //! synced proposes the default.
 
+use spec_graph_engine::rules::Scope;
+
+/// How requirements may be asked to be traced.
+const TRACE: [&str; 4] = ["auto", "strict", "mixed", "none"];
+
+/// A scope as the engine reads it: `gears/a gears/b`, or `--docs-root docs
+/// --name LABEL .`, with `--trace MODE` in either.
+#[derive(Debug, Clone)]
+pub struct Reading {
+    pub scope: Scope,
+    /// `None`: as the profile says.
+    pub trace: Option<String>,
+}
+
+impl Reading {
+    /// # Errors
+    /// What is wrong with the text.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let (mut root, mut name, mut trace) = (None, None, None);
+        let mut gears = Vec::new();
+        let mut words = text.split_whitespace();
+        while let Some(word) = words.next() {
+            let option = match word {
+                "--docs-root" => &mut root,
+                "--name" => &mut name,
+                "--trace" => &mut trace,
+                _ if word.starts_with('-') => return Err(format!("no option `{word}`")),
+                _ => {
+                    gears.push(word.trim_end_matches('/').to_owned());
+                    continue;
+                }
+            };
+            let value = words.next().map(|v| v.trim_matches(['"', '\'']));
+            let value = value.filter(|v| !v.is_empty() && !v.starts_with('-'));
+            *option = Some(
+                value
+                    .ok_or_else(|| format!("{word}: needs a value"))?
+                    .to_owned(),
+            );
+        }
+        if let Some(mode) = trace.as_deref().filter(|m| !TRACE.contains(m)) {
+            return Err(format!("--trace {mode}: one of {}", TRACE.join(", ")));
+        }
+        let scope = if let Some(root) = root {
+            let folder = root.trim_matches('/').to_owned();
+            if folder.is_empty() || folder == "." {
+                return Err("--docs-root: a folder of the repository".to_owned());
+            }
+            let project = name.unwrap_or_else(|| folder.clone());
+            Scope::Documents { project, folder }
+        } else if gears.is_empty() {
+            return Err(
+                "the gears to read (`gears/a gears/b`) or `--docs-root docs --name LABEL .`"
+                    .to_owned(),
+            );
+        } else {
+            Scope::Gears(gears)
+        };
+        Ok(Self { scope, trace })
+    }
+
+    /// The documents' folder; `None` for gears.
+    pub fn root(&self) -> Option<&str> {
+        match &self.scope {
+            Scope::Documents { folder, .. } => Some(folder),
+            Scope::Gears(_) => None,
+        }
+    }
+}
+
 /// What the setup proposes when the repository says nothing.
 pub const DEFAULT_SCOPE: &str = "--docs-root docs --name docs .";
 
@@ -211,6 +281,38 @@ kind = "DESIGN"
         let p = propose("[[systems]]\nslug = \"x\"\nartifacts_dir = \"architecture/\"\n")
             .expect("a proposal");
         assert_eq!(p.docs_root, "architecture");
+    }
+
+    #[test]
+    fn a_scope_is_a_folder_of_documents_or_gears() {
+        let read = |text: &str| Reading::parse(text).map(|r| (format!("{:?}", r.scope), r.trace));
+        assert_eq!(
+            read("--docs-root docs/ --name 'shop' . --trace mixed"),
+            Ok((
+                "Documents { project: \"shop\", folder: \"docs\" }".to_owned(),
+                Some("mixed".to_owned())
+            ))
+        );
+        assert_eq!(
+            read("--docs-root docs").map(|r| r.0),
+            Ok("Documents { project: \"docs\", folder: \"docs\" }".to_owned())
+        );
+        assert_eq!(
+            read("gears/a/ gears/b"),
+            Ok(("Gears([\"gears/a\", \"gears/b\"])".to_owned(), None))
+        );
+        for (text, problem) in [
+            ("", "the gears to read"),
+            ("--trace strict", "the gears to read"),
+            ("gears/a --trace often", "--trace often: one of auto"),
+            ("--docs-root . --name x", "--docs-root: a folder"),
+            ("--docs-root --name x", "--docs-root: needs a value"),
+            ("gears/a --depth 2", "no option `--depth`"),
+        ] {
+            let said = Reading::parse(text).unwrap_err();
+            assert!(said.starts_with(problem), "{text:?}: {said}");
+        }
+        assert!(Reading::parse(DEFAULT_SCOPE).is_ok());
     }
 
     #[test]

@@ -51,7 +51,7 @@ describe('GraphStatus', () => {
     fireEvent.click(screen.getByText('status_rebuild'));
     await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
     expect(start.mock.calls.map((c) => c[0])).toEqual([
-      { job: 'index', params: { facts: false, findings: true } },
+      { job: 'index', params: { facts: false, findings: true, then_model: true } },
       { job: 'realization', params: {} },
     ]);
   });

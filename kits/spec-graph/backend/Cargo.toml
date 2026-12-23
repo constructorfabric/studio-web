@@ -9,7 +9,7 @@
 # this crate resolves to.
 [package]
 name = "spec-graph-kit"
-description = "Constructor Studio Spec graph kit: a project's documents as a typed graph, through the external spec-graph service"
+description = "Constructor Studio Spec graph kit: a project's documents as a typed graph, checked by its engine"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
@@ -21,9 +21,14 @@ workspace = "../../../studio-backend"
 name = "spec_graph_kit"
 doctest = false
 
+[features]
+# The settings' throwaway PostgreSQL (`src/test_pg.rs`), turned on for the
+# crate's own tests by its dev-dependencies.
+test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
+
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
-# The kit's engine: what the gear answers without the service.
+# The kit's engine: all but the jobs that ask models.
 spec-graph-engine = { path = "../engine" }
 
 anyhow = "1"
@@ -31,9 +36,19 @@ async-trait = "0.1"
 axum = { version = "0.8", features = ["macros"] }
 inventory = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
+# The project's settings and decisions, on the gear's own database: as the
+# audit kit writes its entities and migrations.
+sea-orm = { version = "2.0", default-features = false, features = [
+    "runtime-tokio",
+    "with-uuid",
+    "with-time",
+    "with-json",
+    "macros",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt", "macros"] }
+time = { version = "0.3", features = ["serde", "serde-well-known"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
 toml_edit = "0.25"
 tracing = "0.1"
 utoipa = "5"
@@ -42,14 +57,23 @@ uuid = { version = "1", features = ["serde", "v4"] }
 graph_storage_sdk = { package = "cf-gears-graph-storage-sdk", version = "=0.4.2" }
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-db = { package = "cf-gears-toolkit-db", version = "=0.19.1", features = ["pg"] }
 toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 toolkit-odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
 
+# `test-support` only: one PostgreSQL per test process (`src/test_pg.rs`).
+testcontainers = { version = "0.23", optional = true }
+testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
+libc = { version = "0.2", optional = true }
+tokio-postgres = { version = "0.7", optional = true }
+
 [dev-dependencies]
+# The crate's own tests take its `test-support`, and the ports'.
+spec-graph-kit = { path = ".", features = ["test-support"] }
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports", features = ["test-support"] }
 # The real graph-storage in process, over its in-memory store, as the core's
 # own tests run it (`studio-backend/src/test_graph.rs`), or over Postgres.
 authz_resolver_sdk = { package = "cf-gears-authz-resolver-sdk", version = "=0.8.0" }
 graph_storage = { package = "cf-gears-graph-storage", version = "=0.4.2", features = ["test-support"] }
 sea-orm-migration = { version = "2.0", default-features = false }
-toolkit-db = { package = "cf-gears-toolkit-db", version = "=0.19.1", features = ["pg"] }

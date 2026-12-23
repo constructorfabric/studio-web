@@ -64,7 +64,7 @@ fn run_start() -> Value {
         json!({
             "project_id": { "type": "string", "description": PROJECT },
             "job": { "type": "string", "enum": ["index", "prepare", "contradictions", "realization", "status"] },
-            "params": { "type": "object", "description": "index: {facts}; contradictions: {cap, skip_judged}." }
+            "params": { "type": "object", "description": "index: {facts}, false to ask no model; contradictions: {cap, skip_judged}." }
         }),
         &["project_id", "job"],
     )
@@ -181,8 +181,8 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "spec_graph_project",
             description: "Whether a project is set up for the spec graph (its source, branch and \
-                documents as the spec-graph service holds them) and the service's version and \
-                capabilities. Set it up with spec_graph_setup.",
+                documents), and the version of the service that runs the jobs with a model \
+                (null: only those are missing). Set it up with spec_graph_setup.",
             input_schema: project_only,
             effect: Effect::Read,
             experimental: false,
@@ -192,8 +192,7 @@ pub fn tools() -> Vec<Tool> {
             name: "spec_graph_setup",
             description: "Set a project up for the spec graph: which of its Git sources, which \
                 branch, and which documents (`gears/a gears/b`, or `--docs-root docs --name LABEL \
-                .`). The service clones the source through Studio's Git proxy with your token; \
-                its graph lives in the project's tenant. Then build it with spec_graph_run_start \
+                .`). Its graph lives in the project's tenant. Then build it with spec_graph_run_start \
                 (job index).",
             input_schema: setup,
             effect: Effect::Write,
@@ -246,7 +245,8 @@ pub fn tools() -> Vec<Tool> {
             description: "Start a long spec-graph job on a project: index (build its graph; \
                 params.facts false for the structure only, no model), prepare (the facts and \
                 embeddings a review with the model reads, made ahead of the first one), \
-                contradictions (judge the corpus; params.cap), realization or status (those judges). Minutes and model cost; \
+                contradictions (judge the corpus; params.cap), realization or status (those judges). All but an index without facts \
+                take minutes and model cost, and need the spec-graph service; \
                 follow it with spec_graph_run.",
             input_schema: run_start,
             effect: Effect::Write,
@@ -258,8 +258,8 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "spec_graph_run",
-            description: "A spec-graph run's state, steps and result (counts, cost, revision; for a \
-                review, the threads) and its log's tail; waits up to `wait` seconds (at most 25) \
+            description: "A spec-graph run's state, progress and result (counts, revision; for a \
+                review, the threads); waits up to `wait` seconds (at most 25) \
                 for it to end.",
             input_schema: run_get,
             effect: Effect::Read,
@@ -269,7 +269,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "spec_graph_run_cancel",
             description: "Cancel a project's spec-graph run: a queued one is dropped, a running one \
-                has its step's processes ended.",
+                is stopped.",
             input_schema: run_cancel,
             effect: Effect::Destructive,
             experimental: true,
@@ -281,7 +281,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "spec_graph_finding_decide",
             description: "Confirm or dismiss a spec-graph finding of a project: recorded in Project \
-                model's decision table and with the spec-graph service (a label for the rule's \
+                model's decision table and for the spec graph (a label for the rule's \
                 calibration; a dismissal also leaves the finding out of checks and reviews).",
             input_schema: decide,
             effect: Effect::Write,

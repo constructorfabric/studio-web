@@ -290,11 +290,11 @@ groups:
     folder: Studio
     interval: 1m
     rules:
-      # One backend replica opens a pool per gear database, up to 68
-      # connections in all by config/k8s.yaml, against `max_connections: 160`
+      # One backend replica opens a pool per gear database, up to 69
+      # connections in all by config/k8s.yaml, against `max_connections: 164`
       # in the CloudNativePG templates. The chart allows at most two replicas
-      # (136), and Keycloak, the gears-matcher, the operator and the reserved
-      # slots hold about 23 more: 159 at most
+      # (138), and Keycloak, the gears-matcher, the operator and the reserved
+      # slots hold about 23 more: 161 at most
       # (deploy/k8s/cloudnative-pg/README.md, "Connections"). The pools are
       # ceilings, not what is held, so this is the alert that notices the
       # server filling, and the reason the threshold is an absolute number
@@ -303,7 +303,7 @@ groups:
       # at the collector as static dead weight, so there is nothing to divide
       # by. The threshold, 120, is three quarters of the ceiling (raised from
       # 80, set when the ceiling was 100): both backend replicas near their
-      # pools (136) cross it, one does not. Move it with a baseline of the
+      # pools (138) cross it, one does not. Move it with a baseline of the
       # backends a stand holds, not from the ceilings.
       - uid: studio-pg-connections
         title: Postgres backends above 120
@@ -312,7 +312,7 @@ groups:
         labels:
           severity: page
         annotations:
-          summary: "{{ $labels.namespace }} Postgres is at {{ $values.B }} backends of 160"
+          summary: "{{ $labels.namespace }} Postgres is at {{ $values.B }} backends of 164"
           description: >-
             At the ceiling every gear's `acquire_timeout` (30s) becomes request
             latency and then 500s, all at once and across unrelated features.

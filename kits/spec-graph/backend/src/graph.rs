@@ -258,4 +258,4 @@ fn row(n: models::NodeView) -> Row {
 
 #[cfg(test)]
 #[path = "graph_tests.rs"]
-mod tests;
+pub(crate) mod tests;

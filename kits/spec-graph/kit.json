@@ -27,7 +27,7 @@
   "mcp_tools": [
     {
       "name": "spec_graph_project",
-      "description": "Whether a project is set up for the spec graph, and the service's state"
+      "description": "Whether a project is set up for the spec graph, and the models' service"
     },
     {
       "name": "spec_graph_setup",
