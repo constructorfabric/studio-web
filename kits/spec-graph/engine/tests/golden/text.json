@@ -1,0 +1,703 @@
+{
+ "DESIGN.md": {
+  "anchors": [],
+  "definitions": [
+   {
+    "block": [
+     "Answers FR-1, FR-1 again and NFR-10; not X-FR-1, FR-1-a or #FR-12a. See ADR-0003.",
+     "| Driver | Response |",
+     "|---|---|",
+     "| `cpt-cf-billing-fr-real-cost` | `cpt-cf-billing-component-pricer`, `cpt-cf-billing-seq-price` |",
+     "| FR-1 | `cpt-cf-billing-component-pricer` |",
+     "| `cpt-cf-billing-fr-second` twice `cpt-cf-billing-fr-second` | - |",
+     "### Algorithm"
+    ],
+    "done": false,
+    "heading": "Cost model",
+    "heading_level": 2,
+    "id": "cpt-cf-billing-component-pricer",
+    "line": 7,
+    "priority": "p1",
+    "quote": "- [ ] `p1` - **ID**: `cpt-cf-billing-component-pricer`",
+    "task": true
+   },
+   {
+    "block": [
+     "1. [x] - `p1` - Read the rate - `inst-read-rate`",
+     "2. [ ] - `ph-2` - Multiply - by the count - `inst-multiply`",
+     "- [ X ] - `p1` - Return - `inst-return`",
+     "3. [ ] - `p1` - no name"
+    ],
+    "done": true,
+    "heading": "Algorithm",
+    "heading_level": 3,
+    "id": "cpt-cf-billing-algo-price",
+    "line": 19,
+    "priority": "p1",
+    "quote": "- [x] `p1` - **ID**: `cpt-cf-billing-algo-price`",
+    "task": true
+   }
+  ],
+  "front_matter": {},
+  "headings": [
+   [
+    1,
+    1,
+    "Design",
+    "design",
+    "Status: proposed for now"
+   ],
+   [
+    5,
+    2,
+    "Cost model",
+    "cost-model",
+    "- [ ] `p1` - **ID**: `cpt-cf-billing-component-pricer` Answers FR-1, FR-1 again and NFR-10; not X-FR-1, FR-1-a or #FR-12a. See ADR-0003. | Driver | Response | |---|---| | `cpt-cf-billing-fr-real-cost` | `cpt-cf-billing-component-pricer`, `cpt-cf-billing-seq-price` | | FR-1 | `cpt-cf-billing-component-pricer` | | `cpt-cf-billing-fr-second` twice `cpt-cf-billing-fr-second` | - |"
+   ],
+   [
+    17,
+    3,
+    "Algorithm",
+    "algorithm",
+    "- [x] `p1` - **ID**: `cpt-cf-billing-algo-price` 1. [x] - `p1` - Read the rate - `inst-read-rate` 2. [ ] - `ph-2` - Multiply - by the count - `inst-multiply` - [ X ] - `p1` - Return - `inst-return` 3. [ ] - `p1` - no name"
+   ],
+   [
+    26,
+    1,
+    "A second title",
+    "a-second-title",
+    "1. [ ] - `p1` - A step of nothing - `inst-orphan` - `cpt-cf-billing-fr-real-cost` * [`cpt-cf-billing-fr-second`](PRD.md)"
+   ]
+  ],
+  "labels": {},
+  "linked_definitions": [],
+  "linked_documents": [
+   "docs/PRD.md"
+  ],
+  "links": [
+   [
+    31,
+    false,
+    "                          ",
+    "PRD.md",
+    [
+     "docs/PRD.md",
+     ""
+    ]
+   ]
+  ],
+  "references": [
+   {
+    "done": false,
+    "id": "cpt-cf-billing-fr-real-cost",
+    "in_table": true,
+    "line": 13,
+    "owner": "cpt-cf-billing-component-pricer",
+    "task": false,
+    "text": "| `cpt-cf-billing-fr-real-cost` | `cpt-cf-billing-component-pricer`, `cpt-cf-billing-seq-price` |"
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-component-pricer",
+    "in_table": true,
+    "line": 13,
+    "owner": "cpt-cf-billing-fr-real-cost",
+    "task": false,
+    "text": "| `cpt-cf-billing-fr-real-cost` | `cpt-cf-billing-component-pricer`, `cpt-cf-billing-seq-price` |"
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-seq-price",
+    "in_table": true,
+    "line": 13,
+    "owner": "cpt-cf-billing-fr-real-cost",
+    "task": false,
+    "text": "| `cpt-cf-billing-fr-real-cost` | `cpt-cf-billing-component-pricer`, `cpt-cf-billing-seq-price` |"
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-component-pricer",
+    "in_table": true,
+    "line": 14,
+    "owner": "cpt-cf-billing-component-pricer",
+    "task": false,
+    "text": "| FR-1 | `cpt-cf-billing-component-pricer` |"
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-fr-second",
+    "in_table": true,
+    "line": 15,
+    "owner": "cpt-cf-billing-component-pricer",
+    "task": false,
+    "text": "| `cpt-cf-billing-fr-second` twice `cpt-cf-billing-fr-second` | - |"
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-fr-second",
+    "in_table": true,
+    "line": 15,
+    "owner": "cpt-cf-billing-component-pricer",
+    "task": false,
+    "text": "| `cpt-cf-billing-fr-second` twice `cpt-cf-billing-fr-second` | - |"
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-fr-real-cost",
+    "in_table": false,
+    "line": 30,
+    "owner": null,
+    "task": false,
+    "text": "- `cpt-cf-billing-fr-real-cost`"
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-fr-second",
+    "in_table": false,
+    "line": 31,
+    "owner": null,
+    "task": false,
+    "text": "* [`cpt-cf-billing-fr-second`](PRD.md)"
+   }
+  ],
+  "status": "proposed",
+  "steps": [
+   {
+    "done": true,
+    "inst": "read-rate",
+    "line": 21,
+    "parent": "cpt-cf-billing-algo-price",
+    "phase": 1,
+    "quote": "1. [x] - `p1` - Read the rate - `inst-read-rate`",
+    "text": "Read the rate"
+   },
+   {
+    "done": false,
+    "inst": "multiply",
+    "line": 22,
+    "parent": "cpt-cf-billing-algo-price",
+    "phase": 2,
+    "quote": "2. [ ] - `ph-2` - Multiply - by the count - `inst-multiply`",
+    "text": "Multiply - by the count"
+   },
+   {
+    "done": true,
+    "inst": "return",
+    "line": 23,
+    "parent": "cpt-cf-billing-algo-price",
+    "phase": 1,
+    "quote": "- [ X ] - `p1` - Return - `inst-return`",
+    "text": "Return"
+   },
+   {
+    "done": false,
+    "inst": "orphan",
+    "line": 28,
+    "parent": null,
+    "phase": 1,
+    "quote": "1. [ ] - `p1` - A step of nothing - `inst-orphan`",
+    "text": "A step of nothing"
+   }
+  ],
+  "title": "Design",
+  "uses": [
+   [
+    9,
+    "FR-1",
+    "id of FR-1",
+    [],
+    "cpt-cf-billing-component-pricer"
+   ],
+   [
+    9,
+    "NFR-10",
+    "id of NFR-10",
+    [],
+    "cpt-cf-billing-component-pricer"
+   ],
+   [
+    9,
+    "ADR-0003",
+    "id of ADR-0003",
+    [],
+    "cpt-cf-billing-component-pricer"
+   ],
+   [
+    14,
+    "FR-1",
+    "id of FR-1",
+    [
+     "cpt-cf-billing-component-pricer"
+    ],
+    "cpt-cf-billing-component-pricer"
+   ]
+  ]
+ },
+ "PRD.md": {
+  "anchors": [
+   "Custom",
+   "second"
+  ],
+  "definitions": [
+   {
+    "block": [
+     "The system computes cost. It needs `cpt-cf-billing-actor-owner` and `cpt-cf-billing-fr-second`.",
+     "- [ ] `p2` - `cpt-cf-billing-component-pricer`",
+     "- [x] - [`cpt-cf-billing-adr-pricing`](./ADR/0001-pricing.md)",
+     "##### Detail",
+     "Inside the block of FR-1."
+    ],
+    "done": true,
+    "heading": "FR-1: Real cost",
+    "heading_level": 4,
+    "id": "cpt-cf-billing-fr-real-cost",
+    "line": 22,
+    "priority": "p1",
+    "quote": "- [x] `p1` - **ID**: `cpt-cf-billing-fr-real-cost`",
+    "task": true
+   },
+   {
+    "block": [],
+    "done": false,
+    "heading": "FR-2 Second",
+    "heading_level": 4,
+    "id": "cpt-cf-billing-fr-second",
+    "line": 35,
+    "priority": "p2",
+    "quote": "`p2` - **ID**: `cpt-cf-billing-fr-second`",
+    "task": false
+   },
+   {
+    "block": [],
+    "done": false,
+    "heading": "FR-2 Again the same label",
+    "heading_level": 4,
+    "id": "cpt-cf-billing-fr-third",
+    "line": 39,
+    "priority": null,
+    "quote": "**ID**: `cpt-cf-billing-fr-third`",
+    "task": false
+   },
+   {
+    "block": [],
+    "done": false,
+    "heading": "**NFR-10** — Fast",
+    "heading_level": 4,
+    "id": "cpt-cf-billing-nfr-fast",
+    "line": 43,
+    "priority": null,
+    "quote": "* [ ] **ID**: `cpt-cf-billing-nfr-fast`",
+    "task": true
+   },
+   {
+    "block": [
+     "~~~"
+    ],
+    "done": false,
+    "heading": "FR-7x not a label",
+    "heading_level": 4,
+    "id": "cpt-cf-billing-fr-seventh",
+    "line": 47,
+    "priority": null,
+    "quote": "**ID**: `cpt-cf-billing-fr-seventh`",
+    "task": false
+   }
+  ],
+  "front_matter": {
+   "nested": "",
+   "owner": "team: a",
+   "status": "Accepted",
+   "type": "PRD"
+  },
+  "headings": [
+   [
+    8,
+    1,
+    "Billing — PRD",
+    "billing--prd",
+    "**Status**: Draft See [the design](./DESIGN.md#cost-model), [a *nested [x]* label](<../other/a%20b.md> \"Title\"), ![logo](img/l.png), [site](https://example.com/a.md), [up](/docs/README.txt#Top), [mail](mailto:a@example.com) and `[code](no.md)`. By name: [Design][d], [d][] and [missing][zz]. <a id=\"Custom\"></a> <A NAME=\"second\"> [d]: ./DESIGN.md \"The design\""
+   ],
+   [
+    18,
+    2,
+    "1. Требования & <b>Goals</b> [link](x.md)",
+    "1-требования--goals-link",
+    ""
+   ],
+   [
+    20,
+    4,
+    "FR-1: Real cost",
+    "fr-1-real-cost",
+    "- [x] `p1` - **ID**: `cpt-cf-billing-fr-real-cost` The system computes cost. It needs `cpt-cf-billing-actor-owner` and `cpt-cf-billing-fr-second`. - [ ] `p2` - `cpt-cf-billing-component-pricer` - [x] - [`cpt-cf-billing-adr-pricing`](./ADR/0001-pricing.md)"
+   ],
+   [
+    29,
+    5,
+    "Detail",
+    "detail",
+    "Inside the block of FR-1."
+   ],
+   [
+    33,
+    4,
+    "FR-2 Second",
+    "fr-2-second",
+    "`p2` - **ID**: `cpt-cf-billing-fr-second`"
+   ],
+   [
+    37,
+    4,
+    "FR-2 Again the same label",
+    "fr-2-again-the-same-label",
+    "**ID**: `cpt-cf-billing-fr-third`"
+   ],
+   [
+    41,
+    4,
+    "**NFR-10** — Fast",
+    "nfr-10--fast",
+    "* [ ] **ID**: `cpt-cf-billing-nfr-fast`"
+   ],
+   [
+    45,
+    4,
+    "FR-7x not a label",
+    "fr-7x-not-a-label",
+    "**ID**: `cpt-cf-billing-fr-seventh` **ID**: [`cpt-cf-billing-fr-linked`](./other.md) ```md # Not a heading **ID**: `cpt-cf-billing-fr-in-code` FR-1 in code ``` ~~~ ## A tilde fence hides headings, and only from the headings `cpt-cf-billing-fr-in-tildes` ~~~"
+   ],
+   [
+    61,
+    2,
+    "Goals",
+    "goals",
+    ""
+   ],
+   [
+    62,
+    2,
+    "Goals",
+    "goals-1",
+    ""
+   ],
+   [
+    63,
+    2,
+    "Goals",
+    "goals-2",
+    ""
+   ],
+   [
+    64,
+    3,
+    "Trailing `code` and snake_case, émigré! 100%",
+    "trailing-code-and-snake_case-émigré-100",
+    ""
+   ]
+  ],
+  "labels": {
+   "FR-1": "cpt-cf-billing-fr-real-cost"
+  },
+  "linked_definitions": [
+   [
+    "cpt-cf-billing-fr-linked",
+    48
+   ]
+  ],
+  "linked_documents": [
+   "docs/ADR/0001-pricing.md",
+   "docs/DESIGN.md",
+   "docs/no.md",
+   "docs/other.md",
+   "docs/x.md",
+   "other/a%20b.md"
+  ],
+  "links": [
+   [
+    12,
+    false,
+    "the design",
+    "./DESIGN.md#cost-model",
+    [
+     "docs/DESIGN.md",
+     "cost-model"
+    ]
+   ],
+   [
+    12,
+    false,
+    "a *nested [x]* label",
+    "../other/a%20b.md",
+    [
+     "other/a b.md",
+     ""
+    ]
+   ],
+   [
+    12,
+    true,
+    "logo",
+    "img/l.png",
+    [
+     "docs/img/l.png",
+     ""
+    ]
+   ],
+   [
+    13,
+    false,
+    "site",
+    "https://example.com/a.md",
+    null
+   ],
+   [
+    13,
+    false,
+    "up",
+    "/docs/README.txt#Top",
+    [
+     "docs/README.txt",
+     "Top"
+    ]
+   ],
+   [
+    13,
+    false,
+    "mail",
+    "mailto:a@example.com",
+    null
+   ],
+   [
+    27,
+    false,
+    "                            ",
+    "./ADR/0001-pricing.md",
+    [
+     "docs/ADR/0001-pricing.md",
+     ""
+    ]
+   ],
+   [
+    48,
+    false,
+    "                          ",
+    "./other.md",
+    [
+     "docs/other.md",
+     ""
+    ]
+   ],
+   [
+    14,
+    false,
+    "Design",
+    "./DESIGN.md",
+    [
+     "docs/DESIGN.md",
+     ""
+    ]
+   ],
+   [
+    14,
+    false,
+    "d",
+    "./DESIGN.md",
+    [
+     "docs/DESIGN.md",
+     ""
+    ]
+   ]
+  ],
+  "references": [
+   {
+    "done": false,
+    "id": "cpt-cf-billing-actor-owner",
+    "in_table": false,
+    "line": 24,
+    "owner": "cpt-cf-billing-fr-real-cost",
+    "task": false,
+    "text": "The system computes cost. It needs `cpt-cf-billing-actor-owner` and `cpt-cf-billing-fr-second`."
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-fr-second",
+    "in_table": false,
+    "line": 24,
+    "owner": "cpt-cf-billing-fr-real-cost",
+    "task": false,
+    "text": "The system computes cost. It needs `cpt-cf-billing-actor-owner` and `cpt-cf-billing-fr-second`."
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-component-pricer",
+    "in_table": false,
+    "line": 26,
+    "owner": "cpt-cf-billing-fr-real-cost",
+    "task": true,
+    "text": "- [ ] `p2` - `cpt-cf-billing-component-pricer`"
+   },
+   {
+    "done": true,
+    "id": "cpt-cf-billing-adr-pricing",
+    "in_table": false,
+    "line": 27,
+    "owner": "cpt-cf-billing-fr-real-cost",
+    "task": true,
+    "text": "- [x] - [`cpt-cf-billing-adr-pricing`](./ADR/0001-pricing.md)"
+   },
+   {
+    "done": false,
+    "id": "cpt-cf-billing-fr-in-tildes",
+    "in_table": false,
+    "line": 58,
+    "owner": null,
+    "task": false,
+    "text": "`cpt-cf-billing-fr-in-tildes`"
+   }
+  ],
+  "status": "draft",
+  "steps": [],
+  "title": "Billing — PRD",
+  "uses": [
+   [
+    20,
+    "FR-1",
+    "id of FR-1",
+    [],
+    null
+   ],
+   [
+    31,
+    "FR-1",
+    "id of FR-1",
+    [],
+    "cpt-cf-billing-fr-real-cost"
+   ],
+   [
+    33,
+    "FR-2",
+    "id of FR-2",
+    [],
+    null
+   ],
+   [
+    37,
+    "FR-2",
+    "id of FR-2",
+    [],
+    null
+   ],
+   [
+    41,
+    "NFR-10",
+    "id of NFR-10",
+    [],
+    null
+   ]
+  ]
+ },
+ "price.rs.txt": {
+  "malformed": [
+   [
+    13,
+    "// @cpt-begin:cpt-cf-billing-algo-price:p1"
+   ],
+   [
+    14,
+    "// @cpt-algo:Not-An-Id:p1"
+   ]
+  ],
+  "markers": [
+   {
+    "balanced": true,
+    "id": "cpt-cf-billing-dod-price",
+    "inst": null,
+    "kind": "dod",
+    "line_begin": 1,
+    "line_end": 1,
+    "phase": 1
+   },
+   {
+    "balanced": true,
+    "id": "cpt-cf-billing-algo-price",
+    "inst": null,
+    "kind": "algo",
+    "line_begin": 2,
+    "line_end": 2,
+    "phase": 2
+   },
+   {
+    "balanced": true,
+    "id": "cpt-cf-billing-flow-pay",
+    "inst": null,
+    "kind": "flow",
+    "line_begin": 2,
+    "line_end": 2,
+    "phase": 1
+   },
+   {
+    "balanced": true,
+    "id": "cpt-cf-billing-algo-price",
+    "inst": "read-rate",
+    "kind": "block",
+    "line_begin": 4,
+    "line_end": 7,
+    "phase": 1
+   },
+   {
+    "balanced": false,
+    "id": "cpt-cf-billing-algo-price",
+    "inst": "twice",
+    "kind": "block",
+    "line_begin": 8,
+    "line_end": 8,
+    "phase": 1
+   },
+   {
+    "balanced": true,
+    "id": "cpt-cf-billing-algo-price",
+    "inst": "twice",
+    "kind": "block",
+    "line_begin": 9,
+    "line_end": 10,
+    "phase": 1
+   },
+   {
+    "balanced": false,
+    "id": "cpt-cf-billing-algo-price",
+    "inst": "never-begun",
+    "kind": "block",
+    "line_begin": 11,
+    "line_end": 11,
+    "phase": 1
+   },
+   {
+    "balanced": true,
+    "id": "cpt-cf-billing-algo-price",
+    "inst": "one-line",
+    "kind": "block",
+    "line_begin": 16,
+    "line_end": 16,
+    "phase": 1
+   },
+   {
+    "balanced": false,
+    "id": "cpt-cf-billing-algo-price",
+    "inst": "never-ended",
+    "kind": "block",
+    "line_begin": 12,
+    "line_end": 12,
+    "phase": 2
+   }
+  ],
+  "mentions": {
+   "cpt-cf-billing-fr-real-cost": [
+    6
+   ],
+   "cpt-cf-billing-fr-second": [
+    6,
+    18
+   ]
+  }
+ }
+}
