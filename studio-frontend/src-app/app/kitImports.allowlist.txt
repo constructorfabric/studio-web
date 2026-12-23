@@ -3,4 +3,3 @@
 # requires. `<file> <package>  # <class>: <reason>`, the file relative to the
 # repository's root. A line no import needs fails, so the list only shrinks.
 
-studio-frontend/src-app/app/effects/editorSessionEffects.test.ts @constructor-studio/ide-shell                                                           # B: the session test reads the ide kit's frame protocol (both versions) off the frame's messages; a fake kit's channel means rewriting those assertions
