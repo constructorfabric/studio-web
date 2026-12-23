@@ -484,6 +484,13 @@ listed. You push your branch with Git as usual; Studio builds it in the
 environment's cluster. `project_build_status` answers the end of a build's
 log, which can quote a compiler's message about a line of code.
 
+Every answer also passes a check before it leaves (`safe_answers` below):
+what reads as code (a fenced block, a diff, a line of code), secrets and the
+middle of a long stack trace are taken out, the explanation stays, and a note
+tells the agent what went and that the code can be seen in the Glasshouse
+IDE. `ide_agent_ask` takes `sandbox: read-only` only, and an ask for whole
+files or the repository is refused before the IDE's agent starts.
+
 ## 4. When something is wrong
 
 | What you see | Why |
@@ -539,6 +546,7 @@ list is in ADR-0049 §6.
 | `authorization_server`: the issuer in the metadata | `STUDIO_OIDC_ISSUER` (the Helm chart sets it) | empty: no issuer is named, and a token is given by hand (Compose) |
 | `public_url`: the endpoint's base as seen from outside | `STUDIO_MCP_PUBLIC_URL` | the request's forwarded host and scheme |
 | `tool_calls_per_hour`: calls of a tool per person and hour, by the tool's name, in place of the limit its kit registers (`spec_check: 60`, `ide_agent_ask: 30`, ADR-0082) | | empty: each kit's limit (0: no limit) |
+| `safe_answers`: in the glasshouse edition, `off`, `count` (log what the check would take out, change nothing) or `enforce`; other editions ignore it | `STUDIO_MCP_SAFE_ANSWERS` | `count` |
 
 A realm imported before this change has no `studio-mcp` client: the realm
 file is read on Keycloak's first boot only. Create it from the definition in

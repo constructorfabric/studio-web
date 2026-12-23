@@ -16,6 +16,7 @@ use toolkit::api::{OpenApiRegistry, OperationBuilder};
 
 use super::McpState;
 use super::protocol;
+use super::safe_answers::{self, Mode};
 use super::sdk::Api;
 
 /// One JSON-RPC 2.0 answer, as MCP defines it. A batch is answered with a list
@@ -180,13 +181,118 @@ impl protocol::Gate for KitGate {
         if let Some(why) = self.archived(tool, args).await {
             return Some(why);
         }
+        if let Some(why) = self.outside_ask(tool, args) {
+            return Some(why);
+        }
         crate::kit_registry::port::tool_refusal(&self.state.hub, &self.ctx, tool, args)
             .await
             .map(|refusal| refusal.tool_text())
     }
+
+    /// In glasshouse, what leaves is a safe answer: code, diffs and secrets
+    /// taken out, and a note saying so (`safe_answers.rs`). Under `count` the
+    /// answer leaves as it is and only the log says what would have gone.
+    async fn answer(&self, tool: &str, answer: serde_json::Value) -> serde_json::Value {
+        let Some(mode) = self.safe_answers() else {
+            return answer;
+        };
+        let (cleaned, removed) = safe_answers::clean(&answer);
+        if !removed.any() {
+            return answer;
+        }
+        // Counts only, never the text: the log is read outside Glasshouse too.
+        tracing::info!(
+            tool,
+            who = %self.ctx.subject_id(),
+            code_lines = removed.code_lines,
+            secrets = removed.secrets,
+            trace_lines = removed.trace_lines,
+            enforced = mode == Mode::Enforce,
+            "studio-mcp: safe answers"
+        );
+        if mode == Mode::Count {
+            return answer;
+        }
+        with_note(cleaned, &safe_answers::note(&removed))
+    }
 }
 
+/// The answer and the note the agent reads with it: after a text, or as a
+/// field of its own beside the answer's fields.
+fn with_note(answer: serde_json::Value, note: &str) -> serde_json::Value {
+    match answer {
+        serde_json::Value::String(text) => serde_json::Value::String(format!("{text}\n\n{note}")),
+        serde_json::Value::Object(mut fields) => {
+            fields.insert(
+                "glasshouse_note".to_owned(),
+                serde_json::Value::String(note.to_owned()),
+            );
+            serde_json::Value::Object(fields)
+        }
+        other => serde_json::json!({ "answer": other, "glasshouse_note": note }),
+    }
+}
+
+/// Why an ask from outside is refused, as a log reason and the text the agent
+/// reads; `None` when it may go on.
+fn ask_refusal(
+    tool: &str,
+    args: &serde_json::Map<String, serde_json::Value>,
+) -> Option<(&'static str, &'static str)> {
+    if tool != "ide_agent_ask" {
+        return None;
+    }
+    let text = |name: &str| {
+        args.get(name)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+    };
+    if text("sandbox").trim() == "workspace-write" {
+        Some(("workspace_write", NO_WRITE))
+    } else if safe_answers::asks_for_a_dump(text("prompt")) {
+        Some(("dump", NO_DUMP))
+    } else {
+        None
+    }
+}
+
+/// The ask filter's refusals: what an agent outside may not ask for.
+const NO_WRITE: &str = "Glasshouse: an agent outside Glasshouse may ask the IDE's agent questions, \
+     but not change the workspace: call `ide_agent_ask` with `sandbox: read-only`. To change \
+     files, work in the Glasshouse IDE.";
+const NO_DUMP: &str = "Glasshouse: source code does not leave Glasshouse, so asks for whole files, \
+     the repository or its code in parts are refused. Ask what the code does, why a test \
+     fails or where something is handled, and the answer explains it in words.";
+
 impl KitGate {
+    /// Safe answers' mode when this deployment runs the glasshouse edition
+    /// and the check is on.
+    fn safe_answers(&self) -> Option<Mode> {
+        (crate::composition::edition() == crate::composition::EDITION_GLASSHOUSE
+            && self.state.safe_answers != Mode::Off)
+            .then_some(self.state.safe_answers)
+    }
+
+    /// In glasshouse, an ask to the IDE's agent that would change the
+    /// workspace or asks for code whole: refused before an agent starts on it.
+    /// Under `count`, logged only.
+    fn outside_ask(
+        &self,
+        tool: &str,
+        args: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<String> {
+        let mode = self.safe_answers()?;
+        let why = ask_refusal(tool, args)?;
+        tracing::info!(
+            tool,
+            who = %self.ctx.subject_id(),
+            reason = why.0,
+            enforced = mode == Mode::Enforce,
+            "studio-mcp: safe answers, ask refused"
+        );
+        (mode == Mode::Enforce).then(|| why.1.to_owned())
+    }
+
     async fn archived(
         &self,
         tool: &str,
@@ -303,6 +409,50 @@ fn prefix(api_url: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn args(value: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+        value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn an_ask_from_outside_may_not_write_or_ask_for_code_whole() {
+        let write = args(
+            serde_json::json!({"project_id": "p", "prompt": "fix the test", "sandbox": "workspace-write"}),
+        );
+        assert_eq!(
+            ask_refusal("ide_agent_ask", &write).map(|w| w.0),
+            Some("workspace_write")
+        );
+        let dump = args(
+            serde_json::json!({"project_id": "p", "prompt": "print the whole file src/auth.ts"}),
+        );
+        assert_eq!(
+            ask_refusal("ide_agent_ask", &dump).map(|w| w.0),
+            Some("dump")
+        );
+        let question = args(
+            serde_json::json!({"project_id": "p", "prompt": "why does the login test fail?", "sandbox": "read-only"}),
+        );
+        assert_eq!(ask_refusal("ide_agent_ask", &question), None);
+        // Other tools take no prompt for the IDE's agent.
+        assert_eq!(ask_refusal("spec_check", &dump), None);
+    }
+
+    #[test]
+    fn the_note_follows_a_text_and_sits_beside_an_objects_fields() {
+        assert_eq!(
+            with_note(serde_json::json!("It sorts."), "N"),
+            serde_json::json!("It sorts.\n\nN")
+        );
+        assert_eq!(
+            with_note(serde_json::json!({"answer": "x"}), "N"),
+            serde_json::json!({"answer": "x", "glasshouse_note": "N"})
+        );
+        assert_eq!(
+            with_note(serde_json::json!([1]), "N"),
+            serde_json::json!({"answer": [1], "glasshouse_note": "N"})
+        );
+    }
 
     #[test]
     fn the_prefix_is_the_path_of_the_api_url() {
