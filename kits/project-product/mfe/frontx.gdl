@@ -1,0 +1,40 @@
+# This micro-frontend's passport (see tests-mfe/frontx.gdl for what each field is).
+#
+# The Product kit: Project › Product and Project › Components, one entry
+# switched on the shell's section. Both are the `project-product` kit (Product, ADR-0071 step 5)'s:
+# Components (the project's inventory) moved there from `components`
+# (ADR-0071 §6, step 4); the catalogue stays the `components` kit's. The
+# package sits in the kit's folder (`kits/project-product/mfe`). Its second
+# entry is the kit's block on Project › Overview, "What the product is".
+#
+# The Gears matcher kit's screens (Project › Gear match, Organization › Gears
+# matcher) were a third entry here; they are that kit's own MFE now,
+# kits/gears-matcher/mfe (gears-matcher-mfe).
+gdl_version = "1.5"
+
+mfe(
+    name = "@constructor-studio/product-mfe",
+    version = "0.2.0-alpha.0",
+
+    # The backend gears its screens call, by gear id.
+    requires = [
+        "account-management",
+        "studio-artifact-ingest",
+        "studio-components-catalog",
+        "studio-connector",
+        "studio-documents",
+        "studio-environments",
+        "studio-product",
+        "studio-spec-mapping",
+        "studio-tasks",
+    ],
+
+    screens = ["Product", "Components"],
+    mounts = ["/product", "/project-components"],
+
+    frontx = "0.2.0-alpha.15",
+
+    roles = [],
+
+    preview = ["/product", "/project-components"],
+)

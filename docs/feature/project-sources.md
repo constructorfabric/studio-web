@@ -11,6 +11,8 @@ owner: studio-team
 
 - [ ] `p1` - `cpt-studio-feature-project-sources`
 
+See [ADR-0097](../adr/0097-pull-requests-and-ci-cd-on-gitea.md) for Gitea pull request activity (#1136).
+
 ## Table of Contents
 
 <!-- toc -->
@@ -310,7 +312,7 @@ extensions, the shell's overlay frame and connections-mfe.
 5. [ ] - `p1` - `API: GET /cf/studio-artifact-ingest/v1/source-activity?scope={project} (pull requests and commits per repository)` - `inst-5`
 6. [ ] - `p1` - `API: GET /cf/studio-documents/v1/specs-per-source?scope={project} (specs per repository)` - `inst-6`
 7. [ ] - `p1` - `API: GET /cf/studio-documents/v1/workspaces/{workspace}/projects/{project}/documents?limit=200&offset={read so far} (the project's Studio documents, every page)` - `inst-7`
-8. [ ] - `p1` - **IF** the config or the repository nodes cannot be read - `inst-8`
+8. [ ] - `p1` - **IF** the config or the repository nodes cannot be read, other than because the sync is not here (its kit does not apply, or its gear does not run) - `inst-8`
    1. [ ] - `p1` - **RETURN** the section says so - `inst-9`
 9. [ ] - `p1` - Run `cpt-studiofrontend-algo-project-sources-rows` and `cpt-studiofrontend-algo-project-sources-footer` - `inst-10`
 10. [ ] - `p1` - Member searches; the rows whose name or path holds the text stay, and the footer does not change - `inst-11`
@@ -406,7 +408,7 @@ so it is found the next time the project screen reads the project.
 
 - [x] `p2` - **ID**: `cpt-studiofrontend-algo-project-sources-rows`
 
-**Input**: the project's sources; its repository nodes; the organization's connections, the activity, the specs per repository and the project's own Studio documents, each read or not; the import's lines for the project
+**Input**: the project's sources; its repository nodes; the organization's connections, the activity, the specs per repository and the project's own Studio documents, each read or not; the import's lines for the project; whether the sync is here
 
 **Output**: one row per source, in the config's order, and the Uploaded files row after them
 
@@ -418,8 +420,8 @@ so it is found the next time the project screen reads the project.
    4. [x] - `p1` - Name it by the last segment of its path; keep the path and the clone URL, and the config's `branch` when it has one - `inst-5`
    5. [x] - `p1` - **IF** the specs could not be read, the documents gear does not know the files (`files_known` false), or the source has no node, its specs are missing; **ELSE** they are the count listed for its node, 0 when the node is not listed - `inst-6`
    6. [x] - `p1` - **IF** the activity could not be read or the source has no node, its pull requests and commits are missing; **ELSE** they are its node's, none on every day of the window when the node is not listed - `inst-7`
-   7. [x] - `p1` - Take its last sync: Not connected **IF** the connections were read and its connection is not among them; **ELSE** unavailable **IF** its provider cannot sync (`cpt-studiofrontend-dod-project-artifacts-syncable-providers`); **ELSE** the node's `synced_at` **IF** it has one; **ELSE** Not synced - `inst-8`
-   8. [x] - `p1` - Take the sync this tab follows, from the import's line of the same path: in flight **IF** it is queued or running, with whether a cancel is pending and whether it can be cancelled; stopped **IF** it failed, was cancelled or was lost, with its reason and whether its run can be retried; none otherwise - `inst-9`
+   7. [x] - `p1` - Take its last sync: Not connected **IF** the connections were read and its connection is not among them; **ELSE** none **IF** the sync is not here; **ELSE** unavailable **IF** its provider cannot sync (`cpt-studiofrontend-dod-project-artifacts-syncable-providers`); **ELSE** the node's `synced_at` **IF** it has one; **ELSE** Not synced - `inst-8`
+   8. [x] - `p1` - Take the sync this tab follows, from the import's line of the same path: in flight **IF** it is queued or running, with whether a cancel is pending and whether it can be cancelled; stopped **IF** it failed, was cancelled or was lost, with its reason and whether its run can be retried; none otherwise, and none **IF** the sync is not here - `inst-9`
 2. [x] - `p1` - **RETURN** the rows, and after them the Uploaded files row **IF** the project's own Studio documents were read and there is one: their number as its specs, the newest `created_at` as its last sync - `inst-10`
 
 ### Count the Sources footer
@@ -446,7 +448,7 @@ so it is found the next time the project screen reads the project.
 **Output**: the menu's items in order, each with what it does, or disabled with the reason
 
 **Steps**:
-1. [x] - `p1` - Take the sync item - `inst-1`
+1. [x] - `p1` - Take the sync item, none at all **IF** the sync is not here - `inst-1`
    1. [x] - `p1` - **IF** the sync is in flight: Cancel sync; disabled with "Cancelling…" while a cancel is pending, and with "The sync is being requested" while the gear has not given it a run - `inst-2`
    2. [x] - `p1` - **ELSE IF** the row reads Not connected: Sync now, disabled with "Its connection is gone" - `inst-3`
    3. [x] - `p1` - **ELSE IF** its provider cannot sync: Sync now, disabled with `Sync isn't available for {provider} yet` - `inst-4`
@@ -693,7 +695,8 @@ recent failures.
 
 The dialog records the project's attempt before it writes. Otherwise a project
 with no artifacts would meet the first import's conditions the moment its new
-sources arrive, and the screen would sync every source and move to Artifacts.
+sources arrive, and the screen would sync every source and move to the tab that
+claims the first import (Artifacts).
 
 Waiting for the gear's syncs in flight is what keeps a second tab from asking
 again: a tab that opens the project after another has asked finds that run,
@@ -762,6 +765,10 @@ queued or running, Cancelling… once a cancel is asked for and the gear has not
 recorded it, and Last attempt failed or Last attempt cancelled, with the reason
 as the line's title, once it stopped; nothing otherwise. A lost sync, one the
 gear stopped answering for, reads Last attempt failed, as Artifacts shows it.
+
+Where the sync is not here (its kit does not apply, or its gear does not run),
+a connected source **MUST** show neither line, its menu **MUST NOT** offer a
+sync, and the footer **MUST NOT** count it as never synced or say all synced.
 
 The phase, the counts and the gear's summary that the import's lines hold
 (`cpt-studiofrontend-dod-project-artifacts-run-control`) are not shown in the
@@ -923,9 +930,12 @@ hide its title, so the menu gives it back; Base UI still does not activate the
 item. Sync now carries the design's refresh icon and Open in its external-link
 icon. The table (#688) puts the menu in its Actions column,
 and the row's Specs number calls what Open specs calls. The Uploaded files row's
-menu holds Open uploaded documents, which moves to Artifacts, where they come
-first, and Disconnect, disabled; its Specs number does what Open uploaded
-documents does (#693).
+menu holds Open uploaded documents, which opens the project tab whose kit
+claims the uploads in its manifest (`presentation.landing`: `uploads`; Git
+collaboration's Artifacts, where they come first), and Disconnect, disabled;
+its Specs number does what Open uploaded documents does (#693). The frame
+names no kit's tab: with no tab claiming the uploads, as with that kit off,
+the item is left out and the number is plain.
 
 **Implements**:
 - `cpt-studiofrontend-flow-project-sources-row-menu`
@@ -993,7 +1003,7 @@ shown.
 
 **Touches**:
 - Event: `mfe/artifacts/cancel-refused`, `mfe/artifacts/retry-refused`
-- Entities: `artifactEffects`, `useSyncRefusals`, `SourcesSection`, `useNotify` (mfe-shared)
+- Entities: `syncEffects` (mfe-shared `artifacts/sync`), `useSyncRefusals`, `SourcesSection`, `useNotify` (mfe-shared)
 
 ### Open specs shows Specs searched by the source's path
 
@@ -1005,11 +1015,11 @@ The system **MUST** offer Open specs from this source on every source's row, and
 Specs section.
 
 By the path, not the name, as `project-specs.md` decides. It is on every row, a
-source with no specs included: the list then shows there are none. The shell
-writes the section into the address without a history entry, and the MFE takes it from
-there, as with the first import's move to Artifacts
-(`cpt-studiofrontend-flow-shell-levels-section`), so Back does not return to
-Sources. Accepted: the shell gives the MFE no other way to change the section.
+source with no specs included: the list then shows there are none. Specs is the
+Specs kit's tab, another realm (#1201): the path goes through the shared query
+cache (project-specs-shared `documents/specs-handoff`), which the tab reads on mount, and
+the frame opens the tab with the shell's `screen.open`, as it opens the tab a
+kit claims the first import for.
 Nothing shows the filter until the Specs list does (#692).
 
 **Implements**:
@@ -1017,7 +1027,7 @@ Nothing shows the filter until the Specs list does (#692).
 - `cpt-studiofrontend-flow-project-specs-from-source`
 
 **Touches**:
-- Entities: `useSourceRowActions`, `specsFilterSlice` (`showSourceSpecs`), `announceSection`
+- Entities: `useSourceRowActions`, `handOffSourceSpecs` (project-specs-shared `documents/specs-handoff`), `openScreen`
 
 ### The repository's page opens from its clone URL
 
@@ -1141,6 +1151,6 @@ The table (#688):
 Uploaded files (#693):
 
 - [ ] Once the project has a Studio document of its own, the table ends with an Uploaded files row: an upload tile, "Files added to this project", Role `—`, the number of documents as its Specs, Pull requests "Not applicable", Commits `—`, and the newest document's creation as its Last sync.
-- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled.
+- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled. With Git collaboration off, the menu has no Open uploaded documents and the number opens nothing.
 - [ ] Searching "upload" keeps the row; a search for a repository's path leaves it out.
 - [ ] A document of the workspace, which the project also lists, is not counted in the row.

@@ -378,6 +378,42 @@ pub fn render(input: &GdlInput<'_>) -> String {
             })
             .collect::<Vec<_>>(),
     );
+    // The gears it runs beside Studio (ADR-0077 §3): `kit_gear(...)`.
+    a.list_if_any(
+        "run_gears",
+        &c.run_gears
+            .iter()
+            .map(|g| {
+                let tools: Vec<String> = g
+                    .mcp_tools
+                    .iter()
+                    .map(|t| {
+                        call(
+                            "kit_gear_tool",
+                            &[("name", some_str(&t.name)), ("route", some_str(&t.route))],
+                        )
+                    })
+                    .collect();
+                call(
+                    "kit_gear",
+                    &[
+                        ("gear", some_str(&g.gear)),
+                        ("package", some_str(&g.package.name)),
+                        ("version", some_str(&g.package.version)),
+                        ("image", some_str(&g.image)),
+                        ("routes", non_empty(&g.routes)),
+                        (
+                            "mcp_tools",
+                            (!tools.is_empty()).then(|| format!("[{}]", tools.join(", "))),
+                        ),
+                        ("memory_mb", Some(g.resources.memory_mb.to_string())),
+                        ("cpu_m", Some(g.resources.cpu_m.to_string())),
+                        ("database", g.database.then(|| "True".to_owned())),
+                    ],
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
 
     // permissions(...), one list per line.
     let p = &c.permissions;

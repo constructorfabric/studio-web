@@ -17,7 +17,7 @@ use uuid::Uuid;
 use studio_kit_ports::git::PushedSource;
 pub use studio_kit_ports::git::SyncUpstream as Upstream;
 
-use crate::ingest::IngestPayload;
+use crate::artifact_ingest::IngestPayload;
 
 /// The syncs a push asks for: one per source of the project that names the
 /// pushed repository through a connection the member can see and the

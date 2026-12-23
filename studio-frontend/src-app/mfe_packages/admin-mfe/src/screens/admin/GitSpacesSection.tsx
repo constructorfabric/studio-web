@@ -10,6 +10,11 @@
  *
  * A platform administrator's alone: the tab is offered to nobody else, and
  * the gear refuses the reads to anybody else; the section shows the refusal.
+ *
+ * Below the installation Git's settings is an anchor (`admin.git-spaces.content`)
+ * a kit draws its own section into (the runners organizations' CI runs on);
+ * once the list is read again after a change, the anchor's `revision` tells it
+ * to read again too.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -18,6 +23,7 @@ import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, Checkbox, Input, type DataGridTableColumn } from '@gears-frontx/ui-kit';
 import {
   AccountsApiService,
+  KitContentSlot,
   TENANT_TYPES,
   type GitSpaceRequestDto,
   type GitSpaceSettingsDto,
@@ -231,6 +237,8 @@ export function GitSpacesSection() {
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [tick, setTick] = useState(0);
+  /** The read the list is from: the anchor's revision, so a kit's section below reads again once the list did. */
+  const [readTick, setReadTick] = useState(0);
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 
   useEffect(() => {
@@ -250,6 +258,7 @@ export function GitSpacesSection() {
           )
         );
         setReadError(null);
+        setReadTick(tick);
       },
       (e: unknown) => {
         if (!live) return;
@@ -352,6 +361,8 @@ export function GitSpacesSection() {
           )}
         </CardContent>
       </Card>
+      {/* What a kit says of the Git spaces (the runners their CI runs on): drawn by the kit, so the screen names none. */}
+      {settings && <KitContentSlot name="admin.git-spaces.content" revision={readTick} />}
       <Card data-git-space-table>
         <CardContent className={styles.cardBody}>
           {rows === null ? (

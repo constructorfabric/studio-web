@@ -280,11 +280,11 @@ Every IDE capability is hung on a published Theia contribution point so Theia ca
 | Access config | The organization's access model (`tenant` or `roles`) and grants, tenant metadata `cf.studio.access.config.v1` | [`access_config.rs`](../../studio-backend/src/access_config.rs) |
 | User, Login, Membership, Alias, Invitation | The canonical person and what binds to it | [`user_profile/migrations.rs`](../../studio-backend/src/user_profile/migrations.rs) |
 | Connection | A provider, label, base URL, scope and owner tenant with a credstore reference | [`connectors/`](../../studio-backend/src/connectors/) |
-| Document type, Stage, Capability | The document catalogue | [`documents/migrations.rs`](../../studio-backend/src/documents/migrations.rs) |
-| Document, Analysis, Binding | Authored documents, their quality verdicts, and repository files bound to types | [`documents/migrations.rs`](../../studio-backend/src/documents/migrations.rs) |
+| Document type, Stage, Capability | The document catalogue | [`documents/migrations.rs`](../../kits/project-specs/backend/src/documents/migrations.rs) |
+| Document, Analysis, Binding | Authored documents, their quality verdicts, and repository files bound to types | [`documents/migrations.rs`](../../kits/project-specs/backend/src/documents/migrations.rs) |
 | Artifact node | Issue, pull request, commit, comment, file or author as `gts.cf.studio.artifact.*` | [`studio-backend/gts/artifact/`](../../studio-backend/gts/artifact/) |
-| Gear, Crate version | Catalogue nodes joined by `has_version` | [`catalog_graph/gts.rs`](../../studio-backend/src/catalog_graph/gts.rs) |
-| Project gear repository, Project product | What a project builds: its gear repository and the product composed from gears, in the same graph | [`catalog_graph/gts.rs`](../../studio-backend/src/catalog_graph/gts.rs) |
+| Gear, Crate version | Catalogue nodes joined by `has_version` | [`catalog-graph/src/gts.rs`](../../kits/shared/catalog-graph/src/gts.rs) |
+| Project gear repository, Project product | What a project builds: its gear repository and the product composed from gears, in the same graph | [`catalog-graph/src/gts.rs`](../../kits/shared/catalog-graph/src/gts.rs) |
 | Model, Object type | The domain model in the graph | [`domain_model/`](../../studio-backend/src/domain_model/) |
 | Kit installation | A project's desired kit and its materializations | [`kit_registry/`](../../studio-backend/src/kit_registry/) |
 | Run, Schedule, Event | Background work, its timing and its announcements | [`tasks/`](../../studio-backend/src/tasks/), [`scheduler/`](../../studio-backend/src/scheduler/), [`studio_events/`](../../studio-backend/src/studio_events/) |
@@ -477,7 +477,7 @@ An organization's opinion of what a document contains, and whether it is complet
 
 ##### Responsibility scope
 
-`studio-backend/src/documents/`: document types, stages and capabilities per organization and workspace; documents with validation and questionnaire composition (`intake.rs`); repository document bindings with classification (`classify.rs`) and validation (`validate.rs`) against the built-in templates; spec rows and the spec pipeline; stage status. Routes under `/studio-documents/v1`.
+`kits/project-specs/backend/src/documents/` (the Specs kit's crate): document types, stages and capabilities per organization and workspace; documents with validation and questionnaire composition (`intake.rs`); repository document bindings with classification (`classify.rs`) and validation (`validate.rs`) against the built-in templates; spec rows and the spec pipeline; stage status. Routes under `/studio-documents/v1`.
 
 ##### Responsibility boundaries
 
@@ -525,7 +525,7 @@ A repository's meaning is spread over the provider API and the checkout; one typ
 
 ##### Responsibility scope
 
-`studio-backend/src/artifact_ingest/`: sync issues, pull requests and files into `gts.cf.studio.artifact.*` nodes with deterministic ids; serve `/studio-artifact-ingest/v1/{nodes,edges,files,activity,source-activity,quality,search,sync,reconcile}`; a sync is polled as a `studio-tasks` run. Keeps the `studio_artifact_index` mirror of the graph for scoped listings. Files come from the session checkout, an opt-in shallow clone, or the connector tree API, in that order.
+`kits/project-git/backend/src/artifact_ingest/`: sync issues, pull requests and files into `gts.cf.studio.artifact.*` nodes with deterministic ids; serve `/studio-artifact-ingest/v1/{nodes,edges,files,activity,source-activity,quality,search,sync,reconcile}`; a sync is polled as a `studio-tasks` run. Keeps the `studio_artifact_index` mirror of the graph for scoped listings. Files come from the session checkout, an opt-in shallow clone, or the connector tree API, in that order.
 
 ##### Responsibility boundaries
 
@@ -572,7 +572,7 @@ Design: [studio-components-catalog](studio-components-catalog.md)
 
 ##### Responsibility scope
 
-`studio-backend/src/components_catalog/`: crates.io sync (`cratesio.rs`, `sync_task.rs`), components, versions, types, field schemas, profiles and activity; what the Gearbox engine knows about each gear, read through `cpt-studio-component-product`'s port; the components, profiles, code dependencies and engine completion `cpt-studio-component-spec-mapping` matches against, through `port::ComponentCatalog`; the roadmap board (`roadmap.rs`), served to `cpt-studio-component-reports` through `port::RoadmapCatalog`. Routes under `/studio-components-catalog/v1`.
+`kits/components/backend/src/components_catalog/`: crates.io sync (`cratesio.rs`, `sync_task.rs`), components, versions, types, field schemas, profiles and activity; what the Gearbox engine knows about each gear, read through `cpt-studio-component-product`'s port; the components, profiles, code dependencies and engine completion `cpt-studio-component-spec-mapping` matches against, through `port::ComponentCatalog`; the roadmap board (`roadmap.rs`), served to `cpt-studio-component-reports` through `port::RoadmapCatalog`. Routes under `/studio-components-catalog/v1`.
 
 ##### Responsibility boundaries
 
@@ -601,7 +601,7 @@ The catalogue says what gears exist; a project needs a record of what it builds 
 
 ##### Responsibility scope
 
-`studio-backend/src/product/`: a project's gear repository and product (`service.rs`, `project_gear_repo` and `project_product` nodes in the catalogue graph); repository creation and scaffolding (`scaffold.rs`, `skeleton.rs`); the Gearbox engine (`gearbox.rs`, off unless `STUDIO_GEARBOX_WORKDIR` is set): previews, completion, extension points, the engine catalogue and the corpus relay; `port::engine` and `port::ProjectProducts` for the catalogue. Routes under `/studio-product/v1`, with three deprecated aliases under `/studio-components-catalog/v1/gearbox`.
+`kits/project-product/backend/src/product/` (the Project product kit's crate): a project's gear repository and product (`service.rs`, `project_gear_repo` and `project_product` nodes in the catalogue graph); repository creation and scaffolding (`scaffold.rs`, `skeleton.rs`); the Gearbox engine (`gearbox.rs`, off unless `STUDIO_GEARBOX_WORKDIR` is set): previews, completion, extension points, the engine catalogue and the corpus relay; `port::engine` and `port::ProjectProducts` for the catalogue. Routes under `/studio-product/v1`, with three deprecated aliases under `/studio-components-catalog/v1/gearbox`.
 
 ##### Responsibility boundaries
 
@@ -1600,7 +1600,7 @@ Stability is `unstable` except where an ADR fixes the contract (`studio-events`,
 
 - **Contracts**: [`docs/theia-bridge-contract-v1.md` §6](../theia-bridge-contract-v1.md#6-portal--ide-browser-channel-postmessage)
 - **Technology**: `window.postMessage` between the portal and the embedded IDE, origin-checked on both ends and never posted to `*`; the IDE accepts only `window.parent`. Portal → IDE: `studio.init`, `studio.theme`, `studio.token`, `studio.openInEditor`, `studio.openGraph`, `studio.openDocument`, `studio.openProduct`, `studio.openGear`, `studio.notify`. IDE → portal: `studio.status`, `studio.documentSaved`, `studio.openComponent`.
-- **Location**: [`theia/studio/src/browser/portal-bridge-contribution.ts`](../../theia/studio/src/browser/portal-bridge-contribution.ts) (the IDE), [`studio-frontend/src-app/kits/ide/frameBridge.ts`](../../studio-frontend/src-app/kits/ide/frameBridge.ts) (the portal)
+- **Location**: [`theia/studio/src/browser/portal-bridge-contribution.ts`](../../theia/studio/src/browser/portal-bridge-contribution.ts) (the IDE), [`kits/ide/shell/src/frameBridge.ts`](../../kits/ide/shell/src/frameBridge.ts) (the portal, the ide kit's shell module)
 - **Proposed** (ADR-0093): with the IDE mounted in the portal's document, the protocol's v2 messages (`ide.*`, `frame.v2` in `ide-bridge/protocol.json`), not the v1 `studio.*` names above, become calls (portal → IDE) and events (IDE → portal) on the mounted IDE's handle; the frame and `postMessage` stay for Theia sessions on another origin and as the fallback. VS Code stays framed but without this channel: the portal reaches it through the backend's control calls and studio-events (ADR-0080 §4).
 
 - [x] `p2` - **ID**: `cpt-studio-interface-session-control`

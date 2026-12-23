@@ -3,11 +3,10 @@
  *
  * What the old prototype let a person find, gathered in one box: its path-bar
  * picker searched the workspaces and their projects by name (`App.tsx`,
- * "Search…"); the artifact graph's own search (`POST
- * /studio-artifact-ingest/v1/search`, semantic when embeddings exist, else
- * lexical) finds the files, issues and pull requests the projects' sources
- * hold. A place is matched here, in the browser — the lists are the
- * organization's own and small; the graph is searched by the server.
+ * "Search…"); the kits whose search the core's port asks (`GET
+ * /studio-user/v1/me/search`) find what the projects' sources hold. A place
+ * is matched here, in the browser — the lists are the organization's own and
+ * small; the kits search on the server.
  */
 
 /** A workspace or a project of the organization in scope. */
@@ -51,37 +50,39 @@ export function matchPlaces(query: string, places: readonly Place[], limit = 12)
     .map((entry) => entry.place);
 }
 
-/** `ArtifactNodeDto` as the search answers it (its text removed). */
-export interface ArtifactNode {
-  type_id: string;
-  instance_id: string;
-  value: {
-    path?: string;
-    title?: string;
-    number?: number;
-    full_path?: string;
-    login?: string;
-    url?: string;
-    project_id?: string;
-    workspace_id?: string;
-    short_sha?: string;
-  };
+/**
+ * One thing a kit's search found, as the core's search port answers it
+ * (`GET /studio-user/v1/me/search`, `FoundHitDto`). Its `kind` is the port's
+ * word (`repository`, `file`, `issue`, `pull_request`, `commit`,
+ * `comment`, `person`); any other reads as something found.
+ */
+export interface FoundHitDto {
+  provider: string;
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  url?: string | null;
+  project_id?: string | null;
+  workspace_id?: string | null;
+  path?: string | null;
 }
 
-const KINDS: Record<string, ArtifactHit['kind']> = {
-  'gts.cf.studio.artifact.repo.v1~': 'repo',
-  'gts.cf.studio.artifact.file.v1~': 'file',
-  'gts.cf.studio.artifact.issue.v1~': 'issue',
-  'gts.cf.studio.artifact.pull_request.v1~': 'pullRequest',
-  'gts.cf.studio.artifact.commit.v1~': 'commit',
-  'gts.cf.studio.artifact.comment.v1~': 'comment',
-  'gts.cf.studio.artifact.user.v1~': 'user',
-};
+/** What the kits' searches found, and which providers apply to the organization. */
+export interface SearchFound {
+  items: FoundHitDto[];
+  total: number;
+  /** None: no kit here searches, and Search shows its places only. */
+  providers: string[];
+  /** The providers that could not be read, each with why. */
+  unread: string[];
+}
 
-/** One thing the graph found, and how it opens. */
+/** One thing a kit found, and how it opens. */
 export interface ArtifactHit {
   id: string;
-  kind: 'repo' | 'file' | 'issue' | 'pullRequest' | 'commit' | 'comment' | 'user' | 'other';
+  /** The port's word for what it is. */
+  kind: string;
   title: string;
   /** A file's path, an issue's number… what tells two hits apart. */
   detail: string;
@@ -111,33 +112,18 @@ export function plainTitle(text: string): string {
     .trim();
 }
 
-export function artifactHit(node: ArtifactNode, scope: { workspaceId: string | null }): ArtifactHit {
-  const kind = KINDS[node.type_id] ?? 'other';
-  const v = node.value;
-  const path = kind === 'file' && v.path ? v.path : null;
-  const title = plainTitle(
-    kind === 'file'
-      ? (v.path?.split('/').pop() ?? v.path ?? '')
-      : kind === 'repo'
-        ? (v.full_path ?? '')
-        : kind === 'user'
-          ? (v.login ?? v.title ?? '')
-          : kind === 'commit'
-            ? `${v.short_sha ?? ''} ${v.title ?? ''}`.trim()
-            : v.number != null
-              ? `#${v.number} ${v.title ?? ''}`.trim()
-              : (v.title ?? '')
-  );
-  const detail = kind === 'file' ? (v.path ?? '') : kind === 'repo' ? '' : (v.full_path ?? '');
-  const projectId = v.project_id || null;
-  const workspaceId = v.workspace_id || null;
-  const url = v.url || null;
+export function artifactHit(found: FoundHitDto, scope: { workspaceId: string | null }): ArtifactHit {
+  const path = found.path || null;
+  const projectId = found.project_id || null;
+  const workspaceId = found.workspace_id || null;
+  const url = found.url || null;
   let opens: ArtifactHit['opens'] = url ? 'link' : 'none';
   if (path && projectId) {
     opens = workspaceId && workspaceId === scope.workspaceId ? 'editor' : workspaceId ? 'project' : opens;
   }
-  return { id: node.instance_id, kind, title: title || node.instance_id, detail, url, projectId, workspaceId, path, opens };
+  const title = plainTitle(found.title);
+  return { id: found.id, kind: found.kind, title: title || found.id, detail: found.detail, url, projectId, workspaceId, path, opens };
 }
 
-/** The shortest query sent to the graph: one letter matches everything. */
+/** The shortest query sent to the kits: one letter matches everything (the port's `MIN_TEXT_CHARS`). */
 export const MIN_ARTIFACT_QUERY = 2;

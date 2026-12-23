@@ -6,7 +6,7 @@
       "values": {
         "fragment": "learner-app",
         "host": "studio-glasshouse.cfabric.org",
-        "upstreamOrigin": "https://dev-constructor.dev"
+        "upstreamOrigin": "https://dev.example.com"
       }
     }
   ]

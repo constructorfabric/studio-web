@@ -478,12 +478,12 @@ mod tests {
     #[test]
     fn webhook_reports_the_channel_from_the_url() {
         let url = reqwest::Url::parse(
-            "https://org.zulipchat.com/api/v1/external/slack_incoming?api_key=k&stream=releases",
+            "https://org.zulipchat.com/api/v1/external/slack_incoming?api_key=k&stream=announcements",
         )
         .unwrap();
         assert_eq!(
             ZulipWebhookDriver::channel_of(&url).as_deref(),
-            Some("releases")
+            Some("announcements")
         );
         let no_stream = reqwest::Url::parse(
             "https://org.zulipchat.com/api/v1/external/slack_incoming?api_key=k",

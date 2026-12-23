@@ -170,27 +170,30 @@ async fn an_import_cannot_replace_trusted_gear_requirements() {
 
 #[tokio::test]
 async fn an_open_gear_type_can_be_written_after_uninstall_without_reinstalling_its_kit() {
+    use crate::kit_registry::testing::{NOTES, NOTES_GEAR, fake_kits};
+    // A fixture kit's gear declares a type its kit claims.
+    let _kits = fake_kits();
     let service = Arc::new(DomainModelService::new(Arc::new(
         InMemoryDomainStore::default(),
     )));
     let port = Objects(service.clone());
     let open = TypeNeed {
-        declared_by: "studio-artifact-ingest".into(),
-        id: "work-item".into(),
-        name: "Work Item".into(),
+        declared_by: NOTES_GEAR.into(),
+        id: "fx-note".into(),
+        name: "Note".into(),
         extends: Some("managed-object".into()),
         fields: vec![("sync_marker".into(), "string".into(), String::new())],
         ..Default::default()
     };
     port.ensure_type(&ctx(), &open).await.unwrap();
     let overlay =
-        serde_json::from_value(json!({"types":[{"name":"work-item", "id":"work-item"}]})).unwrap();
+        serde_json::from_value(json!({"types":[{"name":"fx-note", "id":"fx-note"}]})).unwrap();
     service
-        .sync_kit_model(&ctx(), "project-git", "1", Some(&overlay))
+        .sync_kit_model(&ctx(), NOTES, "1", Some(&overlay))
         .await
         .unwrap();
     service
-        .sync_kit_model(&ctx(), "project-git", "1", None)
+        .sync_kit_model(&ctx(), NOTES, "1", None)
         .await
         .unwrap();
     port.ensure_type(&ctx(), &open).await.unwrap();
@@ -199,10 +202,10 @@ async fn an_open_gear_type_can_be_written_after_uninstall_without_reinstalling_i
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["id"] == "work-item")
+        .find(|e| e["id"] == "fx-note")
         .unwrap();
     assert_eq!(entity["meta"]["origin"], "gear");
-    assert_eq!(entity["meta"]["kit"], "project-git");
+    assert_eq!(entity["meta"]["kit"], NOTES);
     assert!(entity["meta"].get("held_by").is_none());
     // The kit claims it (ADR-0071 §3): the kits' reconciliation sees the
     // kit, and where it does not apply leaves the type dormant.
@@ -213,10 +216,10 @@ async fn an_open_gear_type_can_be_written_after_uninstall_without_reinstalling_i
             .unwrap()
             .keys()
             .collect::<Vec<_>>(),
-        ["project-git"]
+        [NOTES]
     );
     service
-        .sync_kit_model(&ctx(), "project-git", "", None)
+        .sync_kit_model(&ctx(), NOTES, "", None)
         .await
         .unwrap();
     let doc = service.ontology_document(&ctx()).await.unwrap();
@@ -224,13 +227,13 @@ async fn an_open_gear_type_can_be_written_after_uninstall_without_reinstalling_i
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["id"] == "work-item")
+        .find(|e| e["id"] == "fx-note")
         .unwrap();
-    assert_eq!(entity["meta"]["left_by"]["kit"], "project-git");
+    assert_eq!(entity["meta"]["left_by"]["kit"], NOTES);
     assert!(service.kit_models(&ctx()).await.unwrap().is_empty());
     port.put_objects(
         &ctx(),
-        "work-item",
+        "fx-note",
         vec![OwnedObject {
             id: "source-1".into(),
             scope: String::new(),

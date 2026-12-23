@@ -51,7 +51,17 @@ snapshot: [learn-demo.md](learn-demo.md) "Vendor snapshot".
   builder -f studio-backend/Dockerfile`), pushed and named by digest.
 - Write down the current revision: `helm --kube-context webstudio -n studio-test history studio --max 1`.
 
-## 1. Gitea (independent of the upgrade; can go first)
+## 1. Gitea: with "3. Deploy Infrastructure", once step 2 has run
+
+Studio Delivery, `Deploy existing images`, deployment type
+`Infrastructure`, environment `test`, edition `glasshouse`, `infra_tag` the
+current `infra-v*`: after Keycloak it installs or upgrades Gitea and keeps
+its Secret (docs/deploy/editions.md, "Gitea, with the infrastructure"). It
+runs after step 2 (the infrastructure deploy refuses an edition the release
+does not run), and again with every infrastructure deploy; each run adopts
+the Gitea that is there and changes nothing that is already right.
+
+By hand, with an administrator's context, the same script does the same:
 
 ```sh
 bash scripts/glasshouse/test-gitea.sh up --dry-run   # manifests + server-side dry run
@@ -59,16 +69,27 @@ bash scripts/glasshouse/test-gitea.sh up             # apply, wait, admin, org `
 bash scripts/glasshouse/test-gitea.sh status
 ```
 
+(`GITEA_ENVIRONMENT=dev` for DEV's namespace and host.) After a hand `up`
+that changed the Secret, restart the backend:
+`kubectl --context webstudio -n studio-test rollout restart deploy/studio-studio-web-backend`.
+
 - At `https://studio-test.cfabric.org/gitea/` (a path on TEST's host: no DNS
   needed). An nginx sidecar strips `/gitea` (Gitea cannot serve a sub-path
   itself; Traefik here has no Middleware). Until the Ingress exists, that path
   answers 200 with the portal's index.html, so the script checks Gitea's own
   `/api/healthz` body, not the status.
-- Small: 110m / 272Mi asked, 1.2 CPU / 1088Mi at most, a 10Gi
-  `cinder-postgres` claim (SQLite inside). Fits the LimitRange and the quota.
+- Small: 110m / 272Mi asked, 1.2 CPU / 1088Mi at most (the init container
+  asks no more than the Gitea container), a 10Gi `cinder-postgres` claim
+  (SQLite inside). Fits the LimitRange and the quota.
 - The administrator `glasshouse-admin`, its password and Studio's token live
   only in the Secret `studio-test/gitea-admin` (`url, org, username, password,
-  token`). Nothing is printed. `up --rotate-token` makes a new token.
+  token`). Nothing is printed. A Secret that is there is kept; the password is
+  generated only when it has none, the token only when it has none or Gitea
+  refuses it. `up --rotate-token` makes a new token.
+- No `kubectl exec` (the deployer may not): Gitea's init container `admin`
+  makes the administrator from the Secret, or sets its password to the
+  Secret's, before Gitea starts; the token and the organization go through
+  Gitea's API at its public address.
 - Build Jobs and the backend reach Gitea over the public https address
   (Cloudflare -> Traefik), so no `STUDIO_PLAIN_HTTP_GIT_HOSTS` and no
   NetworkPolicy change: `studio-test` denies ingress from other namespaces.
@@ -82,9 +103,12 @@ From GitHub Actions: Studio Delivery, `Deploy existing images`, environment
 [docs/deploy/editions.md](../deploy/editions.md). By hand:
 
 ```sh
+# The Test Environment's addresses, exported first (docs/deploy/editions.md):
+bash deploy/helm/deploy-time-values.sh test glasshouse > /tmp/deploy-time.yaml
 helm --kube-context webstudio -n studio-test upgrade studio deploy/helm/studio-web \
   --reuse-values \
   -f deploy/helm/editions/glasshouse.yaml -f deploy/helm/editions/glasshouse-test.yaml \
+  -f /tmp/deploy-time.yaml \
   --set backend.image.tag=sha-<commit>-nonroot \
   --set frontend.image.tag=sha-<commit>-nonroot \
   [--set backend.builds.builderImage=ghcr.io/andrejk666/studio-web/studio-builder@sha256:<digest>] \
@@ -113,11 +137,11 @@ Glasshouse; `GET /cf/studio-vendor-code/...` answers instead of
 1. **Vendor's Git** (Platform › Connections, root): `github`, a read-only
    token on `cfabric/frontx-showcase` (the repository is public; the token
    still identifies the reader).
-2. **Installation Git**: nothing to type. `editions/glasshouse-test.yaml`
+2. **Installation Git**: nothing to type. `editions/glasshouse.yaml`
    enables `backend.installationGit` with the Secret `gitea-admin`, and the
    backend keeps the root connection "Installation Git" from it at every
    start (ADR-0087). Check: Admin › Git spaces no longer says "No installation
-   Git is connected".
+   Git is connected" (it does until step 1 has run).
 3. **The company's organization** (the demo org): its own
    organization-level `gitea` connection, which own builds clone with:
 
@@ -172,7 +196,8 @@ frontend-only or values-only change).
 
 To leave the glasshouse edition, deploy edition `studio` with the **same or
 a newer** backend image (Studio Delivery, `Deploy existing images`, edition
-`studio`), and stop Gitea:
+`studio`), and stop Gitea (an infrastructure deploy with edition `studio`
+leaves it as it is):
 
 ```sh
 bash scripts/glasshouse/test-gitea.sh down          # keeps Gitea's data and Secret
@@ -214,10 +239,12 @@ that changes the backend image, and recover by upgrading again, as above.
 Keycloak is upgraded by "3. Deploy Infrastructure" only. It upgrades the
 same release `studio`, so a rollback there returns the backend too: it keeps
 `--rollback-on-failure` only when the last deployed revision runs the backend
-it keeps, as Services does (`scripts/helm-rollback-is-safe.sh`). After a
-failed backend upgrade that revision runs the older backend, and both jobs
-then leave a failure to be rolled forward. A Keycloak release that migrates its own database is not
-downgradable either; read its release notes before a Keycloak version bump.
+it keeps and the Keycloak it deploys (`scripts/helm-rollback-is-safe.sh`), as
+Services does. After a failed backend upgrade that revision runs the older
+backend, and after a new Keycloak image it runs the older Keycloak; both jobs
+then leave a failure to be rolled forward. A Keycloak release that migrates
+its own database is not downgradable either; read its release notes before a
+Keycloak version bump, and see keycloak/README.md, "Upgrading Keycloak".
 
 ### Keycloak and the infra-v* image
 
@@ -249,7 +276,9 @@ deployer's base Role is
 "3. Deploy Infrastructure" as `studio-deployer` also needs
 [infra-cnpg.template.yaml](../../deploy/k8s/studio-deployer/infra-cnpg.template.yaml)
 (CloudNativePG objects), which is not applied to `studio-test`: an
-administrator runs that step there.
+administrator runs that step there. Its Gitea step needs nothing more than
+the base Role (no `pods/exec`); until the job runs on `studio-test`, the
+hand `up` of step 1 stands in for it.
 
 ## Admin request (cluster-admin only)
 
@@ -259,7 +288,8 @@ administrator runs that step there.
    the first deploy), or drop the list (every namespace). Without it the
    deploy succeeds and the app is unreachable.
 2. **DNS for the app**: a Cloudflare-proxied record like `studio-test`'s for
-   the app host (e.g. `frontx-showcase-test.cfabric.org` -> `188.42.240.112`),
+   the app host (e.g. `frontx-showcase-test.cfabric.org` -> the Traefik
+   LoadBalancer's IP),
    or a wildcard `*.test.cfabric.org` for every preview. Gitea needs none
    (it is a path on `studio-test.cfabric.org`).
 3. **Bootstrap v3**: `kubectl apply -f deploy/k8s/studio-environments/bootstrap.yaml`

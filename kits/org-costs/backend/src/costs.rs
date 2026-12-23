@@ -24,8 +24,10 @@ pub struct Fact {
     pub payer: Option<Payer>,
     pub tokens: TokenCounts,
     pub session_seconds: u64,
+    pub ci_seconds: u64,
     pub cpu_millicore_seconds: u64,
     pub memory_mib_seconds: u64,
+    pub gpu_seconds: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,6 +35,7 @@ pub enum FactKind {
     #[default]
     Llm,
     Session,
+    Ci,
 }
 
 /// What a report's rows are.
@@ -66,6 +69,7 @@ pub struct Row {
     pub key: String,
     pub tokens: TokenCounts,
     pub session_seconds: u64,
+    pub ci_seconds: u64,
     /// What the priced part cost.
     pub cost: f64,
     /// Whether part of this row had no price — its quantity is counted, its
@@ -98,12 +102,16 @@ pub fn report(
         }
         let cost = match f.kind {
             FactKind::Llm => prices.tokens_cost(&f.provider, &f.item, f.tokens),
-            FactKind::Session => prices.session_cost(f.cpu_millicore_seconds, f.memory_mib_seconds),
+            FactKind::Ci => None,
+            FactKind::Session => {
+                prices.session_cost(f.cpu_millicore_seconds, f.memory_mib_seconds, f.gpu_seconds)
+            }
         };
         if cost.is_none() {
             unpriced.insert(match f.kind {
                 FactKind::Llm => format!("{}/{}", f.provider, f.item),
                 FactKind::Session => "session".to_owned(),
+                FactKind::Ci => "ci".to_owned(),
             });
         }
         let key = match group {
@@ -111,11 +119,12 @@ pub fn report(
             GroupBy::Project => f.tenant.to_string(),
             GroupBy::Model => match f.kind {
                 FactKind::Llm => format!("{}/{}", f.provider, f.item),
-                FactKind::Session => f.item.clone(),
+                FactKind::Session | FactKind::Ci => f.item.clone(),
             },
             GroupBy::Source => match f.kind {
                 FactKind::Llm => "llm".to_owned(),
                 FactKind::Session => "session".to_owned(),
+                FactKind::Ci => "ci".to_owned(),
             },
             GroupBy::Payer => f.payer.map(|p| p.as_str().to_owned()).unwrap_or_default(),
         };
@@ -128,6 +137,7 @@ pub fn report(
         row.tokens.cache_read += f.tokens.cache_read;
         row.tokens.cache_write += f.tokens.cache_write;
         row.session_seconds += f.session_seconds;
+        row.ci_seconds += f.ci_seconds;
         match cost {
             Some(c) => row.cost += c,
             None => row.unpriced = true,
@@ -160,6 +170,7 @@ mod tests {
                 ..ModelPrice::default()
             }],
             session: Some(SessionPrice {
+                gpu_hour: None,
                 cpu_core_hour: 3600.0,
                 memory_gib_hour: 0.0,
             }),

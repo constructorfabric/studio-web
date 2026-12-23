@@ -1,0 +1,72 @@
+# The Limits kit's backend: studio-quotas, an organization's resources
+# counted against the limits the platform sets in quota-enforcement
+# (ADR-0085).
+#
+# A crate of its own, as the other kits' are: it depends on the kits' ports
+# (`studio-kit-ports`) and on external crates only, never on
+# cf-studio-backend. The Studio backend links it by path
+# (studio-backend/assembly/Cargo.toml). What the core keeps of
+# limits is the admission port (`studio_kit_ports::admission`, re-exported by
+# the core's `crate::admission`): a creating gear asks it, this gear fills it
+# on the ClientHub, and without it everything is admitted. Its tests on the
+# wire take the quota-resolver SDK's server routes behind `test-support`,
+# which its own dev-dependencies turn on (as the delivery kit's).
+[package]
+name = "quotas-kit"
+description = "Constructor Studio Limits kit: an organization's IDE sessions and other resources counted against the limits the platform sets in quota-enforcement"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
+
+[lib]
+name = "quotas_kit"
+doctest = false
+
+[features]
+# The tests on the wire: the quota-resolver SDK's own platform-plane routes
+# on a free port, over a fake resolver (`src/fake_resolver.rs`), turned on
+# for the crate's own tests by its dev-dependencies.
+test-support = ["quota-resolver-sdk/rest-server", "tokio/net", "dep:chrono"]
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+inventory = "0.3"
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
+tokio-util = "0.7"
+tracing = "0.1"
+utoipa = "5"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+# Whether the caller reaches the organization a read names, as
+# account-management answers it.
+account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+# The platform's quota-resolver through its SDK's REST client
+# (`rest-client`): the resolver's platform plane, with the deployment's
+# platform-plane credential in `X-ToolKit-Internal-Token`. 0.1.0 is the last
+# release on toolkit 0.16.0 and toolkit-security 0.16.0 (0.1.1 needs
+# toolkit-security 0.17). toolkit-contract is already in the tree through the
+# toolkit; it is named for `ClientConfig` and the credential builder.
+quota-resolver-sdk = { package = "cf-gears-quota-resolver-sdk", version = "=0.1.0", features = ["rest-client"] }
+toolkit-contract = { package = "cf-gears-toolkit-contract", version = "=0.5.3", features = ["rest-client", "platform-credential"] }
+
+# `test-support` only: the fake resolver's lease expiry.
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
+
+[dev-dependencies]
+# The crate's own tests take its `test-support`: a member of the workspace
+# tests itself (`cargo test -p quotas-kit`, or with the rest, `--workspace`).
+quotas-kit = { path = ".", features = ["test-support"] }

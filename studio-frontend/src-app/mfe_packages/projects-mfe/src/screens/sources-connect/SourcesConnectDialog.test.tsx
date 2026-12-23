@@ -38,6 +38,23 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   OrganizationProvider: ({ children }: { children: React.ReactNode }) => children,
   useOrganization: () => ({ org: { id: 'org-1', name: 'Fabric' }, loading: false, failed: false }),
   useHostChrome: () => ({ containerRef: { current: null }, dataTheme: 'light', language: 'en' }),
+  useSourceConnections: () => ({
+    providers: [
+      { provider: 'github', displayName: 'GitHub' },
+      { provider: 'gitlab', displayName: 'GitLab' },
+      { provider: 'bitbucket', displayName: 'Bitbucket' },
+    ],
+    connections: data.connections,
+    loading: false,
+    failed: false,
+    providerName: (provider: string) => provider,
+  }),
+  useProjectConfig: () => ({
+    config: data.config,
+    loading: false,
+    unset: false,
+    failed: data.configFailed,
+  }),
 }));
 
 vi.mock('../../i18n', async (importOriginal) => {
@@ -53,34 +70,11 @@ vi.mock('../../i18n', async (importOriginal) => {
   };
 });
 
-vi.mock('../../shared/useConnections', () => ({
-  useSourceConnections: () => ({
-    providers: [
-      { provider: 'github', displayName: 'GitHub' },
-      { provider: 'gitlab', displayName: 'GitLab' },
-      { provider: 'bitbucket', displayName: 'Bitbucket' },
-    ],
-    connections: data.connections,
-    loading: false,
-    failed: false,
-    providerName: (provider: string) => provider,
-  }),
-}));
-
 vi.mock('../../shared/useRepositories', () => ({
   useRepositories: (connectionId: string) => ({
     repositories: data.repositories[connectionId] ?? [],
     loading: false,
     failed: false,
-  }),
-}));
-
-vi.mock('../../shared/useProjectConfig', () => ({
-  useProjectConfig: () => ({
-    config: data.config,
-    loading: false,
-    unset: false,
-    failed: data.configFailed,
   }),
 }));
 

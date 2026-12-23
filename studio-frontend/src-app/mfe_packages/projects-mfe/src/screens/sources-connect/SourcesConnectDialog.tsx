@@ -41,7 +41,7 @@ import {
   searchRepos,
   togglePick,
 } from '../../slices/sourcesConnectSlice';
-import { useProjectConfig } from '../../shared/useProjectConfig';
+import { useProjectConfig } from '@constructor-studio/mfe-shared';
 import { MAX_SOURCES } from '../../model/projectDraft';
 import { repositoryKey } from '../../model/projectSources';
 import { RepositoryPicker } from '../../components/RepositoryPicker';

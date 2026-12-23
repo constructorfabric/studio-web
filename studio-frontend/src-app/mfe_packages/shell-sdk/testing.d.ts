@@ -36,3 +36,21 @@ export declare function createMfeBridgeFixture(options: CreateMfeBridgeFixtureOp
 
 /** The context a mounted root sees, for tests of components reading the bridge. */
 export declare function mfeContextValue(bridge: ChildMfeBridge, extensionId?: string): MfeContextValue;
+
+export type StubFrame = {
+  frame: HTMLIFrameElement;
+  content: { postMessage: Mock<(message: { type?: string } & Record<string, unknown>, targetOrigin?: string) => void> };
+  /** What the IDE's page posts to the portal; `source` and `origin` are the sender's. */
+  answer: (data: unknown, from?: { source?: unknown; origin?: string }) => void;
+  load: () => void;
+  /** What the portal posted into the frame, in order. */
+  sent: () => Record<string, unknown>[];
+  types: () => unknown[];
+};
+
+/**
+ * An iframe as the editor's bridge sees it, without a browser: an event target
+ * with a window to post to, inside a portal window that is an event target too.
+ * `answersInit` makes the IDE inside reply to `studio.init`, as the real one does.
+ */
+export declare function stubFrame(src: string, answersInit?: () => boolean): StubFrame;

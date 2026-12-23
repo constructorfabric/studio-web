@@ -1,6 +1,6 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { KIT_CONTENT_SLOT_EVENT, type KitContentSlotName } from '@constructor-studio/mfe-shared';
+import { KIT_CONTENT_SHOWN_EVENT, KIT_CONTENT_SLOT_EVENT, type KitContentSlotName } from '@constructor-studio/mfe-shared';
 import { KitSlot } from '@/app/layout/KitSlot';
 import { SHELL_SLOTS } from './slots';
 
@@ -10,7 +10,12 @@ const slots = {
   'project.overview.side': SHELL_SLOTS.projectOverviewSide,
   'organization.overview.content': SHELL_SLOTS.organizationOverviewContent,
   'organization.inbox.content': SHELL_SLOTS.organizationInboxContent,
+  'organization.workspaces.content': SHELL_SLOTS.organizationWorkspacesContent,
   'workspace.projects.content': SHELL_SLOTS.workspaceProjectsContent,
+  'admin.profile.connections': SHELL_SLOTS.adminProfileConnections,
+  'admin.objects.content': SHELL_SLOTS.adminObjectsContent,
+  'admin.connections.content': SHELL_SLOTS.adminConnectionsContent,
+  'admin.git-spaces.content': SHELL_SLOTS.adminGitSpacesContent,
 } satisfies Record<KitContentSlotName, (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS]>;
 
 export function MfeContentSlots({ screens }: { screens: RefObject<HTMLDivElement | null> }) {
@@ -39,8 +44,19 @@ export function MfeContentSlots({ screens }: { screens: RefObject<HTMLDivElement
   }, [screens]);
 
   return Object.entries(anchors).map(([name, anchor]) => createPortal(
-    <KitSlot slot={slots[name as KitContentSlotName]} direction="column" insideScreen />,
+    <AnchoredSlot name={name as KitContentSlotName} anchor={anchor} />,
     anchor,
     name
   ));
+}
+
+/** One anchor's slot, which tells the anchor how many contributions show there, so the screen can say when none does. */
+function AnchoredSlot({ name, anchor }: { name: KitContentSlotName; anchor: HTMLElement }) {
+  const tell = useCallback(
+    (count: number) => {
+      anchor.dispatchEvent(new CustomEvent(KIT_CONTENT_SHOWN_EVENT, { detail: { name, count } }));
+    },
+    [anchor, name]
+  );
+  return <KitSlot slot={slots[name]} direction="column" insideScreen onShown={tell} />;
 }

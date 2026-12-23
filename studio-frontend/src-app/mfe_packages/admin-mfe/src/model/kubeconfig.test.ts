@@ -8,7 +8,7 @@ kind: Config
 clusters:
 - name: webstudio
   cluster:
-    server: https://188.42.240.254:6443
+    server: https://203.0.113.10:6443
     certificate-authority-data: Q0E=
 users:
 - name: deployer
@@ -19,7 +19,7 @@ current-context: webstudio
 
 describe("kubeconfig", () => {
   it("reads the API server of a kubeconfig in YAML", () => {
-    expect(kubeconfigServer(YAML)).toBe("https://188.42.240.254:6443");
+    expect(kubeconfigServer(YAML)).toBe("https://203.0.113.10:6443");
   });
 
   it("reads it from a kubeconfig written as JSON on one line", () => {
@@ -38,7 +38,7 @@ describe("kubeconfig", () => {
   });
 
   it("names a cluster by its host", () => {
-    expect(clusterHost("https://188.42.240.254:6443")).toBe("188.42.240.254");
+    expect(clusterHost("https://203.0.113.10:6443")).toBe("203.0.113.10");
     expect(clusterHost("not a url")).toBe("not a url");
   });
 });

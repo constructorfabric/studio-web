@@ -29,7 +29,7 @@ use serde_json::Value;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use crate::derived_view::{Derive, Derived, ViewInput, ViewSpec, ViewState};
+use crate::derived_view::{Derive, Derived, ViewInput, ViewSpec, ViewSpecExt, ViewState};
 use crate::domain_model::port::DomainObjects;
 
 /// A kept status younger than this is answered without queueing another.

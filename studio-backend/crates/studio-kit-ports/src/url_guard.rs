@@ -280,7 +280,7 @@ mod tests {
     fn check_url_allows_a_self_hosted_installation() {
         assert!(
             check_url(
-                "https://zulip.constr.dev/api/v1",
+                "https://zulip.example.com/api/v1",
                 "URL",
                 HostRule::AnyPublic
             )

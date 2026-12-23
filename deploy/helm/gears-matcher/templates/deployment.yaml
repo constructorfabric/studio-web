@@ -140,6 +140,11 @@ spec:
               value: {{ $db.pool | quote }}
             - name: GEARS_MATCHER_CONFIG
               value: /etc/gears-matcher/config.toml
+            {{- with .Values.llm.litellmBaseUrl }}
+            # The LiteLLM gateway's address, over the config file's litellm_base_url (llm.litellmBaseUrl).
+            - name: LITELLM_BASE_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.catalogue.branch }}
             # The branch's tip, which the checkout has as HEAD; the pinned commits otherwise.
             - name: GEARS_MD_REF

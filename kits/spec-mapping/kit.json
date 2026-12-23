@@ -7,6 +7,7 @@
   "name": "Spec mapping",
   "description": "The gears that could provide each capability a project's specifications name, matched by words and contracts: the plan on Components, the product map and the gear match, and a product assembled from it. Instant, free and deterministic. For the whole organization, or for one project.",
   "publisher": "Constructor Fabric",
+  "category": "product",
   "levels": [
     "organization",
     "project"

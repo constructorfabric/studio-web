@@ -16,7 +16,8 @@
 #
 # - sccache on one shared volume, `cf-studio-sccache`. Every worktree and every
 #   agent keeps its own target volume (two cargo processes on one target dir
-#   block each other, and a shared one can run another worktree's binary), but
+#   block each other, and a shared one can run another worktree's binary; a
+#   volume shared through --target is taken by one run at a time), but
 #   the 800-odd dependencies compile once per machine instead of once per
 #   worktree. Paths inside the container are the same for everybody (/w,
 #   /usr/local/cargo), so the cache keys match across worktrees.
@@ -51,6 +52,20 @@
 #   waiting gate blocks in `docker wait` on the holder instead of polling.
 #   Rust builds started by hand from the check image or a `rust:` image also
 #   count as busy. GATE_SLOTS=2 allows two at once (see AGENTS.md for when).
+# - Only one run at a time on a target volume. Two runs on one volume make
+#   cargo wait on its lock and then build on what the other worktree left
+#   there (both are /w inside), so one passes or fails on the other's
+#   artifacts. The lock is a container named after the volume,
+#   `cf-studio-gate-vol-<volume>`, which Docker refuses to create twice. It
+#   runs `cat` on a pipe this script holds open, so it ends with the script,
+#   whichever way the script ends (done, Ctrl-C, killed), and `--rm` removes
+#   it: no lock outlives its gate. Only the run's own `docker start` shares the
+#   pipe, so a gate killed mid-run keeps the volume until its container ends.
+#   A waiting gate prints `waiting for volume <name> (held by ...)` and blocks
+#   in `docker wait` on the holder. It also waits for any other running
+#   container that mounts the volume (a gate from before the lock, a build by
+#   hand). The volume is taken before the slot, never the other way round, so
+#   the two waits cannot deadlock.
 #
 # Options:
 #   --target VOLUME   target volume (default: one per worktree, from its path)
@@ -61,8 +76,8 @@
 #   --raw CMD         run CMD (a shell command) instead of the steps, output
 #                     streamed as well as logged; backend-check.sh uses this
 # Environment: GATE_SLOTS (1), GATE_INCREMENTAL (1), GATE_PARALLEL (auto),
-#   CARGO_BUILD_JOBS, GATE_NO_WAIT=1 (fail instead of waiting for a slot),
-#   GATE_IMAGE (run another image; for measurements).
+#   CARGO_BUILD_JOBS, GATE_NO_WAIT=1 (fail instead of waiting for the volume
+#   or a slot), GATE_IMAGE (run another image; for measurements).
 
 set -uo pipefail
 export MSYS_NO_PATHCONV=1
@@ -156,6 +171,113 @@ changed=$(
     } 2>/dev/null | sort -u
 )
 
+# ----------------------------------------------------------- the volume lock
+# See the header. The lock container runs from the gate image under a tag of
+# its own, so that the slot count below (and a gate from before the lock,
+# which counts every container of the check image as a build) never takes it
+# for a Rust build.
+lock="cf-studio-gate-vol-${target_vol}"
+lock_image="cf-studio-gate-lock:${image##*:}"
+docker image inspect "$lock_image" >/dev/null 2>&1 \
+    || docker tag "$image" "$lock_image" \
+    || { echo "[gate] cannot tag $image as $lock_image" >&2; exit 2; }
+nonce="$$-$(date +%s)-$RANDOM"
+lockfd=""
+
+# Wait on "$@" (a `docker wait`, a `sleep`) without the lock's pipe, so one
+# left behind by a killed gate does not keep its volume taken, and in the
+# background, so that Ctrl-C or a TERM ends the wait at once rather than when
+# the holder ends.
+wait_unlocked() {
+    if [ -n "$lockfd" ]; then "$@" {lockfd}>&- & else "$@" & fi
+    wait $!
+}
+
+# Take the lock, or return 1 when another gate holds it.
+take_lock() {
+    local err="${log}.lock" pid
+    exec {lockfd}> >(exec docker run --rm -i --name "$lock" \
+        --label "cf-studio-gate.worktree=$root" \
+        --label "cf-studio-gate.volume=$target_vol" \
+        --label "cf-studio-gate.nonce=$nonce" \
+        "$lock_image" cat >/dev/null 2>"$err")
+    pid=$!
+    # Ours once Docker runs it under our nonce; a refused name ends `docker
+    # run` at once. Starting a container takes well under the minute allowed.
+    for _ in $(seq 1 120); do
+        if [ "$(docker inspect -f '{{index .Config.Labels "cf-studio-gate.nonce"}} {{.State.Running}}' "$lock" 2>/dev/null)" = "$nonce true" ]; then
+            rm -f "$err"
+            return 0
+        fi
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.5
+    done
+    exec {lockfd}>&-
+    lockfd=""
+    if grep -q 'Conflict' "$err" 2>/dev/null; then
+        rm -f "$err"
+        return 1
+    fi
+    echo "[gate] cannot take the lock of volume $target_vol:" >&2
+    cat "$err" >&2 2>/dev/null
+    exit 2
+}
+
+# The pipe's end already stops the lock; removing it here spares the next gate
+# the seconds that takes. Only our own: the nonce says whose it is.
+# shellcheck disable=SC2329  # called by on_exit, the EXIT trap
+release_lock() {
+    [ -n "$lockfd" ] || return 0
+    exec {lockfd}>&-
+    lockfd=""
+    if [ "$(docker inspect -f '{{index .Config.Labels "cf-studio-gate.nonce"}}' "$lock" 2>/dev/null)" = "$nonce" ]; then
+        docker rm -f "$lock" >/dev/null 2>&1
+    fi
+    return 0
+}
+# shellcheck disable=SC2329  # called by the EXIT trap
+on_exit() {
+    release_lock
+    # A wait still running in the background (see wait_unlocked).
+    # shellcheck disable=SC2046
+    kill $(jobs -p) 2>/dev/null
+    return 0
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+waited_vol=0
+wait_for_volume() {
+    local holder=$1 worktree
+    worktree=$(docker inspect -f '{{index .Config.Labels "cf-studio-gate.worktree"}}' "$holder" 2>/dev/null)
+    if [ "${GATE_NO_WAIT:-0}" = 1 ]; then
+        echo "[gate] volume $target_vol is in use (held by $holder${worktree:+, $worktree}); GATE_NO_WAIT=1, giving up" >&2
+        exit 3
+    fi
+    [ "$waited_vol" = 1 ] || echo "[gate] waiting for volume $target_vol (held by $holder${worktree:+, $worktree})"
+    waited_vol=1
+    wait_unlocked docker wait "$holder" >/dev/null 2>&1 || wait_unlocked sleep 2
+}
+
+while :; do
+    # A lock left in "created" by a gate killed between create and start
+    # would hold the volume forever, as a slot would.
+    if [ "$(docker inspect -f '{{.State.Status}}' "$lock" 2>/dev/null)" = created ]; then
+        created=$(docker inspect -f '{{.Created}}' "$lock" 2>/dev/null)
+        if [ $(( $(date +%s) - $(date -d "$created" +%s 2>/dev/null || date +%s) )) -gt 60 ]; then
+            docker rm -f "$lock" >/dev/null 2>&1 || true
+        fi
+    fi
+    take_lock && break
+    wait_for_volume "$lock"
+done
+# A gate from before the lock, or a build by hand, mounts the volume without
+# taking it: wait for those too, with the lock held.
+while users=$(docker ps --filter "volume=$target_vol" --format '{{.Names}}') && [ -n "$users" ]; do
+    wait_for_volume "$(printf '%s\n' "$users" | head -1)"
+done
+
 # ------------------------------------------------------------ the build slot
 # sccache refuses to start when CARGO_INCREMENTAL is set to 1 at all, so
 # "incremental for our crate only" means leaving it unset: the dev profile then
@@ -221,9 +343,9 @@ while [ -z "$slot" ]; do
         waited=1
         holder=$(printf '%s\n' "$busy" | head -1)
         if [ -n "$holder" ]; then
-            docker wait "$holder" >/dev/null 2>&1 || sleep 5
+            wait_unlocked docker wait "$holder" >/dev/null 2>&1 || wait_unlocked sleep 5
         else
-            sleep 5
+            wait_unlocked sleep 5
         fi
     fi
 done
@@ -235,6 +357,7 @@ statsfile="${log}.stats"
 : > "$statsfile"
 if [ "$stats" = 1 ]; then
     (
+        exec {lockfd}>&-
         sleep 3
         while docker stats --no-stream --format '{{.MemUsage}}' "$slot" >>"$statsfile" 2>/dev/null; do
             sleep 2

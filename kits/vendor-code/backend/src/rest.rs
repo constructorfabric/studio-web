@@ -29,8 +29,9 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use studio_kit_ports::git::GitConnections;
-use studio_kit_ports::org::{OrganizationVendors, acting_in_org};
+use studio_kit_ports::org::OrganizationVendors;
 use studio_kit_ports::pagination::PageQuery;
+use studio_kit_ports::reach::NotReached;
 use studio_kit_ports::tasks::{NewRun, RecentRuns, RunRecord, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
 use super::snapshot::ref_ok;
@@ -219,20 +220,26 @@ async fn publish_snapshot(
         .hub
         .get::<dyn GitConnections>()
         .map_err(|_| unavailable("connections are not available in this deployment"))?;
+    // The source's proof is what the run is filed on.
+    let mut source_at = None;
     for (field, s) in [("source", &payload.source), ("target", &payload.target)] {
         // Each side's connection is read in its own organization: credstore
         // answers an organization's connection token only there, and the
         // vendor's and the company's are two organizations.
-        // Only an organization the caller is shown to reach.
-        reached(&st, &ctx, Some(s.tenant)).await?;
-        let in_side = acting_in_org(&ctx, s.tenant).map_err(|e| {
-            invalid(
-                &format!("{field}.tenant"),
-                format!("the organization cannot be acted in: {e}"),
-            )
-        })?;
+        // Only an organization the caller is shown to reach: the core's
+        // proof, the caller acting there.
+        let in_side = studio_kit_ports::reach::reach(&st.hub, &ctx, s.tenant)
+            .await
+            .map_err(|e| match e {
+                NotReached::Refused(tenant) => {
+                    VendorCodeError::not_found(format!("tenant {tenant} is not found"))
+                        .with_resource(tenant.to_string())
+                        .create()
+                }
+                NotReached::Unavailable(why) => unavailable(why),
+            })?;
         connections
-            .open(&in_side, s.tenant, s.connection_id)
+            .open(in_side.acting(), s.tenant, s.connection_id)
             .await
             .map_err(|e| {
                 invalid(
@@ -240,7 +247,13 @@ async fn publish_snapshot(
                     format!("the connection cannot be used: {e:#}"),
                 )
             })?;
+        if field == "source" {
+            source_at = Some(in_side);
+        }
     }
+    let source_at = source_at.ok_or_else(|| {
+        CanonicalError::internal("the source organization was not reached").create()
+    })?;
     let queue = st
         .hub
         .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))
@@ -254,10 +267,10 @@ async fn publish_snapshot(
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let run_id = queue
         .enqueue(
-            &ctx,
+            &source_at,
             NewRun {
                 // The vendor's organization: where its snapshots are listed.
-                tenant: payload.source.tenant,
+                tenant: source_at.tenant(),
                 task_type: TASK_TYPE,
                 payload: value,
                 partition_key: Some(&partition),
@@ -384,27 +397,24 @@ pub fn record_of(run: RunRecord) -> Option<VendorSnapshotDto> {
     })
 }
 
-/// `tenant`, once the caller is shown to reach it (account-management answers
-/// it for them); the caller's home when absent.
+/// `tenant`, as the core's proof that the caller reaches it; the caller's
+/// home when absent.
 async fn reached(
     st: &State,
     ctx: &SecurityContext,
     tenant: Option<Uuid>,
-) -> Result<Uuid, CanonicalError> {
-    let own = ctx.subject_tenant_id();
-    let Some(tenant) = tenant.filter(|t| *t != own) else {
-        return Ok(own);
-    };
-    let am = st
-        .hub
-        .get::<dyn account_management_sdk::AccountManagementClient>()
-        .map_err(|_| unavailable("account-management is not available"))?;
-    am.get_tenant(ctx, tenant).await.map_err(|_| {
-        VendorCodeError::not_found(format!("tenant {tenant} is not found"))
-            .with_resource(tenant.to_string())
-            .create()
-    })?;
-    Ok(tenant)
+) -> Result<studio_kit_ports::reach::Reached, CanonicalError> {
+    let tenant = tenant.unwrap_or_else(|| ctx.subject_tenant_id());
+    studio_kit_ports::reach::reach(&st.hub, ctx, tenant)
+        .await
+        .map_err(|e| match e {
+            NotReached::Refused(tenant) => {
+                VendorCodeError::not_found(format!("tenant {tenant} is not found"))
+                    .with_resource(tenant.to_string())
+                    .create()
+            }
+            NotReached::Unavailable(why) => unavailable(why),
+        })
 }
 
 async fn list_snapshots(
@@ -412,14 +422,14 @@ async fn list_snapshots(
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<SnapshotsQuery>,
 ) -> ApiResult<JsonBody<VendorSnapshotListDto>> {
-    let tenant = reached(&st, &ctx, q.tenant).await?;
+    let at = reached(&st, &ctx, q.tenant).await?;
     let runs = st
         .hub
         .get::<dyn RecentRuns>()
         .map_err(|_| unavailable("background work is not available in this deployment"))?;
     let (runs, total) = runs
         .runs_of_type(
-            tenant,
+            &at,
             TASK_TYPE,
             q.page.offset() as u64,
             q.page.limit() as u64,
@@ -505,7 +515,7 @@ mod tests {
 
     #[test]
     fn nested_groups_are_repositories_and_paths_that_climb_are_not() {
-        for good in ["frontend/learn", "glasshouse/acme/learn", "a/b/c/d.e_f-g"] {
+        for good in ["partner/learn", "glasshouse/acme/learn", "a/b/c/d.e_f-g"] {
             assert!(repository_ok(good), "{good}");
         }
         for bad in [
@@ -533,7 +543,7 @@ mod tests {
             id: Uuid::from_u128(9),
             state: state.to_owned(),
             payload: serde_json::json!({
-                "source": side(1, "frontend/learn"),
+                "source": side(1, "partner/learn"),
                 "git_ref": "v1.4",
                 "target": side(3, "glasshouse/learn"),
                 "label": "Learn",
@@ -563,7 +573,7 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(dto.status, "succeeded");
-        assert_eq!(dto.source_repository, "frontend/learn");
+        assert_eq!(dto.source_repository, "partner/learn");
         assert_eq!(dto.git_ref, "v1.4");
         assert_eq!(dto.target_tenant, Uuid::from_u128(3).to_string());
         assert_eq!(dto.target_connection_id, Uuid::from_u128(4).to_string());
@@ -610,7 +620,7 @@ mod tests {
             repository: repository.to_owned(),
         };
         let request = |project_id| VendorSnapshotRequest {
-            source: side("frontend/learn"),
+            source: side("partner/learn"),
             git_ref: "v1.4".to_owned(),
             target: side("glasshouse/learn"),
             label: None,

@@ -50,6 +50,14 @@ database:
   bootstrapSecret: studio-postgres-bootstrap
   bootstrapKeys: { host: host, port: port, user: username, password: password, dbname: dbname }
 
+# The LiteLLM gateway (provider "litellm", which a run may also choose by itself): its address, the
+# OpenAI-compatible root ending in /v1, as LITELLM_BASE_URL, which wins over the config file's
+# litellm_base_url. Not kept in this repository: .github/workflows/gears-matcher.yml sets it from the
+# GitHub Environment's STUDIO_LITELLM_URL and refuses to deploy without it. Empty: the config file's,
+# else the service's placeholder default, which answers nothing.
+llm:
+  litellmBaseUrl: ""
+
 # The Gear catalogue (docs/GEARS.md + gear.gdl). An init container clones `url` onto the claim (a
 # restart fetches). It is read once, at start.
 # - `branch` set: a shallow clone of that branch, read at its tip. Give the backend's own corpus

@@ -12,6 +12,18 @@ backend:
   # default or optional kit off (backend.kits.disabled).
   kits:
     edition: glasshouse
+  # The installation Git (ADR-0087), which the vendor-code kit works in: the
+  # Gitea beside Studio in its namespace, which "3. Deploy Infrastructure"
+  # installs for this edition with the Secret gitea-admin
+  # (scripts/glasshouse/test-gitea.sh: url, token, username, password, org;
+  # no admin_token, so Studio makes its own studio-provisioner token from the
+  # administrator's name and password). Connected at every start. Every key
+  # is optional in the chart, so the backend starts before Gitea is there,
+  # without an installation Git (no organization can ask for a Git space),
+  # and the infrastructure deploy restarts it once it made the Secret.
+  installationGit:
+    enabled: true
+    existingSecret: gitea-admin
   # The IDE runs the glasshouse session image (theia/Dockerfile target
   # `glasshouse`: Node 24, the glasshouse scripts), and only in Construct
   # Browser (docs/glasshouse/construct-browser.md). The deploy workflow sets
@@ -22,13 +34,18 @@ backend:
     image:
       repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia-glasshouse
     # The IDE's boundary around the vendor's code (#1146; keys in
-    # studio-web/values.yaml, backend.sessions.boundary). On by default, the
-    # member may turn it off in Settings; the agent keeps reading Git state
-    # and the project's own checks. A product on another stack lists its own
-    # commands here, in an environment's file, instead of rebuilding the IDE.
+    # studio-web/values.yaml, backend.sessions.boundary). On and locked: the
+    # switch in Settings has no effect, so a member cannot turn it off and
+    # with it the agent's rules and guard; the agent keeps reading Git state
+    # and the project's own checks. Locked keeps it on whatever `enabled`
+    # says. `locked: false` with `enabled: false` only makes it off by
+    # default: a member's saved choice still wins. To turn it off for
+    # everyone, set STUDIO_IDE_BOUNDARY=off. A product on another
+    # stack lists its own commands here, in an environment's file, instead of
+    # rebuilding the IDE.
     boundary:
       enabled: true
-      locked: false
+      locked: true
       terminal: false
       textFiles: [txt, md, csv]
       shellAllow:

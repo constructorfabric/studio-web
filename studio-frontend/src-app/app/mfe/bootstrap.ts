@@ -60,10 +60,12 @@ import {
   STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
-  STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
   STUDIO_SHARED_PROPERTY_LIVE_EVENT,
   STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
   STUDIO_SHARED_PROPERTY_UI_PREFERENCES,
+  EDITOR_TAB,
   prewarmShadowStyles,
 } from '@constructor-studio/mfe-shared';
 import { createPreferenceSetHandler, publishMfePreferences } from '@/app/mfe/preferenceActions';
@@ -513,10 +515,57 @@ function hostOwnsDomain(registry: MfeRegistry, domainId: string): boolean {
   return registry.getDomain(domainId) !== undefined;
 }
 
+/**
+ * The names an editor's tab holds, for a kit bundle built before the tab
+ * could claim them (`presentation.holds`) and before the editor's frame
+ * property had its neutral id (2026-12-22). Such a bundle's frame entry
+ * names the property by its old id, which was the IDE kit's own, and its
+ * project tab claims nothing; the Overview's Open IDE then found the tab by
+ * that kit's slug. So a project screen of such an entry is read as holding
+ * its kit's slug and the editor's neutral name (`EDITOR_TAB`, what the
+ * Overview finds it by now), and as asking for Construct Browser
+ * (`requiresBrowser`, by which the shell refused its route then), so an
+ * older IDE bundle keeps Open IDE without the shell naming the kit. A screen
+ * that claims names keeps its own. Nothing else is inferred: a bundle of
+ * that age that held a step or signal (`findings`) claims it only once
+ * rebuilt.
+ */
+export function withLegacyEditorClaims(config: MfeManifestConfig): MfeManifestConfig {
+  const legacy = new Set(
+    config.entries
+      .filter((entry) => (entry as { urlProperty?: unknown }).urlProperty === STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY)
+      .map((entry) => entry.id)
+  );
+  if (legacy.size === 0 || !config.extensions) return config;
+  return {
+    ...config,
+    extensions: config.extensions.map((extension) => {
+      const presentation = (extension as { presentation?: Record<string, unknown> }).presentation;
+      const kit = presentation?.kit;
+      const claims =
+        legacy.has(extension.entry) &&
+        extension.domain === screenDomain.id &&
+        presentation?.level === 'project' &&
+        presentation.holds === undefined &&
+        typeof kit === 'string' &&
+        kit !== '';
+      if (!claims) return extension;
+      // The editor's tab: its kit's slug, as Open IDE found it then, and the neutral name it finds it by
+      // now; and the browser an editor session may ask for, by which the shell refused its route then.
+      const inferred = {
+        holds: [kit, EDITOR_TAB],
+        ...(presentation.requiresBrowser === undefined ? { requiresBrowser: 'construct' } : {}),
+      };
+      return { ...extension, presentation: { ...presentation, ...inferred } } as Extension;
+    }),
+  };
+}
+
 export async function registerMfePackage(
   registry: MfeRegistry,
-  config: MfeManifestConfig,
+  given: MfeManifestConfig,
 ): Promise<void> {
+  const config = withLegacyEditorClaims(given);
   if (config.schemas) {
     registerScopedSchemas(registry, config.schemas, collectDeclaredActionIds(config.entries));
   }
@@ -601,7 +650,9 @@ export function buildStudioScreenDomain(): ExtensionDomain {
       STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
       STUDIO_SHARED_PROPERTY_CONTEXT_ARTIFACT,
       STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
-      STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+      STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
+      // A kit bundle built before the editor's property had its id names this one.
+      STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
       STUDIO_SHARED_PROPERTY_LIVE_EVENT,
       STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
     ],

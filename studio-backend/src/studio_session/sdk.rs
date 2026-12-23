@@ -53,13 +53,56 @@ impl StudioSessionDiscoveryClientV1 for StudioSessionDiscoveryLocalClient {
     ) -> Result<Option<SessionIdentity>, StudioSessionError> {
         Ok(self.service.resolve_control_token(token).await)
     }
+
+    async fn reach_control_token(
+        &self,
+        token: &str,
+    ) -> Result<Option<(SessionIdentity, studio_kit_ports::reach::Reached)>, StudioSessionError>
+    {
+        let Some(identity) = self.service.resolve_control_token(token).await else {
+            return Ok(None);
+        };
+        // The token is the credential: the session's tenant, reached by the
+        // session itself (no person, no scopes), which is all a kit's gear
+        // needs to be made itself there (`reach::as_gear`).
+        let unprovable = |e: &dyn std::fmt::Display| {
+            toolkit_canonical_errors::CanonicalError::internal(format!(
+                "the session's tenant cannot be proven: {e}"
+            ))
+            .create()
+        };
+        let session = SecurityContext::builder()
+            .subject_id(SESSION_SUBJECT)
+            .subject_type("service")
+            .subject_tenant_id(identity.tenant_id)
+            .build()
+            .map_err(|e| unprovable(&e))?;
+        let reached = studio_kit_ports::reach::Reached::vouch(
+            crate::org_scope::voucher(),
+            &session,
+            identity.tenant_id,
+        )
+        .map_err(|e| unprovable(&e))?;
+        Ok(Some((identity, reached)))
+    }
 }
+
+/// The subject a session's own proof is made for
+/// ([`StudioSessionDiscoveryClientV1::reach_control_token`]): the session as
+/// the core runs it, not any person.
+const SESSION_SUBJECT: Uuid = Uuid::from_u128(0x5e55_1000_0000_4000_8000_0000_0000_0001);
 
 /// The model names a session's agents ask for when their calls go out on a
 /// model gateway with an allow-list: the model-provider port's
 /// (`studio_kit_ports::models`), contributed by the kit that proxies model
 /// calls; absent, a session sets none.
 pub use studio_kit_ports::models::SessionModelNames;
+
+/// Where a session's agents reach their models (the model proxy's route on
+/// the session's workspace): the model-provider port's
+/// (`studio_kit_ports::models`), contributed by the kit that proxies model
+/// calls; absent, a session names no model route.
+pub use studio_kit_ports::models::SessionEnv;
 
 /// The sessions of a project that is being deleted, for studio-organizations:
 /// every IDE session of it ends before its tenant goes, so nothing keeps

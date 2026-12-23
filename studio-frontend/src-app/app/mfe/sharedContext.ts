@@ -10,7 +10,8 @@ import {
   STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
-  STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
   STUDIO_SHARED_PROPERTY_LIVE_EVENT,
   STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
   type AvailableScreens,
@@ -67,13 +68,15 @@ export function publishSessionProfile(app: FrontXApp): void {
 
 // @cpt-dod:cpt-studiofrontend-dod-editor-session-address:p1
 /**
- * The address a frame-entry MFE loads: `null` from start-up, the editor's
+ * The address the editor's frame loads: `null` from start-up, the editor's
  * session once it is ready (effects/editorSessionEffects.ts). A parameter, not
  * a slice read: the address carries the gate's token and stays out of the
- * store.
+ * store. Published under the property's id and the one it had before, which
+ * a kit bundle built before it still names.
  */
 export function publishFrameUrl(app: FrontXApp, url: string | null): void {
-  publish(app, STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL, url);
+  publish(app, STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL, url);
+  publish(app, STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY, url);
 }
 
 /**

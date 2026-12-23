@@ -7,6 +7,8 @@
 //! `moved_to_kits` in `ontology.studio.json`, and which kit a type comes with
 //! from there and from the built-in catalogue. A type moved out of the core
 //! that no kit brings back, or a kit that lost a type it was given, fails here.
+//! The kits are this repository's, read from disk (`repository_kits`): the
+//! core's tests link none.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -33,6 +35,7 @@ use crate::kit_registry::installed::{
 use crate::kit_registry::service::{
     KitDescriptor, SHELF_BUILTIN, builtin_catalogue, is_opt_in_builtin, official_catalogue,
 };
+use crate::kit_registry::testing::repository_kits;
 use crate::org_scope::OrgCtx;
 use studio_kit_ports::model::TypeAbsence;
 
@@ -182,8 +185,8 @@ fn person(subject: Uuid) -> SecurityContext {
 }
 
 /// Take `kit` out of the base kits, and first the base kits that require it,
-/// and theirs in turn (ADR-0071 §5: the Project model requires Specs; Project
-/// product requires the Dependency map, #1220).
+/// and theirs in turn (ADR-0071 §5: the Project model requires Specs, and
+/// the Dependency map does, #1220).
 async fn uninstall_base_with_dependents(installer: &KitInstaller, kit: &str) {
     uninstall_base_chain(installer, kit, false).await;
 }
@@ -487,6 +490,7 @@ async fn legacy_org() -> (Org, BTreeMap<String, BTreeSet<String>>) {
 
 #[tokio::test]
 async fn a_new_organization_has_a_moved_type_only_while_its_kit_is_installed() {
+    let _kits = repository_kits();
     let moved = moved_types();
     assert!(!moved.is_empty(), "nothing has moved to a kit");
 
@@ -541,6 +545,7 @@ async fn a_new_organization_has_a_moved_type_only_while_its_kit_is_installed() {
 
 #[tokio::test]
 async fn a_legacy_organization_keeps_its_moved_objects_dormant_until_the_kit_adopts_them() {
+    let _kits = repository_kits();
     let moved = moved_types();
     let (org, objects) = legacy_org().await;
 
@@ -618,6 +623,7 @@ async fn a_legacy_organization_keeps_its_moved_objects_dormant_until_the_kit_ado
 
 #[tokio::test]
 async fn an_uninstalled_kit_leaves_its_inhabited_types_dormant_and_a_reinstall_adopts_them() {
+    let _kits = repository_kits();
     let moved = moved_types();
     for kit in type_owners().into_iter().filter(|k| is_base(k)) {
         let org = Org::with_base_kits().await;
@@ -692,6 +698,7 @@ impl Org {
 
 #[tokio::test]
 async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_model() {
+    let _kits = repository_kits();
     let project_kits: Vec<String> = owners()
         .into_iter()
         .filter(|k| is_base(k) && descriptor(k).levels.iter().any(|l| l == LEVEL_PROJECT))
@@ -755,6 +762,7 @@ async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_
 
 #[tokio::test]
 async fn an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_once() {
+    let _kits = repository_kits();
     let opt_in: Vec<String> = builtin_catalogue()
         .into_iter()
         .map(|k| k.slug)
@@ -884,6 +892,7 @@ async fn starting_again_writes_no_version() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_cold_starts_write_one_version() {
+    let _kits = repository_kits();
     // One start, for comparison.
     let alone = Org::with_base_kits().await.versions().await.len();
 
@@ -931,6 +940,7 @@ async fn concurrent_cold_starts_write_one_version() {
 
 #[tokio::test]
 async fn an_organization_s_change_to_a_core_field_survives_the_next_core() {
+    let _kits = repository_kits();
     let org = Org::with_base_kits().await;
     let admin = person(ADMIN);
     let moved = Ontology::running_moves();
@@ -1056,6 +1066,7 @@ async fn every_node_the_model_writes_fits_graph_storage() {
 /// be reverted past.
 #[tokio::test]
 async fn removing_every_base_kit_writes_only_nodes_that_fit_graph_storage() {
+    let _kits = repository_kits();
     use crate::domain_model::store::DomainStore;
     const PAYLOAD_MAX_BYTES: usize = 65_536;
     let org = Org::with_base_kits().await;
@@ -1100,54 +1111,57 @@ async fn removing_every_base_kit_writes_only_nodes_that_fit_graph_storage() {
 
 // ── 8. A tab a kit stops bringing ──────────────────────────────────────────
 
-/// Project lifecycle brought a project tab `phases` over its `phase` type,
-/// whose objects nothing writes: every project showed an empty "Phases" tab
-/// while the phase itself is a field of the project. The kit no longer brings
-/// the tab; an organization whose model carries it from before loses it at
-/// its next reconciliation, at the same kit version, and keeps the type.
+/// A kit brought a project tab over a type of its own whose objects nothing
+/// writes (as a project tab `phases` over a `phase` type once was, while the
+/// phase itself is a field of the project): every project showed an empty
+/// tab. The kit no longer brings the tab; an organization whose model carries
+/// it from before loses it at its next reconciliation, at the same kit
+/// version, and keeps the type. On a fixture kit, with its own type.
 #[tokio::test]
 async fn a_tab_the_kit_no_longer_brings_leaves_an_organization_that_carries_it() {
-    const SLUG: &str = "project-lifecycle";
+    use crate::kit_registry::testing::{FakeKitSet, NOTES, fake_kits};
+    // The fixture kit's type: `<slug>-<name>`.
+    const TYPE: &str = "fx-notes-fx-note";
+    let _kits = fake_kits();
     let org = Org::with_base_kits().await;
     let doc = org.doc().await;
     assert!(
-        field(&doc, "project", "phases").is_none(),
+        field(&doc, "project", "fx_notes").is_none(),
         "a new organization never gets the tab"
     );
-    let version = field(&doc, "project", "phase").expect("the kit's field")["kit_version"]
+    let version = entity(&doc, TYPE).expect("the kit's type")["meta"]["kit_version"]
         .as_str()
         .unwrap()
         .to_owned();
 
     // The model as the kit left it before: the same version, with the tab.
-    let manifest: Value =
-        serde_json::from_str(include_str!("../../../kits/project-lifecycle/kit.json")).unwrap();
+    let manifest: Value = serde_json::from_str(FakeKitSet::standard().body(NOTES)).unwrap();
     let mut before = manifest["model"].clone();
     before["tabs"] =
-        json!([{"level": "project", "name": "phases", "label": "Phases", "target": "phase"}]);
+        json!([{"level": "project", "name": "fx_notes", "label": "Notes", "target": "fx-note"}]);
     let before: crate::domain_model::port::KitOverlay = serde_json::from_value(before).unwrap();
     org.service
-        .sync_kit_model(&person(ADMIN), SLUG, &version, Some(&before))
+        .sync_kit_model(&person(ADMIN), NOTES, &version, Some(&before))
         .await
         .unwrap();
     let carried = org.doc().await;
     assert_eq!(
-        field(&carried, "project", "phases").expect("the old tab")["relation"],
-        "project-lifecycle-phase"
+        field(&carried, "project", "fx_notes").expect("the old tab")["relation"],
+        TYPE
     );
 
     org.restart().reconcile().await;
     let doc = org.restart().doc().await;
     assert!(
-        field(&doc, "project", "phases").is_none(),
+        field(&doc, "project", "fx_notes").is_none(),
         "the sweep takes the tab"
     );
     assert!(
-        field(&doc, "project", "phase").is_some(),
-        "the phase stays a field"
+        field(&doc, TYPE, "title").is_some(),
+        "what the kit still brings stays"
     );
     assert!(
-        entity(&doc, "project-lifecycle-phase").is_some(),
+        entity(&doc, TYPE).is_some(),
         "Admin › Studio domain model still shows the type"
     );
 }

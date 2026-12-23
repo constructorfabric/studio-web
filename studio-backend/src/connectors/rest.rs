@@ -1311,6 +1311,7 @@ async fn delete_connection(
 
 /* ── Registration ── */
 
+pub(super) mod pulls;
 pub fn register_routes(
     mut router: Router,
     openapi: &dyn OpenApiRegistry,
@@ -1895,9 +1896,13 @@ async fn graph_sync(
     })
     .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
 
+    // The route read the connection and the project as the caller: the core
+    // vouches for the tenant the import is filed under.
+    let run_reached = crate::tasks::core_reached(&ctx, run_tenant)
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let run_id = queue
         .enqueue(
-            &ctx,
+            &run_reached,
             crate::tasks::sdk::NewRun {
                 tenant: run_tenant,
                 task_type: GRAPH_SYNC_TASK_TYPE,
@@ -1923,7 +1928,7 @@ async fn graph_sync(
         })?;
 
     if body.wait {
-        return wait_for_import(&queue, run_tenant, run_id, repo_full_path).await;
+        return wait_for_import(&queue, &run_reached, run_id, repo_full_path).await;
     }
 
     Ok((
@@ -1947,7 +1952,7 @@ async fn graph_sync(
 #[cfg(feature = "graph")]
 async fn wait_for_import(
     queue: &Arc<dyn crate::tasks::TaskQueue>,
-    tenant: Uuid,
+    reached: &studio_kit_ports::reach::Reached,
     run_id: Uuid,
     repo_full_path: String,
 ) -> ApiResult<(StatusCode, JsonBody<GraphSyncAcceptedDto>)> {
@@ -1960,7 +1965,7 @@ async fn wait_for_import(
     while std::time::Instant::now() < until {
         tokio::time::sleep(POLL).await;
         let Some(run) = queue
-            .run(tenant, run_id)
+            .run(reached, run_id)
             .await
             .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?
         else {

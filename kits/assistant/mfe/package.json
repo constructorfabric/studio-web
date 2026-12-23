@@ -13,6 +13,7 @@
     "test:unit:watch": "vitest --watch"
   },
   "dependencies": {
+    "@constructor-studio/assistant-shared": "0.1.0",
     "@constructor-studio/mfe-shared": "0.1.0",
     "@gears-frontx/react": "0.2.0-alpha.15",
     "@gears-frontx/ui-kit": "0.4.10",
@@ -42,6 +43,6 @@
     "@gears-frontx/i18n": "0.2.0-alpha.2",
     "@reduxjs/toolkit": "2.12.0",
     "react-redux": "9.3.0",
-    "@constructor-studio/shell-sdk": "0.1.1"
+    "@constructor-studio/shell-sdk": "0.2.0"
   }
 }

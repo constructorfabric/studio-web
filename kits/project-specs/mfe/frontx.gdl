@@ -3,24 +3,33 @@
 # one file. It restates what package.json and mfe.json say, and those tools
 # check that they agree, so keep them in step when either changes.
 #
-# Workspace › Document types, in the Specs kit (`project-specs`, ADR-0068 §7):
-# templates, section checklists and rules, carried over from the prototype
-# (ADR-0069 §5).
+# The Specs kit's screens (`project-specs`, ADR-0068 §7): Workspace ›
+# Document types, templates, section checklists and rules, carried over from
+# the prototype (ADR-0069 §5); and Project › Specs, the project's
+# specifications, their types and their quality, which came from projects-mfe.
 gdl_version = "1.5"
 
 mfe(
     name = "@constructor-studio/document-types-mfe",
     version = "0.2.0-alpha.0",
 
-    # The backend gears its screen calls, by gear id.
-    requires = ["studio-documents", "studio-spec-quality"],
+    # The backend gears its screens call, by gear id: Specs reads the
+    # project's name (account-management) and follows a check's runs
+    # (studio-events, studio-tasks).
+    requires = [
+        "account-management",
+        "studio-documents",
+        "studio-events",
+        "studio-spec-quality",
+        "studio-tasks",
+    ],
 
-    screens = ["DocumentTypes"],
-    mounts = ["/document-types"],
+    screens = ["DocumentTypes", "Specs"],
+    mounts = ["/document-types", "/projects/specs"],
 
     frontx = "0.2.0-alpha.15",
 
     roles = [],
 
-    preview = ["/document-types"],
+    preview = ["/document-types", "/projects/specs"],
 )

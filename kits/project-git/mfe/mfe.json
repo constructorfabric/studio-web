@@ -1,0 +1,148 @@
+{
+  "manifest": {
+    "id": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+    "remoteEntry": "http://localhost:3360/assets/remoteEntry.js"
+  },
+  "entries": [
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.main.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project_section.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.live.studio_events.last_event.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./lifecycle"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./overview"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_path.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./overviewPath"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_languages.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.live.studio_events.last_event.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./overviewLanguages"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.artifacts.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.workspace.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.screens.available.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.live.studio_events.last_event.v1~"
+      ],
+      "actions": [],
+      "domainActions": [
+        "gts.frontx.mfes.comm.action.v1~constructor_studio.context.artifact.open.v1~",
+        "gts.frontx.mfes.comm.action.v1~constructor_studio.shell.notification.show.v1~"
+      ],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./artifacts"
+    }
+  ],
+  "extensions": [
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.project_path.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_lead.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_path.v1",
+      "presentation": {
+        "label": "Project path",
+        "labels": { "ru": "Путь проекта", "ar": "مسار المشروع" },
+        "kit": "project-git",
+        "level": "project",
+        "order": 5
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.project_languages.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_side.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_languages.v1",
+      "presentation": {
+        "label": "Languages",
+        "labels": { "ru": "Языки", "ar": "اللغات" },
+        "kit": "project-git",
+        "level": "project",
+        "order": 20
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.recent.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_content.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview.v1",
+      "presentation": {
+        "label": "Recent activity",
+        "labels": { "ru": "Недавняя активность", "ar": "النشاط الأخير" },
+        "kit": "project-git",
+        "level": "project",
+        "order": 30
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.screen.v1~constructor_studio.screensets.layout.leveled_screen.v1~constructor_studio.activity.sections.activity.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~frontx.screensets.layout.screen.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.main.v1",
+      "presentation": {
+        "label": "Activity",
+        "labels": { "ru": "Активность", "ar": "النشاط" },
+        "icon": "lucide:history",
+        "route": "/projects/activity",
+        "order": 40,
+        "level": "project",
+        "section": "activity",
+        "kit": "project-git"
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.screen.v1~constructor_studio.screensets.layout.leveled_screen.v1~constructor_studio.projects.sections.artifacts.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~frontx.screensets.layout.screen.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.artifacts.v1",
+      "presentation": {
+        "label": "Artifacts",
+        "labels": { "ru": "Артефакты", "ar": "المخرجات" },
+        "icon": "lucide:files",
+        "route": "/projects/artifacts",
+        "order": 20,
+        "level": "project",
+        "section": "artifacts",
+        "kit": "project-git",
+        "landing": ["first-import", "uploads"]
+      }
+    }
+  ]
+}

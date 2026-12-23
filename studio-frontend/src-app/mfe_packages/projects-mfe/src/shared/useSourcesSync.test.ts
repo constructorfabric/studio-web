@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionDto, ProjectSource } from '@constructor-studio/mfe-shared';
-import { ARTIFACT_NODE_TYPES } from '../api/artifactTypes';
+import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/types';
 
 /** The project screen syncs the sources the dialog attached (DoD `...-sources-sync-missing`). */
 
@@ -20,22 +20,27 @@ const { nodes, connections, lines, lookedUp, emit } = vi.hoisted(() => ({
   emit: vi.fn(),
 }));
 
-vi.mock('@gears-frontx/react', () => ({
+vi.mock('@gears-frontx/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: { getService: () => ({ nodes: (params: unknown) => ({ params }) }) },
   useApiQuery: () => nodes.current,
   eventBus: { emit },
 }));
-vi.mock('../api/ArtifactIngestApiService', () => ({ ArtifactIngestApiService: class {} }));
-vi.mock('./useArtifacts', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
+vi.mock('@constructor-studio/mfe-shared/artifacts/read', () => ({
   repositoryNodesParams: (scope: string) => ({ scope, type: 'repo', limit: 200 }),
 }));
-vi.mock('./useConnections', () => ({ useSourceConnections: () => connections.current }));
-vi.mock('./useArtifactImport', () => ({
+vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
+  useSourceConnections: () => connections.current,
+}));
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
   useProjectImport: () => ({ repos: lines.current, lookedUp: lookedUp.current }),
 }));
 
 import { useSourcesSync } from './useSourcesSync';
-import { recordRequests } from './importAttempts';
+import { recordRequests } from '@constructor-studio/mfe-shared/artifacts/sync';
 
 const PROJECT = 'p-1';
 

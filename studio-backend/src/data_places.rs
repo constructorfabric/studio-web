@@ -43,10 +43,9 @@ pub fn held(gear: &str, type_id: &str) {
     }
 }
 
-/// The name a storage setting is written with: `Model` → `model`.
-pub fn store_name(setting: impl std::fmt::Debug) -> String {
-    format!("{setting:?}").to_lowercase()
-}
+/// The name a storage setting is written with: `Model` → `model`
+/// (`studio_kit_ports::records`, where a kit's crate names it).
+pub use studio_kit_ports::records::store_name;
 
 /// One gear's records: each kind and its store, and the types it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]

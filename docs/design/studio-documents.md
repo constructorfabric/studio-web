@@ -11,7 +11,7 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-documents`. The product-level
 view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/documents/`](../../studio-backend/src/documents/).
+[`kits/project-specs/backend/src/documents/`](../../kits/project-specs/backend/src/documents/).
 
 ## Table of Contents
 
@@ -244,9 +244,9 @@ A **document type** couples a key to a template specification: a markdown
 skeleton, an ordered section checklist, structural rules, an optional
 questionnaire and an optional review guide. The built-ins are the five types
 Spec Quality analyses (`prd`, `adr`, `design`, `decomposition`, `feature`),
-with templates in [`templates/`](../../studio-backend/src/documents/templates/)
+with templates in [`templates/`](../../kits/project-specs/backend/src/documents/templates/)
 and review criteria vendored under
-[`review/`](../../studio-backend/src/documents/review/README.md). A **stage**
+[`review/`](../../kits/project-specs/backend/src/documents/review/README.md). A **stage**
 is a step of the journey (built-ins `intent` through `testing`, spaced by ten)
 that may require document types and detector gates. A **capability** is a
 word a document may declare, with the terms that find components providing it.
@@ -929,7 +929,7 @@ step runs only when the one before it passed, and once per input digest:
 3. **Mapping.** The capabilities the bound documents declare and imply, which
    `studio-spec-mapping` reads its plan from, recorded with their digest.
 4. **Product.** A gear match of the project's specifications through
-   `product::port::ProductProposals`, keyed by the digest of the two steps
+   `studio_kit_ports::product::ProductProposals`, keyed by the digest of the two steps
    before it, so the same input never matches twice. The matcher service's own
    model configuration pays for it. Nothing in the product changes; a member
    adds a proposed gear.
@@ -944,4 +944,4 @@ confirmed automatically and every step reads `off`.
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/documents/`](../../studio-backend/src/documents/)
+- **Code**: [`kits/project-specs/backend/src/documents/`](../../kits/project-specs/backend/src/documents/)

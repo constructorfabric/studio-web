@@ -2,7 +2,8 @@
 
 Status: the bridge is live. CI lints, builds and tests the backend with
 `--features theia-bridge`, the release image is built with it, and
-`studio-backend/config/k8s.yaml` turns on `studio-theia` and studio-session's
+the IDE kit's section of the k8s profile (`kits/ide/config/k8s.yaml`) turns on
+`studio-theia`, and `studio-backend/config/k8s.yaml` studio-session's
 `theia_control_enabled`. The Theia (node) side is built by the session image
 (`theia/Dockerfile`); a local build still needs the X11 dev libs (§9). Broker
 *publish* (`--features theia-event-broker`) is not live yet: it needs the broker
@@ -184,9 +185,12 @@ body) plus `kind`, `sequence`, `payload`.
   `studio-events` as `theia.<kind>`, so the portal sees it on the one push
   channel (ADR-0026). With no channel available it degrades to the trace.
 - `EventBrokerEventSink` (`--features theia-event-broker`) — republishes each event
-  as a typed event onto `event-broker`, tenant-scoped, with a **per-tenant cached
-  producer** (so `prepare_all` runs once per tenant, not per event). GTS
-  topic/type/subject ids are **placeholders** pending registration.
+  onto `event-broker` (event-broker-sdk 0.7's `DirectProducer`, an `EventV1` of the
+  registered type with the workspace as its subject), tenant-scoped on the core's
+  proof of the session's tenant, with a **per-tenant cached producer** (so building
+  it, which prepares the topic and type and registers the producer, runs once per
+  tenant, not per event). GTS topic/type/subject ids are **placeholders** pending
+  registration.
 
 ---
 
@@ -266,7 +270,8 @@ Disabled → endpoints still mount and answer `503` with a reason.
 
 1. **Broker link.** `event-broker` (`deps=[cluster]`, `capabilities=[rest, stateful]`)
    is not linked in this build and needs a storage backend. Until then
-   `prepare_all`/`publish` return errors (logged best-effort; the loop does not fail).
+   building the producer and `publish` return errors (logged best-effort; the loop
+   does not fail).
 2. **Topic/type/schema registration.** The GTS ids in `sink.rs` are placeholders;
    the topic + event-type + schema must be registered in the types-registry before a
    publish succeeds.

@@ -24,6 +24,7 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.dependency_map.mfe.main.v1",
       "presentation": {
         "label": "Dependency map",
+        "labels": { "ru": "Карта зависимостей", "ar": "خريطة التبعيات" },
         "icon": "lucide:network",
         "route": "/dependency-map",
         "order": 22,

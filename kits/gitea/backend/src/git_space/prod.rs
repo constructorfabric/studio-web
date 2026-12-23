@@ -2,8 +2,10 @@
 //! account-management metadata row on the platform's root) and the
 //! connections through the core's catalogue
 //! (`studio_kit_ports::git_space::SpaceCatalogue`), studio-user's answers
-//! about the caller (`studio_kit_ports::org::OrgAuthority`), and
-//! studio-tasks' queue (`studio_kit_ports::tasks::TaskQueue`).
+//! about the caller (`studio_kit_ports::org::OrgAuthority`), the core's
+//! proof that the caller reaches an organization
+//! (`studio_kit_ports::reach`), and studio-tasks' queue
+//! (`studio_kit_ports::tasks::TaskQueue`).
 //!
 //! The kit's gear starts before studio-connector does, so the catalogue is
 //! resolved from the ClientHub at each call, never held.
@@ -14,6 +16,7 @@ use anyhow::anyhow;
 use async_trait::async_trait;
 use studio_kit_ports::git_space::{CatalogueConnection, SpaceCatalogue};
 use studio_kit_ports::org::{IDENTITY_INSTANCE_ID, OrgAuthority};
+use studio_kit_ports::reach::Reached;
 use studio_kit_ports::tasks::{NewRun, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 use toolkit::client_hub::{ClientHub, ClientScope};
 use toolkit_security::SecurityContext;
@@ -22,7 +25,7 @@ use uuid::Uuid;
 
 use super::model::{Installation, Ledger};
 use super::service::{AdminAccess, Authority, Backing, ConnectionRef, GitSpaceService, Runner};
-use super::{GIT_SPACES_METADATA_TYPE, PROVISIONER_SECRET_REF, task};
+use super::task;
 
 fn connection_ref(c: CatalogueConnection) -> ConnectionRef {
     ConnectionRef {
@@ -49,10 +52,40 @@ impl ServiceBacking {
 
 #[async_trait]
 impl Backing for ServiceBacking {
+    async fn keep_runner_registration(&self, org: &Reached, token: &str) -> anyhow::Result<()> {
+        self.catalogue()?.keep_runner_registration(org, token).await
+    }
+    async fn runner_cluster_token(&self) -> anyhow::Result<Option<String>> {
+        self.catalogue()?.runner_cluster_token().await
+    }
+    async fn keep_runner_cluster_token(&self, value: Option<&str>) -> anyhow::Result<()> {
+        self.catalogue()?.keep_runner_cluster_token(value).await
+    }
+    async fn reconcile_hook(
+        &self,
+        reached: &Reached,
+        admin: &super::gitea_admin::GiteaAdmin,
+        org: &str,
+    ) -> anyhow::Result<()> {
+        let Ok(root) = std::env::var("STUDIO_GIT_HOOK_BASE_URL") else {
+            return Ok(());
+        };
+        let root = root.trim_end_matches('/');
+        anyhow::ensure!(
+            root.starts_with("https://"),
+            "Git hook base URL requires HTTPS"
+        );
+        let url = format!(
+            "{root}/studio-connector/v1/git-space/events?organization_id={}",
+            reached.tenant()
+        );
+        let secret = self.catalogue()?.hook_secret(reached).await?;
+        admin.ensure_hook(org, &url, &secret).await
+    }
     async fn load(&self) -> anyhow::Result<(Ledger, Option<i64>)> {
         match self
             .catalogue()?
-            .ledger(GIT_SPACES_METADATA_TYPE)
+            .ledger()
             .await
             .map_err(|e| anyhow!("cannot read the Git space ledger: {e:#}"))?
         {
@@ -67,11 +100,7 @@ impl Backing for ServiceBacking {
 
     async fn save(&self, ledger: &Ledger, version: Option<i64>) -> anyhow::Result<()> {
         self.catalogue()?
-            .keep_ledger(
-                GIT_SPACES_METADATA_TYPE,
-                serde_json::to_value(ledger)?,
-                version,
-            )
+            .keep_ledger(serde_json::to_value(ledger)?, version)
             .await
             .map_err(|e| anyhow!("cannot write the Git space ledger: {e:#}"))
     }
@@ -93,14 +122,9 @@ impl Backing for ServiceBacking {
             .await?
             .ok_or_else(|| anyhow!("the installation Git connection is gone from the platform"))?;
         let token = if installation.provisioner {
-            catalogue
-                .platform_secret(PROVISIONER_SECRET_REF)
-                .await?
-                .ok_or_else(|| {
-                    anyhow!(
-                        "the installation Git's provisioning token is not kept; restart to seed it"
-                    )
-                })?
+            catalogue.provisioner_secret().await?.ok_or_else(|| {
+                anyhow!("the installation Git's provisioning token is not kept; restart to seed it")
+            })?
         } else {
             connection_token
         };
@@ -110,14 +134,17 @@ impl Backing for ServiceBacking {
         })
     }
 
-    async fn organization_name(&self, org: Uuid) -> anyhow::Result<Option<String>> {
-        self.catalogue()?.organization_name(org).await
+    async fn organization_name(&self, reached: &Reached) -> anyhow::Result<Option<String>> {
+        self.catalogue()?.organization_name(reached).await
     }
 
-    async fn organization_connections(&self, org: Uuid) -> anyhow::Result<Vec<ConnectionRef>> {
+    async fn organization_connections(
+        &self,
+        reached: &Reached,
+    ) -> anyhow::Result<Vec<ConnectionRef>> {
         Ok(self
             .catalogue()?
-            .organization_connections(org)
+            .organization_connections(reached)
             .await?
             .into_iter()
             .map(connection_ref)
@@ -126,13 +153,13 @@ impl Backing for ServiceBacking {
 
     async fn create_organization_connection(
         &self,
-        org: Uuid,
+        reached: &Reached,
         label: &str,
         base_url: &str,
         token: &str,
     ) -> anyhow::Result<Uuid> {
         self.catalogue()?
-            .create_organization_connection(org, super::service::PROVIDER, label, base_url, token)
+            .create_organization_connection(reached, label, base_url, token)
             .await
     }
 }
@@ -159,11 +186,13 @@ impl Authority for HubAuthority {
         }
     }
 
-    async fn reaches(&self, ctx: &SecurityContext, org: Uuid) -> bool {
-        match catalogue(&self.hub) {
-            Ok(c) => c.organization_of(ctx, org).await == Some(org),
-            Err(_) => false,
-        }
+    async fn reach(&self, ctx: &SecurityContext, org: Uuid) -> Option<Reached> {
+        // The organization itself, never one a workspace or project hangs
+        // under: the proof is the core's (`studio_kit_ports::reach`).
+        studio_kit_ports::reach::reach_organization_of(&self.hub, ctx, org)
+            .await
+            .ok()
+            .filter(|r| r.tenant() == org)
     }
 }
 
@@ -185,7 +214,8 @@ pub struct QueueRunner {
 
 #[async_trait]
 impl Runner for QueueRunner {
-    async fn start(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Option<Uuid>> {
+    async fn start(&self, reached: &Reached) -> anyhow::Result<Option<Uuid>> {
+        let org = reached.tenant();
         if let Ok(queue) = self
             .hub
             .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))
@@ -193,7 +223,7 @@ impl Runner for QueueRunner {
             let partition = org.to_string();
             let run = queue
                 .enqueue(
-                    ctx,
+                    reached,
                     NewRun {
                         tenant: org,
                         task_type: task::TASK_TYPE,
@@ -212,8 +242,9 @@ impl Runner for QueueRunner {
             .get()
             .and_then(Weak::upgrade)
             .ok_or_else(|| anyhow!("the Git space service is not ready"))?;
+        let reached = reached.clone();
         tokio::spawn(async move {
-            if let Err(e) = service.provision(org).await {
+            if let Err(e) = service.provision(&reached).await {
                 warn!(organization = %org, "studio-connector: Git space provisioning failed: {e:#}");
             }
         });

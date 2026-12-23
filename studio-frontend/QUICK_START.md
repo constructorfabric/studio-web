@@ -22,9 +22,10 @@ and the left menu fills in with screens contributed by whatever MFE packages
 are present: the portal's own under `src-app/mfe_packages/` (with
 `_blank-mfe`, the copy-from scaffold of
 [`frontx-template-mfe`](.frontx/ai/@gears-frontx/frontx-template-mfe/workflows/add-mfe-package-workflow.md))
-and each kit's under `../kits/<slug>/mfe`. A shell-only seed of the template has
-none yet: the menu stays empty and `generate:mfe-manifests` writes an empty
-manifest set, both expected until you add some.
+and each kit's under `../kits/<slug>/mfe` and `../kits/<slug>/mfe-<part>`. A
+shell-only seed of the template has none yet: the menu stays empty and
+`generate:mfe-manifests` writes an empty manifest set, both expected until
+you add some.
 
 > First paint may briefly show an empty menu — the MFE system registers screens
 > asynchronously after the manifest loads, then the menu populates.

@@ -113,7 +113,9 @@ fn default_enabled() -> bool {
 ///
 /// There is no request behind a schedule firing, and nothing persists whoever
 /// created the schedule — the same stance `studio-tasks`' dispatcher takes.
-fn service_identity(tenant: Uuid) -> anyhow::Result<SecurityContext> {
+/// It is also what a scheduled run acts as for the kits' ports, in the tenant
+/// it runs in (`tasks::dispatch`): what such a run queues is the schedule's.
+pub(crate) fn service_identity(tenant: Uuid) -> anyhow::Result<SecurityContext> {
     SecurityContext::builder()
         .subject_id(SERVICE_SUBJECT_ID)
         .subject_type("service")

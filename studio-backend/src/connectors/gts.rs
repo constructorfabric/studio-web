@@ -39,16 +39,12 @@ pub const CONNECTOR_PLUGIN_TYPE: &str =
 pub const GITLAB_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitlab_connector.v1";
 pub const GITHUB_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.github_connector.v1";
 pub const BITBUCKET_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.bitbucket_connector.v1";
-/// A self-hosted Gitea: the installation's own Git (Glasshouse). Its driver
-/// is the Gitea kit's crate (`gitea-kit`), which registers under this id
-/// through the Git-host driver port; the core keeps it to look a source host
-/// up by (`source_driver_ids`).
-pub const GITEA_INSTANCE_ID: &str =
-    "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitea_connector.v1";
 // A kit's driver names its own instance id, beside its driver, and submits it
-// as a `sdk::drivers::DriverSlot` (ADR-0079): the model providers' are in
-// the assistant kit's crate (`kits/assistant/backend`), a cluster's (Kubernetes) in
-// `environments::cluster_driver`.
+// as a `sdk::drivers::DriverSlot` (ADR-0079), marked when it is a source
+// host's (`source_driver_ids`): the model providers' are in the assistant
+// kit's crate (`kits/assistant/backend`), a cluster's (Kubernetes) in
+// `environments::cluster_driver`, Constructor Research's (ADR-0049) in its
+// kit's crate.
 // Chat platforms. Two ids per platform, because a bot token and an incoming
 // webhook are different credentials with different reach — see
 // `super::slack`'s module note — and a driver is addressed by exactly one id.
@@ -63,9 +59,6 @@ pub const DISCORD_WEBHOOK_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~
 
 /// An OCI registry an organization's products ship through (ADR-0048).
 pub const REGISTRY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.registry_connector.v1";
-/// Constructor Research, where a member's products are built and run
-/// (ADR-0049).
-pub const RESEARCH_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.research_connector.v1";
 /// An assembly strategy's service, bound by an organization (ADR-0074,
 /// amendment).
 pub const ASSEMBLY_SERVICE_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.assembly_service_connector.v1";
@@ -263,14 +256,4 @@ pub(crate) fn graph_type_schemas() -> Vec<serde_json::Value> {
     .into_iter()
     .map(|(leaf, family, search)| schema_of(leaf, family, search))
     .collect()
-}
-
-#[cfg(test)]
-mod gitea_kit_id_tests {
-    /// The Gitea kit's driver registers under the id the core looks a source
-    /// host up by: one string, said in two crates.
-    #[test]
-    fn the_gitea_kit_registers_under_the_core_s_id() {
-        assert_eq!(gitea_kit::INSTANCE_ID, super::GITEA_INSTANCE_ID);
-    }
 }

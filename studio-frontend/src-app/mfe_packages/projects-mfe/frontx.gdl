@@ -2,6 +2,11 @@
 # from FrontX packages (Gearbox, Constructor Studio) needs to know about it, in
 # one file. It restates what package.json and mfe.json say, and those tools
 # check that they agree, so keep them in step when either changes.
+#
+# The project screens' frame, the core's: the projects list, New project and
+# New workspace, Connect source, and a project's own tabs (Overview, Sources,
+# Settings). It hosts no kit's tab: Artifacts and Specs are their kits' MFEs'
+# (kits/project-git/mfe, kits/project-specs/mfe).
 gdl_version = "1.5"
 
 mfe(
@@ -10,11 +15,12 @@ mfe(
     version = "0.2.0-alpha.0",
 
     # The backend gears its screens call, by gear id (the `<gear>` of a
-    # `/cf/<gear>/v1` base URL). Its own services: ArtifactIngestApiService,
-    # DocumentsApiService, SpecQualityApiService, ProjectStatusApiService,
-    # ProjectPhaseApiService (Project lifecycle's phase, studio-kits). Through
-    # @constructor-studio/mfe-shared: AccountsApiService (project config),
-    # ConnectorsApiService, StudioEventsApiService and StudioTasksApiService.
+    # `/cf/<gear>/v1` base URL). Its own services: ProjectSettingsApiService
+    # (studio-kits) and ProjectStatusApiService (studio-organizations). Through
+    # @constructor-studio/mfe-shared: ArtifactIngestApiService (Sources, the
+    # first import), DocumentsApiService (Sources' uploads), AccountsApiService
+    # (project config), ConnectorsApiService, StudioEventsApiService and
+    # StudioTasksApiService.
     requires = [
         "account-management",
         "studio-artifact-ingest",
@@ -23,7 +29,6 @@ mfe(
         "studio-events",
         "studio-kits",
         "studio-organizations",
-        "studio-spec-quality",
         "studio-tasks",
     ],
 
@@ -36,12 +41,7 @@ mfe(
         "New workspace",
         "Connect source",
         "Overview",
-        "Artifacts",
-        "Specs",
         "Sources",
-        "Activity",
-        "Timeline",
-        "Team",
         "Settings",
     ],
     mounts = [
@@ -50,12 +50,7 @@ mfe(
         "/workspaces/new",
         "/projects/sources/connect",
         "/projects/overview",
-        "/projects/artifacts",
-        "/projects/specs",
         "/projects/sources",
-        "/projects/activity",
-        "/projects/timeline",
-        "/projects/team",
         "/projects/settings",
     ],
 
@@ -70,12 +65,7 @@ mfe(
     preview = [
         "/projects",
         "/projects/overview",
-        "/projects/artifacts",
-        "/projects/specs",
         "/projects/sources",
-        "/projects/activity",
-        "/projects/timeline",
-        "/projects/team",
         "/projects/settings",
     ],
 )

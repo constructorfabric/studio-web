@@ -74,10 +74,6 @@
     },
     {
       "gear": "studio-connector",
-      "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitea_connector.v1"
-    },
-    {
-      "gear": "studio-connector",
       "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.slack_connector.v1"
     },
     {
@@ -106,15 +102,15 @@
     },
     {
       "gear": "studio-connector",
-      "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.research_connector.v1"
-    },
-    {
-      "gear": "studio-connector",
       "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.assembly_service_connector.v1"
     },
     {
       "gear": "studio-connector",
       "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.anthropic_connector.v1"
+    },
+    {
+      "gear": "studio-connector",
+      "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitea_connector.v1"
     },
     {
       "gear": "studio-connector",
@@ -131,6 +127,10 @@
     {
       "gear": "studio-connector",
       "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.openai_gateway_connector.v1"
+    },
+    {
+      "gear": "studio-connector",
+      "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.research_connector.v1"
     }
   ],
   "schemas": [

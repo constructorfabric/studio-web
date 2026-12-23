@@ -23,7 +23,9 @@ use super::*;
 use crate::kit_registry::installed::{AmInstalledStore, PLATFORM_TENANT};
 use crate::kit_registry::shelf::{Fetched, KitOrigin, KitSourceReader, SourceInput};
 use crate::kit_registry::shelf_bundles::{ShelfBundles, ShelfLookup};
-use crate::kit_registry::testing::{ADMIN, Admins, ORG, PLATFORM_ADMIN, anyone, caller};
+use crate::kit_registry::testing::{
+    ADMIN, Admins, GUARD, NOTES, ORG, PLATFORM_ADMIN, anyone, caller, fake_kits,
+};
 
 /// A second organization, beside [`ORG`].
 const OTHER: Uuid = Uuid::from_u128(0xc31e);
@@ -438,6 +440,7 @@ async fn only_a_platform_administrator_changes_the_platform_shelf() {
 
 #[tokio::test]
 async fn every_organizations_catalogue_lists_the_platform_shelf() {
+    let _kits = fake_kits();
     let stand = Stand::new();
     let http = reqwest::Client::new();
     stand
@@ -496,6 +499,7 @@ async fn every_organizations_catalogue_lists_the_platform_shelf() {
 
 #[tokio::test]
 async fn one_slug_is_one_kit_across_the_library_and_both_shelves() {
+    let _kits = fake_kits();
     let stand = Stand::new();
     let http = reqwest::Client::new();
     let platform = stand
@@ -509,7 +513,7 @@ async fn one_slug_is_one_kit_across_the_library_and_both_shelves() {
         .into_iter()
         .next()
         .map(|k| k.slug);
-    for slug in ["project-tests".to_owned()].into_iter().chain(official) {
+    for slug in [NOTES.to_owned()].into_iter().chain(official) {
         for path in [format!("{base}/preview"), base.clone()] {
             let refused = http
                 .post(&path)
@@ -644,6 +648,7 @@ async fn a_platform_kits_screens_are_served_under_one_grant_to_every_organizatio
 /// the edition, and the catalogue and the installed list say which kit it is.
 #[tokio::test]
 async fn a_kit_the_edition_requires_is_marked_and_not_removed() {
+    let _kits = fake_kits();
     let _glasshouse = crate::composition::edition_for_test("glasshouse");
     let stand = Stand::new();
     let http = reqwest::Client::new();
@@ -651,7 +656,7 @@ async fn a_kit_the_edition_requires_is_marked_and_not_removed() {
         .serve_as(caller(PLATFORM_ADMIN, PLATFORM_TENANT))
         .await;
     let refused = http
-        .delete(format!("{platform}/studio-kits/v1/base-kits/assistant"))
+        .delete(format!("{platform}/studio-kits/v1/base-kits/{GUARD}"))
         .send()
         .await
         .unwrap();
@@ -665,7 +670,7 @@ async fn a_kit_the_edition_requires_is_marked_and_not_removed() {
         )],
         "{body}"
     );
-    assert!(body.to_string().contains("`assistant`"), "{body}");
+    assert!(body.to_string().contains(&format!("`{GUARD}`")), "{body}");
 
     let org = stand.serve_as(caller(ADMIN, ORG)).await;
     let installed: Value = http
@@ -677,7 +682,7 @@ async fn a_kit_the_edition_requires_is_marked_and_not_removed() {
         .await
         .unwrap();
     for kit in installed["base"].as_array().unwrap() {
-        let expected = if kit["kit_slug"] == "assistant" || kit["kit_slug"] == "audit" {
+        let expected = if kit["kit_slug"] == GUARD {
             json!("glasshouse")
         } else {
             Value::Null
@@ -689,7 +694,7 @@ async fn a_kit_the_edition_requires_is_marked_and_not_removed() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|k| k["kit_slug"] == "assistant")
+            .any(|k| k["kit_slug"] == GUARD)
     );
     let catalog: Value = http
         .get(format!(
@@ -709,5 +714,5 @@ async fn a_kit_the_edition_requires_is_marked_and_not_removed() {
         .map(|k| k["slug"].as_str().unwrap())
         .collect();
     marked.sort_unstable();
-    assert_eq!(marked, ["assistant", "audit"], "{catalog}");
+    assert_eq!(marked, [GUARD], "{catalog}");
 }

@@ -14,7 +14,8 @@ view, and how this gear sits among the others, is in
 [`kits/assistant/backend/`](../../kits/assistant/backend/): the assistant
 kit's own crate, `assistant-kit` (ADR-0079 §7, #1201), which names the core
 only through `studio-kit-ports`. It fills the model-provider port
-(`studio_kit_ports::models`: `ModelProviders`, `SessionModelNames`), brings
+(`studio_kit_ports::models`: `ModelProviders`, `SessionModelNames`, and
+`SessionEnv`, where a session's agents reach this proxy), brings
 its drivers and reads a member's AI connection keys through the
 connector-driver port (`studio_kit_ports::connectors`), records what a call
 used through the cost-metering port (`studio_kit_ports::metering`), and puts

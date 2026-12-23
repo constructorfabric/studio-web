@@ -11,6 +11,8 @@
 
 // @cpt-dod:cpt-studiofrontend-dod-shell-levels-declared:p1
 import type { ExtensionPresentation, ScreenExtension } from '@gears-frontx/react';
+import type { ArtifactAddress } from '@constructor-studio/shell-sdk/ports';
+import { SCREEN_LANDINGS, type LandingMoment } from '@constructor-studio/mfe-shared';
 
 export const SCREEN_LEVELS = ['platform', 'organization', 'workspace', 'project', 'admin'] as const;
 
@@ -95,20 +97,56 @@ export interface LeveledPresentation {
    */
   sidebar?: boolean;
   /**
+   * The moments a project frame brings the person to this tab, by name
+   * (mfe-shared `SCREEN_LANDINGS`): `first-import`, when a project's first import
+   * starts, where its rows arrive; `uploads`, from the project's uploaded
+   * documents, where they are listed. The kit that brings the tab claims them
+   * in its manifest, so the frame names no kit's tab; the shell publishes
+   * them in the screens-available property (`tabs[].landing`).
+   */
+  landing?: readonly string[];
+  /**
+   * The label in the other languages, by language code (`{ ru, ar }`): a
+   * kit's screen brings its own words, so the shell's dictionary names no
+   * kit's screen (`useScreenLabel`).
+   */
+  labels?: Readonly<Record<string, string>>;
+  /**
+   * Names a project's status gives what this tab holds beyond the tab's own
+   * (`modelTab`, else its route's last segment): a tab the status names by
+   * another word, or a step or signal whose evidence is here rather than on
+   * the tab the status names; or, on any level, what a record a core screen
+   * shows names that this tab shows (a run's `environment`). The kit that
+   * brings the tab claims them in its
+   * manifest, so the project frame and the path strip name no kit's tab; the
+   * shell publishes them in the screens-available property (`tabs[].holds`).
+   */
+  holds?: readonly string[];
+  /**
    * The artifact kinds this screen opens, and how its editor frame addresses
    * each (`ArtifactAddress`). The screen that declares it is where an
    * artifact opens: the kit that brings the editor says so in its manifest,
    * so the shell names neither its screen nor the kinds (ADR-0079).
    */
   opens?: Readonly<Record<string, string>>;
+  /**
+   * The browser the screen asks for: `construct`, a screen that opens an
+   * editor session, which the deployment may open only in Construct Browser
+   * (the backend's `DEVICE_NOT_TRUSTED`). Where it does and this is another
+   * browser, the shell publishes the screen's route as refused
+   * (`refused[route]`, `construct_browser`); the kit says so in its
+   * manifest, so the shell names no kit's route.
+   */
+  requiresBrowser?: 'construct';
 }
 
 /**
  * How the editor's frame is told about an artifact it opens: `path`, a file
  * in one of the project's checkouts; `workspace`, an item by its id in the
- * workspace the project reads it from.
+ * workspace the project reads it from. The shell SDK's, which a kit's
+ * `editor.connect` reads too.
  */
-export type ArtifactAddress = 'path' | 'workspace';
+export type { ArtifactAddress };
 
 const ARTIFACT_ADDRESSES: ReadonlySet<string> = new Set<ArtifactAddress>(['path', 'workspace']);
 
@@ -121,6 +159,20 @@ export function opensOf(extension: StudioScreenExtension): ReadonlyMap<string, A
     if (typeof address === 'string' && ARTIFACT_ADDRESSES.has(address)) out.set(kind, address as ArtifactAddress);
   }
   return out;
+}
+
+/** The moments `extension` claims (`presentation.landing`), known ones only (mfe-shared `SCREEN_LANDINGS`); empty for most screens. */
+export function landingOf(extension: StudioScreenExtension): LandingMoment[] {
+  const declared: unknown = extension.presentation.landing;
+  if (!Array.isArray(declared)) return [];
+  return declared.filter((moment): moment is LandingMoment => (SCREEN_LANDINGS as readonly unknown[]).includes(moment));
+}
+
+/** The names `extension` claims to hold (`presentation.holds`), well-formed ones only; empty for most screens. */
+export function holdsOf(extension: StudioScreenExtension): string[] {
+  const declared: unknown = extension.presentation.holds;
+  if (!Array.isArray(declared)) return [];
+  return declared.filter((name): name is string => typeof name === 'string' && /^[a-z0-9_-]+$/.test(name));
 }
 
 /** The audience a platform administrator's screen declares. */

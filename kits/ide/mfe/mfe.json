@@ -4,11 +4,11 @@
     {
       "id": "gts.frontx.mfes.mfe.entry.v1~constructor_studio.mfes.mfe.entry_iframe.v1~constructor_studio.space.mfe.main.v1",
       "requiredProperties": [
-        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~"
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.editor.session.frame_url.v1~"
       ],
       "actions": [],
       "domainActions": [],
-      "urlProperty": "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~"
+      "urlProperty": "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.editor.session.frame_url.v1~"
     }
   ],
   "extensions": [
@@ -18,11 +18,14 @@
       "entry": "gts.frontx.mfes.mfe.entry.v1~constructor_studio.mfes.mfe.entry_iframe.v1~constructor_studio.space.mfe.main.v1",
       "presentation": {
         "label": "IDE",
+        "labels": { "ru": "IDE", "ar": "IDE" },
         "icon": "lucide:file-code",
         "route": "/space",
         "order": 25,
         "level": "project",
         "kit": "ide",
+        "holds": ["ide", "editor"],
+        "requiresBrowser": "construct",
         "opens": {
           "file": "path",
           "document": "workspace"

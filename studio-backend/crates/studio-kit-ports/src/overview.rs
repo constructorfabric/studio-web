@@ -433,3 +433,23 @@ pub struct DetailRowDto {
     /// What follows it, quieter.
     pub note: Vec<LineDto>,
 }
+
+/* ── What an overview block counts by ── */
+
+/// A pull request is stuck after this many days without a move.
+pub const STUCK_DAYS: u32 = 7;
+
+/// The middle value; `None` for none.
+pub fn median(values: &[u32]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut s = values.to_vec();
+    s.sort_unstable();
+    let mid = s.len() / 2;
+    Some(if s.len() % 2 == 1 {
+        f64::from(s[mid])
+    } else {
+        (f64::from(s[mid - 1]) + f64::from(s[mid])) / 2.0
+    })
+}

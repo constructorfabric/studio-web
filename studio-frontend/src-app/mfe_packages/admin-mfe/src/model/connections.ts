@@ -1,12 +1,10 @@
 // From the prototype at 00828880: `App.tsx`'s connectors constants (CATEGORIES, MISSING_MEANS, HEALTH_TTL_MS,
-// ORG_ONLY_PROVIDER, Reach), `environments.ts`'s environmentsByConnection
-// and `project-sources.ts`'s supportsPullRequests/repoKey/hasRepository/withPicked — the pure parts, unchanged
+// ORG_ONLY_PROVIDER, Reach) and `project-sources.ts`'s supportsPullRequests/repoKey/hasRepository/withPicked — the pure parts, unchanged
 // (`project-sources.ts` itself also calls the api, so it did not move whole). Titles and blurbs are in i18n.
 
 import type { ProjectSource, ScreenText } from '@constructor-studio/mfe-shared';
 import type {
   ConnectorProvider,
-  EnvironmentUse,
   ProviderField,
   ProviderHolder,
   RemoteRepo,
@@ -151,20 +149,12 @@ export function nonDefaultAddress(baseUrl: string, defaultUrl: string): string |
   return baseUrl.replace(/^https?:\/\//, '');
 }
 
-/** What uses a connection of a kind: an environment deploys with a cluster or a registry; a tier reads a gear repository. */
-export function usedByKind(category: string | undefined): 'environments' | 'gear_repositories' | null {
-  if (category && ENVIRONMENT_KINDS.includes(category)) return 'environments';
+/**
+ * What the core says uses a connection of a kind: a tier reads a gear repository. Which environments deploy
+ * with a cluster or a registry is the kit's to say (`admin.connections.content`).
+ */
+export function usedByKind(category: string | undefined): 'gear_repositories' | null {
   return category === 'gears' ? 'gear_repositories' : null;
-}
-
-/** Which environments deploy with each cluster or registry connection. */
-export function environmentsByConnection(environments: readonly EnvironmentUse[]): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const e of environments) {
-    out.set(e.connection_id, [...(out.get(e.connection_id) ?? []), e.name]);
-    if (e.registry_connection_id) out.set(e.registry_connection_id, [...(out.get(e.registry_connection_id) ?? []), e.name]);
-  }
-  return out;
 }
 
 /** How the IDE's "Share with the team" lands edits. */

@@ -6,6 +6,7 @@
   "name": "Specs",
   "description": "A project's specifications and their quality, and the document types a workspace offers.",
   "publisher": "Constructor Fabric",
+  "category": "planning",
   "levels": [
     "workspace",
     "project"
@@ -23,7 +24,7 @@
       "level": "project",
       "label": "Specs",
       "route": "/projects/specs",
-      "mfe": "projects-mfe"
+      "mfe": "document-types-mfe"
     }
   ],
   "model": {
@@ -680,7 +681,8 @@
     {
       "id": "review-requests",
       "label": "Reviews waiting on your verdict",
-      "kind": "studio"
+      "kind": "studio",
+      "moves_on": ["review_request"]
     }
   ],
   "permissions": {

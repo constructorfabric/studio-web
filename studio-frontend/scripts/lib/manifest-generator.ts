@@ -199,8 +199,9 @@ export class ManifestGenerator {
   private readonly globalBasePath: string | null;
   private readonly mfeManifestPath: string;
   /**
-   * Packages outside `mfePackagesDir`: a kit's MFE in its own folder,
-   * `../kits/<slug>/mfe` (scripts/lib/kits-layout.mjs), by package name.
+   * Packages outside `mfePackagesDir`: a kit's MFEs in its own folder,
+   * `../kits/<slug>/mfe` and `mfe-<part>` (listMfePackages,
+   * scripts/lib/kits-layout.mjs), by package name.
    */
   private readonly extraPackages: ReadonlyArray<{ name: string; dir: string }>;
 

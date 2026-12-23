@@ -7,7 +7,7 @@ use time::macros::datetime;
 use uuid::Uuid;
 
 use super::*;
-use crate::organizations::port::{BlockNeedDto, LineDto, Signals, TileDto, english};
+use studio_kit_ports::overview::{BlockNeedDto, LineDto, Signals, TileDto, english};
 
 const ORG: Uuid = Uuid::from_u128(0x0);
 const ADA: Uuid = Uuid::from_u128(0xADA);
@@ -24,7 +24,7 @@ fn run(
     RunSummary {
         id: Uuid::nil(),
         tenant_id: ORG,
-        task_type: "artifact.ingest".into(),
+        task_type: "fx-notes.sync".into(),
         state: state.into(),
         payload: json!({
             "provider": "github",
@@ -377,7 +377,7 @@ fn money(activity: Activity) -> BlockAnswer {
             activity,
             ..Signals::default()
         },
-        data: json!({ "costs": "shown" }),
+        data: json!({ "fx_figures": "shown" }),
     }
 }
 
@@ -445,7 +445,7 @@ fn the_blocks_come_back_in_their_order_and_feed_the_health_and_the_idle() {
     assert_eq!(blocks, [("kit-money", "money"), ("kit-work", "work")]);
     assert_eq!(dto.blocks[0].needs[0].key, "spend");
     assert!(dto.blocks[1].tile.is_none());
-    assert_eq!(dto.blocks[0].data["costs"], "shown");
+    assert_eq!(dto.blocks[0].data["fx_figures"], "shown");
 
     // The organization's own needs are the core's: the refused connection.
     assert_eq!(

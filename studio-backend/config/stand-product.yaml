@@ -61,15 +61,6 @@ logging:
     file_level: debug
 
 gears:
-  # Wrapper over the external spec-quality detector service (bloat / purpose /
-  # leak / traceability). The service has its OWN bearer secret; it lives here
-  # (env STUDIO_SPEC_QUALITY_API_KEY) and never reaches the browser. Unset key
-  # = analysis calls 500 with a clear message; the backend still boots.
-  studio-spec-quality:
-    config:
-      base_url: "https://349ddd50986c491c844d92fdaefcadfe.constructor.pro"
-      api_key_env: "STUDIO_SPEC_QUALITY_API_KEY"
-
   api-gateway:
     config:
       # Throttling zones the mini-chat create-chat route names (its ThrottlingSpec);
@@ -374,27 +365,6 @@ gears:
     config:
       max_field_length: 200
 
-  # Document types, journey stages, capabilities and the documents themselves
-  # (ADR-0014). Without this section the gear stands down and registers no
-  # routes -- not a boot error, just a portal where the catalogue endpoints
-  # 404. It was configured in docker.yaml, k8s.yaml and oidc.yaml and missing
-  # here, so a backend run from this profile silently lost the whole gear.
-  #
-  # PostgreSQL only: its migrations refuse any other backend, which is why
-  # dev.yaml (SQLite) has no counterpart to this and cannot.
-  studio-documents:
-    database:
-      server: "pg_main"
-      dbname: "studio_documents"
-    config:
-      # Where each kind of this gear's data is kept (ADR-0066): `model` as
-      # domain objects in the graph, read through POST /query; `tables` in
-      # this database. Rows of a kind switched to `model` move on first read.
-      storage:
-        process: "model"
-        reviews: "model"
-        documents: "model"
-
   studio-user:
     database:
       server: "pg_main"
@@ -499,72 +469,6 @@ gears:
         idle_timeout: "5m"
         max_lifetime: "30m"
     config: {}
-
-  # ── studio-product (a product's description by revision, ADR-0053) ──
-  studio-product:
-    database:
-      server: "pg_main"
-      dbname: "studio_product"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-
-  # ── studio-environments (slugs, namespace assignments, image records, ADR-0062) ──
-  # A few rows per build and deploy. One connection: each one here is one
-  # more per replica on pg_main's budget.
-  studio-environments:
-    database:
-      server: "pg_main"
-      dbname: "studio_environments"
-      pool:
-        max_conns: 1
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── studio-audit (the audit trail, ADR-0092) ──
-  # The audit kit's store: each organization's append-only chain of events.
-  # Every gated action writes its event here before it changes anything, so
-  # the gear has a pool of its own: two connections, a gated action's write
-  # and the buffer's flush.
-  studio-audit:
-    database:
-      server: "pg_main"
-      dbname: "studio_audit"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── studio-artifact-ingest (the artifact index) ──
-  # A mirror of the artifact graph's listing fields — scope, repo, type,
-  # updated_at — as indexed columns, so a project's artifacts, specs and
-  # source activity are one query instead of a walk of the tenant's whole
-  # graph (src/artifact_ingest/index.rs). Filled from the graph on a tenant's
-  # first read and kept current by every ingest. Drop the block and nothing is
-  # lost but speed: every listing walks the graph as before.
-  #
-  # `pool` is small for the same reason as studio-events': each read is one
-  # indexed query, and every connection is counted against pg_main's budget.
-  studio-artifact-ingest:
-    database:
-      server: "pg_main"
-      dbname: "studio_artifact_index"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-    config:
-      # The artifact graph as domain objects (ADR-0066 §8a): `model`, or
-      # `graph` for the gear's own graph types and the index above.
-      storage:
-        artifacts: "model"
 
   # ── studio-domain-model (the domain read model) ──
   # Every live domain object and relation as rows, so POST /query runs in

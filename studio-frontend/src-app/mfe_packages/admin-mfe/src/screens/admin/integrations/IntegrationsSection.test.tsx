@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { KIT_CONTENT_CHANGED_EVENT } from '@constructor-studio/mfe-shared';
 import type { ConnectorProvider, ProviderField, StoredConnection } from '../../../api/types';
 
 // The kit's DataGrid measures its table.
@@ -124,7 +125,6 @@ function serve(over: Record<string, unknown> = {}) {
         connection({ id: 'c3', label: 'My own', scope: 'personal', mine: true }),
       ],
     }),
-    environments: read('environments', { items: [] }),
     testConnection: (id: string, tenant: string) => ({
       fetch: () => {
         calls.push({ what: 'testConnection', arg: [id, tenant] });
@@ -167,6 +167,44 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Integrations: the list', () => {
+  it('leaves what deploys with a cluster to a kit: no Used by column of dashes, an anchor below the list', async () => {
+    serve({
+      storedConnections: read('storedConnections', {
+        items: [connection({}), connection({ id: 'k1', provider: 'kubernetes', label: 'Prod cluster' })],
+      }),
+    });
+    render(<IntegrationsSection />);
+    await row('Prod cluster');
+    // Nothing listed is a kind the core says what uses: no column at all.
+    expect(screen.queryByText('int_col_used')).toBeNull();
+    const below = document.querySelector('[data-connections-content]') as HTMLElement;
+    const anchor = below.querySelector('[data-kit-content-anchor]') as HTMLElement;
+    expect(anchor.dataset.kitContentAnchor).toBe('admin.connections.content');
+    expect(anchor.childElementCount).toBe(0);
+    const table = document.querySelector('table') as HTMLElement;
+    expect(table.compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(calls.some((c) => c.what === 'environments')).toBe(false);
+  });
+
+  it('draws Used by where a gear repository is listed, with a dash for the rest', async () => {
+    serve({
+      connectorProviders: read('connectorProviders', {
+        items: [...PROVIDERS, provider({ provider: 'gear-repo', display_name: 'Gear repository', category: 'gears' })],
+      }),
+      storedConnections: read('storedConnections', {
+        items: [
+          connection({ id: 'g1', provider: 'gear-repo', label: 'Platform gears' }),
+          connection({ id: 'k1', provider: 'kubernetes', label: 'Prod cluster' }),
+        ],
+      }),
+    });
+    render(<IntegrationsSection />);
+    const gears = await row('Platform gears');
+    expect(await screen.findByText('int_col_used')).toBeTruthy();
+    expect(within(gears).getByText('int_used_gear_repos')).toBeTruthy();
+    expect(within(await row('Prod cluster')).queryByText('int_used_gear_repos')).toBeNull();
+  });
+
   it('lists the organization’s shared connections, never a person’s own, with each one’s answer', async () => {
     render(<IntegrationsSection />);
     const own = await row('Acme GitHub');
@@ -245,6 +283,31 @@ describe('Integrations: the list', () => {
     click(own, '[data-connection-remove]');
     fireEvent.click(await waitFor(() => document.querySelector('[data-admin-confirm-go]') as HTMLElement));
     await waitFor(() => expect(calls.find((c) => c.what === 'deleteConnection')?.arg).toEqual(['c1', 'o1']));
+  });
+
+  it('tells the section below to read again once a removed connection has left the list', async () => {
+    const said: unknown[] = [];
+    const listen = (event: Event) => said.push((event as CustomEvent).detail);
+    window.addEventListener(KIT_CONTENT_CHANGED_EVENT, listen);
+    try {
+      serve({
+        storedConnections: read('storedConnections', {
+          items: [connection({}), connection({ id: 'k1', provider: 'kubernetes', label: 'Prod cluster' })],
+        }),
+      });
+      render(<IntegrationsSection />);
+      const cluster = await row('Prod cluster');
+      // Reading the list the first time says nothing: the section reads when it mounts.
+      expect(said).toEqual([]);
+
+      serve({ storedConnections: read('storedConnections', { items: [connection({})] }) });
+      click(cluster, '[data-connection-remove]');
+      fireEvent.click(await waitFor(() => document.querySelector('[data-admin-confirm-go]') as HTMLElement));
+      await waitFor(() => expect(screen.queryByText('Prod cluster')).toBeNull());
+      await waitFor(() => expect(said).toEqual([{ name: 'admin.connections.content' }]));
+    } finally {
+      window.removeEventListener(KIT_CONTENT_CHANGED_EVENT, listen);
+    }
   });
 });
 

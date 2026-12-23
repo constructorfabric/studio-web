@@ -81,13 +81,16 @@ export function rowLabel(row: CostRow, group: CostGroup, you?: string): string {
   if (row.label) return row.label;
   switch (group) {
     case "person":
+      if (!row.key && row.ci_minutes) return "Organization usage";
       if (!row.key) return "IDE sessions (nobody in particular)";
       return row.key === you ? "You" : `Person ${row.key.slice(0, 8)}`;
     case "source":
+      if (row.key === "ci") return "CI runners";
       return row.key === "llm" ? "Model calls" : row.key === "session" ? "IDE sessions" : row.key;
     case "payer":
       return PAYERS[row.key] ?? (row.key || "Unknown");
     case "model":
+      if (row.key === "ci-runner") return "CI runners";
       return row.key === "ide-session" ? "IDE sessions" : row.key;
     default:
       return row.key || "—";
@@ -123,7 +126,7 @@ export function priceProblem(
     const values = [m.input_per_mtok, m.output_per_mtok, m.cache_read_per_mtok, m.cache_write_per_mtok];
     if (values.some((v) => !Number.isFinite(v) || v < 0)) return `${key}: a price is not a price.`;
   }
-  if (session && [session.cpu_core_hour, session.memory_gib_hour].some((v) => !Number.isFinite(v) || v < 0))
+  if (session && [session.cpu_core_hour, session.memory_gib_hour, session.gpu_hour ?? 0].some((v) => !Number.isFinite(v) || v < 0))
     return "An IDE session price is not a price.";
   return null;
 }

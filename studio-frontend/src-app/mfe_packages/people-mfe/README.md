@@ -16,7 +16,13 @@ carried over (ADR-0069). A screen of the shell, not a kit.
 A project mark opens that project's Team (team-mfe) through the shell:
 workspace selected, project opened, then `screen.open` of `/projects/team`.
 
-The joins here (members × identities × every project's pull requests, feed,
-desktops × Insight) run in the browser, a request per project and per person;
-they are a backend candidate: one route that answers "who works where" for a
-person and an agent alike.
+The projects' open pull requests and feeds come through the core's
+work-signals port (`GET /cf/studio-user/v1/me/work-signals`), up to 40
+projects a read: it asks every kit that brings them and applies to the
+organization, and names none. Where none does, nothing is read and the page
+draws from what the core knows (roles, presence, desktops).
+
+The joins here (members × identities × those signals, desktops × Insight) run
+in the browser, a request per project and per person for the core's own
+reads; they are a backend candidate: one route that answers "who works where"
+for a person and an agent alike.

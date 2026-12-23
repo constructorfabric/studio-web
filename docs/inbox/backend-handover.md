@@ -233,7 +233,7 @@ Profiles: `dev.yaml` (static tokens), `postgres.yaml` (same + PG),
 CI/CD: GitHub Actions — `ci.yml` (build+test on PR), `release.yml` (tag
 `v*` → ghcr images). K8s: `deploy/helm/studio-web` per the Helm policy
 (Postgres/IdP via existing Secrets only); the Constructor pipeline is
-GitHub → GitLab mirror → Harbor → Argo CD (INFRA-3721).
+GitHub → GitLab mirror → Harbor → Argo CD.
 
 ## 9. The traps we already paid for (read this twice)
 

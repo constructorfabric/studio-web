@@ -1,0 +1,32 @@
+[
+  {
+    "slug": "sdlc",
+    "name": "Software Delivery Lifecycle",
+    "description": "Product-to-code traceability with PRD, ADR, DESIGN, FEATURE, review and validation workflows.",
+    "publisher": "Constructor Fabric",
+    "visibility": "public",
+    "source": "github",
+    "repository_url": "https://github.com/constructorfabric/studio-kit-sdlc",
+    "default_version": "5c5b85c870cb4b62ed0506ae1a8ca196156d1c74",
+    "manifest_path": ".cf-studio-kit.toml",
+    "shelf": "official",
+    "levels": ["project"],
+    "icon": "lucide:workflow",
+    "category": "planning"
+  },
+  {
+    "slug": "compete",
+    "name": "Competitive Analysis",
+    "description": "Evidence-first competitive research: research requests, candidate registers, company dossiers, feature taxonomies and comparison matrices, every claim carrying an evidence locator.",
+    "publisher": "Constructor Fabric",
+    "visibility": "public",
+    "source": "github",
+    "repository_url": "https://github.com/constructorfabric/studio-kits-pm",
+    "default_version": "fbd2f5c43fd1f34d2c12767f2d57f6ac107f2b48",
+    "manifest_path": ".cf-studio-kit.toml",
+    "shelf": "official",
+    "levels": ["project"],
+    "icon": "lucide:scale",
+    "category": "research"
+  }
+]

@@ -1230,8 +1230,8 @@ impl ResearchApi {
     /// applications are changed: Research's UI shows a project's applications
     /// only with them on. A key turns them on with
     /// `POST /projects/{p}/deployment {"enabled": true}` (not a `PATCH` of
-    /// the project, which no key may call), and only the project's owner may
-    /// (HYP-3135): a collaborator is told to ask the owner.
+    /// the project, which no key may call), and only the project's owner
+    /// may: a collaborator is told to ask the owner.
     pub async fn enable_deployment(&self, project: &str) -> anyhow::Result<()> {
         let path = format!("/projects/{}", seg(project));
         let found: Project = self

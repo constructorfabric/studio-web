@@ -44,10 +44,10 @@ pub const LLM_GATEWAY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.s
 /// driver each, under one instance.
 pub const OPENAI_GATEWAY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.openai_gateway_connector.v1";
 
-inventory::submit! { DriverSlot { instance_id: ANTHROPIC_INSTANCE_ID } }
-inventory::submit! { DriverSlot { instance_id: OPENAI_INSTANCE_ID } }
-inventory::submit! { DriverSlot { instance_id: LLM_GATEWAY_INSTANCE_ID } }
-inventory::submit! { DriverSlot { instance_id: OPENAI_GATEWAY_INSTANCE_ID } }
+inventory::submit! { DriverSlot { instance_id: ANTHROPIC_INSTANCE_ID, source_host: false } }
+inventory::submit! { DriverSlot { instance_id: OPENAI_INSTANCE_ID, source_host: false } }
+inventory::submit! { DriverSlot { instance_id: LLM_GATEWAY_INSTANCE_ID, source_host: false } }
+inventory::submit! { DriverSlot { instance_id: OPENAI_GATEWAY_INSTANCE_ID, source_host: false } }
 
 /// How a driver reaches the provider layer: resolved on use, so a plugin does
 /// not depend on the order gears start in, and a deployment without the proxy
@@ -701,7 +701,7 @@ mod tests {
         assert!(slots.contains(&OPENAI_INSTANCE_ID), "{slots:?}");
     }
 
-    const TF_STAGING: &str = "https://23.111.239.47/v1";
+    const TF_STAGING: &str = "https://203.0.113.47/v1";
 
     /// A gateway as an installation configures it: the staging Token Factory
     /// Glasshouse's test stand runs on.
@@ -740,7 +740,7 @@ mod tests {
         let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
         let driver = gateway_driver(none);
         assert_eq!(driver.default_base_url(), TF_STAGING);
-        assert_eq!(driver.base_url_rule(), HostRule::OneOf(&["23.111.239.47"]));
+        assert_eq!(driver.base_url_rule(), HostRule::OneOf(&["203.0.113.47"]));
     }
 
     /// The form: the address, the key, then the model it runs on, whose

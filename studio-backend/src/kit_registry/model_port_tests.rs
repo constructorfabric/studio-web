@@ -1,9 +1,10 @@
 //! The domain-model kit port over the installer: the effective model read as
 //! layers, and a kit's layer brought in only as its installed version
-//! records it.
+//! records it. On fake kits (`kit_registry::testing`): the standard set and
+//! [`PLAN`], a base kit whose model adds to the core's project.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
 use serde_json::json;
@@ -14,9 +15,73 @@ use uuid::Uuid;
 
 use super::{PortModel, effective_model};
 use crate::kit_registry::runtime::builtin_overlay;
-use crate::kit_registry::testing::{ADMIN, ORG, anyone, caller, installer_over};
+use crate::kit_registry::testing::{
+    ADMIN, DEAL, FakeKitSet, KitSetReset, ORG, anyone, caller, installer_over, use_kit_set,
+};
 
-const LIFECYCLE: &str = "project-lifecycle";
+/// A base kit whose model brings a type of its own and adds a field to the
+/// core's project.
+const PLAN: &str = "fx-plan";
+
+const PLAN_JSON: &str = r#"{
+  "manifest_version": "1",
+  "slug": "fx-plan",
+  "version": "0.1.0",
+  "name": "Plan",
+  "description": "A fixture base kit whose model brings a type and adds a field to the core's project.",
+  "publisher": "Fixture",
+  "levels": ["organization", "project"],
+  "model": {
+    "types": [
+      {
+        "name": "step",
+        "label": "Plan step",
+        "description": "One step of a project's plan.",
+        "fields": [
+          { "name": "order", "type": "integer", "description": "Where the step sits in the plan" }
+        ]
+      }
+    ],
+    "fields": [
+      { "on": "project", "name": "stage", "type": "early | late", "description": "Where the project is in its plan" }
+    ]
+  }
+}"#;
+
+/// The standard Studio edition with [`PLAN`] among its default kits.
+const STUDIO_WITH_PLAN: &str = r#"{
+  "edition": "studio",
+  "kits": {
+    "required": [],
+    "default": ["fx-notes", "fx-board", "fx-shared", "fx-guard", "fx-docs", "fx-plan"],
+    "optional": ["fx-tools", "fx-deal"]
+  }
+}"#;
+
+/// The standard fake kits and [`PLAN`].
+static KITS: LazyLock<FakeKitSet> = LazyLock::new(|| {
+    let standard = FakeKitSet::standard();
+    let mut manifests: Vec<&'static str> = standard.index.iter().map(|(_, body)| *body).collect();
+    manifests.push(PLAN_JSON);
+    let editions: Vec<(&'static str, &'static str)> = standard
+        .editions
+        .iter()
+        .map(|&(edition, body)| {
+            if edition == crate::composition::EDITION_STUDIO {
+                (edition, STUDIO_WITH_PLAN)
+            } else {
+                (edition, body)
+            }
+        })
+        .collect();
+    FakeKitSet::new(&manifests, &standard.gears, &editions)
+        .with_official(standard.official, standard.official_copies)
+});
+
+/// [`KITS`] in place of the built-in kits until the answer is dropped.
+fn kits() -> KitSetReset {
+    use_kit_set(&KITS)
+}
 
 fn port() -> PortModel {
     PortModel {
@@ -36,6 +101,7 @@ fn layer_of(kit: &str, version: &str) -> KitLayer {
 
 #[tokio::test]
 async fn the_effective_model_shows_a_base_kit_s_layer() {
+    let _kits = kits();
     let port = port();
     let model = port
         .effective(&caller(ADMIN, ORG), ORG)
@@ -43,30 +109,31 @@ async fn the_effective_model_shows_a_base_kit_s_layer() {
         .expect("the organization's model reads");
     assert_eq!(model.organization, ORG);
     let version = model
-        .kit_version(LIFECYCLE)
+        .kit_version(PLAN)
         .expect("a base kit's layer is carried");
     assert!(!version.is_empty());
-    let own: Vec<&str> = model.types_of(LIFECYCLE).map(|t| t.id.as_str()).collect();
-    assert!(!own.is_empty(), "Planning brings types of its own");
+    let own: Vec<&str> = model.types_of(PLAN).map(|t| t.id.as_str()).collect();
+    assert!(!own.is_empty(), "the kit brings types of its own");
     let project = model.get("project").expect("the core's project");
     assert_eq!(project.layer, Layer::Core);
     assert!(
         project
             .properties
             .iter()
-            .any(|p| p.layer.kit() == Some(LIFECYCLE)),
-        "Planning adds fields to the core's project"
+            .any(|p| p.layer.kit() == Some(PLAN)),
+        "the kit adds fields to the core's project"
     );
 }
 
 #[tokio::test]
 async fn the_installed_layer_contributed_again_changes_nothing() {
+    let _kits = kits();
     let port = port();
     let ctx = caller(ADMIN, ORG);
     let model = port.effective(&ctx, ORG).await.unwrap();
-    let version = model.kit_version(LIFECYCLE).unwrap().to_owned();
+    let version = model.kit_version(PLAN).unwrap().to_owned();
     let change = port
-        .contribute(&ctx, ORG, &layer_of(LIFECYCLE, &version))
+        .contribute(&ctx, ORG, &layer_of(PLAN, &version))
         .await
         .expect("the installed layer is accepted");
     assert!(change.is_empty(), "the model was in step: {change:?}");
@@ -74,17 +141,18 @@ async fn the_installed_layer_contributed_again_changes_nothing() {
 
 #[tokio::test]
 async fn another_layer_than_the_installed_one_is_refused() {
+    let _kits = kits();
     let port = port();
     let ctx = caller(ADMIN, ORG);
     let version = port
         .effective(&ctx, ORG)
         .await
         .unwrap()
-        .kit_version(LIFECYCLE)
+        .kit_version(PLAN)
         .unwrap()
         .to_owned();
 
-    let mut other = layer_of(LIFECYCLE, &version);
+    let mut other = layer_of(PLAN, &version);
     other.model["types"]
         .as_array_mut()
         .unwrap()
@@ -96,7 +164,7 @@ async fn another_layer_than_the_installed_one_is_refused() {
     );
 
     let refused = port
-        .contribute(&ctx, ORG, &layer_of(LIFECYCLE, "9.9.9"))
+        .contribute(&ctx, ORG, &layer_of(PLAN, "9.9.9"))
         .await
         .unwrap_err();
     assert!(
@@ -104,7 +172,7 @@ async fn another_layer_than_the_installed_one_is_refused() {
         "another version is another layer: {refused:?}"
     );
 
-    let mut unreadable = layer_of(LIFECYCLE, &version);
+    let mut unreadable = layer_of(PLAN, &version);
     unreadable.model = json!({"no_such_part": []});
     assert!(matches!(
         port.contribute(&ctx, ORG, &unreadable).await.unwrap_err(),
@@ -114,18 +182,15 @@ async fn another_layer_than_the_installed_one_is_refused() {
 
 #[tokio::test]
 async fn a_kit_that_does_not_apply_contributes_nothing() {
+    let _kits = kits();
     let port = port();
-    // Constructor Research is opt-in: no organization has it unasked.
+    // An opt-in project type: no organization has it unasked.
     let refused = port
-        .contribute(
-            &caller(ADMIN, ORG),
-            ORG,
-            &layer_of("constructor-research", "0.1.0"),
-        )
+        .contribute(&caller(ADMIN, ORG), ORG, &layer_of(DEAL, "0.1.0"))
         .await
         .unwrap_err();
     assert!(
-        matches!(&refused, Refusal::KitNotInstalled(k) if k == "constructor-research"),
+        matches!(&refused, Refusal::KitNotInstalled(k) if k == DEAL),
         "{refused:?}"
     );
 }
@@ -141,6 +206,7 @@ impl crate::studio_session::sdk::WorkspaceAccess for Nobody {
 
 #[tokio::test]
 async fn a_caller_who_does_not_reach_the_organization_reads_nothing() {
+    let _kits = kits();
     let port = PortModel {
         installer: installer_over(crate::domain_model::port::in_memory()),
         access: crate::org_scope::OrgAccess(Arc::new(Nobody)),
@@ -151,7 +217,7 @@ async fn a_caller_who_does_not_reach_the_organization_reads_nothing() {
         Refusal::Answered(_)
     ));
     assert!(matches!(
-        port.contribute(&stranger, ORG, &layer_of(LIFECYCLE, "0.1.0"))
+        port.contribute(&stranger, ORG, &layer_of(PLAN, "0.1.0"))
             .await
             .unwrap_err(),
         Refusal::Answered(_)
@@ -173,7 +239,7 @@ fn the_marks_of_the_stored_model_read_as_layers() {
          "meta": {"origin": "kit", "kit": "planning", "kit_version": "2",
                   "gts": "gts.cf.studio.kit.planning.phase.v1~"}},
         {"id": "budget", "name": "Budget",
-         "meta": {"origin": "gear", "kit": "org-costs"}},
+         "meta": {"origin": "gear", "kit": "fx-board"}},
         {"id": "old-thing", "name": "Old",
          "meta": {"origin": "kit", "kit": "gone", "kit_version": "1",
                   "left_by": {"kit": "gone", "version": "1", "at": "2026-12-01"}}},
@@ -210,7 +276,7 @@ fn the_marks_of_the_stored_model_read_as_layers() {
 
     let budget = model.get("budget").unwrap();
     assert_eq!(budget.layer, Layer::Core);
-    assert_eq!(budget.claimed_by.as_deref(), Some("org-costs"));
+    assert_eq!(budget.claimed_by.as_deref(), Some("fx-board"));
 
     let old = model.get("old-thing").unwrap();
     assert_eq!(old.left_by.as_deref(), Some("gone"));

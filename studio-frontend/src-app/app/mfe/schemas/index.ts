@@ -7,6 +7,7 @@
 
 import type { JSONSchema } from '@gears-frontx/react';
 import { themeSchema, languageSchema, extensionScreenSchema } from '@gears-frontx/frontx-template-shell';
+import { STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY } from '@constructor-studio/mfe-shared';
 import extensionOverlaySchemaJson from './extension_overlay.v1.json';
 import extensionSlotContributionSchemaJson from './extension_slot_contribution.v1.json';
 import extensionSidebarSchemaJson from './extension_sidebar.v1.json';
@@ -27,7 +28,7 @@ import sharedPropertyContextOrganizationSchemaJson from './shared_property_conte
 import sharedPropertyContextWorkspaceSchemaJson from './shared_property_context_workspace.v1.json';
 import sharedPropertyContextSectionSchemaJson from './shared_property_context_section.v1.json';
 import sharedPropertySessionProfileSchemaJson from './shared_property_session_user_profile.v1.json';
-import sharedPropertySpaceFrameUrlSchemaJson from './shared_property_space_frame_url.v1.json';
+import sharedPropertyEditorFrameUrlSchemaJson from './shared_property_editor_frame_url.v1.json';
 import sharedPropertyLiveStudioEventSchemaJson from './shared_property_live_studio_event.v1.json';
 import sharedPropertyScreensAvailableSchemaJson from './shared_property_screens_available.v1.json';
 import sharedPropertySessionUiPreferencesSchemaJson from './shared_property_session_ui_preferences.v1.json';
@@ -95,9 +96,11 @@ export const SHELL_SCHEMAS: readonly JSONSchema[] = [
   // crossing between them.
   sharedPropertyContextSectionSchemaJson as JSONSchema,
   sharedPropertySessionProfileSchemaJson as JSONSchema,
-  // The address a frame-entry MFE loads. Registered for the same reason as the
-  // context properties above.
-  sharedPropertySpaceFrameUrlSchemaJson as JSONSchema,
+  // The address the editor's frame loads. Registered for the same reason as the
+  // context properties above; and again under the id it had before, which a
+  // kit bundle built before it still names.
+  sharedPropertyEditorFrameUrlSchemaJson as JSONSchema,
+  { ...(sharedPropertyEditorFrameUrlSchemaJson as JSONSchema), $id: `gts://${STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY}` },
   // The shell's live channel: the last studio-events frame, relayed to every
   // screen that asks for it (app/live/liveChannel.ts).
   sharedPropertyLiveStudioEventSchemaJson as JSONSchema,

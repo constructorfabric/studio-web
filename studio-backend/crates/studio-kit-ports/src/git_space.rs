@@ -24,6 +24,24 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use crate::git::GitSpace;
+use crate::reach::Reached;
+
+/// The Git space ledger's type (ADR-0087, kept by ADR-0090 §9): one
+/// tenant-metadata document on the platform's root, written only as
+/// studio-connector through [`SpaceCatalogue`].
+pub const LEDGER_TYPE: &str =
+    "gts.cf.core.am.tenant_metadata.v1~cf.studio.connector.git_spaces.v1~";
+
+/// The credstore reference of the admin-scoped token a provider makes spaces
+/// with, held by the platform's root (ADR-0087): the one platform secret
+/// [`SpaceCatalogue`] reads and keeps.
+pub const PROVISIONER_SECRET_REF: &str = "studio-installation-git-provisioner";
+
+/// The credstore reference of the token organizations' CI runners are
+/// provisioned with on their cluster (ADR-0090 §5): the bootstrap deployer's,
+/// set by a platform administrator and held by the platform's root. Kept and
+/// read only through [`SpaceCatalogue`], never answered by a route.
+pub const RUNNER_CLUSTER_SECRET_REF: &str = "studio-ci-runner-cluster-token";
 
 /// A request waiting for a platform administrator.
 pub const STATUS_PENDING: &str = "pending";
@@ -156,9 +174,37 @@ pub enum SpaceRefusal {
 /// The kit that provides organizations' Git spaces on the installation's Git.
 #[async_trait]
 pub trait GitSpaceProvider: Send + Sync + 'static {
+    fn ci_host(&self) -> Option<Box<dyn crate::ci::CiHost>> {
+        None
+    }
+    async fn protection(
+        &self,
+        _org: Uuid,
+        _connection: Uuid,
+        _repo: &str,
+        _approvals: Option<u32>,
+    ) -> anyhow::Result<serde_json::Value> {
+        anyhow::bail!("branch protection unavailable")
+    }
+    async fn ci_runner(
+        &self,
+        _ctx: &SecurityContext,
+        _org: Uuid,
+        _action: RunnerAction,
+    ) -> Result<RunnerStatus, SpaceRefusal> {
+        Err(SpaceRefusal::Invalid(
+            "This provider has no CI runners".into(),
+        ))
+    }
     /// The providing kit's slug: the core answers a space as unavailable to
-    /// an organization the kit does not apply to.
+    /// an organization the kit does not apply to, and opens
+    /// [`SpaceCatalogue`] only while the kit runs in this deployment.
     fn kit(&self) -> &str;
+
+    /// The connection provider spaces are made on (`gitea`): the only
+    /// provider whose connections [`SpaceCatalogue`] reads, keeps and makes
+    /// for this provider.
+    fn provider(&self) -> &str;
 
     /// Organization `org`'s space, as anyone who reaches it reads it.
     async fn status(&self, ctx: &SecurityContext, org: Uuid) -> Result<SpaceStatus, SpaceRefusal>;
@@ -229,63 +275,99 @@ pub struct CatalogueConnection {
 /// provider checked the caller's right first (a platform administrator's
 /// decision, an owner's request). A connection created or replaced here is
 /// tested and its address checked as a typed one is.
+///
+/// What it reaches is what a Git space provider needs and nothing else. It
+/// answers only while a [`GitSpaceProvider`] is registered and its kit runs
+/// in this deployment; it reads and writes one ledger ([`LEDGER_TYPE`]) and
+/// the provider's platform secrets ([`PROVISIONER_SECRET_REF`], the runner
+/// cluster's token [`RUNNER_CLUSTER_SECRET_REF`], each organization's runner
+/// registration and hook secret); it sees the platform's
+/// connections of the provider's own kind ([`GitSpaceProvider::provider`])
+/// only; and it reaches an organization only through the core's proof that
+/// the organization was reached ([`Reached`]: the owner's or a platform
+/// administrator's request, or the provisioning run in that organization).
 #[async_trait]
 pub trait SpaceCatalogue: Send + Sync + 'static {
-    /// The provider's ledger, a tenant-metadata document of `type_id` on the
-    /// platform's root that only studio-connector writes
-    /// ([`crate::access::GearHeldMetadata`]), and its version; `None` when
-    /// it was never written.
-    async fn ledger(&self, type_id: &str) -> anyhow::Result<Option<(serde_json::Value, i64)>>;
+    async fn keep_runner_registration(&self, _org: &Reached, _token: &str) -> anyhow::Result<()> {
+        anyhow::bail!("runner registration is unavailable")
+    }
+    /// The Git space ledger ([`LEDGER_TYPE`] on the platform's root) and its
+    /// version; `None` when it was never written.
+    async fn ledger(&self) -> anyhow::Result<Option<(serde_json::Value, i64)>>;
 
     /// Write the ledger, refused when `expected_version` is no longer the
     /// stored one (`None`: it must not exist yet).
     async fn keep_ledger(
         &self,
-        type_id: &str,
         value: serde_json::Value,
         expected_version: Option<i64>,
     ) -> anyhow::Result<()>;
 
-    /// The connections the platform's root holds itself.
+    /// The connections of the provider's kind the platform's root holds
+    /// itself.
     async fn platform_connections(&self) -> anyhow::Result<Vec<CatalogueConnection>>;
 
-    /// One connection the platform's root holds, with its token; `None` when
-    /// the root holds none by that id.
+    /// One connection of the provider's kind the platform's root holds, with
+    /// its token; `None` when the root holds none of that kind by that id.
     async fn platform_connection(
         &self,
         id: Uuid,
     ) -> anyhow::Result<Option<(CatalogueConnection, String)>>;
 
-    /// Add or replace the platform connection `id` (an installation's seed):
-    /// the token tested and kept in credstore, the address checked.
+    /// Add or replace the platform connection `id` of the provider's kind
+    /// (an installation's seed): the token tested and kept in credstore, the
+    /// address checked.
     async fn upsert_platform_connection(
         &self,
         id: Uuid,
-        provider: &str,
         label: &str,
         base_url: &str,
         token: &str,
     ) -> anyhow::Result<()>;
 
-    /// A secret the platform's root keeps in credstore; `None` when absent.
-    async fn platform_secret(&self, reference: &str) -> anyhow::Result<Option<String>>;
+    /// The provisioning token ([`PROVISIONER_SECRET_REF`]) the platform's
+    /// root keeps in credstore; `None` when absent.
+    async fn hook_secret(&self, reached: &Reached) -> anyhow::Result<String> {
+        let _ = reached;
+        anyhow::bail!("Git space hooks are unavailable")
+    }
 
-    /// Keep a secret of the platform's root in credstore, replacing it.
-    async fn keep_platform_secret(&self, reference: &str, value: &str) -> anyhow::Result<()>;
+    async fn provisioner_secret(&self) -> anyhow::Result<Option<String>>;
 
-    /// The organization's name; `None` when there is no such organization.
-    async fn organization_name(&self, org: Uuid) -> anyhow::Result<Option<String>>;
+    /// Keep the provisioning token, replacing it.
+    async fn keep_provisioner_secret(&self, value: &str) -> anyhow::Result<()>;
 
-    /// The connections the organization holds itself.
-    async fn organization_connections(&self, org: Uuid)
-    -> anyhow::Result<Vec<CatalogueConnection>>;
+    /// The runner cluster's token ([`RUNNER_CLUSTER_SECRET_REF`]) the
+    /// platform's root keeps in credstore; `None` when none is kept.
+    /// Provided as unavailable.
+    async fn runner_cluster_token(&self) -> anyhow::Result<Option<String>> {
+        anyhow::bail!("the runner cluster's token is unavailable")
+    }
 
-    /// Add an organization-level connection to the organization, its token
-    /// tested and kept like any connection's; answers its id.
+    /// Keep the runner cluster's token, replacing it; `None` removes it (and
+    /// is done when none is kept). Provided as unavailable.
+    async fn keep_runner_cluster_token(&self, value: Option<&str>) -> anyhow::Result<()> {
+        let _ = value;
+        anyhow::bail!("the runner cluster's token is unavailable")
+    }
+
+    /// The name of the organization `reached` reached; `None` when it is no
+    /// organization.
+    async fn organization_name(&self, reached: &Reached) -> anyhow::Result<Option<String>>;
+
+    /// The connections of the provider's kind the organization `reached`
+    /// reached holds itself.
+    async fn organization_connections(
+        &self,
+        reached: &Reached,
+    ) -> anyhow::Result<Vec<CatalogueConnection>>;
+
+    /// Add an organization-level connection of the provider's kind to the
+    /// organization `reached` reached, its token tested and kept like any
+    /// connection's; answers its id.
     async fn create_organization_connection(
         &self,
-        org: Uuid,
-        provider: &str,
+        reached: &Reached,
         label: &str,
         base_url: &str,
         token: &str,
@@ -294,4 +376,25 @@ pub trait SpaceCatalogue: Send + Sync + 'static {
     /// The organization `scope` belongs to, as `ctx` reaches it; `None` when
     /// the caller does not reach it.
     async fn organization_of(&self, ctx: &SecurityContext, scope: Uuid) -> Option<Uuid>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunnerAction {
+    Status,
+    Provision,
+    Remove,
+}
+/// Exact revisions mirrored before a runner receives work.
+pub const MIRRORED_ACTIONS: [(&str, &str); 2] = [
+    ("checkout", "11d5960a326750d5838078e36cf38b85af677262"),
+    (
+        "upload-artifact",
+        "ea165f8d65b6e75b540449e92b4886f43607fa02",
+    ),
+];
+#[derive(Debug)]
+pub struct RunnerStatus {
+    pub namespace: String,
+    pub ready: bool,
+    pub registered: usize,
 }

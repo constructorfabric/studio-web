@@ -51,6 +51,33 @@ pub struct Settings {
     /// Approve a request the moment it is made.
     #[serde(default)]
     pub auto_approve: bool,
+    /// The cluster organizations' CI runners are provisioned on, as a
+    /// platform administrator set it (ADR-0090 §5). While it is here it wins
+    /// over the deployment's `STUDIO_RUNNER_*` variables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runners: Option<RunnerSettings>,
+}
+
+/// Where organizations' runners go and what they run (ADR-0090 §5): the
+/// cluster's API server and CA, the runner's image and the job image, both
+/// pinned by digest. The cluster's token is in credstore
+/// ([`studio_kit_ports::git_space::RUNNER_CLUSTER_SECRET_REF`]), never here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerSettings {
+    /// The cluster's API server, `https://`.
+    pub cluster_url: String,
+    /// The cluster's CA, PEM: not a secret.
+    pub cluster_ca: String,
+    /// The Gitea runner's image, `…@sha256:<digest>`.
+    pub runner_image: String,
+    /// The image each job pod runs, `…@sha256:<digest>`.
+    pub job_image: String,
+    /// RFC 3339.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    /// The platform administrator who set them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_by: Option<String>,
 }
 
 /// The installation Git: which root connection, and where it came from.
@@ -66,7 +93,7 @@ pub struct Installation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org: Option<String>,
     /// Whether an admin-scoped token for provisioning is kept
-    /// ([`super::PROVISIONER_SECRET_REF`]); without one the connection's own
+    /// ([`studio_kit_ports::git_space::PROVISIONER_SECRET_REF`]); without one the connection's own
     /// token is used, which must then be an administrator's with `write:admin`.
     #[serde(default)]
     pub provisioner: bool,
@@ -136,8 +163,11 @@ pub enum Refusal {
     NotFound,
     /// The request is in a status the action does not apply to.
     WrongStatus(String),
-    /// A note or reason is too long, or a reason is missing.
+    /// A note or reason is too long, or a reason is missing; or a runner
+    /// setting is not what a runner can be provisioned with.
     BadText(&'static str),
+    /// No runner settings are stored to clear.
+    NoRunnerSettings,
 }
 
 impl Refusal {
@@ -147,6 +177,7 @@ impl Refusal {
             Self::NotFound => "GIT_SPACE_REQUEST_NOT_FOUND",
             Self::WrongStatus(_) => "GIT_SPACE_REQUEST_STATUS",
             Self::BadText(_) => "GIT_SPACE_TEXT",
+            Self::NoRunnerSettings => "RUNNER_SETTINGS_NOT_FOUND",
         }
     }
 
@@ -158,6 +189,7 @@ impl Refusal {
             Self::NotFound => "this organization has not asked for a Git space".to_owned(),
             Self::WrongStatus(s) => format!("the Git space request is {s}"),
             Self::BadText(why) => (*why).to_owned(),
+            Self::NoRunnerSettings => "no runner settings are stored".to_owned(),
         }
     }
 }

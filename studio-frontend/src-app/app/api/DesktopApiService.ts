@@ -1,7 +1,7 @@
 /**
  * The desktops a project is open on (studio-session), for the editor's desktop
  * hand-off (ADR-0027 §5–6). The command sent to one is the ide kit's
- * (`desktop.openFile`, `src-app/kits/ide/shell.ts`).
+ * (`desktop.openFile`, `kits/ide/shell`).
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';

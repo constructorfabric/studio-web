@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use serde_json::json;
 
 use super::*;
+use crate::kit_registry::testing::{DEAL, GLASS, NOTES, SHELF_ONE, fake_kits};
 
 fn plan() -> Plan {
     Plan {
@@ -31,24 +32,27 @@ fn plan() -> Plan {
             answer: "A shop.".into(),
         }),
         kits: vec![KitPick {
-            slug: "sdlc".into(),
+            slug: SHELF_ONE.into(),
             version: None,
         }],
     }
 }
 
+/// A project of a type installs the type's kit, with no other kit picked;
+/// a kit that brings no project type is none (on the fake kits).
 #[test]
 fn a_typed_project_schedules_kit_installation_without_material_kits() {
+    let _kits = fake_kits();
     let mut plan = plan();
     plan.kits.clear();
     assert!(!steps_of(&plan).contains(&"kits"));
-    for slug in ["gears-project", "constructor-research"] {
+    for slug in [DEAL, GLASS] {
         plan.config.insert("project_type_kit".into(), json!(slug));
         assert_eq!(plan.project_type_kit(), Some(slug));
         assert_eq!(steps_of(&plan).last(), Some(&"kits"));
         assert!(crate::kit_registry::port::project_type_kit(slug).is_some());
     }
-    assert!(crate::kit_registry::port::project_type_kit("delivery").is_none());
+    assert!(crate::kit_registry::port::project_type_kit(NOTES).is_none());
 }
 
 /// Steps that succeed, except the ones told to fail, and remember what ran.
@@ -309,26 +313,22 @@ fn the_configuration_takes_the_plan_but_never_moves_a_status_back() {
 #[test]
 fn a_typed_project_ends_by_giving_its_model_object_that_type() {
     let mut plan = plan();
-    plan.config
-        .insert("project_type_kit".into(), json!("gears-project"));
+    plan.config.insert("project_type_kit".into(), json!(DEAL));
     assert!(!steps_of(&plan).contains(&"model"));
-    plan.config.insert(
-        "project_type_id".into(),
-        json!("gts.cf.studio.domain.project.v1~cf.studio.kit_gears_project.project.v1~"),
-    );
+    let id = "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_deal.project.v1~";
+    plan.config.insert("project_type_id".into(), json!(id));
     assert_eq!(steps_of(&plan).last(), Some(&"model"));
-    let id = "gts.cf.studio.domain.project.v1~cf.studio.kit_gears_project.project.v1~";
     // None yet: the object the sweep would make, with the type.
-    let made = typed_project_object(None, &plan, id, "gears-project-project").unwrap();
+    let made = typed_project_object(None, &plan, id, "fx-deal-project").unwrap();
     assert_eq!(made["tenant_id"], plan.project_id.to_string());
     assert_eq!(made["parent_tenant_id"], plan.workspace_id.to_string());
     assert_eq!(made["project_type_id"], id);
-    assert_eq!(made["project_type"], "gears-project-project");
+    assert_eq!(made["project_type"], "fx-deal-project");
     // One there: what people wrote on it stays.
     let stored = json!({"tenant_id": "t", "name": "Shop", "budget": 3});
-    let typed = typed_project_object(Some(&stored), &plan, id, "gears-project-project").unwrap();
+    let typed = typed_project_object(Some(&stored), &plan, id, "fx-deal-project").unwrap();
     assert_eq!(typed["budget"], 3);
     assert_eq!(typed["project_type_id"], id);
     // Typed already: nothing to write.
-    assert!(typed_project_object(Some(&typed), &plan, id, "gears-project-project").is_none());
+    assert!(typed_project_object(Some(&typed), &plan, id, "fx-deal-project").is_none());
 }

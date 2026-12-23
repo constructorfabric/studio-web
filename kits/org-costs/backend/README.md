@@ -27,7 +27,10 @@ run with `cargo test -p org-costs-kit` from `studio-backend/`.
   this gear (`studio_kit_ports::access::GearHeldMetadata`). So are the budgets,
   `cf.studio.usage.budgets.v1~`.
 - Privileges `cost.view` (the report, the budgets) and `cost.manage` (the
-  price list, the budgets), in `access_config::PRIVILEGES`.
+  price list, the budgets), declared by the kit in `service.rs`
+  (`studio_kit_ports::access::Privilege`): the core offers them, and seeds a
+  fresh organization's admin role with both and its viewer role with
+  `cost.view`, while the kit is on.
 
 ## Where things are
 

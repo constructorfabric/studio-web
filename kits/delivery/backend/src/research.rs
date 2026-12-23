@@ -68,16 +68,65 @@ impl Requester {
             tenant_id: ctx.subject_tenant_id(),
         }
     }
+}
 
-    /// The member as a reader of their own connection.
-    fn context(&self) -> anyhow::Result<SecurityContext> {
-        SecurityContext::builder()
-            .subject_id(self.subject_id)
-            .subject_type("user")
-            .subject_tenant_id(self.tenant_id)
-            .build()
-            .map_err(|e| anyhow!("cannot act for the member who asked: {e}"))
+/// Whom run `ctx` reads a Research sign-in kept in `tenant` as: the member
+/// who asked for it, on the core's proof that they still reach `tenant`
+/// (`reach::reach_asker`, ADR-0079 Amendment 3) -- the member is the one the
+/// core recorded when it queued the run, and the payload's `requester` only
+/// has to agree; the run itself for one queued before its payload named the
+/// member (the environment's own connection).
+pub(super) async fn reader(
+    hub: &ClientHub,
+    ctx: &TaskContext,
+    tenant: Uuid,
+    requester: Option<&Requester>,
+) -> anyhow::Result<SecurityContext> {
+    read_as(hub, ctx.reach.as_ref(), &ctx.security, tenant, requester).await
+}
+
+/// [`reader`], for a run with proof `run` and context `security`.
+async fn read_as(
+    hub: &ClientHub,
+    run: Option<&studio_kit_ports::reach::RunReach>,
+    security: &SecurityContext,
+    tenant: Uuid,
+    requester: Option<&Requester>,
+) -> anyhow::Result<SecurityContext> {
+    let Some(requester) = requester else {
+        return Ok(security.clone());
+    };
+    Ok(asked_by(hub, run, tenant, requester)
+        .await?
+        .acting()
+        .clone())
+}
+
+/// The core's proof that the member who asked for run `ctx` (`requester`, as
+/// its payload names them) reaches `tenant` now, as that member.
+pub(super) async fn asker(
+    hub: &ClientHub,
+    ctx: &TaskContext,
+    tenant: Uuid,
+    requester: &Requester,
+) -> anyhow::Result<studio_kit_ports::reach::Reached> {
+    asked_by(hub, ctx.reach.as_ref(), tenant, requester).await
+}
+
+/// [`asker`], for a run with proof `run`.
+async fn asked_by(
+    hub: &ClientHub,
+    run: Option<&studio_kit_ports::reach::RunReach>,
+    tenant: Uuid,
+    requester: &Requester,
+) -> anyhow::Result<studio_kit_ports::reach::Reached> {
+    let run = run.ok_or_else(|| anyhow!("this run carries no proof of who asked for it"))?;
+    if run.asked_by() != Some(requester.subject_id) {
+        bail!("this run was not asked for by the member whose sign-in it names");
     }
+    studio_kit_ports::reach::reach_asker(hub, run, tenant)
+        .await
+        .map_err(|e| anyhow!("the member who asked for this run cannot act in {tenant} now: {e}"))
 }
 
 /// The Research sign-in a run uses: the requester's own connection and the
@@ -111,20 +160,16 @@ async fn token(
 }
 
 /// The Research connector's calls through connection `connection_id`, read
-/// as `ctx` -- or, for a background run, as the member who asked. A token
-/// Research stops accepting (they last an hour; a build may take longer) is
-/// renewed from the connection.
+/// as `ctx` -- for a background run, the member who asked ([`reader`]). A
+/// token Research stops accepting (they last an hour; a build may take
+/// longer) is renewed from the connection.
 pub async fn api(
     hub: &Arc<ClientHub>,
     ctx: &SecurityContext,
     org: Uuid,
     connection_id: Uuid,
-    requester: Option<&Requester>,
 ) -> anyhow::Result<ResearchApi> {
-    let ctx = match requester {
-        Some(r) => r.context()?,
-        None => ctx.clone(),
-    };
+    let ctx = ctx.clone();
     let (root, first) = token(Arc::clone(hub), &ctx, org, connection_id).await?;
     let hub = Arc::clone(hub);
     let renew: Renew = Arc::new(move || -> BoxFuture<'static, anyhow::Result<String>> {
@@ -846,12 +891,22 @@ impl ResearchBuildTask {
     }
 
     /// Start the deploy a build-and-run asked for: the deployment's id, or
-    /// why it was not started.
-    async fn deploy(&self, p: &ResearchBuildPayload, basis: &DeployBasis) -> Result<Uuid, String> {
+    /// why it was not started. Queued in the organization on the core's
+    /// proof that the member who asked for the build reaches it now, as that
+    /// member: the deploy is theirs too, and reads their sign-in in turn.
+    async fn deploy(
+        &self,
+        ctx: &TaskContext,
+        p: &ResearchBuildPayload,
+        basis: &DeployBasis,
+    ) -> Result<Uuid, String> {
         let Some(service) = super::images_sink::service() else {
             return Err("the environments' service is not running on this server".into());
         };
-        match service.deploy_after_build(p, basis).await {
+        let organization = asker(&self.hub, ctx, p.organization_id, &basis.requester)
+            .await
+            .map_err(|e| format!("{e:#}"))?;
+        match service.deploy_after_build(p, basis, &organization).await {
             Ok(d) => Ok(d.id),
             Err(r) => {
                 let why = r.line();
@@ -951,15 +1006,12 @@ impl ResearchBuildTask {
             tenant: p.organization_id,
             connection_id: p.connection_id,
         });
-        let api = api(
-            &self.hub,
-            &ctx.security,
-            sign_in.tenant,
-            sign_in.connection_id,
-            p.requested_by.as_ref(),
-        )
-        .await
-        .map_err(stop("start", &resume))?;
+        let as_member = reader(&self.hub, ctx, sign_in.tenant, p.requested_by.as_ref())
+            .await
+            .map_err(stop("start", &resume))?;
+        let api = api(&self.hub, &as_member, sign_in.tenant, sign_in.connection_id)
+            .await
+            .map_err(stop("start", &resume))?;
 
         let report = Reporter::new(ctx);
         // The tree, while the images are not all asked for yet: prepared
@@ -1241,7 +1293,7 @@ impl TaskHandler for ResearchBuildTask {
                 };
                 // Build and run: the deploy starts here, not in a dialog.
                 ctx.progress(format!("{built}: starting the deploy")).await;
-                let (summary, result, place) = match self.deploy(&p, basis).await {
+                let (summary, result, place) = match self.deploy(ctx, &p, basis).await {
                     Ok(id) => (
                         format!("{built}; deploying them as deployment {id}"),
                         serde_json::json!({ "deployment_id": id }),
@@ -1521,14 +1573,8 @@ async fn deploy_until(
         tenant: p.organization_id,
         connection_id: p.connection_id,
     });
-    let api = api(
-        hub,
-        &ctx.security,
-        sign_in.tenant,
-        sign_in.connection_id,
-        r.requested_by.as_ref(),
-    )
-    .await?;
+    let as_member = reader(hub, ctx, sign_in.tenant, r.requested_by.as_ref()).await?;
+    let api = api(hub, &as_member, sign_in.tenant, sign_in.connection_id).await?;
     let progress = |m: String| -> BoxFuture<'_, ()> { Box::pin(ctx.progress(m)) };
     if p.action == super::model::DeploymentAction::Uninstall {
         ctx.progress(format!("removing application {}", p.namespace))
@@ -1884,6 +1930,58 @@ fn log_text(service: &str, tail: anyhow::Result<Option<String>>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn person(id: u128) -> SecurityContext {
+        SecurityContext::builder()
+            .subject_id(Uuid::from_u128(id))
+            .subject_type("user")
+            .subject_tenant_id(Uuid::from_u128(0x0ee5))
+            .build()
+            .unwrap()
+    }
+
+    /// A run acts as its member only on the core's proof: one queued before
+    /// its payload named the member reads as the run, one naming another
+    /// subject than the core recorded, or carrying no proof, is refused.
+    #[tokio::test]
+    async fn a_run_reads_as_its_member_only_on_the_cores_proof() {
+        let hub = ClientHub::new();
+        let worker = person(0xa0);
+        let org = Uuid::from_u128(0x0ee5);
+        let ann = Requester::of(&person(0xa11));
+
+        let read = read_as(&hub, None, &worker, org, None).await.unwrap();
+        assert_eq!(read.subject_id(), worker.subject_id());
+
+        let none = read_as(&hub, None, &worker, org, Some(&ann))
+            .await
+            .unwrap_err();
+        assert!(format!("{none:#}").contains("no proof"), "{none:#}");
+
+        let home =
+            studio_kit_ports::reach::Reached::vouch(crate::test_voucher(), &worker, org).unwrap();
+        let run = studio_kit_ports::reach::RunReach::vouch(
+            crate::test_voucher(),
+            home,
+            Some(Uuid::from_u128(0xb0b)),
+        );
+        let other = read_as(&hub, Some(&run), &worker, org, Some(&ann))
+            .await
+            .unwrap_err();
+        assert!(format!("{other:#}").contains("not asked for"), "{other:#}");
+
+        // The member the core recorded, with no check to prove them here.
+        let run = studio_kit_ports::reach::RunReach::vouch(
+            crate::test_voucher(),
+            studio_kit_ports::reach::Reached::vouch(crate::test_voucher(), &worker, org).unwrap(),
+            Some(ann.subject_id),
+        );
+        assert!(
+            read_as(&hub, Some(&run), &worker, org, Some(&ann))
+                .await
+                .is_err()
+        );
+    }
 
     #[test]
     fn a_build_and_run_carries_the_deploy_it_starts_and_an_older_run_reads_without() {

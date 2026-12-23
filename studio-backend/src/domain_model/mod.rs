@@ -55,14 +55,50 @@ mod claimed_types_tests;
 #[cfg(test)]
 mod dormant_tests;
 #[cfg(test)]
-mod gear_types_snapshot_tests;
-#[cfg(test)]
 mod held_tests;
 #[cfg(test)]
 mod kept_by_gear_tests;
 mod kit_overlay;
 mod migrations;
 mod mirror;
+// The read model for the assembly's tests of a kit's reads (`assembly-tests`).
+#[cfg(feature = "assembly-tests")]
+pub use mirror::read_model_harness::ReadModel;
+
+/// Every type the gears this binary links declare as they start (`TypeNeed`,
+/// through `DomainObjects::ensure_type`), by gear, then type; a gear's
+/// repeated declarations of one type in the order it makes them (the model
+/// merges them in that order). The kits' gears' as each registers them
+/// (`studio_kit_ports::objects::DeclaredTypes`), the catalogue's node types,
+/// which the catalogue graph declares for each gear that keeps them, the kept
+/// views' and the tenant documents'.
+///
+/// For the assembly's tests (`assembly-tests`), where the kits' gears are
+/// linked: the file the portal's type generator reads
+/// (`gear-declared-types.json`), and the kits' claims (ADR-0071 §3).
+#[cfg(feature = "assembly-tests")]
+pub fn gear_declared_types() -> Vec<port::TypeNeed> {
+    let mut needs: Vec<port::TypeNeed> = Vec::new();
+    let mut kits: Vec<_> = studio_kit_ports::objects::declared_types().collect();
+    kits.sort_by_key(|k| k.gear);
+    for kit in kits {
+        needs.extend((kit.types)());
+    }
+    needs.extend(crate::catalog_graph::declared_needs());
+    needs.extend(crate::organizations::declared_view_types());
+    for kinds in [
+        crate::connectors::gts::MODEL_KINDS,
+        crate::kit_registry::service::MODEL_KINDS,
+        crate::organizations::project_types::MODEL_KINDS,
+    ]
+    .into_iter()
+    .chain(crate::model_metadata::kit_kinds())
+    {
+        needs.extend(crate::model_metadata::declared_types(kinds));
+    }
+    needs.sort_by(|a, b| (&a.declared_by, &a.id).cmp(&(&b.declared_by, &b.id)));
+    needs
+}
 mod mutate;
 pub(crate) mod ontology;
 pub mod port;
@@ -303,7 +339,7 @@ impl RestApiCapability for StudioDomainModelGear {
             }));
             crate::model_sweep::start(
                 am,
-                // The platform root (`components_catalog::tiers::PLATFORM_TENANT`).
+                // The platform root (`connectors::ownership::PLATFORM_ROOT_TENANT`).
                 uuid::Uuid::from_u128(1),
                 std::time::Duration::from_secs(20),
             );
@@ -317,6 +353,9 @@ impl RestApiCapability for StudioDomainModelGear {
         ctx.client_hub()
             .register::<dyn studio_kit_ports::objects::OrgObjects>(Arc::new(port::KitObjectsPort(
                 objects,
+                ctx.client_hub()
+                    .get::<dyn account_management_sdk::AccountManagementClient>()
+                    .ok(),
             )));
         // Who may change the model (ADR-0035 §1). studio-user publishes it in
         // its `init`, which runs before any gear's REST phase. Absent, nobody

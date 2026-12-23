@@ -1,46 +1,62 @@
 /**
- * The shell knows no kit (ADR-0068, ADR-0079): a ratchet on the places where
- * it still does.
+ * The core's frontend knows no kit (ADR-0068, ADR-0079): a ratchet on the
+ * places where it still does (`docs/design/core-names-no-kit.md`).
  *
- * The shell is `app/**` and the host side of the MFE contract
- * (`mfe_packages/shared/src/host/**`). Its code (tests and comments aside) may
- * not name, as a whole string literal:
+ * The core's frontend is the shell (`src-app/app/**`), the core MFEs and the
+ * shared packages (`src-app/mfe_packages/*`, generated `*.gen.ts` aside) and
+ * the build scripts (`scripts/**`). A kit's part in the shell is the kit's own
+ * (`kits/<slug>/shell`), and is not read. The core's code, tests and comments
+ * aside, is read for a kit's names in its string literals.
+ * The names come from the kits themselves (`kits/<slug>/kit.json`, a moved
+ * kit's `mfe.json`), each looked for in the form that cannot be an ordinary
+ * word:
  *
- * - a built-in kit's slug (`studio-backend/src/kit_registry/builtin/*.kit.json`,
- *   or a moved kit's `kits/<slug>/kit.json`);
- * - a micro-frontend package that draws a kit's screen (an `mfe.json` with a
- *   `presentation.kit`);
- * - a kit screen's route (`/space`), or its token, the route's first segment
- *   (`space`), unless a shell screen shares that segment or it is one of the
- *   shell's own words (`platform`, `product`: a level and a placement);
- * - a type a kit's model brings, as its id (`pull-request`) or in camelCase
- *   (`pullRequest`).
+ * - a slug (`project-git`), a screen package (`spec-graph-mfe`), a gear or a
+ *   REST domain (`studio-environments`), an inbox source, an MCP tool, a
+ *   model type (`pull-request`, `pullRequest`): as a token inside a string,
+ *   not inside a longer name; a one-word one (`ide`, `deal`) only as a whole
+ *   string;
+ * - a screen route (`/space`) at a string's start, or after a template's
+ *   `${…}`; its first segment and its tab (`space`, `specs`) as a whole
+ *   string, unless the shell draws a screen there too or it is one of the
+ *   shell's own words (a level or a placement);
+ * - a kit MFE's GTS namespace (`constructor_studio.releases.`) by its prefix.
  *
- * A match fails unless `KNOWN_LEAKS` lists it, and a listed leak the code no
- * longer has fails too, so the list only shrinks. `UNSEEN_LEAKS` are leaks the
- * matcher cannot tell from words (a message type, a translation): pinned by
- * hand, they fail when they go, so their line goes with them.
+ * Each `file token count` is held to `shellNamesNoKit.allowlist.txt`: a count
+ * above the list's fails (a new reference), and so does one below it (a
+ * stale line), so the list only shrinks. When other work moved counts
+ * without adding a reference, rewrite the list, reasons kept:
+ *
+ *   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
+ *
+ * `UNSEEN_LEAKS` are leaks the matcher cannot tell from words (a message
+ * type, a translation): pinned by hand, they fail when they go, so their line
+ * goes with them.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { listKitManifests, listMfePackages } from "../../scripts/lib/kits-layout.mjs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { stringLiterals } from "@frontx-test-utils/sourceText";
 
 const SRC_APP = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
-/** studio-frontend: its src-app/mfe_packages, a kit's ../kits/<slug>/mfe, the kits' kit.json. */
+/** studio-frontend: the allowlist's paths are relative to it. */
 const FRONTEND = path.resolve(SRC_APP, "..");
-const SHELL_DIRS = ["app", "mfe_packages/shared/src/host"];
+const ALLOWLIST = path.join(SRC_APP, "app", "shellNamesNoKit.allowlist.txt");
+/** What is read, under studio-frontend. */
+const CORE_DIRS = ["src-app/app", "src-app/mfe_packages", "scripts"];
 
-/** The shell's own words a kit route may start with: levels and placements. */
+/** The shell's own words a kit route may start or end with: levels and placements. */
 const SHELL_WORDS = new Set([
   "platform",
   "organization",
   "workspace",
   "project",
+  "projects",
   "product",
   "main",
   "settings",
@@ -54,172 +70,330 @@ interface Leak {
   why: string;
 }
 
-/** Matches of the rules above that are still in the shell. Only remove lines. */
-const KNOWN_LEAKS: Leak[] = [
-  {
-    file: "app/layout/AvailableScreens.tsx",
-    literal: "/space",
-    why: "the IDE screen is refused outside Construct Browser by its route; a screen property the ide kit sets would replace it",
-  },
-];
-
 /** Leaks the matcher cannot see, pinned by hand (a substring of the file). */
 const UNSEEN_LEAKS: Leak[] = [];
+
+type Form = "exact" | "token" | "prefix" | "route";
+
+interface Needle {
+  form: Form;
+  why: string;
+}
 
 interface KitJson {
   slug: string;
   screens?: { route?: string; mfe?: string }[];
   model?: { types?: { id?: string; name?: string }[] };
+  gears?: { gear?: string; routes?: string[]; mcp_tools?: string[] }[];
+  mcp_tools?: { name?: string }[];
+  inbox?: { id?: string; path?: string }[];
+  permissions?: { reads?: string[]; writes?: string[] };
 }
 
 interface MfeJson {
-  extensions?: { presentation?: { kit?: string; route?: string } }[];
+  manifest?: { id?: string };
+  entries?: { id?: string }[];
+  extensions?: { id?: string; presentation?: { kit?: string; route?: string } }[];
 }
 
 const readJson = <T>(file: string): T =>
   JSON.parse(fs.readFileSync(file, "utf8")) as T;
 
-const firstSegment = (route: string): string =>
-  route.replace(/^\//, "").split("/")[0] ?? "";
+const segments = (route: string): string[] =>
+  route.replace(/^\//, "").split("/").filter(Boolean);
 
 const camel = (id: string): string =>
   id.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 
-/** What a kit is named by, with why: the needles the shell's literals are held to. */
-function kitNames(): Map<string, string> {
-  const out = new Map<string, string>();
-  const add = (needle: string, why: string) => {
-    if (needle && !out.has(needle)) out.set(needle, why);
+/** `constructor_studio.<ns>` of a GTS id's last part. */
+const gtsNamespace = (id: string | undefined): string | null => {
+  const last = (id ?? "").replace(/~$/, "").split("~").pop() ?? "";
+  const m = /^constructor_studio\.([a-z0-9_]+)\./.exec(last);
+  return m ? m[1] : null;
+};
+
+/** The API domains the core registers for itself (`api_contract::DOMAINS`). */
+function coreDomains(): Set<string> {
+  const file = path.resolve(FRONTEND, "..", "studio-backend", "src", "api_contract.rs");
+  const text = fs.readFileSync(file, "utf8");
+  const block = /const DOMAINS: &\[&str\] = &\[([\s\S]*?)\];/.exec(text)?.[1] ?? "";
+  return new Set([...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+}
+
+/** Every kit's names, with why: the needles the core's literals are held to. */
+function kitNames(): Map<string, Needle> {
+  const out = new Map<string, Needle>();
+  const add = (text: string | undefined, form: Form, why: string) => {
+    if (text && text.length > 2 && !out.has(text)) out.set(text, { form, why });
   };
+  /** A one-word name as a whole string; a longer one inside text too. */
+  const addName = (text: string | undefined, why: string) =>
+    add(text, text && /[-_.]|[a-z][A-Z]/.test(text) ? "token" : "exact", why);
 
   const kitTokens = new Map<string, string>();
   const shellTokens = new Set<string>();
-  for (const { name: dir, dir: folder } of listMfePackages(FRONTEND)) {
-    const file = path.join(folder, "mfe.json");
+  const kitNamespaces = new Map<string, string>();
+  const shellNamespaces = new Set<string>();
+  const corePackages = new Set<string>();
+  for (const { name: pkg, dir, kit: folderKit } of listMfePackages(FRONTEND)) {
+    const file = path.join(dir, "mfe.json");
     if (!fs.existsSync(file)) continue;
-    let drawsAKit = false;
-    for (const ext of readJson<MfeJson>(file).extensions ?? []) {
+    const mfe = readJson<MfeJson>(file);
+    // A fixture package (`_iframe-fixture`) copies a kit's ids: it says
+    // nothing about what the shell owns.
+    const fixture = pkg.startsWith("_");
+    if (!folderKit) corePackages.add(pkg);
+    for (const ext of mfe.extensions ?? []) {
       const { kit, route } = ext.presentation ?? {};
-      if (kit) drawsAKit = true;
-      if (!route) continue;
+      if (!route || fixture) continue;
+      const segs = segments(route);
       if (kit) {
-        add(route, `route of kit ${kit}`);
-        kitTokens.set(firstSegment(route), kit);
+        add(route, "route", `route of kit ${kit}`);
+        for (const seg of [segs[0], segs[segs.length - 1]]) if (seg) kitTokens.set(seg, kit);
       } else {
-        shellTokens.add(firstSegment(route));
+        for (const seg of segs) shellTokens.add(seg);
       }
     }
-    if (drawsAKit) add(dir, "a kit screen package");
+    // A kit's own package (`kits/<slug>/mfe*`): its name and GTS namespaces
+    // are the kit's. A core package that still draws a kit's screen keeps
+    // its own.
+    const ids = [mfe.manifest?.id, ...(mfe.entries ?? []).map((e) => e.id), ...(mfe.extensions ?? []).map((e) => e.id)];
+    for (const id of ids) {
+      const ns = gtsNamespace(id);
+      if (!ns || fixture) continue;
+      if (folderKit) kitNamespaces.set(ns, folderKit);
+      else shellNamespaces.add(ns);
+    }
+    if (folderKit) addName(pkg, `screen package of kit ${folderKit}`);
   }
   for (const [token, kit] of kitTokens) {
     if (!shellTokens.has(token) && !SHELL_WORDS.has(token))
-      add(token, `screen token of kit ${kit}`);
+      add(token, "exact", `screen token of kit ${kit}`);
+  }
+  for (const [ns, kit] of kitNamespaces) {
+    if (!shellNamespaces.has(ns))
+      add(`constructor_studio.${ns}.`, "prefix", `GTS namespace of kit ${kit}`);
   }
 
+  const core = coreDomains();
   for (const file of listKitManifests(FRONTEND)) {
     const kit = readJson<KitJson>(file);
-    add(kit.slug, "kit slug");
+    addName(kit.slug, "kit slug");
+    const domains: string[] = [];
+    for (const gear of kit.gears ?? []) {
+      if (gear.gear) domains.push(gear.gear);
+      for (const route of gear.routes ?? []) domains.push(route);
+      for (const tool of gear.mcp_tools ?? []) addName(tool, `MCP tool of kit ${kit.slug}`);
+    }
+    for (const tool of kit.mcp_tools ?? []) addName(tool.name, `MCP tool of kit ${kit.slug}`);
+    domains.push(...(kit.permissions?.reads ?? []), ...(kit.permissions?.writes ?? []));
+    for (const source of kit.inbox ?? []) {
+      addName(source.id, `inbox source of kit ${kit.slug}`);
+      if (source.path) domains.push(source.path);
+    }
+    for (const entry of domains) {
+      // `studio-x`, `POST /studio-x/v1/…` or `/studio-x/v1/…`: the domain.
+      const p = entry.split(/\s+/).pop() ?? "";
+      const domain = p.startsWith("/") ? segments(p)[0] : entry === p && !p.includes(".") ? p : "";
+      if (domain && !core.has(domain)) add(domain, "token", `gear or REST domain of kit ${kit.slug}`);
+    }
     for (const screen of kit.screens ?? []) {
-      if (screen.route) add(screen.route, `route of kit ${kit.slug}`);
-      if (screen.mfe) add(screen.mfe, `package of kit ${kit.slug}`);
+      if (screen.route) add(screen.route, "route", `route of kit ${kit.slug}`);
+      // A core package that still draws a kit's screen is the core's.
+      if (screen.mfe && !corePackages.has(screen.mfe)) addName(screen.mfe, `package of kit ${kit.slug}`);
     }
     for (const type of kit.model?.types ?? []) {
       const id = type.id ?? type.name ?? "";
       // A project type derives the core's Project: `project` is the shell's word.
       if (!id || id === "project") continue;
-      add(id, `type of kit ${kit.slug}`);
-      add(camel(id), `type of kit ${kit.slug}`);
+      addName(id, `type of kit ${kit.slug}`);
+      if (camel(id) !== id) addName(camel(id), `type of kit ${kit.slug}`);
     }
   }
   return out;
 }
 
-function shellFiles(): string[] {
+const isTest = (rel: string): boolean =>
+  /\.(test|spec)\.[cm]?[jt]sx?$/.test(rel) || /(^|\/)(__tests__|__test-utils__|__mocks__)\//.test(rel);
+
+/** The core's files, relative to studio-frontend, with `/`. */
+function coreFiles(): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === "dist") continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (
-        /\.(ts|tsx|json)$/.test(entry.name) &&
-        !/\.(test|spec)\.tsx?$/.test(entry.name)
-      )
-        out.push(full);
+      else {
+        const rel = path.relative(FRONTEND, full).split(path.sep).join("/");
+        if (
+          /\.([cm]?[jt]sx?|json)$/.test(entry.name) &&
+          !/\.d\.ts$/.test(entry.name) &&
+          !/\.gen\.ts$/.test(entry.name) &&
+          !isTest(rel)
+        )
+          out.push(rel);
+      }
     }
   };
-  for (const dir of SHELL_DIRS) walk(path.join(SRC_APP, dir));
-  return out;
+  for (const dir of CORE_DIRS) walk(path.join(FRONTEND, dir));
+  return out.sort();
 }
 
-const blankOut = (s: string): string => s.replace(/[^\n]/g, " ");
-
-/** The file's string literals (template literals without `${}` only), comments aside. */
-function literals(text: string, json: boolean): string[] {
-  let code = text;
-  if (!json) {
-    code = code
-      .replace(/\/\*[\s\S]*?\*\//g, blankOut)
-      .replace(
-        /(^|[^:'"`\\])(\/\/.*)$/gm,
-        (_m, before: string, comment: string) => before + blankOut(comment),
-      );
-  }
-  const out: string[] = [];
-  const re = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`([^`$\\]*)`/g;
-  for (let m = re.exec(code); m; m = re.exec(code))
-    out.push(m[1] ?? m[2] ?? m[3] ?? "");
-  return out;
+/**
+ * The file's string literals, comments aside: a JSON file's strings, and a
+ * source's as its parser reads them (`stringLiterals`), so a `/*` inside a
+ * string hides none of the code after it. A template literal gives each part
+ * between its `${…}` on its own, so a route after an expression starts a
+ * part.
+ */
+function literals(file: string, text: string): string[] {
+  if (!file.endsWith(".json")) return stringLiterals(file, text);
+  return [...text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((m) => m[1]);
 }
 
-const key = (file: string, literal: string) => `${file} :: ${literal}`;
+const NAME_PART = /[A-Za-z0-9_-]/;
 
-describe("the shell names no kit (ADR-0079)", () => {
-  const names = kitNames();
-  const found = new Map<string, string>();
-  for (const file of shellFiles()) {
-    const rel = path.relative(SRC_APP, file).split(path.sep).join("/");
-    for (const literal of literals(
-      fs.readFileSync(file, "utf8"),
-      file.endsWith(".json"),
-    )) {
-      const why = names.get(literal);
-      if (why) found.set(key(rel, literal), why);
+/** How often `needle` is in one literal, in its form. */
+function countIn(literal: string, text: string, form: Form): number {
+  switch (form) {
+    case "exact":
+      return literal === text ? 1 : 0;
+    case "route": {
+      if (!literal.startsWith(text)) return 0;
+      const next = literal[text.length];
+      return next === undefined || "/?#".includes(next) ? 1 : 0;
+    }
+    case "token":
+    case "prefix": {
+      const part = form === "token" && text.includes(".") ? /[A-Za-z0-9_.-]/ : NAME_PART;
+      let n = 0;
+      for (let at = literal.indexOf(text); at >= 0; at = literal.indexOf(text, at + 1)) {
+        const before = literal[at - 1];
+        const after = literal[at + text.length];
+        if (before !== undefined && part.test(before)) continue;
+        if (form === "token" && after !== undefined && part.test(after)) continue;
+        n++;
+      }
+      return n;
     }
   }
-  const known = new Set(KNOWN_LEAKS.map((l) => key(l.file, l.literal)));
+}
 
-  it("reads the kits and the shell", () => {
+/** `file\ttoken` → count. */
+function scan(names: Map<string, Needle>): Map<string, number> {
+  const found = new Map<string, number>();
+  for (const file of coreFiles()) {
+    const lits = literals(file, fs.readFileSync(path.join(FRONTEND, file), "utf8"));
+    for (const literal of lits) {
+      for (const [text, { form }] of names) {
+        const n = countIn(literal, text, form);
+        if (n > 0) found.set(`${file}\t${text}`, (found.get(`${file}\t${text}`) ?? 0) + n);
+      }
+    }
+  }
+  return found;
+}
+
+interface Allowlist {
+  header: string[];
+  /** `file\ttoken` → count and reason. */
+  lines: Map<string, { count: number; reason: string }>;
+}
+
+function readAllowlist(): Allowlist {
+  const text = fs.existsSync(ALLOWLIST) ? fs.readFileSync(ALLOWLIST, "utf8").replace(/\r\n/g, "\n") : "";
+  const header: string[] = [];
+  const lines = new Map<string, { count: number; reason: string }>();
+  for (const line of text.split("\n")) {
+    const hash = line.indexOf("#");
+    const entry = hash < 0 ? line : line.slice(0, hash);
+    const reason = hash < 0 ? "" : line.slice(hash + 1).trim();
+    const fields = entry.trim().split(/\s+/).filter(Boolean);
+    if (fields.length === 0) {
+      if (lines.size === 0) header.push(line);
+      continue;
+    }
+    if (fields.length !== 3 || !/^\d+$/.test(fields[2]))
+      throw new Error(`${ALLOWLIST}: \`${line}\` is not \`file token count  # reason\``);
+    lines.set(`${fields[0]}\t${fields[1]}`, { count: Number(fields[2]), reason });
+  }
+  while (header.length > 0 && header[header.length - 1].trim() === "") header.pop();
+  return { header, lines };
+}
+
+function rewriteAllowlist(found: Map<string, number>): void {
+  const old = readAllowlist();
+  const keys = [...found.keys()].sort();
+  const width = Math.max(0, ...keys.map((k) => k.length));
+  const body = keys.map((k) => {
+    const reason = old.lines.get(k)?.reason ?? "";
+    const pair = k.replace("\t", " ").padEnd(width);
+    const n = String(found.get(k));
+    return (reason ? `${pair} ${n.padStart(3)}  # ${reason}` : `${pair} ${n}`).trimEnd();
+  });
+  fs.writeFileSync(ALLOWLIST, `${old.header.join("\n")}\n\n${body.join("\n")}\n`);
+}
+
+describe("the core's frontend names no kit (ADR-0079)", () => {
+  const names = kitNames();
+  const found = scan(names);
+  const updating = process.env.UPDATE_KIT_ALLOWLIST === "1";
+  if (updating) rewriteAllowlist(found);
+  const allowed = readAllowlist().lines;
+  const show = (k: string) => k.replace("\t", " ");
+
+  it("reads the kits and the core's files", () => {
     // Guard against an empty reading passing everything below.
-    expect(names.get("space")).toBe("screen token of kit ide");
-    expect(names.has("project-git")).toBe(true);
-    expect(names.has("pullRequest")).toBe(true);
-    // And the shell's literals are read: its own route key, and a kit's
-    // token in code, but not in a comment.
+    expect(names.get("space")?.why).toBe("screen token of kit ide");
+    expect(names.get("project-git")?.form).toBe("token");
+    expect(names.get("ide")?.form).toBe("exact");
+    expect(names.get("pullRequest")?.form).toBe("token");
+    expect(names.get("/space")?.form).toBe("route");
+    expect(names.get("constructor_studio.releases.")?.form).toBe("prefix");
+    expect(names.get("studio-llm")?.form).toBe("token");
+    // The core's own domains a kit's routes name are not a kit's.
+    expect(names.has("studio-tasks")).toBe(false);
+    // Literals are read, a kit's token in code but not in a comment, and a
+    // template's parts apart.
+    expect(literals("a.ts", "const a = 'space'; // 'ide'")).toEqual(["space"]);
+    expect(literals("a.ts", "const u = `${base}/space?x`;")).toEqual(["", "/space?x"]);
+    // A glob's `/*` starts no comment that would hide the code after it, up
+    // to the next `*/` (main.tsx's kit pattern did).
     expect(
-      literals(
-        fs.readFileSync(path.join(SRC_APP, "app/routing/route.ts"), "utf8"),
-        false,
-      ),
-    ).toContain("screen");
-    expect(literals("const a = 'space'; // 'ide'", false)).toEqual(["space"]);
-    expect(shellFiles().length).toBeGreaterThan(0);
+      literals("a.tsx", "glob('../kits/*/shell/src/index.ts');\nconst k = 'project-git';\nconst p = <p>it's</p>; /** 'ide' */"),
+    ).toEqual(["../kits/*/shell/src/index.ts", "project-git"]);
+    expect(literals("a.json", '{ "route": "/space" }')).toEqual(["route", "/space"]);
+    expect(countIn("/studio-llm/x", "studio-llm", "token")).toBe(1);
+    expect(countIn("/studio-llm-proxy/v1", "studio-llm", "token")).toBe(0);
+    expect(countIn("the ide", "ide", "exact")).toBe(0);
+    expect(countIn("/spaces", "/space", "route")).toBe(0);
+    const files = coreFiles();
+    expect(files).toContain("src-app/app/routing/route.ts");
+    expect(files.some((f) => f.startsWith("src-app/mfe_packages/shared/src/"))).toBe(true);
+    expect(files.some((f) => f.startsWith("scripts/"))).toBe(true);
+    expect(files.some((f) => f.endsWith(".gen.ts"))).toBe(false);
   });
 
-  it("finds no kit named in the shell beyond KNOWN_LEAKS", () => {
+  it("names no kit beyond shellNamesNoKit.allowlist.txt", () => {
     const fresh = [...found]
-      .filter(([k]) => !known.has(k))
-      .map(([k, why]) => `${k} (${why})`);
+      .filter(([k, n]) => n > (allowed.get(k)?.count ?? 0))
+      .map(([k, n]) => `${show(k)}: ${n}, listed ${allowed.get(k)?.count ?? 0} (${names.get(k.split("\t")[1])?.why})`);
     expect(
       fresh,
-      "The shell names a kit. Bind to a property or a port the kit fills instead (ADR-0079).",
+      "The core's frontend names a kit. Bind to a property, a slot or a port the kit fills instead (ADR-0079). " +
+        "If your change only moved a listed reference, rewrite the list: UPDATE_KIT_ALLOWLIST=1 npx vitest run " +
+        "--config src-app/vitest.config.ts app/shellNamesNoKit.test.ts",
     ).toEqual([]);
   });
 
-  it("lists only leaks the shell still has", () => {
-    const gone = [...known].filter((k) => !found.has(k));
+  it("lists only what the core's frontend still has", () => {
+    const stale = [...allowed]
+      .filter(([k, { count }]) => (found.get(k) ?? 0) < count)
+      .map(([k, { count }]) => `${show(k)}: ${found.get(k) ?? 0}, listed ${count}`);
     expect(
-      gone,
-      "Remove these lines from KNOWN_LEAKS: the shell no longer has them.",
+      stale,
+      "Lower or remove these lines of shellNamesNoKit.allowlist.txt (UPDATE_KIT_ALLOWLIST=1 rewrites them): the list only shrinks.",
     ).toEqual([]);
   });
 
@@ -229,7 +403,7 @@ describe("the shell names no kit (ADR-0079)", () => {
         !fs
           .readFileSync(path.join(SRC_APP, l.file), "utf8")
           .includes(l.literal),
-    ).map((l) => key(l.file, l.literal));
+    ).map((l) => `${l.file} :: ${l.literal}`);
     expect(
       gone,
       "Remove these lines from UNSEEN_LEAKS: the shell no longer has them.",

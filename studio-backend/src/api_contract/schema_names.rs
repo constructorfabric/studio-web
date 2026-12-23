@@ -13,14 +13,22 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The types in `src` a schema is derived for: the name of each `struct` or
-/// `enum` that follows an `api_dto` attribute or a `ToSchema` derive. A
-/// `#[schema(as = …)]` rename is rare enough here that it is not followed.
+/// `enum` that follows an `api_dto` attribute or a `ToSchema` derive, or the
+/// name its `#[schema(as = …)]` gives it -- the name the registry keys it by
+/// (the quota-resolver SDK renames its `QuotaPeriod` `QuotaStatePeriod`).
 pub(crate) fn schema_types(src: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut pending = false;
+    let mut alias: Option<String> = None;
     for line in src.lines() {
         let t = line.trim_start();
         if t.starts_with("//") {
+            continue;
+        }
+        if t.starts_with("#[schema(") {
+            if let Some(name) = schema_alias(t) {
+                alias = Some(name);
+            }
             continue;
         }
         if t.starts_with("#[") && (t.contains("api_dto") || t.contains("ToSchema")) {
@@ -28,6 +36,9 @@ pub(crate) fn schema_types(src: &str) -> Vec<String> {
             continue;
         }
         if !pending {
+            if !t.starts_with("#[") && !t.starts_with("///") && !t.is_empty() {
+                alias = None;
+            }
             continue;
         }
         let words: Vec<&str> = t
@@ -36,15 +47,37 @@ pub(crate) fn schema_types(src: &str) -> Vec<String> {
             .collect();
         if let Some(at) = words.iter().position(|w| *w == "struct" || *w == "enum") {
             if let Some(name) = words.get(at + 1) {
-                out.push((*name).to_owned());
+                out.push(alias.take().unwrap_or_else(|| (*name).to_owned()));
             }
             pending = false;
         } else if !t.starts_with("#[") && !t.starts_with("///") && !t.is_empty() {
             // Something else came between: the attribute was not on a type.
             pending = false;
         }
+        if !pending {
+            alias = None;
+        }
     }
     out
+}
+
+/// `X` of a `#[schema(as = X)]` (or `as = path::X`) attribute.
+fn schema_alias(attr: &str) -> Option<String> {
+    let inner = attr.strip_prefix("#[schema(")?;
+    inner.split(',').find_map(|part| {
+        let rest = part
+            .trim()
+            .strip_prefix("as")?
+            .trim_start()
+            .strip_prefix('=')?;
+        let name = rest
+            .trim()
+            .trim_end_matches(']')
+            .trim_end_matches(')')
+            .trim();
+        let name = name.rsplit("::").next()?;
+        (!name.is_empty()).then(|| name.to_owned())
+    })
 }
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -156,6 +189,15 @@ mod tests {
                    pub enum B { X }\n#[derive(Debug)]\npub struct NotOne;\n\
                    #[derive(utoipa::ToSchema)]\nfn f() {}\nstruct Later;\n";
         assert_eq!(schema_types(src), ["A", "B"]);
+    }
+
+    #[test]
+    fn a_schema_rename_is_the_name() {
+        let src = "#[derive(Debug, ToSchema)]\n#[schema(as = QuotaStatePeriod)]\n\
+                   pub struct QuotaPeriod {\n    #[schema(value_type = Object)]\n    x: u8,\n}\n\
+                   #[schema(as = sdk::Renamed)]\n#[derive(ToSchema)]\nstruct Before;\n\
+                   #[derive(ToSchema)]\nstruct Plain;\n";
+        assert_eq!(schema_types(src), ["QuotaStatePeriod", "Renamed", "Plain"]);
     }
 
     /// Two schema types of one name anywhere in the assembly would panic it

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ShellTab } from '@constructor-studio/mfe-shared';
 import type { ProjectStatus } from '../../../../model/projectStatus';
 
 const { query, openScreen, phaseRead, phaseSet, available, live, nextSteps, deliveryRead, projectType } = vi.hoisted(() => ({
@@ -82,11 +83,37 @@ const blocked: ProjectStatus = {
   unread: ['builds', 'deployments'],
 };
 
+/** The project tabs the shell publishes (`AvailableScreens.tabs`), as the kits' manifests declare them. */
+const tab = (route: string, kit: string | null, more: Partial<ShellTab> = {}): ShellTab => ({
+  level: 'project',
+  route,
+  label: route,
+  icon: null,
+  placement: 'main',
+  order: 10,
+  kit,
+  modelTab: route.split('/').filter(Boolean).pop() ?? route,
+  entry: 'entry',
+  ...more,
+});
+const TABS: ShellTab[] = [
+  tab('/projects/overview', null),
+  tab('/projects/sources', null),
+  tab('/projects/specs', 'project-specs'),
+  tab('/domain-model', 'project-domain-model', { modelTab: 'model' }),
+  tab('/issues', 'project-domain-model', { holds: ['findings'] }),
+  tab('/product', 'project-product', { modelTab: 'components' }),
+  tab('/releases', 'delivery'),
+  tab('/space', 'ide', { holds: ['ide', 'editor'] }),
+];
+/** What the shell publishes where every tab shows and the installed kits are not known yet. */
+const EVERY_TAB = { routes: TABS.map((t) => t.route), kits: null, tabs: TABS };
+
 const ok = (data: ProjectStatus) => ({ data, isLoading: false, isError: false, error: null, isFetching: false, refetch: vi.fn() });
 
 describe('OverviewSection', () => {
   beforeEach(() => {
-    available.value = null;
+    available.value = EVERY_TAB;
     projectType.value = { type: null, config: null };
     nextSteps.mockImplementation(() => null);
     openScreen.mockReset();
@@ -134,6 +161,7 @@ describe('OverviewSection', () => {
 
   it('shows Open IDE disabled, with the reason as its tooltip, where this browser may not open an IDE', () => {
     available.value = {
+      tabs: TABS,
       routes: ['/projects/overview', '/projects/specs', '/space'],
       kits: null,
       refused: { '/space': 'construct_browser' },
@@ -150,7 +178,7 @@ describe('OverviewSection', () => {
   });
 
   it('keeps Open IDE enabled and says nothing where nothing is refused', () => {
-    available.value = { routes: ['/projects/overview', '/projects/specs', '/space'], kits: null };
+    available.value = { tabs: TABS, routes: ['/projects/overview', '/projects/specs', '/space'], kits: null };
     render(<OverviewSection projectId="p1" />);
     expect((screen.getByRole('button', { name: 'open_ide' }) as HTMLButtonElement).disabled).toBe(false);
     expect(document.querySelector('[data-ide-refused]')).toBeNull();
@@ -165,9 +193,38 @@ describe('OverviewSection', () => {
     expect(screen.queryByRole('button', { name: 'Show pull requests' })).toBeNull();
   });
 
+  it("finds a signal's tab by its name in the model or a name its kit claims", () => {
+    const findings: ProjectStatus = {
+      ...blocked,
+      signals: [
+        { key: 'findings', level: 'risk', phrase: '3 open findings', detail: null, action: { label: 'Decide them', target: 'model' }, kit: 'project-domain-model' },
+        { key: 'product', level: 'info', phrase: 'not composed', detail: null, action: { label: 'Compose it', target: 'components' }, kit: 'project-product' },
+      ],
+    };
+    query.mockReturnValue(ok(findings));
+    render(<OverviewSection projectId="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Decide them' }));
+    expect(openScreen).toHaveBeenLastCalledWith(null, '/issues');
+    fireEvent.click(screen.getByRole('button', { name: 'Compose it' }));
+    expect(openScreen).toHaveBeenLastCalledWith(null, '/product');
+  });
+
+  it('offers no button before the shell has published its tabs, and none to a tab it does not publish', () => {
+    available.value = null;
+    const { unmount } = render(<OverviewSection projectId="p1" />);
+    expect(screen.queryByRole('button', { name: 'Open Releases' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'open_ide' })).toBeNull();
+    unmount();
+    // No kit brings a Releases tab here: the route alone opens nothing.
+    available.value = { ...EVERY_TAB, tabs: TABS.filter((t) => t.route !== '/releases') };
+    render(<OverviewSection projectId="p1" />);
+    expect(screen.queryByRole('button', { name: 'Open Releases' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open Specs' })).toBeTruthy();
+  });
+
   it("offers no button to a kit's tab where that kit is not installed for the project", () => {
     // Releases (delivery) and Specs (project-specs) are not installed here.
-    available.value = { routes: ['/projects/overview', '/projects/sources', '/space'], kits: [] };
+    available.value = { tabs: TABS, routes: ['/projects/overview', '/projects/sources', '/space'], kits: [] };
     render(<OverviewSection projectId="p1" />);
     expect(screen.queryByRole('button', { name: 'Open Releases' })).toBeNull();
     // The next step's screen is missing too: Open IDE is the primary action.
@@ -178,6 +235,7 @@ describe('OverviewSection', () => {
   it('asks for the kit each signal and step names, not only for its route', () => {
     // The route shows, but the signal's kit is gone since the status was read.
     available.value = {
+      tabs: TABS,
       routes: ['/projects/overview', '/projects/sources', '/projects/specs', '/releases', '/space'],
       kits: ['project-specs'],
     };
@@ -362,7 +420,7 @@ describe('OverviewSection', () => {
           sources: [{ connection_id: 'c1', full_path: 'acme/fleet', clone_url: 'https://x/acme/fleet.git', branch: 'main' }],
         },
       };
-      available.value = { routes: ['/projects/overview', '/projects/sources'], kits: null };
+      available.value = { tabs: TABS, routes: ['/projects/overview', '/projects/sources'], kits: null };
       render(<OverviewSection projectId="p1" createdAt="2026-11-02T10:00:00Z" />);
       const about = document.querySelector('[data-overview-about]');
       expect(about?.textContent).toContain('Tea for the fleet');
@@ -377,7 +435,7 @@ describe('OverviewSection', () => {
     });
 
     it('says a project has no repositories, and offers no Sources link where the tab is missing', () => {
-      available.value = { routes: ['/projects/overview'], kits: null };
+      available.value = { tabs: TABS, routes: ['/projects/overview'], kits: null };
       render(<OverviewSection projectId="p1" />);
       expect(document.querySelector('[data-repos-empty]')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'repos_open' })).toBeNull();

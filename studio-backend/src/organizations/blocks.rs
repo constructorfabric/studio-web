@@ -26,7 +26,7 @@
 //!
 //! - a **tile**: a title, a figure, quieter lines and where its figures come
 //!   from, in the kit's own words ([`Words`](studio_kit_ports::overview::Words)) with the numbers as arguments
-//!   the portal formats ([`LineDto`]) -- so the portal draws any kit's tile
+//!   the portal formats ([`LineDto`](studio_kit_ports::overview::LineDto)) -- so the portal draws any kit's tile
 //!   without knowing the kit;
 //! - **needs**: what waits on the organization's leaders, worded the same way;
 //! - **signals** the core's own rules read: spend and stuck work per project
@@ -45,17 +45,12 @@ use serde_json::Value;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 
-pub use super::overview::{STUCK_DAYS, median};
-// What a kit's block reads of the tree, re-exported for the tests that build one.
-#[cfg(test)]
-pub use super::overview::{Row, windows};
 pub use super::status::Kits;
 // The block a kit registers, what it is given and what it answers are the
 // Overview port's (`studio_kit_ports::overview`); the core collects them here.
 pub use studio_kit_ports::overview::{
-    Activity, BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, DetailRowDto,
-    DetailsDto, ItemsDto, Level, LineDto, LinkDto, OverviewBlock, OverviewItemDto, Prepared,
-    Signals, TileDto, english, words,
+    Activity, BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, Level, OverviewBlock,
+    Prepared, Signals, TileDto,
 };
 
 /// Every registered block of `level`, lowest `order` first, then by id.

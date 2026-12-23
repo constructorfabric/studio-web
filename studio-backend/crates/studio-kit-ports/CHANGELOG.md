@@ -13,13 +13,379 @@ kit pins too.
 
 ## [Unreleased]
 
-The next release raises the minor (0.3.0): `runtime::Refusal` gains a
-variant, `TypeAbsent`, and `Refusal` is not `#[non_exhaustive]`, so a kit
-matching it exhaustively has to add an arm; `audit::AuditEvent` becomes
-`#[non_exhaustive]`, so a kit that built one as a struct literal builds it
-with `AuditEvent::new` and its builders. Everything else below is an
-addition: the new modules and the types moved from the core into them are
-new to a kit, and the new trait methods are provided. No pin changes.
+- The host binds platform settings to each registered kit. Administrators can replace or retain a write-only credential. Session driver factories receive their configuration at startup and a UUID-scoped private launch store instead of the ClientHub.
+
+- `composition::LinkedKit` is how every built-in kit's manifest reaches Studio, not only a kit's at a git tag: the core compiles no `kit.json` in, so a kit's crate that does not register its own is not a built-in kit. The library lists the linked kits in the order Studio's assembly registers, then the others by slug. No item changed.
+- Added `composition::KitConfig` and `composition::kit_configs`: a kit's sections for its gears in the deployment profiles Studio ships (`kits/<slug>/config/<profile>.yaml`), registered by its crate. The core lays a profile over the linked kits' sections for it when it loads the profile; the profiles name no kit's gear.
+- Added `git_space::RUNNER_CLUSTER_SECRET_REF` and `SpaceCatalogue::runner_cluster_token` / `SpaceCatalogue::keep_runner_cluster_token` (provided as unavailable): the token of the cluster organizations' CI runners are provisioned on, set by a platform administrator in Studio and kept in credstore by the platform's root, write-only (ADR-0090 §5). An addition.
+
+## [0.3.0]
+
+- Added `events::PublishedKinds` and `events::published_kinds`: the kinds a kit's gear publishes under one prefix, registered by its crate whatever its features. The core's check of the events catalogue reads every registration and names no producer; nothing reads them at run time.
+- Added `objects::DeclaredTypes` and `objects::declared_types`: the types a kit's gear declares in the model, registered by its crate for the core's claims test and its declared-types snapshot, which name no kit. Nothing reads them at run time; the gear still declares its types as it starts.
+- Moved the catalogue graph's vocabulary out of `catalog_graph`: `catalog_graph::gts` (the catalogue's type ids, instance ids, schemas and nodes) is the kits' shared crate `catalog-graph` (`kits/shared/catalog-graph`, `catalog_graph::gts`), which a kit that keeps records in the catalogue graph links. The port keeps the node and edge shapes (`GtsNode`, `GtsEdge`), the graph-storage families (`OWNED_NODE_FAMILY`, `STATIC_EDGE_FAMILY`) and the neutral type-id helpers (`graph_node_type_id`, `graph_edge_type_id`, `leaf_type_id`). A kit adapts its imports.
+- Replaced `CatalogSink`'s snapshot and preview calls (`write_snapshots`, `snapshots`, `write_previews`, `previews`, `delete_previews`) with calls for records kept apart from the nodes, described by the caller: `write_apart`, `read_apart` and `delete_apart` over `catalog_graph::Apart` and `catalog_graph::Kept` (kept by day, or in the graph store whatever the storage). The shared crate's `SnapshotsAndPreviews` gives the old calls back over them. `HeldMoves::snapshot_type` became `HeldMoves::daily`, the description of the records a gear keeps by day, which carries the id the first move into the model gave them, so those ids stay readable.
+- Added `catalog_graph::GraphVocabulary`: a vocabulary of catalogue node and edge types, registered by the crate that defines it; the core's graph store registers and lists every linked one and names none.
+- Added `access::ServiceOnlyResources` and `access::ServiceSubject`: a kit reserves a family of PDP resource types (by prefix, with the actions allowed) to one service of its own, whose subject it looks up on the ClientHub per request. The core's PDP refuses the family to everybody else, a person whatever their roles or token scopes, and answers the service with the tenant clamp. Removed `access::MirrorSyncSubject`: the Project Git kit, which now links the github-mirror gear, keeps its own lookup of the artifact sync and registers the mirror's family (`github_mirror.`) through the new port.
+
+- Added `access::Privilege`, `access::SeededRole` and `access::declared_privileges`: a kit declares the privileges its gears ask, with the seeded roles that hold each, where it stands in the catalogue and what a screen calls it. The core composes the privilege catalogue and the role ladder a fresh organization is seeded with from its own privileges and the declarations of the kits that are switched on; a switched-off kit contributes nothing.
+- Added `access::PlatformPrivilege` and `access::declared_platform_privileges`: a privilege of the platform's tier a kit declares, answering the kinds of the platform's approval queue its gears keep. Held by the platform's administrators and the people a platform administrator named (`reach::TenantReach::set_platform_contributors`); no kit grants it.
+- Added `reach::ApprovalAnswer`, `TenantReach::answer_approval` and `TenantReach::reach_answering` (provided as refused), with `reach::answer_approval` and `reach::reach_answering`, and `objects::OrgObjects::close_answered` (provided as not offered): the core's word that a curator answers one open request of the platform's approval queue, the kit gear's own proof of the requesting organization for that answer, and the core taking the request out of the queue. The curator does not reach the organization by it, and it is no proof of the platform's root.
+- Added `org::CiPrivilege` and `org::ci_privileges`: the privilege that lets a role choose an organization's CI, registered by the kit that administers its builds. Without one from a switched-on kit, only the owner and a platform administrator may choose.
+- Added `metering::Source::Ci` for organization runner time. Exhaustive source matches need an arm for CI.
+- Shared `admission` with delivery for `studio.previews.running`. Added branch protection to `GitSpaceProvider` and PR status and link operations to `CiHost`.
+- Added `ci::CiHost`, runner operations on `GitSpaceProvider` and registration token storage on `SpaceCatalogue` (ADR-0097).
+- Added `merge_policy` inventory entries for principal kinds and independent merge conditions (ADR-0097).
+- Added `status::StatusWords`, with `StatusFacts`, `Health`, `Level`, `StatusSignal`, `PathStep` and `Unread`: a kit words its own steps of a project's status path, its signals, the sources it could not read and its stages from the product to running, from the facts every contributor read once. Attached to the kit's parts as `project::ProjectKitParts::words`; the core assembles what the switched-on kits that apply say.
+- Added `path::StageState`, `path::KitStage` and `path::DeliveryFacts`, moved from the core's `project_path`: a stage as its kit decides it and what it is decided from.
+- Added `rollups::RowContributor`, `rollups::RowSource` and `rollups::RowPart`: a kit fills its columns of a project's row in the portfolio and the projects table, asked once per workspace for all its projects. A column no running kit fills is unknown.
+- Added `repository_events`, the repository-event port: `RepositoryEventWork` (with `RepositoryEvent`, `EventConnection` and `RepositoryEventRun`), the run a kit's gear queues when a repository of an organization's Git space moves (a push, a pull request, a check, a CI run), for each project whose source names it. The core receives the signed event, checks it and queues the run on its own proof of the organization, keyed `<key>:<project>:<signature>`; a registration of a gear the deployment does not run queues nothing.
+- Added `search`, the search port: `SearchProvider` (with `SearchQuery`, `SearchHit` and `worth_asking`), a kit's search of what its gear holds, read as the person through its own routes. The core's studio-user asks every provider whose kit applies to the organization (`GET /studio-user/v1/me/search`) and answers their hits together; text of fewer than two letters asks nobody.
+- Added `signals`, the work-signals port: `WorkSignals` (with `ProjectSignals` and `items_of`), a project's open pull requests and what happened in it as a kit's gear knows them, read as the person through its own routes. The core's studio-user asks every registration whose kit applies to the organization (`GET /studio-user/v1/me/work-signals`); a part that could not be read is named, never nothing.
+- Changed `project::ProjectKitParts`: a new field `words` (`None` for a kit that words nothing), and `project::PathStage`: a new field `number`, the stage's place on the path (Sources, the shell's own, is 1). A kit that builds either as a struct literal adds the field.
+
+This release raises the minor. A port that acts in a tenant as Studio takes
+the core's proof that the request's subject reaches that tenant instead of
+a bare id (below, first), and every kit that calls one adapts.
+`project::ProjectKitParts` and `project::PathStage` gain a field each, so a
+kit that declares its parts of a project's status adds them.
+`runtime::Refusal` gains a variant, `TypeAbsent`, and `Refusal` is not
+`#[non_exhaustive]`, so a kit matching it exhaustively has to add an arm;
+`audit::AuditEvent` becomes `#[non_exhaustive]`, so a kit that built one as
+a struct literal builds it with `AuditEvent::new` and its builders. The
+rest is an addition: the new modules and the types moved from the core into
+them are new to a kit, and the new trait methods are provided unless said
+otherwise. No pin changes.
+
+A kit gear out of process (ADR-0077 Amendment 4; studio-kits §3.23
+step 3): the kit-runtime port over REST, so a kit's function runs beside
+Studio as it runs inside it. Additions only; the in-process path is
+unchanged.
+
+- `runtime_api`, new: both sides of the wire. `register_routes` serves the
+  port's routes under `/studio-kits/v1/kit-runtime/` (`reach`, `scope`,
+  `project-object`, `objects`, `projects`) over a `Served` (the in-process
+  `KitObjects` and `ProjectAccess`, a `KitGearCheck`, and the refusal's
+  answer). Each route proves again that the caller reaches the tenant and
+  acts as the caller; it never takes a proof or a scope. Also the path
+  constants, `GEAR_TOKEN_HEADER` (`x-studio-kit-gear-token`), the reasons
+  `KIT_GEAR_UNVERIFIED` and `KIT_GEAR_OTHER_KIT`, and the bodies
+  (`KitRuntimeReachDto`, `KitRuntimeScopeDto`, `KitRuntimeObjectDto`,
+  `KitRuntimePayloadDto`, `KitRuntimeObjectRowDto`,
+  `KitRuntimeObjectListDto`, `KitRuntimeProjectListDto`). With
+  `test-support`, `runtime_api::testing::serve` serves the routes on a local
+  port over a test's own ports.
+- Feature `remote`, new (off by default), for a kit gear's own build:
+  - `remote::StudioApi`: Studio's REST API, from `RemoteConfig` (`api_url`;
+    the gear's token from `GearTokenSource::File`, by default
+    `/var/run/secrets/studio/platform-plane/token`, re-read as it rotates, or
+    `GearTokenSource::Env`; `RemoteConfig::from_env` reads `STUDIO_API_URL`,
+    `STUDIO_KIT_GEAR_TOKEN`, `STUDIO_KIT_GEAR_TOKEN_FILE`). Every call sends
+    the caller's token and the gear's.
+  - `remote::RemoteAccess` (`ProjectAccess`, and `reached`, which answers
+    `NotReached`) and `remote::RemoteObjects` (`KitObjects`). A proof is made
+    only from Studio's answer about that caller and that tenant. Studio's
+    refusals come back as the port's: `Forbidden(DOMAIN_EDIT_REQUIRED)`,
+    `KitNotInstalled`, otherwise `Answered` with Studio's own problem; no
+    answer is 503.
+  - `remote::refused` (studio-kits' answer to a `Refusal`) and
+    `remote::host`, which reads the remote ports from the ClientHub into a
+    `KitHost`.
+  - `oop::run` and `oop::Options`: a kit gear's start. It takes the
+    process's `Voucher` first, then runs the toolkit's
+    `run_oop_with_composition` with authn-resolver and its OIDC plugin
+    linked, and puts the remote ports on the ClientHub.
+  - It turns on `cf-gears-toolkit`'s `bootstrap` and adds
+    `cf-gears-authn-resolver` 0.3.5, `cf-gears-oidc-authn-plugin` 0.6.2 and
+    `secrecy` 0.10, the versions Studio links. It does not turn on the
+    toolkit's `k8s-auth`: a gear that verifies `kube` platform-plane tokens
+    itself turns that on in its own build.
+
+Reachability proofs (ADR-0079 Amendment 3): a kit reaches no organization,
+workspace, project, Git space or person its caller does not, by passing an
+id to a port.
+
+- `reach`, new. `Reached`: a subject reaches one tenant (`tenant`, the
+  subject as the request had it in `caller`, and the subject acting there in
+  `acting`). It has no public field, `Default` or `Deserialize`; only the
+  core makes one, with the process's one `Voucher` (`Voucher::take` answers
+  it once, and the core takes it as it starts). `RunReach`: a background
+  run's tenant and the person who asked for the run. `TenantReach`: the
+  core's check, which makes them (`reach`, `reach_organization_of`,
+  `reach_for_run`), on the ClientHub from the core's studio-organizations,
+  with the functions `reach`, `reach_organization_of` and `reach_for_run`
+  over it; `NotReached` (`Refused`, `Unavailable`).
+- `tasks::TaskContext::reach`: the run's `RunReach`, made by the core's
+  dispatcher; `None` in `TaskContext::for_tests`.
+- `org`: `acting_in`, `acting_in_org`, `org_of` and `in_org_of` are
+  removed; a kit acts in a tenant as a proof's `acting`.
+  `OrganizationDirectory::organization` and `name_of` take a `Reached` and
+  answer a name only where its subject may see it: a tenant at or under the
+  one it reached, any organization for a proof of a vendor organization, and
+  a vendor organization's own name to anybody. `AliasResolver`
+  (`confirmed_owners`, `confirmed_identities`) and `OrganizationRoster`
+  (`active_members`, `display_names`) take a `Reached` in place of an
+  organization and answer the active members of its organization only; the
+  core keeps its own unbounded reads. `MemberAliases::members_by_alias`
+  (new in this release, below) is bounded the same way: it takes a
+  `Reached` and names the active members of its organization only.
+- `git`: `GitSpaces::space_of` and `open_space` take a `Reached`: the
+  organization's own proof, or a vendor organization's.
+  `ProjectRemotes::in_org_of` is removed.
+- `git_space`: `SpaceCatalogue` is what a Git space provider needs and no
+  more, and answers only while a `GitSpaceProvider` is registered and its
+  kit runs: `ledger` and `keep_ledger` keep the one ledger (`LEDGER_TYPE`)
+  and take no type; `provisioner_secret` and `keep_provisioner_secret`
+  (`PROVISIONER_SECRET_REF`) replace `platform_secret` and
+  `keep_platform_secret`; `platform_connections`, `platform_connection` and
+  `upsert_platform_connection` see and make the provider's kind only, the
+  last without a provider argument; `organization_name`,
+  `organization_connections` and `create_organization_connection` take a
+  `Reached` (and no provider) in place of an organization.
+  `GitSpaceProvider::provider`, required: the connection provider its spaces
+  are made on.
+- `project`: `ProjectCreation::ensure_project` and `ensure_project_in` take
+  a `Reached`: the organization's own proof, or a vendor organization's;
+  `ensure_project_in` is required. `ProjectPhases::phases_in` takes a
+  `Reached` in place of a context and an organization.
+- `runtime`: `KitScope::new` takes the `Voucher`, so only the core makes a
+  scope. `KitObjects::projects_where` takes a `Reached` in place of a
+  context and an organization. `ProjectAccess::reach` answers the `Reached`
+  (its `acting` the caller there) in place of a context.
+- The core's `records::KitRecords` keeps documents for a kit's gear
+  (`composition::KitGear`) only, never a core gear's.
+- `tasks`: a run's bookkeeping acts in a tenant on its proof too.
+  `TaskQueue::enqueue` takes a `Reached` in place of a context and refuses
+  a `NewRun` whose `tenant` is not the tenant it proves
+  (`NewRun::within`, new); the run is asked for by the proof's subject.
+  `TaskQueue::run`, `request_cancel`, `retry` and `run_by_key`, and
+  `RecentRuns::recent_runs` and `runs_of_type`, take a `Reached` in place of
+  a tenant and answer only that tenant's runs: a run of another tenant reads
+  as gone. A route hands on the proof it acts on; a run its own
+  (`RunReach::home`) or the core's proof of another tenant for it
+  (`reach_for_run`).
+- `tasks::Schedules::find` takes a `Reached` and finds only a schedule kept
+  for the tenant it proves: one whose payload names it under
+  `SCHEDULE_TENANT_KEY` (`organization_id`), with `kept_for` (both new).
+  `ensure` takes a `Reached` in place of a context and keeps the schedule
+  for the tenant it proves: a payload naming another tenant is refused, and
+  one naming none only on a proof of the platform's root.
+- `roadmap::RoadmapCatalog::sync_board` takes a `Reached` in place of a
+  context, and refuses a board whose tenant is not the one it proves.
+- `reach::RunReach::vouch_scheduled` and `kept_for` (new): a run a
+  schedule fired, which nobody asked for, carries the tenant its schedule
+  is kept for, and `reach_for_run` proves that tenant and the ones under it
+  (its workspaces and projects) for it, and no other. Its proofs are the
+  schedule's own subject, so a run it queues on them (the hourly walk
+  handed on to its organization, the project syncs that walk queues) is
+  the schedule's too and reaches as far: a scheduled registry walk reads
+  its organization's projects with nobody asking, and no other
+  organization's.
+- `derived::request` (and `DerivedViews::request`) take a `Reached` in place
+  of a context and a tenant: the view's run is queued in the tenant proven.
+- `audit::AuditEvent::in_reached` (new): an act recorded in the tenant a
+  proof proves, by its subject. `AuditEvent::by_subject` (new): a gear's
+  own act under its own subject id, with no caller's context.
+- `records::KitRecords::load` and `save` take a `Reached` besides the
+  tenant the document is kept on, which must be one the proof sees (as
+  `OrganizationDirectory` sees names: at or under its tenant, any
+  organization for a vendor organization's proof, a vendor organization's
+  own for any); the core refuses any other (`NotReached::Refused` in the
+  error's chain) and writes the document as the gear's own subject, which
+  it makes, through the domain model where the type is kept there. A kit no
+  longer builds a service identity to keep its own records.
+- `reach::TenantReach::as_gear` (provided; the default refuses) with the
+  function `reach::as_gear`: the core makes a kit's gear its own service
+  identity in a tenant at or under the one a `Reached` proves, for what it
+  reads as itself once its own rules decided the caller may (an
+  environment's shared connections, the secrets it keeps). A core gear is
+  refused, and the platform's root is admitted only on a proof of the root
+  itself (a platform administrator's).
+- `reach::TenantReach::as_gear_reading_root` (provided; the default
+  refuses) with the function `reach::as_gear_reading_root`: the core makes
+  a kit's gear a reader of the platform's root, on any proof of its caller,
+  for the platform's tier every organization reads (ADR-0042 §1). A
+  subject apart from the gear's own, which the core's stores refuse any
+  write (the catalogue graph's sink, a domain object's write). A core gear
+  is refused.
+- `reach::TenantReach::reach_asker` (provided; the default refuses) with
+  the function `reach::reach_asker`: the core's proof, for a run, that the
+  person who asked for it (`RunReach::asked_by`, recorded by the core) still
+  reaches a tenant, its caller and `acting` that person. Refused for a run
+  nobody asked for.
+- `objects::as_gear` is removed, and `objects::KeptByGear` is a unit
+  struct: `KeptByGear::wrap` answers the port's own reach as the gear,
+  `OrgObjects::kept_by_gear` (new, provided as `None`), which the core's
+  port makes, and the port itself where it has none (a test's double).
+- `objects::OrgObjects::submit_approval` and `withdraw_approval`
+  (provided; the defaults refuse), with `objects::APPROVAL_REQUEST`,
+  `approval_id` and `approval_payload` (new): the platform's approval queue
+  (ADR-0042 §4) on the core's proof of the requesting organization. The core
+  writes the organization's request in the platform's root as its own, under
+  an id and an `organization_id` that are the proven organization's whatever
+  the payload says, and takes it out on a proof of the same organization (its
+  administrator's, or a curator's acting in it). That proof writes nothing
+  else of the platform's tier; a proof of anything but an organization is
+  refused. The in-memory double keeps the queue in the root too.
+- `ide::StudioSessionDiscoveryClientV1::reach_control_token` (provided as
+  `Ok(None)`): a control token's session with the core's proof of its
+  tenant, reached by the session's own subject.
+- `tasks::EndedByQueue` gains `reach`: the core's proof of the run's tenant,
+  vouched for the worker, `None` where the dispatcher could not vouch it.
+- `builds::Published` gains `within`, required: the core's proof of the
+  project's organization the reporting gear acts on. It no longer derives
+  `Default`.
+
+The core names no kit (wave 1 of separating it from the kits): what it
+named, the kit now registers. A kit that submits one of these structs adds
+the new field:
+
+- `connectors::DriverSlot` gains `source_host`: the driver is a Git host's,
+  which the core's repository reads look up beside its own.
+  `connectors::source_host_slots` (new) lists those slots.
+- `inbox::InboxSource` gains `describes` (what its items are, for the MCP
+  tools' descriptions) and `moves_on` (the subject type whose events make
+  the Inbox read again); `inbox::InboxToolSource` gains `describes`.
+  `inbox::sources` (new) lists the registered sources.
+- `org::CiKit` gains `build_on`, where a project's build starts while that
+  CI is in force, and `label`, what a person reads for it; `org::ci_kits`
+  (new) lists the registered CIs.
+- `tasks::TaskHandler::solo` (provided: `false`): a long, tenant-wide task
+  type runs on the queue's partition kept for such work.
+- `models::SessionEnv` (new): where a session's agents reach their models,
+  contributed on the ClientHub by the kit that proxies model calls.
+
+The Constructor Research driver moves into its kit's crate (wave 2c), all
+additions:
+
+- `oauth`, new: OAuth 2.0 authorization code with PKCE, as a driver that is
+  signed in to uses it (`OAuthClient`, `Pkce`, `Tokens`), moved from the
+  core's connector, which re-exports `Pkce` and `Tokens`.
+- `connectors::ProviderDriver` gains provided methods for a driver that is
+  signed in to, each defaulting to a pasted credential as the core's own
+  drivers do: `signs_in`, `takes_pasted_key`, `check_pasted_key`,
+  `sign_in_url`, `exchange_code`, `signed_in` and `access_token`; and
+  `holder`. `connectors::AccessToken` and `connectors::SignedIn` move from
+  the core's driver contract, which re-exports them, and the defaults the
+  core's drivers and a kit's share are new: `default_holder`,
+  `keep_refresh_token`, `not_signed_in`.
+
+The IDE runtimes and the IDE kit's features move into its crate (wave 2b),
+all additions:
+
+- `ide::IdeBridgeGear` (new, collected by `inventory`): a gear that
+  registers an `IdeBridge` on the ClientHub, submitted by its kit's crate
+  wherever the gear is compiled in; `ide::bridge_linked` says whether the
+  build has one.
+- `composition::LinkedFeature` (new, collected by `inventory`): a feature of
+  a kit's crate that the build was compiled with and that changes what it
+  links, which the core lists in the build's description.
+
+Ports for the last three kit gears still in the core (studio-documents,
+studio-components-catalog, studio-product; ADR-0079 Amendment 4, #1201), all
+additions:
+
+- `derived`: the derived-view port. The shapes, moved from the core's
+  `derived_view` (which re-exports them and keeps the mechanism): `ViewSpec`
+  (with `needs`, `state_id`, `item_id`), `ViewInput`, `ViewStatus`,
+  `ViewState` (with `lost`), `Derived`, `DerivePayload`, `PROJECT_FIELD`,
+  `now_rfc3339` and a gear's `Derive`. The mechanism a gear reaches:
+  `register(hub, derive)` (its `studio-tasks` run and its recompute after
+  every repository sync), `request` and `store`, a `ViewStore`
+  (`ensure_types`, `read`, `mark_computing`, `store`), whose records a gear
+  reads and keeps as the `acting` of the core's proof of the project's
+  organization (`reach::reach_organization_of`); the core answers
+  `DerivedViews` once (`DerivedViewsCore`, `inventory`). With no core linked,
+  `register` and `request` refuse and `store` is `None`.
+- `catalog_graph`: the catalogue-graph port. Its vocabulary `gts` (type ids,
+  instance ids, nodes and edges, schemas), the store's contract
+  `CatalogSink` with `CatalogNodeView` and `GraphNodeType`, the in-memory
+  `MemorySink`, and `HeldNodeTypes` with `ModelEntity`, moved from the
+  core's `catalog_graph` (which keeps the graph-storage and model stores);
+  `store(hub, gear, StoreChoice)`, the store a gear keeps its nodes in,
+  registered with the start-up sweep, answered by the core
+  (`CatalogStoresCore`, `inventory`) and a `MemorySink` with no core linked.
+  The crate now uses `uuid`'s `v5`.
+- `records::note_store` and `records::store_name`: a store a gear's typed
+  `storage` setting names, noted for the data-places listing (the core's
+  `data_places` re-exports `store_name`).
+- `gts_inventory::ProfileDeclaredType`, moved from the core (which
+  re-exports it): a type a kit's gear names and the deployment profile
+  declares.
+- `status`: the project status port. `StatusContributor` (collected by
+  `inventory`), `StatusSource` and `StatusPart` with `absorb`, moved from the
+  core's `organizations::status_port`, which keeps how the parts are read and
+  merged; the facts `SpecQueues`, `ModelFacts`, `FindingFacts`,
+  `ProductFacts`, `CheckFacts`, `BuildFacts`, `Pull`, `Deploy` and the
+  readings `spec_queues`, `product_facts`, `check_facts` and
+  `product_record_facts`, moved from `organizations::{status, status_read}`
+  and `project_path` (which re-export them). `StatusPart::delivery` holds the
+  delivering kit's stages as `path::ProjectStageDto`; the core reads them into
+  its own. `StatusSource::read` takes the core's proof of the project.
+- `objects`: `OrgObjects::upsert_in`, `list_in` and `delete`, what a gear
+  keeping its records per project or workspace asks, each with the core's
+  proof of the scope (a project, a workspace, the organization), which the
+  core's port refuses outside the organization the call acts in (provided:
+  a port that does not offer them refuses); `KeptByGear`, the port reached as the gear
+  itself but for the read access, as the core's `domain_model::port` has it;
+  `MemoryObjects`, an organization's objects kept in memory, a double of the
+  port for a gear's tests.
+- `objects::OrgObjects::aggregate_folds` and `ObjectGroup`: an aggregate's
+  groups with the folds its body asks for (`sum`, `avg`, `min`, `max`)
+  beside each count, so a gear reads "the newest `created_at` per project"
+  and not the rows to find it in (studio-web#1077). Provided: a port that
+  does not offer it refuses; the core's port answers it as the gear too
+  (`kept_by_gear`).
+- Contracts between kits (ADR-0079 Amendment 4, "How kits depend on each other"),
+  each answered on the ClientHub by the kit that keeps the data and absent
+  without it: `spec_texts` (`SpecTexts`, `SpecText`, `SpecTextsRead`,
+  `SpecTextsRefused`), a project's specifications with their text, moved
+  from studio-documents' `port`; `spec_needs::CapabilityVocabulary`, an
+  organization's capability vocabulary and the platform's built-in one, as
+  `CapabilityWords`; `documents::DOCUMENT_TYPE`, the type a document type
+  is; `product::ProductProposals` with `ProposalStarted`, a proposal of the
+  gears that build a project's product, moved from studio-product's `port`.
+  Each that acts in a tenant takes the core's proof of it: `SpecTexts` the
+  project's, `organization_vocabulary` and `propose` the organization's.
+- `creation`: the creation-step port (ADR-0079 Amendment 4, "Creation
+  steps"). `CreationStep` and `CreationField` (collected by `inventory`),
+  `CreationStepRun`, `CreationFieldSource`, the run's `Plan` with
+  `SourcePick`, `RepositoryPlan`, `ScaffoldPlan`, `PrdPlan` and `KitPick`,
+  `MadeRepo`, `StepDone`, `StepError` and `retry`, moved from the core's
+  `organizations::{creation_port, project_create}` (which re-export them).
+  `CreationStepRun::run` takes the core's proof of the organization the
+  project is created in (`Reached`, its `acting` the core's service there)
+  in place of a context a step built from the plan's ids.
+- `git_host::GitHostDriver` gains two provided methods: `graphql`, one
+  GraphQL request answered as the provider sent it, and `set_commit_status`,
+  a check said on a commit. Both default to an error; the core's host driver
+  answers them as its connector drivers do.
+- For studio-components-catalog: `reach::TenantReach::reach_platform`
+  (provided; the default refuses) with the function `reach::reach_platform`,
+  the core's proof of the platform's root for a platform administrator
+  (`org::OrgAuthority::may_administer_platform`) and nobody else.
+  `reach::PlatformContribution` with `TenantReach::contribute_to_platform`,
+  `platform_contributors` and `set_platform_contributors` (provided, refusing
+  or none) and their functions: the core's word that a person contributes to
+  the platform's gear repositories, a platform administrator or a person the
+  core's own list names, which only a platform administrator sets; and
+  `repositories::Repositories::open_platform_gear_repository` (provided,
+  refusing), the one repository it opens.
+  `catalog_graph::HeldRelations` with `ModelRelation` (collected by
+  `inventory`): the relations a gear's node types have and which of its
+  types are searchable, so the core's model store names no gear's types.
+  `catalog_graph::HeldMoves` (collected by `inventory`, new): what the
+  core's model store moves for a gear when it takes the gear's catalogue
+  over from the graph store (its snapshot type, and the types an earlier
+  move left behind), so that move names no gear's types either.
+  `kit_registry`, new: `KitPassport` and `PASSPORT_FILE` (a kit's
+  `kit.gdl`), `GearClaims`, moved from the core's `kit_registry` (which
+  re-exports them), and `read_passport`, `gear_claims` and `tools_by_gear`,
+  answered by the core (`KitRegistryCore`, `inventory`), an error or nothing
+  with no core linked. `connectors::Tree` and `connectors::within`, moved
+  from the core's `connectors::ownership`: is a tenant at or under an
+  organization. `repositories::GEAR_REPOSITORY_PROVIDER`, the provider a
+  gear repository's connection is stored under.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):
@@ -101,9 +467,8 @@ For the Vendor code kit's whole-project share (ADR-0086 Amendment 1):
 - `project::ProjectConfigs::source_connections` (provided: none) and
   `SourceConnection`: a project's sources with the connection each is read
   through.
-- `project::ProjectCreation::ensure_project_in` (provided: the first
-  workspace, as `ensure_project`): the project in a workspace of the
-  organization the kit chose, the vendor's workspace in the company
+- `project::ProjectCreation::ensure_project_in`: the project in a workspace
+  of the organization the kit chose, the vendor's workspace in the company
   (ADR-0086 Amendment 3).
 
 For the Gitea kit's crate (`gitea-kit`, ADR-0090 §1, #1201): a source
@@ -127,10 +492,10 @@ still the core's:
 - `git_space::SpaceCatalogue` and `CatalogueConnection`: the core's
   connection catalogue as a Git space provider writes through it, every
   call as studio-connector (its ledger on the platform's root, the
-  platform's connections and secrets, an organization's name and
-  connections, an organization connection created, the organization a
-  caller reaches). Published on the ClientHub by the core's
-  studio-connector.
+  platform's connections of its kind and its provisioning secret, an
+  organization's name and connections and an organization connection
+  created under the core's proof, the organization a caller reaches).
+  Published on the ClientHub by the core's studio-connector.
 - `org::OrgAuthority::may_administer_platform`: whether the caller is a
   platform administrator, answered by the core's studio-user. A provided
   method answering `false`, so an authority written before it still builds.
@@ -154,9 +519,9 @@ additions:
 - `git`: `RepositoryFiles` and `RepositoryFile`, one file read from a
   repository through a tenant's connection (filled by the core's
   studio-connector).
-- `org`: `AliasResolver` and `OrganizationRoster`, the people directory,
-  moved from the core's `user_profile` (which re-exports them; published
-  under `IDENTITY_INSTANCE_ID`).
+- `org`: `AliasResolver` and `OrganizationRoster`, the people directory of
+  one organization, under the core's proof (published by the core's
+  `user_profile` under `IDENTITY_INSTANCE_ID`).
 - `records`: `keeps_in_model`, whether a gear keeps a kind of its data in the
   domain model (its `storage.<kind>` setting), and `StoreNotes`, where the
   core notes it.
@@ -235,9 +600,105 @@ studio-spec-mapping gear, #1201), all additions:
   `inferred_capabilities` and `declared_requirements`), the two functions the
   documents gear calls through it, answering nothing without a reader, and
   `InferredCapability`, the shape the documents gear keeps in its index.
-- `org`: `org_of` and `in_org_of` (the organization a tenant belongs to, and
-  the caller acting there), moved from the core's `org_scope`, which
-  re-exports them.
+
+New ports for the Project Git kit's crate (`project-git-kit`, the
+studio-artifact-ingest gear moved out of the core, #1201), all additions.
+The crate now also depends on `futures-util` and `gts`:
+
+- `git_host::SourceHosts`: every source host's driver this build links
+  (`drivers`), whether a connection or a token's connection is the
+  caller's to use (`ensure_owned`, `ensure_secret_owned`), whether it reads
+  with the platform's token (`platform_auth`), and a connection opened as
+  the caller (`open`); filled by the core's studio-connector.
+  `GitHostDriver` gains the listing methods the sync reads (comments,
+  commits, workflows, releases, review threads, a page of issues), provided
+  with the defaults the core's driver had, and the `Remote*` records move
+  in.
+- `sources`: a project's source record as its config lists it, moved from
+  the core's `project_sources`, and `SourceConnections` (the sources
+  resolved to their connections, one connection by id, read as the caller;
+  filled by studio-organizations).
+- `checkout`, `git_checkout` and `references`: a project's checkout on this
+  server, the working copy it reads and the one resolver of references,
+  moved from the core's `project_checkout` and
+  `connectors::{clone, references}`.
+- `artifacts` (what the sync answers other gears, moved from its
+  `port.rs`), `rollups` (moved from studio-organizations), `synced` (the
+  repository-synced event) and `documents` (the path rules a sync and
+  studio-documents share).
+- `objects`: `OrgObjects::read_access` with `ObjectAccess` and
+  `ObjectAccessDenied`, `check_put`, `link_objects`, `aggregate`,
+  `relations` and `search`, provided; `as_gear`, moved from the core's
+  `domain_model::port`.
+- `claims::SyncClaims`, `org::MemberAliases` and `AttributedMember`,
+  `access::MirrorSyncSubject`, `inbox::InboxSource`,
+  `project::ProjectPathOwner`, `connectors::NotOwned`, and
+  `overview::{STUCK_DAYS, median}`, moved from the core.
+
+For the product kit's crate (studio-product, ADR-0079 Amendment 4, #1201),
+all additions: the contracts between it and the components kit, and the
+core's ports it writes and reads through.
+
+- `gears`, contracts between kits, each answered on the ClientHub by the kit
+  that keeps the data and absent without it: `GearEngine` (the Gearbox
+  engine over the platform's corpus: its catalogue, facts, completion, a
+  checkout of a `CorpusSource`, and the layer that reads the gear
+  repositories in on the way into a route; `engine` and `with_gear_roots`
+  over the hub), `ProjectGears` (a project's gear repository and picks) and
+  `GearWrites` (Declare it, Create a gear, Publish and a tag, each write on
+  the core's proof of the tenant it acts in; every method provided and
+  refusing), answered by studio-product; `OrganizationGearRepository` (an
+  organization's gear repository, on the organization's proof), answered by
+  studio-components-catalog. With them `CorpusSource`, `DeclarationSpec`,
+  `NewGear`, `ScaffoldOutcome`, `ScaffoldFailure`, `OrganizationGearRepo`
+  and `declaration_manifest`, moved from studio-product.
+- `source_roles`: what a project's sources are for besides being cloned
+  (`description_home`, `publish_source`, `gears_source`) and the config
+  edits that move a role (`fold_gear_repo`, `set_gears_here`,
+  `mark_only`), moved from the core's `project_sources` (which re-exports
+  them).
+- `assembly`: the assembly strategies the kits provide (`ProvidedStrategy`,
+  `STRATEGY_CONTRACTS`, moved from the core's kit registry), read through
+  the core's `AssemblyStrategies` (`builtin`, `applying`, `not_installed`),
+  answered once by the core (`AssemblyStrategiesCore`, `inventory`); with no
+  core linked, no strategy and no refusal.
+- `repositories`: a repository read and written through the connection that
+  reaches it, for a kit's gear that writes code. `Repositories` (`open`,
+  `public`, `create`, `ensure_owned`, `locate`, `gear_repositories`, each
+  that uses a connection on the core's proof of the tenant it acts in), on
+  the ClientHub from the core's studio-connector, opens a `RepositoryAccess`
+  (the reads, a commit of many files, a branch, a pull request, a tag, an
+  issue, the clone credentials). `FileToWrite`, `OpenedPullRequest`,
+  `CreatedIssue` and `GearRepositorySource`, moved from the core's
+  connector (which re-exports them). A separate port, so `GitHostDriver`
+  does not grow. `Repositories::platform_gear_repositories` (required): the
+  platform root's own gear repositories, read by the core as the platform
+  with no proof, so a kit never acts in the root for its corpus; and
+  `is_source_id`, the rule a gear repository's source id follows, moved from
+  the core's connector.
+- `connectors::ConnectionCatalog::list`: a tenant's connections with their
+  options, read as the caller (provided; none without a core), and
+  `assembly::{SERVICE_PROVIDER, SERVICE_STRATEGY_OPTION}`, how an assembly
+  service's connection is named, moved from the core's connector: what the
+  gear-match finds a strategy's service by.
+
+For the Limits kit's crate (`quotas-kit`, the studio-quotas gear moved out
+of the core, ADR-0085), an addition:
+
+- `admission`: the admission port, moved from the core's `admission` (which
+  re-exports it). `AdmissionPort` (`reserve`, `commit`, `release`,
+  `give_back`, `debit`, `state`), registered on the ClientHub by the kit
+  that counts an organization's limits, and `Admission`, the handle a
+  creating gear asks through (`new`, `fixed`, `none`): with no port it
+  admits everything and holds nothing. With them `Allocation` (and
+  `proven_by`), `Lease`, `Verdict`, `Refusal`, `LimitsUnavailable`,
+  `LimitState`, `resources::{SESSIONS_RUNNING, PREVIEWS_RUNNING}` and the
+  codes `LIMIT_EXHAUSTED` and `LIMITS_UNAVAILABLE`. A reservation, a debit
+  and a read of the limits take the core's proof of the organization
+  (`Reached`); an allocation of another organization than the proof's is
+  unavailable, never counted. What follows a granted reservation (`commit`,
+  `release`, `give_back`) names what was granted and no caller. The core's
+  sessions and the delivery kit's previews ask through it.
 
 ## [0.2.0]
 
@@ -473,6 +934,7 @@ The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
   only at the commit a sync marked (`first_synced_file`, `synced_file`).
 - `VERSION`: this crate's version.
 
-[Unreleased]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
-[0.2.0]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
+[Unreleased]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.2.0...HEAD
+[0.3.0]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.2.0...HEAD
+[0.2.0]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...studio-kit-ports-v0.2.0
 [0.1.0]: https://github.com/constructorfabric/studio-web/releases/tag/studio-kit-ports-v0.1.0

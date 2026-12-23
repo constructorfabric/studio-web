@@ -461,6 +461,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "audit-kit",
  "axum",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
@@ -843,6 +844,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dec551ab6e7578819132c713a93c022a05d60159dc86e7a7050223577484c55a"
 dependencies = [
  "rustversion",
+]
+
+[[package]]
+name = "catalog-graph"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -1431,7 +1446,7 @@ dependencies = [
  "dashmap",
  "humantime-serde",
  "opentelemetry 0.33.1",
- "opentelemetry_sdk",
+ "opentelemetry_sdk 0.33.1",
  "parking_lot",
  "percent-encoding",
  "rand 0.10.3",
@@ -1677,6 +1692,31 @@ dependencies = [
  "tokio-retry",
  "tracing",
  "url",
+ "uuid",
+]
+
+[[package]]
+name = "cf-gears-quota-resolver-sdk"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0ec9ef2a0d619defd04a1b2a562e2b177012630561ead7ccdda9f6254a84284"
+dependencies = [
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-contract",
+ "cf-gears-toolkit-gts",
+ "cf-gears-toolkit-http",
+ "cf-gears-toolkit-odata",
+ "cf-gears-toolkit-security",
+ "chrono",
+ "gts",
+ "schemars 1.2.2",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "utoipa",
  "uuid",
 ]
 
@@ -2020,7 +2060,7 @@ dependencies = [
  "nix 0.31.3",
  "opentelemetry 0.33.1",
  "opentelemetry-otlp",
- "opentelemetry_sdk",
+ "opentelemetry_sdk 0.33.1",
  "parking_lot",
  "rustls",
  "sea-orm-migration",
@@ -2175,6 +2215,7 @@ dependencies = [
  "dirs 7.0.0",
  "figment",
  "percent-encoding",
+ "regex",
  "rust_decimal",
  "ryu",
  "sea-orm",
@@ -2676,9 +2717,7 @@ name = "cf-studio-backend"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "assistant-kit",
  "async-trait",
- "audit-kit",
  "aws-lc-rs",
  "axum",
  "base64 0.22.1",
@@ -2694,7 +2733,6 @@ dependencies = [
  "cf-gears-credstore",
  "cf-gears-credstore-sdk",
  "cf-gears-file-storage",
- "cf-gears-github-mirror",
  "cf-gears-graph-storage",
  "cf-gears-graph-storage-sdk",
  "cf-gears-grpc-hub",
@@ -2727,33 +2765,19 @@ dependencies = [
  "cf-gears-usage-collector-sdk",
  "chrono",
  "clap",
- "constructor-research-kit",
  "crc32fast",
- "delivery-kit",
- "dependency-map-kit",
  "flate2",
  "futures-util",
- "gears-matcher-kit",
- "gitea-kit",
  "gts",
  "hex",
  "http-body-util",
  "hyper",
  "hyper-util",
- "ide-kit",
- "insight-kit",
  "inventory",
  "json-patch",
  "k8s-openapi",
  "kube",
  "libc",
- "mimalloc",
- "mna-kit",
- "org-costs-kit",
- "org-reports-kit",
- "project-git-kit",
- "project-lifecycle-kit",
- "project-specs-kit",
  "regex",
  "reqwest 0.12.28",
  "rust_decimal",
@@ -2763,11 +2787,10 @@ dependencies = [
  "secrecy",
  "semver",
  "serde",
+ "serde-saphyr 1.3.0",
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
- "spec-graph-kit",
- "spec-mapping-kit",
  "studio-kit-ports",
  "studio-postgres-usage-collector-plugin",
  "testcontainers",
@@ -2780,7 +2803,6 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
- "vendor-code-kit",
  "zip",
 ]
 
@@ -2942,6 +2964,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "components-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "catalog-graph",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
+ "cf-gears-credstore",
+ "cf-gears-credstore-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "cf-gears-types-registry",
+ "cf-gears-types-registry-sdk",
+ "futures-util",
+ "gts",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "compression-codecs"
 version = "0.4.43"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2992,13 +3047,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "constructor-research-e2e"
+version = "0.1.0"
+dependencies = [
+ "constructor-research-kit",
+ "delivery-kit",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "constructor-research-kit"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "aws-lc-rs",
  "axum",
  "base64 0.22.1",
+ "cf-gears-toolkit",
+ "cf-gears-types-registry",
  "chrono",
  "clap",
  "futures-util",
@@ -3011,6 +3083,7 @@ dependencies = [
  "sha2 0.10.9",
  "studio-kit-ports",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -3318,6 +3391,7 @@ dependencies = [
  "cf-gears-toolkit-security",
  "cf-gears-types-registry",
  "clap",
+ "delivery-kit",
  "futures-util",
  "gts",
  "hex",
@@ -4014,8 +4088,17 @@ dependencies = [
 name = "gears-matcher-kit"
 version = "0.1.0"
 dependencies = [
+ "inventory",
  "serde",
  "serde_json",
+ "studio-kit-ports",
+]
+
+[[package]]
+name = "gears-project-kit"
+version = "0.1.0"
+dependencies = [
+ "inventory",
  "studio-kit-ports",
 ]
 
@@ -4100,6 +4183,8 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
  "cf-gears-types-registry",
  "hex",
@@ -4112,7 +4197,9 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "utoipa",
  "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -6055,7 +6142,7 @@ dependencies = [
  "opentelemetry 0.33.1",
  "opentelemetry-http",
  "opentelemetry-proto",
- "opentelemetry_sdk",
+ "opentelemetry_sdk 0.33.1",
  "prost",
  "reqwest 0.13.5",
  "thiserror 2.0.21",
@@ -6071,10 +6158,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d576f5dddc3299341bcd85a04be17b2564844c0c9563214f02d85f2524d1afae"
 dependencies = [
  "opentelemetry 0.33.1",
- "opentelemetry_sdk",
+ "opentelemetry_sdk 0.33.1",
  "prost",
  "tonic",
  "tonic-prost",
+]
+
+[[package]]
+name = "opentelemetry_sdk"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b59f80e1ac4d5ff7a2db8fb6c80badb7f0f3f858211fba08dd9aaec750894f9"
+dependencies = [
+ "futures-channel",
+ "futures-executor",
+ "futures-util",
+ "opentelemetry 0.32.0",
+ "percent-encoding",
+ "portable-atomic",
+ "rand 0.9.5",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
 ]
 
 [[package]]
@@ -6694,6 +6799,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-domain-model-kit"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "studio-kit-ports",
+]
+
+[[package]]
 name = "project-git-kit"
 version = "0.1.0"
 dependencies = [
@@ -6707,20 +6820,38 @@ dependencies = [
  "cf-gears-authn-resolver-sdk",
  "cf-gears-credstore",
  "cf-gears-credstore-sdk",
+ "cf-gears-github-mirror",
+ "cf-gears-graph-storage-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-db",
  "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-odata",
  "cf-gears-toolkit-security",
+ "cf-gears-types-registry",
+ "cf-gears-types-registry-sdk",
  "futures-util",
+ "gts",
  "inventory",
+ "libc",
+ "project-git-kit",
+ "quick-xml",
  "reqwest 0.12.28",
+ "sea-orm",
+ "secrecy",
  "serde",
  "serde_json",
  "studio-kit-ports",
+ "testcontainers",
+ "testcontainers-modules",
+ "time",
  "tokio",
+ "tokio-postgres",
+ "tokio-util",
  "tracing",
  "utoipa",
  "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -6735,11 +6866,55 @@ dependencies = [
  "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
  "inventory",
+ "project-lifecycle-kit",
  "serde",
  "serde_json",
  "studio-kit-ports",
  "time",
  "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "project-product-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "catalog-graph",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
+ "cf-gears-authn-resolver-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-db",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "cf-gears-types-registry",
+ "cf-gears-types-registry-sdk",
+ "futures-util",
+ "gts",
+ "hex",
+ "inventory",
+ "libc",
+ "project-product-kit",
+ "regex",
+ "reqwest 0.12.28",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "testcontainers",
+ "testcontainers-modules",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
  "utoipa",
  "uuid",
 ]
@@ -6751,20 +6926,45 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-db",
  "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-odata",
  "cf-gears-toolkit-security",
+ "cf-gears-types-registry",
+ "cf-gears-types-registry-sdk",
+ "futures-util",
+ "gts",
+ "hex",
  "inventory",
+ "libc",
+ "project-specs-kit",
+ "regex",
  "reqwest 0.12.28",
+ "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "studio-kit-ports",
+ "testcontainers",
+ "testcontainers-modules",
+ "time",
  "tokio",
+ "toml_edit",
  "tracing",
  "utoipa",
  "uuid",
+]
+
+[[package]]
+name = "project-tests-kit"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "studio-kit-ports",
 ]
 
 [[package]]
@@ -6946,6 +7146,34 @@ dependencies = [
  "socket2",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "quotas-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-account-management-sdk",
+ "cf-gears-quota-resolver-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-contract",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "chrono",
+ "inventory",
+ "quotas-kit",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -8553,22 +8781,86 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-api-docs-kit"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "studio-kit-ports",
+]
+
+[[package]]
+name = "studio-backend"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assistant-kit",
+ "async-trait",
+ "audit-kit",
+ "cf-gears-account-management-sdk",
+ "cf-gears-graph-storage-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-odata",
+ "cf-gears-toolkit-security",
+ "cf-studio-backend",
+ "chrono",
+ "components-kit",
+ "constructor-research-kit",
+ "delivery-kit",
+ "dependency-map-kit",
+ "futures-util",
+ "gears-matcher-kit",
+ "gears-project-kit",
+ "gitea-kit",
+ "gts",
+ "ide-kit",
+ "insight-kit",
+ "inventory",
+ "mimalloc",
+ "mna-kit",
+ "org-costs-kit",
+ "org-reports-kit",
+ "project-domain-model-kit",
+ "project-git-kit",
+ "project-lifecycle-kit",
+ "project-product-kit",
+ "project-specs-kit",
+ "project-tests-kit",
+ "quotas-kit",
+ "serde_json",
+ "spec-graph-kit",
+ "spec-mapping-kit",
+ "studio-api-docs-kit",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "uuid",
+ "vendor-code-kit",
+ "vm-sessions-kit",
+]
+
+[[package]]
 name = "studio-kit-ports"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
  "axum",
  "base64 0.22.1",
  "cf-gears-account-management-sdk",
+ "cf-gears-authn-resolver",
+ "cf-gears-oidc-authn-plugin",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
  "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
  "clap",
+ "futures-util",
+ "gts",
  "hex",
  "inventory",
  "reqwest 0.12.28",
+ "secrecy",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -8596,6 +8888,7 @@ dependencies = [
  "chrono",
  "inventory",
  "opentelemetry 0.32.0",
+ "opentelemetry_sdk 0.32.1",
  "rand 0.10.3",
  "rust_decimal",
  "secrecy",
@@ -8603,6 +8896,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "time",
+ "tokio",
  "tokio-util",
  "tracing",
  "uuid",
@@ -9624,6 +9918,29 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vm-sessions-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "reqwest 0.12.28",
+ "ring",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "utoipa",
+ "uuid",
+]
 
 [[package]]
 name = "vsimd"

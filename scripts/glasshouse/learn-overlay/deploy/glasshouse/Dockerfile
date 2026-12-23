@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
-# One fragment of Constructor Learn's frontend (frontend/learn), built and
-# served on its own for the Glasshouse Learn demo (studio-web
+# One fragment of Constructor Learn's frontend (the partner team's frontend
+# repository), built and served on its own for the Glasshouse Learn demo (studio-web
 # docs/glasshouse/learn-demo.md). A company commits this directory into its
 # Learn fork as deploy/glasshouse/. Studio builds it in the project's build
 # namespace with rootless BuildKit, from the project's own-build settings
@@ -24,7 +24,7 @@
 # image carries both: the fragment build at that version (FRAGMENT_VERSION)
 # and the playground, and nginx serves them at the paths the platform uses.
 # Everything else the page asks for -- /api/* and other fragments' /static/ --
-# goes to Learn's backend (UPSTREAM_ORIGIN, dev-constructor.dev), with the
+# goes to Learn's backend (UPSTREAM_ORIGIN, the company's dev backend), with the
 # access token from the `ap_access_token` cookie as a Bearer header, as the
 # fragment's Vite dev server does (@constructor/devcert).
 #
@@ -33,8 +33,9 @@
 # cache claim. `pnpm fetch` reads only the lockfile, so its layer is reused
 # while pnpm-lock.yaml is unchanged; the install after it is offline.
 #
-# Registry: @constructor/* comes from Nexus, as the repository's .npmrc says;
-# it is readable without a token today. If it ever needs one, pass an npmrc
+# Registry: @constructor/* comes from the company's npm mirror, as the
+# repository's .npmrc says; it is readable without a token today. If it ever
+# needs one, pass an npmrc
 # with the token as a BuildKit secret (`--secret id=npmrc,src=...`); without
 # the secret the build reads anonymously.
 #
@@ -108,8 +109,9 @@ RUN --mount=type=cache,id=learn-pnpm-store,target=/pnpm/store,sharing=locked \
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 
-# Learn's backend: /api/* and the fragments this image does not carry.
-ENV UPSTREAM_ORIGIN=https://dev-constructor.dev \
+# Learn's backend: /api/* and the fragments this image does not carry. A
+# placeholder: the chart's `upstreamOrigin` (the binding) sets the real one.
+ENV UPSTREAM_ORIGIN=https://dev.example.com \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 
 COPY --from=build --chown=101:101 /out /usr/share/nginx/html

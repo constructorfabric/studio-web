@@ -6,6 +6,7 @@
  */
 
 import { createSlice, type FrontXApp, type ReducerPayload } from '@gears-frontx/react';
+import type { EditorCloneProblem, EditorSourceClone } from '@constructor-studio/shell-sdk/ports';
 import type { EditorRuntime } from '@/app/ports/editorPort';
 
 export type EditorSessionPhase = 'idle' | 'launching' | 'ready' | 'failed';
@@ -41,32 +42,19 @@ export type EditorSessionFailure =
   | { kind: 'unexpected' };
 
 /**
- * A project source whose last clone or fetch failed (as the kit filling the shell's `editor.cloneProblems` port reports it, #1071): the IDE opens
- * without it, or not at all, so the status over the editor says which and why while it waits.
+ * A project source with its last clone or fetch (done, failed and why, or not
+ * yet), as the kit filling the shell's `editor.cloneStatus` port reports it
+ * (#1071): the IDE opens without a failed one, or not at all, so the status
+ * over the editor says which and why while it waits. The shell SDK's types.
  */
-export interface EditorCloneProblem {
-  /** `owner/repo`. */
-  repository: string;
-  /** `branch_not_found`, `provider_refused`, …; the backend's sentence when the portal has no words for it. */
-  cause: string | null;
-  causeText: string | null;
-  action: string | null;
-  actionText: string | null;
-  /** The branch, for `branch_not_found`; the host's answer otherwise. */
-  detail: string | null;
-}
-
-/** A project source with its last clone or fetch: done, failed (and why), or not yet. */
-export interface EditorSourceClone extends EditorCloneProblem {
-  state: 'cloned' | 'failed' | 'never';
-}
+export type { EditorCloneProblem, EditorSourceClone };
 
 /**
  * How far the session is on its way up, for the loader: the workspace (the
  * Pod placed on a node), its volume attached, the editor booting in it, then
  * the IDE in the frame opening. `null` before the backend has said.
  */
-export type EditorLaunchStage = 'workspace' | 'volume' | 'editor' | 'opening';
+export type EditorLaunchStage = 'workspace' | 'volume' | 'booting' | 'editor' | 'opening';
 
 export interface EditorSessionState {
   phase: EditorSessionPhase;

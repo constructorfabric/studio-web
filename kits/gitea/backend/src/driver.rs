@@ -5,10 +5,7 @@
 //! What a project source and a vendor snapshot need: whose the token is, the
 //! repositories it reaches, a clone over http(s) with the token, an empty
 //! repository made in an organization, the tree, a file, branches and tags.
-//! Issues and pull requests are not read yet: a sync of a Gitea source lists
-//! none rather than failing (the files come from its clone), and comments and
-//! commits are refused in the provider's words, which the sync logs and goes
-//! on past.
+//! Issue and pull request sync and sharing use the repository API (#1136).
 //!
 //! The CI half (ADR-0090 §4, phase 1): Gitea Actions' runs, a run's jobs, a
 //! job's log, the artifacts runs kept and their download, a workflow started
@@ -36,10 +33,14 @@
 //! token as the password under any user name; `oauth2` is what the session's
 //! credential helper and Studio's git proxy send already.
 
+mod ci;
+mod items;
 use async_trait::async_trait;
 use reqwest::StatusCode;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use studio_kit_ports::git_host::RemoteComment;
+use studio_kit_ports::repositories::{CreatedIssue, OpenedPullRequest};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -690,7 +691,31 @@ impl ProviderDriver for GiteaDriver {
 }
 
 #[async_trait]
+impl studio_kit_ports::pull::ReviewHost for GiteaDriver {
+    fn format(&self) -> studio_kit_ports::pull::Format {
+        studio_kit_ports::pull::Format::Forge
+    }
+    fn request_for(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        method: reqwest::Method,
+        path: &str,
+    ) -> anyhow::Result<reqwest::RequestBuilder> {
+        Ok(self.request(
+            method,
+            auth,
+            &Self::api(auth, &format!("/repos/{}{path}", repo_path(repo)?)),
+        ))
+    }
+}
+
+#[async_trait::async_trait]
 impl GitHostDriver for GiteaDriver {
+    fn review_host(&self) -> Option<&dyn studio_kit_ports::pull::ReviewHost> {
+        Some(self)
+    }
+
     async fn list_repositories(
         &self,
         auth: &ConnectionAuth,
@@ -733,40 +758,79 @@ impl GitHostDriver for GiteaDriver {
             .collect())
     }
 
-    /// Not read from Gitea yet: none, so a sync goes on with the files.
     async fn list_issues(
         &self,
-        _auth: &ConnectionAuth,
-        repo_full_path: &str,
-        _since: Option<&str>,
+        a: &ConnectionAuth,
+        repo: &str,
+        since: Option<&str>,
         page: u32,
-        _per_page: u32,
+        limit: u32,
     ) -> anyhow::Result<Vec<RemoteIssue>> {
-        if page <= 1 {
-            tracing::info!(
-                repo = repo_full_path,
-                "studio-connector: issues are not supported for Gitea yet; none are read"
-            );
-        }
-        Ok(Vec::new())
+        self.issues(a, repo, since, page, limit).await
     }
-
-    /// Not read from Gitea yet: none, so a sync goes on with the files.
     async fn list_pull_requests(
         &self,
-        _auth: &ConnectionAuth,
-        repo_full_path: &str,
-        _since: Option<&str>,
+        a: &ConnectionAuth,
+        repo: &str,
+        since: Option<&str>,
         page: u32,
-        _per_page: u32,
+        limit: u32,
     ) -> anyhow::Result<Vec<RemotePullRequest>> {
-        if page <= 1 {
-            tracing::info!(
-                repo = repo_full_path,
-                "studio-connector: pull requests are not supported for Gitea yet; none are read"
-            );
-        }
-        Ok(Vec::new())
+        self.pulls(a, repo, since, page, limit).await
+    }
+    async fn pull_request_files(
+        &self,
+        a: &ConnectionAuth,
+        repo: &str,
+        n: i64,
+    ) -> anyhow::Result<Vec<String>> {
+        self.changed_files(a, repo, n).await
+    }
+    fn comments_per_item(&self) -> bool {
+        true
+    }
+    async fn list_item_comments(
+        &self,
+        a: &ConnectionAuth,
+        repo: &str,
+        since: Option<&str>,
+        pr: bool,
+        n: i64,
+    ) -> anyhow::Result<Vec<RemoteComment>> {
+        self.notes(a, repo, since, pr, n).await
+    }
+    fn supports_pull_requests(&self) -> bool {
+        true
+    }
+    async fn open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+        title: &str,
+        body: Option<&str>,
+    ) -> anyhow::Result<OpenedPullRequest> {
+        self.open_pull(auth, repo, head, base, title, body).await
+    }
+    async fn find_open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+    ) -> anyhow::Result<Option<OpenedPullRequest>> {
+        self.find_pull(auth, repo, head, base).await
+    }
+    async fn create_issue(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        title: &str,
+        body: &str,
+        assignees: &[String],
+    ) -> anyhow::Result<CreatedIssue> {
+        self.new_issue(auth, repo, title, body, assignees).await
     }
 
     async fn list_files(
@@ -993,21 +1057,33 @@ impl GitHostDriver for GiteaDriver {
         repo_full_path: &str,
         run_id: i64,
     ) -> anyhow::Result<Vec<RemoteWorkflowJob>> {
-        // One page of Gitea's most: a run with more jobs is a matrix nobody
-        // reads job by job.
         let path = repo_path(repo_full_path)?;
-        let jobs: Option<GtJobs> = self
-            .get_json(
-                auth,
-                &format!("/repos/{path}/actions/runs/{run_id}/jobs?page=1&limit={LIST_PAGE}"),
-            )
-            .await?;
-        Ok(jobs
-            .unwrap_or_default()
-            .jobs
-            .into_iter()
-            .map(RemoteWorkflowJob::from)
-            .collect())
+        let mut all = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for page in 1..=200 {
+            let jobs: Option<GtJobs> = self
+                .get_json(
+                    auth,
+                    &format!(
+                        "/repos/{path}/actions/runs/{run_id}/jobs?page={page}&limit={LIST_PAGE}"
+                    ),
+                )
+                .await?;
+            let batch = jobs.unwrap_or_default().jobs;
+            let last = batch.len() < LIST_PAGE as usize;
+            let before = seen.len();
+            all.extend(
+                batch
+                    .into_iter()
+                    .filter(|j| seen.insert(j.id))
+                    .map(RemoteWorkflowJob::from),
+            );
+            if last {
+                return Ok(all);
+            }
+            anyhow::ensure!(seen.len() > before, "repeated job page for run {run_id}");
+        }
+        anyhow::bail!("too many job pages for run {run_id}")
     }
 
     async fn workflow_job_log(
@@ -1195,6 +1271,36 @@ impl GitHostDriver for GiteaDriver {
         workflow: &str,
         git_ref: &str,
     ) -> anyhow::Result<()> {
+        self.dispatch_run(auth, repo_full_path, workflow, git_ref)
+            .await
+            .map(|_| ())
+    }
+
+    async fn create_empty_repository(
+        &self,
+        auth: &ConnectionAuth,
+        owner: Option<&str>,
+        is_org: bool,
+        name: &str,
+        private: bool,
+    ) -> anyhow::Result<CreatedRepository> {
+        self.make_repository(auth, owner, is_org, name, private, false)
+            .await
+    }
+}
+
+#[cfg(test)]
+#[path = "driver_tests.rs"]
+mod tests;
+
+impl GiteaDriver {
+    async fn dispatch_run(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        workflow: &str,
+        git_ref: &str,
+    ) -> anyhow::Result<Option<i64>> {
         let path = repo_path(repo_full_path)?;
         let workflow = workflow.trim();
         if workflow.is_empty() || workflow.contains('/') {
@@ -1224,23 +1330,8 @@ impl GitHostDriver for GiteaDriver {
                 run,
                 "studio-connector: Gitea started a workflow run"
             );
+            return Ok(Some(run));
         }
-        Ok(())
-    }
-
-    async fn create_empty_repository(
-        &self,
-        auth: &ConnectionAuth,
-        owner: Option<&str>,
-        is_org: bool,
-        name: &str,
-        private: bool,
-    ) -> anyhow::Result<CreatedRepository> {
-        self.make_repository(auth, owner, is_org, name, private, false)
-            .await
+        Ok(None)
     }
 }
-
-#[cfg(test)]
-#[path = "driver_tests.rs"]
-mod tests;

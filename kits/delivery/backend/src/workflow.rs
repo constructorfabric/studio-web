@@ -19,6 +19,140 @@ pub fn path(product: &str) -> String {
     format!(".github/workflows/studio-build-{product}.yml")
 }
 
+pub fn gitea_path(product: &str) -> String {
+    format!(".gitea/workflows/studio-build-{product}.yml")
+}
+/// Deliberately no credentials, deployment, or build callback.
+pub fn gitea(product: &str) -> Result<String, Invalid> {
+    if !is_dns_label(product) {
+        return Err(bad("product", "invalid product id".into()));
+    }
+    let [(_, checkout), (_, upload)] = studio_kit_ports::git_space::MIRRORED_ACTIONS;
+    Ok(format!(
+        r#"name: Studio checks for {product}
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: studio
+    steps:
+      - uses: actions/checkout@{checkout}
+        with:
+          persist-credentials: false
+      - name: Lint and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          checked=false
+          if test -f package.json; then
+            npm ci
+            npm run lint
+            npm test
+            checked=true
+          fi
+          if test -f Cargo.toml; then
+            cargo clippy --locked --all-targets -- -D warnings
+            cargo test --locked
+            checked=true
+          fi
+          if test -f pyproject.toml || test -f pytest.ini; then
+            python -m ruff check .
+            python -m pytest --junitxml=test-results.xml
+            checked=true
+          fi
+          if test -x ci/verify; then
+            ./ci/verify
+            checked=true
+          fi
+          if ! "$checked"; then echo 'Provide an executable ci/verify script for this project'; exit 1; fi
+      - uses: actions/upload-artifact@{upload}
+        if: always()
+        with:
+          name: junit-{product}
+          path: |
+            **/junit*.xml
+            **/test-results*.xml
+          if-no-files-found: ignore
+"#
+    ))
+}
+#[test]
+fn gitea_checks_do_not_receive_studio_credentials() {
+    let yaml = gitea("shop").unwrap();
+    assert!(
+        yaml.contains("persist-credentials: false")
+            && yaml.contains("npm run lint")
+            && yaml.contains("junit-shop")
+    );
+    assert!(!yaml.contains("secrets.") && !yaml.contains("build_start"));
+    assert!(gitea("shop\nrun: false").is_err());
+}
+
+/// The administrator supplies a rootless runner image with the engine,
+/// buildctl, Helm and jq. Only a manual dispatch can publish.
+pub fn rootless(p: &Params) -> Result<String, Invalid> {
+    checked(p)?;
+    let body = r#"  publish:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: studio
+    env:
+      PRODUCT: '@PRODUCT@'
+      PROFILE: '@PROFILE@'
+      PREFIX: '@PREFIX@'
+      PRODUCT_FILE: '@FILE@'
+    steps:
+      - uses: actions/checkout@@CHECKOUT@
+        with:
+          persist-credentials: false
+      - name: Publish with rootless BuildKit
+        env:
+          ROBOT: ${{ secrets.STUDIO_REGISTRY_USERNAME }}
+          PASSWORD: ${{ secrets.STUDIO_REGISTRY_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          registry="${PREFIX%%/*}"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          jq -n --arg host "$registry" --arg auth "$(printf '%s:%s' "$ROBOT" "$PASSWORD" | base64 | tr -d '\n')" '{auths:{($host):{auth:$auth}}}' > "$DOCKER_CONFIG/config.json"
+          printf '%s' "$PASSWORD" | helm registry login "$registry" -u "$ROBOT" --password-stdin
+          unset ROBOT PASSWORD
+          gearbox generate --product "$PRODUCT_FILE" --profile "$PROFILE" --out .gearbox/out
+          echo '[]' > images.json
+          for dir in .gearbox/out/docker/*/; do
+            app="$(basename "$dir")"
+            target="$PREFIX/$app:sha-$GITHUB_SHA"
+            buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=. --local dockerfile="$dir" --output "type=image,name=$target,push=true" --metadata-file meta.json
+            digest="$(jq -er '."containerimage.digest"' meta.json)"
+            jq --arg app "$app" --arg image "$target@$digest" '. + [{app:$app,image:$image}]' images.json > tmp.json
+            mv tmp.json images.json
+          done
+          version="0.1.0-sha.$GITHUB_SHA"
+          helm package ".gearbox/out/helm/$PRODUCT" --version "$version"
+          helm push "$PRODUCT-$version.tgz" "oci://$PREFIX/charts"
+          jq -n --arg product "$PRODUCT" --arg profile "$PROFILE" --arg commit "$GITHUB_SHA" --arg chart "oci://$PREFIX/charts/$PRODUCT" --arg version "$version" --slurpfile images images.json '{product:$product,profile:$profile,commit:$commit,images:$images[0],chart:{reference:$chart,version:$version}}' > studio-build.json
+      - uses: actions/upload-artifact@@UPLOAD@
+        with:
+          name: studio-build
+          path: studio-build.json
+"#;
+    let [(_, checkout), (_, upload)] = studio_kit_ports::git_space::MIRRORED_ACTIONS;
+    Ok(gitea(&p.product)?
+        + &body
+            .replace("@PRODUCT@", &p.product)
+            .replace("@PROFILE@", &p.profile)
+            .replace("@PREFIX@", &p.prefix)
+            .replace("@FILE@", &p.product_file)
+            .replace("@CHECKOUT@", checkout)
+            .replace("@UPLOAD@", upload))
+}
+
 /// What the workflow is made from.
 #[derive(Debug, Clone)]
 pub struct Params {

@@ -16,6 +16,8 @@ use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
 use studio_kit_ports::project::{
     NewProject, ProjectConfig, ProjectConfigs, ProjectCreation, SourceConnection,
 };
+use studio_kit_ports::reach::{NotReached, Reached, RunReach, TenantReach};
+use studio_kit_ports::records::KitRecords;
 use studio_kit_ports::tasks::{NewRun, RunView, TaskQueue};
 use toolkit_canonical_errors::CanonicalError;
 
@@ -26,9 +28,12 @@ use super::share::{
     CopiedPart, PartKind, PartState, RepositoryChoice, RepositoryPart, SHARE_REVOKED, SharePart,
     ShareState, VersionState, linked_project_id,
 };
+use super::store::GEAR;
 use super::store::memory::Records;
 use super::task::SnapshotPayload;
-use super::workspace::{CompanyWorkspaces, FoundBy, ORIGIN_METADATA_TYPE, WorkspaceChoice};
+use super::workspace::{
+    CompanyWorkspaces, FoundBy, Made, ORIGIN_METADATA_TYPE, WorkspaceChoice, workspace_id,
+};
 
 const VENDOR: Uuid = Uuid::from_u128(0x7e);
 const COMPANY: Uuid = Uuid::from_u128(0xc0);
@@ -59,6 +64,48 @@ fn member() -> SecurityContext {
     ctx(COMPANY_MEMBER, COMPANY)
 }
 
+/// The core's proof that `ctx` reaches `tenant`, as the fake check makes it.
+fn proof(ctx: &SecurityContext, tenant: Uuid) -> Reached {
+    Reached::vouch(crate::test_voucher(), ctx, tenant).unwrap()
+}
+
+/// The vendor's proof: its member reaching the vendor organization.
+fn vendor_proof() -> Reached {
+    proof(&vendor(), VENDOR)
+}
+
+/// The core's check: each person reaches their own organization and its
+/// projects, nothing else.
+struct Reach;
+
+#[async_trait]
+impl TenantReach for Reach {
+    async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+        if tenant == ctx.subject_tenant_id() {
+            Ok(proof(ctx, tenant))
+        } else {
+            Err(NotReached::Refused(tenant))
+        }
+    }
+
+    async fn reach_organization_of(
+        &self,
+        ctx: &SecurityContext,
+        scope: Uuid,
+    ) -> Result<Reached, NotReached> {
+        let org = match scope {
+            PROJECT | VENDOR => VENDOR,
+            COMPANYS_PROJECT | COMPANY => COMPANY,
+            _ => return Err(NotReached::Refused(scope)),
+        };
+        self.reach(ctx, org).await
+    }
+
+    async fn reach_for_run(&self, _run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+        Err(NotReached::Refused(tenant))
+    }
+}
+
 /// The vendor's member reaches the vendor's project; the company's people
 /// reach the company's.
 struct Vendors;
@@ -83,7 +130,7 @@ struct Directory;
 
 #[async_trait]
 impl OrganizationDirectory for Directory {
-    async fn organization(&self, org: Uuid) -> anyhow::Result<Option<String>> {
+    async fn organization(&self, _reached: &Reached, org: Uuid) -> anyhow::Result<Option<String>> {
         Ok(match org {
             VENDOR => Some("Acme".to_owned()),
             COMPANY => Some("Constructor Labs".to_owned()),
@@ -92,10 +139,10 @@ impl OrganizationDirectory for Directory {
         })
     }
 
-    async fn name_of(&self, tenant: Uuid) -> anyhow::Result<Option<String>> {
+    async fn name_of(&self, reached: &Reached, tenant: Uuid) -> anyhow::Result<Option<String>> {
         Ok(match tenant {
             PROJECT => Some("Shop".to_owned()),
-            t => self.organization(t).await?,
+            t => self.organization(reached, t).await?,
         })
     }
 
@@ -149,15 +196,17 @@ struct Queue(Mutex<Vec<Value>>);
 
 #[async_trait]
 impl TaskQueue for Queue {
-    async fn enqueue(&self, _ctx: &SecurityContext, run: NewRun<'_>) -> anyhow::Result<Uuid> {
+    async fn enqueue(&self, reached: &Reached, run: NewRun<'_>) -> anyhow::Result<Uuid> {
+        // As the core's queue: only in the tenant proven.
+        run.within(reached)?;
         let mut runs = self.0.lock().unwrap();
         runs.push(run.payload);
         Ok(Uuid::from_u128(0x1000 + runs.len() as u128))
     }
-    async fn run(&self, _tenant: Uuid, _run: Uuid) -> anyhow::Result<Option<RunView>> {
+    async fn run(&self, _reached: &Reached, _run: Uuid) -> anyhow::Result<Option<RunView>> {
         Ok(None)
     }
-    async fn request_cancel(&self, _tenant: Uuid, _run: Uuid) -> anyhow::Result<()> {
+    async fn request_cancel(&self, _reached: &Reached, _run: Uuid) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -166,13 +215,17 @@ struct Spaces;
 
 #[async_trait]
 impl GitSpaces for Spaces {
-    async fn space_of(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>> {
+    async fn space_of(&self, _reached: &Reached, org: Uuid) -> anyhow::Result<Option<GitSpace>> {
         Ok((org == COMPANY).then(|| GitSpace {
             connection_id: SPACE_CONNECTION,
             owner: "constructor-labs".to_owned(),
         }))
     }
-    async fn open_space(&self, _org: Uuid) -> anyhow::Result<Box<dyn GitConnection>> {
+    async fn open_space(
+        &self,
+        _reached: &Reached,
+        _org: Uuid,
+    ) -> anyhow::Result<Box<dyn GitConnection>> {
         anyhow::bail!("not in these tests")
     }
 }
@@ -237,12 +290,17 @@ impl Creation {
 
 #[async_trait]
 impl ProjectCreation for Creation {
-    async fn ensure_project(&self, project: NewProject) -> anyhow::Result<Uuid> {
+    async fn ensure_project(
+        &self,
+        _reached: &Reached,
+        project: NewProject,
+    ) -> anyhow::Result<Uuid> {
         self.ask(project, None)
     }
 
     async fn ensure_project_in(
         &self,
+        _reached: &Reached,
         project: NewProject,
         workspace: Uuid,
     ) -> anyhow::Result<Uuid> {
@@ -253,17 +311,26 @@ impl ProjectCreation for Creation {
 const DEFAULT_WORKSPACE: Uuid = Uuid::from_u128(0xd0);
 
 /// The company's workspaces in account-management: `Default` to start with.
-struct Workspaces(Mutex<Vec<(Uuid, String)>>);
+/// The second list holds ids taken but not listed, with what making one
+/// answers: made by another accept after the list was read, deleted, or
+/// still being made.
+struct Workspaces(Mutex<Vec<(Uuid, String)>>, Mutex<Vec<(Uuid, Made)>>);
 
 impl Default for Workspaces {
     fn default() -> Self {
-        Self(Mutex::new(vec![(DEFAULT_WORKSPACE, "Default".to_owned())]))
+        Self(
+            Mutex::new(vec![(DEFAULT_WORKSPACE, "Default".to_owned())]),
+            Mutex::default(),
+        )
     }
 }
 
 impl Workspaces {
     fn add(&self, id: Uuid, name: &str) {
         self.0.lock().unwrap().push((id, name.to_owned()));
+    }
+    fn take(&self, id: Uuid, made: Made) {
+        self.1.lock().unwrap().push((id, made));
     }
     fn rename(&self, id: Uuid, name: &str) {
         for w in self.0.lock().unwrap().iter_mut().filter(|w| w.0 == id) {
@@ -294,8 +361,9 @@ impl CompanyWorkspaces for Workspaces {
         &self,
         ctx: &SecurityContext,
         org: Uuid,
+        id: Uuid,
         name: &str,
-    ) -> Result<Uuid, CanonicalError> {
+    ) -> Result<Made, CanonicalError> {
         assert_eq!(
             ctx.subject_id(),
             COMPANY_OWNER,
@@ -303,9 +371,18 @@ impl CompanyWorkspaces for Workspaces {
         );
         assert_eq!(org, COMPANY);
         let mut list = self.0.lock().unwrap();
-        let id = Uuid::from_u128(0x3000 + list.len() as u128);
+        if let Some(w) = list.iter().find(|w| w.0 == id) {
+            return Ok(Made::Exists(w.1.clone()));
+        }
+        let taken = self.1.lock().unwrap().iter().find(|t| t.0 == id).cloned();
+        if let Some((_, made)) = taken {
+            if let Made::Exists(name) = &made {
+                list.push((id, name.clone()));
+            }
+            return Ok(made);
+        }
         list.push((id, name.to_owned()));
-        Ok(id)
+        Ok(Made::Created)
     }
 }
 
@@ -328,6 +405,7 @@ fn world(map: bool, space: bool) -> World {
     let workspaces = Arc::new(Workspaces::default());
     World {
         ports: Ports {
+            reach: Arc::new(Reach),
             records: records.clone(),
             vendors: Arc::new(Vendors),
             directory: Arc::new(Directory),
@@ -404,10 +482,37 @@ async fn a_vendor_starts_a_share_and_the_company_owner_finds_the_invitation() {
     let invitations = w.ports.received(&owner(), None).await.unwrap();
     assert_eq!(invitations.len(), 1);
     assert_eq!(invitations[0].id, share.id);
-    let inbox = w.ports.inbox(&owner()).await.unwrap();
+    let inbox = w.ports.inbox(&owner(), None).await.unwrap();
     assert_eq!(inbox.len(), 1);
+    // The item says where it is answered: the block at the top of the Inbox,
+    // which needs no workspace (ADR-0086 Amendment 4).
+    assert_eq!(
+        crate::share_rest::inbox_title(&inbox[0]),
+        "Acme shares Shop with your organization: accept or decline it in Invitations from \
+         vendors, at the top of the Inbox"
+    );
+    // The organization the Inbox is read for: the company's own, the same
+    // item; another one the caller owns none of, nothing.
+    assert_eq!(
+        w.ports.inbox(&owner(), Some(COMPANY)).await.unwrap().len(),
+        1
+    );
+    assert!(
+        w.ports
+            .inbox(&owner(), Some(VENDOR))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // A member who is no owner has no item, and may not list.
-    assert!(w.ports.inbox(&member()).await.unwrap().is_empty());
+    assert!(w.ports.inbox(&member(), None).await.unwrap().is_empty());
+    assert!(
+        w.ports
+            .inbox(&member(), Some(COMPANY))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         w.ports.received(&member(), None).await,
         Err(Denied::NotAnOwner)
@@ -566,7 +671,7 @@ async fn only_an_owner_of_the_company_accepts_or_declines() {
         Err(Denied::State { .. })
     ));
     // An accepted share is no invitation any more.
-    assert!(w.ports.inbox(&owner()).await.unwrap().is_empty());
+    assert!(w.ports.inbox(&owner(), None).await.unwrap().is_empty());
     assert!(actions(&w).contains(&"project_share.accepted".to_owned()));
 }
 
@@ -612,6 +717,7 @@ async fn publishing_freezes_the_artifacts_and_queues_a_snapshot_into_the_company
     // The run reports: the version is published, with what was copied.
     record_part(
         w.records.as_ref(),
+        &vendor_proof(),
         VENDOR,
         share.id,
         1,
@@ -641,6 +747,7 @@ async fn publishing_freezes_the_artifacts_and_queues_a_snapshot_into_the_company
     assert!(
         record_part(
             w.records.as_ref(),
+            &vendor_proof(),
             VENDOR,
             share.id,
             1,
@@ -763,7 +870,7 @@ async fn after_revoke_nothing_is_published_and_the_invitation_is_gone() {
             ..
         })
     ));
-    assert!(w.ports.inbox(&owner()).await.unwrap().is_empty());
+    assert!(w.ports.inbox(&owner(), None).await.unwrap().is_empty());
     assert!(
         w.ports
             .answer(&owner(), share.id, None, true)
@@ -829,6 +936,7 @@ async fn copy_all(w: &World, share: Uuid, version: u32) {
         }
         record_part(
             w.records.as_ref(),
+            &vendor_proof(),
             VENDOR,
             share,
             version,
@@ -1028,10 +1136,16 @@ async fn the_company_project_is_made_once_accepted_and_published_with_the_map() 
     assert!(w.creation.0.lock().unwrap().is_empty());
     // The last snapshot settles it; the run then asks for the project.
     copy_all(&w, share.id, 1).await;
-    let made = ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
-        .await
-        .unwrap()
-        .unwrap();
+    let made = ensure_linked(
+        w.records.as_ref(),
+        w.creation.as_ref(),
+        &vendor_proof(),
+        VENDOR,
+        share.id,
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(made.0, linked_project_id(share.id));
     {
         let asked = w.creation.0.lock().unwrap();
@@ -1052,10 +1166,16 @@ async fn the_company_project_is_made_once_accepted_and_published_with_the_map() 
     }
     // Asked again for the same version: nothing more.
     assert!(
-        ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
-            .await
-            .unwrap()
-            .is_none()
+        ensure_linked(
+            w.records.as_ref(),
+            w.creation.as_ref(),
+            &vendor_proof(),
+            VENDOR,
+            share.id
+        )
+        .await
+        .unwrap()
+        .is_none()
     );
     let (kept, _) = w.ports.find(&vendor(), share.id, None).await.unwrap();
     assert_eq!(kept.linked_project_id, Some(linked_project_id(share.id)));
@@ -1068,10 +1188,16 @@ async fn the_company_project_is_made_once_accepted_and_published_with_the_map() 
         .await
         .unwrap();
     copy_all(&w, share.id, 2).await;
-    ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
-        .await
-        .unwrap()
-        .unwrap();
+    ensure_linked(
+        w.records.as_ref(),
+        w.creation.as_ref(),
+        &vendor_proof(),
+        VENDOR,
+        share.id,
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let asked = w.creation.0.lock().unwrap();
     assert_eq!(asked.len(), 2);
     assert_eq!(asked[1].project_id, asked[0].project_id);
@@ -1091,10 +1217,16 @@ async fn accepting_a_share_with_a_published_version_makes_the_company_project_at
     copy_all(&w, share.id, 1).await;
     // The run's report found the share invited: no project.
     assert!(
-        ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
-            .await
-            .unwrap()
-            .is_none()
+        ensure_linked(
+            w.records.as_ref(),
+            w.creation.as_ref(),
+            &vendor_proof(),
+            VENDOR,
+            share.id
+        )
+        .await
+        .unwrap()
+        .is_none()
     );
     let accepted = w
         .ports
@@ -1300,4 +1432,186 @@ async fn a_company_project_not_made_on_accept_is_said_in_the_answer() {
         error.contains("studio-tasks is not running here"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn an_unreadable_mark_refuses_rather_than_reads_as_no_mark() {
+    let w = world(false, true);
+    let named = Uuid::from_u128(0xa1);
+    w.workspaces.add(named, "Acme — projects");
+    let id = published(&w).await;
+    // Taken for no mark, the workspace would be found by its name and the
+    // mark replaced.
+    w.records
+        .save(
+            GEAR,
+            &proof(&owner(), COMPANY),
+            named,
+            ORIGIN_METADATA_TYPE,
+            json!("unreadable"),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        w.ports
+            .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+            .await,
+        Err(Denied::Unavailable(_))
+    ));
+    assert_eq!(mark_of(&w, named), Some(json!("unreadable")));
+    assert_eq!(w.workspaces.names().len(), 2, "no workspace made");
+    let (kept, _) = w.ports.find(&owner(), id, None).await.unwrap();
+    assert_eq!(kept.state, ShareState::Invited);
+}
+
+#[tokio::test]
+async fn a_mark_not_kept_leaves_the_invitation_and_the_next_accept_finds_the_workspace() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    let acme_work = || WorkspaceChoice::Named("Acme work".to_owned());
+    // Every save of the mark races another: it is not kept.
+    *w.records.races.lock().unwrap() = 2;
+    assert!(matches!(
+        w.ports.accept(&owner(), id, None, acme_work()).await,
+        Err(Denied::Unavailable(_))
+    ));
+    let (kept, _) = w.ports.find(&owner(), id, None).await.unwrap();
+    assert_eq!(kept.state, ShareState::Invited);
+    // The workspace made stays; the next accept finds it and marks it.
+    assert_eq!(w.workspaces.names(), ["Default", "Acme work"]);
+    let placed = w
+        .ports
+        .accept(&owner(), id, None, acme_work())
+        .await
+        .unwrap()
+        .workspace
+        .unwrap();
+    assert_eq!((placed.name.as_str(), placed.created), ("Acme work", false));
+    assert!(mark_of(&w, placed.id).is_some());
+    assert_eq!(w.workspaces.names().len(), 2, "made once");
+}
+
+#[tokio::test]
+async fn a_workspace_another_accept_made_meanwhile_is_not_made_again() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    // Another accept of the vendor's made it after this one read the list.
+    let made = workspace_id(COMPANY, VENDOR, "Acme — projects", 0);
+    w.workspaces
+        .take(made, Made::Exists("Acme — projects".to_owned()));
+    let placed = w
+        .ports
+        .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+        .await
+        .unwrap()
+        .workspace
+        .unwrap();
+    assert_eq!(
+        (placed.id, placed.found_by, placed.created),
+        (made, Some(FoundBy::Name), false)
+    );
+    assert_eq!(w.workspaces.names(), ["Default", "Acme — projects"]);
+    assert!(mark_of(&w, made).is_some());
+}
+
+#[tokio::test]
+async fn the_next_id_follows_a_deleted_workspace_or_another_vendors() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    let nth = |n| workspace_id(COMPANY, VENDOR, "Acme — projects", n);
+    w.workspaces.take(nth(0), Made::Deleted);
+    w.workspaces
+        .take(nth(1), Made::Exists("Acme — projects".to_owned()));
+    let others = json!({ "shared_from_organization_id": OTHER.to_string() });
+    w.records
+        .save(
+            GEAR,
+            &proof(&owner(), COMPANY),
+            nth(1),
+            ORIGIN_METADATA_TYPE,
+            others.clone(),
+            None,
+        )
+        .await
+        .unwrap();
+    let placed = w
+        .ports
+        .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+        .await
+        .unwrap()
+        .workspace
+        .unwrap();
+    assert_eq!((placed.id, placed.created), (nth(2), true));
+    assert_eq!(
+        mark_of(&w, nth(1)),
+        Some(others),
+        "another vendor's mark stays"
+    );
+}
+
+#[tokio::test]
+async fn a_workspace_another_accept_is_making_asks_to_try_again() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    w.workspaces.take(
+        workspace_id(COMPANY, VENDOR, "Acme — projects", 0),
+        Made::Making,
+    );
+    assert!(matches!(
+        w.ports
+            .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+            .await,
+        Err(Denied::Unavailable(_))
+    ));
+    let (kept, _) = w.ports.find(&owner(), id, None).await.unwrap();
+    assert_eq!(kept.state, ShareState::Invited);
+    assert_eq!(w.workspaces.names(), ["Default"]);
+}
+
+/// ADR-0086 Amendment 4: a company that never installed the kit still sees
+/// and answers a share. The kit's `every_organization` names exactly the
+/// company's side, the Inbox source this gear answers and the tools that
+/// read and answer an invitation, each one this gear serves; the vendor's
+/// side keeps applying only where the kit is installed.
+#[test]
+fn the_company_side_reaches_organizations_without_the_kit() {
+    let kit: Value = serde_json::from_str(include_str!("../../kit.json")).unwrap();
+    let every = &kit["every_organization"];
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(names(&every["inbox"]), ["share-invitations"]);
+    let source = kit["inbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "share-invitations")
+        .unwrap();
+    assert_eq!(source["path"], "/studio-vendor-code/v1/share-inbox");
+    let company = [
+        "project_share_invitations",
+        "project_share_workspace",
+        "project_share_accept",
+        "project_share_decline",
+    ];
+    assert_eq!(names(&every["mcp_tools"]), company);
+    let served: Vec<&str> = crate::mcp::tools().iter().map(|t| t.name).collect();
+    for tool in company {
+        assert!(served.contains(&tool), "`{tool}` is this gear's");
+    }
+    for vendor in [
+        "project_share_start",
+        "project_share_publish",
+        "project_share_revoke",
+    ] {
+        assert!(
+            !names(&every["mcp_tools"]).iter().any(|t| t == vendor),
+            "{vendor}"
+        );
+    }
 }

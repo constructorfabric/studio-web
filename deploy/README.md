@@ -40,6 +40,12 @@ The first builds the branch, publishes `gears-matcher:sha-<commit>` and deploys 
 image already published. The cluster pulls without credentials, so the `gears-matcher` package must be
 public, as Studio's are (a package `GITHUB_TOKEN` creates starts private).
 
+The LiteLLM gateway's address is not kept in the repository. The deploy takes it from the GitHub
+Environment's `STUDIO_LITELLM_URL` (a secret of that name, else a variable; the https root, ending in
+`/v1`) and sets it as `llm.litellmBaseUrl`, which reaches the service as `LITELLM_BASE_URL` and wins over
+the Secret's `litellm_base_url`. Without it the deploy stops at its first step. A hand deploy adds
+`--set-string llm.litellmBaseUrl=<the gateway>`.
+
 The fork publishes to its own registry and deploys nothing:
 
 ```bash
@@ -47,7 +53,7 @@ gh workflow run gears-matcher.yml -R AndrejK666/studio-web --ref main
 # then, by hand, with the fork's package and its pull Secret:
 helm upgrade gears-matcher deploy/helm/gears-matcher -n studio-dev -f deploy/helm/gears-matcher/values-dev.yaml \
   --set image.repository=ghcr.io/andrejk666/studio-web/gears-matcher --set-string image.tag=sha-<40 hex> \
-  --set 'imagePullSecrets[0].name=ghcr-pull'
+  --set 'imagePullSecrets[0].name=ghcr-pull' --set-string llm.litellmBaseUrl=<the gateway>
 ```
 
 Made by hand once per environment, before the first deploy:
@@ -110,7 +116,10 @@ One image, any environment:
   `write:admin` is used as it is; otherwise the site administrator's user name
   and password make Studio's own `studio-provisioner` token once (the password
   is never stored). A changed Secret is applied at the next start (a hash of
-  its values is compared, never a value). Disabled, nothing is rendered.
+  its values is compared, never a value). Disabled, nothing is rendered. The
+  glasshouse edition turns it on (`editions/glasshouse.yaml`), and "3. Deploy
+  Infrastructure" makes its Gitea and the Secret `gitea-admin`
+  ([docs/deploy/editions.md](../docs/deploy/editions.md)).
 
   ```yaml
   backend:
@@ -261,6 +270,42 @@ One image, any environment:
   the flag and the permission it needs are reviewed together. Until then the
   hand-applied quota stays in force — the ceiling exists, git just does not
   describe it yet.
+- **Kit gears beside Studio are off** (`backend.kitGears`, ADR-0077,
+  studio-kits §3.23 step 2). On, the backend starts with `--overlay
+  kit-gears` (`studio-backend/config/overlays/kit-gears.yaml`; the image is
+  the same): its directory listens on `grpcPort` (50051) on the Pod and the
+  backend Service, takes registrations only with a `kube` platform-plane
+  token whose ServiceAccount is the gear's own name, from Studio's namespace
+  or `namespace` (default `<release namespace>-kits`), and the gateway
+  proxies the kit gears' routes. `audience` (default `<release
+  namespace>-platform-plane`) is the audience of every platform-plane token:
+  the chart projects one into the backend for its own calls, and a kit
+  gear's chart projects one of the same audience. The directory lives in
+  the backend's memory, so the chart refuses a second replica or an
+  autoscaler while this is on. `GET /cf/studio-kits/v1/kit-gears` (MCP
+  `kit_gears`, platform administrators) answers whether it is on and which
+  kit gears are registered.
+
+  The backend checks a peer's token with a TokenReview, which needs the
+  ClusterRole `system:auth-delegator` bound to its ServiceAccount. The
+  restricted deployer cannot bind a ClusterRole; an administrator applies
+  the binding once per namespace:
+
+  ```bash
+  helm template studio deploy/helm/studio-web \
+    --namespace <namespace> \
+    --show-only templates/backend/kit-gears-rbac.yaml \
+    --set backend.kitGears.enabled=true \
+    --set backend.kitGears.tokenReview.createBinding=true \
+    --set backend.autoscaling.enabled=false --set backend.replicas=1 \
+  | kubectl --kubeconfig /path/to/admin.kubeconfig apply -f -
+  ```
+
+  No environment turns it on yet. Before one does (step 7), the backend
+  image needs the platform's `k8s-auth` feature (without it the backend
+  refuses to start with the overlay), the kits' namespace and a
+  NetworkPolicy that lets it reach `grpcPort`, and the deployer's rights in
+  that namespace.
 - **User invites are optional**: set `backend.idpAdmin.baseUrl` +
   `idp_admin_secret` to enable the Keycloak Admin provisioning plugin;
   without them the plugin self-deprioritizes.
@@ -276,6 +321,13 @@ down rather than fixed because both ways out are closed today:
   true, and
 - `studio-events` fans out in-process, so two replicas would each serve half
   the subscribers their own half of the events.
+
+Where neither applies, the chart still allows **at most 2 backend
+replicas**: one replica opens up to 68 PostgreSQL connections against
+`max_connections: 160` ([the connection budget](k8s/cloudnative-pg/README.md)),
+so a third does not fit. `backend.autoscaling.maxReplicas` is 2 by default,
+and the chart refuses to render above 2, by autoscaler or by
+`backend.replicas`.
 
 Surge is not the missing piece either: `maxSurge: 1` needs a second backend's
 worth of CPU and memory free on a stand that already runs at quota with IDE

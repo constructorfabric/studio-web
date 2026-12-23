@@ -39,10 +39,12 @@ database:
         # therefore not "three connections to pg_main" — it is three PER GEAR,
         # and eight gear databases below inherit it: 8 x 3 = 24, plus six
         # quiet gears at 2 (12) and the gears with their own larger `pool`
-        # (30, github-mirror's 2 and studio-audit's 2 among them), 66 per
-        # replica. Two replicas need 132, and 155 with Keycloak, the
-        # gears-matcher, the bootstrap Job, the operator and the reserved
-        # slots, against `max_connections: 160`;
+        # (30, github-mirror's 2 and studio-audit's 2 among them), 66, and
+        # the two connections toolkit-db pins for session advisory locks
+        # (the domain model's fill, the scheduler's ticker): 68 per replica.
+        # Two replicas need 136, and 159 with Keycloak, the gears-matcher,
+        # the bootstrap Job, the operator and the reserved slots, against
+        # `max_connections: 160`;
         # deploy/k8s/cloudnative-pg/README.md carries the table. It was 4, and
         # two replicas then needed 172. Raising it by one raises the ceiling by
         # eight per replica, so give a busy gear its own `pool` instead.
@@ -154,31 +156,6 @@ gears:
   studio-connector:
     config:
       private_hosts: "${STUDIO_CONNECTOR_PRIVATE_HOSTS:-}"
-
-  # Wrapper over the external spec-quality detector service (bloat / purpose /
-  # leak / traceability). The service has its OWN bearer secret; it lives here
-  # (env STUDIO_SPEC_QUALITY_API_KEY) and never reaches the browser. Unset key
-  # = analysis calls 500 with a clear message; the backend still boots.
-  studio-spec-quality:
-    config:
-      base_url: "https://349ddd50986c491c844d92fdaefcadfe.constructor.pro"
-      api_key_env: "STUDIO_SPEC_QUALITY_API_KEY"
-
-  # Integration seam to Constructor Insight (external decision-intelligence
-  # service). Its REST root is /api and the one endpoint it exposes today is
-  # the read-only analytics SQL query at /api/sql/query, surfaced as
-  # POST /cf/studio-insight/v1/query. The instance TOKEN has its own secret
-  # (env STUDIO_INSIGHT_API_KEY, wired by the Helm chart from the app Secret)
-  # and never reaches the browser. Unset = every Insight call answers 503 with
-  # a clear message and /studio-insight/v1/health reports configured=false;
-  # the backend still boots.
-  studio-insight:
-    config:
-      base_url: "https://insight.cfabric.org"
-      base_url_env: "STUDIO_INSIGHT_BASE_URL"
-      api_key_env: "STUDIO_INSIGHT_API_KEY"
-      api_path: "/api"
-      sql_resource: "sql/query"
 
   api-gateway:
     config:
@@ -452,6 +429,18 @@ gears:
           # inherited.
           "$schema": "http://json-schema.org/draft-07/schema#"
           description: "Studio organization vendor flag (free-form until gears issue #4)"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.platform.gear_contributors.v1~"
+          # Who contributes to the platform's gear repositories besides its
+          # administrators (ADR-0079 Amendment 4). Written only by
+          # studio-organizations for a platform administrator (the PDP refuses
+          # anybody else's write), on the platform's root; not inherited.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio platform gear contributors"
           type: "object"
           allOf:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
@@ -757,39 +746,6 @@ gears:
     config:
       vendor: "constructorfabric"
 
-  # ── Persistent credstore value store (issue #66) ──
-  # This section is what decides whether secret VALUES survive a restart.
-  # credstore selects exactly ONE backend plugin per vendor and the LOWEST
-  # priority wins (toolkit::plugins::choose_plugin_instance), so at 50 this
-  # gear displaces static-credstore-plugin (100) outright — there is no chain
-  # and no fallback between the two.
-  #
-  # Values are sealed with AES-256-GCM under STUDIO_CREDSTORE_KEY (base64,
-  # 32 bytes -> `openssl rand -base64 32`). The key is deliberately NOT in this
-  # file: it arrives via the env var named by key_env below, and a literal key
-  # here would travel in the image and show up in --print-config.
-  #
-  # Key unset      -> WARN, this gear stands down, static-credstore-plugin wins
-  #                   again and you get the pre-#66 behaviour (values die with
-  #                   the process) instead of a failed boot.
-  # Key malformed  -> boot fails loudly, because degrading quietly would only
-  #                   surface as lost secrets after the next restart.
-  # Key changed    -> old rows no longer decrypt and read as absent; they are
-  #                   re-sealed on the next write (bootstrap at boot, or the
-  #                   user re-entering a token).
-  studio-documents:
-    database:
-      server: "pg_main"
-      dbname: "studio_documents"
-    config:
-      # Where each kind of this gear's data is kept (ADR-0066): `model` as
-      # domain objects in the graph, read through POST /query; `tables` in
-      # this database. Rows of a kind switched to `model` move on first read.
-      storage:
-        process: "model"
-        reviews: "model"
-        documents: "model"
-
   studio-user:
     database:
       server: "pg_main"
@@ -839,6 +795,26 @@ gears:
       # `global.sandboxTenantId`, shared with the brokers' mappers.
       sandbox_tenant_id: "${STUDIO_SANDBOX_TENANT_ID:-00000000-0000-0000-0000-000000000002}"
 
+  # ── Persistent credstore value store (issue #66) ──
+  # This section is what decides whether secret VALUES survive a restart.
+  # credstore selects exactly ONE backend plugin per vendor and the LOWEST
+  # priority wins (toolkit::plugins::choose_plugin_instance), so at 50 this
+  # gear displaces static-credstore-plugin (100) outright — there is no chain
+  # and no fallback between the two.
+  #
+  # Values are sealed with AES-256-GCM under STUDIO_CREDSTORE_KEY (base64,
+  # 32 bytes -> `openssl rand -base64 32`). The key is deliberately NOT in this
+  # file: it arrives via the env var named by key_env below, and a literal key
+  # here would travel in the image and show up in --print-config.
+  #
+  # Key unset      -> WARN, this gear stands down, static-credstore-plugin wins
+  #                   again and you get the pre-#66 behaviour (values die with
+  #                   the process) instead of a failed boot.
+  # Key malformed  -> boot fails loudly, because degrading quietly would only
+  #                   surface as lost secrets after the next restart.
+  # Key changed    -> old rows no longer decrypt and read as absent; they are
+  #                   re-sealed on the next write (bootstrap at boot, or the
+  #                   user re-entering a token).
   studio-credstore-pg:
     database:
       server: "pg_main"
@@ -910,57 +886,6 @@ gears:
         max_lifetime: "30m"
     config: {}
 
-  # ── studio-product (a product's description by revision, ADR-0053) ──
-  # Small text per revision, read on every build and every open. `pool` is
-  # small on purpose and counted against the budget on `pg_main` above.
-  studio-product:
-    # Gear matches: the gears-matcher release's in-cluster address comes from
-    # STUDIO_GEARS_MATCHER_URL (backend.gearsMatcher.url), its secret from
-    # STUDIO_GEARS_MATCHER_SECRET (appSecrets gears_matcher_secret). Either
-    # unset turns gear matches off (503), nothing else.
-    config:
-      gears_matcher:
-        base_url: ""
-        base_url_env: "STUDIO_GEARS_MATCHER_URL"
-        secret_env: "STUDIO_GEARS_MATCHER_SECRET"
-    database:
-      server: "pg_main"
-      dbname: "studio_product"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-
-  # ── studio-environments (slugs, namespace assignments, image records, ADR-0062) ──
-  # A few rows per build and deploy. One connection: each one here is one
-  # more per replica on pg_main's budget.
-  studio-environments:
-    database:
-      server: "pg_main"
-      dbname: "studio_environments"
-      pool:
-        max_conns: 1
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── studio-audit (the audit trail, ADR-0092) ──
-  # The audit kit's store: each organization's append-only chain of events.
-  # Every gated action writes its event here before it changes anything, so
-  # the gear has a pool of its own: two connections, a gated action's write
-  # and the buffer's flush.
-  studio-audit:
-    database:
-      server: "pg_main"
-      dbname: "studio_audit"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
   # ── usage-collector (the platform's metering store, issue #781) ──
   # What model calls and IDE sessions use is recorded here by studio-llm-proxy
   # and studio-session; the records live with the storage plugin below.
@@ -993,41 +918,6 @@ gears:
       pool_size_max: 2
       vendor: "constructorfabric"
 
-  # ── studio-artifact-ingest (the artifact index) ──
-  # A mirror of the artifact graph's listing fields — scope, repo, type,
-  # updated_at — as indexed columns, so a project's artifacts, specs and
-  # source activity are one query instead of a walk of the tenant's whole
-  # graph (src/artifact_ingest/index.rs). Filled from the graph on a tenant's
-  # first read and kept current by every ingest. Drop the block and nothing is
-  # lost but speed: every listing walks the graph as before.
-  #
-  # `pool` is small for the same reason as studio-events': each read is one
-  # indexed query, and every connection is counted against pg_main's budget.
-  studio-artifact-ingest:
-    database:
-      server: "pg_main"
-      dbname: "studio_artifact_index"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-    config:
-      client_credentials:
-        client_id: "mini-chat"
-        client_secret: "${STUDIO_OIDC_S2S_CLIENT_SECRET:-mini-chat-dev-secret}"
-      mirror_base_url: "http://127.0.0.1:8090/cf"
-      # The artifact graph as domain objects (ADR-0066 §8a): `model`, or
-      # `graph` for the gear's own graph types and the index above.
-      storage:
-        artifacts: "model"
-      # Repository syncs run at once, 1..=8. Each holds its own memory peak:
-      # #563 held it to one after OOM kills (#561); chunked stores and PR
-      # linking in portions have lowered the peak since.
-      ingest:
-        parallel: ${STUDIO_INGEST_PARALLEL:-1}
-
   # ── studio-domain-model (the domain read model) ──
   # Every live domain object and relation as rows, so POST /query runs in
   # Postgres with no bound on a type's size, follows relations both ways and
@@ -1052,19 +942,6 @@ gears:
         idle_timeout: "5m"
         max_lifetime: "30m"
     config: {}
-
-  github-mirror:
-    database:
-      server: "pg_main"
-      dbname: "studio_github_mirror"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-    config:
-      api_base_url: "https://api.github.com"
 
   # ── studio-scheduler (cron/interval schedules) ──
   # Owns schedules and nothing else: each tick it enqueues due runs into
@@ -1094,19 +971,6 @@ gears:
   # GET /studio-tasks/v1/runs/{id}.
   studio-notify:
     config: {}
-
-  # Constructor Research (ADR-0049): a connection made by signing in to the
-  # Constructor identity provider as the client Studio is registered as there.
-  # Until STUDIO_RESEARCH_CLIENT_ID and the rest are set, the driver is not
-  # registered and Constructor Research is not offered. The redirect URI is the
-  # portal's callback page, `https://<portal>/connections/oauth/callback`.
-  research-connector-plugin:
-    config:
-      issuer: "${STUDIO_RESEARCH_ISSUER:-}"
-      client_id: "${STUDIO_RESEARCH_CLIENT_ID:-}"
-      client_secret: "${STUDIO_RESEARCH_CLIENT_SECRET:-}"
-      redirect_uri: "${STUDIO_RESEARCH_REDIRECT_URI:-}"
-      api_url: "${STUDIO_RESEARCH_API_URL:-}"
 
   mini-chat:
     database:
@@ -1295,12 +1159,6 @@ gears:
       embedding_remote_model: "${STUDIO_EMBED_MODEL:-text-embedding-3-small}"
       embedding_remote_api_key_env: "STUDIO_EMBED_API_KEY"
 
-  # Authenticated backend-to-Theia control plane. The public browser never
-  # receives its per-session token; studio-session injects it into the Pod.
-  studio-theia:
-    config:
-      enabled: true
-
   # ── Studio's own gear: per-workspace Theia IDE sessions in containers ──
   # Requires: Docker daemon on the host and the Theia image built once:
   #   cd theia && docker build -t cf-studio-theia:latest .
@@ -1317,9 +1175,10 @@ gears:
       # and a browser reachable through the /studio proxy.
       enabled: ${STUDIO_SESSION_ENABLED}
       driver: "kubernetes"
-      # kyverno on this cluster admits only harbor.constr.dev images, so the
-      # session image goes through the ghcr proxy project (same as the backend
-      # and frontend). No pull secret needed — Harbor handles the upstream.
+      # Where a cluster's admission policy admits only its own registry, the
+      # session image goes through that registry's ghcr proxy (same as the
+      # backend and frontend); no pull secret is needed then, the proxy
+      # handles the upstream.
       image: "${STUDIO_SESSION_IMAGE}"
       gateway_url: "${STUDIO_SESSION_GATEWAY_URL}"
       theia_control_enabled: true
@@ -1436,11 +1295,3 @@ gears:
       priority: 1000
       mode: static_tokens
       tokens: []
-
-  # ── studio-llm-proxy: the agents' and the IDE chat's way to their providers ──
-  # Every call goes out on the CALLER's key: their profile key, else an AI
-  # connection they reach (personal, workspace, organization). No key lives
-  # here and none is seeded from the environment. `providers` (defaults in
-  # kits/assistant/backend/src/providers.rs) may override a provider's chat_model.
-  studio-llm-proxy:
-    config: {}

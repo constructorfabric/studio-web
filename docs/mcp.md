@@ -188,7 +188,7 @@ person see the same rows.
 | `project_status` | one verdict (`blocked`, `at_risk`, `on_track`) with its reason, the signals behind it worst first, and the path to a build with the next step; `unread` names what could not be read |
 | `project_create` | *changes:* creates a project as one background run -- the tenant, its configuration, its sources, a repository for its gears with a starter gear, a PRD from the brief, its kits; checked as you, carried out by Studio; answers `run_id` and `project_id`. The same `idempotency_key` again continues a run that stopped |
 | `project_create_status` | where a creation stands: the run's state and each step's |
-| `project_activity` | what happened in the project: comments and checks folded by the pull request, issue or document they happened to, most recently active first, with who took part and the latest words; automation accounts left out unless `include_bots`; `document` reads one document's events one by one |
+| `project_activity` | what happened in the project: comments and checks folded by the pull request, issue or document they happened to, most recently active first, with who took part and the latest words; automation accounts left out unless `include_bots`; `document` reads one document's events one by one. A page of the feed at a time: `limit` events (100 by default, at most 200), the feed's `total`, and `next_cursor` while older events follow (not past `since`), passed back as `cursor` |
 
 **The pipeline.** A project goes from its sources to a running product
 without the portal; each step is the REST route the portal calls for it.
@@ -198,6 +198,20 @@ without the portal; each step is the REST route the portal calls for it.
 | Sources | `project_sources` | the repositories the project is made of |
 | | `project_sources_set` | *changes:* replaces the list (only `sources`; the rest of the config is kept) |
 | | `project_source_detach` | *changes:* takes one repository out of the sources and forgets what was synced from it, as one run (`task_run` reads it) |
+| | `pull_request_list` | List pull requests across project sources, one page per source. |
+| | `pull_request_get` | Read a pull request, its reviews and head checks. |
+| | `pull_request_diff` | Read changed files and a bounded patch with the host URL. |
+| | `pull_request_review` | Review the expected head of a pull request. |
+| | `pull_request_comment` | Add a pull request discussion comment. |
+| | `pull_request_merge` | Merge the expected head when project policy and host protection allow it. |
+| | `ci_runner_status` | Read the organization runner registration and readiness. |
+| | `ci_runner_provision` | Provision the organization CI runner and mirrored actions as a platform administrator. |
+| | `ci_runner_remove` | Remove the organization CI runner and revoke its registrations as a platform administrator. |
+| | `ci_runner_settings` | The cluster and images every organization's runner is provisioned with (platform administrators): `source` (`stored`, `environment` or `none`), the cluster URL and CA, both images, and `token_set`, never the token. |
+| | `ci_runner_settings_set` | Store them (platform administrators): an https cluster URL, a PEM CA, the bootstrap deployer's token (write-only, omitted keeps the kept one) and both images pinned by digest. Stored settings win over the deployment's `STUDIO_RUNNER_*` variables. |
+| | `ci_runner_settings_clear` | Clear the stored settings and the token (platform administrators): the deployment's variables count again. |
+| | `pull_request_policy` | Read the project merge policy and whether the caller may change it. |
+| | `pull_request_policy_set` | Replace scoped merge rules (principal, effect, conditions) or change a legacy preset. |
 | | `project_connections` | the connections the project can read through |
 | | `connection_repositories` | the repositories one connection reaches |
 | | `connection_providers` | the providers a connection can be made to, and whether each signs in (`sign_in`) or takes a pasted credential (`pasted_key`) |
@@ -283,7 +297,8 @@ and `spec_check_result` Specs'; `project_phase*` Planning's
 the `mna_*` tools M&A due diligence's (`mna`, studio-web#1024)
 (ADR-0071 §6; until step 5 the last three were `product-releases` and
 `org-infrastructure`, now aliases of these for one release). `audit_status`
-is the Audit kit's (`audit`, ADR-0092). The kit library, the Studio domain
+is the Audit kit's (`audit`, ADR-0092); `organization_limits` the Limits
+kit's (`quotas`, ADR-0085). The kit library, the Studio domain
 model, a project's creation, status and sources, connections, the Inbox and
 runs are the shell's and always answer. Where the claiming kit does not apply
 to the project (`project_id`) or organization the call acts in, the tool
@@ -294,7 +309,7 @@ The tool list itself does not change with the kits.
 | Tool | What it answers or does |
 | --- | --- |
 | `kits_catalog` | the kit library, each kit with its shelf (`builtin`, `official`, `organization`) and its type, `kind` (`runtime`, `gears`, `model`, `material`) with every tier it `brings`, and `required_by_edition` (the edition that cannot run without it, or null) |
-| `kits_describe` | one kit and what is inside it before install: screens, types, rules, functions, services, inbox, MCP tools (with descriptions), gear claims, permissions, material, kinds, docs, its `kind`, and the manifest it was read from |
+| `kits_describe` | one kit and what is inside it before install: screens, types, rules, functions, services, inbox, MCP tools (with descriptions), gear claims, the gears a platform kit runs beside Studio (`run_gears`: package, image digest, routes, MCP tools, resources, database; ADR-0077 §3), permissions, material, kinds, docs, its `kind`, and the manifest it was read from |
 | `kit_gdl` | one kit's manifest as `kit.gdl` text (GDL 1.7, ADR-0068 §3): authored, or rendered by Studio from the manifest it read, which its first line says |
 | `kits_installed` | an organization's kits, or a project's with `project_id`: `base`, the organization's, the project's, and `effective`; each entry's `required_by_edition` names the edition that requires the kit |
 | `kits_edition` | the edition this deployment runs and its kit set from the edition's file: each kit's `level` (`required`: never removed or switched off, with its `reason`; `default`: a base kit a deployment may switch off; `optional`: installed only where somebody asks), and whether the deployment `runs` it; and its `guarantees`: `audit` where a gated action whose audit event is not kept is refused (`AUDIT_UNAVAILABLE`, ADR-0092) |
@@ -305,13 +320,13 @@ The tool list itself does not change with the kits.
 | `kit_project_install` | *changes:* installs a kit for one project (the organization's kit administrators); only a kit whose levels include `project`, and only where what it requires applies (`KIT_REQUIRES_KIT`) |
 | `kit_project_uninstall` | *changes:* uninstalls the project's own kit; a base or organization kit is refused, and so is one another of the project's kits requires (`KIT_REQUIRED_BY`) |
 | `kits_shelf` | the kits an organization added from its own repositories, each with its `origin` (connection, repository, directory, ref, pinned commit) |
-| `kit_shelf_preview` | reads a kit from a repository through the organization's connection without adding it (kit administrators) |
-| `kit_shelf_add` | *changes:* adds a kit from a repository to the organization's shelf, pinned to a commit (kit administrators); a slug Studio's library or the platform shelf has is refused (`KIT_SLUG_TAKEN`) |
+| `kit_shelf_preview` | reads a kit from a repository through the organization's connection without adding it (kit administrators); a kit that brings code of its own to run (`run_gears`, a `wasm` function, `services`) is refused (`KIT_RUN_GEARS_NOT_ALLOWED`) |
+| `kit_shelf_add` | *changes:* adds a kit from a repository to the organization's shelf, pinned to a commit (kit administrators); a slug Studio's library or the platform shelf has is refused (`KIT_SLUG_TAKEN`), and so is a kit that brings code of its own to run (`KIT_RUN_GEARS_NOT_ALLOWED`: only a platform shelf kit runs code, ADR-0077 Amendment 1) |
 | `kit_shelf_refresh` | *changes:* reads a shelf kit again at its ref and re-pins it |
 | `kit_shelf_remove` | *changes:* takes a kit off the shelf; refused while the organization has it installed (`KIT_INSTALLED`) |
 | `kits_platform_shelf` | the kits the platform added from repositories for every organization (`shelf` = `platform`), each with its `origin` |
-| `kit_platform_shelf_preview` | reads a kit from a repository through a platform connection without adding it (platform administrators) |
-| `kit_platform_shelf_add` | *changes:* adds a kit to the platform's shelf, offered to every organization (platform administrators); a slug Studio's library or an organization's own shelf has is refused (`KIT_SLUG_TAKEN`, naming the organizations), `KIT_NOT_IN_EDITION` |
+| `kit_platform_shelf_preview` | reads a kit from a repository through a platform connection without adding it (platform administrators), with `contents.run_gears`, the gears it would run beside Studio as read and checked; a gear another kit already runs is refused (`KIT_GEAR_TAKEN`) |
+| `kit_platform_shelf_add` | *changes:* adds a kit to the platform's shelf, offered to every organization (platform administrators); a slug Studio's library or an organization's own shelf has is refused (`KIT_SLUG_TAKEN`, naming the organizations), `KIT_NOT_IN_EDITION`, `KIT_GEAR_TAKEN` |
 | `kit_platform_shelf_refresh` | *changes:* reads a platform shelf kit again at its ref and re-pins it |
 | `kit_platform_shelf_remove` | *changes:* takes a kit off the platform's shelf; refused while it is a base kit (`KIT_INSTALLED`) |
 | `project_phase` | a project's phase (Project lifecycle): the phase, its owner, since when, and the moves open |
@@ -324,7 +339,9 @@ The tool list itself does not change with the kits.
 | `mna_risks` | a deal's risk ledger |
 | `mna_risk_upsert` | *changes:* records a risk, or replaces one by `risk_id` |
 | `audit_status` | whether the audit keeps what the gears give it (platform administrators): `recording` (an audit recorder runs), the `store` (`ok`, `unavailable`, `none`), whether the edition `guaranteed` it, the buffer's noted events (`buffered` of `buffer_capacity`), `kept_total`, `dropped_total` (each organization's in its trail as `audit.events_dropped`), `not_kept_total`, `last_kept_at` and `last_error` (ADR-0092) |
+| `organization_limits` | an organization's limits and their use, read from the platform's quota-enforcement: one entry per limited resource (`studio.sessions.running`, the IDE sessions running at once) with the tightest `limit` and what is `used`; `applies` (the Limits kit is installed for it) and `enforced` (this deployment counts). Anyone who reaches the organization. At a limit a creation answers 429 `ORGANIZATION_LIMIT_EXHAUSTED`; 503 `ORGANIZATION_LIMITS_UNAVAILABLE` when quota-enforcement cannot answer. Limits are set in quota-enforcement (ADR-0085) |
 | `kits_inbox_sources` | the Inbox sources of the kits installed for an organization: each query over a kit's objects that says what waits on whom |
+| `kit_gears` | platform administrators: whether this Studio hosts kit gears (`host`: `off`, or `on` with the `kit-gears` host profile, its `platform_namespaces` and `gateway_proxy`), and each kit gear instance its directory holds with its `reported_state` (`registered`, `ready`, `healthy`, `quarantined`, `draining`, `unknown`) and whether it is `routable` (studio-kits §3.23) |
 
 **The inbox.** Everything that waits for you in one organization, as the
 portal's Inbox lists it, and how to act on each item.
@@ -341,6 +358,19 @@ A deploy is answered with `deployment_decide`, a failed run read with
 `task_run`, a pull request on its provider. Each kind of item is one source
 in `src/user_profile/mcp.rs`; a new kind is one more source there and one in
 the portal's `inbox-sources.ts`.
+
+**Search and People.** What the kits that apply to an organization find and
+know, as the portal's Search and People read it: the same routes, as you,
+within the same limits.
+
+| Tool | What it answers |
+| --- | --- |
+| `me_search` | what the kits' searches find for `text` in an organization (`GET /studio-user/v1/me/search`): every search provider whose kit applies is asked, and each hit names its `provider`, `kind`, `title`, `url`, and the `project_id` and `path` where it opens; fewer than two letters asks nobody, so a call without `text` names the providers that apply (`providers`); `unread` names one that could not be read |
+| `me_work_signals` | for each of up to 50 `project_ids`, its open pull requests and what happened in it (checks, comments), from every work-signals registration whose kit applies (`GET /studio-user/v1/me/work-signals`); more than 50 is refused; without `project_ids` only `providers`; a part that could not be read is in the project's `unread` |
+
+Without a kit that brings one, `providers` is empty: Search finds places
+only and People draws from what the core knows. Both are the core's
+(`src/user_profile/kit_ports.rs`) and name no kit.
 
 `product_check` composes the description from the picked gears and keeps its
 verdict in `product_record`; `product_description_check` checks a revision
@@ -545,8 +575,13 @@ A tool lives with the gear whose routes it calls, in that gear's `mcp.rs`
 (`src/domain_model/mcp.rs` is the pattern). The gear registers its tools
 itself with `inventory::submit!` of a `crate::mcp::sdk::ToolSet` (its gear
 name, an `order` in `tools/list`, its `tools` function) in its own module;
-studio-mcp names no gear (ADR-0079). A new tool also takes its line in
-`studio-backend/src/mcp/tools_order.txt`. A tool is a route and a description: `Run::Get` and
+studio-mcp names no gear (ADR-0079). `tools/list` gives the sets by their
+`order`, each set's tools in the order its `tools` function gives them. A new
+tool of the core's gears also takes its line in
+`studio-backend/src/mcp/tools_order.txt`, which lists the core's tools only;
+a kit's tool is claimed instead in the kit's `kit.json`
+(`gears[].mcp_tools`, on the gear that serves it), and the core's test holds
+each kit's served tools to those claims. A tool is a route and a description: `Run::Get` and
 `Run::Post`, `Run::Put`, `Run::Patch` and `Run::Delete` send the arguments to one route; `Run::Custom` is for more than one
 request, as `spec_check` submits and then waits. Write the description for the
 agent: what the tool answers, when to call it, what it does not do. That text

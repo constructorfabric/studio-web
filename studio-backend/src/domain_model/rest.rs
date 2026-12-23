@@ -744,16 +744,17 @@ fn with_writers_off(mut ontology: Value, gears_off: &[&str]) -> Value {
 
 #[cfg(test)]
 mod writers_off_tests {
+    use crate::kit_registry::testing::{BOARD_GEAR, NOTES_GEAR};
     use serde_json::json;
 
     #[test]
     fn a_type_a_stopped_gear_holds_is_marked_and_no_other() {
         let doc = json!({"entities": [
-            {"id": "repository-file", "meta": {"held_by": "studio-artifact-ingest"}},
-            {"id": "gear", "meta": {"held_by": "studio-components-catalog"}},
+            {"id": "fx-note", "meta": {"held_by": NOTES_GEAR}},
+            {"id": "fx-board-card", "meta": {"held_by": BOARD_GEAR}},
             {"id": "person"},
         ]});
-        let out = super::with_writers_off(doc.clone(), &["studio-artifact-ingest"]);
+        let out = super::with_writers_off(doc.clone(), &[NOTES_GEAR]);
         assert_eq!(out["entities"][0]["meta"]["writer_off"], json!(true));
         assert!(out["entities"][1]["meta"].get("writer_off").is_none());
         assert!(out["entities"][2].get("meta").is_none());

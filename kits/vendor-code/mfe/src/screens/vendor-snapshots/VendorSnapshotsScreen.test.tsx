@@ -51,7 +51,7 @@ const published: VendorSnapshot = {
   run_id: 'r0',
   status: 'succeeded',
   source_connection_id: 'gh',
-  source_repository: 'frontend/learn',
+  source_repository: 'partner/learn',
   git_ref: 'v1.3',
   target_tenant: 'company',
   target_connection_id: 'gitea',
@@ -93,7 +93,7 @@ beforeEach(() => {
       answer({
         items:
           connectionId === 'gh'
-            ? [{ id: '1', name: 'learn', full_path: 'frontend/learn', clone_url: '', default_branch: 'develop' }]
+            ? [{ id: '1', name: 'learn', full_path: 'partner/learn', clone_url: '', default_branch: 'develop' }]
             : [{ id: '2', name: 'core', full_path: 'glasshouse-labs/core', clone_url: '' }],
       }),
     publish: { fetch: publish },
@@ -102,7 +102,7 @@ beforeEach(() => {
         id: 'r1',
         state: 'succeeded',
         progress: null,
-        summary: 'frontend/learn develop → glasshouse-labs/learn main',
+        summary: 'partner/learn develop → glasshouse-labs/learn main',
         result: { commit: 'feedfacecafe0000', branch: 'main' },
         last_error: null,
       }),
@@ -116,7 +116,7 @@ const submit = () => screen.getByText('publish_submit').closest('button') as HTM
 async function fillDialog() {
   render(<VendorSnapshotsScreen />);
   fireEvent.click(await screen.findByText('publish'));
-  fireEvent.click(await screen.findByText('frontend/learn', { selector: 'code' }));
+  fireEvent.click(await screen.findByText('partner/learn', { selector: 'code' }));
   await waitFor(() =>
     expect((screen.getByLabelText('target_repository') as HTMLInputElement).value).toBe('glasshouse-labs/learn')
   );
@@ -125,7 +125,7 @@ async function fillDialog() {
 describe('Organization › Vendor snapshots, the list', () => {
   it("lists what the organization published on the portal's grid, the repository linked into the company's Git", async () => {
     render(<VendorSnapshotsScreen />);
-    const row = (await screen.findByText('frontend/learn@v1.3')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('partner/learn@v1.3')).closest('tr') as HTMLElement;
     expect(document.querySelector('[data-list-grid="vendor_snapshots"]')).toBeTruthy();
     await waitFor(() => expect(within(row).getByText('Constructor Labs')).toBeTruthy());
     expect(within(row).getByText(/0123456789ab/).textContent).toContain('(main)');
@@ -163,12 +163,12 @@ describe('Organization › Vendor snapshots, the list', () => {
       });
     };
     render(<VendorSnapshotsScreen />);
-    expect(await screen.findByText('frontend/learn@v0')).toBeTruthy();
+    expect(await screen.findByText('partner/learn@v0')).toBeTruthy();
     expect(asked[0]).toMatchObject({ tenantId: 'vendor', offset: 0, limit: 25 });
     expect(document.querySelectorAll('[data-snapshot]')).toHaveLength(25);
 
     fireEvent.click(screen.getByLabelText(/next page/i));
-    expect(await screen.findByText('frontend/learn@v25')).toBeTruthy();
+    expect(await screen.findByText('partner/learn@v25')).toBeTruthy();
     expect(asked[asked.length - 1]).toMatchObject({ offset: 25, limit: 25 });
   });
 
@@ -200,7 +200,7 @@ describe('Organization › Vendor snapshots, the Publish picture', () => {
     fireEvent.click(submit());
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expect(publish.mock.calls[0][0]).toEqual({
-      source: { connection_id: 'gh', tenant: 'vendor', repository: 'frontend/learn' },
+      source: { connection_id: 'gh', tenant: 'vendor', repository: 'partner/learn' },
       git_ref: 'develop',
       target: { connection_id: 'gitea', tenant: 'company', repository: 'glasshouse-labs/learn' },
       label: 'Learn',
@@ -221,7 +221,7 @@ describe('Organization › Vendor snapshots, the Publish picture', () => {
       answer({
         items:
           connectionId === 'gh'
-            ? [{ id: '1', name: 'learn', full_path: 'frontend/learn', clone_url: '', default_branch: 'develop' }]
+            ? [{ id: '1', name: 'learn', full_path: 'partner/learn', clone_url: '', default_branch: 'develop' }]
             : [
                 { id: '2', name: 'core', full_path: 'glasshouse-labs/core', clone_url: '' },
                 { id: '3', name: 'learn', full_path: 'glasshouse-labs/learn', clone_url: '' },

@@ -78,6 +78,44 @@ impl BuildRecords for PerTenant {
     }
 }
 
+/// The core's check: the platform administrator reaches every project, and
+/// its organization is `ORG`.
+struct Reach;
+
+#[async_trait]
+impl studio_kit_ports::reach::TenantReach for Reach {
+    async fn reach(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> Result<studio_kit_ports::reach::Reached, studio_kit_ports::reach::NotReached> {
+        studio_kit_ports::reach::Reached::vouch(crate::test_voucher(), ctx, tenant)
+            .map_err(|e| studio_kit_ports::reach::NotReached::Unavailable(e.to_string()))
+    }
+
+    async fn reach_organization_of(
+        &self,
+        ctx: &SecurityContext,
+        _scope: Uuid,
+    ) -> Result<studio_kit_ports::reach::Reached, studio_kit_ports::reach::NotReached> {
+        self.reach(ctx, ORG).await
+    }
+
+    async fn reach_for_run(
+        &self,
+        _run: &studio_kit_ports::reach::RunReach,
+        tenant: Uuid,
+    ) -> Result<studio_kit_ports::reach::Reached, studio_kit_ports::reach::NotReached> {
+        Err(studio_kit_ports::reach::NotReached::Refused(tenant))
+    }
+}
+
+fn hub() -> Arc<ClientHub> {
+    let hub = Arc::new(ClientHub::new());
+    hub.register::<dyn studio_kit_ports::reach::TenantReach>(Arc::new(Reach));
+    hub
+}
+
 fn platform_admin() -> SecurityContext {
     SecurityContext::builder()
         .subject_id(Uuid::from_u128(0xa11))
@@ -123,7 +161,7 @@ async fn a_research_build_a_platform_administrator_started_outlives_the_move_int
     // Through the organization: written there, and found there by the same
     // caller before and after the sweep.
     let store = Arc::new(PerTenant::default());
-    let builds = OrgBuilds::new(store.clone(), ORG);
+    let builds = OrgBuilds::new(store.clone(), hub(), ORG);
     builds.record(&admin, PROJECT, &passed()).await.unwrap();
     assert_eq!(store.tenants_of("research-7a977fac4b5a"), [ORG]);
     store.rehome(ROOT, ORG);
@@ -139,12 +177,18 @@ async fn a_research_build_a_platform_administrator_started_outlives_the_move_int
 #[tokio::test]
 async fn a_member_of_the_organization_reads_the_same_records() {
     let store = Arc::new(PerTenant::default());
-    let builds = OrgBuilds::new(store.clone(), ORG);
+    let builds = OrgBuilds::new(store.clone(), hub(), ORG);
     builds
         .record(&platform_admin(), PROJECT, &passed())
         .await
         .unwrap();
-    let member = studio_kit_ports::org::acting_in(&platform_admin(), ORG).unwrap();
+    let member = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(0x3e3))
+        .subject_type("user")
+        .subject_tenant_id(ORG)
+        .token_scopes(vec!["*".into()])
+        .build()
+        .unwrap();
     assert!(
         store
             .build(&member, PROJECT, "research-7a977fac4b5a")

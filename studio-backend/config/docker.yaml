@@ -113,32 +113,6 @@ vendor:
       disabled: "${STUDIO_KITS_DISABLED:-}"
 
 gears:
-  # Wrapper over the external spec-quality detector service (bloat / purpose /
-  # leak / traceability). The service has its OWN bearer secret; it lives here
-  # (env STUDIO_SPEC_QUALITY_API_KEY) and never reaches the browser. Unset key
-  # = analysis calls 500 with a clear message; the backend still boots.
-  studio-spec-quality:
-    config:
-      base_url: "https://349ddd50986c491c844d92fdaefcadfe.constructor.pro"
-      api_key_env: "STUDIO_SPEC_QUALITY_API_KEY"
-
-  # Integration seam to Constructor Insight (external decision-intelligence
-  # service). Its REST root is /api — NOT /api/v1, which this gear assumed
-  # until the contract was checked against the live deployment — and the one
-  # endpoint it exposes today is the read-only analytics SQL query at
-  # /api/sql/query, surfaced as POST /cf/studio-insight/v1/query.
-  # The host is named here; only the instance TOKEN comes from the environment
-  # (STUDIO_INSIGHT_API_KEY), so the credential is never in the repository.
-  # Without it every call answers 503 and /studio-insight/v1/health reports
-  # configured=false.
-  studio-insight:
-    config:
-      base_url: "https://insight.cfabric.org"
-      base_url_env: "STUDIO_INSIGHT_BASE_URL"
-      api_key_env: "STUDIO_INSIGHT_API_KEY"
-      api_path: "/api"
-      sql_resource: "sql/query"
-
   api-gateway:
     config:
       # Request timeout: 30 s, fixed in cf-gears-api-gateway 0.5.2 (a tower
@@ -403,6 +377,18 @@ gears:
           # inherited.
           "$schema": "http://json-schema.org/draft-07/schema#"
           description: "Studio organization vendor flag (free-form until gears issue #4)"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.platform.gear_contributors.v1~"
+          # Who contributes to the platform's gear repositories besides its
+          # administrators (ADR-0079 Amendment 4). Written only by
+          # studio-organizations for a platform administrator (the PDP refuses
+          # anybody else's write), on the platform's root; not inherited.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio platform gear contributors"
           type: "object"
           allOf:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
@@ -687,39 +673,6 @@ gears:
     config:
       vendor: "constructorfabric"
 
-  # ── Persistent credstore value store (issue #66) ──
-  # This section is what decides whether secret VALUES survive a restart.
-  # credstore selects exactly ONE backend plugin per vendor and the LOWEST
-  # priority wins (toolkit::plugins::choose_plugin_instance), so at 50 this
-  # gear displaces static-credstore-plugin (100) outright — there is no chain
-  # and no fallback between the two.
-  #
-  # Values are sealed with AES-256-GCM under STUDIO_CREDSTORE_KEY (base64,
-  # 32 bytes -> `openssl rand -base64 32`). The key is deliberately NOT in this
-  # file: it arrives via the env var named by key_env below, and a literal key
-  # here would travel in the image and show up in --print-config.
-  #
-  # Key unset      -> WARN, this gear stands down, static-credstore-plugin wins
-  #                   again and you get the pre-#66 behaviour (values die with
-  #                   the process) instead of a failed boot.
-  # Key malformed  -> boot fails loudly, because degrading quietly would only
-  #                   surface as lost secrets after the next restart.
-  # Key changed    -> old rows no longer decrypt and read as absent; they are
-  #                   re-sealed on the next write (bootstrap at boot, or the
-  #                   user re-entering a token).
-  studio-documents:
-    database:
-      server: "pg_main"
-      dbname: "studio_documents"
-    config:
-      # Where each kind of this gear's data is kept (ADR-0066): `model` as
-      # domain objects in the graph, read through POST /query; `tables` in
-      # this database. Rows of a kind switched to `model` move on first read.
-      storage:
-        process: "model"
-        reviews: "model"
-        documents: "model"
-
   studio-user:
     database:
       server: "pg_main"
@@ -746,6 +699,26 @@ gears:
       # passes STUDIO_GITLAB_IDP_BASE_URL; empty means gitlab.com.
       gitlab_url: "${STUDIO_GITLAB_URL:-}"
 
+  # ── Persistent credstore value store (issue #66) ──
+  # This section is what decides whether secret VALUES survive a restart.
+  # credstore selects exactly ONE backend plugin per vendor and the LOWEST
+  # priority wins (toolkit::plugins::choose_plugin_instance), so at 50 this
+  # gear displaces static-credstore-plugin (100) outright — there is no chain
+  # and no fallback between the two.
+  #
+  # Values are sealed with AES-256-GCM under STUDIO_CREDSTORE_KEY (base64,
+  # 32 bytes -> `openssl rand -base64 32`). The key is deliberately NOT in this
+  # file: it arrives via the env var named by key_env below, and a literal key
+  # here would travel in the image and show up in --print-config.
+  #
+  # Key unset      -> WARN, this gear stands down, static-credstore-plugin wins
+  #                   again and you get the pre-#66 behaviour (values die with
+  #                   the process) instead of a failed boot.
+  # Key malformed  -> boot fails loudly, because degrading quietly would only
+  #                   surface as lost secrets after the next restart.
+  # Key changed    -> old rows no longer decrypt and read as absent; they are
+  #                   re-sealed on the next write (bootstrap at boot, or the
+  #                   user re-entering a token).
   studio-credstore-pg:
     database:
       server: "pg_main"
@@ -819,73 +792,6 @@ gears:
         max_lifetime: "30m"
     config: {}
 
-  # ── studio-product (a product's description by revision, ADR-0053) ──
-  studio-product:
-    # Gear matches (docs/design/product-gear-match.md): the gears-matcher
-    # service on the stand's network. Its shared secret is
-    # STUDIO_GEARS_MATCHER_SECRET (docker-compose.yml, no default); without it
-    # the match routes answer 503 and the rest of the product is unchanged.
-    config:
-      gears_matcher:
-        base_url: "http://gears-matcher:8080"
-        secret_env: "STUDIO_GEARS_MATCHER_SECRET"
-    database:
-      server: "pg_main"
-      dbname: "studio_product"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-
-  # ── studio-environments (slugs, namespace assignments, image records, ADR-0062) ──
-  # A few rows per build and deploy. One connection: each one here is one
-  # more per replica on pg_main's budget.
-  studio-environments:
-    database:
-      server: "pg_main"
-      dbname: "studio_environments"
-      pool:
-        max_conns: 1
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── studio-audit (the audit trail, ADR-0092) ──
-  # The audit kit's store: each organization's append-only chain of events.
-  # Every gated action writes its event here before it changes anything, so
-  # the gear has a pool of its own: two connections, a gated action's write
-  # and the buffer's flush.
-  studio-audit:
-    database:
-      server: "pg_main"
-      dbname: "studio_audit"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── github-mirror (reads GitHub for platform_auth connections) ──
-  # Its own database, as in k8s.yaml; without one the gear refuses to start
-  # and the whole backend with it. `backend-bootstrap` creates it. Only the
-  # published image links the mirror (`--features ...,github-mirror`), and the
-  # published-snapshot E2E runs that image with this profile; a local compose
-  # build without the feature leaves the section unused. dev.yaml leaves it
-  # out (DATABASE_OMISSIONS in src/gts_inventory.rs says why).
-  github-mirror:
-    database:
-      server: "pg_main"
-      dbname: "studio_github_mirror"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-    config:
-      api_base_url: "https://api.github.com"
-
   # ── usage-collector (the platform's metering store, issue #781) ──
   # What model calls and IDE sessions use is recorded here by studio-llm-proxy
   # and studio-session; the records live with the storage plugin below.
@@ -917,37 +823,6 @@ gears:
       pool_size_min: 0
       pool_size_max: 2
       vendor: "constructorfabric"
-
-  # ── studio-artifact-ingest (the artifact index) ──
-  # A mirror of the artifact graph's listing fields — scope, repo, type,
-  # updated_at — as indexed columns, so a project's artifacts, specs and
-  # source activity are one query instead of a walk of the tenant's whole
-  # graph (src/artifact_ingest/index.rs). Filled from the graph on a tenant's
-  # first read and kept current by every ingest. Drop the block and nothing is
-  # lost but speed: every listing walks the graph as before.
-  #
-  # `pool` is small for the same reason as studio-events': each read is one
-  # indexed query, and every connection is counted against pg_main's budget.
-  studio-artifact-ingest:
-    database:
-      server: "pg_main"
-      dbname: "studio_artifact_index"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-    config:
-      # The artifact graph as domain objects (ADR-0066 §8a): `model`, or
-      # `graph` for the gear's own graph types and the index above.
-      storage:
-        artifacts: "model"
-      # Repository syncs run at once, 1..=8. Each holds its own memory peak:
-      # #563 held it to one after OOM kills (#561); chunked stores and PR
-      # linking in portions have lowered the peak since.
-      ingest:
-        parallel: ${STUDIO_INGEST_PARALLEL:-3}
 
   # ── studio-domain-model (the domain read model) ──
   # Every live domain object and relation as rows, so POST /query runs in
@@ -996,17 +871,6 @@ gears:
   # GET /studio-tasks/v1/runs/{id}.
   studio-notify:
     config: {}
-
-  # Constructor Research (ADR-0049). docker-compose points it at the Research
-  # emulator (`research-emulator` service, docs/research-emulator.md) unless
-  # .env names a real stand. Empty values leave Constructor Research out.
-  research-connector-plugin:
-    config:
-      issuer: "${STUDIO_RESEARCH_ISSUER:-}"
-      client_id: "${STUDIO_RESEARCH_CLIENT_ID:-}"
-      client_secret: "${STUDIO_RESEARCH_CLIENT_SECRET:-}"
-      redirect_uri: "${STUDIO_RESEARCH_REDIRECT_URI:-}"
-      api_url: "${STUDIO_RESEARCH_API_URL:-}"
 
   mini-chat:
     database:
@@ -1128,15 +992,6 @@ gears:
   # cf.studio.project.config.v1~ tenant metadata, so there is no separate
   # project gear or studio_projects database.
 
-  # ── ADR-0022: backend <-> Theia bridge ──
-  # Dormant unless enabled. With this on, the ingress mounts and the event sink
-  # (StudioEventsSink here) logs every forwarded Theia event and republishes it
-  # onto studio-events as `theia.<kind>`. Requires the
-  # backend built `--features theia-bridge` (see docker-compose.yml).
-  studio-theia:
-    config:
-      enabled: true
-
   studio-session:
     config:
       # Locally-built Theia image that carries studio-event-forwarder.ts (the
@@ -1194,14 +1049,6 @@ gears:
       # STUDIO_IDE_BOUNDARY; docker-compose.glasshouse.yml sets the Glasshouse
       # one. Single-quoted: the JSON holds `"` and no `'`. Empty: none.
       ide_boundary: '${STUDIO_IDE_BOUNDARY:-}'
-
-  # ── studio-llm-proxy: the agents' and the IDE chat's way to their providers ──
-  # Every call goes out on the CALLER's key: their profile key, else an AI
-  # connection they reach (personal, workspace, organization). No key lives
-  # here and none is seeded from the environment. `providers` (defaults in
-  # kits/assistant/backend/src/providers.rs) may override a provider's chat_model.
-  studio-llm-proxy:
-    config: {}
 
   # Real login: validates the JWTs the portal obtains from the compose
   # Keycloak. Wins the vendor selection here (100 < static's 1000).

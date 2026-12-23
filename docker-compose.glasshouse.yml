@@ -10,8 +10,8 @@
 #     (the Learn track, docs/glasshouse/learn-demo.md; its preview on
 #     GLASSHOUSE_LEARN_PORT, default 8095);
 #   * GLASSHOUSE_NPM_TOKEN, when set on the host, reaches sessions and is
-#     referenced from ~/.npmrc for Nexus (session-entrypoint); unset, Nexus
-#     is read anonymously;
+#     referenced from ~/.npmrc for the company's npm mirror (session-entrypoint,
+#     with GLASSHOUSE_NPM_REGISTRY); unset, the mirror is read anonymously;
 #   * sessions keep cargo's registry and target directory on two volumes,
 #     at the paths that image's CARGO_HOME / CARGO_TARGET_DIR name, so a
 #     build in a new session is incremental (scripts/glasshouse/prewarm.sh
@@ -61,7 +61,7 @@ services:
       # the Glasshouse edition's lists, as deploy/helm/editions/glasshouse.yaml
       # sets them on a cluster. Unset, the IDE has no boundary.
       STUDIO_IDE_BOUNDARY: >-
-        {"enabled": true, "locked": false, "terminal": false, "textFiles": ["txt", "md", "csv"],
+        {"enabled": true, "locked": true, "terminal": false, "textFiles": ["txt", "md", "csv"],
         "shellAllow": ["git status*", "git diff*", "git log*", "git blame*", "git show*",
         "cd *", "npm test*", "npm run *", "npm --prefix * run *", "pnpm run *", "pnpm test*", "yarn run *", "yarn test*",
         "npx tsc*", "npx jest*", "npx eslint*", "npx prettier*",

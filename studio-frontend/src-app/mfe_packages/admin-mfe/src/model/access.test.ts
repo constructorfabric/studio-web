@@ -26,6 +26,18 @@ describe("naming the server's privileges", () => {
     });
   });
 
+  it("names a kit's privilege in the words its kit declared", () => {
+    // The portal names no kit: a kit's privilege comes with its kit's words
+    // in the catalogue's `kit_privileges`.
+    const kits = [{ id: "widget.manage", kit: "widgets", group: "Widgets", label: "Manage widgets" }];
+    expect(describePrivilege("widget.manage", kits)).toEqual({
+      id: "widget.manage",
+      group: "Widgets",
+      label: "Manage widgets",
+    });
+    expect(describePrivilege("people.invite", kits).group).toBe("People & Team");
+  });
+
   it("shows an id it has no string for rather than hiding it", () => {
     // The server is the authority on what exists. A privilege the PDP
     // understands and this build has never heard of is exactly what somebody
@@ -48,6 +60,16 @@ describe("grouping the catalogue for the editor", () => {
     ]);
     expect(groups.map((g) => g.group)).toEqual(["People & Team", "Secrets", "Sessions"]);
     expect(groups[0].items.map((p) => p.id)).toEqual(["people.view", "people.manage"]);
+  });
+
+  it("files a kit's privilege under its kit's group, in the server's order", () => {
+    const kits = [
+      { id: "widget.view", kit: "widgets", group: "Widgets", label: "View widgets" },
+      { id: "widget.manage", kit: "widgets", group: "Widgets", label: "Manage widgets" },
+    ];
+    const groups = privilegesByGroup(["people.view", "widget.view", "session.open", "widget.manage"], kits);
+    expect(groups.map((g) => g.group)).toEqual(["People & Team", "Widgets", "Sessions"]);
+    expect(groups[1].items.map((p) => p.label)).toEqual(["View widgets", "Manage widgets"]);
   });
 
   it("is empty when the catalogue could not be read", () => {

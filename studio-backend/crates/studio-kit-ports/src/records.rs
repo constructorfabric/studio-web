@@ -1,6 +1,7 @@
-//! Documents a kit's gear keeps on a tenant, written and read as the gear
-//! itself -- never as a caller -- after the gear's own rules decided the
-//! caller may (a vendor's project shares, ADR-0086).
+//! Documents a kit's gear keeps on a tenant, written and read by the core as
+//! Studio -- never as a caller, and never as an identity the kit makes --
+//! after the gear's own rules decided the caller may (a vendor's project
+//! shares, ADR-0086; an organization's environments and price list).
 //!
 //! The core fills [`KitRecords`] over account-management's tenant metadata:
 //! one document per tenant and type, versioned, so a write names the version
@@ -9,7 +10,10 @@
 //! ([`crate::access::GearHeldMetadata`]): the core refuses any other, and the
 //! PDP refuses anybody's own write of it. Each type is also registered with
 //! the types registry (the deployment's configuration), as every metadata
-//! type is.
+//! type is. The tenant is one the caller's proof sees ([`KitRecords`]), so a
+//! kit keeps nothing where its caller does not reach (ADR-0079 Amendment 3).
+//! A document the gear keeps in the model ([`client_for`]) is read and
+//! written there, as its gear's own reads are.
 //!
 //! A gear that keeps its documents through account-management itself (the
 //! costs kit's price list and budgets) and wants their records to be domain
@@ -27,6 +31,8 @@ use async_trait::async_trait;
 use serde_json::Value;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
+
+use crate::reach::Reached;
 
 /// One kept document and its version.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +56,16 @@ impl std::error::Error for RecordConflict {}
 
 /// The documents kit gears keep, as the ClientHub has them
 /// (`hub.get::<dyn KitRecords>()`).
+///
+/// Every call names the tenant the document is on and the core's proof of
+/// the caller it is kept for (`within`, ADR-0079 Amendment 3). The core reads
+/// and writes it as Studio, in that tenant, only where the proof sees it: the
+/// tenant `within` proves or one under it (a project of the organization
+/// proven); any organization, for a proof of a vendor organization (a share
+/// lands in the company); a vendor organization's own, for any proof (a
+/// company answers a share in the vendor's ledger, ADR-0086). Any other
+/// tenant is refused with nothing read or written: the error's chain carries
+/// [`crate::reach::NotReached::Refused`].
 #[async_trait]
 pub trait KitRecords: Send + Sync + 'static {
     /// Gear `gear`'s document of `type_id` on `tenant`; `None` when it was
@@ -57,6 +73,7 @@ pub trait KitRecords: Send + Sync + 'static {
     async fn load(
         &self,
         gear: &str,
+        within: &Reached,
         tenant: Uuid,
         type_id: &str,
     ) -> anyhow::Result<Option<KeptRecord>>;
@@ -67,6 +84,7 @@ pub trait KitRecords: Send + Sync + 'static {
     async fn save(
         &self,
         gear: &str,
+        within: &Reached,
         tenant: Uuid,
         type_id: &str,
         value: Value,
@@ -120,6 +138,7 @@ pub fn model_kinds() -> impl Iterator<Item = &'static ModelKinds> {
 
 /// What the core answers [`client_for`] with, submitted once, by the core:
 /// `inventory::submit! { KeptInModel { client_for } }`.
+#[allow(clippy::type_complexity)] // the signature is the port: one place, read once
 pub struct KeptInModel {
     pub client_for: fn(
         &toolkit::GearCtx,
@@ -153,6 +172,22 @@ pub struct StoreNotes {
 }
 
 inventory::collect!(StoreNotes);
+
+/// Note with the core that `gear` keeps its `kind` records in `store`
+/// (`model`, `tables`, ...), for the data-places listing: what
+/// [`keeps_in_model`] does for a setting it reads itself, for a gear that
+/// reads its own typed `storage` setting. Nothing in a build that links no
+/// core.
+pub fn note_store(gear: &str, kind: &str, store: &str) {
+    for notes in inventory::iter::<StoreNotes> {
+        (notes.note)(gear, kind, store);
+    }
+}
+
+/// The name a storage setting is written with: `Model` -> `model`.
+pub fn store_name(setting: impl std::fmt::Debug) -> String {
+    format!("{setting:?}").to_lowercase()
+}
 
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(default)]

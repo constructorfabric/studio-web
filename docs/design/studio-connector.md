@@ -57,10 +57,15 @@ token as the connection's secret. The pending sign-in is spent on the first
 attempt, and nobody but its creator can read it. On every use the service
 trades the refresh token for an access token (`access_token()`) and stores the
 replacement when the provider rotates it. A pasted credential for a signed-in
-provider is refused. `oauth.rs` is the generic half (PKCE, the authorize
-address, the token endpoint); `research.rs` is the driver, whose address is
-Research's own public API and whose `test()` is its `GET /auth/session`. The
-plugin registers nothing until its identity provider client is configured.
+provider is refused. The generic half (PKCE, the authorize address, the
+token endpoint) is the connector-driver port's (`studio_kit_ports::oauth`,
+re-exported as `oauth.rs`), so a kit's driver signs in through it as the
+core's would; `ProviderDriver` carries the sign-in methods. The Research
+driver is the Constructor Research kit's (`constructor-research-kit`,
+`kits/constructor-research/backend/src/driver.rs`): its address is Research's
+own public API and its `test()` is its `GET /auth/session`. Its plugin
+registers nothing until Research's `api_url` is configured, and nothing
+while its kit is off.
 
 A gear repository connection is one repository, not a host: its address is
 `https://github.com/<owner>/<repo>`, and its `options` say which ref to read
@@ -401,7 +406,9 @@ its own crate `gitea-kit`, `kits/gitea/backend/src/plugin/`, ADR-0090 §1),
 `zulip-webhook-connector-plugin`, `discord-connector-plugin`,
 `discord-webhook-connector-plugin`, `kubernetes-connector-plugin`,
 `gear-repository-connector-plugin`, `registry-connector-plugin`,
-`research-connector-plugin`, `assembly-service-connector-plugin` (the service
+`research-connector-plugin` (the Constructor Research kit's, in its own crate
+`constructor-research-kit`, `kits/constructor-research/backend/src/plugin/`,
+ADR-0049), `assembly-service-connector-plugin` (the service
 an organization kit's assembly strategy runs on: its address and secret, one
 option `strategy`, verified with `GET /v1/info`; ADR-0074). Each registers its instance (vendor
 `constructorfabric`, priority 100 by default) and publishes its
@@ -410,7 +417,8 @@ skips the scoped registration instead of failing the boot. A kit brings a
 driver of its own through the connector-driver port (`sdk::drivers`,
 ADR-0079): it implements `ConnectorDriver`, registers it with
 `register_driver` and submits its instance id as a `DriverSlot`, which this
-gear looks for beside its own. The model providers' drivers
+gear looks for beside its own; a slot marked `source_host` is a Git host's,
+which the repository reads look up too (`source_driver_ids`). The model providers' drivers
 (`anthropic-connector-plugin`, `openai-connector-plugin`) are the assistant
 kit's, in its own crate (`kits/assistant/backend/`): it reaches this gear
 through `studio_kit_ports::connectors` (a `ProviderDriver`, registered with
@@ -531,7 +539,7 @@ read credentials or reach a driver.
 
 - **Contracts**: none external
 - **Technology**: in-crate SDK, `connectors::sdk` (`Connectors`, `Repository`, `create_repository`, `git_checkout`)
-- **Location**: [`connectors/repository.rs`](../../studio-backend/src/connectors/repository.rs), [`connectors/clone.rs`](../../studio-backend/src/connectors/clone.rs)
+- **Location**: [`connectors/repository.rs`](../../studio-backend/src/connectors/repository.rs), [`studio_kit_ports::git_checkout`](../../studio-backend/crates/studio-kit-ports/src/git_checkout.rs) (the working copy on disk, a port since the sync moved into the Project Git kit, #1201)
 
 A gear that reads or writes a repository does not speak a provider's API. It
 opens a `Repository`: the connection's driver bound to one `owner/name` and

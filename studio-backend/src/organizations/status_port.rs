@@ -5,7 +5,7 @@
 //!
 //! ```ignore
 //! inventory::submit! {
-//!     crate::organizations::port::StatusContributor {
+//!     studio_kit_ports::status::StatusContributor {
 //!         gear: "studio-documents",
 //!         order: 10,
 //!         source: &DocumentsStatus,
@@ -20,23 +20,13 @@
 //! are merged lowest `order` first, and the first contributor to say a fact
 //! says it.
 
-use async_trait::async_trait;
+use studio_kit_ports::reach::Reached;
 use toolkit::client_hub::ClientHub;
-use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
-use super::status::{BuildFacts, Deploy, FindingFacts, ModelFacts, ProductFacts, Pull, SpecQueues};
-
-/// A kit's contribution to a project's status, registered by its gear.
-pub struct StatusContributor {
-    /// The gear that reads it (`studio-documents`), for logs and readers.
-    pub gear: &'static str,
-    /// Where its part stands when two say the same fact, lowest first.
-    pub order: u16,
-    pub source: &'static dyn StatusSource,
-}
-
-inventory::collect!(StatusContributor);
+/// What a kit's gear registers and answers: the project status port's
+/// (`studio_kit_ports::status`), moved there for the kits' own crates
+/// (#1201). This module keeps how the contributions are read and merged.
+pub use studio_kit_ports::status::{StatusContributor, StatusPart, StatusSource};
 
 /// Every registered contributor, lowest `order` first, then by gear.
 pub fn registered() -> Vec<&'static StatusContributor> {
@@ -48,69 +38,13 @@ pub fn registered() -> Vec<&'static StatusContributor> {
     out
 }
 
-#[async_trait]
-pub trait StatusSource: Send + Sync {
-    /// The facts this kit owns about `project`, read as `ctx` through the
-    /// kit's own clients in `hub`. A read that fails leaves its facts `None`.
-    async fn read(&self, hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart;
-}
-
-/// The facts a project's status reads, each `None` until a kit says it.
-#[derive(Default)]
-pub struct StatusPart {
-    /// The Specs queues.
-    pub specs: Option<SpecQueues>,
-    /// The project domain model.
-    pub model: Option<ModelFacts>,
-    /// Findings nobody decided.
-    pub findings: Option<FindingFacts>,
-    /// The product record's facts.
-    pub product: Option<ProductFacts>,
-    /// The engine's last verdict kept on the product record.
-    pub product_check: Option<crate::project_path::CheckFacts>,
-    /// The saved description's revision; `Some(0)` for one in the
-    /// repository only.
-    pub product_revision: Option<i64>,
-    /// The last build on the main branch.
-    pub build: Option<BuildFacts>,
-    /// The open pull requests, with whom each waits on by name.
-    pub pulls: Option<Vec<Pull>>,
-    /// The project's deployments.
-    pub deployments: Option<Vec<Deploy>>,
-    /// Stages 5-9 as the delivering kit decides them (`project_path.rs`).
-    pub delivery: Option<Vec<crate::project_path::Stage>>,
-}
-
-impl StatusPart {
-    /// `other`'s facts where this part has none.
-    pub fn absorb(&mut self, other: StatusPart) {
-        fn take<T>(into: &mut Option<T>, from: Option<T>) {
-            if into.is_none() {
-                *into = from;
-            }
-        }
-        take(&mut self.specs, other.specs);
-        take(&mut self.model, other.model);
-        take(&mut self.findings, other.findings);
-        take(&mut self.product, other.product);
-        take(&mut self.product_check, other.product_check);
-        take(&mut self.product_revision, other.product_revision);
-        take(&mut self.build, other.build);
-        take(&mut self.pulls, other.pulls);
-        take(&mut self.deployments, other.deployments);
-        take(&mut self.delivery, other.delivery);
-    }
-}
-
-/// Every contributor's part, read side by side and merged in order.
-pub async fn read_all(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart {
+/// Every contributor's part of the project `project` proves, read side by
+/// side and merged in order.
+pub async fn read_all(hub: &ClientHub, project: &Reached) -> StatusPart {
     let contributors = registered();
-    let parts = futures_util::future::join_all(
-        contributors
-            .iter()
-            .map(|c| c.source.read(hub, ctx, project)),
-    )
-    .await;
+    let parts =
+        futures_util::future::join_all(contributors.iter().map(|c| c.source.read(hub, project)))
+            .await;
     let mut out = StatusPart::default();
     for part in parts {
         out.absorb(part);

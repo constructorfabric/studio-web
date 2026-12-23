@@ -79,6 +79,9 @@ fn refusal(d: Denied) -> CanonicalError {
 fn ports(st: &State, headers: &HeaderMap) -> Result<Ports, CanonicalError> {
     let hub = &st.hub;
     Ok(Ports {
+        reach: hub
+            .get::<dyn studio_kit_ports::reach::TenantReach>()
+            .map_err(|_| unavailable("organizations are not available in this deployment"))?,
         records: hub
             .get::<dyn KitRecords>()
             .map_err(|_| unavailable("the kits' records are not available in this deployment"))?,
@@ -558,10 +561,13 @@ pub fn version_dto(v: &ShareVersion, seen: Seen) -> ProjectShareVersionDto {
 
 /// The Inbox's title of an invitation: where it is answered too, since the
 /// item opens nothing (a kit's `destination.route` names only its own
-/// screens, and the portal answers it above the project list).
+/// screens). The portal answers it in "Invitations from vendors" at the top
+/// of the Inbox, above the list the item is in, which needs no workspace
+/// (ADR-0086 Amendment 4); the Overview's copy of the item points there too.
 pub fn inbox_title(s: &ProjectShare) -> String {
     format!(
-        "{} shares {} with your organization: accept or decline it in Projects",
+        "{} shares {} with your organization: accept or decline it in Invitations from vendors, \
+         at the top of the Inbox",
         s.vendor_name.as_deref().unwrap_or("A vendor"),
         s.project_name.as_deref().unwrap_or("a project")
     )
@@ -589,11 +595,7 @@ pub struct OrgQuery {
 
 fn page<T>(items: Vec<T>, q: &PageQuery) -> (Vec<T>, u32) {
     let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
-    let items = items
-        .into_iter()
-        .skip(q.offset() as usize)
-        .take(q.limit() as usize)
-        .collect();
+    let items = items.into_iter().skip(q.offset()).take(q.limit()).collect();
     (items, total)
 }
 
@@ -768,12 +770,25 @@ async fn list_invitations(
     }))
 }
 
+/// `?organization_id=`: the organization the Inbox is read for, which the
+/// core's Inbox sends to every `endpoint` source.
+#[derive(Debug, Deserialize)]
+pub struct InboxQuery {
+    /// The organization on screen; the caller's home when absent.
+    #[serde(default)]
+    organization_id: Option<Uuid>,
+}
+
 async fn share_inbox(
     Extension(ctx): Extension<SecurityContext>,
     Extension(st): Extension<Arc<State>>,
     headers: HeaderMap,
+    Query(q): Query<InboxQuery>,
 ) -> ApiResult<JsonBody<ProjectShareInboxDto>> {
-    let shares = ports(&st, &headers)?.inbox(&ctx).await.map_err(refusal)?;
+    let shares = ports(&st, &headers)?
+        .inbox(&ctx, q.organization_id)
+        .await
+        .map_err(refusal)?;
     Ok(Json(ProjectShareInboxDto {
         total: u32::try_from(shares.len()).unwrap_or(u32::MAX),
         items: shares
@@ -1379,12 +1394,19 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .summary("The caller's share invitations, as Inbox items")
         .description(
             "The Vendor code kit's Inbox source (`kit.json` `inbox`, kind `endpoint`): the \
-             invitations waiting on an owner of the caller's organization, one item each. Empty \
-             for anybody who is not its owner; a revoked or answered share has no item.",
+             invitations waiting on an owner of the organization the Inbox is read for, one item \
+             each, titled with where the portal answers them. Empty for anybody who is not its \
+             owner; a revoked or answered share has no item.",
         )
         .tag("StudioVendorCode")
         .authenticated()
         .require_license_features::<License>([])
+        .query_param(
+            "organization_id",
+            false,
+            "The organization the Inbox is read for (the one on screen), when it is not the \
+             caller's home",
+        )
         .handler(share_inbox)
         .json_response_with_schema::<ProjectShareInboxDto>(openapi, StatusCode::OK, "The items")
         .error_401(openapi)

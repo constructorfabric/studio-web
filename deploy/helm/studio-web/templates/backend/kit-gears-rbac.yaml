@@ -1,0 +1,22 @@
+{{- if and .Values.backend.kitGears.enabled .Values.backend.kitGears.tokenReview.createBinding }}
+# The kit-gears host (backend.kitGears) checks every platform-plane token with
+# a TokenReview: grpc-hub for the directory, the gateway for its internal
+# routes. That is the ClusterRole `system:auth-delegator` (token and access
+# reviews, nothing else) bound to the backend's ServiceAccount; a TokenReview
+# is not namespaced, so the binding is cluster-wide. The restricted deployer
+# cannot create it: an administrator applies it once from this template
+# (deploy/README.md) and the values leave createBinding false.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ printf "%s-%s-tokenreview" .Release.Namespace (include "studio-web.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels: {{- include "studio-web.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "studio-web.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

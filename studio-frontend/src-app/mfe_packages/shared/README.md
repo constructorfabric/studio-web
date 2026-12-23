@@ -125,6 +125,97 @@ type, over the same rule, and their bodies have the same padding.
   renders `<ProjectPage title={null} busy><PageLoading /></ProjectPage>`, so
   the rule does not jump when the title arrives.
 
+## A kit's gear that the project frame reads too
+
+The project frame (`projects-mfe`) and a kit's tab read the same gear, so
+its client sits here, on its own entry, and neither package imports the
+other's:
+
+- studio-artifact-ingest (`project-git`): `@constructor-studio/mfe-shared/artifacts`
+  (`ArtifactIngestApiService`) and its DTOs, `…/artifacts/types`. The frame's
+  Sources, Overview and import read and drive it; the kit's Artifacts tab
+  reads it. What both read is `…/artifacts/read`: `repositoryNodesParams`
+  (the project's repository nodes, one key for every realm) and
+  `useArtifactCount` (the count, beside the sources the project's config
+  lists).
+- account-management's project config, `useProjectConfig` and
+  `projectConfigQuery` (main entry, `project/`): one key per project, read by
+  the frame's screens and by a tab that lists the project's sources.
+- studio-documents (`project-specs`) is no longer here: its client, the
+  read of a project's documents, Upload documents and the Sources-to-Specs
+  hand-off are the kit's shared package,
+  `@constructor-studio/project-specs-shared` (`kits/project-specs/shared`,
+  its README).
+
+They are server state only: every realm's reads land in the one query cache
+the host shares.
+
+## Client engines a realm registers
+
+Some of what those tabs share is not server state: a sync followed to its end,
+a batch of files on its way up. Each such engine is a module here, on its own
+entry, that every realm showing it registers in its own store. A Redux slice
+here is not shared state: each realm's store, and its eventBus, is its own,
+and a realm hears only what was asked in it. What every realm sees alike is
+the server's (the gear's runs, the query cache) and the window's
+(sessionStorage).
+
+An engine follows the project the realm has open through a
+**`ProjectScopeSource`** (main entry): `get()` answers
+`{ projectId, organizationId }`, and `subscribe(listener)` says when that may
+have changed. Without `subscribe`, the realm's store's changes are the
+scope's, which is right for a realm that keeps its scope there (the project
+frame's nav slice). A realm that learns its project from the host in its
+root (`STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT`) makes a holder with
+`createProjectScope()`, passes it to the engines in `init.ts`, and `set`s it
+from the root, as the Specs kit's tab does (`kits/project-specs/mfe`,
+`src/scope.ts` and `SpecsRoot`) and Git collaboration's Artifacts
+(`kits/project-git/mfe`, `src/scope.ts` and `ArtifactsRoot`, with the
+organization).
+
+- **The artifact sync**, `@constructor-studio/mfe-shared/artifacts/sync`
+  (studio-artifact-ingest's syncs, studio-tasks' runs): `artifactSyncSlice`
+  (`artifacts/sync`) with `initArtifactSyncEffects(dispatch, app, scope)`,
+  registered as `registerSlice(artifactSyncSlice, (dispatch) =>
+  initArtifactSyncEffects(dispatch, app, scope))`; `useArtifactImport`,
+  `useProjectImport`, `cancelRepoSync`, `retryRepoSync` for screens; and the
+  model (`syncPlan`, `unsyncedSources`, `repoNodeOf`, a run's line in
+  `repoImport`). Opening a project lists the gear's ingest runs in flight
+  (home and the project's organization) and follows the project's, whichever
+  realm asked for them, so a tab opened on its own shows a sync the frame
+  started. Which syncs the tab has asked for is kept in sessionStorage
+  (`attemptedInTab`, `requestedInTab`), which every realm of the window reads,
+  so a first import is asked for once. Why a sync did not come through
+  (`Refusal`) is in the engine's own words, a dictionary of its own
+  (`src/artifacts/sync/i18n`, English, Russian and Arabic): a realm that
+  shows a reason loads them once in its root (`useSyncTranslations()`) and
+  reads them with `useSyncText()` and `syncReasonText(syncText, reason)`,
+  as the frame's Sources and the kit's Artifacts do.
+- The source-host connections a sync resolves a source against are the main
+  entry's `useSourceConnections` (`connector/`).
+- Upload documents, an engine registered the same way, is the project-specs
+  kit's: `@constructor-studio/project-specs-shared/documents/upload`
+  (`kits/project-specs/shared`, its README).
+
+## What moved to the kits' shared packages
+
+The kits' code that other packages read is each kit's own package,
+`kits/<slug>/shared` (`@constructor-studio/<slug>-shared`), which a kit's MFE
+imports only when its `kit.json` requires that kit
+(`src-app/app/kitImports.test.ts`):
+
+- the Documents API, Upload documents and the hand-off of a source's specs:
+  `@constructor-studio/project-specs-shared`;
+- how a product is assembled (`…/assembly`, `…/assembly/types`):
+  `@constructor-studio/project-product-shared`;
+- a project's builds (ADR-0045; `IdeBuild`, `buildStages` and the rest):
+  `@constructor-studio/project-git-shared`, over `BuildArtifactNode` and the
+  project's artifacts, which stay here with the repository sync;
+- the catalogue's component type and its glyph:
+  `@constructor-studio/components-shared`;
+- an LLM-backed action's model keys and their picker:
+  `@constructor-studio/assistant-shared`.
+
 ## The project path
 
 One project path, from its sources to its running product, is drawn the same

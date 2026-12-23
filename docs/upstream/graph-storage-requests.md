@@ -357,7 +357,7 @@ and it does nothing for the first request after any write. None of that is
 fixed by making the cache better.
 
 The cache was then replaced by `studio_artifact_index`, our own Postgres
-mirror of the listed fields (`src/artifact_ingest/index.rs`).
+mirror of the listed fields (`kits/project-git/backend/src/artifact_ingest/index.rs`).
 
 ### Status, weftgraph 0.1.1 (checked 2026-09-29)
 

@@ -18,7 +18,7 @@ reconciled through GitHub afterward.
 | --- | --- | --- |
 | **1. Test changed components** | Test and validate changed source and deployment definitions | Every pull request, branch push, and manual **Build and publish** run |
 | **2. Build & Publish** | Build and publish either service or infrastructure images | After tests on an upstream push, or manual **Build and publish**; fork pushes do not publish automatically |
-| **3. Deploy Infrastructure** | Reconcile PostgreSQL and Keycloak for one environment | Manual **Deploy existing images** with **Infrastructure**, using an `infra-v*` release only |
+| **3. Deploy Infrastructure** | Reconcile PostgreSQL and Keycloak for one environment, and Gitea for the glasshouse edition | Manual **Deploy existing images** with **Infrastructure**, using an `infra-v*` release only |
 | **3. Deploy Services** | Deploy backend, frontend, or both | Manual **Deploy existing images** with **Services**, using a branch snapshot or service release |
 
 Publishing and deployment are intentionally separate. Creating a Git tag may
@@ -187,7 +187,11 @@ The workflow must:
 7. render and server-side dry-run all changes;
 8. reconcile the CloudNativePG image catalog/cluster before Keycloak;
 9. wait for PostgreSQL health, then roll out Keycloak;
-10. verify database readiness, Keycloak health, and the public OIDC issuer.
+10. verify database readiness, Keycloak health, and the public OIDC issuer;
+11. for the `glasshouse` edition, install or upgrade Gitea beside Studio (the
+    installation Git) and keep its Secret `gitea-admin`, restarting the
+    backend when the Secret changed (docs/deploy/editions.md, "Gitea, with
+    the infrastructure").
 
 Infrastructure deployment is explicit and environment-specific. An
 `infra-v*` release is an approved artifact, not permission to deploy to every
@@ -226,10 +230,11 @@ Policy:
 - rollout, HTTPS, backend health, and OIDC smoke checks run after deployment;
 - Helm waits for readiness. Both jobs upgrade the one release `studio`, and
   each rolls back automatically only when the last deployed revision (the
-  rollback target) runs the backend image the upgrade deploys
-  (scripts/helm-rollback-is-safe.sh): a new backend migrates the databases
-  forward and an older one does not start on them. Otherwise a failure is
-  rolled forward (docs/glasshouse/test-rollout.md, "Failed Services deploy");
+  rollback target) runs the backend image the upgrade deploys and no other
+  Keycloak image than it deploys (scripts/helm-rollback-is-safe.sh): a new
+  backend migrates the databases forward and an older one does not start on
+  them, and a new Keycloak migrates its own. Otherwise a failure is rolled
+  forward (docs/glasshouse/test-rollout.md, "Failed Services deploy");
 - before either deploy, the chart's Keycloak build-time options are checked
   against the Keycloak image it will run (scripts/check-keycloak-build-options.sh).
 

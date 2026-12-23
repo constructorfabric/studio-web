@@ -18,10 +18,11 @@ document is how Studio asks for one, keeps it, and turns it into decisions a
 person takes, how a product is assembled with it or without it (§8), how
 an organization's projects use it (§9), and who changes the provider and
 models it runs with (§10). The code is
-`studio-backend/src/product/gear_match/`, `gear_match_rest.rs`,
+`kits/project-product/backend/src/product/gear_match/`, `gear_match_rest.rs`,
 `gear_match_usage_rest.rs` and `gear_match_settings_rest.rs`; the screens are the **Gears matcher** kit's
-(`gears-matcher`, ADR-0072), the second entry of `product-mfe`: Project › Gear
-match and Organization › Gears matcher.
+(`gears-matcher`, ADR-0072), the kit's own MFE (`gears-matcher-mfe` in
+`kits/gears-matcher/mfe`): Project › Gear match and Organization › Gears
+matcher.
 
 ## 1. Where it lives
 
@@ -67,9 +68,10 @@ the gear's database and show again once the kit is installed.
 
 1. `POST /studio-product/v1/gear-matches?project_id=` **as the caller**: the
    project is resolved as they read the tree, the documents are read through
-   `documents::port::SpecTexts` (the same documents the project domain model
-   reads — the typed documents of the project's repository, its Studio
-   documents `studio:<id>`, its uploads `upload:<name>` — and the same `paths`
+   `studio_kit_ports::spec_texts::SpecTexts`, which studio-documents answers
+   (the same documents the project domain model reads — the typed documents
+   of the project's repository, its Studio documents `studio:<id>`, its
+   uploads `upload:<name>` — and the same `paths`
    / `glob` selection a domain-model build takes, #1029). With nothing named:
    the project's PRDs, else all. Authorization happens here, as
    `project_create`'s does; the run then acts as studio-tasks.
@@ -201,7 +203,8 @@ MCP: `product_assembly_strategy` (the read; the Product kit's).
 
 ## 6. Deployment
 
-- Compose: `config/docker.yaml` names `http://gears-matcher:8080`; the secret
+- Compose: the Product kit's section of the docker profile
+  (`kits/project-product/config/docker.yaml`) names `http://gears-matcher:8080`; the secret
   is `STUDIO_GEARS_MATCHER_SECRET` from `.env`, no default.
 - Helm: `backend.gearsMatcher.url` (the gears-matcher release's Service) and
   the `gears_matcher_secret` key of the app Secret, both optional.

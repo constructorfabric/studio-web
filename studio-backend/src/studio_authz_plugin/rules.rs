@@ -101,39 +101,67 @@ pub(super) fn is_gear_held(type_id: &str) -> bool {
         .any(|held| held.type_ids.contains(&type_id))
 }
 
-/// Who the artifact sync is when it reads through the GitHub mirror (#1094).
-///
-/// The gear that runs the sync registers this in the ClientHub as
-/// `dyn MirrorSyncSubject`; the PDP asks it per request. No registration, or
-/// `None`, means nobody is the sync and every mirror request is refused.
-#[async_trait::async_trait]
-pub trait MirrorSyncSubject: Send + Sync {
-    /// The subject the sync's client-credentials token carries.
-    async fn subject_id(&self) -> Option<Uuid>;
+/// A family of resource types one service alone reaches: the access-rules
+/// port's (`studio_kit_ports::access`), registered by the kit whose gear
+/// keeps them.
+pub use studio_kit_ports::access::ServiceOnlyResources;
+
+/// Every linked family of resources one service alone reaches, whether or
+/// not its kit runs here: with the kit off nobody is the service, and the
+/// family is refused to everybody.
+pub(super) fn service_only() -> Vec<&'static ServiceOnlyResources> {
+    #[cfg(test)]
+    if let Some(held) = testing::held() {
+        return held.to_vec();
+    }
+    inventory::iter::<ServiceOnlyResources>
+        .into_iter()
+        .collect()
 }
 
-#[cfg(all(test, feature = "graph"))]
-mod graph_resources_tests {
-    /// A rule names PDP resource types as strings, and today every one is
-    /// graph-storage's (the spec-graph service's rule, from its kit's own
-    /// crate): a rename there would otherwise leave the service refused
-    /// everywhere without a word. A rule naming another gear's types adds
-    /// them here.
-    #[test]
-    fn a_service_rule_names_graph_storages_resource_types() {
-        use graph_storage_sdk::gts::{EDGE_RESOURCE, NODE_RESOURCE, TYPE_RESOURCE};
-        let known = [NODE_RESOURCE, EDGE_RESOURCE, TYPE_RESOURCE];
-        let rules: Vec<&super::ServiceRule> =
-            inventory::iter::<super::ServiceRule>.into_iter().collect();
-        assert!(!rules.is_empty(), "no service rule is registered");
-        for rule in rules {
-            for t in rule.resource_types {
-                assert!(
-                    known.contains(t),
-                    "{}: `{t}` is not one of graph-storage's resource types",
-                    rule.gear
-                );
-            }
+/// The family `resource_type` belongs to, if one service alone reaches it.
+pub(super) fn service_only_for(resource_type: &str) -> Option<&'static ServiceOnlyResources> {
+    service_only()
+        .into_iter()
+        .find(|family| resource_type.starts_with(family.prefix))
+}
+
+/// A test's families of resources, in place of the linked ones, so the
+/// PDP's tests decide on families of their own.
+#[cfg(test)]
+pub(super) mod testing {
+    use std::cell::Cell;
+
+    use super::ServiceOnlyResources;
+
+    type Held = &'static [&'static ServiceOnlyResources];
+
+    thread_local! {
+        static HELD: Cell<Option<Held>> = const { Cell::new(None) };
+    }
+
+    pub(in crate::studio_authz_plugin) fn held() -> Option<Held> {
+        HELD.with(Cell::get)
+    }
+
+    /// Puts the linked families back on this thread when dropped.
+    pub(in crate::studio_authz_plugin) struct Reset;
+
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            HELD.with(|h| h.set(None));
         }
     }
+
+    /// Read `held` in place of the linked families on this thread until the
+    /// answer is dropped: across the awaits of a current-thread test runtime
+    /// too.
+    pub(in crate::studio_authz_plugin) fn hold(held: Held) -> Reset {
+        HELD.with(|h| h.set(Some(held)));
+        Reset
+    }
 }
+
+// Which resource types the registered service rules name is the assembly's
+// to test (`assembly/src/core_over_kits/`): the rules are the kits' crates',
+// and the core's tests link no kit.

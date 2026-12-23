@@ -21,8 +21,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use toolkit::context::GearCtx;
+use toolkit_security::SecurityContext;
+use uuid::Uuid;
 
-use crate::connectors::{ConnectionAuth, ProviderDriver, Registering};
+use crate::connectors::{ConnectionAuth, ConnectorCategory, NotOwned, ProviderDriver, Registering};
+use crate::references::ReferenceSyntax;
 
 /* ── What a source host answers ── */
 
@@ -321,6 +324,120 @@ pub struct RepoTreeEntry {
     pub is_dir: bool,
 }
 
+/// One reviewer's standing on a pull request: the last thing they said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteReview {
+    pub login: String,
+    /// `approved`, `changes_requested` or `commented`. An approval or a
+    /// request for changes outweighs a later comment from the same person,
+    /// as it does on the provider's own page.
+    pub state: String,
+}
+
+/// Unresolved review conversations on one open pull request.
+///
+/// A review thread is not a comment: it is a chain somebody has to either
+/// answer or mark resolved. A pull request with forty comments and nothing
+/// unresolved is waiting on no one, and a pull request with one open thread
+/// is blocked — which is why this is counted separately from
+/// [`RemoteComment`] rather than derived from it.
+///
+/// The reviews ride on the same query: they are read for the same open pull
+/// requests, and a second walk of them would double the calls for nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequestThreads {
+    /// The pull request's number in its repository.
+    pub number: i64,
+    /// Threads nobody has resolved yet.
+    pub open: usize,
+    /// Every thread on the pull request, resolved or not.
+    pub total: usize,
+    /// Each reviewer's last word, one entry per login. Empty when nobody has
+    /// reviewed it.
+    pub reviews: Vec<RemoteReview>,
+}
+
+/// One comment on an issue or pull request. GitHub returns comments for both
+/// from a single repo-wide endpoint; `target_number` is the issue/PR number the
+/// comment belongs to, so the ingest can link it to that node.
+#[derive(Debug, Clone)]
+pub struct RemoteComment {
+    /// Provider-native id, stringified — the stable key for the GTS instance.
+    pub id: String,
+    /// Number of the issue/PR this comment is on.
+    pub target_number: i64,
+    /// Whether it is on a pull request (`Some(true)`) or an issue
+    /// (`Some(false)`), for a provider that numbers the two separately
+    /// (GitLab: issue 5 and merge request 5 are different items). `None`
+    /// where one sequence of numbers covers both, as on GitHub.
+    pub target_is_pull_request: Option<bool>,
+    pub author: Option<String>,
+    pub body: Option<String>,
+    pub url: Option<String>,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+/// A commit status to set: what a check says on a pull request's head.
+#[derive(Debug, Clone)]
+pub struct CommitStatus {
+    pub state: String,
+    pub context: String,
+    pub description: String,
+    pub target_url: Option<String>,
+}
+
+/// One commit in a repository.
+#[derive(Debug, Clone)]
+pub struct RemoteCommit {
+    /// Full commit sha — the stable key (content-addressed).
+    pub sha: String,
+    pub message: Option<String>,
+    /// Author login, when the provider maps the commit to an account.
+    pub author: Option<String>,
+    /// Author display name from the commit metadata.
+    pub author_name: Option<String>,
+    pub url: Option<String>,
+    /// Authored-at RFC 3339 timestamp from the commit metadata.
+    pub created_at: Option<String>,
+    /// Committed-at RFC 3339 timestamp: when the commit landed, which a
+    /// rebase or a squash moves and the authored date does not.
+    pub committed_at: Option<String>,
+}
+
+/// A release of a repository: a tag with notes and the files attached to it.
+#[derive(Debug, Clone, Default)]
+pub struct RemoteRelease {
+    pub id: i64,
+    pub tag: String,
+    pub name: Option<String>,
+    pub draft: bool,
+    pub prerelease: bool,
+    pub url: Option<String>,
+    pub created_at: Option<String>,
+    pub published_at: Option<String>,
+    pub assets: Vec<RemoteReleaseAsset>,
+}
+
+/// A file attached to a [`RemoteRelease`].
+#[derive(Debug, Clone, Default)]
+pub struct RemoteReleaseAsset {
+    pub id: i64,
+    pub name: String,
+    pub size: Option<i64>,
+    pub content_type: Option<String>,
+    pub download_count: Option<i64>,
+}
+
+/// One CI workflow of a repository: what the sync reads its runs by. Its
+/// name comes with every run.
+#[derive(Debug, Clone, Default)]
+pub struct RemoteWorkflow {
+    pub id: i64,
+    /// `active`, or why it does not run (`disabled_manually`, …).
+    pub state: Option<String>,
+}
+
 /* ── A source host's driver ── */
 
 /// A kit's driver of a source host: a [`ProviderDriver`] that also reaches
@@ -328,6 +445,47 @@ pub struct RepoTreeEntry {
 /// method's default is the one the core gives its own drivers.
 #[async_trait]
 pub trait GitHostDriver: ProviderDriver {
+    fn review_host(&self) -> Option<&dyn crate::pull::ReviewHost> {
+        None
+    }
+
+    fn supports_pull_requests(&self) -> bool {
+        false
+    }
+    async fn open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+        title: &str,
+        body: Option<&str>,
+    ) -> anyhow::Result<crate::repositories::OpenedPullRequest> {
+        let _ = (auth, repo, head, base, title, body);
+        anyhow::bail!("operation unsupported by this Git host")
+    }
+    async fn find_open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+    ) -> anyhow::Result<Option<crate::repositories::OpenedPullRequest>> {
+        let _ = (auth, repo, head, base);
+        Ok(None)
+    }
+    async fn create_issue(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        title: &str,
+        body: &str,
+        assignees: &[String],
+    ) -> anyhow::Result<crate::repositories::CreatedIssue> {
+        let _ = (auth, repo, title, body, assignees);
+        anyhow::bail!("operation unsupported by this Git host")
+    }
+
     /// Repositories the credential can reach. `search` narrows server-side
     /// where the provider supports it; `limit` caps one page.
     ///
@@ -702,6 +860,181 @@ pub trait GitHostDriver: ProviderDriver {
         self.create_repository(auth, owner, is_org, name, private)
             .await
     }
+
+    /* What a sync of a project's repositories reads (#1201): the sync moved
+    into the Project Git kit's crate, and reads every source host, the core's
+    own and a kit's, through this trait. Each default is the driver
+    contract's. */
+
+    /// How this provider's text names a work item or a change request, for
+    /// the one resolver of references (ADR-0047 §3). Every git host Studio
+    /// knows writes `#42`, `group/repo#42` and links.
+    fn reference_syntax(&self) -> ReferenceSyntax {
+        match self.category() {
+            ConnectorCategory::SourceCode => ReferenceSyntax::Numbered,
+            _ => ReferenceSyntax::None,
+        }
+    }
+
+    /// One page of [`Self::list_issues`], and whether the provider had
+    /// anything on that page at all: GitHub's issue listing holds pull
+    /// requests too, which the driver drops, so a page of nothing but pull
+    /// requests answers no issues although the listing goes on.
+    async fn list_issue_page(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<(Vec<RemoteIssue>, bool)> {
+        let issues = self
+            .list_issues(auth, repo_full_path, since, page, per_page)
+            .await?;
+        let more = !issues.is_empty();
+        Ok((issues, more))
+    }
+
+    /// The file paths one pull/merge request changed. Defaulted to empty
+    /// (not an error): a driver that cannot answer leaves those links unbuilt.
+    async fn pull_request_files(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        number: i64,
+    ) -> anyhow::Result<Vec<String>> {
+        let _ = (auth, repo_full_path, number);
+        Ok(Vec::new())
+    }
+
+    /// How many reads about single items of one repository a sync may keep
+    /// in flight at once. One by default.
+    fn item_read_concurrency(&self) -> usize {
+        1
+    }
+
+    /// Whether this provider's comments are read item by item
+    /// ([`Self::list_item_comments`]) rather than as one repository-wide
+    /// listing ([`Self::list_comments`]).
+    fn comments_per_item(&self) -> bool {
+        false
+    }
+
+    /// The comments on one issue (`is_pull_request` false) or pull request,
+    /// for a driver whose [`Self::comments_per_item`] is true. Defaulted to
+    /// none.
+    async fn list_item_comments(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        is_pull_request: bool,
+        number: i64,
+    ) -> anyhow::Result<Vec<RemoteComment>> {
+        let _ = (auth, repo_full_path, since, is_pull_request, number);
+        Ok(Vec::new())
+    }
+
+    /// Comments on issues and pull requests in one repository, `since` (RFC
+    /// 3339) on, one 1-based `page` of `per_page`. Defaulted to empty.
+    async fn list_comments(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteComment>> {
+        let _ = (auth, repo_full_path, since, page, per_page);
+        Ok(Vec::new())
+    }
+
+    /// Commits in one repository, paged as [`Self::list_issues`]. Defaulted
+    /// to empty.
+    async fn list_commits(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteCommit>> {
+        let _ = (auth, repo_full_path, since, page, per_page);
+        Ok(Vec::new())
+    }
+
+    /// The CI workflows of one repository. Defaulted to empty.
+    async fn list_workflows(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+    ) -> anyhow::Result<Vec<RemoteWorkflow>> {
+        let _ = (auth, repo_full_path);
+        Ok(Vec::new())
+    }
+
+    /// One repository's releases with their assets, newest first, one
+    /// 1-based `page` of `per_page`. Defaulted to empty.
+    async fn list_releases(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteRelease>> {
+        let _ = (auth, repo_full_path, page, per_page);
+        Ok(Vec::new())
+    }
+
+    /// The unresolved review threads of up to `max_pulls` open pull
+    /// requests. `None` when the provider cannot say (the default).
+    async fn open_review_threads(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        max_pulls: u32,
+    ) -> anyhow::Result<Option<Vec<PullRequestThreads>>> {
+        let _ = (auth, repo_full_path, max_pulls);
+        Ok(None)
+    }
+
+    /* What the documents gear asks of a host (#1201): a document's review
+    threads and a pull request's documents, read in one request, and its
+    check said on the pull request. */
+
+    /// One GraphQL request, answered as the provider sent it. The reply's
+    /// `errors` are the caller's to read: GraphQL answers 200 with them, and
+    /// only the caller knows which ones mean "ask another way". Defaulted to
+    /// an error for a provider without GraphQL.
+    async fn graphql(
+        &self,
+        auth: &ConnectionAuth,
+        body: &serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        let _ = (auth, body);
+        Err(anyhow::anyhow!(
+            "{} has no GraphQL API",
+            self.display_name()
+        ))
+    }
+
+    /// Set a commit status on `sha`: `state` is `success`, `failure`,
+    /// `pending` or `error`; `context` names the check, `description` is at
+    /// most 140 characters. Defaulted to an error: not every host has
+    /// statuses, and not every connection may write them.
+    async fn set_commit_status(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        sha: &str,
+        status: &CommitStatus,
+    ) -> anyhow::Result<()> {
+        let _ = (auth, repo_full_path, sha, status);
+        Err(anyhow::anyhow!(
+            "{} cannot set commit statuses through this connection",
+            self.display_name()
+        ))
+    }
 }
 
 /// How the core registers a kit's Git-host driver, submitted once, by the
@@ -735,4 +1068,59 @@ pub async fn register_git_host(
             Ok(())
         }
     }
+}
+
+/* ── The source hosts a sync reads through ── */
+
+/// Every source host's driver and the connections a sync reads through, as
+/// the core's studio-connector keeps them: published on the ClientHub by the
+/// core, read by the sync in the Project Git kit's crate (#1201). Each
+/// driver is the core's own or a kit's ([`register_git_host`]), the same to
+/// a reader.
+#[async_trait]
+pub trait SourceHosts: Send + Sync + 'static {
+    /// Every source host's driver this build links, resolved when asked.
+    fn drivers(&self) -> Vec<Arc<dyn GitHostDriver>>;
+
+    /// Whether `scope` may use the `provider` connection `connection_id`
+    /// names (or the default one when it names none), found from `tenant`:
+    /// only one held by `scope`'s organization, one of its workspaces or one
+    /// of its projects.
+    async fn ensure_owned(
+        &self,
+        ctx: &SecurityContext,
+        scope: Uuid,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+    ) -> Result<(), NotOwned>;
+
+    /// The same rule for a use that names a token rather than a connection:
+    /// `caller` may act for `tenant`, and the connection holding
+    /// `secret_ref`, found from `tenant`, is held within `tenant`'s
+    /// organization. `Ok(None)` when no connection reachable from `tenant`
+    /// holds that reference.
+    async fn ensure_secret_owned(
+        &self,
+        ctx: &SecurityContext,
+        caller: Uuid,
+        tenant: Uuid,
+        secret_ref: &str,
+    ) -> Result<Option<Uuid>, NotOwned>;
+
+    /// Whether the connection holding `secret_ref`, found from `tenant`,
+    /// reads with the platform's own token (its `platform_auth` option)
+    /// rather than the one it keeps.
+    async fn platform_auth(&self, ctx: &SecurityContext, tenant: Uuid, secret_ref: &str) -> bool;
+
+    /// The `provider` connection `connection_id` names, else the tenant's
+    /// default one, read as `ctx` from `tenant`: its driver and credential,
+    /// or why it cannot be used.
+    async fn open(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+    ) -> anyhow::Result<(Arc<dyn GitHostDriver>, ConnectionAuth)>;
 }

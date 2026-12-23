@@ -19,9 +19,10 @@
 //! Safety: only Studio resources we explicitly map are role-gated. Every other
 //! resource (AM tenants/metadata, RG, …) takes the tenant clamp, so selecting
 //! this PDP — even with `model = "roles"` — never breaks platform operations.
-//! One exception: the GitHub mirror's resources (`github_mirror.*`) belong to
-//! the artifact sync's service identity alone and are refused to every person
-//! (#1094); the sync itself still gets only the tenant clamp.
+//! One exception: a family of resources a kit reserves to one service of its
+//! own (`access::ServiceOnlyResources`) is refused to every person, whatever
+//! their roles or token scopes; the service itself still gets only the tenant
+//! clamp.
 //!
 //! A request about a tenant the PEP names (`context_tenant_id`; graph-storage
 //! does it for `?tenant=`) is answered for that tenant alone, and only when
@@ -71,7 +72,7 @@ use types_registry_sdk::GtsId;
 use uuid::Uuid;
 
 mod rules;
-pub use rules::{GearHeldMetadata, MirrorSyncSubject};
+pub use rules::{GearHeldMetadata, ServiceOnlyResources};
 
 pub(crate) const INSTANCE_ID: &str = "cf.studio.authz_resolver.plugin.v1";
 /// AM tenant-metadata type holding the org access config (portal writes it).
@@ -113,7 +114,8 @@ impl Default for StudioAuthZPluginConfig {
 /// plugin, so every decision went to the static tenant clamp. A person could
 /// then reach only the tenant their token names, never an organization they
 /// joined by invitation, and none of the decisions below (roles, the access
-/// config's owner rule, the mirror) were made at all.
+/// config's owner rule, the resources reserved to one service) were made at
+/// all.
 #[toolkit::gear(
     name = "studio-authz-plugin",
     deps = [types_registry, account_management],
@@ -579,16 +581,17 @@ impl Service {
         tid: Uuid,
         memberships: &[Uuid],
     ) -> bool {
-        // The sync's token arrives untyped through the gateway (see
-        // `could_be_the_sync`); only then is it worth asking who the sync is.
-        let is_sync = tid == PLATFORM_ROOT
+        // A reserved service's token arrives untyped through the gateway
+        // (see `could_be_its_service`); only then is it worth asking who the
+        // services are.
+        let is_reserved_service = tid == PLATFORM_ROOT
             && !memberships.contains(&tid)
             && request.subject.subject_type.is_none()
-            && self.mirror_sync_subject().await == Some(request.subject.id);
+            && self.is_a_reserved_service(request.subject.id).await;
         if home_in_reach(
             tid,
             request.subject.subject_type.as_deref(),
-            is_sync,
+            is_reserved_service,
             self.sandbox,
         ) {
             return true;
@@ -811,13 +814,18 @@ impl Service {
         }
     }
 
-    /// The subject the artifact sync's OAuth client resolves to, or `None`
-    /// when this deployment configures no client (then nobody is the sync).
+    /// Whether `subject` is the service some linked family of resources is
+    /// reserved to ([`ServiceOnlyResources`]).
     ///
-    /// Looked up per request rather than held: the gear running the sync
-    /// publishes it in its REST phase, after this gear has initialized.
-    async fn mirror_sync_subject(&self) -> Option<Uuid> {
-        registered_sync_subject(&self.hub).await
+    /// Looked up per request rather than held: a kit's gear publishes its
+    /// service in its REST phase, after this gear has initialized.
+    async fn is_a_reserved_service(&self, subject: Uuid) -> bool {
+        for family in rules::service_only() {
+            if (family.subject)(&self.hub).await == Some(subject) {
+                return true;
+            }
+        }
+        false
     }
 
     /// [`Self::read_access_config`] through the cache. An unreadable answer is
@@ -1071,6 +1079,9 @@ inventory::submit! {
             // Whether an organization is a vendor: a platform administrator's
             // (ADR-0073 Amendment 4).
             crate::organizations::VENDOR_METADATA_TYPE,
+            // Who contributes to the platform's gear repositories: a
+            // platform administrator's (ADR-0079 Amendment 4).
+            crate::organizations::PLATFORM_CONTRIBUTORS_METADATA_TYPE,
             // An organization's CI: its administrator's, checked against
             // the kits that apply (ADR-0090).
             crate::organizations::CI_METADATA_TYPE,
@@ -1112,70 +1123,71 @@ fn resource_owner_tenant(request: &EvaluationRequest) -> Option<Uuid> {
         .and_then(|id| Uuid::parse_str(id).ok())
 }
 
-/* ── The GitHub mirror (#1094) ── */
-
-/// The prefix of every resource type the github-mirror gear authorizes
-/// (`cf-gears-github-mirror` 0.2.1, `domain/service.rs`): `github_mirror.sync`,
-/// `.sync_session`, `.repo_sync_status`, `.repo`, and one per mirrored entity
-/// (`.issue`, `.pull_request`, `.commit`, …). Matched as a family, so a type a
-/// later mirror adds is refused to people from the start.
-const MIRROR_RESOURCE_PREFIX: &str = "github_mirror.";
-
-/// The mirror's actions (`domain::service::actions`). An action outside this
-/// list is refused to everybody, the sync included, until it is looked at.
-const MIRROR_ACTIONS: [&str; 4] = ["list", "get", "upsert", "sync"];
+/* ── Resources one service alone reaches ── */
 
 /// The subject type the identity provider's client-credentials exchange gives
 /// a service (`s2s_oauth.default_subject_type` in every profile).
 const SERVICE_SUBJECT_TYPE: &str = "gts.cf.core.security.subject_service.v1~";
 
-fn is_mirror_resource(resource_type: &str) -> bool {
-    resource_type.starts_with(MIRROR_RESOURCE_PREFIX)
+/// A family of resources one service alone reaches, as a [`Plan`] carries
+/// it: the registration itself, compared by identity.
+#[derive(Clone, Copy)]
+struct Reserved(&'static ServiceOnlyResources);
+
+impl PartialEq for Reserved {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
 }
 
-/// Could this caller be the artifact sync at all, before asking who the sync
-/// is?
+impl Eq for Reserved {}
+
+impl std::fmt::Debug for Reserved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Reserved").field(&self.0.prefix).finish()
+    }
+}
+
+/// Could this caller be `family`'s service at all, before asking who the
+/// service is?
 ///
-/// A service subject, or one with no type: the sync's token reaches the mirror
-/// through the gateway, whose JWT mapping reads no subject-type claim, so the
-/// type the exchange gave it is not there any more. A subject typed as a user,
-/// or as anything else, is not the sync whoever it is.
-fn could_be_the_sync(request: &EvaluationRequest) -> bool {
+/// A service subject, or one with no type: a service's token reaches the
+/// gear through the gateway, whose JWT mapping reads no subject-type claim,
+/// so the type the exchange gave it is not there any more. A subject typed as
+/// a user, or as anything else, is not the service whoever it is. And only
+/// for an action the family lists.
+fn could_be_its_service(request: &EvaluationRequest, family: &ServiceOnlyResources) -> bool {
     matches!(
         request.subject.subject_type.as_deref(),
         None | Some(SERVICE_SUBJECT_TYPE)
-    ) && MIRROR_ACTIONS.contains(&request.action.name.as_str())
+    ) && family.actions.contains(&request.action.name.as_str())
 }
 
-/// What the PDP answers for a GitHub mirror resource.
+/// What the PDP answers for a resource one service alone reaches.
 #[derive(Debug, PartialEq, Eq)]
-enum MirrorDecision {
-    /// The artifact sync: the tenant clamp, which stays the outer bound.
+enum ServiceOnlyDecision {
+    /// The service: the tenant clamp, which stays the outer bound.
     Clamp,
     /// Everybody else.
     Deny,
 }
 
-/// The mirror reads GitHub with the platform's credential, so what it holds
-/// is not any one person's to read or to refresh: only the artifact sync, as
-/// the OAuth client studio-artifact-ingest is configured with, reaches it.
-/// A person is refused whatever their roles or token scopes.
+/// What such a family holds is no one person's to read or to refresh: only
+/// its service reaches it. A person is refused whatever their roles or token
+/// scopes.
 ///
-/// `sync` is the subject that client's token resolves to; `None` when there is
-/// no client or it cannot be resolved, and then nobody is the sync.
-fn decide_mirror(request: &EvaluationRequest, sync: Option<Uuid>) -> MirrorDecision {
-    if could_be_the_sync(request) && sync == Some(request.subject.id) {
-        MirrorDecision::Clamp
+/// `service` is the subject the family's service resolves to; `None` when
+/// there is none or it cannot be resolved, and then nobody is the service.
+fn decide_service_only(
+    request: &EvaluationRequest,
+    family: &ServiceOnlyResources,
+    service: Option<Uuid>,
+) -> ServiceOnlyDecision {
+    if could_be_its_service(request, family) && service == Some(request.subject.id) {
+        ServiceOnlyDecision::Clamp
     } else {
-        MirrorDecision::Deny
+        ServiceOnlyDecision::Deny
     }
-}
-
-/// The subject of whichever gear registered itself as the artifact sync
-/// ([`MirrorSyncSubject`], ADR-0079 §4); `None` when none did.
-async fn registered_sync_subject(hub: &ClientHub) -> Option<Uuid> {
-    let identity = hub.get::<dyn MirrorSyncSubject>().ok()?;
-    identity.subject_id().await
 }
 
 /// The family a GTS type id belongs to: everything before the first `~`.
@@ -1223,9 +1235,9 @@ enum Plan {
     /// Answered by ownership of `organization` rather than by the clamp — see
     /// [`is_access_config_write`].
     AccessConfigWrite { tid: Uuid, organization: Uuid },
-    /// A GitHub mirror resource: the artifact sync's alone, never a person's.
-    /// See [`decide_mirror`].
-    Mirror(Uuid),
+    /// A resource one service alone reaches, never a person
+    /// ([`ServiceOnlyResources`]). See [`decide_service_only`].
+    ServiceOnly { tid: Uuid, family: Reserved },
 }
 
 impl Plan {
@@ -1239,9 +1251,13 @@ impl Plan {
 
         // Before the service backstop, and deliberately: the portal's and the
         // desktop's tokens are first-party, so a person signed in there carries
-        // `*` too, and the backstop would hand them the mirror (#1094).
-        if is_mirror_resource(&request.resource.resource_type) {
-            return Self::Mirror(tid);
+        // `*` too, and the backstop would hand them a family of resources a
+        // kit reserved to its service.
+        if let Some(family) = rules::service_only_for(&request.resource.resource_type) {
+            return Self::ServiceOnly {
+                tid,
+                family: Reserved(family),
+            };
         }
 
         let unrestricted = request.context.token_scopes.iter().any(|s| s == "*");
@@ -1330,25 +1346,30 @@ impl AuthZResolverPluginClient for Service {
                     .decide_access_config_write(&request, tid, organization)
                     .await);
             }
-            Plan::Mirror(tid) => {
-                // Resolving the sync's identity may cost an exchange with the
-                // identity provider, so only a caller who could be it asks.
-                let sync = if could_be_the_sync(&request) {
-                    self.mirror_sync_subject().await
+            Plan::ServiceOnly {
+                tid,
+                family: Reserved(family),
+            } => {
+                // Resolving the service's identity may cost an exchange with
+                // the identity provider, so only a caller who could be it asks.
+                let service = if could_be_its_service(&request, family) {
+                    (family.subject)(&self.hub).await
                 } else {
                     None
                 };
-                return Ok(match decide_mirror(&request, sync) {
-                    MirrorDecision::Clamp => {
+                return Ok(match decide_service_only(&request, family, service) {
+                    ServiceOnlyDecision::Clamp => {
                         let tids = self.clamp_tenants(&request, tid).await;
                         tenant_clamp(&request, &tids)
                     }
-                    MirrorDecision::Deny => {
+                    ServiceOnlyDecision::Deny => {
                         warn!(
                             subject = %request.subject.id,
                             resource_type = %request.resource.resource_type,
                             action = %request.action.name,
-                            "refused a GitHub mirror request: only the artifact sync reads the mirror"
+                            kit = family.kit,
+                            "refused a request for {}: only its service reaches it",
+                            family.what
                         );
                         deny()
                     }
@@ -1577,8 +1598,9 @@ fn tenant_constraints(request: &EvaluationRequest, tids: &[Uuid]) -> Vec<Constra
 /// without a membership to vouch for it?
 ///
 /// A service's does, whichever tenant it names — a gear acting as itself, a
-/// client-credentials token — and the artifact sync's, which has a tenant and
-/// no memberships. So does the shared sandbox (`sandbox`), the home the
+/// client-credentials token — and the service a kit reserved a family of
+/// resources to (`is_reserved_service`), which has a tenant and no
+/// memberships. So does the shared sandbox (`sandbox`), the home the
 /// realm's brokers give everybody: no tenant type admits it as a parent, so
 /// its reach is itself, which holds only what credstore keeps private to each
 /// person. Never the platform root for anyone else: its subtree is every
@@ -1589,10 +1611,10 @@ fn tenant_constraints(request: &EvaluationRequest, tids: &[Uuid]) -> Vec<Constra
 fn home_in_reach(
     tid: Uuid,
     subject_type: Option<&str>,
-    is_sync: bool,
+    is_reserved_service: bool,
     sandbox: Option<Uuid>,
 ) -> bool {
-    is_sync
+    is_reserved_service
         || matches!(subject_type, Some("service" | SERVICE_SUBJECT_TYPE))
         || (tid != PLATFORM_ROOT && sandbox == Some(tid))
 }
@@ -2014,30 +2036,30 @@ mod tests {
         }
     }
 
-    /// Environments, deployment records and a project's bindings are written
-    /// by their gear alone: a member's write is refused, the gear's (a
-    /// service token) goes through, and reading them stays a member's right.
+    /// Gear-held documents -- environments, deployment records, a project's
+    /// bindings -- are written by their gear alone: a member's write is
+    /// refused, the gear's (a service token) goes through, and reading them
+    /// stays a member's right.
     #[test]
-    fn environments_and_deployments_are_written_by_their_gear_alone() {
-        // Every document that was gear-held before the access-rules port
-        // (ADR-0079 §4), whether the core or a kit's gear registers it now,
-        // and a project's bindings, which the delivery kit's gear writes as
-        // the service once it has checked the caller reaches the project.
-        let held = [
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.list.v1~",
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.bindings.v1~",
-            // The Costs kit's price list and budgets (`kits/org-costs`).
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.prices.v1~",
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.budgets.v1~",
-            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.deployments.v1~",
+    fn gear_held_documents_are_written_by_their_gear_alone() {
+        // The core's own gear-held documents, and every one a linked gear
+        // registers through the access-rules port (ADR-0079 §4): a kit's
+        // gear's (a project's bindings, which a kit's gear writes as the
+        // service once it has checked the caller reaches the project, a
+        // price list, a ledger) is one of these while its kit is linked.
+        // That a kit registers its own documents is the kit's crate's test.
+        let core = [
             crate::organizations::LOGO_METADATA_TYPE,
             crate::organizations::VENDOR_METADATA_TYPE,
+            crate::organizations::PLATFORM_CONTRIBUTORS_METADATA_TYPE,
             crate::organizations::CI_METADATA_TYPE,
             crate::organizations::ARCHIVE_METADATA_TYPE,
-            gitea_kit::GIT_SPACES_METADATA_TYPE,
-            crate::product::EXPLANATIONS_METADATA_TYPE,
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
         ];
+        let registered = inventory::iter::<GearHeldMetadata>
+            .into_iter()
+            .flat_map(|h| h.type_ids.iter().copied());
+        let held: Vec<&str> = core.into_iter().chain(registered).collect();
         for type_id in held {
             for action in ["write", "delete"] {
                 assert_eq!(
@@ -2056,26 +2078,6 @@ mod tests {
             service.subject.subject_type = Some(SERVICE_SUBJECT_TYPE.to_owned());
             assert_eq!(Plan::for_request(&service), Plan::Clamp(TENANT));
         }
-    }
-
-    struct FixedSync(Uuid);
-
-    #[async_trait]
-    impl MirrorSyncSubject for FixedSync {
-        async fn subject_id(&self) -> Option<Uuid> {
-            Some(self.0)
-        }
-    }
-
-    /// The sync is whoever registered as it: nobody before a registration,
-    /// the registered subject after.
-    #[tokio::test]
-    async fn the_registered_sync_subject_is_consulted() {
-        let hub = ClientHub::new();
-        assert_eq!(registered_sync_subject(&hub).await, None);
-        let sync = Uuid::from_u128(0x5e_c0de);
-        hub.register::<dyn MirrorSyncSubject>(Arc::new(FixedSync(sync)));
-        assert_eq!(registered_sync_subject(&hub).await, Some(sync));
     }
 
     /// A test gear's registration, to prove the PDP reads registrations
@@ -2260,7 +2262,7 @@ mod tests {
             serde_json::json!([]),
             serde_json::json!([org_grant("ada", "owner")]),
         );
-        for privilege in crate::access_config::PRIVILEGES {
+        for privilege in crate::access_config::privileges() {
             assert_eq!(
                 decide(&one("ada"), &cfg, &[], privilege),
                 RoleDecision::Tenant,
@@ -2433,100 +2435,104 @@ mod tests {
         );
     }
 
-    /* ── The GitHub mirror (#1094) ── */
+    /* ── Resources one service alone reaches ── */
 
-    /// Every resource type `cf-gears-github-mirror` 0.2.1 authorizes.
-    const MIRROR_RESOURCES: [&str; 30] = [
-        "github_mirror.sync",
-        "github_mirror.sync_session",
-        "github_mirror.repo_sync_status",
-        "github_mirror.repo",
-        "github_mirror.issue",
-        "github_mirror.pull_request",
-        "github_mirror.commit",
-        "github_mirror.comment",
-        "github_mirror.review_comment",
-        "github_mirror.review",
-        "github_mirror.label",
-        "github_mirror.milestone",
-        "github_mirror.release",
-        "github_mirror.branch",
-        "github_mirror.contributor",
-        "github_mirror.workflow_run",
-        "github_mirror.workflow_job",
-        "github_mirror.pull_request_file",
-        "github_mirror.pull_request_commit",
-        "github_mirror.tag",
-        "github_mirror.commit_file",
-        "github_mirror.commit_comment",
-        "github_mirror.commit_status",
-        "github_mirror.check_run",
-        "github_mirror.review_thread",
-        "github_mirror.issue_event",
-        "github_mirror.issue_reaction",
-        "github_mirror.issue_timeline",
-        "github_mirror.deployment",
-        "github_mirror.artifact",
+    /// A test kit's family, in place of the linked ones
+    /// ([`rules::testing::hold`]): the PDP decides on the registration, not on
+    /// a list of its own.
+    const RESERVED_RESOURCES: [&str; 4] = [
+        "authz_fixture_reserved.sync",
+        "authz_fixture_reserved.sync_session",
+        "authz_fixture_reserved.repo",
+        "authz_fixture_reserved.issue",
     ];
 
-    /// The subject the sync's OAuth client resolves to.
-    const SYNC: Uuid = Uuid::from_u128(0x5c);
+    /// The family's actions.
+    const RESERVED_ACTIONS: [&str; 3] = ["list", "get", "sync"];
 
-    fn mirror_request(resource_type: &str, action: &str) -> EvaluationRequest {
+    /// The subject the family's service resolves to.
+    const SERVICE: Uuid = Uuid::from_u128(0x5c);
+
+    fn the_service(
+        _hub: &ClientHub,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Uuid>> + Send + '_>> {
+        Box::pin(async { Some(SERVICE) })
+    }
+
+    static RESERVED: ServiceOnlyResources = ServiceOnlyResources {
+        kit: "authz-fixture",
+        what: "the fixture's resources",
+        prefix: "authz_fixture_reserved.",
+        actions: &RESERVED_ACTIONS,
+        subject: the_service,
+    };
+
+    static ALL_RESERVED: [&ServiceOnlyResources; 1] = [&RESERVED];
+
+    fn reserved() -> rules::testing::Reset {
+        rules::testing::hold(&ALL_RESERVED)
+    }
+
+    fn reserved_request(resource_type: &str, action: &str) -> EvaluationRequest {
         let mut r = request(resource_type);
         r.action.name = action.to_string();
         r
     }
 
-    /// The sync's call as the gateway sees it: the client's subject, with no
-    /// type (the gateway maps no subject-type claim) or typed as a service
-    /// (the client-credentials exchange).
-    fn from_the_sync(resource_type: &str, action: &str, typed: bool) -> EvaluationRequest {
-        let mut r = mirror_request(resource_type, action);
-        r.subject.id = SYNC;
+    /// The service's call as the gateway sees it: its subject, with no type
+    /// (the gateway maps no subject-type claim) or typed as a service (the
+    /// client-credentials exchange).
+    fn from_the_service(resource_type: &str, action: &str, typed: bool) -> EvaluationRequest {
+        let mut r = reserved_request(resource_type, action);
+        r.subject.id = SERVICE;
         r.subject.subject_type = typed.then(|| SERVICE_SUBJECT_TYPE.to_string());
         r
     }
 
-    /// Every mirror request, whoever makes it, takes the mirror path — the
-    /// first-party backstop included, because a person signed in to the portal
-    /// carries `*` too.
+    /// Every request for a reserved family, whoever makes it, takes that path
+    /// -- the first-party backstop included, because a person signed in to
+    /// the portal carries `*` too.
     #[test]
-    fn every_mirror_resource_takes_the_mirror_path_even_with_an_unrestricted_token() {
-        for resource_type in MIRROR_RESOURCES {
-            for action in MIRROR_ACTIONS {
-                let mut req = mirror_request(resource_type, action);
-                assert_eq!(Plan::for_request(&req), Plan::Mirror(TENANT));
+    fn every_reserved_resource_takes_its_path_even_with_an_unrestricted_token() {
+        let _held = reserved();
+        let plan = Plan::ServiceOnly {
+            tid: TENANT,
+            family: Reserved(&RESERVED),
+        };
+        for resource_type in RESERVED_RESOURCES {
+            for action in RESERVED_ACTIONS.into_iter().chain(["delete"]) {
+                let mut req = reserved_request(resource_type, action);
+                assert_eq!(Plan::for_request(&req), plan);
                 req.context.token_scopes = vec!["*".to_string()];
                 assert_eq!(
                     Plan::for_request(&req),
-                    Plan::Mirror(TENANT),
+                    plan,
                     "{resource_type}/{action} must not fall to the backstop"
                 );
             }
         }
     }
 
-    /// A person's sync, listing or read of the mirror is refused, whatever
-    /// they hold — even a subject id that happened to equal the sync's.
+    /// A person's request for a reserved family is refused, whatever they
+    /// hold -- even a subject id that happened to equal the service's.
     #[test]
-    fn a_person_is_refused_every_mirror_resource_and_action() {
-        for resource_type in MIRROR_RESOURCES {
-            for action in MIRROR_ACTIONS {
-                let mut req = mirror_request(resource_type, action);
+    fn a_person_is_refused_every_reserved_resource_and_action() {
+        for resource_type in RESERVED_RESOURCES {
+            for action in RESERVED_ACTIONS {
+                let mut req = reserved_request(resource_type, action);
                 req.context.token_scopes = vec!["*".to_string()];
-                assert!(!could_be_the_sync(&req));
+                assert!(!could_be_its_service(&req, &RESERVED));
                 assert_eq!(
-                    decide_mirror(&req, Some(SYNC)),
-                    MirrorDecision::Deny,
+                    decide_service_only(&req, &RESERVED, Some(SERVICE)),
+                    ServiceOnlyDecision::Deny,
                     "{resource_type}/{action}"
                 );
                 for person in ["user", "gts.cf.core.security.subject_user.v1~"] {
-                    req.subject.id = SYNC;
+                    req.subject.id = SERVICE;
                     req.subject.subject_type = Some(person.to_string());
                     assert_eq!(
-                        decide_mirror(&req, Some(SYNC)),
-                        MirrorDecision::Deny,
+                        decide_service_only(&req, &RESERVED, Some(SERVICE)),
+                        ServiceOnlyDecision::Deny,
                         "a {person} subject is a person, whatever its id"
                     );
                 }
@@ -2534,18 +2540,17 @@ mod tests {
         }
     }
 
-    /// The artifact sync, as its configured client, is allowed — with the
-    /// tenant clamp, not more.
+    /// The family's service is allowed -- with the tenant clamp, not more.
     #[test]
-    fn the_sync_identity_is_allowed_every_mirror_resource_and_action() {
-        for resource_type in MIRROR_RESOURCES {
-            for action in MIRROR_ACTIONS {
+    fn the_service_is_allowed_every_reserved_resource_and_action() {
+        for resource_type in RESERVED_RESOURCES {
+            for action in RESERVED_ACTIONS {
                 for typed in [false, true] {
-                    let req = from_the_sync(resource_type, action, typed);
-                    assert!(could_be_the_sync(&req));
+                    let req = from_the_service(resource_type, action, typed);
+                    assert!(could_be_its_service(&req, &RESERVED));
                     assert_eq!(
-                        decide_mirror(&req, Some(SYNC)),
-                        MirrorDecision::Clamp,
+                        decide_service_only(&req, &RESERVED, Some(SERVICE)),
+                        ServiceOnlyDecision::Clamp,
                         "{resource_type}/{action}, typed: {typed}"
                     );
                 }
@@ -2553,32 +2558,49 @@ mod tests {
         }
     }
 
-    /// Another service is not the sync, nobody is when no client is
-    /// configured, and an action the mirror did not have is refused to all.
+    /// Another service is not the family's, nobody is when none is
+    /// configured, and an action the family does not list is refused to all.
     #[test]
-    fn only_the_configured_client_and_a_known_action_pass() {
-        let mut other = from_the_sync("github_mirror.issue", "list", true);
+    fn only_the_configured_service_and_a_listed_action_pass() {
+        let mut other = from_the_service("authz_fixture_reserved.issue", "list", true);
         other.subject.id = Uuid::from_u128(0x0c1);
-        assert_eq!(decide_mirror(&other, Some(SYNC)), MirrorDecision::Deny);
+        assert_eq!(
+            decide_service_only(&other, &RESERVED, Some(SERVICE)),
+            ServiceOnlyDecision::Deny
+        );
 
-        let sync = from_the_sync("github_mirror.sync", "sync", true);
-        assert_eq!(decide_mirror(&sync, None), MirrorDecision::Deny);
+        let sync = from_the_service("authz_fixture_reserved.sync", "sync", true);
+        assert_eq!(
+            decide_service_only(&sync, &RESERVED, None),
+            ServiceOnlyDecision::Deny
+        );
 
-        let unknown = from_the_sync("github_mirror.repo", "delete", true);
-        assert!(!could_be_the_sync(&unknown));
-        assert_eq!(decide_mirror(&unknown, Some(SYNC)), MirrorDecision::Deny);
+        let unknown = from_the_service("authz_fixture_reserved.repo", "delete", true);
+        assert!(!could_be_its_service(&unknown, &RESERVED));
+        assert_eq!(
+            decide_service_only(&unknown, &RESERVED, Some(SERVICE)),
+            ServiceOnlyDecision::Deny
+        );
     }
 
-    /// Only the mirror's own family is caught: a Studio type whose name
-    /// mentions the mirror keeps the clamp.
+    /// Only the family is caught: a Studio type whose name mentions it keeps
+    /// the clamp, and with no family registered nothing is.
     #[test]
-    fn only_the_mirror_family_is_caught() {
-        for resource_type in STUDIO_RESOURCES {
-            assert!(!is_mirror_resource(resource_type));
+    fn only_a_registered_family_is_caught() {
+        {
+            let _held = reserved();
+            for resource_type in STUDIO_RESOURCES {
+                assert!(rules::service_only_for(resource_type).is_none());
+            }
+            assert!(rules::service_only_for("gts.cf.studio.authz_fixture_reserved.v1~").is_none());
+            assert_eq!(
+                Plan::for_request(&request("gts.cf.studio.authz_fixture_reserved.v1~")),
+                Plan::Clamp(TENANT)
+            );
         }
-        assert!(!is_mirror_resource("gts.cf.studio.github_mirror.v1~"));
+        let _none = rules::testing::hold(&[]);
         assert_eq!(
-            Plan::for_request(&request("gts.cf.studio.github_mirror.v1~")),
+            Plan::for_request(&reserved_request("authz_fixture_reserved.repo", "list")),
             Plan::Clamp(TENANT)
         );
     }

@@ -8,7 +8,8 @@
  *
  * It also lists every registered tab of every level, installed or not
  * (`tabs`), so a kit's page can draw a level's bar with the kit's tabs among
- * the shell's (#1099), and the IDE as refused (`refused`) where the
+ * the shell's (#1099) and the project frame can find the tab a kit claims a
+ * moment for (`landing`), and the IDE as refused (`refused`) where the
  * deployment opens it only in Construct Browser and this is another browser.
  *
  * Renders nothing; mounted once by the Layout.
@@ -16,8 +17,10 @@
 
 import { useEffect } from 'react';
 import { useDomainExtensions, useFrontX, FRONTX_SCREEN_DOMAIN } from '@gears-frontx/react';
-import type { AvailableScreens as Available, ShellTab } from '@constructor-studio/mfe-shared';
+import { REQUIRED_BROWSERS, type AvailableScreens as Available, type ScreenRefusal, type ShellTab } from '@constructor-studio/mfe-shared';
 import {
+  holdsOf,
+  landingOf,
   levelOf,
   placementOf,
   SCREEN_LEVELS,
@@ -38,6 +41,8 @@ export function shellTabs(screens: readonly StudioScreenExtension[]): ShellTab[]
     const route = screen.presentation?.route;
     if ((placement !== 'main' && placement !== 'settings') || !route) continue;
     const icon = screen.presentation.icon;
+    const landing = landingOf(screen);
+    const holds = holdsOf(screen);
     tabs.push({
       level: levelOf(screen),
       route,
@@ -48,6 +53,10 @@ export function shellTabs(screens: readonly StudioScreenExtension[]): ShellTab[]
       kit: screen.presentation.kit ?? null,
       modelTab: modelNameOf(screen),
       entry: String(screen.entry),
+      // Where a project frame lands, claimed by the kit whose tab it is: absent from most.
+      ...(landing.length > 0 ? { landing } : {}),
+      // What a project's status names this tab by, beyond its own name: absent from most.
+      ...(holds.length > 0 ? { holds } : {}),
     });
   }
   const level = (tab: ShellTab) => (SCREEN_LEVELS as readonly string[]).indexOf(tab.level);
@@ -71,6 +80,18 @@ export function typesDeclared(screens: readonly StudioScreenExtension[]): string
 }
 
 /**
+ * Why a screen may not be opened from this browser, or null: a screen that
+ * asks for Construct Browser (`presentation.requiresBrowser`, the kit's word
+ * in its manifest) where the deployment opens an editor only there and this
+ * is another browser.
+ */
+export function browserRefusal(screen: StudioScreenExtension, constructRefused: boolean): ScreenRefusal | null {
+  const required: unknown = screen.presentation?.requiresBrowser;
+  if (required !== 'construct' || !constructRefused) return null;
+  return REQUIRED_BROWSERS[required];
+}
+
+/**
  * What the shell publishes for these screens, installed kits and installed
  * domain types (`null`: unknown). `types` lists only the declared types
  * (`typesDeclared`) that are installed.
@@ -79,24 +100,25 @@ export function availableScreens(
   screens: readonly StudioScreenExtension[],
   installed: ReadonlySet<string> | null,
   types: ReadonlySet<string> | null = null,
-  ideRefused = false
+  constructRefused = false
 ): Available {
   const routes = new Set<string>();
+  const refused: Record<string, ScreenRefusal> = {};
   for (const screen of screens) {
     const route = screen.presentation?.route;
-    if (route && screenShows(screen, installed, types)) routes.add(route);
+    if (!route || !screenShows(screen, installed, types)) continue;
+    routes.add(route);
+    const why = browserRefusal(screen, constructRefused);
+    if (why) refused[route] = why;
   }
   return {
     routes: [...routes].sort(),
     kits: installed ? [...installed].sort() : null,
     tabs: shellTabs(screens),
     types: types ? typesDeclared(screens).filter((t) => types.has(t)) : null,
-    ...(ideRefused ? { refused: { [IDE_ROUTE]: 'construct_browser' as const } } : {}),
+    ...(Object.keys(refused).length > 0 ? { refused } : {}),
   };
 }
-
-/** The IDE's screen (space-mfe), refused where this browser may not open an IDE. */
-export const IDE_ROUTE = '/space';
 
 export const AvailableScreens: React.FC = () => {
   const app = useFrontX();
@@ -106,10 +128,15 @@ export const AvailableScreens: React.FC = () => {
   useDomainModelInvalidation();
   // Read only where some screen declares a type it needs (ADR-0071 §5).
   const types = useInstalledTypes(typesDeclared(screens).length > 0);
-  // The deployment opens an IDE only in Construct Browser and this is another one.
+  // The deployment opens an editor only in Construct Browser and this is another one.
   const value = availableScreens(screens, installed, types, ideRefusedHere());
   // Published by content: a new array of the same screens is not news.
-  const tabsKey = (value.tabs ?? []).map((tab) => `${tab.level}:${tab.route}:${tab.label}:${tab.order}`).join('\n');
+  const tabsKey = (value.tabs ?? [])
+    .map(
+      (tab) =>
+        `${tab.level}:${tab.route}:${tab.label}:${tab.order}:${tab.landing?.join(',') ?? ''}:${tab.holds?.join(',') ?? ''}`
+    )
+    .join('\n');
   const key = `${value.routes.join('\n')}|${value.kits?.join('\n') ?? '?'}|${value.types?.join('\n') ?? '?'}|${tabsKey}|${JSON.stringify(value.refused ?? {})}`;
   useEffect(() => {
     publishAvailableScreens(app, value);

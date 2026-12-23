@@ -15,6 +15,7 @@ use super::{EnvironmentService, Refusal, Result};
 use crate::model::{BindingList, DeploymentList};
 use crate::research_envs::{self, Merge};
 use crate::{BINDINGS_METADATA_TYPE, DEPLOYMENTS_METADATA_TYPE};
+use studio_kit_ports::reach::Reached;
 
 /// How many of a project's builds are read for the environments they went
 /// to.
@@ -25,20 +26,21 @@ impl EnvironmentService {
     /// `apply` false only says what would be merged.
     pub async fn merge_research_environments(
         &self,
-        org: Uuid,
+        organization: &Reached,
         project: Uuid,
         apply: bool,
     ) -> Result<Vec<Merge>> {
-        let ctx = self.service(org)?;
+        let org = organization.tenant();
+        let ctx = organization.acting();
         let (row, _) = self
             .store
-            .read::<BindingList>(&ctx, project, BINDINGS_METADATA_TYPE)
+            .load::<BindingList>(organization, project, BINDINGS_METADATA_TYPE)
             .await?;
         // Nothing to merge even if nothing had history: done, with one read.
         if research_envs::plan(&row.environments, &HashSet::new()).is_empty() {
             return Ok(Vec::new());
         }
-        let Some(lived) = self.with_history(&ctx, org, project, &row).await? else {
+        let Some(lived) = self.with_history(ctx, org, project, &row).await? else {
             return Ok(Vec::new());
         };
         if !apply {
@@ -47,7 +49,7 @@ impl EnvironmentService {
         let merges = self
             .store
             .update::<BindingList, Vec<Merge>, Refusal>(
-                &ctx,
+                organization,
                 project,
                 BINDINGS_METADATA_TYPE,
                 |row| {
@@ -154,9 +156,14 @@ impl studio_kit_ports::records::TenantMover for ResearchMerges {
         if tenant == org {
             return Ok(());
         }
+        // The sweep's context is the gear's own in the organization, made by
+        // the core; the rows are kept on the core's proof of it.
+        let organization = studio_kit_ports::reach::reach(&self.service.hub, ctx, org)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         let merges = self
             .service
-            .merge_research_environments(org, tenant, true)
+            .merge_research_environments(&organization, tenant, true)
             .await
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
         for m in merges {

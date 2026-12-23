@@ -1,0 +1,39 @@
+# This micro-frontend's passport: everything a tool that assembles a product
+# from FrontX packages (Gearbox, Constructor Studio) needs to know about it, in
+# one file. It restates what package.json and mfe.json say, and those tools
+# check that they agree, so keep them in step when either changes.
+#
+# The `project-git` kit's (Git collaboration, ADR-0071 step 5) project
+# sections, Activity and Artifacts (which came from projects-mfe), and its
+# widgets on the project's Overview, in the kit's folder
+# (`kits/project-git/mfe`). The Timeline, the `project-lifecycle` kit's, is
+# that kit's own MFE's (`kits/project-lifecycle/mfe`).
+gdl_version = "1.5"
+
+mfe(
+    name = "@constructor-studio/activity-mfe",
+    version = "0.2.0-alpha.0",
+
+    # The backend gears its screens call, by gear id: Artifacts reads the
+    # project's name and config (account-management), its own documents and
+    # uploads them (studio-documents), resolves a source's connection
+    # (studio-connector), and follows a sync's runs (studio-events,
+    # studio-tasks).
+    requires = [
+        "account-management",
+        "studio-artifact-ingest",
+        "studio-connector",
+        "studio-documents",
+        "studio-events",
+        "studio-tasks",
+    ],
+
+    screens = ["Activity", "Artifacts"],
+    mounts = ["/projects/activity", "/projects/artifacts"],
+
+    frontx = "0.2.0-alpha.15",
+
+    roles = [],
+
+    preview = ["/projects/activity", "/projects/artifacts"],
+)

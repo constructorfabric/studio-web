@@ -1,0 +1,21 @@
+# Studio Components Catalogue: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/components_catalog/mod.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the module of
+# the Components kit's own crate, components-kit (#1201); `attr` names the
+# file the attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Components Catalogue",
+    description = "A connector to crates.io that catalogues \"our gears\".",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "components-kit",
+        lib = "components_kit",
+        path = "../..",
+        attr = "src/components_catalog/mod.rs",
+    ),
+    docs = docs(design = "../../../../../docs/design/studio-components-catalog.md"),
+)

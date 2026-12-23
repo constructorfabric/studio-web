@@ -1,0 +1,294 @@
+{
+  "manifest_version": "1",
+  "slug": "components",
+  "version": "0.1.0",
+  "icon": "lucide:package",
+  "name": "Catalogue",
+  "description": "The platform's and the organization's component catalogue and registry, their gear repositories and publication requests.",
+  "publisher": "Constructor Fabric",
+  "category": "product",
+  "levels": [
+    "organization",
+    "project"
+  ],
+  "screens": [
+    {
+      "kind": "tab",
+      "level": "platform",
+      "label": "Components",
+      "route": "/platform/components",
+      "mfe": "components-mfe"
+    },
+    {
+      "kind": "tab",
+      "level": "platform",
+      "label": "Repositories",
+      "route": "/platform/repositories",
+      "mfe": "components-mfe"
+    },
+    {
+      "kind": "tab",
+      "level": "platform",
+      "label": "Publication requests",
+      "route": "/platform/publication-requests",
+      "mfe": "components-mfe"
+    },
+    {
+      "kind": "tab",
+      "level": "organization",
+      "label": "Components",
+      "route": "/components",
+      "mfe": "components-mfe"
+    }
+  ],
+  "model": {
+    "types": [
+      {
+        "name": "approval-request",
+        "id": "approval-request",
+        "label": "Approval Request",
+        "description": "A routed request for an explicit approval decision on a candidate change, gate, release, risk acceptance or lifecycle transition.",
+        "entity": {
+          "id": "approval-request",
+          "bucket": "collaboration",
+          "name": "Approval Request",
+          "kind": "requested decision",
+          "description": "A routed request for an explicit approval decision on a candidate change, gate, release, risk acceptance or lifecycle transition.",
+          "meta": {
+            "relationship": "human-loop",
+            "priority": "P1",
+            "level": 2,
+            "badge": "",
+            "note": "Routes an approval decision, separate from the recorded Approval; accepted 2026-08-03.",
+            "badge-style": "neutral",
+            "profiles": [
+              "CTO",
+              "PdM",
+              "Arch",
+              "Sec",
+              "GRC"
+            ]
+          },
+          "properties": [
+            {
+              "name": "id",
+              "type": "EntityId",
+              "required": true,
+              "description": "",
+              "relationLabel": "",
+              "override": true
+            },
+            {
+              "name": "subject_ref",
+              "type": "EntityRef",
+              "required": true,
+              "description": "",
+              "relationLabel": ""
+            },
+            {
+              "name": "gate_ref",
+              "type": "EntityId?",
+              "description": "",
+              "relationLabel": ""
+            },
+            {
+              "name": "requester_ref",
+              "type": "ActorRef",
+              "required": true,
+              "description": "",
+              "relationLabel": ""
+            },
+            {
+              "name": "approver_refs",
+              "type": "ActorRef[]",
+              "required": true,
+              "description": "",
+              "relationLabel": ""
+            },
+            {
+              "name": "status",
+              "type": "requested | approved | rejected | expired | withdrawn",
+              "required": true,
+              "description": "",
+              "relationLabel": ""
+            },
+            {
+              "name": "due_at",
+              "type": "timestamp?",
+              "description": "",
+              "relationLabel": ""
+            },
+            {
+              "name": "created_at",
+              "type": "timestamp",
+              "required": true,
+              "description": "",
+              "relationLabel": ""
+            },
+            {
+              "name": "collects_decisions",
+              "type": "Approval",
+              "description": "",
+              "relation": "approval",
+              "relationType": "composes",
+              "relationLabel": "collects decisions",
+              "required": false,
+              "extends": "link"
+            }
+          ],
+          "methods": [
+            {
+              "name": "approve",
+              "description": "",
+              "input": "actor, reason?",
+              "result": "Approval"
+            },
+            {
+              "name": "reject",
+              "description": "",
+              "input": "actor, reason",
+              "result": "Approval"
+            },
+            {
+              "name": "withdraw",
+              "description": "",
+              "input": "actor, reason?",
+              "result": "void"
+            },
+            {
+              "name": "list_decisions",
+              "description": "",
+              "input": "",
+              "result": "Approval[]"
+            }
+          ],
+          "examples": [
+            "Release approval request",
+            "Production change approval request",
+            "Risk acceptance request",
+            "Tool authorization request"
+          ],
+          "layer": "product",
+          "abstract": false,
+          "extends": "managed-object"
+        }
+      }
+    ],
+    "properties": [
+      {
+        "on": "organization",
+        "property": {
+          "name": "gears",
+          "type": "gear",
+          "relation": "gear",
+          "extends": "edge",
+          "relationType": "shows",
+          "relationLabel": "Components",
+          "description": "A tab of the organization: what it shows."
+        }
+      }
+    ]
+  },
+  "permissions": {
+    "reads": [
+      "GET /studio-components-catalog/v1/components",
+      "GET /studio-components-catalog/v1/components/{name}/docs",
+      "GET /studio-components-catalog/v1/profiles",
+      "GET /studio-components-catalog/v1/versions",
+      "GET /studio-components-catalog/v1/component-values",
+      "GET /studio-components-catalog/v1/component-history",
+      "GET /studio-components-catalog/v1/field-schemas",
+      "GET /studio-components-catalog/v1/sources",
+      "GET /studio-components-catalog/v1/platform/sources",
+      "GET /studio-components-catalog/v1/platform/pins",
+      "GET /studio-components-catalog/v1/platform/publication-requests",
+      "GET /studio-components-catalog/v1/platform/curators",
+      "GET /studio-components-catalog/v1/publications",
+      "GET /studio-components-catalog/v1/registry",
+      "GET /studio-components-catalog/v1/registry/{name}",
+      "GET /studio-components-catalog/v1/registry/{name}/readiness",
+      "POST /studio-components-catalog/v1/registry/{name}/suggest",
+      "GET /studio-components-catalog/v1/registry/projects",
+      "GET /studio-components-catalog/v1/registry/excluded-projects",
+      "GET /studio-components-catalog/v1/registry/gear-repository",
+      "GET /studio-tasks/v1/runs/{id}",
+      "GET /studio-kits/v1/catalog",
+      "GET /studio-product/v1/gearbox",
+      "GET /studio-product/v1/projects/{project_id}/product",
+      "GET /studio-connector/v1/connections",
+      "POST /studio-connector/v1/connections/{id}/test",
+      "GET /studio-user/v1/me",
+      "GET /studio-user/v1/me/colleagues",
+      "GET /studio-user/v1/organizations/{org_id}/members",
+      "GET /studio-documents/v1/workspaces/{workspace_id}/capabilities",
+      "GET /studio-documents/v1/project-domain-model",
+      "GET /studio-documents/v1/project-domain-model/glossary",
+      "GET /studio-spec-mapping/v1/plan",
+      "GET /studio-spec-mapping/v1/capabilities",
+      "POST /studio-spec-mapping/v1/conformance"
+    ],
+    "writes": [
+      "POST /studio-components-catalog/v1/sync",
+      "POST /studio-components-catalog/v1/platform/sync",
+      "POST /studio-components-catalog/v1/project-catalogue/sync",
+      "PUT /studio-components-catalog/v1/sources",
+      "PUT /studio-components-catalog/v1/platform/sources",
+      "PUT /studio-components-catalog/v1/platform/pins",
+      "PUT /studio-components-catalog/v1/platform/curators",
+      "POST /studio-components-catalog/v1/platform/publication-requests/{name}/decisions",
+      "POST /studio-components-catalog/v1/publications",
+      "POST /studio-components-catalog/v1/publications/{id}/decisions",
+      "POST /studio-components-catalog/v1/components/{name}/profile",
+      "POST /studio-components-catalog/v1/registry/{name}/decisions",
+      "POST /studio-components-catalog/v1/registry/{name}/declare",
+      "PUT /studio-components-catalog/v1/registry/excluded-projects",
+      "PUT /studio-components-catalog/v1/registry/gear-repository",
+      "DELETE /studio-components-catalog/v1/registry/gear-repository",
+      "POST /studio-components-catalog/v1/registry/gear-repository/create",
+      "POST /studio-components-catalog/v1/registry/scaffold"
+    ]
+  },
+  "gears": [
+    {
+      "gear": "studio-components-catalog",
+      "types": [
+        "gear",
+        "gear-version",
+        "gear-profile",
+        "catalog-kit",
+        "frontx-package",
+        "catalog-service",
+        "component-field-schema",
+        "component-snapshot",
+        "roadmap-item",
+        "catalog-source",
+        "registry-entry",
+        "registry-occurrence",
+        "registry-read",
+        "registry-settings",
+        "registry-decision",
+        "approval-request"
+      ],
+      "routes": [
+        "POST /studio-components-catalog/v1/sync",
+        "POST /studio-components-catalog/v1/platform/sync",
+        "POST /studio-components-catalog/v1/project-catalogue/sync",
+        "PUT /studio-components-catalog/v1/sources",
+        "PUT /studio-components-catalog/v1/platform/sources",
+        "PUT /studio-components-catalog/v1/platform/pins",
+        "PUT /studio-components-catalog/v1/platform/curators",
+        "POST /studio-components-catalog/v1/platform/publication-requests/{name}/decisions",
+        "POST /studio-components-catalog/v1/publications",
+        "POST /studio-components-catalog/v1/publications/{id}/decisions",
+        "POST /studio-components-catalog/v1/components/{name}/profile",
+        "POST /studio-components-catalog/v1/registry/{name}/decisions",
+        "POST /studio-components-catalog/v1/registry/{name}/declare",
+        "PUT /studio-components-catalog/v1/registry/excluded-projects",
+        "PUT /studio-components-catalog/v1/registry/gear-repository",
+        "DELETE /studio-components-catalog/v1/registry/gear-repository",
+        "POST /studio-components-catalog/v1/registry/gear-repository/create",
+        "POST /studio-components-catalog/v1/registry/scaffold"
+      ]
+    }
+  ]
+}

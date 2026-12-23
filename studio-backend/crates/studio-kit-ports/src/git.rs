@@ -11,6 +11,8 @@ use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use crate::reach::Reached;
+
 /// The connections of every tenant, as a caller may use them.
 #[async_trait]
 pub trait GitConnections: Send + Sync + 'static {
@@ -61,16 +63,27 @@ pub struct GitSpace {
 }
 
 /// The organizations' Git spaces, published by the core's studio-connector.
-/// A kit writes into another organization's space only as Studio, after its
-/// own rules decided (a vendor's share version copied into the company's
-/// space, ADR-0086).
+/// A kit writes into an organization's space only as Studio, after its own
+/// rules decided (a vendor's share version copied into the company's space,
+/// ADR-0086).
+///
+/// Bounded by a proof: a space is answered where `reached`'s subject reaches
+/// its organization ([`Reached::tenant`] is `org`), or where the proof is of
+/// a vendor organization (ADR-0073 Amendment 4), whose shares go to another
+/// organization's space. Anywhere else there is no space to answer.
 #[async_trait]
 pub trait GitSpaces: Send + Sync + 'static {
-    /// Organization `org`'s Git space; `None` while it has none ready.
-    async fn space_of(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>>;
+    /// Organization `org`'s Git space; `None` while it has none ready, or
+    /// when `reached` does not admit it.
+    async fn space_of(&self, reached: &Reached, org: Uuid) -> anyhow::Result<Option<GitSpace>>;
 
-    /// The space's connection, opened as Studio.
-    async fn open_space(&self, org: Uuid) -> anyhow::Result<Box<dyn GitConnection>>;
+    /// The space's connection, opened as Studio; refused when `reached` does
+    /// not admit it.
+    async fn open_space(
+        &self,
+        reached: &Reached,
+        org: Uuid,
+    ) -> anyhow::Result<Box<dyn GitConnection>>;
 }
 
 /// Why a source goes upstream without a token. Moved from the core
@@ -166,10 +179,6 @@ pub trait ProjectRemotes: Send + Sync + 'static {
     /// The organization `tenant` is, or hangs under, read as the caller.
     async fn organization_of(&self, ctx: &SecurityContext, tenant: Uuid) -> Option<Uuid>;
 
-    /// The caller acting in the organization of `tenant`: what a connection
-    /// token of that organization is read as.
-    async fn in_org_of(&self, ctx: &SecurityContext, tenant: Uuid) -> SecurityContext;
-
     /// Bring the branch list of this server's checkout of the project's
     /// source `full_path` up to the host's heads, fetching with `token` (as
     /// user `oauth2`). `Ok(None)` when the source was never synced here.
@@ -203,6 +212,7 @@ pub struct Pushed {
 /// `inventory::submit! { studio_kit_ports::git::PushListener { … } }`. Heard
 /// only while `gear` starts in this deployment, after the push succeeded,
 /// best effort: a listener logs what it could not do.
+#[allow(clippy::type_complexity)] // the signature is the port: one place, read once
 pub struct PushListener {
     /// The listening gear's name; a switched-off gear hears nothing.
     pub gear: &'static str,

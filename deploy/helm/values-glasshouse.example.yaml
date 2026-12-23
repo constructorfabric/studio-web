@@ -55,9 +55,11 @@ backend:
     # target `glasshouse`): the Rust toolchain, Node 24 + pnpm for the shell
     # and agents (Constructor Learn; Theia stays on Node 22), and
     # scripts/glasshouse/gear-demo-ship and studio-session-api.
-    # Empty tag = backend.image.tag.
+    # Empty tag = backend.image.tag. A cluster that admits only its own
+    # registry names its ghcr.io proxy instead, e.g.
+    # registry.example.com/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-theia-rust.
     image:
-      repository: harbor.constr.dev/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-theia-rust
+      repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia-rust
       tag: ""
     prepull:
       enabled: true
@@ -92,11 +94,13 @@ backend:
       CARGO_NET_OFFLINE: "true"
       # Learn (learn-demo.md): pnpm's store is /workspace/.pnpm-store by
       # default (GLASSHOUSE_PNPM_STORE_DIR). `pnpm install` in a session needs
-      # egress to nexus.constr.dev and registry.npmjs.org (a toFQDNs policy,
-      # as for crates.io above). Nexus answers our network anonymously; a
-      # token, if ever needed, is referenced from ~/.npmrc at session start.
-      # It would sit here in plain text (extraEnv is expanded into the
-      # backend's config), so leave it out unless Nexus starts refusing.
+      # egress to the company's npm mirror (e.g. npm-mirror.example.com) and
+      # registry.npmjs.org (a toFQDNs policy, as for crates.io above). The
+      # mirror answers the company network anonymously; a token, if ever
+      # needed, is referenced from ~/.npmrc at session start, for the registry
+      # GLASSHOUSE_NPM_REGISTRY names. It would sit here in plain text
+      # (extraEnv is expanded into the backend's config), so leave it out
+      # unless the mirror starts refusing.
       # GLASSHOUSE_NPM_TOKEN: ""
   fileStorage:
     enabled: false

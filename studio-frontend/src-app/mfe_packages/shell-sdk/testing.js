@@ -79,3 +79,37 @@ export function createMfeBridgeFixture(options) {
 export function mfeContextValue(bridge, extensionId = 'test-extension') {
   return { bridge, extensionId, domainId: bridge.extDomainId };
 }
+
+/* global EventTarget, Event, URL -- jsdom's, or Node's own */
+
+/**
+ * An iframe as the editor's bridge sees it, without a browser: an event target
+ * with a window to post to, inside a portal window that is an event target too.
+ * `answersInit` makes the IDE inside reply to `studio.init`, as the real one does.
+ * @param {string} src
+ * @param {() => boolean} [answersInit]
+ * @returns {import('./testing').StubFrame}
+ */
+export function stubFrame(src, answersInit = () => false) {
+  const portal = new EventTarget();
+  const content = { postMessage: vi.fn() };
+  const frame = Object.assign(new EventTarget(), {
+    src,
+    contentWindow: content,
+    ownerDocument: { defaultView: portal },
+  });
+
+  /** What the IDE's page posts to the portal; `source` and `origin` are the sender's. */
+  const answer = (data, { source = content, origin = new URL(src).origin } = {}) => {
+    const event = new Event('message');
+    Object.defineProperties(event, { data: { value: data }, origin: { value: origin }, source: { value: source } });
+    portal.dispatchEvent(event);
+  };
+  content.postMessage.mockImplementation((message) => {
+    if (message.type === 'studio.init' && answersInit()) answer({ type: 'studio.status', dirty: 0 });
+  });
+  const load = () => void frame.dispatchEvent(new Event('load'));
+  const sent = () => content.postMessage.mock.calls.map(([message]) => message);
+  const types = () => sent().map((message) => message.type);
+  return { frame, content, answer, load, sent, types };
+}

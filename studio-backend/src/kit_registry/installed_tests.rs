@@ -1,8 +1,65 @@
+//! The installer's layers on fake kits (`kit_registry::testing`): the
+//! standard set and [`LAB`], an opt-in kit that brings no model.
+
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use super::*;
 use crate::kit_registry::service::{BUILTIN_VERSION, builtin_catalogue, official_catalogue};
+use crate::kit_registry::testing::{
+    BOARD, DEAL, DOCS, FakeKitSet, GUARD, KitSetReset, NOTES, SHARED, SHELF_ONE, SHELF_TWO,
+    use_kit_set,
+};
+
+/// An opt-in built-in kit that brings no model: the Studio edition lists it
+/// as optional, so an organization, one of its projects or the platform
+/// installs it, and nobody has it by default.
+const LAB: &str = "fx-lab";
+
+const LAB_JSON: &str = r#"{
+  "manifest_version": "1",
+  "slug": "fx-lab",
+  "version": "0.1.0",
+  "name": "Lab",
+  "description": "A fixture kit somebody asks for: it brings no model.",
+  "publisher": "Fixture",
+  "levels": ["organization", "project"]
+}"#;
+
+/// The standard Studio edition with [`LAB`] among its options.
+const STUDIO_WITH_LAB: &str = r#"{
+  "edition": "studio",
+  "kits": {
+    "required": [],
+    "default": ["fx-notes", "fx-board", "fx-shared", "fx-guard", "fx-docs"],
+    "optional": ["fx-tools", "fx-deal", "fx-lab"]
+  }
+}"#;
+
+/// The standard fake kits and [`LAB`].
+static KITS: LazyLock<FakeKitSet> = LazyLock::new(|| {
+    let standard = FakeKitSet::standard();
+    let mut manifests: Vec<&'static str> = standard.index.iter().map(|(_, body)| *body).collect();
+    manifests.push(LAB_JSON);
+    let editions: Vec<(&'static str, &'static str)> = standard
+        .editions
+        .iter()
+        .map(|&(edition, body)| {
+            if edition == crate::composition::EDITION_STUDIO {
+                (edition, STUDIO_WITH_LAB)
+            } else {
+                (edition, body)
+            }
+        })
+        .collect();
+    FakeKitSet::new(&manifests, &standard.gears, &editions)
+        .with_official(standard.official, standard.official_copies)
+});
+
+/// [`KITS`] in place of the built-in kits until the answer is dropped.
+fn kits() -> KitSetReset {
+    use_kit_set(&KITS)
+}
 
 const ORG: Uuid = Uuid::from_u128(0xc31d);
 const PROJECT: Uuid = Uuid::from_u128(0x9a0e);
@@ -123,33 +180,13 @@ fn kit(slug: &str, version: &str, kind: &'static str, at: Option<&str>) -> Insta
 
 #[tokio::test]
 async fn every_builtin_kit_is_a_base_kit_until_the_platform_removes_it() {
+    let _kits = kits();
     let (installer, _) = installer();
     let member = caller(MEMBER, ORG);
     let installed = installer.installed(&member, ORG).await.unwrap();
     assert_eq!(installed.organization_id, ORG);
-    assert_eq!(
-        slugs(&installed.base),
-        [
-            "assistant",
-            "audit",
-            "components",
-            "delivery",
-            "dependency-map",
-            "gitea",
-            "ide",
-            "insight",
-            "org-costs",
-            "org-reports",
-            "project-domain-model",
-            "project-git",
-            "project-lifecycle",
-            "project-product",
-            "project-specs",
-            "project-tests",
-            "spec-mapping",
-            "studio-api-docs"
-        ]
-    );
+    // The edition's default kits, sorted; not its options.
+    assert_eq!(slugs(&installed.base), [BOARD, DOCS, GUARD, NOTES, SHARED]);
     assert!(
         installed
             .base
@@ -159,39 +196,35 @@ async fn every_builtin_kit_is_a_base_kit_until_the_platform_removes_it() {
     assert!(installed.organization.is_empty());
     assert_eq!(installed.effective, installed.base);
 
+    // A base kit no other kit requires.
     let admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
-    installer
-        .uninstall_base(&admin, "project-tests")
-        .await
-        .unwrap();
+    installer.uninstall_base(&admin, SHARED).await.unwrap();
     let installed = installer.installed(&member, ORG).await.unwrap();
-    assert!(!slugs(&installed.effective).contains(&"project-tests"));
+    assert!(!slugs(&installed.effective).contains(&SHARED));
     // Removed means removed: a second removal finds nothing.
     assert!(matches!(
-        installer.uninstall_base(&admin, "project-tests").await,
+        installer.uninstall_base(&admin, SHARED).await,
         Err(Refusal::NotFound(..))
     ));
     // And installing it again brings it back, now recorded.
-    let back = installer
-        .install_base(&admin, "project-tests", None)
-        .await
-        .unwrap();
+    let back = installer.install_base(&admin, SHARED, None).await.unwrap();
     assert_eq!(back.kind, KIND_BASE);
     assert!(!back.by_default);
     let installed = installer.installed(&member, ORG).await.unwrap();
-    let tests = installed
+    let shared = installed
         .base
         .iter()
-        .find(|k| k.kit_slug == "project-tests")
+        .find(|k| k.kit_slug == SHARED)
         .unwrap();
     assert_eq!(
-        tests.installed_by.as_deref(),
+        shared.installed_by.as_deref(),
         Some(&*PLATFORM_ADMIN.to_string())
     );
 }
 
 #[tokio::test]
 async fn a_project_reads_its_organization_s_kits() {
+    let _kits = kits();
     let (installer, _) = installer();
     let installed = installer
         .installed(&caller(MEMBER, PROJECT), PROJECT)
@@ -202,22 +235,26 @@ async fn a_project_reads_its_organization_s_kits() {
 
 #[tokio::test]
 async fn only_a_platform_administrator_changes_the_base_kits() {
+    let _kits = kits();
     let (installer, store) = installer();
     for who in [caller(ORG_ADMIN, ORG), caller(MEMBER, ORG)] {
         assert!(matches!(
-            installer.install_base(&who, "sdlc", None).await,
+            installer.install_base(&who, SHELF_ONE, None).await,
             Err(Refusal::Forbidden(PLATFORM_ADMIN_REQUIRED))
         ));
         assert!(matches!(
-            installer.uninstall_base(&who, "project-tests").await,
+            installer.uninstall_base(&who, SHARED).await,
             Err(Refusal::Forbidden(PLATFORM_ADMIN_REQUIRED))
         ));
     }
     assert!(store.docs.lock().unwrap().is_empty(), "a refusal wrote");
     let admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
-    let sdlc = installer.install_base(&admin, "sdlc", None).await.unwrap();
-    assert_eq!(sdlc.version, official_catalogue()[0].default_version);
-    assert_eq!(sdlc.shelf, "official");
+    let official = installer
+        .install_base(&admin, SHELF_ONE, None)
+        .await
+        .unwrap();
+    assert_eq!(official.version, official_catalogue()[0].default_version);
+    assert_eq!(official.shelf, "official");
 }
 
 #[derive(Default)]
@@ -241,21 +278,22 @@ impl crate::audit::AuditRecorder for Audited {
 #[tokio::test]
 async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
     use studio_kit_ports::audit::Outcome;
+    let _kits = kits();
     let (installer, _) = installer();
     let audited = Arc::new(Audited::default());
     let installer = installer.with_audit(crate::audit::Audit::fixed(audited.clone()));
     assert!(
         installer
-            .install_for_organization(&caller(MEMBER, ORG), ORG, "sdlc", None)
+            .install_for_organization(&caller(MEMBER, ORG), ORG, SHELF_ONE, None)
             .await
             .is_err()
     );
     installer
-        .install_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete", Some("v1.0.0"))
+        .install_for_organization(&caller(ORG_ADMIN, ORG), ORG, SHELF_TWO, Some("v1.0.0"))
         .await
         .unwrap();
     installer
-        .uninstall_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete")
+        .uninstall_for_organization(&caller(ORG_ADMIN, ORG), ORG, SHELF_TWO)
         .await
         .unwrap();
     let events = audited.0.lock().unwrap().clone();
@@ -279,7 +317,7 @@ async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
             )
         })
         .collect();
-    let compete = || Some("compete".to_owned());
+    let shelf_two = || Some(SHELF_TWO.to_owned());
     assert_eq!(
         seen,
         vec![
@@ -288,7 +326,7 @@ async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
                 ORG,
                 "kit.installed".to_owned(),
                 Outcome::Attempted,
-                compete(),
+                shelf_two(),
                 serde_json::json!({ "version": "v1.0.0" })
             ),
             (
@@ -296,7 +334,7 @@ async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
                 ORG,
                 "kit.installed".to_owned(),
                 Outcome::Done,
-                compete(),
+                shelf_two(),
                 serde_json::json!({ "version": "v1.0.0" })
             ),
             (
@@ -304,7 +342,7 @@ async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
                 ORG,
                 "kit.uninstalled".to_owned(),
                 Outcome::Attempted,
-                compete(),
+                shelf_two(),
                 serde_json::json!({ "version": null })
             ),
             (
@@ -312,7 +350,7 @@ async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
                 ORG,
                 "kit.uninstalled".to_owned(),
                 Outcome::Done,
-                compete(),
+                shelf_two(),
                 serde_json::json!({ "version": null })
             ),
         ]
@@ -325,12 +363,13 @@ async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
 #[tokio::test]
 async fn a_kit_change_refused_after_its_attempt_says_so() {
     use studio_kit_ports::audit::Outcome;
+    let _kits = kits();
     let (installer, _) = installer();
     let audited = Arc::new(Audited::default());
     let installer = installer.with_audit(crate::audit::Audit::fixed(audited.clone()));
     assert!(matches!(
         installer
-            .uninstall_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete")
+            .uninstall_for_organization(&caller(ORG_ADMIN, ORG), ORG, SHELF_TWO)
             .await,
         Err(Refusal::NotFound(..))
     ));
@@ -360,10 +399,11 @@ impl crate::audit::AuditRecorder for Down {
 /// is refused and changes nothing; without it the change goes on.
 #[tokio::test]
 async fn a_kit_change_the_guaranteed_audit_cannot_keep_is_refused() {
+    let _kits = kits();
     let (kits, store) = installer();
     let guarded = kits.with_audit(crate::audit::Audit::fixed(Arc::new(Down)).guaranteed(true));
     let refused = guarded
-        .install_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete", None)
+        .install_for_organization(&caller(ORG_ADMIN, ORG), ORG, SHELF_TWO, None)
         .await;
     let Err(Refusal::AuditUnavailable(unavailable)) = refused else {
         panic!("not refused for the audit");
@@ -375,7 +415,7 @@ async fn a_kit_change_the_guaranteed_audit_cannot_keep_is_refused() {
 
     let (kits, store) = installer();
     let open = kits.with_audit(crate::audit::Audit::fixed(Arc::new(Down)).guaranteed(false));
-    open.install_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete", None)
+    open.install_for_organization(&caller(ORG_ADMIN, ORG), ORG, SHELF_TWO, None)
         .await
         .unwrap();
     assert!(!store.docs.lock().unwrap().is_empty(), "installed");
@@ -383,10 +423,11 @@ async fn a_kit_change_the_guaranteed_audit_cannot_keep_is_refused() {
 
 #[tokio::test]
 async fn only_an_organization_administrator_changes_its_kits() {
+    let _kits = kits();
     let (installer, store) = installer();
     assert!(matches!(
         installer
-            .install_for_organization(&caller(MEMBER, ORG), ORG, "sdlc", None)
+            .install_for_organization(&caller(MEMBER, ORG), ORG, SHELF_ONE, None)
             .await,
         Err(Refusal::Forbidden(KIT_ADMIN_REQUIRED))
     ));
@@ -394,124 +435,132 @@ async fn only_an_organization_administrator_changes_its_kits() {
     let other = Uuid::from_u128(0x07e7);
     assert!(matches!(
         installer
-            .install_for_organization(&caller(ORG_ADMIN, other), other, "sdlc", None)
+            .install_for_organization(&caller(ORG_ADMIN, other), other, SHELF_ONE, None)
             .await,
         Err(Refusal::Forbidden(KIT_ADMIN_REQUIRED))
     ));
     assert!(store.docs.lock().unwrap().is_empty(), "a refusal wrote");
 
     let mine = installer
-        .install_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete", Some("v1.0.0"))
+        .install_for_organization(&caller(ORG_ADMIN, ORG), ORG, SHELF_TWO, Some("v1.0.0"))
         .await
         .unwrap();
     assert_eq!(mine.kind, KIND_ORGANIZATION);
     assert_eq!(mine.version, "v1.0.0");
     // A platform administrator may, too.
     installer
-        .install_for_organization(&caller(PLATFORM_ADMIN, PLATFORM_TENANT), ORG, "sdlc", None)
+        .install_for_organization(
+            &caller(PLATFORM_ADMIN, PLATFORM_TENANT),
+            ORG,
+            SHELF_ONE,
+            None,
+        )
         .await
         .unwrap();
     let installed = installer
         .installed(&caller(MEMBER, ORG), ORG)
         .await
         .unwrap();
-    assert_eq!(slugs(&installed.organization), ["compete", "sdlc"]);
-    assert!(slugs(&installed.effective).contains(&"compete"));
+    assert_eq!(slugs(&installed.organization), [SHELF_ONE, SHELF_TWO]);
+    assert!(slugs(&installed.effective).contains(&SHELF_TWO));
     // Only for the organization that installed them.
     let elsewhere = installer
         .installed(&caller(MEMBER, other), other)
         .await
         .unwrap();
     assert!(elsewhere.organization.is_empty());
-    assert!(!slugs(&elsewhere.effective).contains(&"compete"));
+    assert!(!slugs(&elsewhere.effective).contains(&SHELF_TWO));
 }
 
 #[tokio::test]
 async fn an_organization_cannot_uninstall_a_base_kit() {
+    let _kits = kits();
     let (installer, _) = installer();
     let admin = caller(ORG_ADMIN, ORG);
     assert!(matches!(
         installer
-            .uninstall_for_organization(&admin, ORG, "project-tests")
+            .uninstall_for_organization(&admin, ORG, NOTES)
             .await,
-        Err(Refusal::BaseKit(slug)) if slug == "project-tests"
+        Err(Refusal::BaseKit(slug)) if slug == NOTES
     ));
     // Its own installation of a base kit is its own to remove; the base
     // kit stays.
     installer
-        .install_for_organization(&admin, ORG, "project-tests", None)
+        .install_for_organization(&admin, ORG, NOTES, None)
         .await
         .unwrap();
     installer
-        .uninstall_for_organization(&admin, ORG, "project-tests")
+        .uninstall_for_organization(&admin, ORG, NOTES)
         .await
         .unwrap();
     let installed = installer.installed(&admin, ORG).await.unwrap();
-    assert!(slugs(&installed.effective).contains(&"project-tests"));
+    assert!(slugs(&installed.effective).contains(&NOTES));
     // A kit it never had is not there.
     assert!(matches!(
         installer
-            .uninstall_for_organization(&admin, ORG, "sdlc")
+            .uninstall_for_organization(&admin, ORG, SHELF_ONE)
             .await,
         Err(Refusal::NotFound(..))
     ));
 }
 
 #[tokio::test]
-async fn an_organization_uninstalls_spec_mapping_for_itself_and_takes_it_back() {
+async fn an_organization_uninstalls_a_removable_base_kit_for_itself_and_takes_it_back() {
+    let _kits = kits();
     let (installer, store) = installer();
     let admin = caller(ORG_ADMIN, ORG);
     let other = Uuid::from_u128(0x07e5);
     // A base kit by default (ADR-0074): every organization has it.
     let installed = installer.installed(&admin, ORG).await.unwrap();
-    assert!(slugs(&installed.base).contains(&"spec-mapping"));
+    assert!(slugs(&installed.base).contains(&BOARD));
     // Gone for this organization alone, and for its projects.
     installer
-        .uninstall_for_organization(&admin, ORG, "spec-mapping")
+        .uninstall_for_organization(&admin, ORG, BOARD)
         .await
         .unwrap();
     let installed = installer.installed(&admin, ORG).await.unwrap();
-    assert!(!slugs(&installed.effective).contains(&"spec-mapping"));
-    assert!(slugs(&installed.effective).contains(&"project-tests"));
+    assert!(!slugs(&installed.effective).contains(&BOARD));
+    assert!(slugs(&installed.effective).contains(&NOTES));
     let in_project = installer
         .installed_in_project(&admin, PROJECT)
         .await
         .unwrap();
-    assert!(!slugs(&in_project.effective).contains(&"spec-mapping"));
+    assert!(!slugs(&in_project.effective).contains(&BOARD));
     assert_eq!(
         store.docs.lock().unwrap()[&ORG].removed_base,
-        vec!["spec-mapping".to_owned()]
+        vec![BOARD.to_owned()]
     );
     let elsewhere = installer
         .installed(&caller(PLATFORM_ADMIN, other), other)
         .await
         .unwrap();
-    assert!(slugs(&elsewhere.base).contains(&"spec-mapping"));
+    assert!(slugs(&elsewhere.base).contains(&BOARD));
     // Installed again, it is the base kit once more, with no record of its own.
     let back = installer
-        .install_for_organization(&admin, ORG, "spec-mapping", None)
+        .install_for_organization(&admin, ORG, BOARD, None)
         .await
         .unwrap();
     assert_eq!(back.kind, KIND_BASE);
     let installed = installer.installed(&admin, ORG).await.unwrap();
-    assert!(slugs(&installed.base).contains(&"spec-mapping"));
+    assert!(slugs(&installed.base).contains(&BOARD));
     assert!(installed.organization.is_empty());
     assert!(store.docs.lock().unwrap()[&ORG].removed_base.is_empty());
 }
 
 #[tokio::test]
 async fn kits_are_installed_for_an_organization_not_a_project_or_the_platform() {
+    let _kits = kits();
     let (installer, _) = installer();
     let admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
     assert!(matches!(
         installer
-            .install_for_organization(&admin, PROJECT, "sdlc", None)
+            .install_for_organization(&admin, PROJECT, SHELF_ONE, None)
             .await,
         Err(Refusal::Invalid(_))
     ));
     assert!(matches!(
         installer
-            .install_for_organization(&admin, PLATFORM_TENANT, "sdlc", None)
+            .install_for_organization(&admin, PLATFORM_TENANT, SHELF_ONE, None)
             .await,
         Err(Refusal::Invalid(_))
     ));
@@ -519,6 +568,7 @@ async fn kits_are_installed_for_an_organization_not_a_project_or_the_platform() 
 
 #[tokio::test]
 async fn an_unknown_or_malformed_kit_is_refused() {
+    let _kits = kits();
     let (installer, _) = installer();
     let admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
     assert!(matches!(
@@ -526,24 +576,24 @@ async fn an_unknown_or_malformed_kit_is_refused() {
         Err(Refusal::NotFound(..))
     ));
     assert!(matches!(
-        installer.install_base(&admin, "sdlc; rm", None).await,
+        installer
+            .install_base(&admin, "fx-shelf-one; rm", None)
+            .await,
         Err(Refusal::Invalid(_))
     ));
     assert!(matches!(
         installer
-            .install_base(&admin, "sdlc", Some("../main"))
+            .install_base(&admin, SHELF_ONE, Some("../main"))
             .await,
         Err(Refusal::Invalid(_))
     ));
     // A built-in kit comes at Studio's version and no other.
     assert!(matches!(
-        installer
-            .install_base(&admin, "project-tests", Some("9.9.9"))
-            .await,
+        installer.install_base(&admin, NOTES, Some("9.9.9")).await,
         Err(Refusal::Invalid(_))
     ));
     installer
-        .install_base(&admin, "project-tests", Some(BUILTIN_VERSION))
+        .install_base(&admin, NOTES, Some(BUILTIN_VERSION))
         .await
         .unwrap();
 }
@@ -602,10 +652,11 @@ fn versions_without_an_order_go_by_when_they_were_installed() {
 
 #[test]
 fn a_stored_builtin_kit_takes_the_version_this_image_ships() {
+    let _kits = kits();
     let doc = InstalledDocument {
         kits: vec![
             InstalledRecord {
-                kit_slug: "project-tests".into(),
+                kit_slug: NOTES.into(),
                 version: "0.0.1".into(),
                 shelf: "builtin".into(),
                 installed_by: "x".into(),
@@ -627,9 +678,9 @@ fn a_stored_builtin_kit_takes_the_version_this_image_ships() {
         renamed: None,
     };
     let base = base_kits(&doc, &catalogue());
-    let issues = base.iter().find(|k| k.kit_slug == "project-tests").unwrap();
-    assert_eq!(issues.version, BUILTIN_VERSION);
-    assert!(!issues.by_default);
+    let notes = base.iter().find(|k| k.kit_slug == NOTES).unwrap();
+    assert_eq!(notes.version, BUILTIN_VERSION);
+    assert!(!notes.by_default);
     assert!(!slugs(&base).contains(&"project-gone"));
 }
 
@@ -645,30 +696,31 @@ fn the_document_reads_without_the_removed_list() {
 
 #[tokio::test]
 async fn a_project_has_three_layers_and_the_newest_version_wins() {
+    let _kits = kits();
     let (installer, _) = installer();
     let platform = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
     let org_admin = caller(ORG_ADMIN, ORG);
     installer
-        .install_base(&platform, "sdlc", Some("1.0.0"))
+        .install_base(&platform, SHELF_ONE, Some("1.0.0"))
         .await
         .unwrap();
     installer
-        .install_for_organization(&org_admin, ORG, "sdlc", Some("1.2.0"))
+        .install_for_organization(&org_admin, ORG, SHELF_ONE, Some("1.2.0"))
         .await
         .unwrap();
     installer
-        .install_for_organization(&org_admin, ORG, "compete", Some("2.0.0"))
+        .install_for_organization(&org_admin, ORG, SHELF_TWO, Some("2.0.0"))
         .await
         .unwrap();
-    // The project's sdlc is the newest; its compete is older than the
+    // The project's first kit is the newest; its second is older than the
     // organization's, which keeps it.
     let mine = installer
-        .install_for_project(&org_admin, PROJECT, "sdlc", Some("1.10.0"))
+        .install_for_project(&org_admin, PROJECT, SHELF_ONE, Some("1.10.0"))
         .await
         .unwrap();
     assert_eq!(mine.kind, KIND_PROJECT);
     installer
-        .install_for_project(&org_admin, PROJECT, "compete", Some("1.0.0"))
+        .install_for_project(&org_admin, PROJECT, SHELF_TWO, Some("1.0.0"))
         .await
         .unwrap();
 
@@ -678,7 +730,7 @@ async fn a_project_has_three_layers_and_the_newest_version_wins() {
         .unwrap();
     assert_eq!(installed.organization_id, ORG);
     assert_eq!(installed.project_id, Some(PROJECT));
-    assert_eq!(slugs(&installed.project), ["compete", "sdlc"]);
+    assert_eq!(slugs(&installed.project), [SHELF_ONE, SHELF_TWO]);
     let at = |slug: &str| {
         installed
             .effective
@@ -687,10 +739,10 @@ async fn a_project_has_three_layers_and_the_newest_version_wins() {
             .map(|k| (k.version.clone(), k.kind))
             .unwrap()
     };
-    assert_eq!(at("sdlc"), ("1.10.0".to_owned(), KIND_PROJECT));
-    assert_eq!(at("compete"), ("2.0.0".to_owned(), KIND_ORGANIZATION));
+    assert_eq!(at(SHELF_ONE), ("1.10.0".to_owned(), KIND_PROJECT));
+    assert_eq!(at(SHELF_TWO), ("2.0.0".to_owned(), KIND_ORGANIZATION));
     // The built-in base kits still apply, once each.
-    assert!(slugs(&installed.effective).contains(&"project-tests"));
+    assert!(slugs(&installed.effective).contains(&NOTES));
     let mut seen = slugs(&installed.effective);
     seen.dedup();
     assert_eq!(seen.len(), installed.effective.len());
@@ -702,7 +754,7 @@ async fn a_project_has_three_layers_and_the_newest_version_wins() {
     assert_eq!(
         org.effective
             .iter()
-            .find(|k| k.kit_slug == "sdlc")
+            .find(|k| k.kit_slug == SHELF_ONE)
             .unwrap()
             .version,
         "1.2.0"
@@ -711,16 +763,17 @@ async fn a_project_has_three_layers_and_the_newest_version_wins() {
 
 #[tokio::test]
 async fn only_the_organization_s_kit_administrators_change_a_project_s_kits() {
+    let _kits = kits();
     let (installer, store) = installer();
     assert!(matches!(
         installer
-            .install_for_project(&caller(MEMBER, PROJECT), PROJECT, "sdlc", None)
+            .install_for_project(&caller(MEMBER, PROJECT), PROJECT, SHELF_ONE, None)
             .await,
         Err(Refusal::Forbidden(KIT_ADMIN_REQUIRED))
     ));
     assert!(matches!(
         installer
-            .uninstall_for_project(&caller(MEMBER, PROJECT), PROJECT, "sdlc")
+            .uninstall_for_project(&caller(MEMBER, PROJECT), PROJECT, SHELF_ONE)
             .await,
         Err(Refusal::Forbidden(KIT_ADMIN_REQUIRED))
     ));
@@ -730,40 +783,41 @@ async fn only_the_organization_s_kit_administrators_change_a_project_s_kits() {
         .install_for_project(
             &caller(PLATFORM_ADMIN, PLATFORM_TENANT),
             PROJECT,
-            "sdlc",
+            SHELF_ONE,
             None,
         )
         .await
         .unwrap();
     installer
-        .uninstall_for_project(&caller(ORG_ADMIN, ORG), PROJECT, "sdlc")
+        .uninstall_for_project(&caller(ORG_ADMIN, ORG), PROJECT, SHELF_ONE)
         .await
         .unwrap();
 }
 
 #[tokio::test]
 async fn a_project_cannot_remove_what_its_organization_or_the_platform_installed() {
+    let _kits = kits();
     let (installer, _) = installer();
     let admin = caller(ORG_ADMIN, ORG);
     assert!(matches!(
         installer
-            .uninstall_for_project(&admin, PROJECT, "project-tests")
+            .uninstall_for_project(&admin, PROJECT, NOTES)
             .await,
-        Err(Refusal::BaseKit(slug)) if slug == "project-tests"
+        Err(Refusal::BaseKit(slug)) if slug == NOTES
     ));
     installer
-        .install_for_organization(&admin, ORG, "compete", None)
+        .install_for_organization(&admin, ORG, SHELF_TWO, None)
         .await
         .unwrap();
     assert!(matches!(
         installer
-            .uninstall_for_project(&admin, PROJECT, "compete")
+            .uninstall_for_project(&admin, PROJECT, SHELF_TWO)
             .await,
-        Err(Refusal::OrganizationKit(slug)) if slug == "compete"
+        Err(Refusal::OrganizationKit(slug)) if slug == SHELF_TWO
     ));
     assert!(matches!(
         installer
-            .uninstall_for_project(&admin, PROJECT, "sdlc")
+            .uninstall_for_project(&admin, PROJECT, SHELF_ONE)
             .await,
         Err(Refusal::NotFound(..))
     ));
@@ -771,19 +825,20 @@ async fn a_project_cannot_remove_what_its_organization_or_the_platform_installed
 
 #[tokio::test]
 async fn only_a_project_level_kit_goes_in_a_project() {
+    let _kits = kits();
     let (installer, store) = installer();
     let admin = caller(ORG_ADMIN, ORG);
-    // `org-costs` is installed on organizations only.
+    // An organization-level kit is installed on organizations only.
     assert!(matches!(
         installer
-            .install_for_project(&admin, PROJECT, "org-costs", None)
+            .install_for_project(&admin, PROJECT, GUARD, None)
             .await,
-        Err(Refusal::NotAProjectKit(slug)) if slug == "org-costs"
+        Err(Refusal::NotAProjectKit(slug)) if slug == GUARD
     ));
     // An organization is not a project.
     assert!(matches!(
         installer
-            .install_for_project(&admin, ORG, "sdlc", None)
+            .install_for_project(&admin, ORG, SHELF_ONE, None)
             .await,
         Err(Refusal::Invalid(_))
     ));
@@ -794,21 +849,21 @@ async fn only_a_project_level_kit_goes_in_a_project() {
     assert!(store.docs.lock().unwrap().is_empty(), "a refusal wrote");
     // A kit whose levels name `project` and that brings no model does.
     installer
-        .install_for_project(&admin, PROJECT, "constructor-research", None)
+        .install_for_project(&admin, PROJECT, LAB, None)
         .await
         .unwrap();
     // Unless it brings a model, which is the organization's (ADR-0067 §6).
     assert!(matches!(
         installer
-            .install_for_project(&admin, PROJECT, "project-lifecycle", None)
+            .install_for_project(&admin, PROJECT, NOTES, None)
             .await,
-        Err(Refusal::ModelKitNotForProject(slug)) if slug == "project-lifecycle"
+        Err(Refusal::ModelKitNotForProject(slug)) if slug == NOTES
     ));
 }
 
 #[tokio::test]
 async fn an_opt_in_builtin_kit_applies_only_where_someone_installs_it() {
-    const RESEARCH: &str = "constructor-research";
+    let _kits = kits();
     let (installer, store) = installer();
     let member = caller(MEMBER, ORG);
     // In the library, built in, and installed nowhere by default.
@@ -816,16 +871,16 @@ async fn an_opt_in_builtin_kit_applies_only_where_someone_installs_it() {
         installer
             .library()
             .iter()
-            .any(|k| k.slug == RESEARCH && k.shelf == SHELF_BUILTIN)
+            .any(|k| k.slug == LAB && k.shelf == SHELF_BUILTIN)
     );
     let installed = installer.installed(&member, ORG).await.unwrap();
-    assert!(!slugs(&installed.base).contains(&RESEARCH));
-    assert!(!slugs(&installed.effective).contains(&RESEARCH));
+    assert!(!slugs(&installed.base).contains(&LAB));
+    assert!(!slugs(&installed.effective).contains(&LAB));
     // Not a base kit, so there is no base kit to remove, and trying leaves no
     // "removed" mark behind.
     let platform = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
     assert!(matches!(
-        installer.uninstall_base(&platform, RESEARCH).await,
+        installer.uninstall_base(&platform, LAB).await,
         Err(Refusal::NotFound(..))
     ));
     assert!(
@@ -841,7 +896,7 @@ async fn an_opt_in_builtin_kit_applies_only_where_someone_installs_it() {
     // removes it again: it is its own, not the platform's.
     let admin = caller(ORG_ADMIN, ORG);
     let own = installer
-        .install_for_organization(&admin, ORG, RESEARCH, None)
+        .install_for_organization(&admin, ORG, LAB, None)
         .await
         .unwrap();
     assert_eq!(
@@ -849,30 +904,23 @@ async fn an_opt_in_builtin_kit_applies_only_where_someone_installs_it() {
         (KIND_ORGANIZATION, BUILTIN_VERSION)
     );
     let installed = installer.installed(&member, ORG).await.unwrap();
-    assert!(slugs(&installed.effective).contains(&RESEARCH));
+    assert!(slugs(&installed.effective).contains(&LAB));
     installer
-        .uninstall_for_organization(&admin, ORG, RESEARCH)
+        .uninstall_for_organization(&admin, ORG, LAB)
         .await
         .unwrap();
     let installed = installer.installed(&member, ORG).await.unwrap();
-    assert!(!slugs(&installed.effective).contains(&RESEARCH));
+    assert!(!slugs(&installed.effective).contains(&LAB));
 
     // A platform administrator makes it a base kit for everyone, and takes
     // it back.
-    installer
-        .install_base(&platform, RESEARCH, None)
-        .await
-        .unwrap();
+    installer.install_base(&platform, LAB, None).await.unwrap();
     let installed = installer.installed(&member, ORG).await.unwrap();
-    let base = installed
-        .base
-        .iter()
-        .find(|k| k.kit_slug == RESEARCH)
-        .unwrap();
+    let base = installed.base.iter().find(|k| k.kit_slug == LAB).unwrap();
     assert!(!base.by_default);
-    installer.uninstall_base(&platform, RESEARCH).await.unwrap();
+    installer.uninstall_base(&platform, LAB).await.unwrap();
     let installed = installer.installed(&member, ORG).await.unwrap();
-    assert!(!slugs(&installed.effective).contains(&RESEARCH));
+    assert!(!slugs(&installed.effective).contains(&LAB));
     assert!(
         store.docs.lock().unwrap()[&PLATFORM_TENANT]
             .removed_builtin
@@ -882,38 +930,23 @@ async fn an_opt_in_builtin_kit_applies_only_where_someone_installs_it() {
 
 #[tokio::test]
 async fn a_gear_asks_whether_a_kit_applies_to_an_organization_or_its_project() {
-    const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
     use crate::kit_registry::port::{InstalledKits, KitPresence};
+    let _kits = kits();
     let (installer, _) = installer();
     let installer = Arc::new(installer);
     let presence = InstalledKits::new(Arc::clone(&installer));
     let member = caller(MEMBER, ORG);
-    // A base kit applies by default; the opt-in kit does not, yet. A
-    // retired slug applies where everything it resolves to does (ADR-0071
-    // §8): org-infrastructure is delivery now.
-    assert!(
-        presence
-            .applies(&member, ORG, "org-infrastructure")
-            .await
-            .unwrap()
-    );
-    assert!(
-        !presence
-            .applies(&member, ORG, CONSTRUCTOR_RESEARCH_KIT)
-            .await
-            .unwrap()
-    );
+    // A base kit applies by default; the opt-in kit does not, yet.
+    assert!(presence.applies(&member, ORG, NOTES).await.unwrap());
+    assert!(!presence.applies(&member, ORG, LAB).await.unwrap());
     installer
-        .install_for_organization(&caller(ORG_ADMIN, ORG), ORG, CONSTRUCTOR_RESEARCH_KIT, None)
+        .install_for_organization(&caller(ORG_ADMIN, ORG), ORG, LAB, None)
         .await
         .unwrap();
     // The organization's answer is its projects' answer too.
     for tenant in [ORG, PROJECT] {
         assert!(
-            presence
-                .applies(&member, tenant, CONSTRUCTOR_RESEARCH_KIT)
-                .await
-                .unwrap(),
+            presence.applies(&member, tenant, LAB).await.unwrap(),
             "{tenant}"
         );
     }
@@ -921,9 +954,9 @@ async fn a_gear_asks_whether_a_kit_applies_to_an_organization_or_its_project() {
 }
 
 #[tokio::test]
-async fn a_project_installs_constructor_research_on_its_own() {
-    const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
+async fn a_project_installs_an_opt_in_kit_on_its_own() {
     use crate::kit_registry::port::{InstalledKits, KitPresence};
+    let _kits = kits();
     let (installer, _) = installer();
     let installer = Arc::new(installer);
     let presence = InstalledKits::new(Arc::clone(&installer));
@@ -931,7 +964,7 @@ async fn a_project_installs_constructor_research_on_its_own() {
     let member = caller(MEMBER, ORG);
     // It brings no model, so one project may have it.
     let own = installer
-        .install_for_project(&admin, PROJECT, CONSTRUCTOR_RESEARCH_KIT, None)
+        .install_for_project(&admin, PROJECT, LAB, None)
         .await
         .unwrap();
     assert_eq!(own.kind, KIND_PROJECT);
@@ -939,36 +972,22 @@ async fn a_project_installs_constructor_research_on_its_own() {
         .installed_in_project(&member, PROJECT)
         .await
         .unwrap();
-    assert!(slugs(&installed.project).contains(&CONSTRUCTOR_RESEARCH_KIT));
-    assert!(slugs(&installed.effective).contains(&CONSTRUCTOR_RESEARCH_KIT));
+    assert!(slugs(&installed.project).contains(&LAB));
+    assert!(slugs(&installed.effective).contains(&LAB));
     // The project has it; its organization does not.
-    assert!(
-        presence
-            .applies(&member, PROJECT, CONSTRUCTOR_RESEARCH_KIT)
-            .await
-            .unwrap()
-    );
-    assert!(
-        !presence
-            .applies(&member, ORG, CONSTRUCTOR_RESEARCH_KIT)
-            .await
-            .unwrap()
-    );
+    assert!(presence.applies(&member, PROJECT, LAB).await.unwrap());
+    assert!(!presence.applies(&member, ORG, LAB).await.unwrap());
     // And it goes again with the project's installation.
     installer
-        .uninstall_for_project(&admin, PROJECT, CONSTRUCTOR_RESEARCH_KIT)
+        .uninstall_for_project(&admin, PROJECT, LAB)
         .await
         .unwrap();
-    assert!(
-        !presence
-            .applies(&member, PROJECT, CONSTRUCTOR_RESEARCH_KIT)
-            .await
-            .unwrap()
-    );
+    assert!(!presence.applies(&member, PROJECT, LAB).await.unwrap());
 }
 
 #[tokio::test]
 async fn a_creation_run_installs_the_project_type_kit_in_its_new_project() {
+    let _kits = kits();
     let (installer, _) = installer();
     // The run's own context: the organization gear, scoped to the project.
     let run = SecurityContext::builder()
@@ -979,7 +998,7 @@ async fn a_creation_run_installs_the_project_type_kit_in_its_new_project() {
         .build()
         .unwrap();
     let own = installer
-        .install_for_created_project(&run, PROJECT, ORG, "gears-project", None)
+        .install_for_created_project(&run, PROJECT, ORG, DEAL, None)
         .await
         .unwrap();
     assert_eq!(own.kind, KIND_PROJECT);
@@ -987,49 +1006,62 @@ async fn a_creation_run_installs_the_project_type_kit_in_its_new_project() {
         .installed_in_project(&caller(MEMBER, ORG), PROJECT)
         .await
         .unwrap();
-    assert_eq!(slugs(&installed.project), ["gears-project"]);
+    assert_eq!(slugs(&installed.project), [DEAL]);
     // A retried run finds it there and installs nothing more.
     installer
-        .install_for_created_project(&run, PROJECT, ORG, "gears-project", None)
+        .install_for_created_project(&run, PROJECT, ORG, DEAL, None)
         .await
         .unwrap();
     let again = installer
         .installed_in_project(&caller(MEMBER, ORG), PROJECT)
         .await
         .unwrap();
-    assert_eq!(slugs(&again.project), ["gears-project"]);
+    assert_eq!(slugs(&again.project), [DEAL]);
     // Another organization than the project's, a kit that is no type, and
     // anybody but the run are refused.
     assert!(matches!(
         installer
-            .install_for_created_project(
-                &run,
-                PROJECT,
-                Uuid::from_u128(0xbad),
-                "gears-project",
-                None
-            )
+            .install_for_created_project(&run, PROJECT, Uuid::from_u128(0xbad), DEAL, None)
             .await,
         Err(Refusal::Forbidden(_))
     ));
     assert!(matches!(
         installer
-            .install_for_created_project(&run, PROJECT, ORG, "delivery", None)
+            .install_for_created_project(&run, PROJECT, ORG, NOTES, None)
             .await,
         Err(Refusal::Invalid(_))
     ));
     assert!(matches!(
         installer
-            .install_for_created_project(
-                &caller(ORG_ADMIN, PROJECT),
-                PROJECT,
-                ORG,
-                "gears-project",
-                None
-            )
+            .install_for_created_project(&caller(ORG_ADMIN, PROJECT), PROJECT, ORG, DEAL, None)
             .await,
         Err(Refusal::Forbidden(_))
     ));
+}
+
+/// A retired slug applies where everything it resolves to does (ADR-0071
+/// §8), for a gear that still asks by it: on the kits this build links, every
+/// alias, the kits it names whichever applies (the aliases name real kits).
+#[tokio::test]
+async fn a_retired_slug_applies_where_everything_it_resolves_to_does() {
+    use crate::kit_registry::aliases::ALIASES;
+    use crate::kit_registry::port::{InstalledKits, KitPresence};
+    let (installer, _) = installer();
+    let presence = InstalledKits::new(Arc::new(installer));
+    let member = caller(MEMBER, ORG);
+    let effective = presence.effective(&member, ORG).await.unwrap();
+    for alias in ALIASES {
+        let successors = alias
+            .resolves_to
+            .iter()
+            .all(|kit| effective.iter().any(|k| k == kit));
+        assert_eq!(
+            presence.applies(&member, ORG, alias.retired).await.unwrap(),
+            successors,
+            "{}",
+            alias.retired
+        );
+    }
 }
 
 /// An organization's document that stored a shelf kit whose `project_types`
@@ -1072,6 +1104,7 @@ fn a_stored_shelf_kit_with_a_granted_project_type_still_reads() {
             shelf: crate::kit_registry::service::SHELF_ORGANIZATION.into(),
             levels: vec!["organization".into(), "project".into()],
             icon: None,
+            category: None,
         },
         origin,
         manifest,

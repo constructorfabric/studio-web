@@ -14,52 +14,9 @@
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
-import type { DeliveryPathStep } from '@constructor-studio/mfe-shared/path';
 import type { ProjectStatus } from '../model/projectStatus';
 
 export const STUDIO_ORGANIZATIONS_API_BASE_URL = '/cf/studio-organizations/v1';
-
-/** A move a project's phase may make. */
-export interface PhaseMove {
-  transition: string;
-  to: string;
-}
-
-/**
- * A project's phase (`GET /studio-kits/v1/project-phase?project_id=`): the
- * built-in Project lifecycle kit's field on the project, and its lifecycle.
- * `installed` is false where the kit does not apply — the screen then shows
- * no phase at all.
- */
-export interface ProjectPhase {
-  project_id: string;
-  installed: boolean;
-  phase: string | null;
-  phase_owner: string | null;
-  phase_since: string | null;
-  states: string[];
-  next: PhaseMove[];
-}
-
-/** Project lifecycle's function, over the studio-kits gear (ADR-0068 §7). */
-export class ProjectPhaseApiService extends BaseApiService {
-  constructor() {
-    const restProtocol = new RestProtocol({ timeout: 30000 });
-    const restEndpoints = new RestEndpointProtocol(restProtocol);
-    super({ baseURL: '/cf/studio-kits/v1' }, restProtocol, restEndpoints);
-  }
-
-  readonly phase = this.protocol(RestEndpointProtocol).queryWith<ProjectPhase, { projectId: string }>(
-    ({ projectId }) => `/project-phase?${new URLSearchParams({ project_id: projectId })}`
-  );
-
-  setPhase(projectId: string) {
-    return this.protocol(RestEndpointProtocol).mutation<ProjectPhase, { phase: string; owner?: string }>(
-      'PUT',
-      `/project-phase?${new URLSearchParams({ project_id: projectId })}`
-    );
-  }
-}
 
 /** One step of a project's creation. */
 export interface ProjectCreationStep {
@@ -101,6 +58,10 @@ export interface ProjectNextStep {
   id: string;
   label: string;
   description: string;
+  /** `label` in other languages, by language code (`ru`, `ar`), from the kit's manifest; absent from an older server. */
+  labels?: Record<string, string>;
+  /** `description` in other languages, as `labels`. */
+  descriptions?: Record<string, string>;
   /** The shell route of the screen where it is done. */
   route: string;
   /**
@@ -157,30 +118,6 @@ export interface ProjectRollup {
   icon_color?: string | null;
   /** Archived (Settings › Danger zone): read only, and hidden from the list unless asked for. */
   archived?: boolean | null;
-}
-
-/**
- * A project's path from its product to running
- * (`GET /studio-environments/v1/project-path`): `stages` 5-9 as the server
- * decides them, or, from a server before `stages`, its own `steps`. The
- * Overview reads it only when the status came without `stages`.
- */
-export interface ProjectDeliveryPath {
-  stages?: unknown;
-  steps?: DeliveryPathStep[];
-}
-
-/** studio-environments' project path: the Overview's stages 5-9 from an older status. */
-export class ProjectDeliveryApiService extends BaseApiService {
-  constructor() {
-    const restProtocol = new RestProtocol({ timeout: 60000 });
-    const restEndpoints = new RestEndpointProtocol(restProtocol);
-    super({ baseURL: '/cf/studio-environments/v1' }, restProtocol, restEndpoints);
-  }
-
-  readonly path = this.protocol(RestEndpointProtocol).queryWith<ProjectDeliveryPath, { projectId: string }>(
-    ({ projectId }) => `/project-path?${new URLSearchParams({ project_id: projectId })}`
-  );
 }
 
 export class ProjectStatusApiService extends BaseApiService {

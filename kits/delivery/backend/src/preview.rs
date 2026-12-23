@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 use super::DEPLOYMENTS_METADATA_TYPE;
 use super::model::{Deployment, DeploymentList};
-use super::store::{Store, service_context};
+use super::store::Store;
 use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task type. A wire contract: stored on every queued run and every schedule.
@@ -203,8 +203,14 @@ pub fn is_preview_namespace(ns: &Namespace, project: Uuid) -> bool {
 }
 
 /// Delete the preview's namespace with everything in it. A namespace already
-/// gone is removed too.
-async fn remove(hub: &Arc<ClientHub>, org: Uuid, d: &Deployment) -> anyhow::Result<()> {
+/// gone is removed too. On the run's proof of the organization
+/// (`organization`), its cluster read as this gear there or in the project.
+async fn remove(
+    hub: &Arc<ClientHub>,
+    organization: &studio_kit_ports::reach::Reached,
+    d: &Deployment,
+) -> anyhow::Result<()> {
+    let org = organization.tenant();
     let Some(p) = &d.preview else {
         return Ok(());
     };
@@ -216,7 +222,7 @@ async fn remove(hub: &Arc<ClientHub>, org: Uuid, d: &Deployment) -> anyhow::Resu
              organization nor its project"
         ));
     }
-    let reader = service_context(from)?;
+    let reader = super::store::gear_in(hub, organization, from).await?;
     let access = super::deploy::cluster_access(hub, &reader, from, p.connection_id).await?;
     let client = access.client().await?;
     let namespaces: kube::Api<Namespace> = kube::Api::all(client);
@@ -252,6 +258,15 @@ async fn remove(hub: &Arc<ClientHub>, org: Uuid, d: &Deployment) -> anyhow::Resu
     }
 }
 
+pub fn allocation(org: Uuid, id: Uuid) -> studio_kit_ports::admission::Allocation {
+    studio_kit_ports::admission::Allocation {
+        org,
+        resource: studio_kit_ports::admission::resources::PREVIEWS_RUNNING.into(),
+        amount: 1,
+        key: format!("preview:{org}:{id}"),
+    }
+}
+
 pub struct SweepTask {
     hub: Arc<ClientHub>,
 }
@@ -266,7 +281,7 @@ impl SweepTask {
             .hub
             .get::<dyn account_management_sdk::AccountManagementClient>()
             .map_err(|_| anyhow!("account management is not available in this deployment"))?;
-        Ok(Store::new(am))
+        Ok(Store::new(am, Arc::clone(&self.hub)))
     }
 }
 
@@ -292,14 +307,19 @@ impl TaskHandler for SweepTask {
             }
         };
         let org = p.organization_id;
-        // A schedule fires in the platform tenant: the run acts as this gear
-        // in the organization it names.
-        let (store, svc) = match (self.store(), service_context(org)) {
-            (Ok(store), Ok(svc)) => (store, svc),
-            (Err(e), _) | (_, Err(e)) => return TaskOutcome::Failed(format!("{e:#}")),
+        // A schedule fires in the platform tenant: the run acts in the
+        // organization its schedule is kept for, on the core's proof of it
+        // (`reach::reach_for_run`), and in no other.
+        let store = match self.store() {
+            Ok(store) => store,
+            Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+        };
+        let organization = match super::build::run_reached(&self.hub, ctx, org).await {
+            Ok(reached) => reached,
+            Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
         };
         let list = match store
-            .read::<DeploymentList>(&svc, org, DEPLOYMENTS_METADATA_TYPE)
+            .load::<DeploymentList>(&organization, org, DEPLOYMENTS_METADATA_TYPE)
             .await
         {
             Ok((list, _)) => list,
@@ -314,7 +334,14 @@ impl TaskHandler for SweepTask {
         for d in &due {
             ctx.progress(format!("removing preview namespace {}", d.namespace))
                 .await;
-            let result = remove(&self.hub, org, d).await;
+            let result = match remove(&self.hub, &organization, d).await {
+                Ok(()) => {
+                    studio_kit_ports::admission::Admission::new(self.hub.clone())
+                        .give_back(&allocation(org, d.id))
+                        .await
+                }
+                Err(e) => Err(e),
+            };
             let at = OffsetDateTime::now_utc()
                 .format(&Rfc3339)
                 .unwrap_or_default();
@@ -332,7 +359,7 @@ impl TaskHandler for SweepTask {
             let id = d.id;
             let written = store
                 .update::<DeploymentList, (), std::convert::Infallible>(
-                    &svc,
+                    &organization,
                     org,
                     DEPLOYMENTS_METADATA_TYPE,
                     |list| {

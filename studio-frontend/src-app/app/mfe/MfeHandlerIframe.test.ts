@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MfeHandlerIframe, type MfeEntryIframe } from '@/app/mfe/MfeHandlerIframe';
 import { STUDIO_MFE_ENTRY_IFRAME } from '@constructor-studio/mfe-shared';
 
-const URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~';
+const URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.editor.session.frame_url.v1~';
 
 const entry: MfeEntryIframe = {
   id: `${STUDIO_MFE_ENTRY_IFRAME}acme.demo.mfe.frame.v1`,

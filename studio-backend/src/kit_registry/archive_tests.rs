@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::Read;
+use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use toolkit_security::SecurityContext;
@@ -13,8 +14,71 @@ use crate::kit_registry::service::{
     KitDescriptor, SHELF_ORGANIZATION, builtin_catalogue, official_catalogue,
 };
 use crate::kit_registry::shelf::{Fetched, KitOrigin, SourceInput};
+use crate::kit_registry::testing::{
+    FakeKitSet, KitSetReset, NOTES, SHELF_ONE, SHELF_TWO, use_kit_set,
+};
 
 const ORG: Uuid = Uuid::from_u128(0xc31d);
+
+/// [`SHELF_ONE`]'s manifest as its repository writes it: each resource
+/// read from a `source`, two files and a directory.
+const SHELF_ONE_TOML: &str = r#"# A copy of .cf-studio-kit.toml from example/fx-shelf-one.
+manifest_version = "1.0"
+
+[[kits]]
+slug = "fx-shelf-one"
+
+[[kits.resources]]
+source = "artifacts/NOTE/template.md"
+install_path = "artifacts/NOTE/template.md"
+description = "NOTE artifact template"
+
+[[kits.resources]]
+source = "artifacts/NOTE/rules.md"
+install_path = "artifacts/NOTE/rules.md"
+description = "NOTE rules"
+
+[[kits.resources]]
+source = "workflows/"
+install_path = "workflows"
+type = "directory"
+description = "The kit's workflows"
+"#;
+
+/// [`SHELF_TWO`]'s, a kit of a repository of several: its resources read
+/// from its own directory and installed elsewhere.
+const SHELF_TWO_TOML: &str = r#"# A copy of .cf-studio-kit.toml from example/fx-shelf-two.
+manifest_version = "1.0"
+
+[[kits]]
+slug = "fx-shelf-two"
+
+[[kits.resources]]
+source = "kits/fx-shelf-two/scripts"
+install_path = "scripts"
+type = "directory"
+description = "The kit's scripts"
+
+[[kits.resources]]
+source = "kits/fx-shelf-two/agents-res.md"
+install_path = "AGENTS.md"
+description = "What an agent reads first"
+"#;
+
+const COPIES: &[(&str, &str)] = &[(SHELF_ONE, SHELF_ONE_TOML), (SHELF_TWO, SHELF_TWO_TOML)];
+
+/// The standard fake kits, their official shelf's manifests the ones above.
+static KITS: LazyLock<FakeKitSet> = LazyLock::new(|| {
+    let standard = FakeKitSet::standard();
+    let manifests: Vec<&'static str> = standard.index.iter().map(|(_, body)| *body).collect();
+    FakeKitSet::new(&manifests, &standard.gears, &standard.editions)
+        .with_official(standard.official, COPIES)
+});
+
+/// [`KITS`] in place of the built-in kits until the answer is dropped.
+fn kits() -> KitSetReset {
+    use_kit_set(&KITS)
+}
 
 #[tokio::test]
 async fn ide_source_stages_only_the_selected_kits_resources_and_refuses_missing_files() {
@@ -248,34 +312,41 @@ fn a_long_path_is_split_into_the_ustar_prefix() {
 
 #[test]
 fn the_official_kits_material_comes_from_each_resources_source() {
-    let sdlc = toml_material(toml("sdlc"), "sdlc");
-    assert!(sdlc.contains(&Wanted {
-        into: "material/artifacts/ADR/template.md".into(),
-        from: "artifacts/ADR/template.md".into(),
+    let _kits = kits();
+    let one = toml_material(toml(SHELF_ONE), SHELF_ONE);
+    assert!(one.contains(&Wanted {
+        into: "material/artifacts/NOTE/template.md".into(),
+        from: "artifacts/NOTE/template.md".into(),
         directory: false,
     }));
-    let compete = toml_material(toml("compete"), "compete");
-    assert!(compete.contains(&Wanted {
-        into: "material/scripts".into(),
-        from: "kits/compete/scripts".into(),
+    assert!(one.contains(&Wanted {
+        into: "material/workflows".into(),
+        from: "workflows".into(),
         directory: true,
     }));
-    assert!(compete.contains(&Wanted {
+    let two = toml_material(toml(SHELF_TWO), SHELF_TWO);
+    assert!(two.contains(&Wanted {
+        into: "material/scripts".into(),
+        from: "kits/fx-shelf-two/scripts".into(),
+        directory: true,
+    }));
+    assert!(two.contains(&Wanted {
         into: "material/AGENTS.md".into(),
-        from: "kits/compete/agents-res.md".into(),
+        from: "kits/fx-shelf-two/agents-res.md".into(),
         directory: false,
     }));
     // As many as the kit's page lists.
-    for (slug, wanted) in [("sdlc", &sdlc), ("compete", &compete)] {
+    for (slug, wanted) in [(SHELF_ONE, &one), (SHELF_TWO, &two)] {
         let detail = describe(library_kit(slug));
         assert_eq!(wanted.len(), detail.contents.material.len(), "{slug}");
     }
-    assert!(toml_material(toml("sdlc"), "nope").is_empty());
+    assert!(toml_material(toml(SHELF_ONE), "nope").is_empty());
 }
 
 #[tokio::test]
 async fn a_built_in_kit_s_archive_holds_its_manifest_model_and_claims() {
-    let mut detail = describe(library_kit("project-lifecycle"));
+    let _kits = kits();
+    let mut detail = describe(library_kit(NOTES));
     with_tool_descriptions(&mut detail.contents);
     let gz = build(&detail, None, None, &Files::default(), ORG)
         .await
@@ -283,15 +354,15 @@ async fn a_built_in_kit_s_archive_holds_its_manifest_model_and_claims() {
     assert_eq!(
         names(&gz),
         [
-            "project-lifecycle/README.md",
-            "project-lifecycle/kit.gdl",
-            "project-lifecycle/kit.json",
-            "project-lifecycle/model/overlay.json",
-            "project-lifecycle/model/contents.json",
-            "project-lifecycle/claims.json",
+            "fx-notes/README.md",
+            "fx-notes/kit.gdl",
+            "fx-notes/kit.json",
+            "fx-notes/model/overlay.json",
+            "fx-notes/model/contents.json",
+            "fx-notes/claims.json",
         ]
     );
-    let readme = text_of(&gz, "project-lifecycle/README.md");
+    let readme = text_of(&gz, "fx-notes/README.md");
     assert!(
         readme.contains("Its screens ship in Studio's portal image"),
         "{readme}"
@@ -299,36 +370,68 @@ async fn a_built_in_kit_s_archive_holds_its_manifest_model_and_claims() {
     assert!(readme.contains("rendered by Studio from"), "{readme}");
     assert!(!readme.contains("Partial"), "{readme}");
     assert_eq!(
-        text_of(&gz, "project-lifecycle/kit.json"),
-        crate::kit_registry::manifest::builtin_manifest_text("project-lifecycle").unwrap()
+        text_of(&gz, "fx-notes/kit.json"),
+        crate::kit_registry::manifest::builtin_manifest_text(NOTES).unwrap()
     );
-    let gdl = text_of(&gz, "project-lifecycle/kit.gdl");
+    let gdl = text_of(&gz, "fx-notes/kit.gdl");
     assert!(
         gdl.contains("model = path(\"model/overlay.json\")"),
         "{gdl}"
     );
     let overlay: Value =
-        serde_json::from_str(&text_of(&gz, "project-lifecycle/model/overlay.json")).unwrap();
-    assert!(overlay.get("lifecycles").is_some());
-    let model: Value =
-        serde_json::from_str(&text_of(&gz, "project-lifecycle/model/contents.json")).unwrap();
+        serde_json::from_str(&text_of(&gz, "fx-notes/model/overlay.json")).unwrap();
+    assert_eq!(overlay["types"][0]["name"], "fx-note");
+    let model: Value = serde_json::from_str(&text_of(&gz, "fx-notes/model/contents.json")).unwrap();
     assert_eq!(model["types"][0]["brings"], "new");
-    let claims: Value =
-        serde_json::from_str(&text_of(&gz, "project-lifecycle/claims.json")).unwrap();
-    assert!(!claims["gears"].as_array().unwrap().is_empty());
-    // Each claimed tool carries its description from the MCP registry.
-    let tools = claims["mcp_tools"].as_array().unwrap();
-    assert!(!tools.is_empty());
-    assert!(
-        tools.iter().all(|t| t["description"].is_string()),
-        "{tools:?}"
+    let claims: Value = serde_json::from_str(&text_of(&gz, "fx-notes/claims.json")).unwrap();
+    assert_eq!(claims["gears"][0]["gear"], "studio-fx-notes");
+    // The tools it claims of its gear.
+    let tools: Vec<&str> = claims["mcp_tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(tools, ["fx_notes_list", "fx_note_write"]);
+}
+
+/// A claimed tool its `kit.json` does not describe carries its description
+/// from the MCP registry; one it describes keeps its own.
+#[test]
+fn a_claimed_tool_takes_its_description_from_the_mcp_registry() {
+    let registered = crate::mcp::tools()
+        .into_iter()
+        .next()
+        .expect("the build serves an MCP tool");
+    let mut contents = crate::kit_registry::contents::KitContents {
+        mcp_tools: vec![
+            crate::kit_registry::contents::KitNamed {
+                name: registered.name.to_owned(),
+                description: None,
+            },
+            crate::kit_registry::contents::KitNamed {
+                name: "fx_own".to_owned(),
+                description: Some("Its own".to_owned()),
+            },
+        ],
+        ..Default::default()
+    };
+    with_tool_descriptions(&mut contents);
+    assert_eq!(
+        contents.mcp_tools[0].description.as_deref(),
+        Some(registered.description)
+    );
+    assert_eq!(
+        contents.mcp_tools[1].description.as_deref(),
+        Some("Its own")
     );
 }
 
 #[tokio::test]
 async fn an_official_kit_s_archive_reads_its_material_at_the_pin() {
-    let detail = describe(library_kit("sdlc"));
-    let wanted = toml_material(toml("sdlc"), "sdlc");
+    let _kits = kits();
+    let detail = describe(library_kit(SHELF_ONE));
+    let wanted = toml_material(toml(SHELF_ONE), SHELF_ONE);
     let mut repo = Files::default();
     for w in &wanted {
         if w.directory {
@@ -344,35 +447,39 @@ async fn an_official_kit_s_archive_reads_its_material_at_the_pin() {
     repo.files.remove(&gone);
     let gz = build(&detail, None, None, &repo, ORG).await.unwrap();
     let all = names(&gz);
-    assert!(all.contains(&"sdlc/.cf-studio-kit.toml".to_owned()));
-    assert!(all.contains(&"sdlc/kit.gdl".to_owned()));
-    assert!(!all.iter().any(|n| n.starts_with("sdlc/model/overlay")));
+    assert!(all.contains(&"fx-shelf-one/.cf-studio-kit.toml".to_owned()));
+    assert!(all.contains(&"fx-shelf-one/kit.gdl".to_owned()));
+    assert!(
+        !all.iter()
+            .any(|n| n.starts_with("fx-shelf-one/model/overlay"))
+    );
     let material = all
         .iter()
-        .filter(|n| n.starts_with("sdlc/material/"))
+        .filter(|n| n.starts_with("fx-shelf-one/material/"))
         .count();
     assert_eq!(material, wanted.len() - 1);
     assert_eq!(
-        text_of(&gz, "sdlc/material/artifacts/ADR/rules.md"),
-        "artifacts/ADR/rules.md"
+        text_of(&gz, "fx-shelf-one/material/artifacts/NOTE/rules.md"),
+        "artifacts/NOTE/rules.md"
     );
-    let readme = text_of(&gz, "sdlc/README.md");
+    let readme = text_of(&gz, "fx-shelf-one/README.md");
     assert!(readme.contains("## Partial"), "{readme}");
     assert!(readme.contains(&gone), "{readme}");
 }
 
 #[tokio::test]
 async fn a_repository_that_does_not_answer_leaves_a_partial_archive_with_a_note() {
-    let detail = describe(library_kit("compete"));
+    let _kits = kits();
+    let detail = describe(library_kit(SHELF_TWO));
     let repo = Files {
         fail: true,
         ..Files::default()
     };
     let gz = build(&detail, None, None, &repo, ORG).await.unwrap();
     let all = names(&gz);
-    assert!(all.contains(&"compete/kit.gdl".to_owned()));
-    assert!(!all.iter().any(|n| n.starts_with("compete/material/")));
-    let readme = text_of(&gz, "compete/README.md");
+    assert!(all.contains(&"fx-shelf-two/kit.gdl".to_owned()));
+    assert!(!all.iter().any(|n| n.starts_with("fx-shelf-two/material/")));
+    let readme = text_of(&gz, "fx-shelf-two/README.md");
     assert!(readme.contains("could not be read"), "{readme}");
     assert!(readme.contains("could not be listed"), "{readme}");
 }
@@ -412,6 +519,7 @@ async fn an_organization_s_kit_archive_reads_beside_its_manifest() {
             shelf: SHELF_ORGANIZATION.into(),
             levels: vec!["project".into()],
             icon: None,
+            category: None,
         },
         origin,
         manifest,

@@ -10,9 +10,9 @@
 //! - `endpoint`: a gear's route (`path`, which the kit's `permissions.reads`
 //!   names) that answers `{items: [{id, title?, …}]}` for whoever calls it,
 //!   from records that are not domain objects -- a deploy, a sign-in.
-//! - `studio`: one of the sources studio-user's Inbox reads itself
-//!   (`review-requests`, `pull-requests`), which a built-in kit owns
-//!   (project-specs, project-git; ADR-0070 §7). Listed only while the kit
+//! - `studio`: one of the sources studio-user's Inbox reads itself, which a
+//!   built-in kit's gear registers by its id (the Inbox port's
+//!   `InboxSource`; ADR-0070 §7). Listed only while the kit
 //!   applies to the whole organization, so an organization without it has no
 //!   such items. A project's own installation does not turn it on: the Inbox
 //!   reads by workspace, not by project.
@@ -21,7 +21,10 @@
 //! kits installed for the whole of it (base and its own), at the version
 //! installed. A built-in kit that may also be installed for one project
 //! brings its `endpoint` sources to every organization: its route answers only
-//! for the projects that have the kit, which this gear cannot list. A `query`
+//! for the projects that have the kit, which this gear cannot list. So does a
+//! built-in kit's `endpoint` source its `every_organization` names (ADR-0086
+//! Amendment 4): what another organization sent this one, an invitation,
+//! reaches it whether it installed the kit or not. A `query`
 //! source of a project's own kit is not listed (it would need the project's
 //! PDP scope). studio-user's Inbox runs them as the person
 //! (`GET /studio-user/v1/me/inbox`), so the PDP and the route decide what each
@@ -101,18 +104,25 @@ impl KitInstaller {
                 });
             }
         }
-        // A built-in kit a project may have on its own: its `endpoint`
-        // sources, which answer only where the kit applies.
+        // A built-in kit the organization does not have: the `endpoint`
+        // sources of one a project may have on its own, which answer only
+        // where the kit applies, and those its `every_organization` names,
+        // which reach every organization (ADR-0086 Amendment 4).
         for kit in self.library().iter().filter(|k| {
             k.shelf == SHELF_BUILTIN
                 && crate::composition::kit_available(&k.slug)
-                && k.levels.iter().any(|l| l == LEVEL_PROJECT)
                 && !installed.effective.iter().any(|e| e.kit_slug == k.slug)
         }) {
-            for source in builtin_manifest(&kit.slug)
+            let Some(manifest) = builtin_manifest(&kit.slug) else {
+                continue;
+            };
+            let per_project = kit.levels.iter().any(|l| l == LEVEL_PROJECT);
+            let every = manifest.every_organization.inbox;
+            for source in manifest
+                .inbox
                 .into_iter()
-                .flat_map(|m| m.inbox)
                 .filter(|s| s.kind() == INBOX_KIND_ENDPOINT)
+                .filter(|s| per_project || every.contains(&s.id))
             {
                 out.push(KitInboxSource {
                     kit_slug: kit.slug.clone(),

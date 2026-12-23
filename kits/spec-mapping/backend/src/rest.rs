@@ -1000,18 +1000,17 @@ async fn read_reachable_project(
 /// project is shown to be the caller's. The `organization_id` a request
 /// names is not trusted for it: on Dev a plan of a Constructor Fabric
 /// project asked "in" Acronis was answered from Acronis's catalogue
-/// (2026-12-01). Without account management, the named one stands.
+/// (2026-12-01). The core's proof that the caller reaches the project's
+/// organization carries the caller acting there; without the core's check
+/// the named one stands.
 async fn project_org(
     ports: &Ports,
     ctx: &SecurityContext,
     asked: SecurityContext,
     project_id: Uuid,
 ) -> SecurityContext {
-    match ports
-        .hub
-        .get::<dyn account_management_sdk::AccountManagementClient>()
-    {
-        Ok(am) => studio_kit_ports::org::in_org_of(am.as_ref(), ctx, project_id).await,
+    match studio_kit_ports::reach::reach_organization_of(&ports.hub, ctx, project_id).await {
+        Ok(reached) => reached.acting().clone(),
         Err(_) => asked,
     }
 }

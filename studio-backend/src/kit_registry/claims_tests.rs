@@ -1,7 +1,10 @@
-//! The build tests of ADR-0071 §3: every type a gear declares is claimed by
-//! exactly one built-in kit or is core, every MCP tool a gear serves is
-//! claimed by exactly one built-in kit or is the shell's, and every claim
-//! names something real.
+//! The build tests of ADR-0071 §3: every MCP tool a gear serves is claimed
+//! by exactly one built-in kit or is the shell's, and every claim names
+//! something real. The kits' claims are read from their `kit.json` files on
+//! disk (`repository_kits`), since the core's tests link no kit; that every
+//! type a gear declares is claimed by exactly one built-in kit or is core
+//! needs the kits' gears' declarations, and is the assembly's to check
+//! (`assembly/src/core_over_kits/claims.rs`).
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -9,30 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::manifest::read_kit_json;
 use super::*;
-use crate::domain_model::port::TypeNeed;
-
-/// `(gear, type id)` of every type a gear declares through its `TypeNeed`,
-/// held or open, read from the gears' own declarations.
-fn declared() -> BTreeSet<(String, String)> {
-    let mut needs: Vec<TypeNeed> = Vec::new();
-    needs.extend(crate::artifact_ingest::declared_types());
-    needs.extend(crate::documents::declared_types());
-    needs.extend(crate::components_catalog::declared_types());
-    needs.extend(crate::organizations::declared_view_types());
-    needs.extend(crate::product::declared_types());
-    needs.extend(org_reports_kit::declared_types());
-    for kinds in [
-        crate::connectors::gts::MODEL_KINDS,
-        super::super::service::MODEL_KINDS,
-        crate::organizations::project_types::MODEL_KINDS,
-    ]
-    .into_iter()
-    .chain(crate::model_metadata::kit_kinds())
-    {
-        needs.extend(crate::model_metadata::declared_types(kinds));
-    }
-    needs.into_iter().map(|n| (n.declared_by, n.id)).collect()
-}
+use crate::kit_registry::testing::{
+    DEAL, NOTES, NOTES_GEAR, SHARED, TOOLS, fake_kits, repository_kits,
+};
 
 /// Every gear's MCP tools, by the gear that serves them.
 fn tools_by_gear() -> BTreeMap<&'static str, &'static str> {
@@ -44,37 +26,30 @@ fn tools_by_gear() -> BTreeMap<&'static str, &'static str> {
 
 #[test]
 fn a_gears_claims_name_every_kit_that_stands_for_it() {
-    let claims = builtin_gear_claims("studio-artifact-ingest");
+    let _kits = fake_kits();
+    let claims = builtin_gear_claims(NOTES_GEAR);
     assert!(
-        claims.iter().any(|c| c.kit == "project-tests"
-            && c.types.iter().any(|t| t == "ci-run")
+        claims.iter().any(|c| c.kit == NOTES
+            && c.types.iter().any(|t| t == "fx-note")
             && !c.kit_name.is_empty()),
         "{claims:?}"
     );
+    // A kit that claims only a tool of the gear stands for it too.
+    assert!(
+        claims
+            .iter()
+            .any(|c| c.kit == SHARED && c.mcp_tools.iter().any(|t| t == "fx_notes_plan")),
+        "{claims:?}"
+    );
     // Case-blind, and nothing for a gear no kit names.
-    assert_eq!(builtin_gear_claims("STUDIO-ARTIFACT-INGEST"), claims);
+    assert_eq!(builtin_gear_claims(&NOTES_GEAR.to_uppercase()), claims);
     assert!(builtin_gear_claims("no-such-gear").is_empty());
     assert!(builtin_gear_claims(" ").is_empty());
 }
 
-/// Studio's running core types: the seed's types no kit owns.
-fn running_core() -> BTreeSet<String> {
-    let seed: serde_json::Value =
-        serde_json::from_str(include_str!("../domain_model/ontology.studio.json")).unwrap();
-    seed["entities"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|e| {
-            e.pointer("/meta/kit")
-                .is_none_or(serde_json::Value::is_null)
-        })
-        .filter_map(|e| e["id"].as_str().map(str::to_owned))
-        .collect()
-}
-
 #[test]
 fn every_built_in_kit_has_a_kit_json_and_the_claims_do_not_conflict() {
+    let _kits = repository_kits();
     for kit in builtin_catalogue() {
         assert!(
             builtin_manifest(&kit.slug).is_some(),
@@ -86,48 +61,8 @@ fn every_built_in_kit_has_a_kit_json_and_the_claims_do_not_conflict() {
 }
 
 #[test]
-fn every_type_a_gear_declares_is_claimed_once_or_core() {
-    let claims = Claims::builtin();
-    let core = running_core();
-    let mut unclaimed = Vec::new();
-    for (gear, id) in declared() {
-        match claims.type_claim(&id) {
-            Some(_) => assert!(
-                !is_core_gear_type(&id),
-                "`{id}` is claimed and listed as core"
-            ),
-            None if is_core_gear_type(&id) || core.contains(&id) => {}
-            None => unclaimed.push(format!("{gear}: {id}")),
-        }
-    }
-    assert!(
-        unclaimed.is_empty(),
-        "types a gear declares that no built-in kit claims and the core list does not \
-         name (ADR-0071 §3, §7): {unclaimed:?}"
-    );
-}
-
-#[test]
-fn every_claimed_type_is_one_the_claimed_gear_declares() {
-    let declared = declared();
-    for (id, claim) in Claims::builtin().types() {
-        assert!(
-            declared.contains(&(claim.gear.clone(), id.to_owned())),
-            "`{}` claims `{id}` of `{}`, which does not declare it",
-            claim.kit,
-            claim.gear
-        );
-    }
-    for (id, _) in CORE_GEAR_TYPES {
-        assert!(
-            declared.iter().any(|(_, t)| t == id),
-            "the core gear type `{id}` is declared by no gear"
-        );
-    }
-}
-
-#[test]
 fn a_type_moved_out_of_the_core_is_claimed_by_the_kit_it_moved_to() {
+    let _kits = repository_kits();
     let seed: serde_json::Value =
         serde_json::from_str(include_str!("../domain_model/ontology.studio.json")).unwrap();
     for (key, kit) in seed["moved_to_kits"].as_object().unwrap() {
@@ -174,6 +109,7 @@ fn every_tool_a_gear_serves_is_claimed_once_or_the_shells() {
 
 #[test]
 fn every_claimed_route_is_a_write_route_the_backend_serves() {
+    let _kits = repository_kits();
     let contract: serde_json::Value =
         serde_json::from_str(include_str!("../../docs/api-contract.json")).unwrap();
     let served: BTreeSet<String> = contract["operations"]
@@ -203,119 +139,143 @@ fn every_claimed_route_is_a_write_route_the_backend_serves() {
     assert!(n > 0);
 }
 
+/// A type, a tool and a route are each claimed by the kit whose `kit.json`
+/// claims them. Which kit claims which type and tool of ADR-0071 §6 is each
+/// kit's own `kit.json`, checked in its crate.
 #[test]
-fn the_claims_name_a_kit_for_the_types_the_adr_lists() {
-    let kit = |id: &str| Claims::builtin().type_claim(id).map(|c| c.kit.clone());
-    // ADR-0071 §6, the slugs after step 5.
-    assert_eq!(kit("ci-run").as_deref(), Some("project-tests"));
-    assert_eq!(kit("ci-job").as_deref(), Some("project-tests"));
-    assert_eq!(kit("deployment-environment").as_deref(), Some("delivery"));
-    assert_eq!(kit("deployment").as_deref(), Some("delivery"));
-    assert_eq!(kit("product-build").as_deref(), Some("delivery"));
-    assert_eq!(kit("project-product").as_deref(), Some("project-product"));
-    // ADR-0074 as amended: the decisions are Spec mapping's.
-    assert_eq!(kit("mapping-decision").as_deref(), Some("spec-mapping"));
-    assert_eq!(kit("work-item").as_deref(), Some("project-git"));
-    assert_eq!(kit("comment").as_deref(), Some("project-git"));
-    assert_eq!(kit("finding").as_deref(), Some("project-domain-model"));
-    assert_eq!(kit("budget").as_deref(), Some("org-costs"));
-    assert_eq!(kit("model-price").as_deref(), Some("org-costs"));
-    assert_eq!(kit("report-source").as_deref(), Some("org-reports"));
-    assert_eq!(kit("gear").as_deref(), Some("components"));
-    assert_eq!(kit("studio-document").as_deref(), Some("project-specs"));
+fn the_claims_name_the_kit_of_a_type_a_tool_and_a_route() {
+    let _kits = fake_kits();
+    let claims = Claims::builtin();
+    let kit = |c: Option<&Claim>| c.map(|c| c.kit.clone());
+    assert_eq!(kit(claims.type_claim("fx-note")).as_deref(), Some(NOTES));
     assert_eq!(
-        kit("spec-extraction").as_deref(),
-        Some("project-domain-model")
+        kit(claims.tool_claim("fx_board_match")).as_deref(),
+        Some(TOOLS)
     );
-    assert_eq!(kit("delivery-scope").as_deref(), Some("project-lifecycle"));
-    assert_eq!(kit("project-type").as_deref(), Some("project-lifecycle"));
+    assert_eq!(
+        kit(claims.tool_claim("fx_notes_plan")).as_deref(),
+        Some(SHARED)
+    );
+    assert_eq!(
+        kit(claims.route_claim("PUT", "/studio-kits/v1/fx-deal/deal")).as_deref(),
+        Some(DEAL)
+    );
+    assert_eq!(kit(claims.type_claim("fx-nothing")), None);
+}
+
+/// The core's own types are no kit's (ADR-0071 §6), whatever kits are built
+/// in.
+#[test]
+fn no_built_in_kit_claims_a_core_type() {
     for core in [
         "repository",
         "source-account",
         "kit-installation",
         "record-chunk",
     ] {
-        assert_eq!(kit(core), None, "{core} is core");
+        assert!(
+            Claims::builtin().type_claim(core).is_none(),
+            "{core} is core"
+        );
     }
-    // Planning names all three of its phase tools.
-    let lifecycle = builtin_manifest("project-lifecycle").unwrap();
-    assert!(
-        lifecycle
-            .mcp_tools
-            .iter()
-            .any(|t| t.name == "project_phases")
-    );
-    assert_eq!(
-        Claims::builtin()
-            .tool_claim("project_phases")
-            .map(|c| c.kit.as_str()),
-        Some("project-lifecycle")
-    );
-    // Research claims its tools only; the deploys are delivery's.
-    assert_eq!(
-        Claims::builtin()
-            .tool_claim("research_projects")
-            .map(|c| c.kit.as_str()),
-        Some("constructor-research")
-    );
-    assert_eq!(
-        Claims::builtin()
-            .tool_claim("deploy_request")
-            .map(|c| c.kit.as_str()),
-        Some("delivery")
-    );
+}
+
+/// Kits that claim write routes, for the route tests.
+fn route_kits() -> Claims {
+    let kit = |slug: &str, gear: &str, routes: &[&str]| {
+        read_kit_json(
+            &serde_json::json!({
+                "slug": slug, "name": slug,
+                "permissions": {"writes": routes},
+                "gears": [{"gear": gear, "routes": routes}],
+            })
+            .to_string(),
+        )
+        .unwrap()
+    };
+    Claims::of(&[
+        kit(
+            "fx-env",
+            "studio-fx-env",
+            &["PUT /studio-fx-env/v1/project-environments/{environment_id}"],
+        ),
+        kit(
+            "fx-usage",
+            "studio-fx-usage",
+            &["PUT /studio-fx-usage/v1/budgets"],
+        ),
+        kit(
+            "fx-catalog",
+            "studio-fx-catalog",
+            &["POST /studio-fx-catalog/v1/registry/gear-repository/create"],
+        ),
+        kit(
+            "fx-entries",
+            "studio-fx-catalog",
+            &["POST /studio-fx-catalog/v1/registry/{entry}/create"],
+        ),
+    ])
+    .unwrap()
 }
 
 #[test]
 fn a_route_is_found_by_its_template_and_binds_its_parameters() {
-    let claims = Claims::builtin();
+    let claims = route_kits();
     let (claim, params) = claims
         .route_match(
             "PUT",
-            "/cf/studio-environments/v1/project-environments/7f3c0d3e-0000-0000-0000-000000000001",
+            "/cf/studio-fx-env/v1/project-environments/7f3c0d3e-0000-0000-0000-000000000001",
         )
         .unwrap();
-    assert_eq!(claim.kit, "delivery");
+    assert_eq!(claim.kit, "fx-env");
     assert_eq!(
         params.get("environment_id").map(String::as_str),
         Some("7f3c0d3e-0000-0000-0000-000000000001")
     );
     assert_eq!(
         claims
-            .route_claim("PUT", "/studio-usage/v1/budgets")
+            .route_claim("PUT", "/studio-fx-usage/v1/budgets")
             .map(|c| c.kit.as_str()),
-        Some("org-costs")
+        Some("fx-usage")
     );
     // A read of a claimed path is not claimed.
     assert!(
         claims
-            .route_claim("GET", "/studio-usage/v1/budgets")
+            .route_claim("GET", "/studio-fx-usage/v1/budgets")
             .is_none()
     );
-    // A literal segment is not a parameter's.
+    // A literal segment is not a parameter's: the literal route wins over
+    // the template that would also match.
     assert_eq!(
         claims
             .route_claim(
                 "POST",
-                "/studio-components-catalog/v1/registry/gear-repository/create"
+                "/studio-fx-catalog/v1/registry/gear-repository/create"
             )
             .map(|c| c.kit.as_str()),
-        Some("components")
+        Some("fx-catalog")
+    );
+    assert_eq!(
+        claims
+            .route_claim("POST", "/studio-fx-catalog/v1/registry/other/create")
+            .map(|c| c.kit.as_str()),
+        Some("fx-entries")
     );
     assert!(
         claims
-            .route_claim("POST", "/studio-usage/v1/budgets/x")
+            .route_claim("POST", "/studio-fx-usage/v1/budgets/x")
             .is_none()
     );
 }
 
 #[test]
 fn two_kits_claiming_one_thing_is_a_conflict() {
+    let _kits = fake_kits();
     let kit = |slug: &str, gears: serde_json::Value| {
         read_kit_json(
             &serde_json::json!({
                 "slug": slug, "name": slug,
-                "permissions": {"writes": ["PUT /studio-usage/v1/budgets"]},
+                "permissions": {"writes": ["POST /studio-fx-notes/v1/notes"]},
                 "gears": gears,
             })
             .to_string(),
@@ -324,31 +284,31 @@ fn two_kits_claiming_one_thing_is_a_conflict() {
     };
     let a = kit(
         "a",
-        serde_json::json!([{"gear": "studio-usage", "types": ["budget"]}]),
+        serde_json::json!([{"gear": "studio-fx-notes", "types": ["fx-note"]}]),
     );
     let b = kit(
         "b",
-        serde_json::json!([{"gear": "studio-usage", "types": ["budget"]}]),
+        serde_json::json!([{"gear": "studio-fx-notes", "types": ["fx-note"]}]),
     );
     assert!(
         Claims::of(&[a.clone(), b])
             .unwrap_err()
-            .contains("`budget`")
+            .contains("`fx-note`")
     );
     let c = kit(
         "c",
-        serde_json::json!([{"gear": "studio-usage", "routes": ["PUT /studio-usage/v1/budgets"]}]),
+        serde_json::json!([{"gear": "studio-fx-notes", "routes": ["POST /studio-fx-notes/v1/notes"]}]),
     );
     let d = kit(
         "d",
-        serde_json::json!([{"gear": "studio-usage", "routes": ["PUT /studio-usage/v1/budgets"]}]),
+        serde_json::json!([{"gear": "studio-fx-notes", "routes": ["POST /studio-fx-notes/v1/notes"]}]),
     );
-    assert!(Claims::of(&[c.clone(), d]).unwrap_err().contains("budgets"));
+    assert!(Claims::of(&[c.clone(), d]).unwrap_err().contains("notes"));
     // An organization's kit cannot take a built-in kit's type, tool or route,
     // the core's types or the shell's tools.
     let builtin = Claims::builtin();
-    assert!(builtin.conflict_with(&a).unwrap().contains("org-costs"));
-    assert!(builtin.conflict_with(&c).unwrap().contains("org-costs"));
+    assert!(builtin.conflict_with(&a).unwrap().contains(NOTES));
+    assert!(builtin.conflict_with(&c).unwrap().contains(NOTES));
     let core = kit(
         "e",
         serde_json::json!([{"gear": "studio-kits", "types": ["kit-installation"]}]),
@@ -361,7 +321,7 @@ fn two_kits_claiming_one_thing_is_a_conflict() {
     assert!(builtin.conflict_with(&shell).unwrap().contains("shell"));
     let free = kit(
         "g",
-        serde_json::json!([{"gear": "studio-usage", "mcp_tools": ["nobodys_tool"]}]),
+        serde_json::json!([{"gear": "studio-fx-notes", "mcp_tools": ["nobodys_tool"]}]),
     );
     assert_eq!(builtin.conflict_with(&free), None);
 }

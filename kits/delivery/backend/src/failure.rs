@@ -190,7 +190,7 @@ pub fn explain(of: Of, text: &str, step: Option<&str>, research: bool) -> Failur
     }
 
     // The Research project's owner runs as many services as Research lets
-    // them (HYP-3311): Research's own words say "running services limit",
+    // them: Research's own words say "running services limit",
     // as `research_api::RUNNING_LIMIT` does. Before the owner's cause below:
     // Research's words name "the project owner" too.
     if research && has(text, &["running services limit"]) {
@@ -224,9 +224,9 @@ pub fn explain(of: Of, text: &str, step: Option<&str>, research: bool) -> Failur
         );
     }
 
-    // Every `rk-` key call needs the Research licence of the member's tenant
-    // (HYP-3154): without it Research refuses each one 403 "Insufficient
-    // permission", which the quota cause below would read as a limit.
+    // Every `rk-` key call needs the Research licence of the member's tenant:
+    // without it Research refuses each one 403 "Insufficient permission",
+    // which the quota cause below would read as a limit.
     if research
         && has(
             text,
@@ -858,8 +858,8 @@ mod tests {
     fn a_network_blip_on_the_way_to_research_is_research_unavailable_not_unknown() {
         // The stand, 2026-11-23: a poll of an image build that never left.
         for text in [
-            "Constructor Research (the image's state) at dev-constructor.dev did not answer:              error sending request for url (https://dev-constructor.dev/api/platform-account/v1/images/x)",
-            "Constructor Research could not be reached at dev-constructor.dev (the image's              state), asked again and again; try again in a while: error sending request",
+            "Constructor Research (the image's state) at dev.example.com did not answer:              error sending request for url (https://dev.example.com/api/platform-account/v1/images/x)",
+            "Constructor Research could not be reached at dev.example.com (the image's              state), asked again and again; try again in a while: error sending request",
         ] {
             let c = explain(Of::Build, text, Some("images"), true);
             assert_eq!(c.code, "RESEARCH_UNAVAILABLE", "{text}");

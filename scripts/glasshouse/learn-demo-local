@@ -27,11 +27,12 @@
 #   LEARN_DEMO_VERSION       the version it is built and served as (default glasshouse)
 #   LEARN_DEMO_PORT          host port (default 8095)
 #   LEARN_DEMO_PUBLIC_HOST   host name the browsers use, for the printed URL
-#   LEARN_DEMO_UPSTREAM      Learn's backend (default https://dev-constructor.dev)
+#   LEARN_DEMO_UPSTREAM      Learn's backend, the company's dev backend (default: the
+#                            placeholder https://dev.example.com; set it)
 #   LEARN_DEMO_DOCKERFILE    the Dockerfile, from the checkout's root
 #                            (default deploy/glasshouse/Dockerfile)
 #   LEARN_DEMO_RUN_TESTS     1 runs the app's unit tests in the build
-#   LEARN_DEMO_NPMRC         an npmrc with a Nexus token, passed as a BuildKit secret
+#   LEARN_DEMO_NPMRC         an npmrc with an npm mirror token, passed as a BuildKit secret
 #   LEARN_DEMO_BUILDX_IMAGE  the fallback builder image (default docker:29-cli)
 set -euo pipefail
 
@@ -58,7 +59,7 @@ fragment=${LEARN_DEMO_FRAGMENT:-$app}
 version=${LEARN_DEMO_VERSION:-glasshouse}
 port=${LEARN_DEMO_PORT:-8095}
 public_host=${LEARN_DEMO_PUBLIC_HOST:-localhost}
-upstream=${LEARN_DEMO_UPSTREAM:-https://dev-constructor.dev}
+upstream=${LEARN_DEMO_UPSTREAM:-https://dev.example.com}
 dockerfile=${LEARN_DEMO_DOCKERFILE:-deploy/glasshouse/Dockerfile}
 builder_image=${LEARN_DEMO_BUILDX_IMAGE:-docker:29-cli}
 name="learn-preview-$app"

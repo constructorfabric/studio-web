@@ -23,7 +23,8 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   useApiQuery: (query: unknown) => ({ data: query === 'types' ? types.value : null }),
   useQueryCache: () => ({ invalidate }),
 }));
-vi.mock('../../../../shared/useProjectConfig', () => ({
+vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useProjectConfig: () => ({ config: config.value }),
   projectConfigQuery: () => ({ fetch: async () => ({ value: config.value }) }),
 }));

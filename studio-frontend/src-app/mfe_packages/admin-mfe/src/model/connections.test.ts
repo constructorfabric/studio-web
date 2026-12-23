@@ -4,7 +4,6 @@ import type { ProjectSource } from '@constructor-studio/mfe-shared';
 import type { ConnectorProvider, ProviderField, RemoteRepo, StoredConnection } from '../api/types';
 import {
   connectWays,
-  environmentsByConnection,
   fieldText,
   fieldValid,
   formFields,
@@ -169,9 +168,9 @@ describe('the organization page', () => {
     expect(fieldText(t, 'other', field, 'label')).toBe('Strategy ID');
   });
 
-  it('says what uses a connection from its kind', () => {
-    expect(usedByKind('cluster')).toBe('environments');
-    expect(usedByKind('registry')).toBe('environments');
+  it('says what uses a connection from its kind, and leaves an environment\'s to a kit', () => {
+    expect(usedByKind('cluster')).toBeNull();
+    expect(usedByKind('registry')).toBeNull();
     expect(usedByKind('gears')).toBe('gear_repositories');
     expect(usedByKind('source_code')).toBeNull();
     expect(usedByKind(undefined)).toBeNull();
@@ -188,14 +187,5 @@ describe('the organization page', () => {
     expect(nonDefaultAddress('https://github.com/', 'https://github.com')).toBeNull();
     expect(nonDefaultAddress('https://git.acme.dev', 'https://gitlab.com')).toBe('git.acme.dev');
     expect(nonDefaultAddress('', 'https://gitlab.com')).toBeNull();
-  });
-
-  it('says which environments deploy with each cluster and registry', () => {
-    const uses = environmentsByConnection([
-      { name: 'dev', connection_id: 'k1', registry_connection_id: 'r1' },
-      { name: 'prod', connection_id: 'k1' },
-    ]);
-    expect(uses.get('k1')).toEqual(['dev', 'prod']);
-    expect(uses.get('r1')).toEqual(['dev']);
   });
 });

@@ -341,7 +341,6 @@ export function ConnectionTable({
   connections,
   loading,
   sourcesTick,
-  envUses,
   adding,
   onAdd,
   onSourcesChanged,
@@ -354,8 +353,6 @@ export function ConnectionTable({
   connections: StoredConnection[];
   loading: boolean;
   sourcesTick: number;
-  /** Environments by the cluster or registry connection they deploy with. */
-  envUses: Map<string, string[]>;
   /** Whether the picker is open above. */
   adding: boolean;
   /** Open the provider picker, on one kind or on all. */
@@ -438,16 +435,14 @@ export function ConnectionTable({
 
   const usedBy = useCallback(
     (c: StoredConnection) => {
-      // What uses a connection follows from its kind: an environment deploys with a cluster or a registry.
-      const used = usedByKind(categoryOf(c.provider));
-      if (used === 'environments') {
-        const names = envUses.get(c.id);
-        return names?.length ? t('int_used_envs', { names: names.join(', ') }) : t('int_used_none');
-      }
-      return used === 'gear_repositories' ? t('int_used_gear_repos') : '—';
+      // What uses a connection follows from its kind. Which environments deploy with a cluster
+      // or a registry is the kit's to say, below the list (`admin.connections.content`).
+      return usedByKind(categoryOf(c.provider)) === 'gear_repositories' ? t('int_used_gear_repos') : '—';
     },
-    [categoryOf, envUses, t]
+    [categoryOf, t]
   );
+  // Used by is drawn only where the core has something to say in it: a column of dashes says nothing.
+  const usesSaid = connections.some((c) => usedByKind(categoryOf(c.provider)) !== null);
 
   const remove = useCallback(
     (c: StoredConnection) =>
@@ -492,10 +487,10 @@ export function ConnectionTable({
       { id: 'connection', label: t('int_col_connection'), component: ConnectionCell },
       { id: 'kind', label: t('int_col_kind'), component: KindCell, width: 120 },
       { id: 'answers', label: t('int_col_answers'), component: AnswerCell, width: 200 },
-      { id: 'used', label: t('int_col_used'), component: UsedCell, width: 150 },
+      ...(usesSaid ? [{ id: 'used', label: t('int_col_used'), component: UsedCell, width: 150 }] : []),
       { id: 'scope', label: t('int_col_scope'), component: ScopeCell, width: 130 },
     ],
-    [t]
+    [t, usesSaid]
   );
   const filters = useMemo(() => {
     const kinds = kindsPresent ? kindsPresent.split(',') : [];

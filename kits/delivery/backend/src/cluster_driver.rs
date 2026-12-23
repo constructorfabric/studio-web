@@ -33,7 +33,7 @@ use studio_kit_ports::connectors::{
 /// The driver's instance id under studio-connector's plugin contract.
 pub const KUBERNETES_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.kubernetes_connector.v1";
 
-inventory::submit! { DriverSlot { instance_id: KUBERNETES_INSTANCE_ID } }
+inventory::submit! { DriverSlot { instance_id: KUBERNETES_INSTANCE_ID, source_host: false } }
 
 pub struct KubernetesDriver;
 

@@ -244,10 +244,11 @@ services:
       # stays off and says so. The IDE's agents and chat take no key from the
       # environment: each person's own (profile or AI connection) is used.
       STUDIO_LLM_API_KEY: ${STUDIO_LLM_API_KEY:-}
-      # Bearer secret for the external spec-quality detector service. The gear
-      # has base_url in config/docker.yaml but reads the KEY from this env var
-      # (studio-spec-quality.config.api_key_env); without it the wrapper reports
-      # "not configured" and every Spec Quality run fails. Value lives in .env.
+      # The external spec-quality detector service: its base URL and its bearer
+      # secret (config/docker.yaml, studio-spec-quality). Without either the
+      # wrapper reports "not configured", the detectors are off and every Spec
+      # Quality run fails. Values live in .env.
+      STUDIO_SPEC_QUALITY_BASE_URL: ${STUDIO_SPEC_QUALITY_BASE_URL:-}
       STUDIO_SPEC_QUALITY_API_KEY: ${STUDIO_SPEC_QUALITY_API_KEY:-}
       # Which kits start (ADR-0079 §5; config/docker.yaml `vendor.studio.kits`).
       STUDIO_EDITION: ${STUDIO_EDITION:-studio}

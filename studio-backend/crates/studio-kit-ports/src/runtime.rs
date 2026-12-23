@@ -17,11 +17,12 @@
 //! stops studio-kits at start. Its MCP tools go through the MCP port
 //! (`crate::mcp::ToolSet`, gear [`GEAR`]).
 //!
-//! **Every call takes the caller and ids.** Nothing here names an
+//! **Every call takes the caller and a proof.** Nothing here names an
 //! organization's model, a store or a type id: a function asks whether its
 //! kit applies to a project ([`KitObjects::applies`]) and gets a
-//! [`KitScope`] back, and reads and writes the project's own object and its
-//! kit's types *by their names in its overlay* through that scope. Where the
+//! [`KitScope`] back -- like [`crate::reach::Reached`], a value only the core
+//! makes -- and reads and writes the project's own object and its kit's types
+//! *by their names in its overlay* through that scope. Where the
 //! objects live (today the organization's model; ADR-0070's layers later) is
 //! the core's to answer.
 
@@ -35,6 +36,8 @@ use toolkit::client_hub::ClientHub;
 use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
+
+use crate::reach::{Reached, Voucher};
 
 /// The gear a kit's function serves its routes and tools on.
 pub const GEAR: &str = "studio-kits";
@@ -86,10 +89,17 @@ pub struct KitScope {
 }
 
 impl KitScope {
-    /// Made by the core only: `project` is `organization`'s, and `caller` the
-    /// caller as the kit's objects in `project` are read and written, shown
-    /// to reach it.
-    pub fn new(kit: &str, organization: Uuid, project: Uuid, caller: SecurityContext) -> Self {
+    /// Made by the core only, which holds the [`Voucher`]: `project` is
+    /// `organization`'s, and `caller` the caller as the kit's objects in
+    /// `project` are read and written, shown to reach it.
+    pub fn new(
+        voucher: &Voucher,
+        kit: &str,
+        organization: Uuid,
+        project: Uuid,
+        caller: SecurityContext,
+    ) -> Self {
+        let _ = voucher;
         Self {
             kit: kit.to_owned(),
             organization,
@@ -170,24 +180,24 @@ pub trait KitObjects: Send + Sync + 'static {
     /// refusal is [`Refusal::Forbidden`] with [`DOMAIN_EDIT_REQUIRED`].
     async fn delete(&self, scope: &KitScope, instance_id: &str) -> Result<(), Refusal>;
 
-    /// The project objects of the organization `org` whose field `field` (one
-    /// `kit` brings to the project) holds one of `any_of`, each whole, its
-    /// project's id in `tenant_id`, in no particular order (#1201: every
-    /// project's phase). `None` where `kit` does not apply to `org` (a base
-    /// kit or the organization's own); the model is brought in step with the
-    /// kit first. The caller acts in `org` and has been shown to reach it.
+    /// The project objects of the organization `reached` reached
+    /// ([`Reached::tenant`]) whose field `field` (one `kit` brings to the
+    /// project) holds one of `any_of`, each whole, its project's id in
+    /// `tenant_id`, in no particular order (#1201: every project's phase).
+    /// `None` where `kit` does not apply to the organization (a base kit or
+    /// the organization's own); the model is brought in step with the kit
+    /// first. Read as the proof's subject acting there.
     ///
     /// A provided method that refuses, so a host written before it still
     /// builds; studio-kits answers it.
     async fn projects_where(
         &self,
-        ctx: &SecurityContext,
-        org: Uuid,
+        reached: &Reached,
         kit: &str,
         field: &str,
         any_of: &[String],
     ) -> Result<Option<Vec<Value>>, Refusal> {
-        let _ = (ctx, org, kit, field, any_of);
+        let _ = (reached, kit, field, any_of);
         Err(Refusal::Internal(anyhow::anyhow!(
             "this host does not list an organization's projects"
         )))
@@ -198,18 +208,17 @@ pub trait KitObjects: Send + Sync + 'static {
 /// first.
 #[async_trait]
 pub trait ProjectAccess: Send + Sync + 'static {
-    /// The caller, acting in `project`, once shown to reach it; otherwise the
-    /// REST answer (404, so a caller learns nothing about a project not
-    /// theirs).
-    async fn reach(
-        &self,
-        ctx: &SecurityContext,
-        project: Uuid,
-    ) -> Result<SecurityContext, CanonicalError>;
+    /// The core's proof that the caller reaches `project` (or an
+    /// organization, for a route about one), its [`Reached::acting`] the
+    /// caller acting there; otherwise the REST answer (404, so a caller
+    /// learns nothing about a project not theirs).
+    async fn reach(&self, ctx: &SecurityContext, project: Uuid) -> Result<Reached, CanonicalError>;
 }
 
 /// What a kit's function is started with.
 pub struct KitHost {
+    /// Platform settings with a write-only credential, scoped by the host.
+    pub settings: Option<Arc<dyn crate::session::SettingsStore>>,
     /// The kit's state where it acts.
     pub objects: Arc<dyn KitObjects>,
     /// Whether the caller reaches a project.
@@ -266,7 +275,13 @@ mod tests {
             .subject_tenant_id(Uuid::from_u128(2))
             .build()
             .unwrap();
-        let scope = KitScope::new("mna", Uuid::from_u128(2), Uuid::from_u128(3), caller);
+        let scope = KitScope::new(
+            crate::reach::tests::voucher(),
+            "mna",
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            caller,
+        );
         assert_eq!(scope.kit(), "mna");
         assert_eq!(scope.organization(), Uuid::from_u128(2));
         assert_eq!(scope.project(), Uuid::from_u128(3));

@@ -44,11 +44,14 @@ services:
       # gateway (kits/assistant/backend/README.md) for the agents, chat and
       # the domain model; a member keeps their key as the profile entry
       # token-factory-key. Its staging certificate is accepted there only.
-      STUDIO_LLM_GATEWAYS: '[{"id":"token-factory","displayName":"Token Factory","baseUrl":"${GLASSHOUSE_TOKEN_FACTORY_BASE_URL:-https://23.111.239.47/v1}","model":"${GLASSHOUSE_TOKEN_FACTORY_MODEL:-deepseek-v4.1-flash-1017}","insecureTls":true}]'
+      # Its address is not kept here: set GLASSHOUSE_TOKEN_FACTORY_BASE_URL
+      # (the OpenAI-compatible root, …/v1) on the host. Unset, the backend
+      # leaves the gateway out and logs why.
+      STUDIO_LLM_GATEWAYS: '[{"id":"token-factory","displayName":"Token Factory","baseUrl":"${GLASSHOUSE_TOKEN_FACTORY_BASE_URL:-}","model":"${GLASSHOUSE_TOKEN_FACTORY_MODEL:-deepseek-v4.1-flash-1017}","insecureTls":true}]'
       # The IDE's boundary policy (#1146): the Glasshouse edition's lists, the same
       # as docker-compose.glasshouse.yml and deploy/helm/editions/glasshouse.yaml.
       STUDIO_IDE_BOUNDARY: >-
-        {"enabled": true, "locked": false, "terminal": false, "textFiles": ["txt", "md", "csv"],
+        {"enabled": true, "locked": true, "terminal": false, "textFiles": ["txt", "md", "csv"],
         "shellAllow": ["git status*", "git diff*", "git log*", "git blame*", "git show*",
         "cd *", "npm test*", "npm run *", "npm --prefix * run *", "pnpm run *", "pnpm test*", "yarn run *", "yarn test*",
         "npx tsc*", "npx jest*", "npx eslint*", "npx prettier*",

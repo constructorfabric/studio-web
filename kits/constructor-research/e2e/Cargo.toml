@@ -1,0 +1,37 @@
+# Studio's Research client against the Research emulator, end to end: the
+# sign-in, an access key, builds and deploys (ADR-0049).
+#
+# The client is the delivery kit's (`delivery-kit`, `research_api`) and the
+# emulator the Constructor Research kit's (`constructor-research-kit`, behind
+# its `test-support`), and no kit's crate depends on another's (ADR-0079): so
+# the test of the two together is a crate of its own, a test and nothing
+# else, the way the Constructor Research kit's `kit.json` requires delivery.
+# The core's own tests need neither kit, and link none. A member of the
+# backend's workspace, it tests itself: `cargo test -p
+# constructor-research-e2e`, or with the rest, `--workspace`.
+[package]
+name = "constructor-research-e2e"
+description = "Constructor Studio: the delivery kit's Research client against the Constructor Research kit's emulator"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
+
+[lib]
+name = "constructor_research_e2e"
+doctest = false
+
+# Dependencies, not dev-dependencies: a path dependency that is not a
+# workspace member gets no dev-dependencies resolved.
+[dependencies]
+constructor-research-kit = { path = "../backend", features = ["test-support"] }
+delivery-kit = { path = "../../delivery/backend" }
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] }
+uuid = { version = "1", features = ["v4"] }

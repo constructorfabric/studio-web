@@ -8,8 +8,8 @@ FROM node:24-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a
 WORKDIR /src/studio-frontend
 # The manifests-first layer-cache trick the prototype used does not survive
 # npm workspaces: `npm ci` walks every workspace's package.json
-# (src-app/mfe_packages/* and a kit's ../kits/*/mfe), so the full tree has to
-# be present before install.
+# (src-app/mfe_packages/*, a kit's ../kits/*/mfe and ../kits/*/mfe-*), so the
+# full tree has to be present before install.
 COPY studio-frontend/ ./
 COPY kits/ ../kits/
 # The Studio version the shell holds a kit's `studio` range against

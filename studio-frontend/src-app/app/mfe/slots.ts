@@ -17,6 +17,12 @@
  *   last), `kit` (shown only where that kit is installed — set by the shell
  *   for a runtime kit), and optionally `level` (only at that level) and
  *   `screen` (only with the screen at that route, e.g. `/projects/overview`).
+ *   A built-in kit's contribution with `everyOrganization` shows wherever
+ *   the deployment runs its kit, installed here or not: the answer to what
+ *   another organization sent this one, such as a vendor's invitation
+ *   (ADR-0086 Amendment 4; the kit's `kit.json` names the Inbox source and
+ *   the MCP tools that go with it in its `every_organization`). The shell
+ *   drops the mark from a kit loaded at run time.
  * - **What a contribution is told**: the slot domains declare the same
  *   shared properties as the overlay domain plus the section and the live
  *   event — theme, language, organization, workspace, project, section,
@@ -39,14 +45,15 @@
  * | `screen.toolbar.actions` | the end of the level's tab row | an action button for the level or one screen |
  * | `screen.panels` | above the screen, for the screen it names | a panel on Project › Overview |
  *
- * Overview, Inbox and a workspace's Projects also expose named anchors inside
- * their screen. The host mounts the slot domain into each anchor while keeping
- * ownership of the lifecycle and contribution visibility:
+ * Overview, Inbox, Workspaces and a workspace's Projects also expose named
+ * anchors inside their screen. The host mounts the slot domain into each
+ * anchor while keeping ownership of the lifecycle and contribution visibility:
  *
  * | Slot | Where |
  * |---|---|
  * | `organization.overview.content` | Organization › Overview, after its tiles |
- * | `organization.inbox.content` | the Inbox, above its list |
+ * | `organization.inbox.content` | the Inbox, above its list (a block that answers an item of the list, such as an invitation) |
+ * | `organization.workspaces.content` | Organization › Workspaces, above the list (a block about workspaces or projects not in it yet, such as an invitation to answer; it is drawn with no workspace at all, where Projects leads before the first one) |
  * | `workspace.projects.content` | a workspace's Projects, above the project list (a block about projects not in the list yet, such as an invitation to answer) |
  *
  * Project › Overview is laid out like a repository's home page: a wide main
@@ -59,9 +66,30 @@
  * | `project.overview.content` | the main column, after "What to do now" (cards) |
  * | `project.overview.side` | the sidebar, after About and Repositories (compact sections) |
  *
+ * The admin MFE's screens expose anchors at the places a kit's section used
+ * to be drawn by the screen itself, so the screen names no kit:
+ *
+ * | Slot | Where |
+ * |---|---|
+ * | `admin.profile.connections` | Profile › Your connections, before each organization's (a person's own keys, such as model keys) |
+ * | `admin.objects.content` | Objects, below its title (the graph's types and which of them are components) |
+ * | `admin.connections.content` | Connections (the organization's, and Admin › Integrations), below the list (what deploys with a connection) |
+ * | `admin.git-spaces.content` | Admin › Git spaces, below the installation Git's settings (the runners organizations' CI runs on) |
+ *
  * A placement is a slot of its own rather than a field on the contribution:
  * a slot domain mounts its contributions into one container, so two places
  * on one screen are two domains.
+ *
+ * A screen whose own list a contribution reads too (Connections, and the
+ * clusters a kit says deploy) tells it when that list changed: the anchor's
+ * `revision` (mfe-shared `KitContentSlot`) says so with a DOM event that
+ * leaves the screen's shadow root, and the contribution reads again on it
+ * (`useKitContentChanges`). No shell code is involved.
+ *
+ * The other way, the host tells each anchor how many contributions show
+ * there (`KitSlot`'s `onShown`, `MfeContentSlots`), and the anchor draws the
+ * screen's `empty` line where none does: Objects says, naming no kit, that
+ * nothing installed describes the organization's objects.
  */
 
 import type { Extension, ExtensionPresentation } from '@gears-frontx/react';
@@ -82,14 +110,27 @@ export const SHELL_SLOTS = {
   projectOverviewSide: { name: 'project.overview.side', domainId: slotDomain('project_overview_side') },
   organizationOverviewContent: { name: 'organization.overview.content', domainId: slotDomain('organization_overview_content') },
   organizationInboxContent: { name: 'organization.inbox.content', domainId: slotDomain('organization_inbox_content') },
+  organizationWorkspacesContent: { name: 'organization.workspaces.content', domainId: slotDomain('organization_workspaces_content') },
   workspaceProjectsContent: { name: 'workspace.projects.content', domainId: slotDomain('workspace_projects_content') },
+  adminProfileConnections: { name: 'admin.profile.connections', domainId: slotDomain('admin_profile_connections') },
+  adminObjectsContent: { name: 'admin.objects.content', domainId: slotDomain('admin_objects_content') },
+  adminConnectionsContent: { name: 'admin.connections.content', domainId: slotDomain('admin_connections_content') },
+  adminGitSpacesContent: { name: 'admin.git-spaces.content', domainId: slotDomain('admin_git_spaces_content') },
 } as const;
 
 export type ShellSlot = (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS];
 
 export interface SlotPresentation extends ExtensionPresentation {
   label: string;
+  /** The label in other languages, by language code: what the slot names it by when it does not come up. */
+  labels?: Readonly<Record<string, string>>;
   kit?: string;
+  /**
+   * Shown wherever the deployment runs `kit`, installed here or not: a
+   * built-in kit's answer to what another organization sent this one (an
+   * invitation). Without it a contribution shows only where its kit is installed.
+   */
+  everyOrganization?: boolean;
   level?: string;
   /** The route of the screen the contribution goes with. */
   screen?: string;
@@ -104,6 +145,18 @@ export interface SlotPlace {
   screenRoute: string | null;
   /** The kits installed here; `null` while unknown, which hides nothing. */
   installed: ReadonlySet<string> | null;
+  /**
+   * The kits the deployment runs, for a contribution marked `everyOrganization`;
+   * `null` or absent while unknown, when only the kits installed here count.
+   */
+  running?: ReadonlySet<string> | null;
+}
+
+/** Whether `presentation`'s kit lets it show at `place`. */
+function kitFits(presentation: SlotPresentation | undefined, place: SlotPlace): boolean {
+  const kit = presentation?.kit;
+  if (!kit || place.installed === null || place.installed.has(kit)) return true;
+  return presentation?.everyOrganization === true && !!place.running && place.running.has(kit);
 }
 
 export function orderOf(extension: SlotContribution): number {
@@ -115,7 +168,7 @@ export function slotContributions(extensions: readonly SlotContribution[], place
   return extensions
     .filter((extension) => {
       const presentation = extension.presentation;
-      if (presentation?.kit && place.installed !== null && !place.installed.has(presentation.kit)) return false;
+      if (!kitFits(presentation, place)) return false;
       if (presentation?.level && presentation.level !== place.level) return false;
       if (presentation?.screen && presentation.screen !== place.screenRoute) return false;
       return true;

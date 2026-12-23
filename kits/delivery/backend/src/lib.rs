@@ -33,10 +33,37 @@
 //! #9): an environment records its database mode, nothing hands it on. Images
 //! are built and pushed before a deploy, by CI or by the desktop.
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
+// Its gears' sections in the deployment profiles Studio ships, which name no
+// kit (`kits/<slug>/config/<profile>.yaml`), laid under the profile when the
+// backend loads it (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "delivery",
+        profiles: &[
+            ("dev", include_str!("../../config/dev.yaml")),
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+            ("oidc", include_str!("../../config/oidc.yaml")),
+            ("postgres", include_str!("../../config/postgres.yaml")),
+            ("stand-product", include_str!("../../config/stand-product.yaml")),
+        ],
+    }
+}
+
 // The ports this crate reads the core through, and the small helpers it keeps
 // a copy of (a kit's crate names `studio-kit-ports` and external crates only,
 // ADR-0079): see each module's head.
 mod checkout; // a project source's checkout on this server, read with local git
+mod ci;
 mod connections; // the core's connection catalogue, through the ports
 mod git; // local git: a build's working copy, a file at a ref, a checkout's branches
 mod idempotency; // the `Idempotency-Key` header, as the routes document it
@@ -51,6 +78,17 @@ pub(crate) mod build; // a product built by Studio in the organization's cluster
 mod build_detect; // an own build proposed from the repository's Dockerfiles and chart
 mod build_recipe; // a project's build derived from its repositories: parts, recipes, generated Dockerfiles (ADR-0089)
 mod build_records; // a project's build records, kept in its organization's model
+
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
+}
 mod build_refs; // the refs a project's build can take, read from its checkout
 mod cli; // the build Job's steps on the command line (the command-line port, ADR-0079)
 /// A cluster connection's driver, contributed through studio-connector's
@@ -263,6 +301,7 @@ impl Gear for StudioEnvironmentsGear {
         )))?;
         // Previews removed when they expire, or when somebody asks (ADR-0055).
         studio_kit_ports::tasks::register(Arc::new(preview::SweepTask::new(ctx.client_hub())))?;
+        studio_kit_ports::tasks::register(Arc::new(service::review_preview::ReviewPreview))?;
         info!("studio-environments: deploy runs registered");
         Ok(())
     }
@@ -282,9 +321,12 @@ impl RestApiCapability for StudioEnvironmentsGear {
         let am = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()?;
-        let access = crate::org_scope::OrgAccess(Arc::clone(&am));
+        let access = crate::org_scope::OrgAccess(ctx.client_hub());
         let service = Arc::new(service::EnvironmentService::new(
-            store::Store::new(studio_kit_ports::records::client_for(ctx, am, MODEL_KINDS)),
+            store::Store::new(
+                studio_kit_ports::records::client_for(ctx, am, MODEL_KINDS),
+                ctx.client_hub(),
+            ),
             ctx.client_hub(),
         ));
         if let Some(records) = self.records.get().cloned().flatten() {
@@ -372,5 +414,58 @@ mod held_tests {
         ] {
             assert!(held.contains(&type_id), "{type_id} is not gear-held");
         }
+    }
+}
+
+/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with the kit, held here, beside their
+/// registrations, rather than in a list of every kit's in the core.
+#[cfg(test)]
+mod kit_gears_tests {
+    #[test]
+    fn the_crate_registers_its_kit_gears() {
+        let mut registered: Vec<(&str, &str)> =
+            inventory::iter::<studio_kit_ports::composition::KitGear>
+                .into_iter()
+                .map(|g| (g.gear, g.kit))
+                .collect();
+        registered.sort_unstable();
+        assert_eq!(
+            registered,
+            [
+                ("kubernetes-connector-plugin", "delivery"),
+                ("studio-environments", "delivery")
+            ]
+        );
+    }
+}
+
+/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
+/// and tools its gears' claims name (the deploys are the delivery kit's).
+#[cfg(test)]
+mod adr_claims_tests {
+    #[test]
+    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
+        let kit: serde_json::Value =
+            serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
+        let claimed = |key: &str| -> Vec<String> {
+            kit["gears"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g[key].as_array().into_iter().flatten())
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        let types = claimed("types");
+        for t in ["deployment-environment", "deployment", "product-build"] {
+            assert!(types.iter().any(|x| x == t), "the type `{t}`: {types:?}");
+        }
+        let mcp_tools = claimed("mcp_tools");
+        let t = "deploy_request";
+        assert!(
+            mcp_tools.iter().any(|x| x == t),
+            "the tool `{t}`: {mcp_tools:?}"
+        );
     }
 }

@@ -70,7 +70,8 @@ pub const CORE_GEAR_TYPES: &[(&str, &str)] = &[
 
 /// The gears' MCP tools that are the shell's, not a kit's (ADR-0071 §6): the
 /// kit library, the Studio domain model, a project's creation, status and
-/// sources, connections, the Inbox and background runs.
+/// sources, connections, the Inbox, Search and People's reads of the kits,
+/// and background runs.
 pub const SHELL_MCP_TOOLS: &[&str] = &[
     // studio-kits: the library and the installer.
     "kits_catalog",
@@ -95,6 +96,8 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "kit_platform_shelf_add",
     "kit_platform_shelf_refresh",
     "kit_platform_shelf_remove",
+    // studio-kits: whether this Studio hosts kit gears (ADR-0077).
+    "kit_gears",
     // studio-domain-model: Studio's own model.
     "domain_model_types",
     "domain_type",
@@ -123,6 +126,14 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     // A project's sources and the connections they are read through.
     "project_sources",
     "project_sources_set",
+    "pull_request_list",
+    "pull_request_get",
+    "pull_request_diff",
+    "pull_request_review",
+    "pull_request_comment",
+    "pull_request_merge",
+    "pull_request_policy",
+    "pull_request_policy_set",
     "project_connections",
     "connection_repositories",
     // Making a connection: a pasted credential, or a sign-in the person
@@ -138,10 +149,13 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "git_space_decide",
     "git_space_settings",
     "git_space_settings_set",
-    // studio-user: the Inbox.
+    // studio-user: the Inbox, and what Search and People find through the
+    // kits (the search and work-signals ports).
     "inbox",
     "me_inbox",
     "inbox_mark",
+    "me_search",
+    "me_work_signals",
     // studio-tasks: background runs.
     "task_run",
     "task_retry",
@@ -158,6 +172,10 @@ pub struct Claim {
     pub gear: String,
     /// Whether the gear may skip its sync where the kit does not apply.
     pub sync_only_with_kit: bool,
+    /// A tool the kit's `every_organization` names: it answers in every
+    /// organization while the deployment runs the kit, installed there or
+    /// not (`gate::tool_refusal`). Always false for a type or a route.
+    pub every_organization: bool,
 }
 
 /// A claimed write route: its method and path template.
@@ -192,6 +210,7 @@ impl Claims {
                     kit: m.slug.clone(),
                     gear: g.gear.clone(),
                     sync_only_with_kit: g.sync_only_with_kit,
+                    every_organization: false,
                 };
                 for t in &g.types {
                     if let Some(other) = out.types.insert(t.clone(), claim.clone()) {
@@ -202,7 +221,11 @@ impl Claims {
                     }
                 }
                 for t in &g.mcp_tools {
-                    if let Some(other) = out.tools.insert(t.clone(), claim.clone()) {
+                    let claim = Claim {
+                        every_organization: m.every_organization.mcp_tools.contains(t),
+                        ..claim.clone()
+                    };
+                    if let Some(other) = out.tools.insert(t.clone(), claim) {
                         return Err(format!(
                             "the tool `{t}` is claimed by `{}` and `{}`",
                             other.kit, m.slug
@@ -242,6 +265,13 @@ impl Claims {
     /// that slipped through is logged and the later claim dropped rather
     /// than stopping the process.
     pub fn builtin() -> &'static Self {
+        // A test's fake kits (`kit_registry::testing::fake_kits`).
+        #[cfg(test)]
+        if let Some(set) = super::testing::kit_set() {
+            return set.claims.get_or_init(|| {
+                Self::of(&builtin_manifests()).expect("the fake kits' claims do not conflict")
+            });
+        }
         static CLAIMS: OnceLock<Claims> = OnceLock::new();
         CLAIMS.get_or_init(|| {
             let manifests = builtin_manifests();
@@ -340,8 +370,9 @@ impl Claims {
             .map(|c| c.kit.as_str())
     }
 
-    /// Every claimed type, with its claim.
-    #[cfg(test)]
+    /// Every claimed type, with its claim: for the assembly's tests, which
+    /// hold each to the gear it names.
+    #[cfg(feature = "assembly-tests")]
     pub fn types(&self) -> impl Iterator<Item = (&str, &Claim)> {
         self.types.iter().map(|(k, v)| (k.as_str(), v))
     }
@@ -395,6 +426,19 @@ impl Claims {
                 }
             }
         }
+        // A kit gear's tools (ADR-0077 §6) are served beside Studio's own:
+        // none may take a name a built-in kit claims or the shell has.
+        for t in m.run_gears.iter().flat_map(|g| &g.mcp_tools) {
+            if let Some(c) = self.tools.get(&t.name).filter(|c| c.kit != m.slug) {
+                return Some(format!(
+                    "the tool `{}` of its gear is claimed by the kit `{}`",
+                    t.name, c.kit
+                ));
+            }
+            if SHELL_MCP_TOOLS.contains(&t.name.as_str()) {
+                return Some(format!("the tool `{}` of its gear is the shell's", t.name));
+            }
+        }
         None
     }
 }
@@ -426,18 +470,9 @@ pub fn builtin_manifests() -> Vec<KitManifest> {
         .collect()
 }
 
-/// What one built-in kit claims of one gear: the kit, and the gear's types,
-/// MCP tools and write routes it stands for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GearClaims {
-    /// The kit's slug.
-    pub kit: String,
-    /// The kit's name, as the library shows it.
-    pub kit_name: String,
-    pub types: Vec<String>,
-    pub mcp_tools: Vec<String>,
-    pub routes: Vec<String>,
-}
+/// What one built-in kit claims of one gear: the kit-registry port's
+/// (`studio_kit_ports::kit_registry`), which a kit's gear reads it through.
+pub use studio_kit_ports::kit_registry::GearClaims;
 
 /// Every built-in kit's claims on `gear` (case-blind), in the catalogue's
 /// order: what a component's page lists as the kits that stand for it.
@@ -462,12 +497,6 @@ pub fn builtin_gear_claims(gear: &str) -> Vec<GearClaims> {
                 .collect::<Vec<_>>()
         })
         .collect()
-}
-
-/// Whether `id` is a core gear type ([`CORE_GEAR_TYPES`]).
-#[cfg(test)]
-pub fn is_core_gear_type(id: &str) -> bool {
-    CORE_GEAR_TYPES.iter().any(|(t, _)| *t == id)
 }
 
 #[cfg(test)]

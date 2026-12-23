@@ -423,11 +423,30 @@ async fn put_settings(
     Ok(Json(settings_dto(&v)))
 }
 
+mod events;
 pub fn register_routes(
     mut router: Router,
     openapi: &dyn OpenApiRegistry,
     hub: Arc<ClientHub>,
 ) -> Router {
+    router = OperationBuilder::post("/studio-connector/v1/git-space/events")
+        .operation_id("studio_connector.accept_git_space_event")
+        .summary("Receive a signed Git space event")
+        .description("Verifies the raw body and schedules refreshes of matching project sources.")
+        .tag("StudioConnectors")
+        .anonymous()
+        .exposed()
+        .query_param_typed("organization_id", true, "Git space organization", "string")
+        .handler(events::receive)
+        .json_response_with_schema::<events::GitSpaceEventReceipt>(
+            openapi,
+            StatusCode::OK,
+            "Refreshes queued",
+        )
+        .error_400(openapi)
+        .error_403(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
     router = OperationBuilder::get("/studio-connector/v1/git-space")
         .operation_id("studio_connector.get_git_space")
         .summary("An organization's Git space: whether it can ask for one, and its request")

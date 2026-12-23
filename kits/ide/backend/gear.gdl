@@ -16,6 +16,6 @@ gear(
         lib = "ide_kit",
         path = ".",
         attr = "src/gear.rs",
-        features = ["bridge"],
+        features = ["theia-bridge"],
     ),
 )

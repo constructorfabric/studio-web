@@ -850,6 +850,10 @@ pub struct ConfigSecret {
 /// A project's bindings: one metadata row on the project.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BindingList {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ci_workflows: Vec<studio_kit_ports::ci::Proposal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ci_runs: Vec<studio_kit_ports::ci::Run>,
     #[serde(default)]
     pub items: Vec<Binding>,
     /// The secret keys set for it, per environment; the values never here.
@@ -1943,6 +1947,8 @@ pub fn checked_bindings(items: Vec<Binding>) -> Result<BindingList, Invalid> {
         }
     }
     Ok(BindingList {
+        ci_workflows: Vec::new(),
+        ci_runs: Vec::new(),
         items,
         secrets: Vec::new(),
         environments: Vec::new(),

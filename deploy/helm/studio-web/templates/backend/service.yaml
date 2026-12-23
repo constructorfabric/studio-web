@@ -8,6 +8,10 @@ spec:
     app.kubernetes.io/component: backend
   ports:
     - { name: http, port: 80, targetPort: http }
+    {{- if .Values.backend.kitGears.enabled }}
+    # The directory kit gears register with (backend.kitGears).
+    - { name: grpc, port: {{ .Values.backend.kitGears.grpcPort }}, targetPort: grpc }
+    {{- end }}
     {{- if .Values.backend.fileStorage.enabled }}
     - { name: file-storage, port: 8087, targetPort: file-storage }
     {{- end }}

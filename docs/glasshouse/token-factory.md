@@ -27,7 +27,7 @@ backend:
   llmGateways:
     - id: token-factory          # provider id; connections and the profile key token-factory-key keep it
       displayName: Token Factory
-      baseUrl: https://23.111.239.47/v1
+      baseUrl: ""                # set at deploy time, see below
       model: deepseek-v4.1-flash-1017
       insecureTls: true          # staging certificate; only that address, only /models and /chat/completions
 ```
@@ -40,6 +40,16 @@ Factory's OpenAI-compatible chat with that model. See
 [`kits/assistant/backend/README.md`](../../kits/assistant/backend/README.md#the-installations-openai-compatible-gateways-studio_llm_gateways).
 The old `backend.tokenFactory` values (`STUDIO_TOKEN_FACTORY_*`) still work as
 that one entry, and are deprecated.
+
+The gateway's address is not kept in the repository. The TEST deploy takes it
+from the Test Environment's variable `STUDIO_TOKEN_FACTORY_URL` (the
+OpenAI-compatible root, ending in `/v1`) and sets it as
+`backend.llmGatewayBaseUrls.token-factory`, which the chart puts in place of
+that entry's `baseUrl`
+([`deploy/helm/deploy-time-values.sh`](../../deploy/helm/deploy-time-values.sh),
+[`../deploy/editions.md`](../deploy/editions.md#registry-and-secrets)). Without
+the variable the deploy stops before it renders anything; a hand render without
+it leaves the gateway out.
 
 ## Model names in the session
 

@@ -450,7 +450,7 @@ function OrgCosts({
                   disabled={!editable}
                   placeholder={t('unpriced')}
                   onChange={(e) =>
-                    setSession({ cpu_core_hour: num(e.target.value), memory_gib_hour: session?.memory_gib_hour ?? 0 })
+                    setSession({ ...session, cpu_core_hour: num(e.target.value), memory_gib_hour: session?.memory_gib_hour ?? 0 })
                   }
                   aria-label={t('session_cpu')}
                 />
@@ -466,9 +466,29 @@ function OrgCosts({
                   disabled={!editable}
                   placeholder={t('unpriced')}
                   onChange={(e) =>
-                    setSession({ cpu_core_hour: session?.cpu_core_hour ?? 0, memory_gib_hour: num(e.target.value) })
+                    setSession({ ...session, cpu_core_hour: session?.cpu_core_hour ?? 0, memory_gib_hour: num(e.target.value) })
                   }
                   aria-label={t('session_memory')}
+                />
+              </label>
+              <label className={styles.control}>
+                {t('session_gpu')}
+                <Input
+                  className={styles.number}
+                  type="number"
+                  min={0}
+                  step="0.001"
+                  value={session?.gpu_hour ?? ''}
+                  disabled={!editable}
+                  placeholder={t('unpriced')}
+                  onChange={(e) =>
+                    setSession({
+                      cpu_core_hour: session?.cpu_core_hour ?? 0,
+                      memory_gib_hour: session?.memory_gib_hour ?? 0,
+                      gpu_hour: e.target.value === '' ? null : num(e.target.value),
+                    })
+                  }
+                  aria-label={t('session_gpu')}
                 />
               </label>
               <label className={styles.control}>

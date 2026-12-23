@@ -8,22 +8,15 @@
 
 export { ProjectPath, type ProjectPathProps } from './path/ProjectPath';
 export {
-  PRODUCT_STAGES,
-  RELEASE_STAGES,
-  STAGE_IDS,
-  STAGE_TAB_ROUTE,
-  isStageId,
   joinStages,
-  stageNumber,
   stageOf,
   stagesFromDelivery,
-  stagesFromStatus,
   stagesOf,
   withFocus,
   type DeliveryPathStep,
   type PathStage,
   type StageAction,
   type StageId,
+  type StageShape,
   type StageState,
-  type StatusPathStep,
 } from './path/stages';

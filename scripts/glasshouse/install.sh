@@ -168,8 +168,8 @@ if grep -q 'REPLACE_ME' "$RENDERED"; then
   miss "an image tag is still sha-REPLACE_ME" "pass --tag sha-<commit> (and --keycloak-tag infra-vX.Y.Z) or set the tags in an overrides file"
 else ok "no REPLACE_ME tags"; fi
 for img in $IMAGES; do
-  case "$img" in harbor.constr.dev/*)
-    warn "image $img is on harbor.constr.dev: this cluster ($CTX) does not use Harbor (Dev/Test pull ghcr.io/andrejk666); pass --image-prefix or check the cluster can pull it" ;;
+  case "$img" in registry.example.com/*)
+    warn "image $img is on registry.example.com, the example's placeholder registry: pass --image-prefix (Dev/Test pull ghcr.io/andrejk666) or set the image's repository" ;;
   esac
 done
 if grep -qE 'STUDIO_PLATFORM_ADMINS' "$RENDERED" && [ -z "$(envv STUDIO_PLATFORM_ADMINS)" ]; then

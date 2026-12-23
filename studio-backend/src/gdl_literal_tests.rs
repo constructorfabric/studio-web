@@ -81,18 +81,8 @@ fn a_later_minor_is_read() {
 
 #[test]
 fn a_relative_path_stays_inside_the_repository() {
-    assert_eq!(
-        resolve("theia", "Dockerfile").as_deref(),
-        Some("theia/Dockerfile")
-    );
-    assert_eq!(resolve("theia", ".").as_deref(), Some("theia"));
-    assert_eq!(resolve("theia", "..").as_deref(), Some(""));
-    assert_eq!(
-        resolve("a/b", "../docs/x.md").as_deref(),
-        Some("a/docs/x.md")
-    );
-    assert_eq!(resolve("theia", "../.."), None);
-    assert_eq!(resolve("", "README.md").as_deref(), Some("README.md"));
+    // Where a relative path lands (`resolve`) is the Components kit's crate's,
+    // tested there.
     assert!(relative_path("/etc/passwd").is_err());
     assert!(relative_path(r"a\b").is_err());
     assert!(relative_path("a//b").is_err());

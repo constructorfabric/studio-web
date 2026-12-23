@@ -1,8 +1,10 @@
 /**
  * The shell's ports (ADR-0079 §4, the portal's side): what a kit hands the
  * shell, read where the shell needs it. The shell declares the port and never
- * names who fills it; a kit fills it from `src-app/kits/<kit>/shell.ts`, which
- * `main.tsx` collects by pattern, so adding a kit changes no shell file.
+ * names who fills it; a kit fills it from its shell module,
+ * `kits/<slug>/shell/src/index.ts`, which `main.tsx` collects by pattern, so
+ * adding a kit changes no shell file. The ports' types are the shell SDK's
+ * (`@constructor-studio/shell-sdk/ports`), which the kit builds against.
  *
  * A port nobody filled is absent, and the shell works without it: no kit is
  * needed for an empty Studio (ADR-0079 §1). A filled port may still find its
@@ -10,37 +12,9 @@
  * nothing to say, never with an error the shell shows.
  */
 
-import type { EditorConnect } from '@/app/ports/editorPort';
-import type { EditorSourceClone } from '@/app/slices/editorSessionSlice';
+import type { KitShell, KitShellContext, ShellPortName, ShellPorts } from '@constructor-studio/shell-sdk/ports';
 
-export interface ShellPorts {
-  /**
-   * A project's sources, each with its last clone (cloned, failed and why, or
-   * not yet), for the editor's loader; [] when nothing is known.
-   */
-  'editor.cloneStatus': (projectId: string) => Promise<EditorSourceClone[]>;
-  /**
-   * Hand a project file to the IDE of a desktop the member holds open
-   * (ADR-0027 §5); rejects when the desktop could not be told.
-   */
-  'desktop.openFile': (desktopSessionId: string, relativePath: string) => Promise<void>;
-  /**
-   * Talk to the editor's frame (ADR-0080 §4): the kit that brings the IDE
-   * knows its messages; the shell only asks it to open `{ kind, ref }`.
-   */
-  'editor.connect': EditorConnect;
-}
-
-export type ShellPortName = keyof ShellPorts;
-
-/** What a kit's `shell.ts` is handed: register its API services, then fill ports. */
-export interface KitShellContext {
-  /** Fill `port` for the kit `kit`; one kit per port, the last one wins and says so. */
-  fill<K extends ShellPortName>(kit: string, port: K, value: ShellPorts[K]): void;
-}
-
-/** A kit's `shell.ts`: its default export, run once before the API registry initializes. */
-export type KitShell = (context: KitShellContext) => void;
+export type { KitShell, KitShellContext, ShellPortName, ShellPorts };
 
 const filled = new Map<ShellPortName, { kit: string; value: unknown }>();
 
@@ -59,7 +33,7 @@ export function shellPort<K extends ShellPortName>(port: K): ShellPorts[K] | und
   return filled.get(port)?.value as ShellPorts[K] | undefined;
 }
 
-/** Run every kit's `shell.ts` (`import.meta.glob` of `src-app/kits/*\/shell.ts`). */
+/** Run every kit's shell module (`import.meta.glob` of `kits/*\/shell/src/index.ts`). */
 export function contributeKits(modules: Record<string, { default?: unknown }>): void {
   for (const [path, module] of Object.entries(modules)) {
     if (typeof module.default !== 'function') {

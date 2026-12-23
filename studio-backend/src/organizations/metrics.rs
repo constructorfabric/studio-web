@@ -305,6 +305,13 @@ pub struct OrgMetricsDto {
     /// Their ids, so a screen can narrow lists of its own (deployments) to
     /// the same scope.
     pub project_ids: Vec<String>,
+    /// What the kit that analyses repositories said (the repository metrics
+    /// port), or why it said nothing.
+    pub repository_metrics: OrgMetricsInsightDto,
+    /// The same as `repository_metrics`, under its old name. Deprecated:
+    /// emitted for one release beside it, removed after 2027-02-01; read
+    /// `repository_metrics`.
+    #[schema(deprecated)]
     pub insight: OrgMetricsInsightDto,
     /// `shown`, `hidden` (the caller may not see costs) or `unreadable`.
     pub costs: String,
@@ -312,12 +319,13 @@ pub struct OrgMetricsDto {
     pub spend: Option<OrgMetricsSpendDto>,
 }
 
-/// What Insight said, or why it said nothing.
+/// What the kit that analyses repositories said, or why it said nothing.
 #[derive(Debug, Clone)]
 #[toolkit_macros::api_dto(response)]
 pub struct OrgMetricsInsightDto {
-    /// `ok`, `unconfigured`, `unreachable`, `failed`, `absent` (no Insight
-    /// gear in this deployment) or `no_repositories` (nothing to ask about).
+    /// `ok`, `unconfigured`, `unreachable`, `failed`, `absent` (no kit in
+    /// this deployment analyses repositories) or `no_repositories` (nothing
+    /// to ask about).
     pub state: String,
     pub detail: Option<String>,
     /// Insight capped a page: a figure is over a prefix.
@@ -525,7 +533,7 @@ impl Metrics {
             .into_iter()
             .collect();
 
-        let insight = async {
+        let repository_metrics = async {
             match source {
                 Some(s) => repository_metrics_port::dto(
                     s.source
@@ -554,7 +562,7 @@ impl Metrics {
                 tokio::join!(metering_port::spent(meters, hub, ctx, org, pf, pt), buckets);
             Some((previous, buckets))
         };
-        let (insight, money) = tokio::join!(insight, money);
+        let (repository_metrics, money) = tokio::join!(repository_metrics, money);
 
         let (costs, spend) = match money {
             None => ("hidden", None),
@@ -628,7 +636,8 @@ impl Metrics {
             buckets: span.buckets.iter().map(Date::to_string).collect(),
             projects: u32::try_from(in_scope.len()).unwrap_or(u32::MAX),
             project_ids: in_scope.iter().map(|p| p.id.to_string()).collect(),
-            insight,
+            insight: repository_metrics.clone(),
+            repository_metrics,
             repositories,
             costs: costs.into(),
             spend,

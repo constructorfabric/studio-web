@@ -27,7 +27,7 @@ import {
   STUDIO_ACTION_CHAIN_FAILED,
   STUDIO_ACTION_NOTIFY,
   STUDIO_MFE_ENTRY_IFRAME,
-  STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
   requestFromHost,
 } from '@constructor-studio/mfe-shared';
 import { freshNavigationHistory } from '@frontx-test-utils/memoryNavigationHistory';
@@ -167,10 +167,10 @@ async function registryWithScreen(
     if (record) recorded.set(fixtureEntry(name), null);
     registry.typeSystem.register({
       id: fixtureEntry(name),
-      requiredProperties: [STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL],
+      requiredProperties: [STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL],
       actions,
       domainActions,
-      urlProperty: STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+      urlProperty: STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
     });
     screens.set(
       name,
@@ -331,7 +331,7 @@ describe('a screen whose remote is still loading, on a real registry', () => {
       requiredProperties: [],
       actions: [],
       domainActions: [],
-      urlProperty: STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+      urlProperty: STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
     });
     const overlay = 'gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.overlay.v1~constructor_studio.overlays.fixture_loading.main.v1';
     await registry.registerExtension({

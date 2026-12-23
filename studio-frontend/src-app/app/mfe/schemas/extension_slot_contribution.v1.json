@@ -14,6 +14,12 @@
           "minLength": 1,
           "$comment": "What the contribution is called: the shell names it when it does not come up."
         },
+        "labels": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "propertyNames": { "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$" },
+          "$comment": "The label in the other languages, by language code ({ \"ru\": …, \"ar\": … }): a kit's screen brings its own words, so the shell's dictionary names no kit's screen. The shell shows the person's language from here, else its own dictionary, else the label as declared."
+        },
         "icon": { "type": "string" },
         "order": {
           "type": "number",
@@ -23,6 +29,10 @@
           "type": "string",
           "pattern": "^[a-z0-9-]+$",
           "$comment": "The kit that brings it: shown only where that kit is installed. The shell sets it for a kit's package loaded at run time, whatever the bundle says."
+        },
+        "everyOrganization": {
+          "type": "boolean",
+          "$comment": "A built-in kit's contribution shown wherever the deployment runs its kit, installed in the organization or not: the answer to what another organization sent it, such as a vendor's invitation (ADR-0086 Amendment 4). The shell drops it from a kit's package loaded at run time."
         },
         "level": {
           "type": "string",

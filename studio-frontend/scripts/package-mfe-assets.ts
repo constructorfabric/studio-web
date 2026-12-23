@@ -12,7 +12,8 @@ const outputRoot = join(projectRoot, 'dist', 'mfes');
 rmSync(outputRoot, { recursive: true, force: true });
 mkdirSync(outputRoot, { recursive: true });
 
-// src-app/mfe_packages/<name> and a kit's ../kits/<slug>/mfe, by package name.
+// Every MFE package with a manifest (listMfePackages: src-app/mfe_packages/<name>,
+// a kit's ../kits/<slug>/mfe and mfe-<part>), by package name.
 const packages = listMfePackages(projectRoot).filter((p) => existsSync(join(p.dir, 'mfe.json')));
 
 for (const { name: packageName, dir } of packages) {

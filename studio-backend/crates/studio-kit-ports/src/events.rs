@@ -6,6 +6,9 @@
 //! happened* (`kind`), *to what* (`subject_type` + `subject_id`) and *who says
 //! so* (`source`); the hub owns ordering (`seq`) and time. Nothing here knows
 //! about tasks, repositories or IDE sessions — those are payload.
+//!
+//! A kit's gear also registers the kinds it publishes ([`PublishedKinds`]),
+//! so the core checks them against the events catalogue without naming it.
 
 use serde_json::Value;
 use uuid::Uuid;
@@ -67,4 +70,38 @@ impl StudioEvent {
 /// does not wait and still cannot fail.
 pub trait StudioEventPublisher: Send + Sync {
     fn publish(&self, event: StudioEvent);
+}
+
+/// The `kind`s a gear publishes under one prefix, registered by the crate
+/// that publishes them (`inventory::submit!`), whatever the features it is
+/// built with:
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::events::PublishedKinds {
+///         gear: "studio-documents",
+///         prefix: "review_request.",
+///         kinds: review_kinds,
+///     }
+/// }
+/// ```
+///
+/// The core's check of the events catalogue (`docs/events-catalog.md`) reads
+/// every registration and names no producer: together, the registrations of
+/// one prefix list exactly the kinds the catalogue lists for it. Nothing reads
+/// them at run time.
+pub struct PublishedKinds {
+    /// The gear that publishes them, for a failure to name.
+    pub gear: &'static str,
+    /// The prefix every kind starts with, its dot included (`review_request.`).
+    pub prefix: &'static str,
+    /// Every kind, whole (`review_request.created`).
+    pub kinds: fn() -> Vec<String>,
+}
+
+inventory::collect!(PublishedKinds);
+
+/// Every registered [`PublishedKinds`].
+pub fn published_kinds() -> impl Iterator<Item = &'static PublishedKinds> {
+    inventory::iter::<PublishedKinds>.into_iter()
 }

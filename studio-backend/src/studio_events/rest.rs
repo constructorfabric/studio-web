@@ -214,15 +214,28 @@ pub fn register_routes(
 
 #[cfg(test)]
 mod tests {
+    /// Every kind the catalogue documents names the gear that publishes it,
+    /// a kit's or the core's: the core's background runs, studio-tasks'.
     #[test]
     fn the_catalogue_this_build_carries_names_each_kinds_publisher() {
         let c = super::catalogue();
         assert!(c.total > 0);
-        let decided = c
+        assert_eq!(c.total as usize, c.items.len());
+        for k in &c.items {
+            assert!(
+                k.publisher
+                    .as_deref()
+                    .is_some_and(|p| p.starts_with("studio-")),
+                "{}: {:?}",
+                k.kind,
+                k.publisher
+            );
+        }
+        let succeeded = c
             .items
             .iter()
-            .find(|k| k.kind == "review_request.decided")
+            .find(|k| k.kind == "task.succeeded")
             .expect("documented");
-        assert_eq!(decided.publisher.as_deref(), Some("studio-documents"));
+        assert_eq!(succeeded.publisher.as_deref(), Some("studio-tasks"));
     }
 }

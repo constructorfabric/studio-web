@@ -176,7 +176,7 @@ pub enum SettingsError {
 }
 
 /// The configuration and its version; `None` when it was never written.
-async fn config(
+pub(crate) async fn config(
     am: &Arc<dyn AccountManagementClient>,
     ctx: &SecurityContext,
     project: Uuid,

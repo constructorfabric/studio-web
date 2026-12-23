@@ -302,10 +302,57 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-gitea/v1/runner-settings",
+      "operation_id": "studio_gitea.delete_ci_runner_settings",
+      "tag": "StudioConnectors",
+      "summary": "Clear the stored runner settings and the runner cluster's token.",
+      "authenticated": true,
+      "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-gitea/v1/runners",
+      "operation_id": "studio_gitea.delete_ci_runner",
+      "tag": "StudioConnectors",
+      "summary": "Remove the organization CI runner and revoke its registrations as a platform administrator.",
+      "authenticated": true,
+      "responses": [
+        "CiRunnerStatusDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-kits/v1/base-kits/{kit_slug}",
       "operation_id": "studio_kits.delete_base_kit",
       "tag": "StudioKits",
       "summary": "Stop a kit being installed for every organization",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-kits/v1/kit-runtime/objects",
+      "operation_id": "studio_kits.delete_kit_runtime_object",
+      "tag": "StudioKits",
+      "summary": "Delete a kit's object in a project (a kit gear out of process)",
       "authenticated": true,
       "errors": [
         "400",
@@ -1422,6 +1469,78 @@
       ],
       "errors": [
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-connector/v1/pull-requests/diff",
+      "operation_id": "studio_connector.pull_request_diff",
+      "tag": "StudioConnectors",
+      "summary": "Read changed files and a bounded patch with the host URL.",
+      "authenticated": true,
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-connector/v1/pull-requests/get",
+      "operation_id": "studio_connector.pull_request_get",
+      "tag": "StudioConnectors",
+      "summary": "Read a pull request, its reviews and head checks.",
+      "authenticated": true,
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-connector/v1/pull-requests/list",
+      "operation_id": "studio_connector.pull_request_list",
+      "tag": "StudioConnectors",
+      "summary": "List pull requests across project sources, one page per source.",
+      "authenticated": true,
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-connector/v1/pull-requests/policy",
+      "operation_id": "studio_connector.pull_request_policy",
+      "tag": "StudioConnectors",
+      "summary": "Read the project merge policy and whether the caller may change it.",
+      "authenticated": true,
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -3419,6 +3538,40 @@
     },
     {
       "method": "GET",
+      "path": "/studio-gitea/v1/runner-settings",
+      "operation_id": "studio_gitea.get_ci_runner_settings",
+      "tag": "StudioConnectors",
+      "summary": "Read the cluster and images organizations' CI runners are provisioned with.",
+      "authenticated": true,
+      "responses": [
+        "CiRunnerSettingsDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-gitea/v1/runners",
+      "operation_id": "studio_gitea.get_ci_runner",
+      "tag": "StudioConnectors",
+      "summary": "Read the organization runner registration and readiness.",
+      "authenticated": true,
+      "responses": [
+        "CiRunnerStatusDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-identity/v1/users",
       "operation_id": "studio_identity.list_users",
       "tag": "StudioIdentity",
@@ -3562,6 +3715,112 @@
       "errors": [
         "400",
         "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-gears",
+      "operation_id": "studio_kits.get_kit_gears",
+      "tag": "StudioKits",
+      "summary": "Whether this Studio hosts kit gears, and the kit gears its directory holds",
+      "authenticated": true,
+      "responses": [
+        "KitGearsHostDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/objects",
+      "operation_id": "studio_kits.list_kit_runtime_objects",
+      "tag": "StudioKits",
+      "summary": "A kit's objects of one type in a project (a kit gear out of process)",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeObjectListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/project-object",
+      "operation_id": "studio_kits.get_kit_runtime_project_object",
+      "tag": "StudioKits",
+      "summary": "A project's own object, as a kit gear out of process reads it",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeObjectDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/projects",
+      "operation_id": "studio_kits.list_kit_runtime_projects",
+      "tag": "StudioKits",
+      "summary": "An organization's projects by a kit's field (a kit gear out of process)",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeProjectListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/reach",
+      "operation_id": "studio_kits.resolve_kit_runtime_reach",
+      "tag": "StudioKits",
+      "summary": "Whether the caller reaches a tenant (a kit gear out of process)",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeReachDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/scope",
+      "operation_id": "studio_kits.get_kit_runtime_scope",
+      "tag": "StudioKits",
+      "summary": "Where a kit applies to a project (a kit gear out of process)",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeScopeDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "404",
         "500"
       ]
@@ -3769,6 +4028,22 @@
       "authenticated": true,
       "responses": [
         "ProjectRepositoryListDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/session-settings",
+      "operation_id": "studio_kits.get_session_settings",
+      "tag": "StudioKits",
+      "summary": "Read virtual machine settings",
+      "authenticated": true,
+      "responses": [
+        "View"
       ],
       "errors": [
         "401",
@@ -4547,6 +4822,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-quotas/v1/limits",
+      "operation_id": "studio_quotas.get_organization_limits",
+      "tag": "StudioQuotas",
+      "summary": "An organization's limits and their use",
+      "authenticated": true,
+      "responses": [
+        "OrganizationLimitsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-reports/v1/reports",
       "operation_id": "studio_reports.list_reports",
       "tag": "StudioReports",
@@ -4758,6 +5050,22 @@
       "authenticated": true,
       "responses": [
         "SessionDto"
+      ],
+      "errors": [
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-session/v1/workspaces/{id}/sizes",
+      "operation_id": "studio_session.list_session_sizes",
+      "tag": "StudioSessions",
+      "summary": "Session sizes available in a workspace",
+      "authenticated": true,
+      "responses": [
+        "SessionSizesDto"
       ],
       "errors": [
         "401",
@@ -5511,6 +5819,22 @@
     },
     {
       "method": "GET",
+      "path": "/studio-user/v1/me/search",
+      "operation_id": "studio_user.search_my_organization",
+      "tag": "StudioUser",
+      "summary": "What the kits' searches find for the caller's words in an organization",
+      "authenticated": true,
+      "responses": [
+        "SearchFoundDto"
+      ],
+      "errors": [
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-user/v1/me/terms",
       "operation_id": "studio_user.list_my_pending_terms",
       "tag": "StudioUser",
@@ -5538,6 +5862,23 @@
       ],
       "errors": [
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/me/work-signals",
+      "operation_id": "studio_user.get_my_work_signals",
+      "tag": "StudioUser",
+      "summary": "Where people work on the organization's projects, as the kits that apply know it",
+      "authenticated": true,
+      "responses": [
+        "WorkSignalsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
         "500"
       ]
     },
@@ -6463,6 +6804,22 @@
     },
     {
       "method": "POST",
+      "path": "/studio-connector/v1/git-space/events",
+      "operation_id": "studio_connector.accept_git_space_event",
+      "tag": "StudioConnectors",
+      "summary": "Receive a signed Git space event",
+      "authenticated": false,
+      "responses": [
+        "events::GitSpaceEventReceipt"
+      ],
+      "errors": [
+        "400",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-connector/v1/oauth/complete",
       "operation_id": "studio_connector.confirm_sign_in",
       "tag": "StudioConnectors",
@@ -6509,6 +6866,82 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-connector/v1/pull-requests/comment",
+      "operation_id": "studio_connector.pull_request_comment",
+      "tag": "StudioConnectors",
+      "summary": "Add a pull request discussion comment.",
+      "authenticated": true,
+      "request": "StudioPullInput",
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-connector/v1/pull-requests/merge",
+      "operation_id": "studio_connector.pull_request_merge",
+      "tag": "StudioConnectors",
+      "summary": "Merge the expected head when project policy and host protection allow it.",
+      "authenticated": true,
+      "request": "StudioPullInput",
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-connector/v1/pull-requests/policy-set",
+      "operation_id": "studio_connector.pull_request_policy_set",
+      "tag": "StudioConnectors",
+      "summary": "Allow or disable merging through Studio for this project.",
+      "authenticated": true,
+      "request": "StudioPullInput",
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-connector/v1/pull-requests/review",
+      "operation_id": "studio_connector.pull_request_review",
+      "tag": "StudioConnectors",
+      "summary": "Review the expected head of a pull request.",
+      "authenticated": true,
+      "request": "StudioPullInput",
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -7841,6 +8274,24 @@
     },
     {
       "method": "POST",
+      "path": "/studio-gitea/v1/runners",
+      "operation_id": "studio_gitea.create_ci_runner",
+      "tag": "StudioConnectors",
+      "summary": "Provision the organization CI runner and mirrored actions as a platform administrator.",
+      "authenticated": true,
+      "responses": [
+        "CiRunnerStatusDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-identity/v1/memberships/backfill",
       "operation_id": "studio_identity.backfill_memberships",
       "tag": "StudioIdentity",
@@ -8858,7 +9309,7 @@
       "path": "/studio-session/v1/sessions",
       "operation_id": "studio_session.create_session",
       "tag": "StudioSessions",
-      "summary": "Launch (or reuse) a Theia IDE session for a workspace",
+      "summary": "Launch (or reuse) an IDE session for a workspace",
       "authenticated": true,
       "request": "CreateSessionRequest",
       "responses": [
@@ -10094,6 +10545,24 @@
     },
     {
       "method": "PUT",
+      "path": "/studio-gitea/v1/runner-settings",
+      "operation_id": "studio_gitea.update_ci_runner_settings",
+      "tag": "StudioConnectors",
+      "summary": "Store the cluster and images organizations' CI runners are provisioned with.",
+      "authenticated": true,
+      "request": "CiRunnerSettingsBody",
+      "responses": [
+        "CiRunnerSettingsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
       "path": "/studio-kits/v1/base-kits/{kit_slug}",
       "operation_id": "studio_kits.upsert_base_kit",
       "tag": "StudioKits",
@@ -10103,6 +10572,38 @@
       "responses": [
         "InstalledKitDto"
       ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/kit-runtime/objects",
+      "operation_id": "studio_kits.upsert_kit_runtime_object",
+      "tag": "StudioKits",
+      "summary": "Create or replace a kit's object in a project (a kit gear out of process)",
+      "authenticated": true,
+      "request": "KitRuntimePayloadDto",
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/kit-runtime/project-object",
+      "operation_id": "studio_kits.update_kit_runtime_project_object",
+      "tag": "StudioKits",
+      "summary": "Write a project's own object, as a kit gear out of process",
+      "authenticated": true,
+      "request": "KitRuntimePayloadDto",
       "errors": [
         "400",
         "401",
@@ -10222,6 +10723,24 @@
         "401",
         "403",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/session-settings",
+      "operation_id": "studio_kits.update_session_settings",
+      "tag": "StudioKits",
+      "summary": "Replace virtual machine settings",
+      "authenticated": true,
+      "request": "Update",
+      "responses": [
+        "View"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "500"
       ]
     },

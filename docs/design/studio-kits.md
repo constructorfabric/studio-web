@@ -118,17 +118,36 @@ as "this project has no repositories". A backend built without the
 
 - [x] `p2` - **ID**: `cpt-studio-constraint-kits-static-catalogue`
 
-`official_catalogue()` holds two kits: `sdlc`
+The official shelf is data, not code (wave 3c of
+[core-names-no-kit](core-names-no-kit.md)). Studio ships it as
+`studio-backend/shelves/official.json`, compiled in as an edition's file is:
+a JSON array of kits in the form `STUDIO_KIT_CATALOGUE` takes, in the
+library's order. It holds two kits today: `sdlc`
 (`constructorfabric/studio-kit-sdlc`) and `compete`
 (`constructorfabric/studio-kits-pm`, a multi-kit repository whose root manifest
 lists one `[[kits]]` entry per kit, so the slug names the kit and not the
 repository). Each pins a default commit and the manifest path
-`.cf-studio-kit.toml`. That is the default; a deployment names its own kits
-in `STUDIO_KIT_CATALOGUE`, a JSON array of the same fields (see the gear's
-README), read once at start; the service refuses to start when it fails to parse.
-The IDE's installer keeps its own allow-list, slug to repository, so the
-catalogue may drop, re-describe or re-pin those kits but not add one or move
-one to another repository: such an entry is refused at start too.
+`.cf-studio-kit.toml`. The copies of their manifests, which describe them in
+the library, are beside it, `shelves/official/<slug>.cf-studio-kit.toml`,
+listed by `build.rs`; a copy is used only while the kit is offered from the
+repository and at the commit the file pins. The core's code names none of
+these kits: moving a pin or adding a kit is a change to the file (and to the
+IDE's installer), and the backend ratchet reads the file's slugs as kit
+names (§3.31), so code that names one fails it.
+
+That file is the default, in layers:
+
+| Layer | Where | Read |
+|---|---|---|
+| Studio's official shelf | `studio-backend/shelves/official.json` | once; a file that does not read stops the gear at start |
+| The deployment's catalogue | `STUDIO_KIT_CATALOGUE`, Helm `backend.kitCatalogue` (empty by default) | once at start, in place of the file; a value that does not read stops the gear |
+
+A deployment names its own kits in `STUDIO_KIT_CATALOGUE`, a JSON array of
+the same fields (see the gear's README); the shipped file is a value it can
+copy. The IDE's installer keeps its own allow-list, slug to repository, which
+is the shipped file's list, so the catalogue may drop, reorder, re-describe or
+re-pin those kits but not add one or move one to another repository: such an
+entry is refused at start too.
 
 ## 3. Technical Architecture
 
@@ -215,6 +234,7 @@ and never written back in the old shape.
 | `GET` | `/studio-kits/v1/project-phases` | The organization's projects with their phases | unstable |
 | `GET` | `/studio-kits/v1/inbox-sources` | The Inbox sources of the kits installed for the organization (§3.11) | unstable |
 | `GET` | `/studio-kits/v1/edition` | The deployment's edition and its kit set from the edition's file: each kit's `level` (`required`, `default`, `optional`), a required kit's `reason`, and whether the deployment `runs` it (§3.25) | unstable |
+| `GET` | `/studio-kits/v1/kit-gears` | Platform administrators: whether this backend hosts kit gears (`host`: `on` with the `kit-gears` host profile, else `off`), the namespaces they may register from, whether `gateway_proxy` is on, and the kit gears' instances in the directory with their `reported_state` (§3.23 step 2) | unstable |
 | `GET` | `/studio-kits/v1/installed-kits` | The kits that apply to an organization (`?organization_id=`) or a project (`?project_id=`): `base`, `organization`, `project`, `effective` | unstable |
 | `PUT` | `/studio-kits/v1/base-kits/{kit_slug}` | Install a kit for every organization (`{version?}`); platform administrators | unstable |
 | `DELETE` | `/studio-kits/v1/base-kits/{kit_slug}` | Stop a kit being a base kit; a built-in kit stays removed | unstable |
@@ -328,18 +348,26 @@ catalogue reads gear repositories through), a directory in it and a ref.
    the functions' runtimes, distinct inbox source ids and each source's kind
    (a `query` names its type; an `endpoint` names a route of Studio's own
    that `permissions.reads` lists). Unknown keys are
-   refused, so a typo is a diagnostic before anything is added.
+   refused, so a typo is a diagnostic before anything is added. An
+   organization's kit runs no code of its own (ADR-0077 Amendment 1): one
+   with `run_gears`, a `wasm` function or `services` is refused
+   (`KIT_RUN_GEARS_NOT_ALLOWED`; an `agent` function is not code it runs).
 4. It keeps the manifest as it was at the commit on the organization's
    installed-kits document (`shelf`), so describing the kit reads nothing.
 
 **`kit.json`** is Studio's interim manifest until `kit.gdl` (ADR-0068 §3)
 exists. It declares the kit (`slug`, `name`, `description`, `publisher`,
-`version`, `levels`) and the sections a kit brings, under the names
+`version`, `levels`, and `category`, the kit library's section it is shown
+under: `planning`, `product`, `delivery`, `research`, `reporting` or
+`studio`; absent, `other`) and the sections a kit brings, under the names
 `kit.gdl` will take: `screens` (`{kind: tab|section, level, label, route?,
 slot?}`), `model` (the overlay, §3.10), `rules` and `services` and
 `mcp_tools` (`{name, description?}`), `functions` (`{name, runtime:
 wasm|agent, description?}`), `inbox` (`{id, label, kind?: query|endpoint,
-query?, path?, title?, workspace_field?}`, §3.11), `permissions` (`{reads,
+query?, path?, title?, workspace_field?, moves_on?}`, §3.11; `moves_on`
+names the studio-events subject types whose events may change what the
+source holds, and the portal reads the Inbox count again on one),
+`permissions` (`{reads,
 writes, listens}`), `material` (`{path, description?}`), `kinds`, `docs`,
 `requires` (ADR-0071 §5: the slugs of the kits it cannot work without), and
 `gears` (ADR-0071 §2): per gear, `{gear, types?, mcp_tools?, routes?,
@@ -348,7 +376,33 @@ kit claims. A claimed route is `METHOD /<gear>/v1/…`, never a `GET`, and is
 also in `permissions.writes`; nothing is claimed twice in one manifest, and a
 shelf kit may not claim what a built-in kit claims, a core gear type or a
 shell tool (`KIT_MODEL_CONFLICT`). `kit.gdl` takes the same shape
-(`gears = [kit_gear_claim(gear = …, types = […], …)]`). A
+(`gears = [kit_gear_claim(gear = …, types = […], …)]`). A built-in kit may
+name, in `every_organization` (`{inbox?, mcp_tools?}`, ADR-0086 Amendment 4),
+what of it reaches every organization while the deployment runs it, whether
+the organization installed it or not: ids of its own `endpoint` Inbox
+sources, listed for every organization, and tools its `gears` claim, which
+answer there instead of `KIT_NOT_INSTALLED`. It is for the answer to what
+another organization sent (a vendor's invitation); a shelf kit may not carry
+it, and each name is its own and given once. Its micro-frontend marks the
+slot contributions that go with it `presentation.everyOrganization`: the
+shell shows them wherever the deployment runs the kit, and drops the mark
+from a kit's package loaded at run time. A platform shelf
+kit or a built-in kit may also run gears beside Studio, `run_gears`
+(ADR-0077 §3, §3.23): per gear, `{gear, package: {name, version}, image,
+routes?, mcp_tools?: [{name, route}], resources: {memory_mb, cpu_m},
+database?}`. `gear` is `kit-<slug>` for the kit's only gear and
+`kit-<slug>-<name>` for any (at most 53 characters, the gear's release
+name); `package.version` is semver; `image` is the digest the kit's CI
+pushed, `sha256:` and 64 lowercase hex digits; each route is `METHOD
+/<gear>/v1/…` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`; literal segments or
+`{name}`), once; each tool calls one of its gear's routes and is named once
+in the kit, not among the tools its `gears` claim; `memory_mb` is 64..=4096
+and `cpu_m` 10..=4000; at most 8 gears, 64 routes and 64 tools each. A
+gear's tool may not take a name a built-in kit claims or the shell has
+(`KIT_MODEL_CONFLICT`), and a platform shelf kit may not name a gear another
+platform shelf or built-in kit runs (`KIT_GEAR_TAKEN`). The rendered
+`kit.gdl` writes `run_gears = [kit_gear(…)]`; the passport (`kit_gdl.rs`)
+carries no sections. A
 kit described only by `.cf-studio-kit.toml` brings working material: its
 resources' install paths and its artifact kinds; a manifest that lists
 several kits needs `slug` to say which.
@@ -363,11 +417,16 @@ carry **`project_creation`**: `mode` (`greenfield` | `modernize`, what
 `project.config` starts with), `steps` (the optional creation steps it takes,
 of `repository`, `sources`, `scaffold` — which needs `repository` — and
 `prd`; absent section: all) and `next_steps` (at most 8, in order: `{id,
-label, description?, route, done_when?}`, `id` lowercase with `-`, `route` a
+label, labels?, description?, descriptions?, route, done_when?}`, `labels`
+and `descriptions` the same words in other languages by language code
+(`{"ru": …, "ar": …}`), as a screen's `mfe.json` carries its own
+(`presentation.labels`), `id` lowercase with `-`, `route` a
 shell screen's route, `done_when` a step of the project path that
-`project-status` answers — `repos`, `types`, `model`, `findings`, `kind`,
-`product`, `build` — or `field:<name>`, a field of the kit's own project type,
-done once the project's object in the model has it set). The built-in project types' overlays are carried by every
+`project-status` answers — the shell's own `repos`, or a step a kit linked
+into the build declares in its `ProjectKitParts` (today `types`, `model`,
+`findings`, `kind`, `product`, `build`) — or `field:<name>`, a field of the
+kit's own project type, done once the project's object in the model has it
+set). The built-in project types' overlays are carried by every
 organization's model, so installing one in a single project is not
 `MODEL_KIT_NOT_FOR_PROJECT`.
 
@@ -406,9 +465,15 @@ repositories in the same order through the core's
 `studio_kit_ports::project::ProjectCreation` port, under an id derived from
 the share, and extends it with each later version's new repositories.
 
-The company's owners answer above their project list: vendor-code-mfe
-contributes "Invitations from vendors" to the `workspace.projects.content`
-slot (a workspace's Projects; the shell names no kit). It reads
+The company's owners answer where they land with or without a workspace
+(ADR-0086 Amendments 2 and 4): vendor-code-mfe contributes "Invitations from
+vendors" to the `organization.inbox.content` slot (the Inbox, above its
+list, where the header's Inbox button leads), to
+`organization.workspaces.content` (Organization › Workspaces, above the
+list, where Projects leads while the organization has no workspace) and to
+`workspace.projects.content` (a workspace's Projects, above the project
+list), each from an entry of its own; the shell names no kit. Outside a
+workspace the block is told none and accepting assumes none. It reads
 `GET /studio-vendor-code/v1/share-invitations?organization_id=` (MCP
 `project_share_invitations`) and shows each invitation waiting for an answer
 with the vendor, the project, the kinds of parts offered and the day it was
@@ -417,11 +482,25 @@ sent; Accept and Decline (asked first) are `POST …/shares/{id}/accept` and
 answer the entry keeps the share's state, the gear's refusal in the person's
 language (`NOT_AN_OWNER`, `SHARE_ANSWERED`, `SHARE_REVOKED`; any other in the
 gear's words), and on accept the company's project, which opens from there,
-while the workspace's project list is read again. Anybody but an owner is
-refused the read and sees nothing. The Inbox keeps its item (kind `endpoint`,
-`GET /studio-vendor-code/v1/share-inbox`), whose title says where to answer:
-an Inbox item's `destination.route` may name only the kit's own screens, and
-the Projects screen is the core's.
+and the workspace it went to, each with a way to open it, while the
+workspace's project list (and, when the accept made a workspace, the
+organization's workspaces) is read again. Anybody but an owner is refused the
+read and sees nothing. The Inbox keeps its item (kind `endpoint`,
+`GET /studio-vendor-code/v1/share-inbox?organization_id=`, the organization
+the Inbox is read for), whose title says where to answer: "… accept or
+decline it in Invitations from vendors, at the top of the Inbox". An Inbox
+item's `destination.route` may name only the kit's own screens, so the item
+opens nothing; the block is above the list it is in. A company need not have
+installed the kit (it is `optional` in Glasshouse): the kit's
+`every_organization` names the `share-invitations` source and the four
+company tools (`project_share_invitations`, `project_share_workspace`,
+`project_share_accept`, `project_share_decline`), and the block's three
+contributions are marked `everyOrganization`, so the item, the header's
+count, the block and the tools reach every organization while the
+deployment runs the kit. The company's project then has the kit as its
+project type (the creation installs it for the project, and brings its
+model into the organization's), so nothing is installed for the
+organization on accept.
 
 The company's project goes to the vendor's workspace in the company (ADR-0086
 Amendment 3), not the first workspace: the one the gear marked as the
@@ -475,7 +554,7 @@ written into checkouts yet.
 ADR-0067 §6, ADR-0068 phase 2: installing a kit for an organization imports
 its model overlay into the organization's Studio domain model. The overlay is
 `model` in the kit's `kit.json` (a built-in kit's is compiled in:
-`kit_registry/builtin/<slug>.kit.json`):
+`kits/<slug>/kit.json`):
 
 ```json
 {
@@ -649,8 +728,9 @@ ADR-0070's phases:
 (idea → discovery → build → run, back from discovery or build to idea and
 from run to build). It brings no project tab: the phase is a field of the
 project, shown as the Phase column of the workspace's projects list (each
-rollup row carries it, `GET /studio-organizations/v1/rollups`, through
-studio-kits' `ProjectPhases` port), beside a project's name in the
+rollup row carries it, `GET /studio-organizations/v1/rollups`, filled by
+the kit's row contributor, `studio_kit_ports::rollups::RowContributor`),
+beside a project's name in the
 organization's Workspaces tree, and moved on the project's Overview. The
 `phases` tab it once brought listed the `phase` type's objects, which nothing
 writes; an organization's model that still carries it loses it at its next
@@ -662,7 +742,8 @@ crate `project-lifecycle-kit` (`kits/project-lifecycle/backend/`, on
 (`studio_kit_ports::runtime`, answered by `kit_registry/runtime.rs`). It
 reads a project's object through `KitObjects`, every project's phase in an
 organization through `KitObjects::projects_where`, and registers the
-`ProjectPhases` port (`studio_kit_ports::project`) the rollups read:
+`ProjectPhases` port (`studio_kit_ports::project`) its row contributor reads
+once per workspace for the rollups' Phase column:
 
 | Method | Path | Who |
 | --- | --- | --- |
@@ -892,8 +973,13 @@ is tried again only when its registration changes.
 | `project.overview.content` | `…shell.slots.project_overview_content.v1` | Project › Overview, main column after What to do now (cards) |
 | `project.overview.side` | `…shell.slots.project_overview_side.v1` | Project › Overview, the sidebar after About and Repositories (compact sections drawn with `OverviewSideSection`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
-| `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox |
+| `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox, above its list (Vendor code's "Invitations from vendors") |
+| `organization.workspaces.content` | `…shell.slots.organization_workspaces_content.v1` | Organization › Workspaces, above the list, drawn with no workspace too (Vendor code's "Invitations from vendors") |
 | `workspace.projects.content` | `…shell.slots.workspace_projects_content.v1` | a workspace's Projects, above the project list (Vendor code's "Invitations from vendors") |
+| `admin.profile.connections` | `…shell.slots.admin_profile_connections.v1` | Profile › Your connections, before each organization's (the assistant's model keys) |
+| `admin.objects.content` | `…shell.slots.admin_objects_content.v1` | Objects, below its title (the components kit's types and which of them are components) |
+| `admin.connections.content` | `…shell.slots.admin_connections_content.v1` | Connections and Admin › Integrations, below the list, never on the profile (the delivery kit's environments by cluster and registry) |
+| `admin.git-spaces.content` | `…shell.slots.admin_git_spaces_content.v1` | Admin › Git spaces, below the installation Git's settings (the Gitea kit's runner settings and each organization's runner) |
 
 Project › Overview is laid out like a repository's home page — a wide main
 column and a narrow sidebar — and a kit places its block by the slot it names:
@@ -901,8 +987,16 @@ the placement is a slot of its own, since one slot domain mounts into one
 container.
 
 `examples/kits/hello-kit` contributes a panel to Project › Overview and a
-status chip. A slot inside a micro-frontend's own page is not offered: the
-screen would have to host a domain in its shadow root.
+status chip. A slot inside a micro-frontend's own page is an anchor the page
+draws (mfe-shared `KitContentSlot`, by one of the names above): the shell
+mounts the slot's contributions into it, and the page itself hosts no domain.
+Where a contribution reads the same things the page lists (the delivery
+kit's clusters below Connections), the page raises the anchor's `revision`
+once it has read its list again after a change, and the contribution, which
+counts those with `useKitContentChanges`, reads again too. The shell tells
+each anchor how many contributions show there, and the anchor draws the
+page's `empty` line where none does (Objects, where no installed kit
+describes the organization's objects), a line that names no kit.
 
 **Repository-backed bundles** (issue #1045).
 1. *Which bundles.* `kit.json` names them: `"mfe": ["mfe/<package>"]`, as
@@ -960,7 +1054,8 @@ A kit an organization, or one project, installs to build a product in
 Constructor Research and run it as one of Research's applications
 (`cpt-studio-adr-research-environments`, ADR-0049). The machinery is
 studio-environments' and studio-connector's and stays there: the `research`
-connection and its sign-in (ADR-0049 §1), `kind: research` environments on a
+connection's records and its sign-in's state (ADR-0049 §1; its driver is this
+kit's, below), `kind: research` environments on a
 Research project (§2), the build Studio prepares and Research compiles (§3),
 the deploy as an application of services, status, logs, rollback and
 uninstall (§4). The kit is what switches it on, the screen that walks an
@@ -986,10 +1081,18 @@ leaves nothing marked removed. It needs no other kit; its screen's links into
 Infrastructure and Releases lead nowhere when those base kits are removed.
 Its folder is `kits/constructor-research/` (#1201): its compiled-in
 `kit.json`, and its backend, the crate `constructor-research-kit`
-(`backend/`), which is the Research emulator (`studio-backend
-research-emulator`, brought through the command-line port
-`studio_kit_ports::cli::CliCommand`). Its Studio side, the Research client
-and routes, is still studio-environments'.
+(`backend/`): the Research connector driver with its plugin gear
+`research-connector-plugin`, registered under studio-connector's plugin
+point through the connector-driver port with its sign-in
+(`studio_kit_ports::connectors::ProviderDriver`, `studio_kit_ports::oauth`),
+and the Research emulator (`studio-backend research-emulator`, brought
+through the command-line port `studio_kit_ports::cli::CliCommand`). With the
+kit switched off in a deployment (or outside its edition) the plugin gear
+does not start and Research is not offered as a connection. The test of the
+delivery kit's Research client against the emulator is a crate of its own,
+`e2e/` (`constructor-research-e2e`), since no kit's crate depends on
+another's. Its Studio side, the Research client and routes, is still
+studio-environments'.
 
 **What it brings** (`GET /studio-kits/v1/catalog/constructor-research`):
 
@@ -1301,16 +1404,21 @@ for a digest until #1159. Three additions make that usable:
   metrics port, `metrics`, and the component delivery port the components
   catalogue reads, `delivery`, and puts the installation's API gate on its
   router through `gate`), `kits/project-specs/backend` (studio-spec-quality,
-  the Specs kit's detectors: studio-documents, still the core crate's, queues
-  a batch and its runs record through `spec_quality`),
+  the Specs kit's detectors, and studio-documents, which queues a batch
+  that the detectors' runs record through `spec_quality`; §3.29),
   `kits/org-costs/backend` (studio-usage, the Costs kit, §3.21),
-  `kits/ide/backend` (studio-theia, the IDE kit),
+  `kits/ide/backend` (the IDE kit: the IDE runtimes a session runs, Theia
+  and VS Code, registered through the IDE runtime port, and studio-theia;
+  it owns the features `theia-bridge` and `theia-event-broker`, which the
+  backend's features of the same names forward to),
   `kits/project-git/backend` (studio-git, the Project Git kit),
   `kits/org-reports/backend` (studio-reports, the Reports kit, §3.22),
   `kits/delivery/backend` (studio-environments and the Kubernetes connector
   plugin, the delivery kit, §3.20),
   `kits/spec-mapping/backend` (studio-spec-mapping, the Spec mapping kit,
-  §3.27);
+  §3.27),
+  `kits/quotas/backend` (studio-quotas, the Limits kit: it fills the
+  admission port, `admission`, which studio-session asks; ADR-0085);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
@@ -1322,24 +1430,30 @@ for a digest until #1159. Three additions make that usable:
   backend still runs only at platform level, linked into Studio's build
   (ADR-0077 is the gear beside Studio); the ports take a caller and a
   project, not a layer, so a layered kit model (ADR-0070) fits them.
-- **A kit crate by git tag** (#1200): studio-backend links every dependency
-  named `*-kit` in its `Cargo.toml`, a path under `kits/` or a kit in its
-  own repository pinned to a tag
-  (`partner-kit = { git = "…", tag = "partner-kit-v1.2.0" }`): `build.rs`
-  reads them (`build/kit_crates.rs`) and writes one `use` each, which
-  `src/registered_gears.rs` includes. The crate registers its own
-  `kit.json` (`studio_kit_ports::composition::LinkedKit`, as `mna-kit`
-  does), which the registry reads as a built-in kit's after the ones it
-  compiles in (`manifest::with_linked`), and its gears (`KitGear`). From
+- **A kit crate by git tag** (#1200): Studio's assembly
+  (`studio-backend/assembly`, the crate that builds the `studio-backend`
+  binary; the core links no kit) links every dependency named `*-kit` in
+  its `Cargo.toml`, a path under `kits/` or a kit in its own repository
+  pinned to a tag
+  (`partner-kit = { git = "…", tag = "partner-kit-v1.2.0" }`): its
+  `build.rs` reads them (`assembly/build/kit_crates.rs`) and writes one
+  `use` each, which `assembly/src/main.rs` includes, and the order the
+  library lists them in (`cf_studio_backend::LibraryOrder`). Every kit's
+  crate registers its own `kit.json`
+  (`studio_kit_ports::composition::LinkedKit`), which the registry reads
+  as a built-in kit's, in that order, a kit at a git tag after the others
+  by slug (`manifest::in_library_order`); the core compiles no kit's
+  manifest in. The crate registers its gears too (`KitGear`). From
   then on it is a built-in kit: listed, part of an edition only where the
   edition's file lists it (§3.25), installed by default unless that level is
   `optional`, and switched by `vendor.studio.kits` (edition, `enabled`,
   `disabled`) at start, with no rebuild. Which kits are compiled in is the
   build's (`Cargo.toml` and `Cargo.lock`); which of them run is the
   deployment's. The kit names `studio-kit-ports` by this repository's tag;
-  studio-backend patches that source to its own copy
-  (`[patch."https://github.com/constructorfabric/studio-web"]`, added with
-  the first such kit), so both register into the same tables, and a kit
+  the backend's workspace patches that source to its own copy
+  (`[patch."https://github.com/constructorfabric/studio-web"]` in
+  `studio-backend/Cargo.toml`, uncommented with the first such kit), so both
+  register into the same tables, and a kit
   built against an incompatible ports release fails the build. A git
   dependency is fetched by cargo, so the CI runner and the docker build
   (`Dockerfile.src`'s cargo-chef cook) need network access to the kit's
@@ -1368,8 +1482,9 @@ Issue #1220, ADR-0088. `kits/dependency-map/`: `kit.json`, the
 `studio-dependency-map` gear (`backend/`, the crate `dependency-map-kit`) and
 `dependency-map-mfe` (`mfe/`). A base kit in both editions, at project level,
 requiring `project-git` (the synced checkouts it reads) and `project-specs`
-(`ProjectReach`), never `components`. `project-product` requires it; the
-Product page's Gears composition overview stays `project-product`'s.
+(`ProjectReach`), never `components`. It came out of `project-product`,
+which no longer requires it (§3.30); the Product page's Gears composition
+overview stays `project-product`'s.
 
 - **What it reads**: each project source at the commit the last sync marked,
   through `ProjectSources::synced_tree` and `synced_texts`
@@ -1456,15 +1571,20 @@ with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
   apply to the organization, the status answers `available: false` and a
   request is refused with `KIT_NOT_INSTALLED`. `studio_kit_ports::git::
   GitSpaces` (a company's space, for Vendor code) reads the same port.
-- **Gitea Actions**: the kit says which CI it brings
-  (`studio_kit_ports::org::CiKit { ci: "gitea-actions", kit: "gitea" }`), so
-  the organization's `ci` setting (`organizations::ci`) names no kit; a value
-  no linked kit brings is never available.
-- **What the core still names**: the plugin's GTS id and the source-host
-  driver ids (`connectors::source_driver_ids`), as for every source host,
-  and, in tests only, the crate (`gitea_kit::GiteaDriver` in the address
-  rules' test, `GIT_SPACES_METADATA_TYPE` in the gear-held documents'
-  tests, the id's equality).
+- **Gitea Actions**: the kit says which CI it brings, where a project's
+  build then starts and what a person reads for it
+  (`studio_kit_ports::org::CiKit { ci: "gitea-actions", kit: "gitea",
+  build_on: "ci", label: "Gitea Actions" }`), so the organization's `ci`
+  setting (`organizations::ci`) names only Studio's own value, `studio`, and
+  Organization › Settings shows the label each option comes with; a value no
+  linked kit brings is never available, and a stored one reads as `studio`.
+- **A source host**: the kit submits its driver's instance id as a
+  `studio_kit_ports::connectors::DriverSlot` marked `source_host`, so
+  studio-connector looks for the driver and the repository reads take it
+  (`connectors::source_driver_ids`) without the core naming its id.
+- **What the core still names**, in tests only: the crate
+  (`gitea_kit::GiteaDriver` in the address rules' test,
+  `GIT_SPACES_METADATA_TYPE` in the gear-held documents' tests).
 
 ### 3.20 The delivery kit's folder
 
@@ -1536,9 +1656,9 @@ crate (`backend/gear.gdl`, `src/plugins/kubernetes/gear.gdl`).
   Studio backend's dev-dependencies turn on: the kit is tested in the same
   `cargo test` as the core).
 - **The Research API client** (`research_api.rs`) moved with the kit. The
-  core's Research connector keeps only its sign-in calls
-  (`connectors::research_account`); the Research emulator test stays in the
-  core and names the kit's client.
+  Research connector driver keeps only its sign-in calls; it is the
+  Constructor Research kit's since wave 2c of §3.31 (§3.13), and the
+  Research emulator test is that kit's `e2e/` crate.
 - The routes are behind the installation's trusted-device check
   (`studio_kit_ports::gate::gate_api`), as every kit crate's.
 
@@ -1557,20 +1677,22 @@ Issue #1201 (wave 3 of #1197). `kits/org-costs/`: `kit.json`, the
   registered one. The vocabulary (`UsageRecord`, `Payer`, `Source`,
   `TokenCounts`, `Runtime`, `SESSION_ITEM`) and the `UsageRecorder` trait are
   the same port's, so switching Costs off keeps the core starting and its
-  gears metering into nothing. The `cost.view` and
-  `cost.manage` privileges and the two metadata types in `config/*.yaml`
-  stay core configuration.
+  gears metering into nothing. The kit declares the `cost.view` and
+  `cost.manage` privileges (`studio_kit_ports::access::Privilege`, §3.31),
+  so the core offers and seeds them only while it is on; the two metadata
+  types in `config/*.yaml` stay core configuration.
 - **What the kit uses of the core**, all through `studio-kit-ports` 0.2.0:
   `metering` (the recorder it registers, the `CostMeter` the metrics board
   reads), `overview` (the Spend block, `OverviewBlock`; moved out of
   `organizations::blocks`, which re-exports it), `org` (`ProjectsOf` for the
-  organization's tree, `OrgAuthority` for `cost.view` and `cost.manage`,
-  `acting_in`), `records` (the price list and the budgets kept as domain
+  organization's tree, `OrgAuthority` for `cost.view` and `cost.manage`),
+  `records` (the price list and the budgets kept as domain
   objects through `records::client_for`, their types declared by
   `ModelKinds`), `access::GearHeldMetadata`, `claims::RouteClaims` and
-  `composition`. Whether the caller reaches an `?organization_id=` it names
-  the gear asks account-management itself (`org_scope.rs`), as the core's
-  `org_scope` does.
+  `composition`. Whether the caller reaches an `?organization_id=` it names,
+  and the caller acting there, is the core's proof (`reach`, from 0.3.0;
+  ADR-0079 Amendment 3), asked in `org_scope.rs` as the core's `org_scope`
+  answers it.
 - **Not carried over**: the installation-wide Construct Browser check
   (`studio_session::gate_api`) is not called by the kit crate, as
   vendor-code's is not; the check is a layer every later core gear puts on
@@ -1631,13 +1753,14 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
 
 | Wave-4 item | On main | Missing |
 |---|---|---|
-| Pilot kit in its own repository | The phase function is a crate on the ports, `kits/project-lifecycle/backend` (`project-lifecycle-kit`), mounted on studio-kits through `runtime::KitFunction`; `studio-kit-ports` is tagged (0.2.0, `release-tags.yml`); a kit's repository, `kit-dist` branch and `kit-publish.yml` work for screens (§3.17, `docs/kits-in-their-own-repository.md`); a kit crate can be linked by git tag (`build/kit_crates.rs`, `composition::LinkedKit`, the commented `[patch."https://github.com/constructorfabric/studio-web"]` in `studio-backend/Cargo.toml`) | An out-of-process entry point and image; remote implementations of the ports the crate reads in process (`runtime::KitObjects`, `ProjectAccess`; `ProjectPhases` is answered on the ClientHub); the kit's own repository; `run_gears` in `kit.json` |
+| Pilot kit in its own repository | The phase function is a crate on the ports, `kits/project-lifecycle/backend` (`project-lifecycle-kit`), mounted on studio-kits through `runtime::KitFunction`; `studio-kit-ports` is tagged (0.3.0, `release-tags.yml`); a kit's repository, `kit-dist` branch and `kit-publish.yml` work for screens (§3.17, `docs/kits-in-their-own-repository.md`); a kit crate can be linked by git tag (`studio-backend/assembly/build/kit_crates.rs`, `composition::LinkedKit`, the commented `[patch."https://github.com/constructorfabric/studio-web"]` in `studio-backend/Cargo.toml`) | An out-of-process entry point and image; remote implementations of the ports the crate reads in process (`runtime::KitObjects`, `ProjectAccess`; `ProjectPhases` is answered on the ClientHub); the kit's own repository; `run_gears` in `kit.json` |
 | Install and remove | Platform shelf add, refresh and remove, base install and uninstall, all with MCP tools (`kit_platform_shelf_*`, `kit_base_install`, `kit_base_uninstall`); the run model (studio-tasks, `task_run`, `task_retry`); the Studio range at add, install and load (`KIT_STUDIO_INCOMPATIBLE`, `builtin_outside_studio_range`, `kitStudio.ts`); shared-module ranges at load (`kitShared.ts`); edition checks; dormant and not-installed refusals in the model (`DOMAIN_TYPE_DORMANT`, `DOMAIN_TYPE_NOT_INSTALLED`) and on claims (`KIT_NOT_INSTALLED`) | `run_gears` read and checked; the refusal of a backend in an organization's kit (today `functions` and `services` only classify a kit as `runtime`, `kind.rs`); a deploy run; the host configuration (grpc-hub listens on a Unix socket in every profile, no `gateway_proxy`); MCP tools and Inbox sources on a gear's routes (tools are `&'static` inventory entries, `mcp/mod.rs`; an Inbox `endpoint` must start with `/studio-`, `manifest.rs`) |
 | Egress check | `permissions.reads` and `permissions.writes` in `kit.json`, checked against claims and Inbox sources; the installation's API gate as a router layer (`studio_session::gate_api`) | The check itself: a gear's platform-plane identity mapped to its kit and held to its `permissions` on Studio's routes; the NetworkPolicy |
 | Upgrade and rollback | A shelf kit is pinned to a `kit-dist` commit; versions a refresh replaces are kept for installations elsewhere | An image digest on the installation, the previous digest kept, a rollback act, the migration rule, signatures (#1159, #1009) |
 
 **Decisions** (1–11 decided as recommended, by ADR-0077 Amendment 2 of
-2026-12-17; 12 waits for an ADR of its own)
+2026-12-17; 5, 7 and 10 changed by Amendment 3 of 2026-12-21, the pilot on
+Dev; 12 waits for an ADR of its own)
 
 1. *Pilot slug and gear id.* `run_gears` ids are `kit-<slug>-<name>`; the
    built-in `project-lifecycle` keeps its in-process path for comparison,
@@ -1659,7 +1782,9 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
    is a deployment's choice, not the kit's.
 5. *The person's token before the egress check* (open question 3).
    Recommended: accepted on the stand for the pilot only; the egress check
-   is merged before any kit gear runs on Dev or Test.
+   is merged before any kit gear runs on Dev or Test. *Superseded*
+   (Amendment 3): there is no stand; the egress check merges before the
+   pilot gear runs anywhere.
 6. *Version coupling* (open question 6). Recommended: a kit gear pins the
    gears-rust versions of the Studio release its `studio` range starts at;
    the range is checked at install and again when the gear registers (a
@@ -1669,6 +1794,8 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
    platform's own connection) and `external` (Studio records the desired
    digest and waits for the registration; the stand's compose script reads
    the desired state and starts the container). Studio never runs compose.
+   *Changed* (Amendment 3): `kubernetes` first, with the pilot; `external`
+   is deferred, and dropped unless a future stand needs it.
 8. *Which namespace on Dev and Test.* A namespace kept by GitOps prunes a
    release that is not in Git. Recommended: a namespace of its own beside
    Studio's (`<studio>-kits`), outside the GitOps application, named in
@@ -1681,7 +1808,8 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
     the same identity, so the egress check cannot tell gears apart there.
     Recommended: enforced with `kube` identities only; on the stand the
     check runs in report mode, unless the toolkit takes a secret per peer
-    (a pilot check).
+    (a pilot check). *Changed* (Amendment 3): a `kube` identity from the
+    start; the check is enforced on Dev, with no report-mode phase.
 11. *Ports a kit answers on the ClientHub* (`ProjectPhases`, metering,
     `GitSpaceProvider`). A gear out of process cannot fill them.
     Recommended: not in wave 4; a kit that fills a hub port stays linked
@@ -1693,9 +1821,11 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
     its own; until it lands, install by digest is limited to platform
     administrators, which Amendment 1 already requires.
 
-**Step plan.** Each step merges alone and leaves main working. After 0,
-steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
-7 needs 6 (decision 5); 8 needs 7; 9 needs 8.
+**Step plan.** Each step merges alone and leaves main working. The order
+is ADR-0077 Amendment 3's, and the steps keep their numbers: after 0,
+steps 1–3 go in parallel; 4 needs 3; 6 needs 1, 2 and 4, and merges
+before the pilot gear runs anywhere; 7 needs 6; 5 needs 7 and runs on
+Dev; 8 needs 5; 9 needs 8.
 
 0. *ADR-0077 Amendment 2* (docs only): decisions 1–11 above, the `run_gears`
    id rule, deployment by the kit's CI image. **Done** (2026-12-17). Acceptance: `check-docs`
@@ -1710,17 +1840,79 @@ steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
    the gears. Touches `kit_registry/manifest.rs`, `shelf.rs`, `kind.rs`,
    `kit_gdl.rs`, the errors catalogue. MCP: `kit_shelf_add` and
    `kit_platform_shelf_preview` answer the refusal and the parsed section.
+   **Done** (2026-12-21): `run_gears` is read and checked as §3.9 says
+   (`manifest.rs`, `check_run_gears`); an organization's shelf refuses a
+   kit with code of its own to run (`KIT_RUN_GEARS_NOT_ALLOWED`, `shelf.rs`,
+   on preview, add and refresh), and the platform shelf a gear another kit
+   runs (`KIT_GEAR_TAKEN`). `kits_describe`, the shelves and both previews
+   answer `contents.run_gears` (`KitRunGearDto`, an additive field); the
+   kit's `kind` is `runtime`; the rendered `kit.gdl` writes
+   `run_gears = [kit_gear(…)]`. The passport `kit.gdl` (`kit_gdl.rs`) is
+   unchanged: it carries no sections, and its reader is the ports crate's.
+   Nothing deploys a gear yet (steps 5 and 7).
 2. *The host profile.* A configuration overlay `kit-gears`: grpc-hub on TCP
    with platform-plane auth enforced, service-discovery limited to the
    namespaces of decision 8, `gateway_proxy` on; a start-time check that
-   refuses a TCP listener without enforced auth; the stand's compose gets
-   the overlay and the gear's service. The pilot check of one `listen_addr`
+   refuses a TCP listener without enforced auth; the chart's values carry
+   the overlay for Dev and Test. The pilot check of one `listen_addr`
    for in-process gears and remote ones is settled here. Acceptance: the
    backend image digest is unchanged; with the overlay, a registration under
    another gear's name is refused; without it, nothing listens on TCP.
    Touches `studio-backend/config/`, the chart's values. MCP: `kit_gears`
    (new, read-only) answers `host: off` or the directory's instances with
    `reported_state`.
+
+   **Implemented** (2026-12-21), off everywhere. The overlay is
+   `studio-backend/config/overlays/kit-gears.yaml`, laid over the profile by
+   `--overlay kit-gears` (`src/config_overlay.rs`: gear sections only,
+   mappings merge, lists and scalars replace, after `APP__`). grpc-hub
+   listens on `0.0.0.0:<port>` and advertises the backend Service's name;
+   `internal_auth` is `kube` with `verify.audiences`, enforcement
+   `required`; service-discovery's `platform_namespaces` are Studio's
+   namespace and `<studio>-kits`, `trusted_registrars` empty; the gateway's
+   `gateway_proxy` polls the directory over loopback with the backend's own
+   projected token. The start-time check (`src/kit_gears_host.rs`, before
+   any gear starts) refuses any TCP listener, loopback included, without
+   `kube` auth with audiences, `required` enforcement, no exempt methods,
+   no `allow_unauthenticated_tcp`, named `platform_namespaces` and no
+   trusted registrars. The chart's `backend.kitGears` (`enabled`,
+   `namespace`, `grpcPort`, `audience`, `tokenReview.createBinding`) adds
+   the flag, the overlay's variables, a `grpc` port on the Pod and Service
+   and the projected token, and refuses a second replica or an autoscaler
+   (the directory is in one replica's memory); the `system:auth-delegator`
+   binding a TokenReview needs is applied by an administrator
+   (`deploy/README.md`). `GET /studio-kits/v1/kit-gears` and MCP
+   `kit_gears` answer the host and the kit gears' instances.
+
+   *One `listen_addr`: settled, one is enough.* grpc-hub has one listener,
+   and no in-process gear dials it: they reach each other through the
+   ClientHub and the in-process directory client, and the host's REST
+   advertisement goes through the same client. With the overlay the only
+   in-process caller is the gateway's proxy polling the directory (every
+   5 s, loopback TCP, its own token). A gear the host advertises carries no
+   OpenAPI hash, so the proxy does not route to Studio's own gears. The
+   Unix socket is not needed, and the risk below does not occur.
+
+   *Proved by tests* (`kit_gears_host.rs`, `config_overlay.rs`): every
+   profile alone keeps the directory off TCP; the k8s profile with the
+   overlay passes the check, its sections read as grpc-hub 0.5.5 and
+   api-gateway 0.7.7 read them, and service-discovery 0.4.5's own
+   registration rule refuses another gear's name and another namespace;
+   the chart renders off by default for Dev and Test and refuses the
+   multi-replica cases. The overlay is configuration in the image, so the
+   digest does not change. *Only a deployment shows*: the TokenReview of a
+   real token and a token-less or misnamed registration refused end to
+   end; the proxy routing a kit gear; reachability from `<studio>-kits`
+   (NetworkPolicy, step 7).
+
+   *Before Dev can turn it on (step 7)*: `kube` auth needs the `k8s-auth`
+   feature of grpc-hub and api-gateway, which Studio's build does not
+   enable; without it both refuse to start with the overlay, so the host
+   fails closed. Enabling it is one image change: `cf-gears-toolkit-k8s-auth`
+   turns on `k8s-openapi`'s `latest` API version, and Studio pins `v1_32`
+   (`studio-backend` and `kits/delivery`), which `k8s-openapi` refuses to
+   build together. Studio moves to the version `latest` names, or the
+   platform crate stops choosing one.
 3. *Ports for a gear out of process.* `studio-kit-ports` 0.3.0, feature
    `remote`: REST implementations of `KitObjects` and `ProjectAccess`, an
    HTTP client that sends the caller's token and the gear's platform-plane
@@ -1731,30 +1923,73 @@ steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
    unchanged; CI cuts `studio-kit-ports-v0.3.0`. Touches
    `crates/studio-kit-ports`, `kit_registry/rest.rs`, the crate's
    `CHANGELOG.md`. MCP: nothing new (ports only).
+
+   **Implemented** (2026-12-21). Released by the owner on 2026-12-22: the
+   CHANGELOG's 0.3.0 is no longer marked `not yet tagged`, so CI cuts
+   `studio-kit-ports-v0.3.0` on the merge to main. The proof and
+   credential design is ADR-0077 Amendment 4.
+   - *Routes.* `runtime_api` (no feature) holds both sides of the wire: the
+     routes studio-kits serves under `/studio-kits/v1/kit-runtime/`
+     (`reach`, `scope`, `project-object` GET/PUT, `objects` GET/PUT/DELETE,
+     `projects`), their DTOs (`KitRuntime*Dto`), the gear's header
+     `x-studio-kit-gear-token`, and the gear check `KitGearCheck`.
+     studio-kits mounts them in `kit_registry/rest.rs` over the ports a
+     kit function has in process (`PortObjects`, `PortAccess`). Each route
+     proves the caller reaches the tenant (404), holds `kit` to the calling
+     gear's (403), and acts as the caller. Studio's gear check refuses
+     every call (`KIT_GEAR_UNVERIFIED`) until step 6 maps a verified
+     `kube` token to its kit. The routes are for kit gears, not agents, so
+     they have no MCP tool.
+   - *Feature `remote`.* `remote::{StudioApi, RemoteAccess, RemoteObjects,
+     RemoteConfig, GearTokenSource, refused, host}` and `oop::{run,
+     Options}`. The client sends the caller's token and the gear's
+     platform-plane token, which it reads from the projected file
+     (`/var/run/secrets/studio/platform-plane/token`) or a variable, so the
+     crate does not link `k8s-auth`. Studio's answers map back to the
+     port's refusals: `DOMAIN_EDIT_REQUIRED` and `KIT_NOT_INSTALLED` stay
+     variants; anything else is answered as Studio answered it; no answer
+     is 503. `oop::run` takes the gear's voucher, then starts the toolkit's
+     `run_oop_with_composition` with authn-resolver and its OIDC plugin
+     linked, and puts the remote ports on the ClientHub.
+   - *Tests.* The ports crate tests the routes and the remote ports against
+     each other, over fakes (`runtime_api_tests.rs`, `remote_tests.rs`).
+     `project-lifecycle-kit` runs its phase scenarios over both
+     implementations; the REST half is behind its feature `remote-tests`.
+     studio-backend is no workspace and cannot pass a feature to a path
+     dependency, so its dev-dependencies turn on `remote` and
+     `remote-tests`, and both crates are tested in the same `cargo test` as
+     cf-studio-backend (CI's Test step, the gate's test step).
+   - *Still blocked by `k8s-auth` (step 2):* verifying a gear's `kube` token,
+     in grpc-hub, the gateway, and Studio's gear check (step 6). A gear's
+     own `oop_http.internal_auth: kube` needs its binary to enable
+     `cf-gears-toolkit`'s `k8s-auth`, which `studio-kit-ports` does not.
 4. *The pilot repository.* The kit `project-lifecycle-phase`: `kit.json`
    with `run_gears`, the gear binary built from `project-lifecycle-kit`'s
    phase logic on ports 0.3.0, its `gts_publication`, an image workflow
    pushing by digest to ghcr, and its `kit-dist` branch. Acceptance: the
-   image runs on the stand with the overlay, registers, and answers
-   `/cf/kit-project-lifecycle-phase/v1/project-phase` as the in-process
-   route does (`NO_SUCH_TRANSITION`, the PDP's 403). Touches the new
+   kit's CI builds and pushes the image by digest and its tests pass
+   there (the phase routes answer as the in-process ones do,
+   `NO_SUCH_TRANSITION`, the PDP's 403); `kit_platform_shelf_preview` reads
+   its `kit.json`. The gear runs beside Studio only after step 6, first on
+   Dev in step 7. The repository is created at the owner's call (decision
+   2). Touches the new
    repository; in this one, `docs/kits-in-their-own-repository.md` (a kit
    with a gear). MCP: `kit_platform_shelf_preview` reads it.
 5. *Install and remove a platform kit gear.* A platform shelf add or base
    install of a kit with `run_gears` starts the run `kit_gear.deploy`
-   (decision 7's deployer, `external` driver first), waits for
+   (decision 7's deployer, its `kubernetes` driver from step 7), waits for
    `reported_state = ready`, then turns the kit's contributions on;
    uninstall stops the gear once no organization has the kit and keeps its
    database until `kit_gear_purge`. MCP tools for a gear's routes come from
    `run_gears[].mcp_tools` with schemas from the gear's OpenAPI (an owned
    tool registry beside the inventory's); an Inbox `endpoint` may name a
    `GET /kit-…/v1/…` route the kit's `permissions.reads` lists. Acceptance:
-   ADR-0077's confirmation list on the stand (routes, no answer without a
+   ADR-0077's confirmation list on Dev (routes, no answer without a
    token, MCP and Inbox through Studio, the type in types-registry, 503 then
    recovery after a kill, routes gone within one proxy sync, p95 overhead
    under 10 ms), with the backend's digest the same throughout. Touches
    `kit_registry/` (install, `mcp.rs`, `inbox.rs`, `manifest.rs`),
-   `mcp/mod.rs`, `kits/delivery/backend/src/` (the deployer port).
+   `mcp/mod.rs`.
    MCP: `kit_platform_shelf_add`, `kit_base_install`, `kit_base_uninstall`
    as today, plus `kit_gears`, `kit_gear_log`, `kit_gear_purge`; the run in
    `task_*`.
@@ -1762,19 +1997,27 @@ steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
    carrying a gear's platform-plane token is mapped to its kit and refused
    (`KIT_EGRESS_DENIED`, 403) on any route the kit's approved `permissions`
    do not list; a request from the gear's address without its token is
-   refused too. Acceptance: the pilot gear's call to a listed route passes
-   and to another route is refused; enforced with `kube` identities, report
-   mode on the stand (decision 10). Touches a new `kit_registry/egress.rs`,
+   refused too. Acceptance: the layer's tests: a call carrying a kit gear's
+   `kube` identity to a route its kit's `permissions` list passes, to
+   another route is refused, and so is a call from its address without the
+   token; enforced from the start, with no report mode (Amendment 3). It
+   merges before the pilot gear runs anywhere; the pilot's own calls are
+   proved on Dev in step 7. Touches a new `kit_registry/egress.rs`,
    the router assembly, `studio-kit-ports` `remote` (the token on every
    call). MCP: `kit_gears` reports each gear's last refusals.
-7. *Dev and Test.* `kube` platform-plane auth, the `kubernetes` deployer
-   driver, the gear chart (Deployment, service account named after the gear,
-   NetworkPolicy allowing the gateway, the directory, Postgres and DNS only,
-   limits, a database and role of its own), deployed into the namespace of
-   decision 8. Acceptance: step 5's list on Dev; the deployer's rights are
+7. *Dev (then Test): `kube` auth and the `kubernetes` deployer.* `kube`
+   platform-plane auth, the deployer port with its `kubernetes` driver
+   (decision 7), the gear chart (Deployment, service account named after
+   the gear, NetworkPolicy allowing the gateway, the directory, Postgres and
+   DNS only, limits, a database and role of its own), deployed into the
+   `<studio>-kits` namespace of decision 8. Acceptance: on Dev, the
+   deployer runs the pilot's digest there, the gear registers under its own
+   name with its `kube` identity (another name is refused), and the egress
+   check holds it to its kit's `permissions`; the deployer's rights are
    listed in the chart and checked by a test. Touches `deploy/` (chart,
-   RBAC), the environments gear, `studio-delivery.yml` only for the overlay
-   switch. MCP: as step 5.
+   RBAC), the environments gear, `kits/delivery/backend/src/` (the deployer
+   port), `studio-delivery.yml` only for the overlay switch. MCP:
+   `kit_gears`; the deploy run in `task_*`.
 8. *Upgrade and rollback.* The installation records the gear's digest and
    keeps the previous ones; a platform shelf refresh to a `kit-dist` commit
    with a new digest is an upgrade (a rolling update, contributions switched
@@ -1802,11 +2045,14 @@ through the same routes the tools call; no step has a screen without a tool.
 - *The platform evidence is old.* `kit-gears-at-runtime.md` §2 was read at
   gears-rust `36e51d81` against toolkit 0.13.1; Studio now pins 0.16.0.
   Step 2 re-reads the rows it relies on (proxy, registration auth,
-  `oop_serve`) before building on them.
+  `oop_serve`) before building on them. Re-read for the proxy and
+  registration auth (api-gateway 0.7.7, service-discovery 0.4.5, grpc-hub
+  0.5.5): they hold, with the `k8s-auth` gap step 2 records.
 - *One `listen_addr`.* If grpc-hub cannot keep the Unix socket for the
   in-process gears while serving TCP, every in-process call moves to TCP
   with platform auth: a latency and configuration change for the whole
-  backend, found in step 2.
+  backend, found in step 2. Settled in step 2: in-process gears do not
+  call grpc-hub, so nothing moves.
 - *A shared instance sees every organization.* Its tenant isolation is its
   own code and the PDP's; until step 6 it can call any Studio route as the
   person.
@@ -1829,24 +2075,118 @@ through the same routes the tools call; no step has a screen without a tool.
 
 Issue #1201. Every package left in `studio-frontend/src-app/mfe_packages/`,
 by the kit whose `kit.json` screen names it (the builtin ones are
-`studio-backend/src/kit_registry/builtin/<slug>.kit.json`). A kit's MFE
-moves to `kits/<slug>/mfe` once its kit has a folder there, the package
-reaches only the shell SDK, and the folder holds one package. Moved in
-wave 3: `document-types-mfe` (`project-specs`), `project-templates-mfe`
-(`project-lifecycle`), `space-mfe` (`ide`), beside the earlier `costs-mfe`,
-`reports-mfe` and `infrastructure-mfe`.
+`kits/<slug>/kit.json`). A kit's MFE
+moves to `kits/<slug>/mfe` once its kit has a folder there and the package
+reaches only the shell SDK.
+
+A kit has one MFE package, `mfe/`, as a kit in its own repository does. Two
+cases make more:
+
+- *A kit that came with two whole packages* keeps both: the second sits
+  beside the first as `kits/<slug>/mfe-<part>/`. Merging them would move one
+  package's entries under the other's remote, against the naming its GTS ids
+  follow (`…~constructor_studio.<name>.mfe.<entry>.v1` is
+  `@constructor-studio/<name>-mfe`, which a kit's page reads its screen
+  pictures by), and its `kit.json` screens would name another package. Kept
+  apart, the package name, its remote (`/mfes/<name>/`), its `mfe.json` and
+  the screens that name it stay as they were. `scripts/lib/kits-layout.mjs`
+  and `kits_layout.rs` read `mfe-<part>` beside `mfe`; the workspaces, the
+  kits' ESLint config and dependency-cruiser follow.
+- *A screen carved out of a package another kit or the core keeps* joins its
+  kit's `mfe/`: it needs a new entry either way, so it takes one named for
+  that package, and keeps its extension's id.
+
+Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
+`infrastructure-mfe`:
+
+- `document-types-mfe` (`project-specs`), `project-templates-mfe`
+  (`project-lifecycle`), `space-mfe` (`ide`), `assistant-mfe` (`assistant`);
+- `tests-mfe` (`kits/project-tests/mfe`) and `api-docs-mfe`
+  (`kits/studio-api-docs/mfe`), each with its kit's `kit.json`;
+- `domain-model-mfe` and `issues-mfe` (`kits/project-domain-model/mfe` and
+  `mfe-issues`), with the kit's `kit.json`;
+- `releases-mfe` (`kits/delivery/mfe-releases`);
+- `activity-mfe`'s Timeline and the Overview's phase, `project-lifecycle`'s,
+  carved into `kits/project-lifecycle/mfe` (`project-templates-mfe`) as
+  entries `timeline` and `overview_phase`; their extensions keep their ids;
+- the rest of `activity-mfe` (`kits/project-git/mfe`): Activity and the
+  Overview's path, languages and recent activity, all `project-git`'s;
+- `product-mfe` (`kits/project-product/mfe`), beside the kit's crate;
+- `product-mfe`'s second entry, `gears-matcher`'s Gear match and Gears
+  matcher, carved into that kit's own `kits/gears-matcher/mfe`
+  (`gears-matcher-mfe`) as its entry `main`; the extensions keep their ids.
+  The client of how a product is assembled and of the gear matches, which
+  the Product page reads too, moved to `mfe-shared`, and in wave 6a on to
+  the kit's shared package
+  (`@constructor-studio/project-product-shared/assembly`); the few helpers and the
+  starter-gear dialog both kits draw are copies, each marked as one;
+- `components-mfe` (`kits/components/mfe`), beside the kit's crate: the
+  catalogue's platform and organization screens;
+- `projects-mfe`'s Specs tab, `project-specs`'s, carved into
+  `kits/project-specs/mfe` (`document-types-mfe`) as the entry `specs`; its
+  extension keeps its id, its route and the `specs` section. What the frame
+  shared with it moved to `mfe-shared` first (the artifact sync, Upload
+  documents, the Sources-to-Specs hand-off, the shared reads), so the tab's
+  realm registers its own slices and those engines on a scope its root sets,
+  and the frame opens it through the shell (`screen.open`, an overlay by its
+  id) without naming the kit;
+- `projects-mfe`'s Artifacts tab, `project-git`'s, carved into
+  `kits/project-git/mfe` (`activity-mfe`) as the entry `artifacts`, on an
+  app of its own (`artifactsInit.ts`): its realm registers mfe-shared's
+  artifact sync and Upload documents on a scope its root sets, the
+  organization included, so a platform administrator's syncs in another
+  organization are found. Its extension keeps its id, its route, its order
+  and the `artifacts` section. Why a sync did not come through is the sync
+  engine's own dictionary now (mfe-shared `artifacts/sync/i18n`), read by
+  the frame's Sources and the tab alike. The frame stops naming both tabs:
+  its nav sections are Overview, Sources and Settings, and where it used to
+  land on Artifacts (a project's first import, from Overview) and to open it
+  (Sources' uploaded documents) it opens the project tab whose kit claims
+  the moment in its manifest, `presentation.landing` (`first-import`,
+  `uploads`), which the shell publishes in `AvailableScreens.tabs`
+  (`ShellTab.landing`). With the kit off no tab claims it, and the frame
+  stays where it is. A kit claims the names a project's status gives its tab the
+  same way (`presentation.holds`: the IDE's tab holds `ide`, the open
+  questions' tab `findings`), and the Overview and the path strip open the
+  tab that answers a name (mfe-shared `projectTabRoute`): a claimed name,
+  else the tab's name in the model, else its route's last segment.
+
+A kit with no screen and no gear left in the core moves its manifest alone:
+`gears-project` (the Gears project type, a model and its project creation)
+is `kits/gears-project/kit.json`. `components` and `project-product` moved
+theirs with their gears (`kits/components`; `kits/project-product`, §3.30).
+No manifest stays in `studio-backend/src/kit_registry/builtin/`: the last,
+`quotas`, moved with its gear, studio-quotas, to `kits/quotas` (`kit.json`
+and the crate `quotas-kit` in `backend/`). The core keeps the admission port
+it fills (`studio_kit_ports::admission`, re-exported by the core's
+`admission`): studio-session asks only the port, on the core's proof of the
+organization, and without the kit everything is admitted (ADR-0085).
+
+A kit's frontend code that is no MFE is a package of its own beside its
+MFEs (wave 6a), an npm workspace that `scripts/lib/kits-layout.mjs`
+(`listKitLibraries`) lists for the type-checks and the pins:
+
+- `kits/<slug>/shell` (`@constructor-studio/<slug>-shell`): the kit's part
+  in the shell, `src/index.ts`, which the shell runs at start by the pattern
+  `kits/*/shell/src/index.ts` (`src-app/app/main.tsx`) to fill its ports. The
+  ports' types are the shell SDK's (`@constructor-studio/shell-sdk/ports`):
+  `editor.connect`, `editor.url`, `editor.cloneStatus`, `desktop.openFile`.
+  The ide kit's and project-git's are there; the ide kit's also holds the
+  IDE's theme token generator (`scripts/`, `npm run generate:ide-theme`).
+- `kits/<slug>/shared` (`@constructor-studio/<slug>-shared`): the kit's code
+  that other packages import, out of mfe-shared: project-specs' documents
+  client and Upload documents, project-product's assembly client,
+  project-git's builds model, the components kit's component type, the
+  assistant's model keys. A kit's MFE imports another kit's only when its
+  `kit.json` requires that kit, and the core imports none
+  (`src-app/app/kitImports.test.ts`); what does today is a class B line of
+  its list (the project frame's Sources and Upload documents; Profile's
+  model keys; the domain model's builds on a key; the Artifacts tab's
+  uploads; the inventory's component glyph).
 
 | Package | Whose | Why it has not moved |
 |---|---|---|
-| `assistant-mfe` | `assistant` | moves with the shell SDK's 0.1.1 (separate change) |
-| `releases-mfe` | `delivery` | `kits/delivery/mfe` is `infrastructure-mfe`; a kit folder holds one MFE package, so it needs the two merged or a layout for a second package |
-| `tests-mfe` | `project-tests`, the testing kit (ADR-0091, `kits/tests/`) | the kit's `kit.json` is still builtin; its folder needs `kit_registry/manifest.rs` to read it there |
-| `domain-model-mfe`, `issues-mfe` | `project-domain-model` | builtin `kit.json` (as above) |
-| `product-mfe` | `project-product` (Product, Components) and `gears-matcher` (Gear match, Gears matcher) | builtin `kit.json`, and two kits' screens in one package: split first |
-| `components-mfe` | `components` | builtin `kit.json` |
-| `api-docs-mfe` | `studio-api-docs` | builtin `kit.json` |
-| `activity-mfe` | core; hosts `project-git`'s Activity and `project-lifecycle`'s Timeline, and the Overview's widgets | two kits' tabs and core widgets in one package: split first |
-| `projects-mfe` | core; hosts `project-git`'s Artifacts and `project-specs`'s Specs tabs | the project screens' frame; the two tabs need carving out |
+| `projects-mfe` | core | the project screens' frame: the projects list, New project and New workspace, Connect source, and a project's Overview, Sources and Settings. It hosts no kit's tab: Specs and Artifacts are carved out (above) |
 | `admin-mfe`, `organization-mfe`, `people-mfe`, `team-mfe`, `kits-mfe`, `search-mfe`, `connections-mfe` | core | platform and organization screens |
 | `shared` (`mfe-shared`), `shell-sdk` | core | the SDK a kit MFE builds on |
 | `_blank-mfe`, `_iframe-fixture` | core | the scaffold and a test fixture |
@@ -2146,11 +2486,11 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-kits` | studio-kits (core), with the `mna` and `project-lifecycle` functions | 31 | 6: base, organization and project kits installed and removed (`kit.installed`, `kit.uninstalled`) | platform and organization shelves added, refreshed and removed; project installations | `platform-shelf/preview`, `organization-shelf/preview` |
 | `studio-connector` | studio-connector (core) | 14 | 0 | connections created, changed and removed; `oauth/complete`; `git-space-requests/decide`; `git-space-settings` | `probe`, `connections/{id}/test`, `oauth/start` |
 | `studio-identity` | studio-identity-directory (core) | 2 | 0 | `users/{identity_id}/assignment`, `memberships/backfill` | none |
-| `studio-documents` | studio-documents (core) | 66 | 0 | the organization's and workspaces' types, stages and capabilities; `spec-pipeline/settings` | `review-brief`, `documents/{id}/validate`, the two `document-bindings/classify`, the two `glossary/distinct` |
+| `studio-documents` | studio-documents (project-specs) | 66 | 0 | the organization's and workspaces' types, stages and capabilities; `spec-pipeline/settings` | `review-brief`, `documents/{id}/validate`, the two `document-bindings/classify`, the two `glossary/distinct` |
 | `studio-domain-model` | studio-domain-model (core) | 12 | 0 | types, fields and tabs changed; `model/import`, `model/revert` | `query` |
-| `studio-artifact-ingest` | studio-artifact-ingest (core) | 8 | 0 | `sources/detach` | `search` |
+| `studio-artifact-ingest` | studio-artifact-ingest (project-git) | 8 | 0 | `sources/detach` | `search` |
 | `studio-components-catalog` | studio-components-catalog (core; `components` claims it) | 25 | 0 | the registry's lifecycle moves (`component.registry`), the gear repository set and removed | lookups sent as `POST`, listed in step 4 |
-| `studio-product` | studio-product (core; `project-product` claims it) | 28 | 0 | none | plans and previews sent as `POST`, listed in step 4 |
+| `studio-product` | studio-product (project-product) | 28 | 0 | none | plans and previews sent as `POST`, listed in step 4 |
 | `studio-session` and the dynamic session route | studio-session (core) | 5 | 0 | none (sessions opened and closed are noted) | none |
 | `studio-tasks`, `studio-scheduler` | core | 2, 4 | 0 | none | none |
 | `studio-presence` | studio-presence (core) | 3 | 0 | none | all three (presence is no action) |
@@ -2345,13 +2685,307 @@ wherever either kit runs; the plan and the findings ask for Spec mapping.
     (`documents/reading.rs`), which answer nothing without one, and keeps the
     port's `InferredCapability` in its index.
   Beyond those: `claims::KitGate` and `claims::RouteClaims`, `composition`,
-  `gate`, `mcp`, and `org::in_org_of` (moved out of the core's `org_scope`).
-  Whether the caller reaches an `?organization_id=` it names the gear asks
-  account-management itself (`org_scope.rs`, with the core's refusal), as the
-  Costs kit's crate does.
+  `gate`, `mcp`, and `reach` (the caller acting in a project's organization,
+  as the core's proof carries it; ADR-0079 Amendment 3). Whether the caller
+  reaches an `?organization_id=` it names is the core's proof too
+  (`org_scope.rs`, with the core's refusal), as in the Costs kit's crate.
 - **What stays in the core.** The components catalogue, the documents index
   and the artifact graph, which own the data; the decision route's claim and
   the `mapping-decision` type stay in the kit's `kit.json`.
+
+### 3.28 The sync out of the core
+
+Issue #1201. studio-artifact-ingest, the sync of a project's repositories
+into the artifact graph, is a module of the Project Git kit's crate
+(`kits/project-git/backend/src/artifact_ingest/`, beside studio-git in
+`project-git-kit`). The kit's `kit.json` already named it. The design of the
+gear itself is [`studio-artifact-ingest.md`](studio-artifact-ingest.md).
+
+- **What the gear uses of the core**, all through `studio-kit-ports` (the
+  unreleased 0.3.0):
+  - the source hosts (`git_host::SourceHosts`): every Git host's driver, a
+    connection opened as the caller, whether a connection or a secret is the
+    caller's to use, and whether it reads with the platform's token. The
+    core fills it from studio-connector; a core driver crosses as a
+    `GitHostDriver`, which gained the listing methods the sync reads (comments,
+    commits, workflows, releases, review threads, a page of issues);
+  - the project's sources (`sources`): the record's shape and reading, moved
+    out of the core's `project_sources`, and `SourceConnections` (the
+    sources resolved to their connections, one connection by id), which
+    studio-organizations fills;
+  - the checkout (`checkout`, `git_checkout`) and the reference syntax
+    (`references`), moved out of the core's `project_checkout` and
+    `connectors::{clone, references}`;
+  - what it answers the other gears (`artifacts`): the reader of a
+    repository's files, its open pulls, work items, CI runs and reviews,
+    moved out of the gear's `port.rs`, which re-exports them; the rollup
+    counts (`rollups`, moved out of studio-organizations), the repository-
+    synced event (`synced`) and the documents' path rules (`documents`), which
+    the sync reads to know a document when it sees one;
+  - the objects port gained what the gear's graph reads of the domain model:
+    `OrgObjects::read_access` (an `ObjectAccess` that says which owners a
+    caller reaches), `check_put`, `link_objects`, `aggregate`, `relations`
+    and `search`, which the core forwards to the model;
+  - `claims::SyncClaims` (whether a tenant's claims want a gear's sync of a
+    type), `org::MemberAliases` (members by a provider's login, for the
+    accounts it writes; under the core's proof of the organization, as the
+    alias resolver is), `access::MirrorSyncSubject`, `inbox::InboxSource`,
+    `project::ProjectPathOwner` and the ownership refusal
+    (`connectors::NotOwned`), each moved out of the core. Since wave 3d the
+    mirror's lookup is the kit's own: the kit links the github-mirror gear
+    (its `github-mirror` feature, which the Studio backend forwards) and
+    reserves the mirror's resources to the sync through
+    `access::ServiceOnlyResources`; the port no longer has
+    `MirrorSyncSubject`.
+- **Where a project's artifacts live.** In the model of the organization the
+  project hangs under, whoever syncs or reads them: the gear asks the core's
+  check for its proof that the caller reaches that organization
+  (`reach::reach_organization_of`) and reads and writes as the proof's
+  `acting` (ADR-0079 Amendment 3). The crate keeps no tenant walk of its
+  own.
+- **What stays in the core.** The Git part of a project's status and its
+  delivery path (`organizations/git_status.rs`, `delivery_path.rs`): they
+  read the artifacts port and answer nothing when the kit is off.
+- **How the core's webhook and screens reach it** (wave 3e of
+  [core-names-no-kit](core-names-no-kit.md)), through three ports the kit
+  fills in `sync_ports.rs`: a Git space's signed event queues the sync
+  through `repository_events::RepositoryEventWork` (the core checks the
+  signature and queues the run on its own proof of the organization; the
+  task type, the payload and its partition are the kit's); Search asks the
+  graph's search through `search::SearchProvider` behind
+  `GET /studio-user/v1/me/search`; People reads the open pull requests and
+  the activity through `signals::WorkSignals` behind
+  `GET /studio-user/v1/me/work-signals`. studio-user asks only the
+  registrations whose gear runs and whose kit applies to the organization,
+  as the caller through the kit's own routes. Without the kit nothing is
+  queued, Search finds places only, People draws from the core's own
+  reads, and Sources lists the sources with no activity.
+- **Tests.** The index and clone-status tests need a PostgreSQL: the crate's
+  `test-support` feature, turned on from the Studio backend's
+  dev-dependencies, so CI tests `project-git-kit` beside the backend. The
+  sync read against GitHub's own driver and a fake GitHub
+  (`github_comments_tests.rs`) did not move: that driver is the core's, and
+  the same reading is held by `item_comments_tests.rs` with a fake driver.
+
+### 3.29 The documents gear out of the core
+
+Issue #1201. studio-documents, a project's documents, their types and the
+project domain model read from them, is a module of the Specs kit's crate
+(`kits/project-specs/backend/src/documents/`, beside studio-spec-quality in
+`project-specs-kit`). The kit's `kit.json` already named it. The design of
+the gear itself is [`studio-documents.md`](studio-documents.md).
+
+- **What the gear uses of the core**, all through `studio-kit-ports` (the
+  unreleased 0.3.0; ADR-0079 Amendment 4, "Implemented for
+  studio-documents"): the project status, the objects in a scope, the
+  derived views, the Overview block, the rollup counts, the Inbox source,
+  the route claims and the source connections; the product kit's proposals
+  and the catalogue's vocabulary are contracts between kits. Its step of a
+  project's creation (the PRD) and the field it fills (the required
+  stages) go through the creation-step port (`creation`), on the core's
+  proof of the project's organization.
+- **What moved with it.** `object_store`, its seam to the file-storage gear,
+  which no other gear used. The crate keeps its own copies of
+  `flight_cache`, `plural` and `test_pg`, and reuses its own
+  `idempotency`; the core keeps its copies for its gears.
+- **Tests.** The store tests need a PostgreSQL: the crate's `test-support`
+  feature, turned on from the Studio backend's dev-dependencies, so CI tests
+  `project-specs-kit` beside the backend. The records kept in the model are
+  tested against the objects port's double (`MemoryObjects`); that the
+  core's objects port refuses a gear's record to the generic writes is the
+  core's test (`domain_model::kept_by_gear_tests`). Three checks stay in the
+  core and read the crate's registrations, naming no kit (§3.31, wave 4b):
+  the model snapshot and the kits' claims read the types it declares
+  (`studio_kit_ports::objects::DeclaredTypes`), and the events catalogue
+  the `review_request.*` kinds it publishes
+  (`studio_kit_ports::events::PublishedKinds`).
+
+### 3.30 The product gear out of the core
+
+Issue #1201. studio-product, a project's product, its gear repository and
+the Gearbox engine that checks it, is a module of the Project product kit's
+crate (`kits/project-product/backend/src/product/`, `project-product-kit`);
+the kit's `kit.json` moved beside it. The design of the gear itself is
+[`studio-product.md`](studio-product.md); its screens are `product-mfe`, the
+kit's `mfe/` (§3.24).
+
+- **What the gear uses of the core**, all through `studio-kit-ports` (the
+  unreleased 0.3.0; ADR-0079 Amendment 4, "Implemented for the
+  studio-product move"). Every repository read and write goes through the
+  repository port (`repositories`) on the core's proof of the tenant it
+  acts in: the routes make it (`reach`, `reach_organization_of`), the runs
+  carry it (`TaskContext::reach`), the creation steps are handed it. The
+  platform root's own gear repositories, the corpus the engine starts
+  from, are the core's to read (`platform_gear_repositories`): the crate
+  never acts in the root. The gear match finds a strategy's service through
+  `ConnectionCatalog::{list, open}`; the platform administrator through
+  `org::OrgAuthority`.
+- **Requires.** `project-git` only: a product is checked against the
+  project's repositories as the server's checkouts keep them. It no longer
+  requires `components`, `dependency-map` or `project-specs`: the
+  catalogue's answer and the specification texts come through contracts
+  (`gears`, `spec_texts`) and are empty without their kit; the reads its
+  screens make of those gears are listed in
+  `kit_registry/requires_allowlist.txt`.
+- **What moved with it.** Its own copies of `org_scope` (`OrgCtx`,
+  `OrgAccess` over the ClientHub, `PARAM`), `plural`, `test_pg` and
+  `test_env`; the core keeps its copies for its gears.
+- **Tests.** The records tests need a PostgreSQL: the crate's
+  `test-support` feature, turned on from the Studio backend's
+  dev-dependencies, so CI tests `project-product-kit` beside the backend.
+  The ownership tests answer the rule from a table behind the repository
+  port; the rule is the core's and tested there. Two checks stay in the
+  core and read the crate: the model snapshot and the kits' claims through
+  `catalog_graph::needs_of("studio-product")`, and the held metadata through
+  `project_product_kit::product::EXPLANATIONS_METADATA_TYPE`. The role
+  ladder's check went to the kit (wave 3a, §3.31): the kit declares
+  `EXPLAIN_PRIVILEGE` for administrators, and its own test says so.
+
+### 3.31 The core names no kit
+
+With any kit switched off, the core works and its tests pass (ADR-0068,
+ADR-0079). The baseline of where the core still names a kit, taken on
+2026-12-21, the classes and the owner's decisions are in
+[core-names-no-kit](core-names-no-kit.md). Three checks keep that list
+from growing until the waves below empty it.
+
+- **The ratchets.** They read the kits' names from the kits themselves:
+  every `kit.json` (slug, gears, routes, MCP tools, inbox sources,
+  screens), every kit MFE's `mfe.json`, the kit crates (crate name,
+  `#[toolkit::gear]` names, `ApiDomain`, task types, privileges, driver
+  instance ids) and, in the backend's, the official shelf's file
+  (`shelves/official.json`, its slugs). A kit added later is looked for
+  without editing a list.
+  A name is matched inside strings in the form that cannot be an
+  ordinary word: `/studio-<x>/`, `<slug>_kit`, `cf.studio.<kit>.`, a
+  quoted slug, a route. The backend's ratchet reads the core's production
+  code and, separately, its tests
+  (`studio-backend/src/assembly/core_kit_tests.rs`); the frontend's reads
+  the shell, the core MFEs, `mfe-shared` and `studio-frontend/scripts`
+  (`studio-frontend/src-app/app/shellNamesNoKit.test.ts`). Beside it, the
+  frontend's import rule (`kitImports.test.ts`): the core imports no kit's
+  package or folder, and a kit imports another kit's package only when its
+  `kit.json` requires that kit; the exceptions are class B lines of
+  `kitImports.allowlist.txt`.
+- **Allowlists that only shrink.** Each ratchet counts its hits per file
+  and name, and holds them to an allowlist seeded with the day's hits:
+  `core_kit_allowlist.txt` (backend production),
+  `core_kit_allowlist_tests.txt` (backend tests),
+  `shellNamesNoKit.allowlist.txt` (frontend). A new hit fails, and so does
+  a stale line. Class C lines (an edition's kit set, a retired alias, a
+  migration marker) carry their reason. Seeded on 2026-12-21:
+
+  | allowlist | lines | hits |
+  |---|---|---|
+  | backend, production | 82 | 149 |
+  | backend, tests | 742 | 1665 |
+  | frontend | 116 | 161 |
+
+  After a rebase that only moved lines, rewrite the lists from the code;
+  each line keeps its reason:
+
+  ```sh
+  # studio-backend/
+  UPDATE_KIT_ALLOWLIST=1 cargo test -p cf-studio-backend --lib assembly::core_kit
+  # studio-frontend/
+  UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
+  ```
+
+- **The proof jobs.** `scripts/core-boot-proof.mjs`, a blocking step of
+  `test-backend` since wave 7, boots the smoke step's binary on
+  the Postgres profile with `STUDIO_EDITION=studio STUDIO_KITS_ENABLED=none`
+  and checks that no kit gear starts, that MCP lists only core tools, that
+  the core's routes answer and that the log has no error. It prints each
+  failed check and writes them to the step summary. On 2026-12-21 it
+  failed on a kit gear that did not say it stands down and on an error in
+  the log; since 2026-12-22 it passes, and a red step fails the job. The
+  compile proof (the core library with no `-kit` crate in its tree, wave
+  5) is tests and blocks with them; the frontend proof (a build without
+  `kits/*/mfe`) is not built yet.
+
+The waves, in short (the details are in
+[core-names-no-kit §3](core-names-no-kit.md#3-the-waves)):
+
+0. The ratchets and the boot proof, not blocking.
+1. The backend's small B items: `registered_gears`, the Gitea driver slot
+   as a source host, solo task types, the inbox registration, the
+   session-env port, the assembly-service contract, the Theia wording.
+2. Moves: the quotas gear with an admission port; the IDE runtimes and
+   their features into the ide kit (done: the core asks the ports whether
+   an IDE bridge is linked and which kit features the build has); the
+   Research driver into the constructor-research kit, which registers the
+   connection driver and which delivery reads through a port (done:
+   §3.13).
+3. Ports, as the owner decided them:
+   - path steps, signals, stages and the rollup columns (`spec_finding`,
+     `open_findings`, `phase`) are contributed by the kits through
+     `StatusContributor` and `ProjectKitParts` (done: the kits' words,
+     `StatusWords`, and their row contributors, `RowContributor`); the
+     core only assembles them;
+   - repository sync (artifact ingest behind Sources, Search, People and
+     Inbox) and the GitHub mirror gear with its PDP rule belong to the
+     project-git kit; the core offers neutral ports (work signals, a
+     search provider, inbox rows), and without the kit Sources lists the
+     sources with no activity (the mirror is done, 3d: the kit links the
+     gear behind its `github-mirror` feature, which the core forwards, and
+     reserves the mirror's resources to the sync through
+     `access::ServiceOnlyResources`, a rule the PDP applies to any family a
+     kit reserves; repository sync is done, 3e: a Git space's event queues
+     the sync through `studio_kit_ports::repository_events`; Search and
+     People read the kits through studio-user's `/me/search` and
+     `/me/work-signals`, which ask every
+     `studio_kit_ports::{search,signals}` registration whose kit applies
+     to the organization; Inbox already reads kits' rows through
+     `InboxSource`; the sync's frontend code moves with the Sources slot,
+     wave 6);
+   - `catalog_graph` keeps a neutral held-records store in the core; the
+     component, snapshot and preview vocabulary goes into a shared
+     `catalog-graph` crate that components and product link; the old v1→v2
+     ids stay readable (done, 3d: `kits/shared/catalog-graph`, a crate the
+     kits share, held to a kit crate's rule and linked by no core crate;
+     the vocabulary registers its types with the graph store
+     (`catalog_graph::GraphVocabulary`), records kept apart from the nodes
+     are described by the caller (`catalog_graph::Apart`), and the core's
+     stores name no type);
+   - privileges declared by kits (done, 3a: each kit declares the
+     privileges its gears ask through `studio_kit_ports::access::Privilege`,
+     and the core composes the catalogue and the seeded ladder from its own
+     and the switched-on kits'; a switched-off kit contributes nothing);
+     the official shelf as data (done, 3c:
+     `studio-backend/shelves/official.json` and the manifest copies beside
+     it, overridden by the deployment's `kitCatalogue`, §2.2); CI options
+     such as `gitea-actions` registered by kits (ADR-0090); the metrics
+     field `insight` renamed to `repository_metrics`, the old name kept as
+     an alias.
+4. The core's tests on fake-kit fixtures; kit tests into the kit crates.
+   Wave 4b is done: the core's test machinery finds kit things by
+   registration or by walking the tree. The REST operation checks walk
+   `kits_layout::rust_source_roots`; `mcp/tools_order.txt` holds the
+   core's tools, and each kit's served tools are held to its `kit.json`;
+   the events catalogue's check and the declared types read the kits'
+   registrations (`studio_kit_ports::{events::PublishedKinds,
+   objects::DeclaredTypes}`).
+   Wave 4a is done: the core's tests run on fake kits
+   (`kit_registry::testing::fake_kits()`: eight fixture kits, both
+   editions and an official shelf, read in place of the built-in kits on
+   the test's thread), checks of the real set name no kit, and a kit's own
+   behaviour (its functions' routes, its `KitGear` registrations, the
+   types the ADR gives it) is tested in its crate.
+5. A Cargo workspace, a core library with no kit dependency, an assembly
+   crate that links the kits; per-kit config and chart fragments.
+6. The frontend: `src-app/kits` and the kits' code in `mfe-shared` move
+   out; slots; labels and stages from `kit.json`. Wave 6a moved the code:
+   the kits' shell modules and their shared code are packages under
+   `kits/<slug>/` (§3.24), and the IDE's layout is a port. Wave 6b took
+   the kits' names out of the shell's words and maps: a screen's manifest
+   carries its label in every language (`presentation.labels`) and the
+   names a project's status gives its tab (`presentation.holds`), the path
+   strip and the Overview find a tab among the shell's project tabs, and
+   the editor's frame address is a property of the shell's own.
+7. The proof jobs block; the allowlists go. The boot proof blocks since
+   2026-12-22; the allowlists stay as ratchets until the reworks wave 6d
+   left (the Sources slot, the projects list's columns, Settings' build
+   setup) empty them.
 
 ## 4. Additional context
 

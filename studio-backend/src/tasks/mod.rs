@@ -3,8 +3,9 @@
 //! ## Why this gear exists
 //!
 //! Three gears in this assembly had already invented the same thing badly.
-//! `connectors::graph_sync_tasks`, `artifact_ingest::tasks` and
-//! `components_catalog::tasks` each kept a `Mutex<HashMap<String,
+//! The connector's graph sync, the artifact ingest and the components
+//! catalogue (the last two since moved into the Project Git and Components
+//! kits' crates) each kept a `Mutex<HashMap<String,
 //! TaskRecord>>`, each defined its own `TaskStatus`, each capped its own
 //! retention, and each served its own `GET …/tasks/{id}`. All three lost
 //! everything on restart: a poll arriving a second after a redeploy answered
@@ -36,6 +37,10 @@
 //! that the enqueue has to be part of the transaction that caused it.
 
 mod dispatch;
+/// What the dispatcher hands a run as its proof, and the worker it runs as:
+/// for the core's tests of what a run reaches (ADR-0079 Amendment 3).
+#[cfg(test)]
+pub(crate) use dispatch::{SERVICE_SUBJECT_ID as WORKER_SUBJECT_ID, run_reach};
 mod entity;
 mod mcp;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
@@ -122,20 +127,40 @@ pub use dispatch::MAX_ATTEMPTS as DEFAULT_MAX_ATTEMPTS;
 // (ADR-0079, #1158). The queue is published under `TASK_QUEUE_INSTANCE_ID`;
 // like `crate::connectors::NOTIFY_SENDER_INSTANCE_ID`, that id is the hub's
 // scope key and is not registered with the types-registry.
+use studio_kit_ports::reach::Reached;
 pub use studio_kit_ports::tasks::{
     KeyedRun, RecentRuns, RunRecord, RunState, RunSummary, RunView, TASK_QUEUE_INSTANCE_ID,
     TaskQueue,
 };
 
+/// The core's proof for a call it makes into its own queue in `tenant`, as
+/// `ctx`: a route of the core that checked the tenant already, or the core's
+/// own bookkeeping (the scheduler's runs, a notification's delivery). Only the
+/// core holds the voucher; a kit hands on a proof the core gave it.
+pub fn core_reached(
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> anyhow::Result<studio_kit_ports::reach::Reached> {
+    studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), ctx, tenant)
+        .map_err(|e| anyhow::anyhow!("studio-tasks: cannot act in tenant {tenant}: {e}"))
+}
+
+// Every call acts in the tenant its proof proves (ADR-0079 Amendment 3): a run
+// is queued only there, and read, stopped or retried by its id only there.
 #[async_trait]
 impl TaskQueue for TaskService {
-    async fn enqueue(&self, ctx: &SecurityContext, run: NewRun<'_>) -> anyhow::Result<Uuid> {
-        TaskService::enqueue(self, ctx, run).await.map(|row| row.id)
+    async fn enqueue(&self, reached: &Reached, run: NewRun<'_>) -> anyhow::Result<Uuid> {
+        run.within(reached)?;
+        TaskService::enqueue(self, reached.acting(), run)
+            .await
+            .map(|row| row.id)
     }
 
-    async fn run(&self, tenant: Uuid, run: Uuid) -> anyhow::Result<Option<RunView>> {
+    async fn run(&self, reached: &Reached, run: Uuid) -> anyhow::Result<Option<RunView>> {
         // A service identity, for the same reason the dispatcher builds one:
-        // this is the gear's own bookkeeping, not a caller's read.
+        // this is the gear's own bookkeeping, not a caller's read. The proof
+        // says which tenant's runs it reads.
+        let tenant = reached.tenant();
         let ctx = service_context(tenant)?;
         match TaskService::get(self, &ctx, tenant, run).await? {
             Some(row) => Ok(Some(RunView {
@@ -147,14 +172,16 @@ impl TaskQueue for TaskService {
         }
     }
 
-    async fn request_cancel(&self, tenant: Uuid, run: Uuid) -> anyhow::Result<()> {
+    async fn request_cancel(&self, reached: &Reached, run: Uuid) -> anyhow::Result<()> {
+        let tenant = reached.tenant();
         let ctx = service_context(tenant)?;
         TaskService::cancel(self, &ctx, tenant, run)
             .await
             .map(|_| ())
     }
 
-    async fn retry(&self, tenant: Uuid, run: Uuid) -> anyhow::Result<()> {
+    async fn retry(&self, reached: &Reached, run: Uuid) -> anyhow::Result<()> {
+        let tenant = reached.tenant();
         let ctx = service_context(tenant)?;
         TaskService::retry(self, &ctx, tenant, run)
             .await
@@ -163,11 +190,11 @@ impl TaskQueue for TaskService {
 
     async fn run_by_key(
         &self,
-        tenant: Uuid,
+        reached: &Reached,
         idempotency_key: &str,
     ) -> anyhow::Result<Option<KeyedRun>> {
         match self
-            .find_by_idempotency_key(tenant, idempotency_key)
+            .find_by_idempotency_key(reached.tenant(), idempotency_key)
             .await?
         {
             Some(row) => Ok(Some(KeyedRun {
@@ -186,16 +213,8 @@ impl TaskQueue for TaskService {
 
 #[async_trait]
 impl RecentRuns for TaskService {
-    async fn recent_runs(&self, tenant: Uuid, limit: u64) -> anyhow::Result<Vec<RunSummary>> {
-        let ctx = service_context(tenant)?;
-        let query = service::RunQuery {
-            state: None,
-            task_type: None,
-            project_id: None,
-            offset: 0,
-            limit,
-        };
-        let (rows, _) = TaskService::list(self, &ctx, &[tenant], &query).await?;
+    async fn recent_runs(&self, reached: &Reached, limit: u64) -> anyhow::Result<Vec<RunSummary>> {
+        let rows = TaskService::newest(self, reached.tenant(), limit).await?;
         Ok(rows
             .into_iter()
             .map(|r| RunSummary {
@@ -212,11 +231,12 @@ impl RecentRuns for TaskService {
 
     async fn runs_of_type(
         &self,
-        tenant: Uuid,
+        reached: &Reached,
         task_type: &str,
         offset: u64,
         limit: u64,
     ) -> anyhow::Result<(Vec<RunRecord>, u64)> {
+        let tenant = reached.tenant();
         let ctx = service_context(tenant)?;
         let query = service::RunQuery {
             state: None,

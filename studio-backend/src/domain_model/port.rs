@@ -20,9 +20,11 @@ use async_trait::async_trait;
 use serde_json::Value;
 use toolkit_security::SecurityContext;
 
-/// What a caller may read (ADR-0035), as [`DomainObjects::read_access`]
-/// answers it, and the policy a test puts behind [`in_memory_with_policy`].
-pub use super::access::{Access, AccessError, ObjectPolicy, TenantParents, access_error};
+/// The policy behind what a caller may read (ADR-0035), as a test puts it
+/// behind the model, and why a read was refused.
+#[cfg(test)]
+pub use super::access::AccessError;
+pub use super::access::ObjectPolicy;
 /// A kit's model overlay and what applying it changed (ADR-0067 §6): the
 /// format another gear (studio-kits) reads from a kit's manifest.
 pub use super::kit_overlay::{
@@ -219,6 +221,17 @@ pub trait DomainObjects: Send + Sync {
         anyhow::bail!("aggregates are not offered here")
     }
 
+    /// [`Self::aggregate`] with each group's folds (`sum`, `avg`, `min`,
+    /// `max`), as the objects port hands them to a kit's crate
+    /// (`studio_kit_ports::objects::OrgObjects::aggregate_folds`).
+    async fn aggregate_folds(
+        &self,
+        _ctx: &SecurityContext,
+        _body: Value,
+    ) -> anyhow::Result<(Vec<studio_kit_ports::objects::ObjectGroup>, usize)> {
+        anyhow::bail!("aggregate folds are not offered here")
+    }
+
     /// Every type of the tenant's model, and whether it is abstract.
     async fn entity_types(&self, _ctx: &SecurityContext) -> anyhow::Result<Vec<(String, bool)>> {
         Ok(Vec::new())
@@ -291,7 +304,104 @@ pub trait DomainObjects: Send + Sync {
 /// port's own [`TypeAbsence`](studio_kit_ports::model::TypeAbsence), which a
 /// kit's crate can downcast to, since it cannot name the core's
 /// [`AccessError`](super::access::AccessError); every other error unchanged.
-pub struct KitObjectsPort(pub Arc<dyn DomainObjects>);
+///
+/// A scoped call carries the core's proof of its scope (ADR-0079 Amendment
+/// 3), admitted only in the organization the call acts in: the scope is that
+/// organization, or hangs under it as account-management (the second field)
+/// reads it as the proof's caller. Without account-management only the
+/// organization itself is admitted.
+pub struct KitObjectsPort(
+    pub Arc<dyn DomainObjects>,
+    pub Option<Arc<dyn account_management_sdk::AccountManagementClient>>,
+);
+
+impl KitObjectsPort {
+    /// `scope`'s id, once it is shown to be in the organization `ctx` acts
+    /// in.
+    async fn scope_in(
+        &self,
+        ctx: &SecurityContext,
+        scope: &studio_kit_ports::reach::Reached,
+    ) -> anyhow::Result<String> {
+        let org = ctx.subject_tenant_id();
+        let tenant = scope.tenant();
+        let inside = tenant == org
+            || match &self.1 {
+                Some(am) => {
+                    crate::org_scope::org_of(am.as_ref(), scope.acting(), tenant).await == org
+                }
+                None => false,
+            };
+        anyhow::ensure!(
+            inside,
+            "{tenant} is not in the organization {org} this call acts in"
+        );
+        Ok(tenant.to_string())
+    }
+}
+
+impl KitObjectsPort {
+    /// The organization `org` proves, for the platform's approval queue: its
+    /// tenant, once account-management (the second field), read as the
+    /// proof's caller, shows it is an organization -- not a project or a
+    /// workspace under one, nor the platform's root. Without
+    /// account-management, the tenant proven, unless it is the root.
+    async fn organization_proven(
+        &self,
+        org: &studio_kit_ports::reach::Reached,
+    ) -> anyhow::Result<uuid::Uuid> {
+        let tenant = org.tenant();
+        let organization = tenant != studio_kit_ports::connectors::PLATFORM_ROOT_TENANT
+            && match &self.1 {
+                Some(am) => {
+                    crate::org_scope::org_of(am.as_ref(), org.acting(), tenant).await == tenant
+                }
+                None => true,
+            };
+        if !organization {
+            return Err(
+                anyhow::Error::new(studio_kit_ports::reach::NotReached::Refused(tenant)).context(
+                    "the platform's approval queue takes an organization's own requests only",
+                ),
+            );
+        }
+        Ok(tenant)
+    }
+}
+
+/// The core keeping the platform's approval queue
+/// (`OrgObjects::submit_approval`, `withdraw_approval`; ADR-0079 Amendment
+/// 3): the gear's own identity ([`as_gear`]) in the platform's root, made
+/// here for those two writes only, never handed to a kit.
+fn approval_writer() -> anyhow::Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(GEAR_SUBJECT)
+        .subject_type("service")
+        .subject_tenant_id(studio_kit_ports::connectors::PLATFORM_ROOT_TENANT)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow::anyhow!("cannot build the approval queue's writer: {e}"))
+}
+
+/// Whether the platform's approval queue holds the request of `kind` for
+/// `key` of `organization` open, read as the core that wrote it
+/// ([`approval_writer`]): what the core's word that a curator answers it
+/// stands on (`reach::TenantReach::answer_approval`).
+pub(crate) async fn approval_open(
+    objects: &dyn DomainObjects,
+    kind: &str,
+    organization: uuid::Uuid,
+    key: &str,
+) -> anyhow::Result<bool> {
+    use studio_kit_ports::objects::{APPROVAL_REQUEST, approval_id};
+    let id = approval_id(kind, organization, key);
+    match objects.list(&approval_writer()?, APPROVAL_REQUEST).await {
+        Ok(open) => Ok(open.iter().any(|o| o.instance_id == id)),
+        // The queue's type not in the root's model: nothing was ever asked.
+        Err(e) if type_absence(&e).is_some() => Ok(false),
+        Err(e) => Err(e),
+    }
+}
 
 fn kit_error(e: anyhow::Error) -> anyhow::Error {
     match type_absence(&e) {
@@ -302,6 +412,15 @@ fn kit_error(e: anyhow::Error) -> anyhow::Error {
 
 #[async_trait]
 impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
+    fn kept_by_gear(&self) -> Option<Arc<dyn studio_kit_ports::objects::OrgObjects>> {
+        // The same port over the model reached as the gear ([`KeptByGear`]):
+        // the scope checks stay the caller's, the reads and writes the gear's.
+        Some(Arc::new(KitObjectsPort(
+            KeptByGear::wrap(Arc::clone(&self.0)),
+            self.1.clone(),
+        )))
+    }
+
     async fn upsert(
         &self,
         ctx: &SecurityContext,
@@ -354,6 +473,202 @@ impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
             .await
             .map_err(kit_error)
     }
+
+    async fn submit_approval(
+        &self,
+        org: &studio_kit_ports::reach::Reached,
+        kind: &str,
+        key: &str,
+        payload: Value,
+    ) -> anyhow::Result<String> {
+        use studio_kit_ports::objects::{APPROVAL_REQUEST, approval_id, approval_payload};
+        // The organization proven, and its own request only: the id and the
+        // organization the request names are the proof's, never the
+        // payload's. Written as the core in the root, the one write in the
+        // platform's tier an organization's proof makes.
+        let organization = self.organization_proven(org).await?;
+        let id = approval_id(kind, organization, key);
+        let object = OwnedObject {
+            id: id.clone(),
+            scope: String::new(),
+            payload: approval_payload(kind, organization, payload)?,
+        };
+        self.0
+            .put_objects(&approval_writer()?, APPROVAL_REQUEST, vec![object])
+            .await
+            .map_err(kit_error)?;
+        Ok(id)
+    }
+
+    async fn withdraw_approval(
+        &self,
+        org: &studio_kit_ports::reach::Reached,
+        kind: &str,
+        key: &str,
+    ) -> anyhow::Result<()> {
+        use studio_kit_ports::objects::{APPROVAL_REQUEST, approval_id};
+        let organization = self.organization_proven(org).await?;
+        self.0
+            .remove_objects(
+                &approval_writer()?,
+                APPROVAL_REQUEST,
+                vec![approval_id(kind, organization, key)],
+            )
+            .await
+            .map_err(kit_error)?;
+        Ok(())
+    }
+
+    async fn close_answered(
+        &self,
+        answer: &studio_kit_ports::reach::ApprovalAnswer,
+    ) -> anyhow::Result<()> {
+        use studio_kit_ports::objects::{APPROVAL_REQUEST, approval_id};
+        // The core's word that the caller answers this request: the one
+        // request it names, removed as the core wrote it, and nothing else.
+        self.0
+            .remove_objects(
+                &approval_writer()?,
+                APPROVAL_REQUEST,
+                vec![approval_id(
+                    answer.kind(),
+                    answer.organization(),
+                    answer.key(),
+                )],
+            )
+            .await
+            .map_err(kit_error)?;
+        Ok(())
+    }
+
+    async fn read_access(
+        &self,
+        ctx: &SecurityContext,
+        entity: Option<&str>,
+    ) -> anyhow::Result<Box<dyn studio_kit_ports::objects::ObjectAccess>> {
+        use super::access::AccessError;
+        match self.0.read_access(ctx, entity).await {
+            Ok(access) => Ok(Box::new(KitAccess(access))),
+            Err(e) => Err(match super::access::access_error(&e) {
+                Some(AccessError::Denied | AccessError::Held(_)) => {
+                    anyhow::Error::new(studio_kit_ports::objects::ObjectAccessDenied)
+                }
+                Some(AccessError::Absent(absence)) => anyhow::Error::new(absence.clone()),
+                Some(AccessError::Unavailable(m)) => anyhow::anyhow!("{m}"),
+                None => e,
+            }),
+        }
+    }
+
+    async fn check_put(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        scopes: &[String],
+    ) -> anyhow::Result<()> {
+        self.0
+            .check_put(ctx, entity, scopes)
+            .await
+            .map_err(kit_error)
+    }
+
+    async fn link_objects(
+        &self,
+        ctx: &SecurityContext,
+        links: Vec<(String, String, String, String)>,
+    ) -> anyhow::Result<(usize, usize)> {
+        self.0.link_objects(ctx, links).await.map_err(kit_error)
+    }
+
+    async fn aggregate(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<(Vec<Value>, u64)>, usize)> {
+        self.0.aggregate(ctx, body).await.map_err(kit_error)
+    }
+
+    async fn aggregate_folds(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<studio_kit_ports::objects::ObjectGroup>, usize)> {
+        self.0.aggregate_folds(ctx, body).await.map_err(kit_error)
+    }
+
+    async fn relations(
+        &self,
+        ctx: &SecurityContext,
+        names: &[&str],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        self.0.relations(ctx, names).await.map_err(kit_error)
+    }
+
+    async fn search(
+        &self,
+        ctx: &SecurityContext,
+        text: &str,
+        entities: &[&str],
+        limit: u32,
+    ) -> anyhow::Result<Vec<(String, StoredObject)>> {
+        self.0
+            .search(ctx, text, entities, limit)
+            .await
+            .map_err(kit_error)
+    }
+
+    async fn upsert_in(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        key: &str,
+        scope: &studio_kit_ports::reach::Reached,
+        payload: Value,
+    ) -> anyhow::Result<String> {
+        let scope = self.scope_in(ctx, scope).await?;
+        self.0
+            .upsert_in(ctx, entity, key, &scope, payload)
+            .await
+            .map_err(kit_error)
+    }
+
+    async fn list_in(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        scope: &studio_kit_ports::reach::Reached,
+    ) -> anyhow::Result<Vec<StoredObject>> {
+        let scope = self.scope_in(ctx, scope).await?;
+        self.0.list_in(ctx, entity, &scope).await.map_err(kit_error)
+    }
+
+    async fn delete(
+        &self,
+        ctx: &SecurityContext,
+        scope: &studio_kit_ports::reach::Reached,
+        instance_id: &str,
+    ) -> anyhow::Result<()> {
+        self.scope_in(ctx, scope).await?;
+        self.0.delete(ctx, instance_id).await.map_err(kit_error)
+    }
+}
+
+/// The policy's answer as the objects port hands it to a kit's crate.
+struct KitAccess(super::access::Access);
+
+#[async_trait]
+impl studio_kit_ports::objects::ObjectAccess for KitAccess {
+    fn is_unconstrained(&self) -> bool {
+        self.0.is_unconstrained()
+    }
+
+    fn owner_of_scope(&self, scope: Option<&str>) -> uuid::Uuid {
+        self.0.owner_of_scope(scope)
+    }
+
+    async fn admits_owner(&self, ctx: &SecurityContext, owner: uuid::Uuid) -> bool {
+        self.0.admits_owner(ctx, owner).await
+    }
 }
 
 /// The domain model's answer to [`DomainObjects`].
@@ -398,18 +713,6 @@ pub fn in_memory() -> Arc<dyn DomainObjects> {
     Arc::new(Objects(Arc::new(DomainModelService::new(Arc::new(
         super::store::InMemoryDomainStore::default(),
     )))))
-}
-
-/// [`in_memory`] asking `policy` who may read and write, as production asks
-/// the PDP; a gear acting as itself keeps its own records.
-#[cfg(test)]
-pub fn in_memory_with_policy(
-    policy: Arc<dyn super::access::ObjectPolicy>,
-) -> Arc<dyn DomainObjects> {
-    Arc::new(Objects(Arc::new(
-        DomainModelService::new(Arc::new(super::store::InMemoryDomainStore::default()))
-            .with_policy(Arc::new(super::access::GearsKeepTheirOwn(policy))),
-    )))
 }
 
 /// [`in_memory`] behind the policy production runs on an organization on the
@@ -639,6 +942,33 @@ impl DomainObjects for Objects {
         ))
     }
 
+    async fn aggregate_folds(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<studio_kit_ports::objects::ObjectGroup>, usize)> {
+        let q = super::query::Query::from_json(body).map_err(|e| anyhow::anyhow!(e))?;
+        if q.aggregate.is_none() {
+            anyhow::bail!("an aggregate query names its `aggregate`");
+        }
+        let out = self.0.query_bulk(ctx, &q).await.map_err(|e| match e {
+            super::query::QueryError::Invalid(m) => anyhow::anyhow!(m),
+            super::query::QueryError::Failed(e) => e,
+        })?;
+        Ok((
+            out.groups
+                .unwrap_or_default()
+                .into_iter()
+                .map(|g| studio_kit_ports::objects::ObjectGroup {
+                    key: g.key,
+                    count: g.count,
+                    folds: g.folds,
+                })
+                .collect(),
+            out.rows.total,
+        ))
+    }
+
     async fn relations(
         &self,
         ctx: &SecurityContext,
@@ -712,11 +1042,21 @@ impl DomainObjects for Objects {
 }
 
 /// The identity a gear reaches its own records with: a `service` subject with
-/// no bearer token (ADR-0066 §8a, [`super::access::GearsKeepTheirOwn`]).
+/// no bearer token, which the core's policy admits to the records a gear
+/// keeps (ADR-0066 §8a).
 const GEAR_SUBJECT: uuid::Uuid = uuid::Uuid::from_u128(0x5ee7_0000_0000_4000_8000_0000_0066_08a0);
 
-/// `ctx`'s tenant, reached by the gear itself rather than by the caller.
+/// `ctx`'s tenant, reached by the gear itself rather than by the caller: what
+/// a gear reads and writes its **own** records with (ADR-0066 §8a), never
+/// anything a caller could also read over REST. The core's alone: a kit's
+/// crate reaches it through the objects port's `kept_by_gear`
+/// (ADR-0079 Amendment 3).
 pub fn as_gear(ctx: &SecurityContext) -> anyhow::Result<SecurityContext> {
+    // A kit gear's reader of the platform's root stays the reader: re-made
+    // as the gear, it could write the platform's tier it only reads.
+    if crate::organizations::reads_root_only(ctx) {
+        return Ok(ctx.clone());
+    }
     SecurityContext::builder()
         .subject_id(GEAR_SUBJECT)
         .subject_type("service")
@@ -881,6 +1221,14 @@ impl DomainObjects for KeptByGear {
         self.0.aggregate(&as_gear(ctx)?, body).await
     }
 
+    async fn aggregate_folds(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<studio_kit_ports::objects::ObjectGroup>, usize)> {
+        self.0.aggregate_folds(&as_gear(ctx)?, body).await
+    }
+
     async fn entity_types(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<(String, bool)>> {
         self.0.entity_types(&as_gear(ctx)?).await
     }
@@ -940,7 +1288,7 @@ mod kit_error_tests {
     fn a_type_its_kit_left_reaches_a_kit_crate_as_the_ports_refusal() {
         let dormant = TypeAbsence::Dormant {
             entity: "team".into(),
-            kit: "org-reports".into(),
+            kit: crate::kit_registry::testing::BOARD.into(),
         };
         let refused =
             anyhow::Error::from(super::super::access::AccessError::Absent(dormant.clone()))

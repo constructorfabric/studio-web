@@ -22,11 +22,11 @@ describe('the shell ports', () => {
     expect(shellPort('editor.cloneStatus')).toBeUndefined();
   });
 
-  it("run every kit's shell.ts and keep what it filled", async () => {
+  it("run every kit's shell module and keep what it filled", async () => {
     const openFile = vi.fn(async () => undefined);
     contributeKits({
-      '../kits/ide/shell.ts': { default: ({ fill }: { fill: (kit: string, port: string, value: unknown) => void }) => fill('ide', 'desktop.openFile', openFile) },
-      '../kits/broken/shell.ts': {},
+      '../../../kits/ide/shell/src/index.ts': { default: ({ fill }: { fill: (kit: string, port: string, value: unknown) => void }) => fill('ide', 'desktop.openFile', openFile) },
+      '../../../kits/broken/shell/src/index.ts': {},
     });
     await shellPort('desktop.openFile')?.('d1', 'README.md');
     expect(openFile).toHaveBeenCalledWith('d1', 'README.md');

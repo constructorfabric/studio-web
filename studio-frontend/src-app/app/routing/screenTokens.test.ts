@@ -83,7 +83,7 @@ describe('entryTokenOf', () => {
 });
 
 describe('the real manifests', () => {
-  // studio-frontend's src-app/mfe_packages and a kit's ../kits/<slug>/mfe.
+  // studio-frontend: where listMfePackages finds the MFE packages.
   const frontend = join(dirname(fileURLToPath(import.meta.url)), '../../..');
   const extensions = listMfePackages(frontend)
     .map((mfe) => join(mfe.dir, 'mfe.json'))

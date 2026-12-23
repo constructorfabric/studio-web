@@ -3,12 +3,15 @@ import type { ProjectShare, ShareWorkspacePlan } from '../api/types';
 import {
   acceptBody,
   acceptStep,
+  acceptedInto,
   answerable,
   awaitingProject,
   dayText,
   notForThisPerson,
+  openMissOf,
   partsSummary,
   projectNote,
+  readReceived,
   refusalOf,
   placeReady,
   shownInvitations,
@@ -61,6 +64,18 @@ describe('the invitations the block lists', () => {
     expect(shownState(share('a'), { kind: 'declined' })).toBe('declined');
     expect(shownState(share('a', { state: 'revoked' }), { kind: 'accepted' })).toBe('revoked');
   });
+
+  it('reads every page of the received shares, so an old invitation behind answered ones is not lost', async () => {
+    const all = [share('a', { state: 'accepted' }), share('b', { state: 'declined' }), share('c')];
+    const offsets: number[] = [];
+    const read = (offset: number) => {
+      offsets.push(offset);
+      return Promise.resolve({ items: all.slice(offset, offset + 2), total: all.length });
+    };
+
+    expect((await readReceived(read)).map((s) => s.id)).toEqual(['a', 'b', 'c']);
+    expect(offsets).toEqual([0, 2]);
+  });
 });
 
 describe('what a share offers', () => {
@@ -84,6 +99,16 @@ describe("the company's project", () => {
     expect(projectNote(share('a', { state: 'accepted', linked_project_id: 'p' }))).toBe('made');
     expect(projectNote(share('a', { state: 'accepted', latest_version: null }))).toBe('after_version');
     expect(projectNote(share('a', { state: 'accepted', latest_version: 1 }))).toBe('not_made');
+  });
+
+  it('is not there yet only when its read finds no such project; any other failure is shown as it is', () => {
+    expect(openMissOf(refused(404, {}))).toEqual({ kind: 'not_yet' });
+    expect(openMissOf(refused(503, { detail: 'accounts are down' }))).toEqual({
+      kind: 'unread',
+      reason: 'accounts are down',
+    });
+    expect(openMissOf(refused(403, {})).kind).toBe('unread');
+    expect(openMissOf(new Error('Network Error'))).toEqual({ kind: 'unread', reason: 'Network Error' });
   });
 
   it('is awaited only after an accept from the block, and not while no version is published', () => {
@@ -170,11 +195,23 @@ describe('where an accepted project goes', () => {
     expect(workspaceNote({ kind: 'accepted', workspace: { id: 'w', name: 'Acme — projects', created: true } })).toEqual({
       key: 'invitation_workspace_made',
       workspace: 'Acme — projects',
+      id: 'w',
     });
     expect(workspaceNote({ kind: 'accepted', workspace: { id: 'w', name: 'Default', created: false } })?.key).toBe(
       'invitation_workspace_used'
     );
     expect(workspaceNote({ kind: 'accepted' })).toBeNull();
     expect(workspaceNote({ kind: 'declined' })).toBeNull();
+  });
+
+  it('names the workspaces the accepts sent a project to, whose lists are read again', () => {
+    expect(
+      acceptedInto({
+        a: { kind: 'accepted', workspace: { id: 'ws-acme', name: 'Acme — projects', created: true } },
+        b: { kind: 'accepted' },
+        c: { kind: 'declined' },
+        d: { kind: 'refused', refusal: { code: null, text: 'down' } },
+      })
+    ).toEqual(['ws-acme']);
   });
 });

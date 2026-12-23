@@ -91,14 +91,15 @@ const tenant = (extra: Record<string, unknown> = {}) => ({
   refetch: vi.fn(() => Promise.resolve()),
 });
 
-const ciQuery = (ci: string, effective: string, gitea: boolean) => ({
+// A CI a kit brings, as the server lists it: here a test kit's.
+const ciQuery = (ci: string, effective: string, applies: boolean) => ({
   data: {
     ci,
     effective_ci: effective,
     build_on: effective === 'studio' ? 'environment' : 'ci',
     options: [
-      { ci: 'studio', requires_kit: null, available: true },
-      { ci: 'gitea-actions', requires_kit: 'gitea', available: gitea },
+      { ci: 'studio', label: 'Studio CI', requires_kit: null, available: true },
+      { ci: 'acme-ci', label: 'Acme CI', requires_kit: 'acme', available: applies },
     ],
   },
   isError: false,
@@ -269,14 +270,16 @@ describe('Organization › Settings', () => {
     expect(document.querySelector('[data-org-ci-choose]')).toBeNull();
   });
 
-  it('chooses Gitea Actions where the Gitea kit applies, and reads the CI again', async () => {
+  it("chooses a kit's CI by the name the server sends where its kit applies, and reads the CI again", async () => {
     h.queries.ci = ciQuery('studio', 'studio', true);
     h.setCi.mockResolvedValue({});
     render(<SettingsScreen />);
+    const choose = document.querySelector('[data-org-ci-choose="acme-ci"]') as HTMLElement;
+    expect(choose.textContent).toContain('Acme CI');
     await act(async () => {
-      fireEvent.click(document.querySelector('[data-org-ci-choose="gitea-actions"]') as HTMLElement);
+      fireEvent.click(choose);
     });
-    expect(h.setCi).toHaveBeenCalledWith('org-1', { ci: 'gitea-actions' });
+    expect(h.setCi).toHaveBeenCalledWith('org-1', { ci: 'acme-ci' });
     expect(h.queries.ci.refetch).toHaveBeenCalled();
   });
 
@@ -285,15 +288,15 @@ describe('Organization › Settings', () => {
     h.setCi.mockRejectedValue(new Error('ORG_ADMIN_REQUIRED'));
     render(<SettingsScreen />);
     await act(async () => {
-      fireEvent.click(document.querySelector('[data-org-ci-choose="gitea-actions"]') as HTMLElement);
+      fireEvent.click(document.querySelector('[data-org-ci-choose="acme-ci"]') as HTMLElement);
     });
     expect(screen.getByRole('alert').textContent).toContain('ORG_ADMIN_REQUIRED');
   });
 
   it('keeps a choice whose kit went away and offers Studio CI back', () => {
-    h.queries.ci = ciQuery('gitea-actions', 'studio', false);
+    h.queries.ci = ciQuery('acme-ci', 'studio', false);
     render(<SettingsScreen />);
-    expect(document.querySelector('[data-org-ci-kept="gitea-actions"]')).toBeTruthy();
+    expect(document.querySelector('[data-org-ci-kept="acme-ci"]')).toBeTruthy();
     expect(document.querySelector('[data-org-ci-choose="studio"]')).toBeTruthy();
   });
 });

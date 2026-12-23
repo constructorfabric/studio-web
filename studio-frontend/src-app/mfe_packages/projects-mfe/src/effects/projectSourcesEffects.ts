@@ -15,7 +15,7 @@ import {
 } from '@constructor-studio/mfe-shared';
 import { apiRegistry, invalidateQueryCacheForApp, type FrontXApp } from '@gears-frontx/react';
 import { sameRepository } from '../model/projectSources';
-import { projectConfigQuery } from '../shared/useProjectConfig';
+import { projectConfigQuery } from '@constructor-studio/mfe-shared';
 
 /**
  * Reads the project's config fresh, applies `change` to its sources and

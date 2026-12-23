@@ -24,26 +24,23 @@
 
 use uuid::Uuid;
 
-/// The platform's (root) tenant -- the same id studio-user and the
-/// organizations gear name the root by.
-pub const PLATFORM_ROOT_TENANT: Uuid = Uuid::from_u128(1);
+/// The platform's root tenant, the reason a use of a connection the
+/// organization does not own is refused with, and the refusal: the
+/// connector port's (`studio_kit_ports::connectors`), which the sync in the
+/// Project Git kit's crate answers with too (#1201).
+pub use studio_kit_ports::connectors::{
+    CONNECTION_NOT_OWNED, NOT_OWNED_HINT, NotOwned, PLATFORM_ROOT_TENANT, whose,
+};
+/// The tenant tree as the caller reads it, and whether a tenant is an
+/// organization or below it: the connector port's too, which a kit's gear
+/// applies the rule's first half with (the components catalogue's sources).
+pub use studio_kit_ports::connectors::{Tree, within};
 
-/// The machine-readable reason a use of a connection the organization does
-/// not own is refused with (400, `failed_precondition`).
-pub const CONNECTION_NOT_OWNED: &str = "CONNECTION_NOT_OWNED";
-
-/// What a person can do about a repository refused for its connection.
-pub const NOT_OWNED_HINT: &str = "The project's connection belongs to the platform or another tenant, not to this organization; connect the repository with an organization-scope connection of your own.";
-
-/// The tenant tree as the caller reads it.
-#[async_trait::async_trait]
-pub trait Tree: Send + Sync {
-    /// `tenant`'s parent: `Some(None)` for a tenant with none, `None` when it
-    /// cannot be read.
-    async fn parent_of(&self, tenant: Uuid) -> Option<Option<Uuid>>;
-}
-
-/// Where connections are held.
+/// Where connections are held. The rule over [`Holders`] is the table the
+/// rule is stated and tested in; no gear asks it any more (a kit's gear asks
+/// `Repositories::ensure_owned` on the core's proof), so it is compiled for
+/// the tests only.
+#[cfg(test)]
 #[async_trait::async_trait]
 pub trait Holders: Send + Sync {
     /// The tenant holding the connection a use from `tenant` would take --
@@ -52,33 +49,11 @@ pub trait Holders: Send + Sync {
     async fn holder_of(&self, tenant: Uuid, connection_id: Option<Uuid>) -> Option<Uuid>;
 }
 
-/// Whether `tenant` is `org` or below it. Fails closed: a tenant whose
-/// ancestry cannot be read, the platform's root (unless it is `org`) and
-/// anything above `org` are not within it.
-pub async fn within(org: Uuid, tenant: Uuid, tree: &dyn Tree) -> bool {
-    if tenant == org {
-        return true;
-    }
-    if tenant == PLATFORM_ROOT_TENANT {
-        return false;
-    }
-    // Project -> workspace -> organization: nothing Studio keeps is deeper.
-    let mut current = tenant;
-    for _ in 0..4 {
-        match tree.parent_of(current).await {
-            Some(Some(p)) if p == org => return true,
-            Some(Some(p)) if p == PLATFORM_ROOT_TENANT => return false,
-            Some(Some(p)) => current = p,
-            _ => return false,
-        }
-    }
-    false
-}
-
 /// Whether a use from `tenant` through `connection_id` (or the default
 /// connection, when none is named) is `org`'s to make: `tenant` is within the
 /// organization and so is the tenant holding the connection. A connection
 /// that cannot be found is let through: the use fails on its own, saying so.
+#[cfg(test)]
 pub async fn connection_is_owned(
     org: Uuid,
     tenant: Uuid,
@@ -111,37 +86,6 @@ pub trait Ownership: Send + Sync {
         provider: &str,
     ) -> Result<(), NotOwned>;
 }
-
-/// Who holds a refused connection, as a message says it.
-pub fn whose(holder: Uuid) -> String {
-    if holder == PLATFORM_ROOT_TENANT {
-        "the platform's root".to_owned()
-    } else {
-        format!("tenant {holder}")
-    }
-}
-
-/// A use of a connection held outside the organization, refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotOwned {
-    /// The tenant holding the connection.
-    pub holder: Uuid,
-    /// The organization the use was for.
-    pub organization: Uuid,
-}
-
-impl std::fmt::Display for NotOwned {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "the connection is held by {}, outside organization {}: an organization writes and reads only through a connection held by itself, one of its workspaces or one of its projects. Connect the repository with an organization-scope connection of your own.",
-            whose(self.holder),
-            self.organization
-        )
-    }
-}
-
-impl std::error::Error for NotOwned {}
 
 #[cfg(test)]
 #[path = "ownership_tests.rs"]

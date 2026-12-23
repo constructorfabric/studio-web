@@ -187,7 +187,7 @@ const TabList: React.FC<{ id: string; model: LevelTabsModel; without?: readonly 
               onClick={() => chooseTab(extension)}
             >
               {/* No icon, as in the designer's list; its kit's icon stays in the top bar's row. */}
-              <span className={styles.label}>{screenLabel(extension.presentation?.label)}</span>
+              <span className={styles.label}>{screenLabel(extension.presentation)}</span>
               {extension.presentation?.experimental && <span className={styles.exp}>EXP</span>}
             </button>
           </li>
@@ -344,7 +344,7 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
           {(orgWorkspaces || workspace) && (
             <Row
               icon={<Layers aria-hidden="true" />}
-              label={screenLabel(orgWorkspaces?.presentation?.label) || t('sidebar_workspaces')}
+              label={screenLabel(orgWorkspaces?.presentation) || t('sidebar_workspaces')}
               onClick={() => orgWorkspaces && chooseTab(orgWorkspaces)}
               active={!!orgWorkspaces && models.organization.isActive(orgWorkspaces)}
               holdsActive={level === 'workspace'}
@@ -445,7 +445,7 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
             <Row
               key={ext.id}
               icon={<BundledIcon declared={ext.presentation?.icon} />}
-              label={screenLabel(ext.presentation?.label)}
+              label={screenLabel(ext.presentation)}
               onClick={() => chooseTab(ext)}
               active={models.organization.isActive(ext)}
               rail={rail}

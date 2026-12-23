@@ -79,8 +79,8 @@ Actor ids are defined in the [PRD](../prd/constructor-studio.md); a gear taking 
 | Actor | Role in Feature |
 |-------|-----------------|
 | **Member** (`cpt-studio-actor-member`) | A signed-in member of the project's organization. Reads the list and narrows it. |
-| **Shell** (`cpt-studio-actor-shell`) | Draws the project's tabs and relays the chosen section to the projects MFE. |
-| **MFE** (`cpt-studio-actor-mfe`) | projects-mfe. Holds the filter, draws the section, and asks the shell for it when another section opens it. |
+| **Shell** (`cpt-studio-actor-shell`) | Draws the project's tabs, mounts the Specs kit's entry for the `specs` section, and opens it when the frame asks. |
+| **MFE** (`cpt-studio-actor-mfe`) | The Specs kit's `document-types-mfe` (`kits/project-specs/mfe`) holds the filter and draws the section; projects-mfe's Sources hands it a repository and asks the shell to open it. |
 
 ### 1.4 References
 
@@ -110,8 +110,8 @@ sections and the shell.
 
 **Steps**:
 1. [ ] - `p1` - Member asks for a repository's specs on its Sources row - `inst-1`
-2. [ ] - `p1` - Set the search to the repository's `full_path`, *Filter specs* to *Type confirmed*, and clear the document type, so a type chosen earlier hides none of the repository's documents - `inst-2`
-3. [ ] - `p1` - Ask the shell for the Specs section - `inst-3`
+2. [ ] - `p1` - Leave the repository's `full_path` for Specs in the shared query cache; Specs sets the search to it, *Filter specs* to *Type confirmed*, and clears the document type, so a type chosen earlier hides none of the repository's documents - `inst-2`
+3. [ ] - `p1` - Ask the shell to open Specs (`screen.open`, its route) - `inst-3`
 4. [ ] - `p1` - **RETURN** the Specs section, filtered to the repository - `inst-4`
 
 ## 3. Processes / Business Logic (CDSL)
@@ -128,31 +128,33 @@ None yet. The list's states are added with #692.
 
 - [x] `p1` - **ID**: `cpt-studiofrontend-dod-project-specs-section`
 
-The system **MUST** register Specs as a project-level section of projects-mfe,
-right after Artifacts, on the entry the other project sections share, with its
-own section token. The section **MUST** load its strings from a namespace of its
-own, `screen.projects.specs`.
+The system **MUST** register Specs as a project-level section right after
+Artifacts, with its own section token, on an entry of the Specs kit's MFE
+(`document-types-mfe`, entry `specs`) that draws it alone. The section **MUST**
+load its strings from a namespace of its own, `screen.specs.main`.
 
-Its own namespace, so the Specs list and the Sources section never edit the same
-locale files. Specs takes the place of Findings.
+An entry of its own because a link straight to the section mounts it without
+the project frame (#1201); its own namespace, so the Specs list and the Sources
+section never edit the same locale files. Specs takes the place of Findings.
 
 **Implements**:
 - `cpt-studiofrontend-flow-project-specs-from-source`
 
 **Touches**:
-- Entities: `mfe.json` (projects-mfe), `navSlice`, `ProjectScreen`, `SpecsSection`
+- Entities: `mfe.json` (document-types-mfe), `SpecsRoot`, `SpecsSection`
 
 ### The list's filter belongs to the project, not to the section
 
 - [x] `p1` - **ID**: `cpt-studiofrontend-dod-project-specs-filter-state`
 
 The system **MUST** keep the Specs list's search, its *Filter specs* value and
-its document type in a slice of the projects MFE. Another section **MUST** be
-able to set all three at once for one repository. The system **MUST** reset them
-when another project opens or the project closes.
+its document type in a slice of the realm that draws Specs. Another section
+**MUST** be able to set all three at once for one repository. The system
+**MUST** reset them when another project opens or the project closes.
 
-A slice because two sections write it. Reset on a project change because a
-repository's path means nothing in another project.
+A slice so they survive a switch of tab; another section sets them through a
+hand-off in the shared query cache, since it is another realm. Reset on a
+project change because a repository's path means nothing in another project.
 
 *Filter specs* takes one of: all specs, with findings, check needed, type not
 set, type to confirm, type confirmed, not specifications. What each keeps is the
@@ -162,7 +164,7 @@ rows algorithm's (#689).
 - `cpt-studiofrontend-flow-project-specs-from-source`
 
 **Touches**:
-- Entities: `specsFilterSlice`, `model/specsFilter`, `navSlice`
+- Entities: `specsFilterSlice`, `model/specsFilter`, `useSpecsHandoff` (project-specs-shared `documents/specs-handoff`), `specsScopeSlice`
 
 ## 6. Acceptance Criteria
 

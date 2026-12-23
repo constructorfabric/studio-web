@@ -1,0 +1,8 @@
+{
+  "artifacts_reason_task_lost": "the gear stopped answering for this task",
+  "artifacts_reason_request_failed": "the sync request was refused",
+  "artifacts_reason_cancel_refused": "the gear refused to cancel this sync",
+  "artifacts_reason_retry_refused": "the gear refused to retry this sync",
+  "artifacts_reason_no_connection": "no connection for this source",
+  "artifacts_reason_provider_cannot_sync": "This provider does not expose files to Studio yet."
+}

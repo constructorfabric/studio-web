@@ -93,8 +93,8 @@ model of that family. A gateway speaking OpenAI's API sets
 names.
 
 If the gateway speaks only OpenAI's API, Claude Code needs a translator in
-front of it: a LiteLLM proxy (the gateway gears-matcher talks to,
-`litellm.ext.constr.dev`, is one) whose model list names the gateway's models
+front of it: a LiteLLM proxy (the gateway gears-matcher talks to is one)
+whose model list names the gateway's models
 (`model: openai/<name>`, `api_base: <gateway>/v1`) serves Anthropic's
 `/v1/messages` and translates. Connect *that* host with `flavour: anthropic`
 for Claude Code, and the gateway itself with `flavour: openai` for Codex and

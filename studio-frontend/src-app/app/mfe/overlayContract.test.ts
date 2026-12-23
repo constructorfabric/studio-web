@@ -74,6 +74,7 @@ type PresentedExtension = Extension & {
     section?: string;
     parentSection?: string;
     kit?: string;
+    landing?: string[];
   };
 };
 
@@ -105,7 +106,79 @@ const REQUEST_FROM_HOST_ENTRIES: Record<string, string[]> = {
   ],
 };
 
-/** studio-frontend: its src-app/mfe_packages, a kit's ../kits/<slug>/mfe, the kits' kit.json. */
+/**
+ * The screens the shell keeps, by route, under the row that keeps each: a row
+ * of ADR-0068 §1, or the decision the row names (`why`). Every other screen
+ * arrives with a kit and names it in `presentation.kit`, which is what the
+ * shell shows it by: the shell's own always, a kit's where its kit is
+ * installed (`screenShows`). A screen that forgets its kit therefore shows in
+ * every organization, whatever it installed. Keep this short: a screen only
+ * some organizations need is a kit's.
+ *
+ * Each route is one kit-less screen's, and the failures below name its row,
+ * so the row says what to drop when a screen moves to its kit.
+ */
+const SHELL_SCREENS: Record<string, { why: string; routes: readonly string[] }> = {
+  levels: {
+    why: 'ADR-0068 §1: organization → workspace → project, and the platform above them; every kit hangs off a level',
+    routes: ['/admin/organizations', '/admin/tenants', '/organization/workspaces', '/projects'],
+  },
+  people: {
+    why: "ADR-0068 §1: membership, roles and the PDP; every kit's objects are authorized alike",
+    routes: ['/people', '/manage/people', '/manage/access', '/admin/identities', '/projects/team'],
+  },
+  'the person and the Inbox': {
+    why: 'ADR-0068 §1: the profile, and the Inbox, which takes its items from kits (§6)',
+    routes: ['/profile', '/inbox'],
+  },
+  sources: {
+    why: 'ADR-0068 §1 and ADR-0079 §1: repositories and connections and their secrets; a Git space is a connection (ADR-0090)',
+    routes: ['/connections', '/admin/integrations', '/manage/secrets', '/admin/git-spaces', '/projects/sources'],
+  },
+  settings: {
+    why: 'ADR-0068 §1: settings, the kit library and the installer, how kits arrive',
+    routes: ['/organization/settings', '/projects/settings', '/kits', '/organization-kits', '/project-kits'],
+  },
+  overview: {
+    why: "ADR-0079 §4: a level's Overview, made of the blocks kits contribute",
+    routes: ['/organization/overview', '/projects/overview'],
+  },
+  'background work': {
+    why: 'ADR-0079 §1: tasks and their runs, whichever kit started them',
+    routes: ['/organization/tasks'],
+  },
+  'generic screens': {
+    why:
+      "ADR-0068 §1, the generic mechanisms (ADR-0066, ADR-0067 §7): a level's attributes and its types' tabs, " +
+      'the objects and the saved views over them, which a kit fills with data, not a copy',
+    routes: [
+      '/manage/objects',
+      '/manage/views',
+      '/model-organization/attributes',
+      '/model-organization/types',
+      '/model-workspace/attributes',
+      '/model-workspace/types',
+      '/model-project/attributes',
+      '/model-project/types',
+    ],
+  },
+  'the model editor': {
+    why:
+      "until the Domain model kit takes the editor (ADR-0068 §7); the model itself, the core and its journal, " +
+      "stays the shell's (§1)",
+    routes: ['/manage/domain-model'],
+  },
+  'notifications and presence': {
+    why: "ADR-0079 §1: Admin's System, who is here and a test notification",
+    routes: ['/admin/system'],
+  },
+  fixture: {
+    why: "ADR-0021: no feature at all, the frame entry's fixture, hidden, proving the loader end to end",
+    routes: ['/fixture/frame'],
+  },
+};
+
+/** studio-frontend: where listMfePackages finds the MFE packages and listKitManifests the kits' kit.json. */
 const FRONTEND = path.resolve(__dirname, '../../..');
 
 /** The built-in kits' slugs, from their manifests (`studio-backend/src/kit_registry/builtin`, `kits/<slug>/kit.json`). */
@@ -224,6 +297,47 @@ describe('generated MFE manifest', () => {
       for (const ext of screenExtensions) {
         expect(ext.id.startsWith(screenDomain.extensionsTypeId as string)).toBe(true);
       }
+    });
+  });
+
+  describe('screens the shell keeps (ADR-0068 §1)', () => {
+    const screens = extensions.filter((ext) => ext.domain === screenDomain.id);
+    const rows = Object.entries(SHELL_SCREENS).flatMap(([row, { why, routes }]) =>
+      routes.map((route) => ({ row, why, route }))
+    );
+    const shellRoutes = rows.map(({ route }) => route);
+
+    it('names a kit on every screen the shell does not keep', () => {
+      const unclaimed = screens.filter(
+        (ext) => !ext.presentation?.kit && !shellRoutes.includes(ext.presentation?.route ?? '')
+      );
+      expect(
+        unclaimed.map(
+          (ext) => `"${ext.presentation?.label ?? ext.id}" (${ext.presentation?.route}, ${ext.id.split('~').pop()})`
+        ),
+        "these screens name no kit: give each `presentation.kit`, its kit's slug, in its mfe.json — " +
+          "or, only if ADR-0068 §1 or the decision a row names makes it the shell's, add its route to " +
+          'SHELL_SCREENS under the row that keeps it'
+      ).toEqual([]);
+    });
+
+    it('lists only kit-less screens there are, each once', () => {
+      expect(
+        shellRoutes.filter((route, index) => shellRoutes.indexOf(route) !== index),
+        'a route on two rows of SHELL_SCREENS'
+      ).toEqual([]);
+      const kitless = (route: string) =>
+        screens.filter((ext) => !ext.presentation?.kit && ext.presentation?.route === route).length;
+      expect(
+        rows.filter(({ route }) => kitless(route) === 0).map(({ row, why, route }) => `${route}, under ${row} (${why})`),
+        'SHELL_SCREENS names a route no kit-less screen has: the screen moved to a kit, changed its route or left — drop or fix it'
+      ).toEqual([]);
+      expect(
+        rows
+          .filter(({ route }) => kitless(route) > 1)
+          .map(({ row, route }) => `${route}, under ${row}: ${kitless(route)} kit-less screens`),
+        "the shell keeps one screen at each of these routes: give the others their kit's `presentation.kit`"
+      ).toEqual([]);
     });
   });
 
@@ -382,15 +496,19 @@ describe('generated MFE manifest', () => {
         value,
       } as never);
 
-    it('is declared as a domain action by projects-mfe, issues-mfe and Search, and by no other entry', () => {
-      // #319: the MFE asks; the answer below is the shell's (#320). The Issues
-      // kit opens a passage's document in the editor, as the prototype's tab did;
-      // Search opens a file it found, from the overlay domain.
+    it('is declared as a domain action by projects-mfe, Artifacts, Specs, issues-mfe and Search, and by no other entry', () => {
+      // #319: the MFE asks; the answer below is the shell's (#320). The Git
+      // collaboration kit's Artifacts tab opens a row, the Specs kit's tab a
+      // spec, the Issues kit a passage's document in the editor, as the
+      // prototype's tab did; Search opens a file it found, from the overlay
+      // domain.
       const entries = manifests.flatMap((config) => config.entries);
       const declaring = entries.filter((entry) =>
         (entry.domainActions ?? []).includes(STUDIO_ACTION_ARTIFACT_OPEN)
       );
       expect(declaring.map((entry) => entry.id).sort()).toEqual([
+        expect.stringContaining('constructor_studio.activity.mfe.artifacts'),
+        expect.stringContaining('constructor_studio.document_types.mfe.specs'),
         expect.stringContaining('constructor_studio.issues.mfe.main'),
         expect.stringContaining('constructor_studio.projects.mfe.main'),
         expect.stringContaining('constructor_studio.search.mfe.main'),
@@ -418,13 +536,15 @@ describe('generated MFE manifest', () => {
   });
 
   describe('notify action', () => {
-    it('is declared by the projects screen, the entry that asks for toasts', () => {
+    it('is declared by the projects screen, Artifacts and Specs, the entries that ask for toasts', () => {
       // The shell registers an action schema only when an entry declares the
       // action, and routes nothing whose type it has not registered.
       const declaring = manifests
         .flatMap((config) => config.entries)
         .filter((entry) => (entry.domainActions ?? []).includes(STUDIO_ACTION_NOTIFY));
-      expect(declaring.map((entry) => entry.id)).toEqual([
+      expect(declaring.map((entry) => entry.id).sort()).toEqual([
+        expect.stringContaining('constructor_studio.activity.mfe.artifacts'),
+        expect.stringContaining('constructor_studio.document_types.mfe.specs'),
         expect.stringContaining('constructor_studio.projects.mfe.main'),
       ]);
     });
@@ -522,10 +642,11 @@ describe('generated MFE manifest', () => {
         'Sources',
         // The Releases kit's screen (order 36, ADR-0056 §4): right after Sources (35).
         'Releases',
-        // The Gears matcher kit's Gear match (product-mfe's second entry,
-        // order 37, ADR-0072): after Releases; shown only where that opt-in
-        // kit is installed.
+        // The Gears matcher kit's Gear match (gears-matcher-mfe, order 37,
+        // ADR-0072): after Releases; shown only where that opt-in kit is
+        // installed.
         'Gear match',
+        'Pull requests',
         'Activity',
         'Timeline',
         // The project's team (team-mfe): the shell's since ADR-0071 step 6,
@@ -552,6 +673,9 @@ describe('generated MFE manifest', () => {
         'Workspace tenants',
         // Every organization's Git space (ADR-0087 Amendment 1), platform administrators only.
         'Git spaces',
+        // The vm-sessions kit's settings for sessions in virtual machines
+        // (ADR-0096), platform administrators only.
+        'Virtual machines',
         // The prototype's System (who is here, a test notification, raw types and JSON).
         'System',
       ]);
@@ -577,8 +701,8 @@ describe('generated MFE manifest', () => {
       // (ADR-0069) is a screen of its own, never the shell's entry; a kit with
       // several tabs on one entry (product-mfe: Product and Components)
       // switches on sections of its own.
-      // Some of the shell entry's sections belong to a kit (Specs): still
-      // sections of that entry, shown only where their kit is installed.
+      // The shell entry hosts no kit's tab: Artifacts and Specs, once its
+      // sections, are their kits' MFEs' entries (#1201).
       // The project's People (team-mfe) is the shell's too since ADR-0071
       // step 6, on a package of its own.
       const shellOwnPackage = (ext: PresentedExtension) => /~constructor_studio\.team\./.test(ext.id);
@@ -587,6 +711,9 @@ describe('generated MFE manifest', () => {
       );
       expect(new Set(shellSections.map((ext) => ext.entry))).toEqual(new Set([workspaceEntry]));
       expect(shellSections.length).toBeGreaterThan(1);
+      expect(
+        project.filter((ext) => ext.entry === workspaceEntry && ext.presentation?.kit).map((ext) => ext.id)
+      ).toEqual([]);
       // A section elsewhere is a kit's own (it switches on sections of its
       // own), or the shell's People.
       for (const ext of project.filter(
@@ -596,6 +723,22 @@ describe('generated MFE manifest', () => {
       }
       // A tab with no section is a screen of its own, never the shell's entry.
       for (const tab of project.filter((e) => !e.presentation?.section)) expect(tab.entry).not.toBe(workspaceEntry);
+    });
+
+    // The project frame lands on no kit's tab by name: a kit claims the moment
+    // (presentation.landing), and the frame opens the first project tab that
+    // does. One claimant per moment, a kit's tab, so where it lands is plain.
+    it('lets a kit claim where the project frame lands, one project tab for each moment', () => {
+      const claims = screens.filter((ext) => (ext.presentation?.landing ?? []).length > 0);
+      for (const ext of claims) {
+        expect(ext.presentation?.level).toBe('project');
+        expect(ext.presentation?.kit).toBeTruthy();
+      }
+      const moments = claims.flatMap((ext) => ext.presentation?.landing ?? []);
+      expect(new Set(moments).size).toBe(moments.length);
+      expect(
+        Object.fromEntries(claims.flatMap((ext) => (ext.presentation?.landing ?? []).map((moment) => [moment, ext.presentation?.route])))
+      ).toEqual({ 'first-import': '/projects/artifacts', uploads: '/projects/artifacts' });
     });
 
     it('gives every item sharing an entry with another of its level a section of its own', () => {

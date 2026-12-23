@@ -11,7 +11,7 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-artifact-ingest`. The
 product-level view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/artifact_ingest/`](../../studio-backend/src/artifact_ingest/).
+[`kits/project-git/backend/src/artifact_ingest/`](../../kits/project-git/backend/src/artifact_ingest/).
 
 ## Table of Contents
 
@@ -229,8 +229,8 @@ A sync reads a repository's files, issues, pull requests, comments and
 commits whole: every listing is walked until the provider answers an empty
 page, and no count of files, items or pages stops it. Ceilings used to (10,000
 files, 20,000 comments and commits, 50 pages of 100 per channel), and a large
-repository came in cut short -- platform/alms/core at exactly 5,000 merge
-requests and 5,000 commits -- with nothing on the run to say so. What is left
+repository came in cut short -- one at exactly 5,000 merge requests and
+5,000 commits -- with nothing on the run to say so. What is left
 is a guard against a provider that never ends: a page that repeats the one
 before it, or 100,000 pages, stops the walk and is logged as an error naming
 the repository (`paging.rs`). Memory stays bounded by storing as it reads:
@@ -510,6 +510,14 @@ one indexed query each. `/source-activity` (`GraphStore::repo_activity`) reads
 no payload: the pull requests as five columns, the repositories with commits as
 one `GROUP BY`, and only the commits whose `created_at` is in the window; the
 fold is `activity::repo_activity`, and `index_tests` compares the two.
+On the domain model, `/activity` reads a page (`GraphStore::feed_page`,
+studio-web#1077): the findings by `recorded_at` and the comments by
+`created_at` (or `updated_at` when they have none), each newest first, after
+the cursor and at most `limit + 1` rows, then only the pull requests, issues
+and repositories those comments are on (`feed_targets`). The cursor is the last
+event's time and id (base64url JSON with the first page's total); the order is
+the time as text, descending, then the id, undated last, so the keyset read and
+the whole read of the reference store (`whole_feed_page`) cut the same pages.
 `/specs-per-source` asks for the decided and the prose files by id (`repos_of_files`).
 
 ##### Responsibility boundaries
@@ -540,7 +548,7 @@ and unscoped listings.
 | `GET` | `/studio-artifact-ingest/v1/nodes` | Ingested nodes by `type`, `scope`, `repo`, `q`, `sort=updated`, `offset`, `limit` | unstable |
 | `GET` | `/studio-artifact-ingest/v1/edges` | Relations as endpoint pairs, by `scope` | unstable |
 | `GET` | `/studio-artifact-ingest/v1/source-activity` | Pull requests and commits per repository over `days` (default 7, at most 90) | unstable |
-| `GET` | `/studio-artifact-ingest/v1/activity` | One project's checks and comments, newest first; each names its pull request, issue or document by `document_id` from the answer's `included.documents` (number, title, state, address, repository), marks automation authors `by_bot`, and carries a comment's `text` and `url`. MCP: `project_activity` | unstable |
+| `GET` | `/studio-artifact-ingest/v1/activity` | One project's checks and comments, newest first, a page at a time: `limit` events (100 when not given, at most 200) and `next_cursor` while older ones follow, sent back as `cursor` for the next page; `total` is the feed's, as its first page counted it. Each event names its pull request, issue or document by `document_id` from the answer's `included.documents` (number, title, state, address, repository), marks automation authors `by_bot`, and carries a comment's `text` and `url`. MCP: `project_activity` | unstable |
 | `GET` | `/studio-artifact-ingest/v1/outputs` | What a `?project_id=` project's builds produced: the `build_artifact` and `release` nodes, newest first; `kind` keeps one of the two, `run` one run's artifacts. The Artifacts tab's Outputs | unstable |
 | `GET` | `/studio-artifact-ingest/v1/outputs/{output_id}/download` | For a member of the project: the provider's signed link to a CI artifact's zip or to the release file `asset_id` names, asked for through the connection of the repository it came from (only one the organization owns, `CONNECTION_NOT_OWNED`). Answered as `{url}`, not as a redirect -- a browser navigation carries no bearer token -- and nothing is downloaded through Studio. 400 `NOT_DOWNLOADABLE` (expired, or a release without `asset_id`), 400 `DOWNLOAD_REFUSED` (the provider's words) | unstable |
 | `GET` | `/studio-artifact-ingest/v1/runs` | One project's CI runs (the `workflow_run` nodes the sync keeps, ADR-0045), by `revision` (full or short sha) or `branch`, newest first; `latest_completed` names the newest completed run on a mainline (main, master, trunk), else the newest completed run: the execution evidence the `tests` stage check reads (issue #783). Each run carries `jobs`, those of the attempt it is at, with `failed_step` and `duration_seconds`. The `DeliveryEvidence` port gives the documents gear the same runs and the count of open pull requests waiting on review | unstable |
@@ -569,6 +577,21 @@ member's mapping decisions). With its database it also publishes
 records a desktop's clone or fetch of a project source and
 `cpt-studio-component-session` a launch that clones a source without the token
 its connection should lend (#1071).
+
+The gear is the project-git kit's (ADR-0079), and the core's screens and
+webhook reach it only through the core's neutral ports, which the kit fills
+(`kits/project-git/backend/src/sync_ports.rs`): a Git space's signed event
+queues an `artifact.ingest` run through `studio_kit_ports::repository_events`
+(the core checks the signature and queues the run on its own proof of the
+organization; it names neither the task type nor the payload); Search finds
+what the sync holds through `studio_kit_ports::search` (`/search` behind
+`GET /studio-user/v1/me/search`); People reads a project's open pull requests
+and checks and comments through `studio_kit_ports::signals`
+(`/open-pull-requests` and `/activity` behind
+`GET /studio-user/v1/me/work-signals`; the feed walked page by page until a
+page reaches past People's 90 days). Without the kit nothing is queued,
+Search finds places only, People draws from what the core knows, and Sources
+lists the project's sources with no activity.
 
 ### 3.4 Internal Dependencies
 
@@ -659,7 +682,7 @@ order, spelled `COLLATE "C"` here.
 
 **Constraints**: none beyond the key.
 
-**Additional info**: A mirror of the artifact graph for the listings graph-storage cannot narrow (payload filters, [`graph-storage-requests.md`](../upstream/graph-storage-requests.md) §5); rebuilt from the graph whenever it cannot be trusted. `studio_artifact_index_fill` marks the tenants it is complete for. See `studio-backend/src/artifact_ingest/index.rs`. Indexes `studio_artifact_index_workspace` on `(tenant_id, workspace_id, type_id)` and `studio_artifact_index_project` on `(tenant_id, project_id, type_id)`: a scope is a workspace or a project, and the planner combines the two. `COLLATE "C"` keeps the byte order the in-process listing returns, which a locale collation would break by ignoring the dashes in a uuid. A fill clears the tenant's rows and inserts with `ON CONFLICT DO NOTHING` while a sync inserts with `DO UPDATE`, so the newer payload stays whichever lands first.
+**Additional info**: A mirror of the artifact graph for the listings graph-storage cannot narrow (payload filters, [`graph-storage-requests.md`](../upstream/graph-storage-requests.md) §5); rebuilt from the graph whenever it cannot be trusted. `studio_artifact_index_fill` marks the tenants it is complete for. See `kits/project-git/backend/src/artifact_ingest/index.rs`. Indexes `studio_artifact_index_workspace` on `(tenant_id, workspace_id, type_id)` and `studio_artifact_index_project` on `(tenant_id, project_id, type_id)`: a scope is a workspace or a project, and the planner combines the two. `COLLATE "C"` keeps the byte order the in-process listing returns, which a locale collation would break by ignoring the dashes in a uuid. A fill clears the tenant's rows and inserts with `ON CONFLICT DO NOTHING` while a sync inserts with `DO UPDATE`, so the newer payload stays whichever lands first.
 
 **Example**:
 
@@ -776,4 +799,4 @@ covers what the documents gear does with the files a sync hands it.
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/artifact_ingest/`](../../studio-backend/src/artifact_ingest/)
+- **Code**: [`kits/project-git/backend/src/artifact_ingest/`](../../kits/project-git/backend/src/artifact_ingest/)

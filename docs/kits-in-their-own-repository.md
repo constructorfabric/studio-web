@@ -115,7 +115,10 @@ All are published at the SDK's version, whatever the workspace packages'
 own versions; a version is published once, so a fix is a new tag. Which
 part to raise is the shell SDK's versioning policy (its README, "Versions"):
 a major when a kit built against the previous one may break (a singleton on
-a new line, an export removed), a minor for additions, a patch for fixes. A
+a new line, an export removed), a minor for additions, a patch for fixes.
+While the SDK is on 0.x each moves down one place: a break raises the minor
+(0.1.1 to 0.2.0), an addition or a fix the patch. What each version changed
+and how a kit moves to it is the SDK's `CHANGELOG.md`, beside its README. A
 pre-release version goes to the `next` dist-tag. GitHub Packages asks for a
 token even for a public package, so the kit's `mfe/.npmrc` reads one from
 the environment:
@@ -264,6 +267,17 @@ its slug to that edition's file in a Studio release.
 | install | levels, `requires`, the model overlay, the edition, the `studio` range |
 | load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12), including `kit_shared` against the shell SDK's contract: a version outside a module's range is refused, and the tile names the module, the range and what the shell runs; and the `studio` range again: an installed kit it no longer admits (Studio was upgraded) stays installed, is not served, and its tile says which Studio it is built for (the backend at `mfe-manifests`, the shell from `kit_studio` in the bundle's `mfe-manifest.json`) |
 
+A bundle built on SDK 0.1.x is older than a project tab's `holds` claim and
+than the editor's frame property's id (`…editor.session.frame_url.v1~`).
+The shell still registers and publishes the property's old id
+(`…space.mfe.frame_url.v1~`), and reads a project tab whose frame entry
+names it as holding the tab's kit slug, so an IDE built then keeps Open IDE
+on the project's Overview. Nothing else is inferred: a tab of that age that
+held a step or signal of the project's status (`findings`) claims it once it
+is rebuilt with `holds`, and until then the step opens the tab the status
+names. The kits in this repository are built with the shell, so only a kit
+in its own repository can be that old.
+
 ## 7. Open
 
 - The rest of #1155: a template repository (or `create-studio-kit`) that
@@ -283,6 +297,13 @@ its slug to that edition's file in a Studio release.
   not in the portal's build). Until then a kit's backend runs only at
   platform level, linked into Studio's own build.
 - Signatures and install by digest (#1159).
+- Kits found, bought and installed from a market rather than a repository
+  you already know: proposed in
+  [ADR-0095](adr/0095-a-kit-market-is-a-service-of-its-own-and-a-source-of-shelves.md)
+  and [the kit market's design](design/kit-market.md). The market is a
+  service of its own, and Studio reads it as one more source of the shelves
+  above. Glasshouse's kits stay on the platform shelf from their private
+  repository.
 
 ## 8. A kit's backend: the ports by git tag
 
@@ -294,7 +315,7 @@ tag:
 
 ```toml
 [dependencies]
-studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.1.0" }
+studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.3.0" }
 # The gears-rust versions the release pins (its CHANGELOG says which), exactly:
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
@@ -318,11 +339,25 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
   Studio versions it runs in with `studio` in its `kit.json` (§1): the
   Studio releases whose backend links the ports release it was built
   against.
+- **Acting in a tenant.** From 0.3.0 a port that acts in an organization,
+  workspace or project as Studio takes the core's proof that the caller
+  reaches it, `studio_kit_ports::reach::Reached`, not an id (ADR-0079
+  Amendment 3). A kit gets one from the core's check on the ClientHub
+  (`reach::reach`, `reach::reach_organization_of`), from the kit-runtime
+  port's `ProjectAccess::reach` on a route, or, in a background run, from
+  `TaskContext::reach` (`reach::reach_for_run` for another tenant than the
+  run's). It reads and writes there as the proof's `acting` context. A kit
+  cannot make a proof itself: the core holds the one `Voucher` a process
+  has. A kit's tests take that voucher once per test binary
+  (`Voucher::take`) to make the proofs their fakes answer.
 
 ### Linking a kit's backend into Studio
 
-A kit's crate registers its `kit.json` beside its gears, so Studio needs
-nothing of the kit but the crate:
+Studio's backend is one Cargo workspace (`studio-backend/Cargo.toml`). The
+core, `cf-studio-backend`, depends on no kit's crate; the assembly,
+`studio-backend/assembly`, is the crate that builds the `studio-backend`
+binary and links the kits. A kit's crate registers its `kit.json` beside
+its gears, so Studio needs nothing of the kit but the crate:
 
 ```rust
 inventory::submit! {
@@ -330,21 +365,42 @@ inventory::submit! {
 }
 ```
 
-A Studio build takes it with one dependency in `studio-backend/Cargo.toml`,
-named `*-kit` and pinned to the kit's release tag, and the patch that makes
-the kit's `studio-kit-ports` Studio's own:
+Every kit's crate does this, the ones in Studio's tree too: the core
+compiles no `kit.json` in, so a kit is a built-in kit exactly when the
+assembly links its crate.
+
+A Studio build takes a kit from its own repository with one dependency in
+`studio-backend/assembly/Cargo.toml`, named `*-kit` and pinned to the kit's
+release tag, and the patch, in the workspace's manifest, that makes the
+kit's `studio-kit-ports` Studio's own (it is there, commented out, until
+the first such kit):
 
 ```toml
+# studio-backend/assembly/Cargo.toml
 [dependencies]
 partner-kit = { git = "https://github.com/<owner>/<repo>", tag = "partner-kit-v1.2.0" }
 
+# studio-backend/Cargo.toml
 [patch."https://github.com/constructorfabric/studio-web"]
 studio-kit-ports = { path = "crates/studio-kit-ports" }
 ```
 
-then `cargo update -p partner-kit` records the commit in `Cargo.lock`.
-`build.rs` links every `*-kit` dependency (`build/kit_crates.rs`); the kit
-is then a built-in kit, and `vendor.studio.kits` (`edition`, `enabled`,
-`disabled`) decides at start whether it runs. A kit whose `studio` range
-does not admit the Studio it is built into does not run. The build fetches
-the kit's repository, so CI and the docker build need access to it.
+then `cargo update -p partner-kit` records the commit in `Cargo.lock`. The
+assembly's `build.rs` links every `*-kit` dependency
+(`assembly/build/kit_crates.rs`) and registers the order the kit library
+lists them in: the order `Cargo.toml` names the kits in `kits/` by path,
+whose `kit.json` it reads beside the crate, then a kit at a git tag, by
+slug. The kit is then a built-in kit, and `vendor.studio.kits`
+(`edition`, `enabled`, `disabled`) decides at start whether it runs. A kit
+whose `studio` range does not admit the Studio it is built into does not
+run. The build fetches the kit's repository, so CI and the docker build
+(`Dockerfile.src`'s cargo-chef stages) need access to it.
+
+A kit's crate in Studio's tree is a member of the workspace
+(`package.workspace = "../../../studio-backend"`); `cargo test --workspace`
+tests it with the test features its own dev-dependencies turn on. A kit's
+crate at a git tag is a dependency, not a member: it is tested in its own
+repository. What else still ties a kit in Studio's tree to it (its config
+blocks in the core's profiles, its chart values, an edition that requires
+it, the portal's build of its screens) is listed in
+`docs/design/core-names-no-kit.md` §3 (wave 5).

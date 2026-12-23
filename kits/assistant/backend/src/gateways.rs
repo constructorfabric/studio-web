@@ -281,7 +281,7 @@ pub fn label_of(id: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
 
-    const STAGING: &str = "https://23.111.239.47/v1";
+    const STAGING: &str = "https://203.0.113.47/v1";
 
     /// One entry in full, one at its least: the id names the profile entry
     /// and the label when nothing else does; the order is the configured one.
@@ -301,7 +301,7 @@ mod tests {
         assert_eq!(tf.base_url, STAGING);
         assert_eq!(tf.model(), Some("deepseek-v4.1-flash-1017"));
         assert_eq!(tf.key_entry(), "tf-key");
-        assert_eq!(tf.host().as_deref(), Some("23.111.239.47"));
+        assert_eq!(tf.host().as_deref(), Some("203.0.113.47"));
         assert!(tf.insecure_tls);
 
         let acme = &gateways[1];

@@ -107,7 +107,7 @@ pub async fn register_drivers(
 /// A kit's [`studio_kit_ports::connectors::ProviderDriver`] as one of this
 /// gear's drivers: what it says is forwarded, everything else is the
 /// driver's default.
-struct KitDriver(Arc<dyn studio_kit_ports::connectors::ProviderDriver>);
+pub(crate) struct KitDriver(pub(crate) Arc<dyn studio_kit_ports::connectors::ProviderDriver>);
 
 #[async_trait::async_trait]
 impl ConnectorDriver for KitDriver {
@@ -149,6 +149,52 @@ impl ConnectorDriver for KitDriver {
 
     fn form_fields(&self) -> Vec<super::driver::FormField> {
         self.0.form_fields()
+    }
+
+    fn holder(&self) -> super::driver::Holder {
+        self.0.holder()
+    }
+
+    fn signs_in(&self) -> bool {
+        self.0.signs_in()
+    }
+
+    fn takes_pasted_key(&self) -> bool {
+        self.0.takes_pasted_key()
+    }
+
+    fn check_pasted_key(&self, token: &str) -> anyhow::Result<()> {
+        self.0.check_pasted_key(token)
+    }
+
+    fn sign_in_url(
+        &self,
+        state: &str,
+        pkce: &super::oauth::Pkce,
+        redirect_uri: Option<&str>,
+    ) -> anyhow::Result<(String, String)> {
+        self.0.sign_in_url(state, pkce, redirect_uri)
+    }
+
+    async fn exchange_code(
+        &self,
+        code: &str,
+        verifier: &str,
+        redirect_uri: &str,
+    ) -> anyhow::Result<super::oauth::Tokens> {
+        self.0.exchange_code(code, verifier, redirect_uri).await
+    }
+
+    async fn signed_in(
+        &self,
+        base_url: &str,
+        tokens: super::oauth::Tokens,
+    ) -> anyhow::Result<super::driver::SignedIn> {
+        self.0.signed_in(base_url, tokens).await
+    }
+
+    async fn access_token(&self, stored: &str) -> anyhow::Result<super::driver::AccessToken> {
+        self.0.access_token(stored).await
     }
 
     async fn test(
@@ -201,6 +247,48 @@ pub(crate) struct KitGitHost(pub(crate) Arc<dyn studio_kit_ports::git_host::GitH
 
 #[async_trait::async_trait]
 impl ConnectorDriver for KitGitHost {
+    fn review_host(&self) -> Option<&dyn studio_kit_ports::pull::ReviewHost> {
+        self.0.review_host()
+    }
+
+    fn supports_pull_requests(&self) -> bool {
+        self.0.supports_pull_requests()
+    }
+    async fn open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+        title: &str,
+        body: Option<&str>,
+    ) -> anyhow::Result<studio_kit_ports::repositories::OpenedPullRequest> {
+        self.0
+            .open_pull_request(auth, repo, head, base, title, body)
+            .await
+    }
+    async fn find_open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+    ) -> anyhow::Result<Option<studio_kit_ports::repositories::OpenedPullRequest>> {
+        self.0.find_open_pull_request(auth, repo, head, base).await
+    }
+    async fn create_issue(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        title: &str,
+        body: &str,
+        assignees: &[String],
+    ) -> anyhow::Result<studio_kit_ports::repositories::CreatedIssue> {
+        self.0
+            .create_issue(auth, repo, title, body, assignees)
+            .await
+    }
+
     fn provider(&self) -> &'static str {
         self.0.provider()
     }
@@ -491,6 +579,112 @@ impl ConnectorDriver for KitGitHost {
             .create_empty_repository(auth, owner, is_org, name, private)
             .await
     }
+
+    fn reference_syntax(&self) -> super::references::ReferenceSyntax {
+        self.0.reference_syntax()
+    }
+
+    async fn list_issue_page(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<(Vec<super::driver::RemoteIssue>, bool)> {
+        self.0
+            .list_issue_page(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn pull_request_files(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        number: i64,
+    ) -> anyhow::Result<Vec<String>> {
+        self.0
+            .pull_request_files(auth, repo_full_path, number)
+            .await
+    }
+
+    fn item_read_concurrency(&self) -> usize {
+        self.0.item_read_concurrency()
+    }
+
+    fn comments_per_item(&self) -> bool {
+        self.0.comments_per_item()
+    }
+
+    async fn list_item_comments(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        is_pull_request: bool,
+        number: i64,
+    ) -> anyhow::Result<Vec<super::driver::RemoteComment>> {
+        self.0
+            .list_item_comments(auth, repo_full_path, since, is_pull_request, number)
+            .await
+    }
+
+    async fn list_comments(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteComment>> {
+        self.0
+            .list_comments(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_commits(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteCommit>> {
+        self.0
+            .list_commits(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_workflows(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+    ) -> anyhow::Result<Vec<super::driver::RemoteWorkflow>> {
+        self.0.list_workflows(auth, repo_full_path).await
+    }
+
+    async fn list_releases(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteRelease>> {
+        self.0
+            .list_releases(auth, repo_full_path, page, per_page)
+            .await
+    }
+
+    async fn open_review_threads(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        max_pulls: u32,
+    ) -> anyhow::Result<Option<Vec<super::driver::PullRequestThreads>>> {
+        self.0
+            .open_review_threads(auth, repo_full_path, max_pulls)
+            .await
+    }
 }
 
 /// How a kit's crate registers its Git-host driver: as this module's own
@@ -544,10 +738,9 @@ mod github_plugin;
 #[path = "plugins/bitbucket/mod.rs"]
 mod bitbucket_plugin;
 
-// Gitea's driver is the Gitea kit's (ADR-0090 §1): the crate `gitea-kit`
-// (`kits/gitea/backend`), through the Git-host driver port
-// (`studio_kit_ports::git_host`, answered by `KitGitHost` above), registered
-// under the id it always had (`gts::GITEA_INSTANCE_ID`).
+// A source host a kit brings registers its driver through the Git-host driver
+// port (`studio_kit_ports::git_host`, answered by `KitGitHost` above), under
+// the id its kit submits as a source host's slot (`DriverSlot::source_host`).
 
 // The model providers' drivers (Anthropic, OpenAI) are the assistant kit's,
 // in its own crate, through the connector-driver port
@@ -588,10 +781,8 @@ mod gear_repository_plugin;
 
 #[path = "plugins/registry/mod.rs"]
 mod registry_plugin;
-/// Constructor Research (ADR-0049): signed in to, and registered only when
-/// its identity provider client is configured.
-#[path = "plugins/research/mod.rs"]
-mod research_plugin;
+// Constructor Research's driver (ADR-0049), signed in to, is its kit's,
+// through the connector-driver port (`studio_kit_ports::connectors`).
 
 /// An assembly strategy's service (ADR-0074, amendment).
 #[path = "plugins/assembly_service/mod.rs"]

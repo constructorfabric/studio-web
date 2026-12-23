@@ -9,10 +9,15 @@ backend:
   # staging address has no trusted certificate yet: insecureTls accepts it
   # there only. A member with a key for it gets OpenCode (and Codex without
   # an OpenAI key) on it in the IDE, from the proxy.
+  #
+  # The address is not kept in this repository: the deploy sets it from the
+  # Test Environment's variable STUDIO_TOKEN_FACTORY_URL, as
+  # backend.llmGatewayBaseUrls.token-factory (deploy/helm/deploy-time-values.sh),
+  # and refuses to deploy without it. Empty, the backend leaves the gateway out.
   llmGateways:
     - id: token-factory
       displayName: Token Factory
-      baseUrl: https://23.111.239.47/v1
+      baseUrl: ""
       model: deepseek-v4.1-flash-1017
       insecureTls: true
   sessions:
@@ -36,15 +41,8 @@ backend:
       persistent: true
       size: 30Gi
       storageClass: cinder-postgres
-  # The installation Git (ADR-0087): the Gitea beside TEST, connected at every
-  # start from the Secret scripts/glasshouse/test-gitea.sh makes (url, token,
-  # username, password, org; no admin_token, so Studio makes its own
-  # studio-provisioner token from the administrator's name and password).
-  # Without it the backend has no installation Git and no organization can ask
-  # for a Git space.
-  installationGit:
-    enabled: true
-    existingSecret: gitea-admin
+  # The installation Git (the Secret gitea-admin) is in editions/glasshouse.yaml:
+  # every glasshouse environment gets its Gitea from "3. Deploy Infrastructure".
   # The BuildKit container of a build Job, in the project's `<slug>-build`
   # namespace (no LimitRange there); sized like studio-test's max anyway.
   builds:

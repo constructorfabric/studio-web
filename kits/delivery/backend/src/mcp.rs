@@ -1536,4 +1536,33 @@ mod tests {
         let err = with_public_url(&mut items, "redis", Value::Null).unwrap_err();
         assert!(err.0.contains("postgres, keycloak"), "{}", err.0);
     }
+
+    /// The delivery steps of the pipeline an agent runs through MCP alone
+    /// (`docs/mcp.md`): the services and secrets, an image, a build, a deploy
+    /// and the decision on it, each with its tool. The decision is also how an
+    /// inbox row of this kit is acted on.
+    #[test]
+    fn every_pipeline_step_has_its_tools() {
+        let all = tools();
+        for step in [
+            "infra_services_set",
+            "infra_plan",
+            "infra_service_public_url_set",
+            "config_secret_keys",
+            "config_secret_set",
+            "config_secret_delete",
+            "image_import",
+            "build_plan",
+            "build_start",
+            "build_get",
+            "build_wait",
+            "deploy_request",
+            "deployment_get",
+            "deployment_wait",
+            "deployment_decide",
+            "deployment_status",
+        ] {
+            assert!(all.iter().any(|t| t.name == step), "no tool {step}");
+        }
+    }
 }

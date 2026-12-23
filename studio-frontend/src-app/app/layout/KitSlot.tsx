@@ -12,8 +12,10 @@ import { runtimeKitsOf } from '@/app/mfe/runtimeKits';
 import { SHELL_SLOTS, slotContributions, type ShellSlot, type SlotContribution } from '@/app/mfe/slots';
 import { slotMountsOf } from '@/app/mfe/slotMounts';
 import { useShellText } from '@/app/i18n/shellTranslations';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { cn } from '@/app/lib/utils';
 import { useInstalledKits } from './useInstalledKits';
+import { useKitsRunningHere } from './useOrganizationVendor';
 import { useScreenLevel } from './useScreenLevel';
 import { useScreenRoute } from './useScreenRoute';
 
@@ -23,12 +25,19 @@ export interface KitSlotProps {
   direction?: 'row' | 'column';
   className?: string;
   insideScreen?: boolean;
+  /** Told how many contributions show here, each time that changes (a screen's anchor draws its empty line on 0). */
+  onShown?: (count: number) => void;
 }
 
-function KitSlotIn({ slot, direction = 'row', className, insideScreen, registry }: KitSlotProps & { registry: MfeRegistry }) {
+function KitSlotIn({ slot, direction = 'row', className, insideScreen, onShown, registry }: KitSlotProps & { registry: MfeRegistry }) {
   const t = useShellText();
+  // A contribution is named in the person's language where its kit brings the word.
+  const screenLabel = useScreenLabel();
   const registered = useDomainExtensions(slot.domainId) as SlotContribution[];
   const installed = useInstalledKits();
+  // What the deployment runs is read only for a contribution that reaches
+  // every organization (a built-in kit's answer to an invitation).
+  const running = useKitsRunningHere(registered.some((extension) => extension.presentation?.everyOrganization === true));
   const level = useScreenLevel();
   const screenRoute = useScreenRoute();
   const kits = runtimeKitsOf(registry);
@@ -39,7 +48,7 @@ function KitSlotIn({ slot, direction = 'row', className, insideScreen, registry 
   const failures = useSyncExternalStore(mounts.subscribe, mounts.failures, mounts.failures);
   const [attached, setAttached] = useState(false);
 
-  const wanted = slotContributions(registered, { level, screenRoute, installed });
+  const wanted = slotContributions(registered, { level, screenRoute, installed, running });
   const wantedKey = wanted.map((extension) => extension.id).join('\n');
 
   useEffect(() => {
@@ -47,6 +56,10 @@ function KitSlotIn({ slot, direction = 'row', className, insideScreen, registry 
     // `wanted` is read through its ids and the registry revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attached, mounts, wantedKey, revision]);
+
+  useEffect(() => {
+    onShown?.(wanted.length);
+  }, [onShown, wanted.length]);
 
   const shownFailures = failures.filter((failure) => wanted.some((extension) => extension.id === failure.id));
   const column = direction === 'column';
@@ -78,7 +91,7 @@ function KitSlotIn({ slot, direction = 'row', className, insideScreen, registry 
           className="inline-flex items-center gap-1 self-start rounded-md border border-destructive/40 px-2 py-0.5 text-label text-muted-foreground"
         >
           <AlertTriangle className="size-3.5 text-destructive" aria-hidden="true" />
-          {t('kit_slot_failed', { label: failure.label })}
+          {t('kit_slot_failed', { label: screenLabel(failure) || failure.label })}
         </span>
       ))}
     </div>

@@ -30,6 +30,7 @@ import { Badge, Button } from '@gears-frontx/ui-kit';
 import {
   errorMessage,
   openScreen,
+  pullRequestAddress,
   reportInboxCount,
   responseStatus,
   useScreenAvailability,
@@ -253,6 +254,7 @@ export function InboxGroup({
             const isHidden = !open.items.includes(item);
             return (
               <InboxRow
+                organizationId={organizationId}
                 key={item.key}
                 item={item}
                 isHidden={isHidden}
@@ -298,6 +300,7 @@ export function InboxGroup({
 }
 
 function InboxRow({
+  organizationId,
   item,
   isHidden,
   kitHere,
@@ -306,6 +309,7 @@ function InboxRow({
   onMark,
 }: {
   item: InboxItem;
+  organizationId: string;
   isHidden: boolean;
   /** Whether the kit the item comes from is installed where the person is. */
   kitHere: boolean;
@@ -315,6 +319,14 @@ function InboxRow({
 }) {
   const review = reviewOf(item);
   const pull = pullOf(item);
+  // A pull request of a known project opens for review in it; one without a project, on its provider.
+  const pullLink =
+    kitHere && item.workspace_id && pull?.project_id && pull.repo && pull.number
+      ? pullRequestAddress(
+          { organizationId, workspaceId: item.workspace_id, projectId: pull.project_id },
+          { repo: pull.repo, number: pull.number }
+        )
+      : item.url;
   return (
     <li
       className={`${styles.row} ${styles.inboxRow} ${item.overdue ? styles.warn : styles.info}`}
@@ -365,8 +377,8 @@ function InboxRow({
         {/* Where an item leads: its own page, else its workspace — never a
             tab of a kit that is not installed here, nor a workspace it does
             not name. */}
-        {!kitHere ? null : item.url ? (
-          <a className={styles.action} href={item.url} target="_blank" rel="noreferrer">
+        {!kitHere ? null : pullLink ? (
+          <a className={styles.action} href={pullLink ?? undefined} target="_blank" rel="noreferrer">
             {pull ? t('inbox_open_pull') : t('inbox_open')}
           </a>
         ) : item.workspace_id ? (

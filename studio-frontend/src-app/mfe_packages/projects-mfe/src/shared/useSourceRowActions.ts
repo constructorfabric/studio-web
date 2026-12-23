@@ -3,24 +3,22 @@
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-menu-sync:p1
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-menu-specs:p1
 import { useCallback, useMemo } from 'react';
-import { apiRegistry, eventBus, useAppDispatch, useMfeBridge, useQueryCache } from '@gears-frontx/react';
+import { apiRegistry, eventBus, useMfeBridge, useQueryCache } from '@gears-frontx/react';
 import {
   AccountsApiService,
   PROJECT_CONFIG_TYPE,
   openScreen,
+  useSourceConnections,
   type ProjectConfig,
 } from '@constructor-studio/mfe-shared';
-import { announceSection } from '../actions/projectsActions';
+import { useLandingRoute } from './useLandingRoute';
 import { withBranch, type ShareMode } from '../model/projectSources';
 import type { SourceRow } from '../model/sourceRows';
 import { syncRunView } from '../model/sourceSyncRun';
-import { syncPlan } from '../model/syncRequest';
-import { showSourceSpecs } from '../slices/specsFilterSlice';
-import { cancelRepoSync, retryRepoSync } from './useArtifactImport';
-import { useSourceConnections } from './useConnections';
+import { handOffSourceSpecs } from '@constructor-studio/project-specs-shared/documents/specs-handoff';
+import { cancelRepoSync, retryRepoSync, syncPlan } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourceDetach } from './useSourceDetach';
-import { projectConfigQuery } from './useProjectConfig';
-import '../events/artifactEvents';
+import { projectConfigQuery } from '@constructor-studio/mfe-shared';
 import '../events/sourcesConnectEvents';
 
 export interface SourceRowActions {
@@ -29,7 +27,11 @@ export interface SourceRowActions {
   syncNow: (row: SourceRow, retry: boolean) => void;
   cancelSync: (row: SourceRow) => void;
   openSpecs: (row: SourceRow) => void;
-  openUploads: () => void;
+  /**
+   * Open the tab where the project's uploaded documents are listed: the one
+   * whose kit claims them (`presentation.landing`). Null when none shows here.
+   */
+  openUploads: (() => void) | null;
   /** Write how "Share with the team" lands edits in the row's repository. */
   changeShareMode: (row: SourceRow, mode: ShareMode) => void;
   /** Check the row's repository out at `branch` from now on; rejects when the config cannot be written. */
@@ -45,13 +47,16 @@ export interface SourceRowActions {
 /** Organization › Background work, the screen that lists `studio-tasks` runs (`organization-mfe/mfe.json`). */
 export const BACKGROUND_WORK_ROUTE = '/organization/tasks';
 
+/** Project › Specs, the project-specs kit's tab (`kits/project-specs/mfe/mfe.json`). */
+export const SPECS_ROUTE = '/projects/specs';
+
 export function useSourceRowActions(
   projectId: string,
   workspaceId: string | null,
   orgId: string
 ): SourceRowActions {
-  const dispatch = useAppDispatch();
   const bridge = useMfeBridge();
+  const cache = useQueryCache();
   const { byId, loading, failed, providerName } = useSourceConnections(orgId, projectId);
   const { detach, detaching } = useSourceDetach(projectId);
 
@@ -80,15 +85,21 @@ export function useSourceRowActions(
     [projectId]
   );
 
+  // Specs is the project-specs kit's tab, another realm: the source goes through the shared
+  // query cache, which the tab reads on mount, and the tab is opened by the shell.
   const openSpecs = useCallback(
     (row: SourceRow) => {
-      dispatch(showSourceSpecs(row.fullPath));
-      announceSection(bridge, 'specs');
+      handOffSourceSpecs(cache, projectId, row.fullPath);
+      openScreen(bridge, SPECS_ROUTE);
     },
-    [dispatch, bridge]
+    [cache, projectId, bridge]
   );
 
-  const openUploads = useCallback(() => announceSection(bridge, 'artifacts'), [bridge]);
+  const uploadsRoute = useLandingRoute('uploads');
+  const openUploads = useMemo(
+    () => (uploadsRoute ? () => openScreen(bridge, uploadsRoute) : null),
+    [bridge, uploadsRoute]
+  );
 
   const changeShareMode = useCallback(
     (row: SourceRow, mode: ShareMode) => {
@@ -104,7 +115,6 @@ export function useSourceRowActions(
     [projectId]
   );
 
-  const cache = useQueryCache();
   const changeBranch = useCallback(
     async (row: SourceRow, branch: string) => {
       // The config is one value written whole: read fresh, change this

@@ -471,9 +471,11 @@ filters, scroll and loaded data on every click inside one project, and pay a
 remote module load for a tab change.
 
 The channel is **two-way**. The MFE changes the section by itself — the projects
-MFE lands on Artifacts after a first import — so the shell adopts a section the
-MFE reports rather than insisting on the one last clicked. Without that the tabs
-would highlight a section that is not on screen.
+MFE once landed on Artifacts after a first import this way; since Artifacts is
+its kit's MFE's (#1201) it opens the tab a kit claims the moment for
+(`presentation.landing`) with `screen.open` instead — so the shell adopts a
+section the MFE reports rather than insisting on the one last clicked. Without
+that the tabs would highlight a section that is not on screen.
 
 The active item is the shell's state, not `projects/nav`. That slice stays as the
 MFE's own view of itself, but it stops being the truth the tabs read.

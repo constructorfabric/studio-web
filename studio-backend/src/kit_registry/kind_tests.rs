@@ -4,16 +4,17 @@ use crate::kit_registry::manifest::{contents_of, read_kit_json};
 use crate::kit_registry::service::{
     KitDescriptor, SHELF_ORGANIZATION, builtin_catalogue, official_catalogue,
 };
+use crate::kit_registry::testing::{BOARD, DEAL, NOTES, fake_kits, repository_kits};
 
 fn kind(detail: &KitDetail) -> (&'static str, Vec<&'static str>) {
     let KitKind { kind, brings } = kind_of(detail);
     (kind, brings)
 }
 
-#[test]
-fn every_built_in_kit_is_built_on_the_gears() {
-    // A built-in kit's screens ship in Studio's portal and its data is the
-    // gears': `gears`, plus `model` where its kit.json brings types or fields.
+/// Every built-in kit's kind, checked: a built-in kit's screens ship in
+/// Studio's portal and its data is the gears': `gears`, plus `model` where
+/// its kit.json brings types or fields.
+fn built_in_kinds() -> Vec<(String, Vec<&'static str>)> {
     let mut seen = Vec::new();
     for kit in builtin_catalogue() {
         let slug = kit.slug.clone();
@@ -31,17 +32,31 @@ fn every_built_in_kit_is_built_on_the_gears() {
         assert_eq!(brings.contains(&KIND_MODEL), has_model, "{slug}");
         seen.push((slug, brings));
     }
-    // The ones with types of their own say so.
+    seen
+}
+
+/// On the kits of this repository, read from disk (the core's tests link
+/// none), naming none.
+#[test]
+fn every_built_in_kit_is_built_on_the_gears() {
+    let _kits = repository_kits();
+    assert!(!built_in_kinds().is_empty());
+}
+
+#[test]
+fn a_built_in_kit_with_types_of_its_own_says_so() {
+    let _kits = fake_kits();
+    let seen = built_in_kinds();
     let brings = |slug: &str| {
         seen.iter()
             .find(|(s, _)| s == slug)
             .map(|(_, b)| b.clone())
             .unwrap()
     };
-    assert_eq!(brings("project-lifecycle"), [KIND_GEARS, KIND_MODEL]);
+    assert_eq!(brings(NOTES), [KIND_GEARS, KIND_MODEL]);
     // Its subtype of Project (ADR-0073).
-    assert_eq!(brings("constructor-research"), [KIND_GEARS, KIND_MODEL]);
-    assert_eq!(brings("studio-api-docs"), [KIND_GEARS]);
+    assert_eq!(brings(DEAL), [KIND_GEARS, KIND_MODEL]);
+    assert_eq!(brings(BOARD), [KIND_GEARS]);
 }
 
 #[test]
@@ -79,6 +94,7 @@ fn shelf_kit(json: &str) -> KitDetail {
             shelf: SHELF_ORGANIZATION.to_owned(),
             levels: m.levels.clone(),
             icon: None,
+            category: None,
         },
         contents: contents_of(&m),
         manifest: Some("kit.json"),
@@ -112,6 +128,15 @@ fn a_kit_with_its_own_code_is_runtime_and_lists_the_rest() {
             "services": [{"name": "indexer"}]}"#,
     );
     assert_eq!(kind(&service).0, KIND_RUNTIME);
+    // A gear it runs beside Studio (ADR-0077 §3).
+    let gear = shelf_kit(&format!(
+        r#"{{"slug": "phase", "name": "Phase", "levels": ["organization"],
+            "run_gears": [{{"gear": "kit-phase",
+                "package": {{"name": "cf-kit-phase", "version": "0.1.0"}},
+                "image": "sha256:{}", "resources": {{"memory_mb": 64, "cpu_m": 10}}}}]}}"#,
+        "0".repeat(64)
+    ));
+    assert_eq!(kind(&gear), (KIND_RUNTIME, vec![KIND_RUNTIME]));
 }
 
 #[test]

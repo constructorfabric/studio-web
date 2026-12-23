@@ -2,7 +2,7 @@ import { Tenant } from '@constructor-studio/mfe-shared';
 import React from 'react';
 import { Skeleton } from '@gears-frontx/ui-kit';
 import { projectStatus } from '../../../model/project';
-import type { ProjectConfigState } from '../../../shared/useProjectConfig';
+import type { ProjectConfigState } from '@constructor-studio/mfe-shared';
 import { useProjectListText } from '../../../i18n';
 import { LoadFailed } from './LoadFailed';
 import styles from '../ProjectListScreen.module.css';

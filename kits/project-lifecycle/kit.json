@@ -6,6 +6,7 @@
   "name": "Planning",
   "description": "Project phases and templates, milestones, risks and delivery scope, and the project's Timeline.",
   "publisher": "Constructor Fabric",
+  "category": "planning",
   "levels": [
     "organization",
     "workspace",
@@ -24,7 +25,7 @@
       "level": "project",
       "label": "Timeline",
       "route": "/projects/timeline",
-      "mfe": "activity-mfe"
+      "mfe": "project-templates-mfe"
     }
   ],
   "model": {

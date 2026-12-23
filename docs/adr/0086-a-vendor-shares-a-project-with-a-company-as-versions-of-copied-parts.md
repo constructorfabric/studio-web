@@ -36,6 +36,7 @@ Status: **proposed** · Date: 2026-12-15 · Builds on ADR-0073 Amendment 4 (a ve
 - [Amendment 1: one Share project copies every repository and makes the company's project with its map](#amendment-1-one-share-project-copies-every-repository-and-makes-the-companys-project-with-its-map)
 - [Amendment 2: the company answers above its project list](#amendment-2-the-company-answers-above-its-project-list)
 - [Amendment 3: the company's project goes to the vendor's workspace](#amendment-3-the-companys-project-goes-to-the-vendors-workspace)
+- [Amendment 4: the company answers where it lands, without a workspace or the kit](#amendment-4-the-company-answers-where-it-lands-without-a-workspace-or-the-kit)
 - [Open questions](#open-questions)
 - [More Information](#more-information)
 - [Traceability](#traceability)
@@ -419,7 +420,8 @@ workspace, never another screen (a kit's `destination.route` names only the kit'
    `project_share_decline`): anybody but an owner of the company organization is refused
    the read and sees no block, not an error.
 4. **The Inbox** keeps its item, now titled "… accept or decline it in Projects": it opens
-   nothing, and says where the answer is given.
+   nothing, and says where the answer is given. (Amendment 4 moves that answer to the
+   Inbox too, since a company with no workspace has no project list.)
 
 Code: `studio-frontend/src-app/app/mfe/slots.ts` (`workspace.projects.content`),
 `studio-frontend/src-app/mfe_packages/projects-mfe/src/screens/project-list/ProjectListScreen.tsx`,
@@ -453,8 +455,14 @@ vendor**, made when the company has none.
      one), not marked: the vendor's next share asks again;
    - `workspace_name`: the company's workspace of that name (no other vendor's), else a new
      one by it; either is marked.
-   The workspace is found or made before the share changes, so a refused choice leaves the
-   invitation as it was. It is read and made through account-management as the caller (an
+   The workspace is found or made, and marked, before the share changes, so a refused
+   choice, or a mark that cannot be read or kept, leaves the invitation as it was and a
+   retry finds the workspace already made. A mark is only ever added, never replaced: a
+   workspace another vendor marked meanwhile refuses the accept with "try again". A
+   workspace this flow makes gets an id derived from the company, the vendor and the name
+   (as `linked_project_id` is), so two accepts that make it at once, on any replica, meet at
+   account-management's primary key and end with one workspace; the second takes it, or
+   answers "try again" while it is still being made. It is read and made through account-management as the caller (an
    owner of the company may make a workspace, as in the portal), and kept on the share
    (`company_workspace_id`): a project asked for later, when the first version lands, goes
    there too. A share accepted before this amendment has none, and its project stays in the
@@ -481,6 +489,67 @@ Code: `kits/vendor-code/backend/src/workspace.rs`, `kits/vendor-code/backend/src
 `studio-backend/src/organizations/kit_project_create.rs`,
 `kits/vendor-code/mfe/src/screens/share-invitations/ShareInvitations.tsx`,
 `kits/vendor-code/mfe/src/model/invitations.ts`.
+
+## Amendment 4: the company answers where it lands, without a workspace or the kit
+
+Date: 2026-12-22 · Amendment 2 put the answer above a workspace's project list, which is
+drawn only inside a workspace. A company that gets its first vendor's invitation often has
+none: its Projects shows Organization › Workspaces ("No workspaces yet"), the Inbox item
+said "accept or decline it in Projects", and there was no place to answer. Amendment 3
+already makes the vendor's workspace on accept, so answering needs no workspace.
+
+1. **Where.** "Invitations from vendors" is also drawn in two places outside a workspace:
+   the Inbox, above its list (`organization.inbox.content`), where the header's Inbox
+   button and the item lead; and Organization › Workspaces, above the list, a new generic
+   slot `organization.workspaces.content`, where Projects leads before the first
+   workspace. The block above a workspace's project list stays. The Overview is not one of
+   them: it is every member's landing page, and its "For you" copy of the item points to
+   the Inbox. The core names no kit (ADR-0079).
+2. **Outside a workspace** the block is told none (its entries ask for no workspace
+   property): Accept assumes no current workspace, and the project goes where Amendment 3
+   says, a new workspace named after the vendor when the company has none. After an accept
+   the entry names that workspace with a way to open it, and the company's project with a
+   way to open it once made; the organization's workspaces are read again when the accept
+   made one, and when a run ends while the project is being made. Anybody but an owner sees
+   no block, not an error.
+3. **One root per place.** A lifecycle holds one root, so each place has an entry of its
+   own (three entries of one block).
+4. **The Inbox** item is now titled "… accept or decline it in Invitations from vendors,
+   at the top of the Inbox"; it still opens nothing. Its source takes the
+   `organization_id` the core's Inbox sends to every `endpoint` source
+   (`GET …/share-inbox?organization_id=`), so its items are the invitations of the
+   organization on screen, the same ones the block above it reads; it read the caller's
+   home organization before. The header's Inbox count already counted the item: it
+   answers from the same read as the Inbox list.
+5. **A company that never installed the kit.** The kit is `optional` in Glasshouse: on,
+   but installed only where somebody asks for it, and a company that receives a share
+   has usually not asked. What a kit brings applies where it is installed, so such a
+   company could neither see the block (a slot contribution shows only where its kit is
+   installed) nor answer through MCP (the kit's tools answered `KIT_NOT_INSTALLED`); its
+   Inbox item came only because the kit may also be a project's, which lists a built-in
+   kit's `endpoint` sources everywhere. The receiving side now reaches every organization
+   while the deployment runs the kit, by a mark the core reads without naming the kit: a
+   built-in kit's `kit.json` names, in `every_organization`, the `endpoint` Inbox sources
+   (`share-invitations`) and the claimed tools (`project_share_invitations`,
+   `project_share_workspace`, `project_share_accept`, `project_share_decline`) that do,
+   and the block's contributions carry `presentation.everyOrganization`, which the shell
+   honours with the kits the deployment runs. A shelf kit may not carry the mark, and the
+   shell drops it from a package loaded at run time. The vendor's side (sharing, Shared
+   with, its other tools) still applies only where the kit is installed. Nothing is
+   installed for the company on accept: its project is the kit's project type, whose
+   creation installs the kit for that project and brings its model into the
+   organization's; the versions that follow land through the vendor's proof, as before.
+
+Code: `studio-frontend/src-app/app/mfe/slots.ts` (`organization.workspaces.content`,
+`everyOrganization`), `studio-frontend/src-app/app/layout/KitSlot.tsx`,
+`studio-backend/src/kit_registry/manifest.rs` (`every_organization`),
+`studio-backend/src/kit_registry/inbox.rs`, `studio-backend/src/kit_registry/gate.rs`
+(`tool_refusal`), `kits/vendor-code/kit.json`,
+`studio-frontend/src-app/mfe_packages/organization-mfe/src/screens/workspaces/WorkspacesScreen.tsx`,
+`kits/vendor-code/mfe/mfe.json`, `kits/vendor-code/mfe/src/shareInvitationsLifecycle.tsx`,
+`kits/vendor-code/mfe/src/screens/share-invitations/ShareInvitations.tsx`,
+`kits/vendor-code/backend/src/share_rest.rs` (`inbox_title`, `share_inbox`),
+`kits/vendor-code/backend/src/service.rs` (`inbox`).
 
 ## Open questions
 

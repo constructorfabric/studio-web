@@ -5,7 +5,7 @@
 # the Studio IDE brings that commit in when it opens the product. From a
 # checkout of `gears-rust`, `studio-backend` at that commit, resolve it with
 #
-#   gearbox resolve --root ../gears-rust --root ../studio-backend --product product.gdl --profile dev
+#   gearbox resolve --root ../gears-rust --root ../studio-backend --root ../kits --product product.gdl --profile dev
 #
 # Reference: https://github.com/constructorfabric/gearbox/blob/main/docs/gdl.md
 
@@ -14,7 +14,8 @@ product(
     name = "Studio-web",
     version = "0.1.0",
     sources = [source(id = "gears-rust", at = git(url = "https://github.com/AndrejK666/gears-rust.git", rev = "75f5d9eaffe1a78552e004dfed0aab14cbb266d7")),
-                   source(id = "studio-backend", at = path("studio-backend"))],
+                   source(id = "studio-backend", at = path("studio-backend")),
+                   source(id = "kits", at = path("kits"))],
     # Where the gears that keep data keep it: one Postgres per profile
     # (GDL 1.1). The password is only ever a `${NAME}` the deployment
     # sets; change the host and user to the server you run.
@@ -52,11 +53,13 @@ product(
         use_gear("studio-audit", source = "studio-backend"),
         use_gear("studio-components-catalog", source = "studio-backend"),
         use_gear("studio-connector", source = "studio-backend", plugins = [plugin("anthropic-connector-plugin"), plugin("assembly-service-connector-plugin"), plugin("bitbucket-connector-plugin"), plugin("discord-connector-plugin"), plugin("discord-webhook-connector-plugin"), plugin("gear-repository-connector-plugin"), plugin("gitea-connector-plugin"), plugin("github-connector-plugin"), plugin("gitlab-connector-plugin"), plugin("kubernetes-connector-plugin"), plugin("llm-gateway-connector-plugin"), plugin("openai-connector-plugin"), plugin("openai-gateway-connector-plugin"), plugin("registry-connector-plugin"), plugin("research-connector-plugin"), plugin("slack-connector-plugin"), plugin("slack-webhook-connector-plugin"), plugin("zulip-connector-plugin"), plugin("zulip-webhook-connector-plugin")]),
+        use_gear("studio-dependency-map", source = "kits"),
         use_gear("studio-documents", source = "studio-backend"),
         use_gear("studio-domain-model", source = "studio-backend"),
         use_gear("studio-environments", source = "studio-backend"),
         use_gear("studio-events", source = "studio-backend"),
         use_gear("studio-git", source = "studio-backend"),
+        use_gear("studio-gitea", source = "kits"),
         use_gear("studio-identity-directory", source = "studio-backend"),
         use_gear("studio-insight", source = "studio-backend"),
         use_gear("studio-kits", source = "studio-backend"),
@@ -77,7 +80,8 @@ product(
         use_gear("studio-tasks", source = "studio-backend"),
         use_gear("studio-usage", source = "studio-backend"),
         use_gear("studio-user", source = "studio-backend"),
-        use_gear("tenant-resolver", source = "gears-rust", plugins = [plugin("rg-tr-plugin")]),
+        use_gear("studio-vendor-code", source = "kits"),
+        use_gear("tenant-resolver", source = "gears-rust"),
         use_gear("types-registry", source = "gears-rust"),
         use_gear("usage-collector", source = "gears-rust", plugins = [plugin("postgres-usage-collector-plugin")]),
     ],

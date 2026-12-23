@@ -82,6 +82,9 @@ identity providers and are not for a test account.
   required actions) and the realm must allow the password grant for the
   portal's client, as `docker/keycloak/realm-studio.json` does.
 
+Why it is done this way, and what it means for reusing a session across tests:
+ADR-0029, "The login step uses the portal's form".
+
 ## Writing one
 
 - A scenario earns a place here when its failure means *nobody* can do the

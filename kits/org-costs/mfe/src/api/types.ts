@@ -19,6 +19,7 @@ export interface ModelPrice {
 export interface SessionPrice {
   cpu_core_hour: number;
   memory_gib_hour: number;
+  gpu_hour?: number | null;
 }
 
 export interface PriceList {
@@ -40,6 +41,7 @@ export interface CostRow {
   cache_read_tokens: number;
   cache_write_tokens: number;
   session_seconds: number;
+  ci_minutes?: number;
   cost: number;
   unpriced: boolean;
 }

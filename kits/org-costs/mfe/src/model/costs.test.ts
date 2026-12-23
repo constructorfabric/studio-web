@@ -45,6 +45,7 @@ describe("the costs screen", () => {
     expect(rowLabel(row(""), "person")).toBe("IDE sessions (nobody in particular)");
     expect(rowLabel(row("abc"), "person", "abc")).toBe("You");
     expect(rowLabel(row("personal"), "payer")).toBe("People's own keys");
+    expect(rowLabel(row("ci"), "source")).toBe("CI runners");
     expect(rowLabel(row("session"), "source")).toBe("IDE sessions");
     expect(rowLabel(row("ide-session"), "model")).toBe("IDE sessions");
   });

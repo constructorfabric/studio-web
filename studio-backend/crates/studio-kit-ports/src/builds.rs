@@ -383,7 +383,7 @@ pub trait BuildRecords: Send + Sync + 'static {
 }
 
 /// What a pipeline's manifest published (ADR-0062 §4).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Published<'a> {
     pub project_id: &'a str,
     pub build_id: &'a str,
@@ -396,6 +396,10 @@ pub struct Published<'a> {
     pub chart_version: Option<&'a str>,
     /// The subject that reported it.
     pub pushed_by: &'a str,
+    /// The core's proof of the project's organization the reporting gear
+    /// acts on (ADR-0079 Amendment 3): what the images are recorded
+    /// against, and the organization's environments read on.
+    pub within: &'a crate::reach::Reached,
 }
 
 /// Where a pipeline's published images become the project's image records,

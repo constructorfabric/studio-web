@@ -24,7 +24,10 @@ import { executeAndSettle } from '@/app/mfe/shellOutcomes';
 
 export interface SlotFailure {
   id: string;
+  /** The contribution's name as declared (`presentation.label`), else its id. */
   label: string;
+  /** Its name in other languages (`presentation.labels`), where it declares any: the slot shows the person's. */
+  labels?: unknown;
   reason: string;
 }
 
@@ -36,8 +39,14 @@ export interface SlotMounts {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-const labelOf = (extension: Extension): string =>
-  (extension as { presentation?: { label?: string } }).presentation?.label ?? extension.id;
+/** What a failure names the contribution by: its label, and its words in other languages. */
+const namesOf = (extension: Extension): Pick<SlotFailure, 'label' | 'labels'> => {
+  const presentation = (extension as { presentation?: { label?: string; labels?: unknown } }).presentation;
+  return {
+    label: presentation?.label ?? extension.id,
+    ...(presentation?.labels !== undefined ? { labels: presentation.labels } : {}),
+  };
+};
 
 export function createSlotMounts(registry: MfeRegistry, domainId: string): SlotMounts {
   /** Mounts asked for and not finished. */
@@ -69,7 +78,7 @@ export function createSlotMounts(registry: MfeRegistry, domainId: string): SlotM
       )
       .catch((error: unknown) => {
         const reason = messageOf(error);
-        failed.set(extension.id, { extension, failure: { id: extension.id, label: labelOf(extension), reason } });
+        failed.set(extension.id, { extension, failure: { id: extension.id, ...namesOf(extension), reason } });
         runtimeKitsOf(registry).mountFailed(extension.id, reason);
         publish();
       })

@@ -7,7 +7,8 @@ import {
   STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
-  STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
 } from '@constructor-studio/mfe-shared';
 import { APP_CONTEXT_SLICE_KEY } from '@/app/slices/appContextSlice';
 import { publishFrameUrl, publishSelectedArtifact, publishStudioContext } from './sharedContext';
@@ -63,16 +64,17 @@ describe('publishSelectedArtifact', () => {
 });
 
 describe('publishFrameUrl', () => {
-  it('publishes the frame address', () => {
+  it('publishes the frame address under the property and the id it had before', () => {
     const updateSharedProperty = vi.fn();
     const app = { mfeRegistry: { updateSharedProperty } } as unknown as FrontXApp;
 
     publishFrameUrl(app, 'http://localhost:3080/');
 
-    expect(updateSharedProperty).toHaveBeenCalledWith(
-      STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
-      'http://localhost:3080/'
-    );
+    // A kit bundle built before the property had its id still reads the old one.
+    expect(updateSharedProperty.mock.calls).toEqual([
+      [STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL, 'http://localhost:3080/'],
+      [STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY, 'http://localhost:3080/'],
+    ]);
   });
 
   it('publishes null when there is no address', () => {
@@ -81,9 +83,7 @@ describe('publishFrameUrl', () => {
 
     publishFrameUrl(app, null);
 
-    expect(updateSharedProperty).toHaveBeenCalledWith(
-      STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
-      null
-    );
+    expect(updateSharedProperty).toHaveBeenCalledWith(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL, null);
+    expect(updateSharedProperty).toHaveBeenCalledWith(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY, null);
   });
 });

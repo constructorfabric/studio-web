@@ -8,7 +8,7 @@ date: 2026-11-23
 
 **ID**: `cpt-studio-adr-kit-gears-at-runtime`
 
-Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
+Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendments 3 and 4) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
 
 ## Table of Contents
 
@@ -28,6 +28,8 @@ Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2) 
 - [Phases](#phases)
 - [Amendment 1: accepted for platform kits only; organizations' backends deferred](#amendment-1-accepted-for-platform-kits-only-organizations-backends-deferred)
 - [Amendment 2: wave 4's decisions; the kit's CI builds the gear's image](#amendment-2-wave-4s-decisions-the-kits-ci-builds-the-gears-image)
+- [Amendment 3: the pilot runs on Dev](#amendment-3-the-pilot-runs-on-dev)
+- [Amendment 4: a kit gear's proofs and credentials out of process](#amendment-4-a-kit-gears-proofs-and-credentials-out-of-process)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -213,9 +215,9 @@ ADR-0074 C is generalised from strategies to any kit route:
 
 | Phase | Delivers | Depends on |
 |---|---|---|
-| 1 | Pilot on the stand: Project lifecycle's phase function as the kit gear `kit-project-lifecycle-phase` (design §9) | — |
-| 2 | Dev/Test: `kube` platform auth, the kit gear chart, NetworkPolicy, deploy into Studio's namespace | 1 |
-| 3 | The kit egress check on Studio's routes | 1 |
+| 1 | Pilot on Dev (Amendment 3; first planned on the stand): Project lifecycle's phase function as the kit gear `kit-project-lifecycle-phase` (design §9) | 2, 3 |
+| 2 | Dev/Test: `kube` platform auth, the kit gear chart, NetworkPolicy, deploy into the kits' namespace beside Studio's (Amendment 2, decision 8) | 3 |
+| 3 | The kit egress check on Studio's routes | — |
 | 4 | `kit-service/v1` for organizations' kits, optionally deployed by studio-environments | 3 |
 | 5 | WebAssembly functions behind the same check (ADR-0068 phase 8) | 3 |
 | 6 | Remote plugins and token exchange, when the platform has them | upstream |
@@ -330,6 +332,110 @@ install by digest stays limited to platform administrators, as Amendment 1 requi
 
 **Pending (#1202):** steps 1 to 9 of studio-kits §3.23. Open questions 5 and 7 stay open.
 
+## Amendment 3: the pilot runs on Dev
+
+Date: 2026-12-21 · #1202 (wave 4 of #1197) · Decided by the owner. Moves the pilot from the
+local stand to Dev: supersedes decision 5 of Amendment 2, changes decisions 7 and 10, and
+reorders the steps of studio-kits §3.23.
+
+Amendment 2 placed the pilot on a local stand. That stand is retired and is not coming back,
+so the pilot runs on Dev. What that changes:
+
+- **Decision 5 is superseded.** No person's token reaches a kit gear before the kit egress
+  check (§5, phase 3): the rule Amendment 2 set for Dev and Test now holds wherever a gear
+  runs. The egress check (step 6) therefore merges before the pilot gear runs anywhere, and
+  no kit gear ever holds a person's token unchecked.
+- **Decision 7.** The deployer port comes with its `kubernetes` driver first, with the
+  pilot. The `external` driver, there for the stand's compose script, is deferred, and
+  dropped unless a future stand needs it. Studio still never runs compose.
+- **Decision 10.** The gear's identity is a `kube` platform-plane identity from the start.
+  The egress check is enforced on Dev; there is no report-mode phase. `shared_secret` (§2's
+  setting for the stand) is not used for kit gears.
+- **Decision 2 stands**: the pilot lives in a public repository of the organization. The
+  repository is not created yet; creating it is the owner's call, and it stays pending.
+- **The step order** of studio-kits §3.23 becomes: 1, 2 and 3 in parallel; 4, the pilot
+  repository; 6, the egress check; 7, Dev: `kube` platform-plane auth and the `kubernetes`
+  deployer, the gear run in the `<studio>-kits` namespace (decision 8); 5, install and
+  remove, on Dev; 8, upgrade and rollback; 9, signatures. The steps keep their numbers.
+- **Phases and confirmation.** Phase 1, the pilot, follows phases 2 and 3 (the table above),
+  and the confirmation list below is proved on Dev. §4's compose service on the stand goes
+  with the stand.
+
+*Why:* the stand was the one place a person's token in a kit gear was to be accepted before
+the check; without it, the check comes first. *Consequence:* the pilot's first run is on
+Dev, with its `kube` identity and the check enforced, and the steps of §3.23 that named the
+stand or compose (2, 4, 5, 6, 7) are rewritten.
+
+**Implemented** (2026-12-21): this amendment; and step 1 of studio-kits §3.23, `run_gears`
+read and checked (§3 and decision 1's id rule), refused on an organization's shelf with
+`KIT_RUN_GEARS_NOT_ALLOWED` (as is a `wasm` function or `services`, Amendment 1), a gear
+another platform kit runs refused with `KIT_GEAR_TAKEN`, and the parsed section in
+`kits_describe` and the shelf previews.
+
+**Pending (#1202):** steps 2 to 9 of studio-kits §3.23 in the order above; the pilot's
+repository (decision 2), at the owner's call. Open questions 5 and 7 stay open.
+
+## Amendment 4: a kit gear's proofs and credentials out of process
+
+Date: 2026-12-21 · #1202 (wave 4 of #1197), step 3 of studio-kits §3.23 · Adds to §5, and
+to ADR-0079 Amendment 3 for a gear beside Studio.
+
+Inside Studio a kit's function acts in a tenant on the core's proof (ADR-0079 Amendment 3):
+a `Reached` that only the core makes, with the process's one `Voucher`. A gear in a process
+of its own cannot hold a value Studio's core made. Decided:
+
+- **A gear's proof comes from Studio's answer, and from nothing else.** The gear's process
+  has a voucher of its own. `studio_kit_ports::oop::run`, the gear's start, takes it before
+  any of the kit's code runs and does not start when something took it first, so the
+  kit's code makes no proof, as inside Studio. It hands the voucher to the port's remote
+  implementations (`studio_kit_ports::remote`, feature `remote`). `RemoteAccess` asks
+  Studio, as the caller, whether the caller reaches a tenant
+  (`GET /studio-kits/v1/kit-runtime/reach`). Studio checks it as a kit function's route
+  does (`ProjectAccess::reach`) and answers the tenant and the subject. The gear makes the
+  proof only when the answer names the tenant and the subject it asked about; a refusal, or
+  an answer about anything else, makes none. A kit's scope in a project
+  (`RemoteObjects::applies`) is made the same way, from Studio's answer about that project.
+- **The proof is the gear's convenience; Studio stays the authority.** The kit-runtime
+  port's REST routes (`/studio-kits/v1/kit-runtime/…`, `studio_kit_ports::runtime_api`)
+  take ids and the caller's token, never a proof or a scope. Each proves again that the
+  caller reaches the tenant (404 when not) and acts as the caller acting there, so a write
+  goes to the PDP as a kit function's does inside Studio. A gear that forged a proof, or
+  replayed its caller's token with ids of its own choosing, reaches nothing its caller
+  does not reach.
+- **Two credentials on every call.** The person's token travels in `Authorization`, and the
+  gateway validates it as for any route. The gear's platform-plane token travels in Studio's
+  own header, `x-studio-kit-gear-token`. The toolkit's platform-plane header cannot carry
+  it: api-gateway (0.7.7) and the toolkit's HTTP middleware (0.3.9) refuse a request that
+  presents both a bearer and `x-toolkit-internal-token` (`MIXED_CREDENTIALS`, one plane
+  per request). Each route checks the gear's token and holds the route's `kit` to the
+  gear's own kit: 403 `KIT_GEAR_UNVERIFIED` or `KIT_GEAR_OTHER_KIT`. Mapping a token to its
+  kit is the kit egress check's work (§5; studio-kits §3.23 step 6), which reads the same
+  header. Until that check exists, Studio refuses every such call with
+  `KIT_GEAR_UNVERIFIED`. Nothing is lost by this: no gear runs beside Studio before the
+  check (Amendment 3).
+- **The gear reads its token from a file.** The token is the projected service-account
+  token at `/var/run/secrets/studio/platform-plane/token`, or a file or variable the gear's
+  environment names, and the gear reads it again as the kubelet rotates it. Reading a file
+  needs no Kubernetes client, so `studio-kit-ports` does not link the toolkit's `k8s-auth`.
+  A gear whose `oop_http.internal_auth` is `kube` verifies inbound platform-plane tokens
+  with a TokenReview, which needs `k8s-auth`. The gear's own binary turns that feature on;
+  the ports crate does not.
+- **ClientHub-only ports stay in process** (Amendment 2, decision 11). The remote side
+  implements `KitObjects` and `ProjectAccess` and nothing else.
+
+*Where the `k8s-auth` blocker still applies.* Studio verifies no `kube` token yet.
+grpc-hub and api-gateway need `k8s-auth` for it (studio-kits §3.23 step 2), and so does
+Studio's check of a gear's token (step 6), unless Studio runs the TokenReview with a
+Kubernetes client of its own. A gear's binary that turns `k8s-auth` on builds, provided
+nothing else in it pins another `k8s-openapi` API version. The ports crate and the remote
+path need none of it.
+
+**Implemented** (2026-12-21): step 3 of studio-kits §3.23. `studio-kit-ports` 0.3.0 (not
+yet tagged) has `runtime_api`, the routes and their check (`KitGearCheck`), and, behind the
+feature `remote`, `remote` and `oop`. studio-kits serves the routes over its in-process
+ports, with the fail-closed gear check above. The Project lifecycle kit's tests run over
+both implementations (`remote-tests`).
+
 ## Consequences
 
 - Good: a platform kit's gear ships, upgrades and rolls back without a
@@ -348,8 +454,9 @@ install by digest stays limited to platform administrators, as Amendment 1 requi
 
 ## Confirmation
 
-The pilot's exit criteria (design §9), all on the stand, with the backend's
-image digest the same before install, after install and after uninstall:
+The pilot's exit criteria (design §9), all on Dev (Amendment 3; first written for the
+stand), with the backend's image digest the same before install, after install and after
+uninstall:
 
 - the kit gear's routes behave as the in-process ones, including the PDP's
   403;
@@ -369,7 +476,8 @@ image digest the same before install, after install and after uninstall:
    instance: Amendment 1.
 3. ~~Accept the person's token in Constructor's kit gears until the egress check
    (phase 3), or build the check first?~~ Accepted on the stand for the pilot only; the
-   check merges before Dev/Test: Amendment 2.
+   check merges before Dev/Test: Amendment 2. The check first, before any kit gear runs:
+   Amendment 3.
 4. ~~Where platform kit gear images live: the cluster's registry or ghcr.~~ ghcr:
    Amendment 2.
 5. WebAssembly after the pilot, as ADR-0068 §9 says, or dropped for agent

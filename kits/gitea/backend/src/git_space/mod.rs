@@ -31,17 +31,32 @@
 //! metadata row on the platform's root, [`GIT_SPACES_METADATA_TYPE`], written
 //! as studio-connector's service identity through the core's catalogue
 //! (`studio_kit_ports::git_space::SpaceCatalogue`), only after its rules
-//! decided. Its id, the task type, the credstore keys and the
+//! decided. What the catalogue does in one organization takes the core's
+//! proof that the caller, or the provisioning run, reaches it
+//! (`studio_kit_ports::reach::Reached`). Its id, the task type, the credstore keys and the
 //! connections are those ADR-0087 made (ADR-0090 §9): moving the code into
 //! the kit moved none of them.
+//!
+//! The ledger's settings also hold what organizations' CI runners are
+//! provisioned with ([`runner_config`], ADR-0090 §5): the cluster's address
+//! and CA and the two images, set by a platform administrator through the
+//! kit's own routes and tools (`runner_rest.rs`, `runner_mcp.rs`), the
+//! cluster's token in credstore beside the provisioning token.
 
 mod gitea_admin;
 mod model;
 mod prod;
 mod provider;
+mod runner_config;
+mod runners;
 mod seed;
 mod service;
 mod task;
+
+/// The runner settings as the kit's own routes and tools reach them
+/// (`runner_rest.rs`): the service, its refusals and what it reads and takes.
+pub(crate) use model::Refusal;
+pub(crate) use service::{Denied, GitSpaceService, RunnerSettingsInput, RunnerSettingsView};
 
 #[cfg(test)]
 mod service_tests;
@@ -50,16 +65,11 @@ use std::sync::{Arc, OnceLock};
 
 use toolkit::client_hub::ClientHub;
 
-use service::GitSpaceService;
 use studio_kit_ports::git_space::GitSpaceProvider;
 
-/// The ledger's metadata type, on the platform's root.
-pub const GIT_SPACES_METADATA_TYPE: &str =
-    "gts.cf.core.am.tenant_metadata.v1~cf.studio.connector.git_spaces.v1~";
-
-/// The credstore reference of the admin-scoped token provisioning uses,
-/// held by the platform's root.
-pub const PROVISIONER_SECRET_REF: &str = "studio-installation-git-provisioner";
+/// The ledger's metadata type, on the platform's root: the one the core's
+/// catalogue keeps for a Git space provider.
+pub const GIT_SPACES_METADATA_TYPE: &str = studio_kit_ports::git_space::LEDGER_TYPE;
 
 // Only the gear whose identity writes it holds the ledger: the PDP refuses
 // anybody's own write. The ledger is written through studio-connector's
@@ -77,22 +87,28 @@ fn build(hub: Arc<ClientHub>) -> anyhow::Result<Arc<GitSpaceService>> {
         hub: Arc::clone(&hub),
         service: OnceLock::new(),
     });
-    let service = Arc::new(GitSpaceService::new(
-        Arc::new(prod::ServiceBacking(Arc::clone(&hub))),
-        Arc::new(prod::HubAuthority { hub }),
-        runner.clone(),
-        gitea_admin::http_client()?,
-    ));
+    let audit = studio_kit_ports::audit::Audit::new(Arc::clone(&hub));
+    let service = Arc::new(
+        GitSpaceService::new(
+            Arc::new(prod::ServiceBacking(Arc::clone(&hub))),
+            Arc::new(prod::HubAuthority { hub }),
+            runner.clone(),
+            gitea_admin::http_client()?,
+        )
+        .with_audit(audit),
+    );
     let _ = runner.service.set(Arc::downgrade(&service));
     studio_kit_ports::tasks::register(Arc::new(task::ProvisionTask(Arc::clone(&service))))?;
     Ok(service)
 }
 
 /// Start Git spaces on Gitea: the service, published as the core's
-/// [`GitSpaceProvider`], and the deployment's seed of the installation Git.
+/// [`GitSpaceProvider`] and, for the kit's own runner routes, as itself; and
+/// the deployment's seed of the installation Git.
 pub fn start(hub: Arc<ClientHub>) -> anyhow::Result<()> {
     let service = build(Arc::clone(&hub))?;
     hub.register::<dyn GitSpaceProvider>(Arc::new(provider::GiteaSpaces(Arc::clone(&service))));
+    hub.register::<GitSpaceService>(Arc::clone(&service));
     seed::spawn(hub, service);
     Ok(())
 }

@@ -1,11 +1,11 @@
 import { render, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionDto, ProjectSource } from '@constructor-studio/mfe-shared';
-import { ARTIFACT_NODE_TYPES } from '../api/artifactTypes';
+import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/types';
 
 /** The Sources rows and the load the table calls (#685, DoD `...-sources-reads`). */
 
-type Query = { data?: unknown; isLoading: boolean; isError: boolean };
+type Query = { data?: unknown; isLoading: boolean; isError: boolean; error?: unknown };
 type Key = 'config' | 'nodes' | 'connections' | 'activity' | 'specs' | 'documents' | 'clones' | 'runs';
 
 const { queries, asked, config, lines, studio, invalidate, triggerLoad } = vi.hoisted(() => ({
@@ -22,7 +22,8 @@ const { queries, asked, config, lines, studio, invalidate, triggerLoad } = vi.ho
 
 const descriptor = (key: Key) => (params?: unknown) => ({ key, params });
 
-vi.mock('@gears-frontx/react', () => ({
+vi.mock('@gears-frontx/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: {
     getService: () => ({
       getTenantMetadata: descriptor('config'),
@@ -52,25 +53,32 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   ConnectorsApiService: class {},
   StudioTasksApiService: class {},
   PROJECT_CONFIG_TYPE: 'project-config',
-}));
-vi.mock('../api/ArtifactIngestApiService', () => ({ ArtifactIngestApiService: class {} }));
-vi.mock('../api/DocumentsApiService', () => ({ DocumentsApiService: class {} }));
-vi.mock('./useProjectConfig', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./useProjectConfig')>()),
+  projectConnectionsParams: (projectId: string) => ({ tenantId: projectId, withAncestors: true }),
   useProjectConfig: () => config.current,
+  projectConfigQuery: (accounts: { getTenantMetadata: (params: unknown) => unknown }, tenantId: string) =>
+    accounts.getTenantMetadata({ tenantId, metadataType: 'project-config' }),
+  kitAbsent: (e: { notInstalled?: boolean } | undefined) =>
+    e?.notInstalled ? { kit: null, reason: 'not_installed', detail: null } : null,
+  responseStatus: (e: { status?: number } | undefined) => e?.status ?? null,
 }));
-vi.mock('./useArtifactImport', () => ({ useProjectImport: () => ({ repos: lines.current }) }));
-vi.mock('./useProjectDocuments', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
+vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: class {} }));
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
+  useProjectImport: () => ({ repos: lines.current }),
+}));
+vi.mock('@constructor-studio/project-specs-shared/documents/read', () => ({
   useProjectDocuments: (workspaceId: string | null) => {
     if (workspaceId) asked.push('documents');
     return { documents: studio.current.own, ...studio.current };
   },
 }));
-vi.mock('./useArtifacts', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts/read', () => ({
   repositoryNodesParams: (scope: string) => ({ scope, type: 'repo', limit: 200 }),
 }));
 
-import type { SourceRow, SourcesTableRow } from '../model/sourceRows';
+import { neverSynced, type SourceRow, type SourcesTableRow } from '../model/sourceRows';
+import { sourceRowMenu } from '../model/sourceRowMenu';
 import { SOURCES_FILTER_KEYS, useSourcesLoad, type SourcesLoad } from './useSourcesLoad';
 
 const answered = (data: unknown): Query => ({ data, isLoading: false, isError: false });
@@ -264,6 +272,31 @@ describe('useSourcesLoad', () => {
     config.current = { config: null, loading: false, unset: false, failed: true };
     sources.rerender();
     expect(sources.view.failed).toBe(true);
+  });
+
+  it.each([
+    ['its kit does not apply', { notInstalled: true }],
+    ['its gear does not run', { status: 404 }],
+  ])('lists the sources with no activity, and does not fail, where the sync is not here: %s', (_why, error) => {
+    queries.current.nodes = { ...failedQuery, error };
+    queries.current.activity = { ...failedQuery, error };
+    queries.current.clones = { ...failedQuery, error };
+    const { view } = mount();
+    expect(view.failed).toBe(false);
+    expect(view.syncAbsent).toBe(true);
+    expect(view.rows).toHaveLength(3);
+    expect(view.rows[0]).toMatchObject({ activity: null });
+    // No row reads Not synced, so none is counted as never synced or offers Sync now.
+    expect(repositories(view.rows).map((row) => row.lastSync.kind)).toEqual(['absent', 'absent', 'absent']);
+    expect(neverSynced(view.rows)).toBe(0);
+    expect(repositories(view.rows).flatMap((row) => sourceRowMenu(row, true)).map((item) => item.kind)).not.toContain(
+      'sync_now'
+    );
+
+    queries.current.nodes = { ...failedQuery, error: { status: 503 } };
+    const failing = mount().view;
+    expect(failing.failed).toBe(true);
+    expect(failing.syncAbsent).toBe(false);
   });
 
   it('with no config written yet, is ready with no rows and does not fail', () => {

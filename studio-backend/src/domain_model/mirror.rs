@@ -20,7 +20,7 @@
 //! written its `studio_domain_fill` row; until then, or after a write the rows
 //! could not follow, queries read the graph exactly as before and a fill runs
 //! in the background. This is the artifact index's protocol
-//! (`artifact_ingest/index.rs`), for the same reasons.
+//! (`kits/project-git/backend/src/artifact_ingest/index.rs`), for the same reasons.
 //!
 //! Only live objects have rows: a write that marks an object deleted
 //! ([`super::store::DELETED_FIELD`]) removes its row.
@@ -1250,7 +1250,7 @@ const MIRROR_WRITE_ATTEMPTS: u32 = 3;
 ///
 /// One replica fills a tenant at a time (an advisory lock): the others would
 /// read the same graph for the same rows.
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 async fn fill_tenant(
     inner: &dyn DomainStore,
     mirror: &DomainMirror,
@@ -1658,3 +1658,9 @@ impl DomainStore for IndexedDomainStore {
 #[cfg(test)]
 #[path = "mirror_tests.rs"]
 mod tests;
+
+// The read model as a test of a kit's reads over it needs it: what the
+// portal's reads cost the rows (studio-web#1077), tested in the assembly.
+#[cfg(feature = "assembly-tests")]
+#[path = "read_model_harness.rs"]
+pub mod read_model_harness;

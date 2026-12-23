@@ -76,6 +76,7 @@ pub struct SessionPriceDto {
     pub cpu_core_hour: f64,
     /// Per hour of one requested GiB of memory.
     pub memory_gib_hour: f64,
+    pub gpu_hour: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -116,6 +117,7 @@ pub struct CostRowDto {
     pub cache_write_tokens: u64,
     /// Seconds IDE sessions ran.
     pub session_seconds: u64,
+    pub ci_minutes: f64,
     /// What the priced part cost, in the report's currency.
     pub cost: f64,
     /// Part of this row had no price: its quantity is counted, its cost not.
@@ -251,6 +253,7 @@ fn session_dto(s: SessionPrice) -> SessionPriceDto {
     SessionPriceDto {
         cpu_core_hour: s.cpu_core_hour,
         memory_gib_hour: s.memory_gib_hour,
+        gpu_hour: s.gpu_hour,
     }
 }
 
@@ -352,6 +355,7 @@ async fn update_prices(
         session: body.session.map(|s| SessionPrice {
             cpu_core_hour: s.cpu_core_hour,
             memory_gib_hour: s.memory_gib_hour,
+            gpu_hour: s.gpu_hour,
         }),
     };
     let saved = usage.0.put_prices(&ctx, org, list).await.map_err(problem)?;
@@ -411,6 +415,7 @@ async fn get_costs(
                 cache_read_tokens: r.tokens.cache_read,
                 cache_write_tokens: r.tokens.cache_write,
                 session_seconds: r.session_seconds,
+                ci_minutes: r.ci_seconds as f64 / 60.0,
                 cost: r.cost,
                 unpriced: r.unpriced,
             })

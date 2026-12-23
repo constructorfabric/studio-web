@@ -1,4 +1,4 @@
-"""The matcher as a service (T9, HYP-3174): an HTTP API that runs the verified matcher.
+"""The matcher as a service (T9): an HTTP API that runs the verified matcher.
 
 The contract is `schemas/service/matcher-service.openapi.yaml`; the design is
 `docs/design/studio-gears-matcher.md` (at the repository root). The parts, each small and testable

@@ -1179,15 +1179,15 @@ pub struct InboxItemDto {
     /// `review:<id>`, or `pr:<id>@<updated_at>` for a pull request, which
     /// comes back after a mark once somebody moves it.
     pub key: String,
-    /// Where it comes from: `review-requests` (studio-documents),
-    /// `pull-requests` (studio-artifact-ingest), or a kit's source,
+    /// Where it comes from: the id a kit's gear registers its source under
+    /// (the Inbox port), the shell's own `failed-runs`, or a kit's source,
     /// `kit:<slug>/<source id>` (ADR-0068 §6); a client renders one it does
     /// not know by `title`.
     pub source: String,
-    /// The kit an item comes from: `project-specs` for `review-requests`,
-    /// `project-git` for `pull-requests` (ADR-0070 §7), the kit of a kit's
-    /// source; null for the shell's own (`failed-runs`), and for Studio's two
-    /// when the installed kits could not be read. Without its kit installed
+    /// The kit an item comes from: the kit that lists a registered source
+    /// (ADR-0070 §7), the kit of a kit's source; null for the shell's own
+    /// (`failed-runs`), and for a registered source when the installed kits
+    /// could not be read. Without its kit installed
     /// for the organization a source has no items.
     pub kit: Option<InboxKitDto>,
     pub workspace_id: String,
@@ -2277,15 +2277,14 @@ pub fn register_routes(
              pull requests whose next step is theirs, and the items of the Inbox sources the \
              kits installed for the organization bring (`GET /studio-kits/v1/inbox-sources`, \
              run as the caller; each item carries its `kit`), read from their facts — kept \
-             at most 30 s per person and organization, and read again when a review request \
-             was published since; never stored, so an item leaves by itself when the fact \
+             at most 30 s per person and organization, and read again when an event a source \
+             moves on was published since; never stored, so an item leaves by itself when the fact \
              changes — with the \
              caller's marks applied. `view=open` (the default) lists what waits, overdue \
              first, then by due date, then reviews before pull requests; `view=hidden` lists \
              what a mark hides (done, or snoozed until later), and `other` counts the view \
-             not shown. Each item names its `source` (`review-requests` of the project-specs \
-             kit, `pull-requests` of project-git, each read only while its kit is installed \
-             for the organization; kits add more) and carries the source's own record, and its `key` is what \
+             not shown. Each item names its `source` (a source a kit registers, read only \
+             while its kit is installed for the organization) and carries the source's own record, and its `key` is what \
              `PUT /me/inbox-marks` takes. Sources that could not be read are in `unread`: \
              what they hold is not known, never nothing.",
         )

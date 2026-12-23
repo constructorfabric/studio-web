@@ -29,7 +29,16 @@ export interface StudioSession {
 }
 
 /** The part of `CreateSessionRequest` the portal sends. */
+export interface SessionSize {
+  id: string;
+  vcpus: number;
+  memory_gib: number;
+  gpus: number;
+  default: boolean;
+}
+
 export interface LaunchStudioSessionBody {
+  size?: string;
   workspace_id: string;
   repos: SessionSource[];
 }
@@ -45,6 +54,10 @@ export class StudioSessionApiService extends BaseApiService {
 
     super({ baseURL: STUDIO_SESSION_API_BASE_URL }, restProtocol, restEndpoints);
   }
+
+  readonly sizes = this.protocol(RestEndpointProtocol).queryWith<{ items: SessionSize[] }, { id: string }>(
+    ({ id }) => '/workspaces/' + encodeURIComponent(id) + '/sizes'
+  );
 
   /** Idempotent per workspace: 200 for a live session, 201 for a new one. */
   readonly launch = this.protocol(RestEndpointProtocol).mutation<

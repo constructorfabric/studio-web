@@ -138,8 +138,8 @@ boundary's model filter (`log`, `replace`, `off`) and writes
 ### 3.4 The boundary around the agent
 
 The installation's policy reaches the session as `STUDIO_IDE_BOUNDARY`
-(`deploy/helm/editions/glasshouse.yaml`, `backend.sessions.boundary`: on, not
-locked, no terminal, `shellAllow`, `protectedPaths` that include
+(`deploy/helm/editions/glasshouse.yaml`, `backend.sessions.boundary`: on and
+locked, so a member cannot turn it off, no terminal, `shellAllow`, `protectedPaths` that include
 `opencode.json`, `.opencode/*`, `.claude/*`, the IDE's workspace settings
 (`.theia/*`, `.vscode/*`, `*.theia-workspace`, `*.code-workspace`) and the
 agents' instruction files (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`,
@@ -190,7 +190,7 @@ server".
   workspace). Theia sessions are shared (`Capability::SharedSession`): several
   members, each as themselves (ADR-0030), in one container and one Unix user.
 - **The gateway** answers a request within 30 s (`GATEWAY_REQUEST_TIMEOUT` in
-  `studio-backend/src/product/rest.rs`); streams already pass it: the model
+  `kits/project-product/backend/src/product/rest.rs`); streams already pass it: the model
   proxy streams `text/event-stream` answers, and the portal's nginx serves
   `/cf/` with `proxy_buffering off` and a one-hour read timeout
   (`studio-frontend/nginx.conf.template`). That nginx does not forward a WebSocket
@@ -533,7 +533,13 @@ Checked by the backend on every call, in this order:
    nothing more.
 2. **The person's own agent.** In a shared session (ADR-0030) each member has
    their own agent process, data directory and conversations; the host serves
-   only the subject the backend names.
+   only the subject the backend names. This separates the routes, not the
+   files: the session is one container and one Unix user, so code a member
+   runs in it can read another member's data directory. A conversation in a
+   shared session is therefore private from the door's other callers, not
+   from the session's members (the workspace's trust boundary, as for its
+   files); [§11](#11-open-questions-for-the-owner) question 3 decides whether
+   that is enough.
 3. **The privileges** of ADR-0082: `session.open` to read and prompt,
    `document.edit` as well for an agent that may change files. On the roles
    model an organization can narrow the door further with a new privilege,
@@ -604,7 +610,9 @@ confirms the IDE's server is started the same way.
 - **The agent process** starts on a person's first call, and stops after
   `agent_idle_secs` (15 min) with no client call and no running turn, and with
   the session. Conversations are kept in the person's data directory on the
-  workspace volume, so a relaunch finds them (`session/load`).
+  workspace volume, so a relaunch finds them (`session/load`). The volume is
+  the session's, so members of a shared session can read them from inside it
+  ([§6.4](#64-who-may-drive-which-agent), point 2).
 - **Presence:** an open event stream counts as a browser on the session for
   the reaper. `studio_session` lends the kit its `BrowserPresence` through a
   core port (ADR-0079: kits reach the core through ports), and the stream holds
@@ -638,15 +646,17 @@ the model calls' content goes to the transcript store of ADR-0092 D11.
 | Action | Gate | When | Detail |
 |---|---|---|---|
 | `ide_agent.asked` | noted (as in ADR-0082) | a run starts | agent, conversation, prompt length, client, device, content level |
-| `ide_agent.watched` | **gated** | an event stream opens or messages are read | conversation, content level, client, device |
+| `ide_agent.watched` | **gated** | an event stream opens, messages are read, or a polled run returns its answer or steps | conversation, content level, client, device |
 | `ide_agent.permission_answered` | noted | an approval passes | run, request, the tool call's kind, the option |
 | `ide_agent.cancelled` | noted | a stop passes | run |
 | `request.refused` | noted | policy, device or limit refuses | the route, the reason |
 
 `ide_agent.watched` is gated because it starts the movement of what the agent
-sees to a device outside the session — the class ADR-0092 D5 gates. Under
-Glasshouse's guarantee a stream whose event cannot be kept is refused
-(`AUDIT_UNAVAILABLE`). The agent's model calls are already gated
+sees to a device outside the session — the class ADR-0092 D5 gates. ADR-0082's
+polling read (`GET /studio-theia/v1/agent-runs/{run_id}`) is in it too once the
+run carries `answer` or `steps`; a poll that only says where the run stands is
+not. Under Glasshouse's guarantee a stream, a read or a poll whose event cannot
+be kept is refused (`AUDIT_UNAVAILABLE`). The agent's model calls are already gated
 `model.called` events; the session and the conversation in them tie a remote
 turn's calls to its run.
 
@@ -748,7 +758,8 @@ Listed apart, for Construct's own repository.
 ### 10.1 Waves
 
 1. **Spikes** (below), each answered in this document before the next wave
-   starts.
+   starts, except S4, which needs wave 2's code: it runs at the end of wave 2
+   and is answered before wave 3.
 2. **The door, server-side.** The agent host with the ACP driver for OpenCode;
    the routes, the stream, the checks, the audit, the policy with Construct's
    class off; the MCP tools at `answers`. Proven with MCP and `curl`, no client
@@ -786,7 +797,11 @@ Listed apart, for Construct's own repository.
    reload, not live. The fallback driver makes them one live server, at the
    cost of OpenCode's experimental API inside the Pod.
 3. **Whose conversations:** strictly the person's own (proposed), or may a
-   project's members read each other's in a shared session?
+   project's members read each other's in a shared session? The routes keep
+   them apart either way; inside a shared session they are only as private as
+   the workspace ([§6.4](#64-who-may-drive-which-agent), point 2). Private
+   even from code a member runs needs them kept outside the session (the host
+   writing them to the backend's store) or no shared sessions for the project.
 4. **Presence:** may a remote chat keep a session alive, and for how long
    without activity (30 min proposed)?
 5. **Does a turn go on after its client leaves** (proposed: yes, until its

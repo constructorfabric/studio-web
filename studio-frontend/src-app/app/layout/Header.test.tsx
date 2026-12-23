@@ -30,8 +30,9 @@ const searchOverlay = {
   },
 };
 
-const { mockEventBus, mockDispatch, mockRegistry, overlayExtensions, screenExtensions, inboxEntry } =
+const { mockEventBus, mockDispatch, mockRegistry, overlayExtensions, screenExtensions, inboxEntry, shellLanguage } =
   vi.hoisted(() => ({
+    shellLanguage: { value: 'en' },
     inboxEntry: {
       value: { screen: undefined as unknown, count: null as number | null, open: () => undefined as void },
     },
@@ -59,7 +60,12 @@ vi.mock('@/app/mfe/domainOccupancy', async (importOriginal) => ({
 // The right-hand cluster is covered by its own suites; the top bar's job here is
 // composition, so identity is stubbed out to keep this focused.
 vi.mock('./UserMenu', () => ({ UserMenu: () => <div data-testid="user-menu" /> }));
-vi.mock('@/app/i18n/shellTranslations', () => import('@frontx-test-utils/shellText'));
+// The shell's English words, in the language the test sets.
+vi.mock('@/app/i18n/shellTranslations', async () => {
+  const { dictionaryText } = await import('@frontx-test-utils/dictionaryText');
+  const { default: en } = await import('@/app/i18n/en.json');
+  return { useShellText: () => dictionaryText(en, shellLanguage.value) };
+});
 // Which kits apply is a backend read; here nothing is known, so nothing is hidden.
 vi.mock('./useInstalledKits', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useInstalledKits')>()),
@@ -81,6 +87,7 @@ describe('Header (global top bar)', () => {
     overlayExtensions.value = [];
     screenExtensions.value = [peopleScreen];
     inboxEntry.value = { screen: undefined, count: null, open: vi.fn() };
+    shellLanguage.value = 'en';
   });
 
   afterEach(() => {
@@ -129,6 +136,16 @@ describe('Header (global top bar)', () => {
       // Renaming search-mfe renames this control; nothing here restates its name.
       expect(screen.getByLabelText('Search Constructor Studio')).toBeTruthy();
       expect(screen.queryByLabelText('Search')).toBeNull();
+    });
+
+    it("takes the extension's own word for the person's language", () => {
+      shellLanguage.value = 'ru';
+      overlayExtensions.value = [
+        { ...searchOverlay, presentation: { ...searchOverlay.presentation, label: 'Find', labels: { ru: 'Найти' } } },
+      ];
+      render(<Header />);
+      expect(screen.getByLabelText('Найти')).toBeTruthy();
+      expect(screen.queryByLabelText('Find')).toBeNull();
     });
 
     it('mounts the extension that claims /search into the overlay domain', async () => {

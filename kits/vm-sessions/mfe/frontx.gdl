@@ -1,0 +1,12 @@
+gdl_version = "1.5"
+
+mfe(
+    name = "@constructor-studio/vm-sessions-mfe",
+    version = "0.2.0-alpha.0",
+    requires = [],
+    screens = ["Virtual machines"],
+    mounts = ["/admin/virtual-machines"],
+    frontx = "0.2.0-alpha.15",
+    roles = [],
+    preview = ["/admin/virtual-machines"],
+)

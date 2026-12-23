@@ -161,8 +161,10 @@ export function toManifestConfig(item: KitMfeManifest, origin: string): MfeManif
     if (typeof extension.entry !== 'string' || !entryIds.has(extension.entry)) {
       throw new Error(`extension ${extension.id} names an entry the bundle does not have`);
     }
-    const presentation = isObject(extension.presentation) ? extension.presentation : {};
-    // Shown only where its own kit is installed, whatever the bundle says.
+    const presentation: Record<string, unknown> = isObject(extension.presentation) ? { ...extension.presentation } : {};
+    // Shown only where its own kit is installed, whatever the bundle says:
+    // reaching every organization (`everyOrganization`) is a built-in kit's.
+    delete presentation.everyOrganization;
     return { ...extension, presentation: { ...presentation, kit: item.kit_slug } };
   });
 

@@ -9,5 +9,37 @@
   "publisher": "Constructor Fabric",
   "levels": [
     "organization"
+  ],
+  "permissions": {
+    "reads": [
+      "GET /studio-gitea/v1/runners",
+      "GET /studio-gitea/v1/runner-settings",
+      "GET /studio-connector/v1/git-space-requests"
+    ],
+    "writes": [
+      "POST /studio-gitea/v1/runners",
+      "DELETE /studio-gitea/v1/runners",
+      "PUT /studio-gitea/v1/runner-settings",
+      "DELETE /studio-gitea/v1/runner-settings"
+    ]
+  },
+  "gears": [
+    {
+      "gear": "studio-gitea",
+      "routes": [
+        "POST /studio-gitea/v1/runners",
+        "DELETE /studio-gitea/v1/runners",
+        "PUT /studio-gitea/v1/runner-settings",
+        "DELETE /studio-gitea/v1/runner-settings"
+      ],
+      "mcp_tools": [
+        "ci_runner_status",
+        "ci_runner_provision",
+        "ci_runner_remove",
+        "ci_runner_settings",
+        "ci_runner_settings_set",
+        "ci_runner_settings_clear"
+      ]
+    }
   ]
 }

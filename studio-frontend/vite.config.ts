@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
+import { defineConfig, loadEnv, searchForWorkspaceRoot, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { federation } from '@module-federation/vite';
 import path from 'path';
@@ -125,6 +125,9 @@ export default defineConfig(({ command, mode }) => {
     server: {
       port: 5173,
       proxy: stand ? standProxy(stand) : undefined,
+      // The kits' shell modules (`kits/<slug>/shell`, beside this folder) are
+      // part of the shell's bundle (`main.tsx`): the dev server reads them too.
+      fs: { allow: [searchForWorkspaceRoot(__dirname), path.resolve(__dirname, '..', 'kits')] },
     },
     plugins: [
       react(),

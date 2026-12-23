@@ -13,18 +13,27 @@ import type {
   RepoActivityDto,
   SourceActivityListDto,
   SourceCloneStatusDto,
-} from '../api/artifactTypes';
-import type { DocumentDto, SpecsPerSourceListDto } from '../api/documentTypes';
+} from '@constructor-studio/mfe-shared/artifacts/types';
+import type { DocumentDto, SpecsPerSourceListDto } from '@constructor-studio/project-specs-shared/documents/types';
 import { repositoryHost } from './projectSources';
-import { canCancel, canRetry, inFlight, type RepoImportStatus } from './repoImport';
 import { lastSyncRuns, sourceSyncRun, type SourceSyncRun } from './sourceSyncRun';
-import { SYNCABLE_PROVIDERS, pathKey, repoNodeOf } from './syncRequest';
+import {
+  SYNCABLE_PROVIDERS,
+  canCancel,
+  canRetry,
+  inFlight,
+  pathKey,
+  repoNodeOf,
+  type RepoImportStatus,
+} from '@constructor-studio/mfe-shared/artifacts/sync';
 
 export type SourceLastSync =
   | { kind: 'synced'; at: string }
   | { kind: 'not_synced' }
   | { kind: 'not_connected' }
-  | { kind: 'unavailable'; provider: string };
+  | { kind: 'unavailable'; provider: string }
+  /** The repository sync is not here (`SourcesAnswers.syncAbsent`): the row says nothing of a sync. */
+  | { kind: 'absent' };
 
 export type SourceSync =
   | { kind: 'none' }
@@ -57,7 +66,9 @@ export const CLONE_ACTIONS = ['connect', 'reconnect', 'ask_admin', 'check_reposi
 export type CloneAction = (typeof CLONE_ACTIONS)[number];
 
 /** Who cloned: a desktop through Studio's Git remote, an IDE session's launch, or the server's sync of the shared checkout. */
-export type CloneChannel = 'desktop' | 'ide_session' | 'sync' | null;
+const channelLabels = ['clone_when_by_desktop', 'clone_when_by_ide_session', 'clone_when_by_sync'] as const;
+type ChannelOfLabel<T> = T extends `clone_when_by_${infer Channel}` ? Channel : never;
+export type CloneChannel = ChannelOfLabel<(typeof channelLabels)[number]> | null;
 
 /**
  * The last clone or fetch of a source (#1071). `unknown` when the clone
@@ -154,6 +165,11 @@ export interface SourcesAnswers {
   clones?: readonly SourceCloneStatusDto[] | null;
   /** The project's sync runs, newest first; `null` (or left out) when they could not be read. */
   runs?: readonly StudioRun[] | null;
+  /**
+   * The repository sync is not here: its kit does not apply, or its gear does
+   * not run. No source has a sync to show or to start.
+   */
+  syncAbsent?: boolean;
 }
 
 export interface SourcesFooter {
@@ -188,9 +204,11 @@ function activityOf(listed: RepoActivityDto | undefined, window: number): Source
 function lastSyncOf(
   node: ArtifactNodeDto | null,
   connected: boolean,
-  provider: string | null
+  provider: string | null,
+  syncAbsent: boolean
 ): SourceLastSync {
   if (!connected) return { kind: 'not_connected' };
+  if (syncAbsent) return { kind: 'absent' };
   if (provider !== null && !SYNCABLE_PROVIDERS.includes(provider)) {
     return { kind: 'unavailable', provider };
   }
@@ -233,7 +251,7 @@ function oneOf<T extends string>(known: readonly T[], value: string | null | und
 }
 
 function channelOf(by: string | null | undefined): CloneChannel {
-  return by === 'desktop' || by === 'ide_session' || by === 'sync' ? by : null;
+  return channelLabels.some((label) => label === `clone_when_by_${by}`) ? (by as CloneChannel) : null;
 }
 
 /**
@@ -289,7 +307,8 @@ export function buildSourceRows(answers: SourcesAnswers): SourcesTableRow[] {
   const specsByNode = new Map(answers.specs?.items.map((item) => [item.repo, item]));
   const activityByNode = new Map(answers.activity?.items.map((item) => [item.repo, item]));
   const lines = new Map(answers.lines.map((line) => [pathKey(line.repo), line]));
-  const runs = lastSyncRuns(answers.runs ?? []);
+  const syncAbsent = answers.syncAbsent === true;
+  const runs = lastSyncRuns(syncAbsent ? [] : (answers.runs ?? []));
 
   const rows: SourcesTableRow[] = [];
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-1
@@ -336,16 +355,14 @@ export function buildSourceRows(answers: SourcesAnswers): SourcesTableRow[] {
       activity,
       // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-8
       // Connections that could not be read say nothing about this one.
-      lastSync: lastSyncOf(node, connections === null || connection !== null, provider),
+      lastSync: lastSyncOf(node, connections === null || connection !== null, provider, syncAbsent),
       // @cpt-end:cpt-studiofrontend-algo-project-sources-rows:p2:inst-8
       // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-9
-      sync: syncOf(lines.get(pathKey(source.full_path))),
+      sync: syncAbsent ? NO_SYNC : syncOf(lines.get(pathKey(source.full_path))),
       // @cpt-end:cpt-studiofrontend-algo-project-sources-rows:p2:inst-9
-      syncRun: syncRunOf(
-        source.full_path,
-        runs.get(pathKey(source.full_path)),
-        lines.get(pathKey(source.full_path))
-      ),
+      syncRun: syncAbsent
+        ? null
+        : syncRunOf(source.full_path, runs.get(pathKey(source.full_path)), lines.get(pathKey(source.full_path))),
       clone: cloneOf(answers.clones, source),
     });
   }
@@ -410,8 +427,9 @@ export function sourcesFooter(
 
 /**
  * The repositories that could sync and never have — the prototype's "N never
- * synced" beside the sources. A source whose connection is gone or whose
- * provider cannot sync is not counted: Sync would not help it.
+ * synced" beside the sources. A source whose connection is gone, whose
+ * provider cannot sync, or that has no sync here is not counted: Sync would
+ * not help it.
  */
 export function neverSynced(rows: readonly SourcesTableRow[]): number {
   return rows.filter((row) => row.kind === 'repository' && row.lastSync.kind === 'not_synced').length;

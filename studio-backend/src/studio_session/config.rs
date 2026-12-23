@@ -255,10 +255,10 @@ pub struct StudioSessionConfig {
 
     /// Enable the IDE's backend-control bridge (ADR-0022): mint a per-session
     /// S2S control token, inject it into the container in the env the IDE
-    /// runtime names (`STUDIO_THEIA_S2S_TOKEN` for Theia), and let the bridge
-    /// gear discover the session's internal control endpoint. Default off; the
+    /// runtime names (its `control.token_env`), and let the bridge gear
+    /// discover the session's internal control endpoint. Default off; the
     /// IDE must also serve the control API for calls to succeed. Still read
-    /// as `theia_control_enabled`, its name before ADR-0080.
+    /// under its name before ADR-0080, `theia_control_enabled`.
     #[serde(default, alias = "theia_control_enabled")]
     pub ide_control_enabled: bool,
 
@@ -545,28 +545,27 @@ mod tests {
     }
 
     /// No IDE named is the default runtime's, and no image named is the
-    /// runtime's own: a deployment that only says `ide: vscode` gets the
-    /// VS Code image, and one that says nothing is today's Theia.
+    /// runtime's own: a deployment that only names its IDE gets that IDE's
+    /// image, and one that says nothing gets the default runtime's.
     #[test]
     fn the_image_is_the_configured_one_or_the_runtimes_own() {
+        use crate::ide_runtime::testing;
+
         let cfg = StudioSessionConfig::default();
-        let theia = crate::ide_runtime::resolve(cfg.ide.as_deref()).unwrap();
-        assert_eq!(
-            cfg.image_for(theia),
-            "ghcr.io/constructorfabric/studio-web/cf-studio-theia:edge"
-        );
+        let default = crate::ide_runtime::resolve(cfg.ide.as_deref()).unwrap();
+        assert_eq!(default.id, testing::DEFAULT);
+        assert_eq!(cfg.image_for(default), "example.test/fake-default:1");
+        let cfg = StudioSessionConfig {
+            ide: Some(testing::MINIMAL.to_owned()),
+            ..StudioSessionConfig::default()
+        };
+        let minimal = crate::ide_runtime::resolve(cfg.ide.as_deref()).unwrap();
+        assert_eq!(minimal.id, testing::MINIMAL);
+        assert_eq!(cfg.image_for(minimal), "example.test/fake-minimal:1");
         let cfg: StudioSessionConfig =
-            serde_json::from_value(serde_json::json!({ "ide": "vscode" })).unwrap();
-        let vscode = crate::ide_runtime::resolve(cfg.ide.as_deref()).unwrap();
-        assert_eq!(vscode.id, "vscode");
-        assert_eq!(
-            cfg.image_for(vscode),
-            "ghcr.io/constructorfabric/studio-web/cf-studio-vscode:edge"
-        );
-        let cfg: StudioSessionConfig =
-            serde_json::from_value(serde_json::json!({ "image": " cf-studio-theia:local " }))
+            serde_json::from_value(serde_json::json!({ "image": " example.test/own:local " }))
                 .unwrap();
-        assert_eq!(cfg.image_for(theia), "cf-studio-theia:local");
+        assert_eq!(cfg.image_for(default), "example.test/own:local");
     }
 
     /// The chart sizes a namespace quota from these four numbers, and shows the

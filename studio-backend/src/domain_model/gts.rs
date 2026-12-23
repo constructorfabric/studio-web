@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn the_catalog_reports_the_registered_chain_of_project_subtypes() {
         let project = node_type_id("project");
-        let subtype = format!("{project}cf.studio.kit_mna.project.v1~");
+        let subtype = format!("{project}cf.studio.kit_fx_deal.project.v1~");
         let doc = serde_json::json!({ "entities": [
             { "id": "project" },
             { "id": "deal-project", "extends": "project", "meta": { "gts": subtype } },
@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn a_chained_type_derives_from_its_parent_and_declares_its_fields() {
-        let sub = "gts.cf.studio.domain.project.v1~cf.studio.kit_mna.project.v1~";
+        let sub = "gts.cf.studio.domain.project.v1~cf.studio.kit_fx_deal.project.v1~";
         assert_eq!(
             parent_type_id(sub),
             Some("gts.cf.studio.domain.project.v1~")

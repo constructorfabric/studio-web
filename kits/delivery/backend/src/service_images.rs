@@ -7,7 +7,7 @@
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::{EnvironmentService, Refusal, Result, service_context};
+use super::{EnvironmentService, Refusal, Result};
 use crate::build;
 use crate::image_tasks::{self, ImageOp, Side};
 use crate::images::{
@@ -115,12 +115,13 @@ fn inside_project(repository: &str, slug: &str) -> String {
 }
 
 impl EnvironmentService {
-    /// The releases that run now in the organization.
-    async fn live(&self, org: Uuid) -> Result<Vec<Deployment>> {
-        let svc = service_context(org).map_err(internal)?;
+    /// The releases that run now in the organization, read on the core's
+    /// proof that the caller reaches it.
+    async fn live(&self, ctx: &SecurityContext, org: Uuid) -> Result<Vec<Deployment>> {
+        let organization = self.reach_org(ctx, org).await?;
         let (history, _) = self
             .store
-            .read::<DeploymentList>(&svc, org, DEPLOYMENTS_METADATA_TYPE)
+            .load::<DeploymentList>(&organization, org, DEPLOYMENTS_METADATA_TYPE)
             .await?;
         Ok(images::live_deployments(&history.items)
             .into_iter()
@@ -151,7 +152,7 @@ impl EnvironmentService {
             .images(org, project, filter, offset, limit)
             .await
             .map_err(internal)?;
-        let live = self.live(org).await?;
+        let live = self.live(ctx, org).await?;
         let next = (offset + (list.len() as u64) < total).then(|| (offset + limit).to_string());
         Ok((
             list.into_iter()
@@ -188,7 +189,7 @@ impl EnvironmentService {
 
     pub async fn image(&self, ctx: &SecurityContext, project: Uuid, id: Uuid) -> Result<Placed> {
         let (org, r) = self.own_image(ctx, project, id).await?;
-        let live = self.live(org).await?;
+        let live = self.live(ctx, org).await?;
         let runs = runs_in(&r, &live);
         Ok((r, runs))
     }
@@ -223,7 +224,7 @@ impl EnvironmentService {
                 format!("{} is pinned: unpin it first", r.reference()),
             ));
         }
-        let live = self.live(org).await?;
+        let live = self.live(ctx, org).await?;
         let runs = runs_in(&r, &live);
         if let Some(at) = runs.first() {
             return Err(Refusal::Conflict(
@@ -255,14 +256,23 @@ impl EnvironmentService {
             },
             digest: r.digest.clone(),
         };
-        self.enqueue_image(org, &op, &format!("delete:{}", r.id))
+        self.enqueue_image(ctx, org, &op, &format!("delete:{}", r.id))
             .await
     }
 
-    async fn enqueue_image(&self, org: Uuid, op: &ImageOp, key: &str) -> Result<Uuid> {
+    /// Queue an image run in the organization, on the core's proof that the
+    /// caller reaches it.
+    async fn enqueue_image(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        op: &ImageOp,
+        key: &str,
+    ) -> Result<Uuid> {
+        let organization = self.reach_org(ctx, org).await?;
         build::enqueue(
             &self.hub,
-            org,
+            &organization,
             image_tasks::TASK_TYPE,
             serde_json::to_value(op).map_err(anyhow::Error::from)?,
             &format!("images:{org}"),
@@ -355,7 +365,7 @@ impl EnvironmentService {
             record: Box::new(made.clone()),
         };
         let run = self
-            .enqueue_image(org, &op, &format!("promote:{}", r.id))
+            .enqueue_image(ctx, org, &op, &format!("promote:{}", r.id))
             .await?;
         Ok((run, made.id))
     }
@@ -447,7 +457,7 @@ impl EnvironmentService {
             record: Box::new(made.clone()),
         };
         let run = self
-            .enqueue_image(org, &op, &format!("import:{project}"))
+            .enqueue_image(ctx, org, &op, &format!("import:{project}"))
             .await?;
         Ok((run, made.id))
     }
@@ -514,21 +524,21 @@ impl EnvironmentService {
             .put_retention(org, id, policy, &by)
             .await
             .map_err(internal)?;
-        self.keep_sweeping_images(org).await;
+        self.keep_sweeping_images(ctx, org).await;
         self.retention(ctx, scope).await
     }
 
-    async fn keep_sweeping_images(&self, org: Uuid) {
+    async fn keep_sweeping_images(&self, ctx: &SecurityContext, org: Uuid) {
         let Ok(schedules) = self.hub.get::<dyn studio_kit_ports::tasks::Schedules>() else {
             tracing::warn!("studio-environments: no scheduler here; images are swept only by hand");
             return;
         };
-        let Ok(svc) = service_context(org) else {
+        let Ok(organization) = self.reach_org(ctx, org).await else {
             return;
         };
         if let Err(e) = schedules
             .ensure(
-                &svc,
+                &organization,
                 studio_kit_ports::tasks::ScheduleSpec {
                     name: format!("Sweep the images of {org} by their retention"),
                     task_type: image_tasks::SWEEP_TASK_TYPE,
@@ -546,11 +556,10 @@ impl EnvironmentService {
     /* ── an organization's registries ── */
 
     async fn org_environments(&self, ctx: &SecurityContext, org: Uuid) -> Result<Vec<Environment>> {
-        let svc = service_context(org).map_err(internal)?;
-        let _ = ctx;
+        let organization = self.reach_org(ctx, org).await?;
         Ok(self
             .store
-            .read::<crate::model::EnvironmentList>(&svc, org, ENVIRONMENTS_METADATA_TYPE)
+            .load::<crate::model::EnvironmentList>(&organization, org, ENVIRONMENTS_METADATA_TYPE)
             .await?
             .0
             .items)
@@ -627,7 +636,8 @@ impl EnvironmentService {
                 format!("no environment of the organization uses registry connection {connection}"),
             ));
         }
-        let svc = service_context(org).map_err(internal)?;
+        let organization = self.reach_org(ctx, org).await?;
+        let svc = self.gear(&organization, org).await?;
         let access = crate::deploy::registry_access(&self.hub, &svc, org, connection)
             .await
             .map_err(|e| {
@@ -701,7 +711,7 @@ impl EnvironmentService {
             Some(r) => r.images_on(org, &host).await.map_err(internal)?,
             None => Vec::new(),
         };
-        let live = self.live(org).await?;
+        let live = self.live(ctx, org).await?;
         Ok(catalog
             .versions(repository)
             .await
@@ -733,7 +743,7 @@ impl EnvironmentService {
             return Err(Refusal::Invalid(format!("'{digest}' is not a digest")));
         }
         let (_, host, _) = self.catalog(ctx, org, connection).await?;
-        let live = self.live(org).await?;
+        let live = self.live(ctx, org).await?;
         if let Some(d) = live.iter().find(|d| {
             d.images
                 .iter()
@@ -766,7 +776,7 @@ impl EnvironmentService {
             },
             digest: digest.to_owned(),
         };
-        self.enqueue_image(org, &op, &format!("delete:{repository}@{digest}"))
+        self.enqueue_image(ctx, org, &op, &format!("delete:{repository}@{digest}"))
             .await
     }
 
@@ -784,7 +794,7 @@ impl EnvironmentService {
             ),
             None => (Vec::new(), Vec::new()),
         };
-        let live = self.live(org).await?;
+        let live = self.live(ctx, org).await?;
         let running = |r: &ImageRecord| live.iter().any(|d| images::runs(r, d));
         let mut out = Vec::new();
         for path in &paths {
@@ -904,17 +914,11 @@ impl EnvironmentService {
             return Ok(());
         };
         let project: Uuid = p.project_id.parse()?;
-        let org = crate::org_scope::organization_of(
-            self.store.am().as_ref(),
-            &service_context(project)?,
-            project,
-        )
-        .await
-        .ok_or_else(|| anyhow::anyhow!("project {project} is in no organization"))?;
-        let svc = service_context(org)?;
+        // The reporting gear's proof of the project's organization.
+        let org = p.within.tenant();
         let envs = self
             .store
-            .read::<crate::model::EnvironmentList>(&svc, org, ENVIRONMENTS_METADATA_TYPE)
+            .load::<crate::model::EnvironmentList>(p.within, org, ENVIRONMENTS_METADATA_TYPE)
             .await?
             .0
             .items;

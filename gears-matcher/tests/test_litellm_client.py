@@ -44,7 +44,7 @@ def test_request_goes_to_the_gateway_with_its_default_model() -> None:
     client, seen = make()
     out = client.complete(system="s", user="u", schema={}, timeout_s=5.0)
     (request,) = seen
-    assert str(request.url) == "https://litellm.ext.constr.dev/v1/chat/completions"
+    assert str(request.url) == "https://litellm.example.com/v1/chat/completions"
     assert request.headers["authorization"] == f"Bearer {KEY}"
     body = json.loads(request.content)
     assert body["model"] == "glm-5.3-flash"

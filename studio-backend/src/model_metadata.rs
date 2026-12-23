@@ -89,16 +89,6 @@ const CLAIM_SKIPS: i64 = 8;
 /// Namespace for a document's object id: v5 of its metadata type.
 const DOC_NS: Uuid = Uuid::from_u128(0x6a1c_02e7_3b58_4f9d_8e41_c27b_95d0_3a16);
 
-/// `inner`, with `kinds` kept in the domain model when `storage` says so.
-pub fn wrap(
-    inner: Arc<dyn AccountManagementClient>,
-    hub: Arc<ClientHub>,
-    storage: MetadataStorage,
-    kinds: &'static [Kind],
-) -> Arc<dyn AccountManagementClient> {
-    build(inner, hub, storage, kinds)
-}
-
 fn build(
     inner: Arc<dyn AccountManagementClient>,
     hub: Arc<ClientHub>,
@@ -240,7 +230,7 @@ fn header_need() -> TypeNeed {
 /// The types `kinds` become, and the `tenant-document` every gear's
 /// document keeps its settings on: for the kits' claims test (their fields
 /// come from the records, so none are named here).
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 pub(crate) fn declared_types(kinds: &[Kind]) -> Vec<TypeNeed> {
     let mut out = vec![header_need()];
     for k in kinds {
@@ -1205,7 +1195,35 @@ pub fn client_for(
     }
     let client = build(am, ctx.client_hub(), storage, kinds);
     crate::model_sweep::register(client.clone());
+    if let Ok(mut kept) = kept_clients().lock() {
+        for kind in kinds {
+            kept.insert(kind.type_id, client.clone());
+        }
+    }
     client
+}
+
+/// The client each document type is kept with, by type id, as
+/// [`client_for`] made it for the gear keeping it.
+fn kept_clients() -> &'static Mutex<std::collections::HashMap<&'static str, Arc<ModelMetadata>>> {
+    static KEPT: std::sync::OnceLock<
+        Mutex<std::collections::HashMap<&'static str, Arc<ModelMetadata>>>,
+    > = std::sync::OnceLock::new();
+    KEPT.get_or_init(Mutex::default)
+}
+
+/// The client documents of `type_id` are kept with, where a gear keeping
+/// them asked for one ([`client_for`]): what the kits' records port
+/// (`organizations::kit_records`) reads and writes a kit gear's document
+/// through, so it lands where the gear's own reads find it -- the model, or
+/// account-management's row, as the gear's `storage.metadata` says. `None`
+/// for a type no gear keeps that way.
+pub fn kept_client(type_id: &str) -> Option<Arc<dyn AccountManagementClient>> {
+    kept_clients()
+        .lock()
+        .ok()?
+        .get(type_id)
+        .map(|c| Arc::clone(c) as Arc<dyn AccountManagementClient>)
 }
 
 // What a kit's gear gets from the records port (`records::client_for`): the
@@ -1215,8 +1233,8 @@ inventory::submit! {
 }
 
 /// The documents kits' gears keep in the model (`records::ModelKinds`), for
-/// the claims and snapshot tests.
-#[cfg(test)]
+/// the claims and snapshot tests (`domain_model::gear_declared_types`).
+#[cfg(feature = "assembly-tests")]
 pub(crate) fn kit_kinds() -> Vec<&'static [Kind]> {
     studio_kit_ports::records::model_kinds()
         .map(|k| k.kinds)
@@ -1243,28 +1261,9 @@ impl crate::model_sweep::TenantMover for ModelMetadata {
     }
 }
 
-/// Whether `gear` keeps `kind` of its data in the domain model: its
-/// `storage.<kind>` setting, `model` unless it names another store.
-pub fn keeps_in_model(ctx: &toolkit::GearCtx, gear: &str, kind: &str) -> bool {
-    let store = ctx
-        .config_or_default::<AnyStorage>()
-        .ok()
-        .and_then(|c| {
-            c.storage
-                .get(kind)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "model".to_owned());
-    crate::data_places::note(gear, kind, &store);
-    store == "model"
-}
-
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-struct AnyStorage {
-    storage: Map<String, Value>,
-}
+// Whether a gear keeps a kind of its data in the domain model is the
+// records port's `keeps_in_model` (`studio_kit_ports::records`), which notes
+// it with `data_places` as this module did.
 
 /// The gear's `storage.metadata` setting.
 pub fn storage_of(ctx: &toolkit::GearCtx) -> MetadataStorage {

@@ -42,32 +42,15 @@ impl ProjectsOf for TenantTreeProjects {
     }
 }
 
-/// The Overview port (ADR-0079 §4): what a kit's gear registers to put a
-/// block on an organization's Overview, and what it is given to compute it.
-pub use super::blocks::*;
-/// The project creation port (ADR-0079 §4): the steps and configuration
-/// fields a kit's gear registers for a new project.
-pub use super::creation_port::{
-    CreationField, CreationFieldSource, CreationStep, CreationStepRun, StepDone,
-};
-/// Which parts of a project's status and delivery path a kit owns (ADR-0079
-/// §4): what a kit's gear registers so the core names no kit.
-pub use super::kit_parts::{
-    PathStage, ProjectKitParts, ProjectPathOwner, path_on, stage as path_stage,
-};
-pub use super::project_create::{
-    MadeRepo, Plan, StepError, retry as creation_retry, service_ctx as creation_service_ctx,
-};
-/// The rollup counts port (ADR-0079 §4): what a kit's gear publishes on the
-/// ClientHub to fill a project's row in the portfolio and the projects table.
-pub use super::rollup_port::{
-    ArtifactCounter, DocumentCounter, LastEvent, ProjectDocumentCounts, PullCounts,
-    RowSignalSource, RowSignals, SpecSummary,
-};
-/// How many days a project's activity counts look back.
-pub use super::rollups::ACTIVITY_DAYS;
+/// Whether this deployment draws a project's path at all (ADR-0079 §5), and
+/// the steps of it the kits linked into this build declare: what a project
+/// type's next step may be done by (`kit_registry/manifest.rs`).
+pub use super::kit_parts::{path_on, steps as path_steps};
 /// The project status port (ADR-0079 §4): what a kit's gear registers to
 /// say its facts about a project's status and delivery path.
-pub use super::status::{BuildFacts, FindingFacts, ModelFacts, Pull};
+pub use super::status::{BuildFacts, Pull};
 pub use super::status_port::{StatusContributor, StatusPart, StatusSource};
-pub use super::status_read::{build_facts, deploys, product_record_facts, spec_queues};
+pub use super::status_read::{build_facts, deploys};
+// The rollup counts port (ADR-0079 §4), what a kit's gear publishes on the
+// ClientHub to fill a project's row in the portfolio and the projects table,
+// is `studio_kit_ports::rollups`, which the kits' crates name.

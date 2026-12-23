@@ -1,0 +1,28 @@
+# The Specs (project-specs) kit's gears in Studio's `oidc` profile
+# (studio-backend/config/oidc.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # Wrapper over the external spec-quality detector service (bloat / purpose /
+  # leak / traceability). Its address comes from STUDIO_SPEC_QUALITY_BASE_URL
+  # and its OWN bearer secret from STUDIO_SPEC_QUALITY_API_KEY, which never
+  # reaches the browser. Either unset = the detectors are off: the backend
+  # logs so and still boots, and analysis calls 500 with a clear message.
+  studio-spec-quality:
+    config:
+      base_url: "${STUDIO_SPEC_QUALITY_BASE_URL:-}"
+      api_key_env: "STUDIO_SPEC_QUALITY_API_KEY"
+
+  studio-documents:
+    database:
+      server: "pg_main"
+      dbname: "studio_documents"
+    config:
+      # Where each kind of this gear's data is kept (ADR-0066): `model` as
+      # domain objects in the graph, read through POST /query; `tables` in
+      # this database. Rows of a kind switched to `model` move on first read.
+      storage:
+        process: "model"
+        reviews: "model"
+        documents: "model"

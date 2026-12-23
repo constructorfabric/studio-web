@@ -64,3 +64,14 @@ pub fn entry(registry: &str, gear: &str, on_refusal: &str, schema: Value) -> Val
         "schema": schema,
     })
 }
+
+/// A type a kit's gear names but the deployment profile declares, rather
+/// than a schema the gear registers: the core lists it with the types the
+/// profile must declare. Moved from the core's `gts_inventory` (which
+/// re-exports it), #1201.
+pub struct ProfileDeclaredType {
+    pub gear: &'static str,
+    pub type_id: &'static str,
+}
+
+inventory::collect!(ProfileDeclaredType);

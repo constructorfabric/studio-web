@@ -208,9 +208,11 @@ The backend binary stays as it is; three blocks of its config change, behind
 a profile flag:
 
 - `grpc-hub.listen_addr`: a TCP address on the pod network, plus the
-  platform-plane `internal_auth` block (`kube` on Dev/Test, `shared_secret`
-  on the stand). Without enforcement any peer can register any name (§2).
-- `service-discovery`: `platform_namespaces` = Studio's namespace;
+  platform-plane `internal_auth` block (`kube`, wherever a kit gear runs:
+  ADR-0077 Amendment 3). Without enforcement any peer can register any name
+  (§2).
+- `service-discovery`: `platform_namespaces` = Studio's namespace and the
+  kits' (`<studio>-kits`);
   `trusted_registrars` empty, so a gear registers only under its own name.
 - `api-gateway.gateway_proxy`: `enabled`, `directory_endpoint`,
   `sync_interval_secs` (5).
@@ -218,6 +220,23 @@ a profile flag:
 Whether the in-process gears keep using the Unix socket while the TCP
 listener serves the remote ones is a pilot check (the toolkit has one
 `listen_addr`).
+
+> Built by studio-kits §3.23 step 2 (2026-12-21), off everywhere. The flag
+> is `--overlay kit-gears`, which lays `studio-backend/config/overlays/kit-gears.yaml`
+> over the profile; the chart sets it with `backend.kitGears.enabled`
+> (`deploy/README.md`). Every platform-plane peer is a `kube` identity,
+> on Dev and Test alike (ADR-0077 Amendment 3); there is no `shared_secret`
+> setting. `platform_namespaces` are Studio's namespace and `<studio>-kits`
+> (Amendment 2, decision 8). The backend refuses to start with grpc-hub on
+> TCP unless that auth is enforced and the namespaces are named
+> (`src/kit_gears_host.rs`), and `GET /studio-kits/v1/kit-gears` (MCP
+> `kit_gears`) answers whether the host is on and which kit gears the
+> directory holds. The pilot check is settled: in-process gears never dial
+> grpc-hub (the ClientHub and the in-process directory client serve them),
+> so one TCP `listen_addr` serves the remote gears and nothing in process
+> moves to TCP except the gateway proxy's poll of the directory. The `kube`
+> provider needs grpc-hub's and api-gateway's `k8s-auth` feature, which
+> Studio's build does not enable yet (studio-kits §3.23 step 2).
 
 ### 6.3 The manifest
 
@@ -311,7 +330,9 @@ sequenceDiagram
   `kubernetes` driver (a Helm release, on Dev/Test into a namespace of its own,
   `<studio>-kits`, outside GitOps) and an `external` driver for the stand
   (Studio records the desired digest; the compose script reads it and starts
-  the container). Studio never runs compose.
+  the container). Studio never runs compose. Amendment 3 puts the pilot on
+  Dev: `kubernetes` comes first, and `external` is deferred, dropped unless a
+  future stand needs it.
 - **Rollback**: a gear's migrations are expand-only within a kit minor; a
   rollback across minors is refused (`KIT_ROLLBACK_ACROSS_MIGRATION`).
 - **Health and logs**: the run shows in Background work (studio-tasks);
@@ -351,11 +372,19 @@ sequenceDiagram
   pilot and Constructor's kits this is accepted as trust in the publisher. A
   **kit egress check** in Studio closes it before any other publisher: every
   call from a kit gear carries its platform-plane identity (its SA token, in
-  the header the toolkit uses for it, `x-toolkit-internal-token`; the gear's
-  HTTP client is set to send it on tenant calls too); a middleware on
-  Studio's own routes maps that identity to the kit and refuses any route the
-  kit's `permissions` do not list. The same check is what wasm host
-  functions will go through (§8).
+  Studio's header `x-studio-kit-gear-token`, which the ports crate's remote
+  client sends on every call); a middleware on Studio's own routes maps that
+  identity to the kit and refuses any route the kit's `permissions` do not
+  list. The same check is what wasm host functions will go through (§8).
+  *Not the toolkit's header:* `x-toolkit-internal-token` beside a bearer is
+  refused by api-gateway 0.7.7 and the toolkit's HTTP middleware 0.3.9
+  (`MIXED_CREDENTIALS`, one plane per request), and a tenant call needs the
+  person's token (ADR-0077 Amendment 4).
+- **Proofs out of process.** The kit-runtime port's remote side
+  (`studio_kit_ports::remote`) makes a `Reached` only from Studio's answer
+  that the caller reaches the tenant, and every call it makes sends ids and
+  the caller's token, which Studio's routes check again
+  (`/studio-kits/v1/kit-runtime/…`; ADR-0077 Amendment 4).
 - **No background identity.** The gear can only act as a caller. Scheduled
   work for a kit gear goes through studio-tasks, which calls the gear's route
   as the service identity Studio already uses per organization; the gear does
@@ -447,6 +476,11 @@ compiled once per digest and cached; an upgrade swaps the digest.
 > image built by the kit's CI and pulled from ghcr by digest, deployed by the
 > `external` driver; the steps are studio-kits §3.23. Items 2 and 4 below are
 > replaced accordingly.
+>
+> Updated by ADR-0077 Amendment 3: the local stand is retired, so the pilot
+> runs on Dev, deployed by the `kubernetes` driver into `<studio>-kits` with
+> a `kube` identity, after the kit egress check has merged. Item 3 and the
+> stand in the exit criteria below read as Dev.
 
 Project lifecycle's phase function is the candidate: it is the code
 studio-kits compiled in "until kit functions run" (`phase.rs`), it is small
@@ -509,6 +543,7 @@ these pass.
    platform for joined gears; per organization only through §7.
 3. ~~**The person's token in a kit gear.**~~ Accepted on the stand for the
    pilot only; the egress check merges before Dev/Test (ADR-0077 Amendment 2).
+   The check first, before any kit gear runs (Amendment 3).
 4. ~~**Where platform kit gear images live.**~~ ghcr (ADR-0077 Amendment 2).
 5. **WebAssembly**: keep ADR-0068 §9 as written but after the pilot, or drop
    it in favour of agent functions plus §7.

@@ -75,7 +75,8 @@ function syncItemOf(row: SourceRow, connectionsRead: boolean): SourceMenuItem {
 
 export function sourceRowMenu(row: SourceRow, connectionsRead: boolean): SourceMenuItem[] {
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-1
-  const items: SourceMenuItem[] = [syncItemOf(row, connectionsRead)];
+  // With no sync here there is nothing to start or cancel: no sync item at all.
+  const items: SourceMenuItem[] = row.lastSync.kind === 'absent' ? [] : [syncItemOf(row, connectionsRead)];
   // @cpt-end:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-1
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-8
   items.push({ kind: 'open_specs' });
@@ -95,6 +96,8 @@ export function sourceRowMenu(row: SourceRow, connectionsRead: boolean): SourceM
   // @cpt-end:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-11
 }
 
-export function uploadsRowMenu(): SourceMenuItem[] {
-  return [{ kind: 'open_uploads' }, { kind: 'disconnect', disabled: true }];
+/** The Uploaded files row's menu; Open uploaded documents only where a tab lists them. */
+export function uploadsRowMenu(canOpen: boolean): SourceMenuItem[] {
+  const disconnect: SourceMenuItem = { kind: 'disconnect', disabled: true };
+  return canOpen ? [{ kind: 'open_uploads' }, disconnect] : [disconnect];
 }

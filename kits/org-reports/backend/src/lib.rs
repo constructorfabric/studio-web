@@ -20,6 +20,15 @@
 //! the plan file through a connection, the people directory, the tasks and
 //! schedules, the claimed-route check and the GTS inventory.
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 pub mod definition;
 mod github;
 pub mod gts;
@@ -36,10 +45,17 @@ pub mod source;
 mod store;
 pub mod xlsx;
 
-/// Every type this gear declares in the model, for the core's kits' claims
-/// test and its declared-types snapshot.
-pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
+/// Every type this gear declares in the model.
+fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     vec![store::ModelStore::need()]
+}
+
+// For the core's kits' claims test and its declared-types snapshot.
+inventory::submit! {
+    studio_kit_ports::objects::DeclaredTypes {
+        gear: "studio-reports",
+        types: declared_types,
+    }
 }
 
 use std::sync::Arc;
@@ -159,13 +175,10 @@ impl RestApiCapability for StudioReportsGear {
             Arc::clone(&hub),
         )))?;
         let _ = self.service.set(Arc::clone(&service));
-        // Who reaches an organization: the tenant read as the caller through
-        // account-management, the guard documents, kits and sessions already
-        // put in front of a tenant a request names.
-        let access = Arc::new(org_scope::TenantMembership::new(
-            hub.get::<dyn account_management_sdk::AccountManagementClient>()?,
-        ));
-        let router = rest::register_routes(router, openapi, service, Arc::clone(&hub), access);
+        // Who reaches an organization: the core's check, the tenant read as
+        // the caller, the guard documents, kits and sessions already put in
+        // front of a tenant a request names.
+        let router = rest::register_routes(router, openapi, service, Arc::clone(&hub));
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
         let claims = hub.get::<dyn claims::RouteClaims>()?;
@@ -173,6 +186,17 @@ impl RestApiCapability for StudioReportsGear {
             claims.with_claimed_routes(router, "studio-reports"),
         ))
     }
+}
+
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
 }
 
 /// A security context for tests, in one organization.
@@ -196,3 +220,43 @@ inventory::submit! {
     }
 }
 inventory::submit! { composition::ApiDomain("studio-reports") }
+
+/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with the kit, held here, beside their
+/// registrations, rather than in a list of every kit's in the core.
+#[cfg(test)]
+mod kit_gears_tests {
+    #[test]
+    fn the_crate_registers_its_kit_gears() {
+        let mut registered: Vec<(&str, &str)> =
+            inventory::iter::<studio_kit_ports::composition::KitGear>
+                .into_iter()
+                .map(|g| (g.gear, g.kit))
+                .collect();
+        registered.sort_unstable();
+        assert_eq!(registered, [("studio-reports", "org-reports")]);
+    }
+}
+
+/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
+/// and tools its gears' claims name.
+#[cfg(test)]
+mod adr_claims_tests {
+    #[test]
+    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
+        let kit: serde_json::Value =
+            serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
+        let claimed = |key: &str| -> Vec<String> {
+            kit["gears"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g[key].as_array().into_iter().flatten())
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        let types = claimed("types");
+        let t = "report-source";
+        assert!(types.iter().any(|x| x == t), "the type `{t}`: {types:?}");
+    }
+}

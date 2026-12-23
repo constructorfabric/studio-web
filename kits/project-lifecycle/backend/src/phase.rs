@@ -18,6 +18,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use studio_kit_ports::project::ProjectPhases;
+use studio_kit_ports::reach::Reached;
 use studio_kit_ports::runtime::{KitObjects, KitScope, Refusal};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -250,17 +251,16 @@ impl ProjectLifecycle {
         self.project_phase(ctx, project).await
     }
 
-    /// Every project of the organization `org` with a phase:
+    /// Every project of the organization `reached` reached with a phase:
     /// `(project id, phase, owner, since)`. Empty where Project lifecycle
-    /// does not apply. The caller has been shown to reach `org`.
+    /// does not apply. The core's proof says the caller reaches it.
     pub async fn project_phases(
         &self,
-        ctx: &SecurityContext,
-        org: Uuid,
+        reached: &Reached,
     ) -> Result<(bool, Vec<(String, String, Option<String>, Option<String>)>), Refusal> {
         let Some(rows) = self
             .objects
-            .projects_where(ctx, org, SLUG, FIELD, &lifecycle().states)
+            .projects_where(reached, SLUG, FIELD, &lifecycle().states)
             .await?
         else {
             return Ok((false, Vec::new()));
@@ -289,13 +289,9 @@ fn now_rfc3339() -> anyhow::Result<String> {
 /// Every project's phase, for the rows of studio-organizations' rollups.
 #[async_trait]
 impl ProjectPhases for ProjectLifecycle {
-    async fn phases_in(
-        &self,
-        ctx: &SecurityContext,
-        org: Uuid,
-    ) -> anyhow::Result<Option<HashMap<Uuid, String>>> {
+    async fn phases_in(&self, reached: &Reached) -> anyhow::Result<Option<HashMap<Uuid, String>>> {
         let (installed, rows) = self
-            .project_phases(ctx, org)
+            .project_phases(reached)
             .await
             .map_err(|refusal| anyhow::anyhow!("the phases could not be read: {refusal:?}"))?;
         Ok(installed.then(|| {

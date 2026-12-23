@@ -1,12 +1,11 @@
-# The Dependency map kit's backend: the studio-dependency-map gear (issue #1220).
+# The Dependency map kit's backend: the studio-dependency-map gear (issue
+# #1220).
 #
 # A crate of its own, as Vendor code's and Spec graph's are: it depends on the
 # kits' ports (`studio-kit-ports`) and on external crates only, never on
 # cf-studio-backend, so it can move to the kit's own repository. Until then the
-# Studio backend links it by path (studio-backend/Cargo.toml,
-# src/registered_gears.rs) and its Cargo.lock records every version this crate
-# resolves to. A path dependency that is not a workspace member gets no
-# dev-dependencies resolved, so what its tests use is a dependency here.
+# Studio backend links it by path (studio-backend/assembly/Cargo.toml) and its
+# Cargo.lock records every version this crate resolves to.
 [package]
 name = "dependency-map-kit"
 description = "Constructor Studio Dependency map kit: a project's map read from its own repositories and documents"
@@ -14,6 +13,8 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "dependency_map_kit"

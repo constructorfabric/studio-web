@@ -10,37 +10,63 @@
 //! `docs/theia-bridge-contract-v1.md`.
 //!
 //! The IDE kit's crate (`kits/ide/backend/`, ADR-0079 §7, #1201): it names
-//! the core only through `studio_kit_ports`. The gear's code is compiled with
-//! the `bridge` feature (the core's `theia-bridge`); the kit's registrations
-//! below always are.
+//! the core only through `studio_kit_ports`. It owns the features
+//! `theia-bridge` and `theia-event-broker`, which the Studio backend forwards
+//! under the same names. The gear's code is compiled with `theia-bridge`; the
+//! IDE runtimes a session runs (`runtimes`, ADR-0080) and the kit's
+//! registrations below always are.
 
-#[cfg(feature = "bridge")]
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
+// Its gears' sections in the deployment profiles Studio ships, which name no
+// kit (`kits/<slug>/config/<profile>.yaml`), laid under the profile when the
+// backend loads it (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "ide",
+        profiles: &[
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+        ],
+    }
+}
+
+#[cfg(feature = "theia-bridge")]
 pub mod commands;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod config;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod control_client;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod discovery;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod gear;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod ide_bridge;
-#[cfg(feature = "bridge")]
+pub mod kinds;
+#[cfg(feature = "theia-bridge")]
 pub mod mcp;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod rest;
-#[cfg(feature = "bridge")]
+mod runtimes;
+#[cfg(feature = "theia-bridge")]
 pub mod sdk;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod service;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod sink;
 
 // The coding agent in a project's IDE session, for an agent outside Studio
 // (ADR-0082). Only where the bridge is linked: there is no agent to reach
 // without it.
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 inventory::submit! {
     studio_kit_ports::mcp::ToolSet {
         gear: "studio-theia",
@@ -48,6 +74,18 @@ inventory::submit! {
         tools: mcp::tools,
     }
 }
+
+// studio-theia registers the core's IDE bridge when it is wired, and the core
+// asks whether a gear that does is linked before it looks on the hub.
+#[cfg(feature = "theia-bridge")]
+inventory::submit! { studio_kit_ports::ide::IdeBridgeGear { gear: "studio-theia" } }
+
+// The features this crate was built with, as the build's description lists
+// them (`theia-bridge`, `theia-event-broker`).
+#[cfg(feature = "theia-bridge")]
+inventory::submit! { studio_kit_ports::composition::LinkedFeature("theia-bridge") }
+#[cfg(feature = "theia-event-broker")]
+inventory::submit! { studio_kit_ports::composition::LinkedFeature("theia-event-broker") }
 
 // The kit this gear belongs to, and the API domain it serves: which kits
 // start is the deployment's choice (`studio_kit_ports::composition`, ADR-0079
@@ -69,5 +107,23 @@ inventory::submit! {
         signals: &[],
         stages: &[],
         opens: &[("threads-me", "ide")],
+        words: None,
+    }
+}
+
+/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with the kit, held here, beside their
+/// registrations, rather than in a list of every kit's in the core.
+#[cfg(test)]
+mod kit_gears_tests {
+    #[test]
+    fn the_crate_registers_its_kit_gears() {
+        let mut registered: Vec<(&str, &str)> =
+            inventory::iter::<studio_kit_ports::composition::KitGear>
+                .into_iter()
+                .map(|g| (g.gear, g.kit))
+                .collect();
+        registered.sort_unstable();
+        assert_eq!(registered, [("studio-theia", "ide")]);
     }
 }

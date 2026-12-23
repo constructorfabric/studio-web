@@ -58,8 +58,11 @@ answer's `checks`. A missing one does not fail the test.
 | `GET /deployments/{deployment_id}/status` | member | the release's workloads and ingress hosts, read from the cluster now |
 
 "Admin" is an organization owner, a platform administrator, or on the roles
-model whoever holds `environment.manage` (`access_config::PRIVILEGES`), asked
-of studio-user through `OrgAuthority`.
+model whoever holds `environment.manage`, asked of studio-user through
+`OrgAuthority`. The kit declares the privilege (`studio_kit_ports::access::Privilege`,
+in `service.rs`), so the core offers it and seeds the admin role with it while
+the kit is on, and registers it as the one that chooses the organization's CI
+(`studio_kit_ports::org::CiPrivilege`).
 
 ## In the assembly
 

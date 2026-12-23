@@ -10,6 +10,11 @@
 //! by the default name, compared without case, among the workspaces no other
 //! vendor marked; accepting into it marks it.
 //!
+//! A workspace this gear makes takes an id derived from the company, the
+//! vendor and the name ([`workspace_id`]), so two accepts that make it at
+//! once make one: account-management keeps one tenant per id, and the later
+//! accept finds the earlier one's.
+//!
 //! The workspaces are read and made through account-management as the
 //! caller, an owner of the company (the platform's tenants, as the portal
 //! makes a workspace); the mark is kept through the kits' records port, as
@@ -17,7 +22,7 @@
 
 use std::sync::Arc;
 
-use account_management_sdk::{AccountManagementClient, CreateTenantRequest};
+use account_management_sdk::{AccountManagementClient, CreateTenantRequest, TenantStatus};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use toolkit_canonical_errors::CanonicalError;
@@ -50,6 +55,24 @@ pub fn default_name(vendor: &str) -> String {
 /// Whether two workspace names are the same name: trimmed, without case.
 pub fn same_name(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// How many ids a workspace of one name is tried under: the next follows
+/// one the company deleted, or one another vendor's mark took.
+pub const WORKSPACE_IDS: u32 = 8;
+
+/// The id of the `n`th workspace this gear makes for `vendor`'s projects in
+/// `company` under `name` (the [`same_name`] of it): derived, so asking for
+/// it again is the same workspace.
+pub fn workspace_id(company: Uuid, vendor: Uuid, name: &str, n: u32) -> Uuid {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_URL,
+        format!(
+            "studio:vendor-code:workspace:{company}:{vendor}:{n}:{}",
+            name.trim().to_lowercase()
+        )
+        .as_bytes(),
+    )
 }
 
 /// How the workspace the project goes to was found.
@@ -133,6 +156,20 @@ pub struct WorkspacePlan {
     pub workspaces: Vec<CompanyWorkspace>,
 }
 
+/// What making a workspace under its id came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Made {
+    /// Made now.
+    Created,
+    /// The id is a workspace of the company already, named so now: an
+    /// earlier accept made it.
+    Exists(String),
+    /// The id was a workspace the company deleted.
+    Deleted,
+    /// Another accept is making it now.
+    Making,
+}
+
 /// A company's workspaces as this gear reaches them. Filled over
 /// account-management (`AmWorkspaces`), or a test's double.
 #[async_trait]
@@ -140,20 +177,22 @@ pub trait CompanyWorkspaces: Send + Sync {
     /// The organization's workspaces, by id and name, as `ctx` reads them.
     async fn list(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Vec<(Uuid, String)>>;
 
-    /// A new workspace of `org` named `name`, made as `ctx`. `Err` with
-    /// account-management's refusal.
+    /// Workspace `id` of `org` named `name`, made as `ctx`, or what holds
+    /// the id when it is taken. `Err` with account-management's refusal.
     async fn create(
         &self,
         ctx: &SecurityContext,
         org: Uuid,
+        id: Uuid,
         name: &str,
-    ) -> Result<Uuid, CanonicalError>;
+    ) -> Result<Made, CanonicalError>;
 }
 
 /// [`CompanyWorkspaces`] over the platform's account-management.
 pub struct AmWorkspaces(pub Arc<dyn AccountManagementClient>);
 
-/// A tree with more pages of workspaces than this is not read further.
+/// A tree with more pages of workspaces than this is not read: the listing
+/// fails rather than answer part of it as all.
 const MAX_PAGES: usize = 50;
 
 #[async_trait]
@@ -174,25 +213,38 @@ impl CompanyWorkspaces for AmWorkspaces {
                     .map(|t| (t.id.0, t.name)),
             );
             let Some(next) = page.page_info.next_cursor else {
-                break;
+                return Ok(out);
             };
             let cursor = CursorV1::decode(&next)
                 .map_err(|e| anyhow::anyhow!("an undecodable cursor of workspaces: {e}"))?;
             query = ODataQuery::default().with_cursor(cursor);
         }
-        Ok(out)
+        Err(anyhow::anyhow!(
+            "the organization's workspaces run past {MAX_PAGES} pages; not read further"
+        ))
     }
 
     async fn create(
         &self,
         ctx: &SecurityContext,
         org: Uuid,
+        id: Uuid,
         name: &str,
-    ) -> Result<Uuid, CanonicalError> {
-        let id = Uuid::new_v4();
+    ) -> Result<Made, CanonicalError> {
         let request =
             CreateTenantRequest::new(id, org, name, gts::GtsTypeId::new(WORKSPACE_TENANT_TYPE));
-        self.0.create_tenant(ctx, request).await.map(|t| t.id.0)
+        match self.0.create_tenant(ctx, request).await {
+            Ok(_) => Ok(Made::Created),
+            // The id is taken: what holds it. A tenant account-management
+            // is still provisioning reads as not found.
+            Err(CanonicalError::AlreadyExists { .. }) => match self.0.get_tenant(ctx, id).await {
+                Ok(t) if t.status == TenantStatus::Deleted => Ok(Made::Deleted),
+                Ok(t) => Ok(Made::Exists(t.name)),
+                Err(CanonicalError::NotFound { .. }) => Ok(Made::Making),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        }
     }
 }
 
@@ -213,6 +265,23 @@ mod tests {
         assert_eq!(default_name(" Acme "), "Acme — projects");
         assert!(same_name("ACME — Projects ", "acme — projects"));
         assert!(!same_name("Acme projects", "Acme — projects"));
+    }
+
+    #[test]
+    fn a_workspace_s_id_is_derived_from_the_company_the_vendor_and_the_name() {
+        let (company, vendor) = (Uuid::from_u128(1), Uuid::from_u128(7));
+        let id = workspace_id(company, vendor, "Acme — projects", 0);
+        assert_eq!(id, workspace_id(company, vendor, " ACME — Projects ", 0));
+        assert_ne!(id, workspace_id(company, vendor, "Acme — projects", 1));
+        assert_ne!(
+            id,
+            workspace_id(company, Uuid::from_u128(8), "Acme — projects", 0)
+        );
+        assert_ne!(
+            id,
+            workspace_id(Uuid::from_u128(2), vendor, "Acme — projects", 0)
+        );
+        assert_ne!(id, workspace_id(company, vendor, "Acme work", 0));
     }
 
     #[test]

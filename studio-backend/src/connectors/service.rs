@@ -126,34 +126,9 @@ pub struct Connection {
     pub options: BTreeMap<String, String>,
 }
 
-/// A gear repository as the server clones it (ADR-0046).
-#[derive(Clone)]
-pub struct GearRepositorySource {
-    pub connection_id: Uuid,
-    /// The root's name for the engine and `product.gdl`.
-    pub source_id: String,
-    /// `owner/repo`.
-    pub repo: String,
-    /// The clone URL.
-    pub url: String,
-    /// Blank: the repository's default branch.
-    pub git_ref: String,
-    pub username: String,
-    /// Empty for a public repository. Never logged or returned.
-    pub token: String,
-    /// Where "Create a gear" writes in this tenant (ADR-0046 phase 3).
-    pub create_target: bool,
-}
-
-impl std::fmt::Debug for GearRepositorySource {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GearRepositorySource")
-            .field("source_id", &self.source_id)
-            .field("url", &self.url)
-            .field("git_ref", &self.git_ref)
-            .finish_non_exhaustive()
-    }
-}
+/// A gear repository as the server clones it (ADR-0046): the repository
+/// port's (`studio_kit_ports::repositories`), re-exported where it was.
+pub use studio_kit_ports::repositories::GearRepositorySource;
 
 /// One request to add a connection.
 ///
@@ -1918,7 +1893,7 @@ impl ConnectorService {
     }
 
     /// The project's source named by its checkout directory.
-    async fn project_source(
+    pub(super) async fn project_source(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
@@ -1939,7 +1914,7 @@ impl ConnectorService {
 
     /// The driver and credentials of a source's connection, found from the
     /// project.
-    async fn source_connection(
+    pub(super) async fn source_connection(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
@@ -2331,6 +2306,46 @@ impl ConnectorService {
     }
 
     /// The connections the platform's root holds itself.
+    /// The gear repositories the platform's root holds, read as the
+    /// platform ([`Self::gear_repositories`] in the root): the corpus a
+    /// kit's engine starts every catalogue from
+    /// (`studio_kit_ports::repositories::Repositories::platform_gear_repositories`).
+    pub(crate) async fn platform_gear_repositories(
+        &self,
+    ) -> anyhow::Result<Vec<GearRepositorySource>> {
+        self.gear_repositories(&platform_context()?, PLATFORM_ROOT_TENANT)
+            .await
+    }
+
+    /// One of the platform's gear repositories, `connection_id`'s, opened as
+    /// the platform to contribute to it
+    /// (`Repositories::open_platform_gear_repository`): that repository and
+    /// no other. Whether the caller may contribute is the core's check's
+    /// (`TenantReach::contribute_to_platform`), made before.
+    pub(crate) async fn open_platform_gear_repository(
+        &self,
+        connection_id: Uuid,
+    ) -> anyhow::Result<super::repository::Repository> {
+        let source = self
+            .platform_gear_repositories()
+            .await?
+            .into_iter()
+            .find(|r| r.connection_id == connection_id)
+            .ok_or_else(|| {
+                anyhow!("connection {connection_id} is none of the platform's gear repositories")
+            })?;
+        super::repository::Repository::open(
+            self,
+            &platform_context()?,
+            PLATFORM_ROOT_TENANT,
+            Some(connection_id),
+            super::gear_repository::PROVIDER,
+            &source.repo,
+            None,
+        )
+        .await
+    }
+
     pub(crate) async fn platform_connections(&self) -> anyhow::Result<Vec<Connection>> {
         Ok(self
             .load_own(&platform_context()?, PLATFORM_ROOT_TENANT)
@@ -2441,6 +2456,26 @@ impl ConnectorService {
     ) -> anyhow::Result<()> {
         self.keep_secret(&platform_context()?, reference, value, SharingMode::Tenant)
             .await
+    }
+
+    /// Remove a secret of the platform's root, as this gear; done when none
+    /// is kept.
+    pub(crate) async fn forget_platform_secret(&self, reference: &str) -> anyhow::Result<()> {
+        let key = SecretRef::new(reference).map_err(|e| anyhow!("bad secret reference: {e}"))?;
+        let ctx = platform_context()?;
+        let present = self
+            .credstore
+            .get(&ctx, &key)
+            .await
+            .map_err(|e| anyhow!("credstore: {e}"))?
+            .is_some();
+        if present {
+            self.credstore
+                .delete(&ctx, &key, WritePrecondition::Exists)
+                .await
+                .map_err(|e| anyhow!("cannot remove the secret: {e}"))?;
+        }
+        Ok(())
     }
 
     /// The connections `org` holds itself, read as this gear.
@@ -3002,8 +3037,8 @@ mod default_connection_tests {
     /// it may be someone's personal one; the matched prefix stays the same.
     #[test]
     fn an_unreadable_token_names_who_may_read_it_by_scope() {
-        let org = unreadable_token(&conn("Gitea CL", "gitea", "organization"));
-        assert!(org.starts_with("the token for connection 'Gitea CL' is not readable"));
+        let org = unreadable_token(&conn("Team CL", "gitlab", "organization"));
+        assert!(org.starts_with("the token for connection 'Team CL' is not readable"));
         assert!(org.contains("only members of the organization"), "{org}");
         assert!(!org.contains("personal"), "{org}");
         let ws = unreadable_token(&conn("Repo", "github", "workspace"));
@@ -3267,16 +3302,51 @@ mod base_url_rule_tests {
     use crate::connectors::driver::ConnectorDriver;
     use crate::connectors::github::GitHubDriver;
     use crate::connectors::gitlab::GitLabDriver;
-    use gitea_kit::GiteaDriver;
 
     fn http() -> reqwest::Client {
         reqwest::Client::new()
     }
 
-    /// The Gitea kit's driver as it is registered: through the Git-host
-    /// driver port.
-    fn gitea() -> crate::connectors::plugin::KitGitHost {
-        crate::connectors::plugin::KitGitHost(std::sync::Arc::new(GiteaDriver::new(http())))
+    /// A kit's source host, as a kit brings one: a Git-host driver that says
+    /// only what its provider does, its address rule a git host's.
+    struct FxForge;
+
+    #[async_trait::async_trait]
+    impl studio_kit_ports::connectors::ProviderDriver for FxForge {
+        fn provider(&self) -> &'static str {
+            "fx-forge"
+        }
+        fn display_name(&self) -> &'static str {
+            "Fixture forge"
+        }
+        fn default_base_url(&self) -> &'static str {
+            "https://forge.example.org"
+        }
+        fn base_url_rule(&self) -> crate::connectors::url_guard::HostRule {
+            crate::connectors::url_guard::HostRule::GitHost
+        }
+        fn category(&self) -> crate::connectors::driver::ConnectorCategory {
+            crate::connectors::driver::ConnectorCategory::SourceCode
+        }
+        async fn test(
+            &self,
+            _auth: &crate::connectors::driver::ConnectionAuth,
+        ) -> anyhow::Result<crate::connectors::driver::DriverIdentity> {
+            unreachable!("only the address is resolved")
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl studio_kit_ports::git_host::GitHostDriver for FxForge {
+        fn supports_pull_requests(&self) -> bool {
+            true
+        }
+    }
+
+    /// A kit's source host as it is registered: through the Git-host driver
+    /// port.
+    fn forge() -> crate::connectors::plugin::KitGitHost {
+        crate::connectors::plugin::KitGitHost(std::sync::Arc::new(FxForge))
     }
 
     fn drivers() -> Vec<Box<dyn ConnectorDriver>> {
@@ -3284,9 +3354,8 @@ mod base_url_rule_tests {
             Box::new(GitHubDriver::new(http())),
             Box::new(GitLabDriver::new(http())),
             Box::new(BitbucketDriver::new(http())),
-            // The Gitea kit's, through the Git-host driver port, as it is
-            // registered.
-            Box::new(gitea()),
+            // A kit's, through the Git-host driver port, as it is registered.
+            Box::new(forge()),
         ]
     }
 
@@ -3310,7 +3379,7 @@ mod base_url_rule_tests {
     fn moving_a_connection_with_its_token_is_allowed() {
         assert!(
             address_change_needs_token(
-                "https://gitlab.constr.dev",
+                "https://gitlab.example.com",
                 "https://gitlab.com",
                 Some("t")
             )
@@ -3361,24 +3430,37 @@ mod base_url_rule_tests {
         }
     }
 
-    /// The deployment's own Research address is taken as configured -- a stand
-    /// on the Research emulator runs it over plain http on a `.localhost` name
-    /// -- while the same address typed by a member is still refused.
+    /// The deployment's own address of a provider is taken as configured --
+    /// a stand on an emulator runs it over plain http on a `.localhost` name
+    /// (Constructor Research's, its kit's driver) -- while the same address
+    /// typed by a member is still refused.
     #[test]
-    fn a_configured_research_address_is_the_operators_not_a_members() {
-        let oauth = crate::connectors::oauth::OAuthClient {
-            authorize_url: "http://research.localhost:8095/idp/connect/authorize".into(),
-            token_url: "http://research.localhost:8095/idp/connect/token".into(),
-            client_id: "constructor-studio".into(),
-            client_secret: "research-emulator".into(),
-            scope: "openid offline_access".into(),
-            redirect_uris: vec!["http://localhost:8081/connections/oauth/callback".into()],
-        };
-        let api = "http://research.localhost:8095/api/platform-account/v1";
-        let driver =
-            crate::connectors::research::ResearchDriver::new(http(), Some(oauth), api.into());
-        assert_eq!(resolve_base_url(&driver, None).unwrap(), api);
-        assert!(resolve_base_url(&driver, Some(api)).is_err());
+    fn a_configured_address_is_the_operators_not_a_members() {
+        const API: &str = "http://emulator.localhost:8095/api/platform-account/v1";
+        struct Configured;
+        #[async_trait::async_trait]
+        impl ConnectorDriver for Configured {
+            fn provider(&self) -> &'static str {
+                "configured"
+            }
+            fn display_name(&self) -> &'static str {
+                "Configured"
+            }
+            fn default_base_url(&self) -> &'static str {
+                API
+            }
+            fn category(&self) -> crate::connectors::driver::ConnectorCategory {
+                crate::connectors::driver::ConnectorCategory::Compute
+            }
+            async fn test(
+                &self,
+                _auth: &crate::connectors::driver::ConnectionAuth,
+            ) -> anyhow::Result<crate::connectors::driver::DriverIdentity> {
+                unreachable!("only the address is resolved")
+            }
+        }
+        assert_eq!(resolve_base_url(&Configured, None).unwrap(), API);
+        assert!(resolve_base_url(&Configured, Some(API)).is_err());
     }
 
     /// A gear repository is one repository; none is assumed for it.
@@ -3402,54 +3484,57 @@ mod base_url_rule_tests {
             Box::new(GitHubDriver::new(http())) as Box<dyn ConnectorDriver>,
             Box::new(GitLabDriver::new(http())),
             Box::new(BitbucketDriver::new(http())),
-            Box::new(gitea()),
+            Box::new(forge()),
         ] {
             assert!(
-                resolve_base_url(driver.as_ref(), Some("https://git.constr.dev")).is_ok(),
+                resolve_base_url(driver.as_ref(), Some("https://git.example.com")).is_ok(),
                 "{} refused a self-hosted installation",
                 driver.provider()
             );
         }
     }
 
-    /// What the Gitea kit's driver leaves to the contract's defaults, as it is
-    /// registered: no pull request offered, no numeric workflow listed (a
-    /// Gitea workflow's id is its file name, so runs are read
-    /// repository-wide), and an empty issue page that ends the listing.
+    /// A kit's driver as it is registered (`KitGitHost`): what it says is
+    /// forwarded -- its name, address, rule and pull requests (#1136) -- and
+    /// what it does not say is the contract's default: no numeric workflow,
+    /// so runs are read repository-wide. A kit's own driver's answers are
+    /// tested in its crate against a fake of its provider.
     #[tokio::test]
-    async fn the_gitea_kit_s_driver_keeps_the_contract_s_defaults() {
-        let d = gitea();
+    async fn a_kit_s_git_host_forwards_what_it_says_and_defaults_the_rest() {
+        let d = forge();
         let auth = crate::connectors::driver::ConnectionAuth {
             base_url: "https://git.example.org".into(),
             token: "t".into(),
         };
-        assert!(!d.supports_pull_requests());
+        assert_eq!(d.provider(), "fx-forge");
+        assert_eq!(d.display_name(), "Fixture forge");
+        assert_eq!(d.default_base_url(), "https://forge.example.org");
+        assert_eq!(
+            d.base_url_rule(),
+            crate::connectors::url_guard::HostRule::GitHost
+        );
+        assert!(d.supports_pull_requests());
         assert!(
             d.list_workflows(&auth, "acme/storefront")
                 .await
                 .unwrap()
                 .is_empty()
         );
-        let (issues, more) = d
-            .list_issue_page(&auth, "glasshouse/learn", None, 1, 50)
-            .await
-            .unwrap();
-        assert!(issues.is_empty() && !more);
     }
 
-    /// A Gitea is the installation's own: any public host, its default
-    /// passes, and plain http only where a stand lists it (never here, where
-    /// `STUDIO_PLAIN_HTTP_GIT_HOSTS` is unset).
+    /// A kit's source host is the installation's own: any public host, its
+    /// default passes, and plain http only where a stand lists it (never
+    /// here, where `STUDIO_PLAIN_HTTP_GIT_HOSTS` is unset).
     #[test]
-    fn a_gitea_connection_is_self_hosted_and_never_plain_http_unlisted() {
-        let driver = gitea();
+    fn a_kit_s_git_host_is_self_hosted_and_never_plain_http_unlisted() {
+        let driver = forge();
         assert_eq!(
             resolve_base_url(&driver, None).unwrap(),
-            "https://gitea.com"
+            "https://forge.example.org"
         );
         assert!(resolve_base_url(&driver, Some("https://git.corp.example")).is_ok());
         for bad in [
-            "http://glasshouse-gitea:3000",
+            "http://fx-forge:3000",
             "https://localhost:3000",
             "https://10.0.0.5",
         ] {
@@ -3725,7 +3810,7 @@ mod publish_tests {
 
     fn write<'a>(branch: Option<&'a str>, base: Option<&'a str>) -> FileWrite<'a> {
         FileWrite {
-            repo: "acme/specs",
+            repo: "acme/handbook",
             branch,
             base,
             path: "docs/prd.md",
@@ -3890,10 +3975,10 @@ mod publish_tests {
     fn source(branch: Option<&str>, mode: ShareMode) -> ProjectSource {
         ProjectSource {
             connection_id: Some(Uuid::nil()),
-            full_path: "acme/specs".into(),
-            clone_url: "https://example.test/acme/specs.git".into(),
+            full_path: "acme/handbook".into(),
+            clone_url: "https://example.test/acme/handbook.git".into(),
             branch: branch.map(str::to_string),
-            dir: "specs".into(),
+            dir: "handbook".into(),
             share_mode: mode,
             ..ProjectSource::default()
         }
@@ -3924,7 +4009,7 @@ mod publish_tests {
         )
         .await;
 
-        assert_eq!(got.source, "specs");
+        assert_eq!(got.source, "handbook");
         assert_eq!(got.share_mode, ShareMode::PullRequest);
         assert_eq!(got.base.as_deref(), Some("dev"));
         assert!(got.pull_requests);

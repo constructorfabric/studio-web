@@ -93,30 +93,53 @@ impl Gear for StudioSessionGear {
         // Pick the driver by config. A driver that cannot reach its runtime
         // (no Docker socket, no cluster) must NOT fail the whole backend —
         // boot with sessions unavailable instead.
-        let driver: Arc<dyn SessionDriver> = match cfg.driver.as_str() {
-            "kubernetes" | "k8s" => match KubernetesDriver::connect(cfg.clone()).await {
-                Ok(d) => Arc::new(d),
-                Err(e) => {
-                    warn!(
-                        "studio-session: Kubernetes unavailable ({e:#}) — sessions disabled for this run"
-                    );
+        let mut selected = None;
+        for factory in inventory::iter::<super::driver::DriverRegistration> {
+            if !studio_kit_ports::composition::kit_on(factory.1) {
+                continue;
+            }
+            let storage = Arc::new(crate::kit_storage::Store::new(ctx.client_hub(), factory.1));
+            let configured = async {
+                let config = storage.driver_config().await?;
+                factory.0.configured(storage, config, runtime).await
+            }
+            .await;
+            match configured {
+                Ok(None) => {}
+                Ok(Some(pair)) if selected.is_none() => selected = Some(pair),
+                Ok(Some(_)) | Err(_) => {
+                    warn!("studio-session: ambiguous or unavailable driver configuration");
                     return Ok(());
                 }
-            },
-            "docker" => match DockerDriver::connect(cfg.clone()) {
-                Ok(d) => Arc::new(d),
-                Err(e) => {
-                    warn!(
-                        "studio-session: Docker unavailable ({e:#}) — sessions disabled for this run"
-                    );
+            }
+        }
+        let driver: Arc<dyn SessionDriver> = if let Some((name, driver)) = selected {
+            cfg.driver = name.into();
+            driver
+        } else {
+            match cfg.driver.as_str() {
+                "kubernetes" | "k8s" => match KubernetesDriver::connect(cfg.clone()).await {
+                    Ok(d) => Arc::new(d),
+                    Err(e) => {
+                        warn!(
+                            "studio-session: Kubernetes unavailable ({e:#}) — sessions disabled for this run"
+                        );
+                        return Ok(());
+                    }
+                },
+                "docker" => match DockerDriver::connect(cfg.clone()) {
+                    Ok(d) => Arc::new(d),
+                    Err(e) => {
+                        warn!(
+                            "studio-session: Docker unavailable ({e:#}) — sessions disabled for this run"
+                        );
+                        return Ok(());
+                    }
+                },
+                other => {
+                    warn!("studio-session: unknown driver '{other}' — sessions disabled");
                     return Ok(());
                 }
-            },
-            other => {
-                warn!(
-                    "studio-session: unknown driver '{other}' — sessions disabled (use 'docker' or 'kubernetes')"
-                );
-                return Ok(());
             }
         };
         let service = SessionService::new(cfg, driver);

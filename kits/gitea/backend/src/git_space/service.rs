@@ -11,6 +11,10 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 use async_trait::async_trait;
+use serde_json::{Value, json};
+use studio_kit_ports::audit::{Attempt, Audit, AuditAction, AuditEvent, Gate};
+use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+use studio_kit_ports::reach::Reached;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use toolkit_security::SecurityContext;
@@ -21,9 +25,10 @@ use super::gitea_admin::{
 };
 use super::model::{
     self, AUTO_APPROVED_BY, GitSpaceRequest, Installation, Ledger, MAX_CANDIDATES, Progress,
-    Refusal, SOURCE_PLATFORM_ADMIN, STATUS_FAILED, STATUS_PENDING, STATUS_PROVISIONING,
-    STATUS_READY, STATUS_REJECTED,
+    Refusal, RunnerSettings, SOURCE_PLATFORM_ADMIN, STATUS_FAILED, STATUS_PENDING,
+    STATUS_PROVISIONING, STATUS_READY, STATUS_REJECTED,
 };
+use super::runner_config::{self, RunnerConfig};
 
 /// The team the service user is a member of.
 pub const TEAM_NAME: &str = "studio";
@@ -51,9 +56,22 @@ pub struct AdminAccess {
 }
 
 /// Where the ledger is kept and the catalogue reached; every call as the
-/// gear (the caller's right was checked by the service before).
+/// gear (the caller's right was checked by the service before). What acts in
+/// one organization takes the core's proof of it.
 #[async_trait]
 pub trait Backing: Send + Sync {
+    async fn keep_runner_registration(&self, _org: &Reached, _token: &str) -> anyhow::Result<()> {
+        anyhow::bail!("runner registration unavailable")
+    }
+    /// The runner cluster's token the platform keeps in credstore; `None`
+    /// when none is kept.
+    async fn runner_cluster_token(&self) -> anyhow::Result<Option<String>> {
+        anyhow::bail!("the runner cluster's token is unavailable")
+    }
+    /// Keep the runner cluster's token, replacing it; `None` removes it.
+    async fn keep_runner_cluster_token(&self, _value: Option<&str>) -> anyhow::Result<()> {
+        anyhow::bail!("the runner cluster's token is unavailable")
+    }
     /// The ledger and its version; the default ledger and `None` when never
     /// written.
     async fn load(&self) -> anyhow::Result<(Ledger, Option<i64>)>;
@@ -62,15 +80,28 @@ pub trait Backing: Send + Sync {
     /// The root's own connections.
     async fn platform_connections(&self) -> anyhow::Result<Vec<ConnectionRef>>;
     /// The installation Git's address and the admin token provisioning uses.
+    async fn reconcile_hook(
+        &self,
+        _reached: &Reached,
+        _admin: &GiteaAdmin,
+        _org: &str,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     async fn admin_access(&self, installation: &Installation) -> anyhow::Result<AdminAccess>;
-    /// The organization's name; `None` when there is no such organization.
-    async fn organization_name(&self, org: Uuid) -> anyhow::Result<Option<String>>;
-    /// The connections the organization holds itself.
-    async fn organization_connections(&self, org: Uuid) -> anyhow::Result<Vec<ConnectionRef>>;
-    /// Add an organization-level Gitea connection to the organization.
+    /// The name of the organization `reached` reached; `None` when there is
+    /// no such organization.
+    async fn organization_name(&self, reached: &Reached) -> anyhow::Result<Option<String>>;
+    /// The connections the organization `reached` reached holds itself.
+    async fn organization_connections(
+        &self,
+        reached: &Reached,
+    ) -> anyhow::Result<Vec<ConnectionRef>>;
+    /// Add an organization-level Gitea connection to the organization
+    /// `reached` reached.
     async fn create_organization_connection(
         &self,
-        org: Uuid,
+        reached: &Reached,
         label: &str,
         base_url: &str,
         token: &str,
@@ -84,15 +115,16 @@ pub trait Authority: Send + Sync {
     /// The organization's owner (a platform administrator may answer yes
     /// too; `request` does not ask it of one).
     async fn owns(&self, ctx: &SecurityContext, org: Uuid) -> bool;
-    /// The caller reaches the organization at all.
-    async fn reaches(&self, ctx: &SecurityContext, org: Uuid) -> bool;
+    /// The core's proof that the caller reaches the organization `org` at
+    /// all; `None` when it does not, or `org` is no organization.
+    async fn reach(&self, ctx: &SecurityContext, org: Uuid) -> Option<Reached>;
 }
 
-/// Starts a provisioning run for an organization; answers its run id when a
-/// durable run was queued.
+/// Starts a provisioning run for the organization `reached` reached, asked
+/// by its caller; answers its run id when a durable run was queued.
 #[async_trait]
 pub trait Runner: Send + Sync {
-    async fn start(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Option<Uuid>>;
+    async fn start(&self, reached: &Reached) -> anyhow::Result<Option<Uuid>>;
 }
 
 /// Why a call was refused, for the route to answer with.
@@ -106,6 +138,9 @@ pub enum Denied {
     NotFound,
     /// 400/409: the rules refuse it.
     Refused(Refusal),
+    /// 503: a gated change whose audit event was not kept where the edition
+    /// guarantees the audit (`AUDIT_UNAVAILABLE`); nothing was changed.
+    Unavailable(String),
     /// 500.
     Failed(anyhow::Error),
 }
@@ -146,11 +181,73 @@ pub struct SettingsView {
     pub auto_approve: bool,
 }
 
+/// The runner settings as a platform administrator reads them: what is
+/// stored, never the token, only whether one is kept.
+#[derive(Clone, Debug)]
+pub struct RunnerSettingsView {
+    pub stored: Option<RunnerSettings>,
+    pub token_set: bool,
+    /// The deployment's `STUDIO_RUNNER_CLUSTER_*` variables are set: the
+    /// fallback while nothing is stored.
+    pub environment: bool,
+}
+
+impl RunnerSettingsView {
+    /// Where provisioning reads its settings now.
+    pub fn source(&self) -> &'static str {
+        runner_config::source(self.stored.is_some(), self.environment)
+    }
+}
+
+/// What a platform administrator sets; the token only when it changes.
+#[derive(Clone, Debug, Default)]
+pub struct RunnerSettingsInput {
+    pub cluster_url: String,
+    pub cluster_ca: String,
+    /// Write-only: `None` keeps the one kept.
+    pub cluster_token: Option<String>,
+    pub runner_image: String,
+    pub job_image: String,
+}
+
+/// The gear the runner settings' audit events are written as: the kit's
+/// gear whose routes and tools change them.
+pub const RUNNER_GEAR: &str = "studio-gitea";
+/// A platform administrator set the runner settings.
+pub const RUNNER_SETTINGS_CHANGED: &str = "ci_runner_settings.changed";
+/// A platform administrator cleared them.
+pub const RUNNER_SETTINGS_CLEARED: &str = "ci_runner_settings.cleared";
+
+inventory::submit! {
+    AuditAction {
+        gear: RUNNER_GEAR,
+        action: RUNNER_SETTINGS_CHANGED,
+        gate: Gate::Gated,
+        routes: &["PUT /studio-gitea/v1/runner-settings"],
+        detail: &["token_replaced"],
+        summary: "A platform administrator set the cluster and images organizations' CI runners are provisioned with.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: RUNNER_GEAR,
+        action: RUNNER_SETTINGS_CLEARED,
+        gate: Gate::Gated,
+        routes: &["DELETE /studio-gitea/v1/runner-settings"],
+        detail: &[],
+        summary: "A platform administrator cleared the stored runner settings and the runner cluster's token.",
+    }
+}
+
 pub struct GitSpaceService {
     backing: Arc<dyn Backing>,
     authority: Arc<dyn Authority>,
     runner: Arc<dyn Runner>,
     http: reqwest::Client,
+    /// The audit of the runner settings' changes: none in a test that does
+    /// not ask for it.
+    audit: Option<Audit>,
 }
 
 fn now() -> String {
@@ -179,7 +276,14 @@ impl GitSpaceService {
             authority,
             runner,
             http,
+            audit: None,
         }
+    }
+
+    /// Write the runner settings' changes to `audit`.
+    pub fn with_audit(mut self, audit: Audit) -> Self {
+        self.audit = Some(audit);
+        self
     }
 
     /// Change the ledger with `f`, retried when somebody wrote in between.
@@ -232,9 +336,11 @@ impl GitSpaceService {
 
     /// The organization's view. Anyone who reaches the organization reads it.
     pub async fn status(&self, ctx: &SecurityContext, org: Uuid) -> Result<Status, Denied> {
-        if !self.authority.reaches(ctx, org).await {
-            return Err(Denied::NotFound);
-        }
+        let reached = self
+            .authority
+            .reach(ctx, org)
+            .await
+            .ok_or(Denied::NotFound)?;
         let (ledger, _) = self.backing.load().await?;
         let connection = self
             .installation_connection(ledger.settings.installation.as_ref())
@@ -242,7 +348,7 @@ impl GitSpaceService {
         let connected = match &connection {
             Some(c) => self
                 .backing
-                .organization_connections(org)
+                .organization_connections(&reached)
                 .await
                 .unwrap_or_default()
                 .iter()
@@ -271,18 +377,20 @@ impl GitSpaceService {
         note: Option<&str>,
     ) -> Result<GitSpaceRequest, Denied> {
         let admin = self.authority.is_platform_admin(ctx).await;
-        if !admin {
-            if !self.authority.reaches(ctx, org).await {
-                return Err(Denied::NotFound);
-            }
-            if !self.authority.owns(ctx, org).await {
-                return Err(Denied::OwnerRequired);
-            }
+        // A platform administrator reaches every organization (through the
+        // root); anybody else only their own.
+        let reached = self
+            .authority
+            .reach(ctx, org)
+            .await
+            .ok_or(Denied::NotFound)?;
+        if !admin && !self.authority.owns(ctx, org).await {
+            return Err(Denied::OwnerRequired);
         }
         let note = model::checked_text(note)?;
         let name = self
             .backing
-            .organization_name(org)
+            .organization_name(&reached)
             .await?
             .ok_or(Denied::NotFound)?;
         if self
@@ -352,7 +460,7 @@ impl GitSpaceService {
             })
             .await?;
         if start {
-            return self.start(ctx, org).await;
+            return self.start(&reached).await;
         }
         Ok(request)
     }
@@ -382,6 +490,11 @@ impl GitSpaceService {
         org: Uuid,
     ) -> Result<GitSpaceRequest, Denied> {
         self.require_admin(ctx).await?;
+        let reached = self
+            .authority
+            .reach(ctx, org)
+            .await
+            .ok_or(Denied::NotFound)?;
         if self
             .installation_connection(self.installation().await?.as_ref())
             .await?
@@ -405,12 +518,14 @@ impl GitSpaceService {
             Ok(())
         })
         .await?;
-        self.start(ctx, org).await
+        self.start(&reached).await
     }
 
-    /// Queue (or run) the provisioning and record the run.
-    async fn start(&self, ctx: &SecurityContext, org: Uuid) -> Result<GitSpaceRequest, Denied> {
-        let run_id = match self.runner.start(ctx, org).await {
+    /// Queue (or run) the provisioning of the organization `reached`
+    /// reached, and record the run.
+    async fn start(&self, reached: &Reached) -> Result<GitSpaceRequest, Denied> {
+        let org = reached.tenant();
+        let run_id = match self.runner.start(reached).await {
             Ok(id) => id,
             Err(e) => {
                 let error = format!("the provisioning could not be started: {e:#}");
@@ -570,9 +685,11 @@ impl GitSpaceService {
     /// Make the organization's Git space: every step checked against Gitea
     /// and recorded when done, so running it again continues where it
     /// stopped. On success the request is `ready`; on failure it is `failed`
-    /// with the reason, and the error is returned for the run to retry.
-    pub async fn provision(&self, org: Uuid) -> anyhow::Result<GitSpaceRequest> {
-        match self.provision_steps(org).await {
+    /// with the reason, and the error is returned for the run to retry. The
+    /// organization is the one `reached` reached: the run's own.
+    pub async fn provision(&self, reached: &Reached) -> anyhow::Result<GitSpaceRequest> {
+        let org = reached.tenant();
+        match self.provision_steps(reached).await {
             Ok(r) => Ok(r),
             Err(e) => {
                 let error = format!("{e:#}");
@@ -593,7 +710,213 @@ impl GitSpaceService {
         .map_err(denied_error)
     }
 
-    async fn provision_steps(&self, org: Uuid) -> anyhow::Result<GitSpaceRequest> {
+    pub async fn protection(
+        &self,
+        org: Uuid,
+        connection: Uuid,
+        repo: &str,
+        approvals: Option<u32>,
+    ) -> anyhow::Result<serde_json::Value> {
+        let (id, owner) = self.ready_space(org).await?.ok_or(Refusal::NotFound)?;
+        anyhow::ensure!(
+            id == connection
+                && repo
+                    .split_once('/')
+                    .is_some_and(|(o, name)| o.eq_ignore_ascii_case(&owner)
+                        && !name.is_empty()
+                        && !name.contains('/')
+                        && !matches!(name, "." | "..")),
+            "not a repository in this Git space"
+        );
+        let install = self.installation().await?.ok_or(Refusal::NoInstallation)?;
+        let access = self.backing.admin_access(&install).await?;
+        GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token)
+            .protection(repo, approvals)
+            .await
+    }
+    pub async fn ci_runner(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        action: studio_kit_ports::git_space::RunnerAction,
+    ) -> Result<studio_kit_ports::git_space::RunnerStatus, Denied> {
+        use studio_kit_ports::git_space::RunnerAction;
+        if action != RunnerAction::Status {
+            self.require_admin(ctx).await?
+        } else if !self.authority.owns(ctx, org).await
+            && !self.authority.is_platform_admin(ctx).await
+        {
+            return Err(Denied::OwnerRequired);
+        }
+        let reached = self
+            .authority
+            .reach(ctx, org)
+            .await
+            .ok_or(Denied::NotFound)?;
+        let (_, owner) = self.ready_space(org).await?.ok_or(Refusal::NotFound)?;
+        let install = self.installation().await?.ok_or(Refusal::NoInstallation)?;
+        let access = self.backing.admin_access(&install).await?;
+        let admin = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
+        let config = self.runner_config().await?;
+        Ok(super::runners::reconcile(
+            &admin,
+            self.backing.as_ref(),
+            &reached,
+            &owner,
+            action,
+            &config,
+        )
+        .await?)
+    }
+
+    /// What a runner is provisioned with, read now: the stored settings with
+    /// their own token, else the deployment's variables.
+    async fn runner_config(&self) -> anyhow::Result<RunnerConfig> {
+        Ok(match self.backing.load().await?.0.settings.runners {
+            Some(settings) => RunnerConfig::Stored {
+                settings,
+                token: self.backing.runner_cluster_token().await?,
+            },
+            None => RunnerConfig::Environment,
+        })
+    }
+
+    async fn runner_settings_view(&self) -> Result<RunnerSettingsView, Denied> {
+        let stored = self.backing.load().await?.0.settings.runners;
+        let token_set = self.backing.runner_cluster_token().await?.is_some();
+        Ok(RunnerSettingsView {
+            stored,
+            token_set,
+            environment: runner_config::environment_set(),
+        })
+    }
+
+    /// The runner settings, for a platform administrator.
+    pub async fn runner_settings(
+        &self,
+        ctx: &SecurityContext,
+    ) -> Result<RunnerSettingsView, Denied> {
+        self.require_admin(ctx).await?;
+        self.runner_settings_view().await
+    }
+
+    /// Store the runner settings, a platform administrator's: each checked
+    /// as provisioning needs it, the token kept in credstore when given (and
+    /// required when none is kept). From now on they win over the
+    /// deployment's variables.
+    pub async fn set_runner_settings(
+        &self,
+        ctx: &SecurityContext,
+        input: RunnerSettingsInput,
+    ) -> Result<RunnerSettingsView, Denied> {
+        self.require_admin(ctx).await?;
+        let bad = |why: &'static str| Denied::Refused(Refusal::BadText(why));
+        let cluster_url = runner_config::checked_url(&input.cluster_url).map_err(bad)?;
+        let cluster_ca = runner_config::checked_ca(&input.cluster_ca).map_err(bad)?;
+        let runner_image = runner_config::checked_image(&input.runner_image).map_err(bad)?;
+        let job_image = runner_config::checked_image(&input.job_image).map_err(bad)?;
+        let token = input
+            .cluster_token
+            .as_deref()
+            .map(runner_config::checked_token)
+            .transpose()
+            .map_err(bad)?;
+        if token.is_none() && self.backing.runner_cluster_token().await?.is_none() {
+            return Err(bad(
+                "the runner cluster's token is required: none is kept yet",
+            ));
+        }
+        let attempt = self
+            .attempt(
+                ctx,
+                RUNNER_SETTINGS_CHANGED,
+                json!({ "token_replaced": token.is_some() }),
+            )
+            .await?;
+        let settings = RunnerSettings {
+            cluster_url,
+            cluster_ca,
+            runner_image,
+            job_image,
+            updated_at: Some(now()),
+            updated_by: Some(ctx.subject_id().to_string()),
+        };
+        // The token first: should the ledger then not be written, the new
+        // token goes to the address stored before, never the old token to a
+        // new address.
+        let result = async {
+            if let Some(token) = &token {
+                self.backing
+                    .keep_runner_cluster_token(Some(token))
+                    .await
+                    .map_err(Denied::from)?;
+            }
+            self.mutate(|ledger| {
+                ledger.settings.runners = Some(settings.clone());
+                Ok(())
+            })
+            .await
+        }
+        .await;
+        close(attempt, &result).await;
+        result?;
+        self.runner_settings_view().await
+    }
+
+    /// Clear the stored runner settings and the runner cluster's token, a
+    /// platform administrator's: the deployment's variables count again.
+    /// Refused when nothing is stored.
+    pub async fn clear_runner_settings(&self, ctx: &SecurityContext) -> Result<(), Denied> {
+        self.require_admin(ctx).await?;
+        let stored = self.backing.load().await?.0.settings.runners.is_some();
+        let token = self.backing.runner_cluster_token().await?.is_some();
+        if !stored && !token {
+            return Err(Refusal::NoRunnerSettings.into());
+        }
+        let attempt = self
+            .attempt(ctx, RUNNER_SETTINGS_CLEARED, Value::Null)
+            .await?;
+        // The settings first, so nothing provisions with them while the
+        // token goes.
+        let result = async {
+            self.mutate(|ledger| {
+                ledger.settings.runners = None;
+                Ok(())
+            })
+            .await?;
+            self.backing
+                .keep_runner_cluster_token(None)
+                .await
+                .map_err(Denied::from)
+        }
+        .await;
+        close(attempt, &result).await;
+        result
+    }
+
+    /// A gated change of the runner settings, written ahead (ADR-0092 D6) on
+    /// the platform's root: refused, nothing changed, where the edition
+    /// guarantees the audit and the attempt is not kept.
+    async fn attempt(
+        &self,
+        ctx: &SecurityContext,
+        action: &'static str,
+        detail: Value,
+    ) -> Result<Option<Attempt>, Denied> {
+        let Some(audit) = &self.audit else {
+            return Ok(None);
+        };
+        let event = AuditEvent::new(ctx, PLATFORM_ROOT_TENANT, RUNNER_GEAR, action)
+            .on("runner-settings")
+            .with(detail);
+        audit
+            .attempt(ctx, event)
+            .await
+            .map(Some)
+            .map_err(|unavailable| Denied::Unavailable(unavailable.detail()))
+    }
+    async fn provision_steps(&self, reached: &Reached) -> anyhow::Result<GitSpaceRequest> {
+        let org = reached.tenant();
         let (ledger, _) = self.backing.load().await?;
         let request = ledger.request(org).cloned().ok_or(Refusal::NotFound)?;
         if request.status == STATUS_READY {
@@ -741,7 +1064,7 @@ impl GitSpaceService {
 
         // 5. The organization's Studio connection, with a token of the
         // service user's. A connection made earlier and still there is kept.
-        let own = self.backing.organization_connections(org).await?;
+        let own = self.backing.organization_connections(reached).await?;
         let kept = progress
             .connection_id
             .filter(|id| own.iter().any(|c| c.id == *id));
@@ -760,11 +1083,14 @@ impl GitSpaceService {
             drop(pw);
             let id = self
                 .backing
-                .create_organization_connection(org, CONNECTION_LABEL, gitea.root(), &token)
+                .create_organization_connection(reached, CONNECTION_LABEL, gitea.root(), &token)
                 .await?;
             progress.connection_id = Some(id);
         }
 
+        self.backing
+            .reconcile_hook(reached, &gitea, &gitea_org)
+            .await?;
         self.mutate(|ledger| {
             let r = ledger.request_mut(org).ok_or(Refusal::NotFound)?;
             r.progress = progress.clone();
@@ -778,11 +1104,28 @@ impl GitSpaceService {
     }
 }
 
+/// Close a gated change's attempt with how it ended (never a secret).
+async fn close<T>(attempt: Option<Attempt>, result: &Result<T, Denied>) {
+    let Some(attempt) = attempt else {
+        return;
+    };
+    match result {
+        Ok(_) => attempt.done(Value::Null).await,
+        Err(Denied::Refused(r)) => attempt.refused(r.message()).await,
+        Err(Denied::Failed(e)) => attempt.failed(format!("{e:#}")).await,
+        Err(Denied::Unavailable(why)) => attempt.failed(why.clone()).await,
+        Err(Denied::PlatformAdminRequired | Denied::OwnerRequired | Denied::NotFound) => {
+            attempt.refused("not allowed").await
+        }
+    }
+}
+
 /// A refusal of the ledger's own as an error, for the provisioning run.
 fn denied_error(d: Denied) -> anyhow::Error {
     match d {
         Denied::Refused(r) => r.into(),
         Denied::Failed(e) => e,
+        Denied::Unavailable(why) => anyhow!(why),
         Denied::PlatformAdminRequired => anyhow!("only a platform administrator may"),
         Denied::OwnerRequired => anyhow!("only the organization's owner may"),
         Denied::NotFound => anyhow!("no such organization"),

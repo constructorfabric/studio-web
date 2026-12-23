@@ -79,12 +79,22 @@ export const ADMIN_LINKS = [
   { key: 'views', route: '/manage/views' },
 ] as const;
 
-/** The CIs this screen has words for; any other value is shown as it is spelled. */
-export const KNOWN_CIS = ['studio', 'gitea-actions'] as const;
+/** Studio's own CI, the one value this screen names; every other comes with a kit. */
+export const STUDIO_CI = 'studio';
 
-/** The i18n key of a CI's name, or null for a value this screen has no words for. */
-export function ciNameKey(ci: string): string | null {
-  return (KNOWN_CIS as readonly string[]).includes(ci) ? `ci_${ci.replace('-', '_')}` : null;
+/**
+ * A CI's name: Studio's own in this screen's words (`studioName`), another by
+ * the label the server sends with its option (its kit's), and a value with no
+ * label (a server from before labels, a choice whose kit went away) as it is
+ * spelled.
+ */
+export function ciName(
+  ci: string,
+  options: readonly { ci: string; label?: string | null }[],
+  studioName: string
+): string {
+  if (ci === STUDIO_CI) return studioName;
+  return options.find((o) => o.ci === ci)?.label || ci;
 }
 
 export interface CiRow {
@@ -100,9 +110,8 @@ export interface CiRow {
 
 /**
  * The CI row of Organization › Settings (ADR-0090 §3). The switch is offered
- * only where a kit brings another CI to this organization (Gitea Actions needs
- * the Gitea kit) or one was chosen before; otherwise the row only says that
- * builds run on Studio's own CI.
+ * only where a kit brings another CI to this organization or one was chosen
+ * before; otherwise the row only says that builds run on Studio's own CI.
  */
 export function ciRow(view: {
   ci: string;
@@ -116,6 +125,6 @@ export function ciRow(view: {
     effective: view.effective_ci,
     keptChoice: view.ci !== view.effective_ci ? view.ci : null,
     offers,
-    switchable: view.options.some((o) => o.ci !== 'studio' && o.available) || view.ci !== 'studio',
+    switchable: view.options.some((o) => o.ci !== STUDIO_CI && o.available) || view.ci !== STUDIO_CI,
   };
 }

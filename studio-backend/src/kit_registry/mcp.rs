@@ -64,7 +64,10 @@ pub fn tools() -> Vec<Tool> {
             description: "What is inside one kit, before anyone installs it: the catalogue \
                 entry and its `contents` by the sections of a kit manifest (`screens`, `types`, \
                 `rules`, `functions`, `services`, `inbox`, `mcp_tools`, `permissions`, the \
-                `material` cfs writes into a checkout, artifact `kinds`, `docs`), each MCP tool \
+                `material` cfs writes into a checkout, artifact `kinds`, `docs`, and \
+                `run_gears`: the gears a platform kit runs beside Studio, each with its \
+                `package`, `image` digest, `routes`, `mcp_tools` (each with the route it calls), \
+                `resources` and `database`), each MCP tool \
                 with its description, the kit's `kind` and what it `brings` (in `kit`), and \
                 `manifest`, where that came from (`built-in`, `.cf-studio-kit.toml`, `kit.json`, \
                 `kit.gdl`, or null when nothing reliable describes it). An organization's own \
@@ -85,6 +88,7 @@ pub fn tools() -> Vec<Tool> {
             description: "One kit's manifest as `kit.gdl` text, in the GDL 1.7 shape of \
                 ADR-0068 §3: `kit(slug, name, version, levels, types = [kit_type(...)], \
                 tabs = [kit_tab(...)], mcp_tools, gears = [kit_gear_claim(...)], \
+                run_gears = [kit_gear(...)], \
                 permissions = permissions(reads, writes, listens), material, ...)`. A kit with \
                 an authored `kit.gdl` gets it as written; any other kit's is rendered by \
                 Studio from the manifest it read, and its first line says from which. \
@@ -264,8 +268,10 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "kit_shelf_preview",
             description: "Read a kit from a repository the organization's connection reaches \
-                without adding it: what adding it would add. The organization's kit \
-                administrators only.",
+                without adding it: what adding it would add. An organization's kit runs no \
+                code of its own: one with `run_gears`, a `wasm` function or `services` is \
+                refused (`KIT_RUN_GEARS_NOT_ALLOWED`). The organization's kit administrators \
+                only.",
             input_schema: shelf_source_schema,
             effect: Effect::Read,
             experimental: true,
@@ -279,8 +285,10 @@ pub fn tools() -> Vec<Tool> {
             description: "Add a kit from a repository to the organization's shelf, pinned to \
                 the newest commit that touched its directory on `ref`. Then install it with \
                 `kit_organization_install` or `kit_project_install`. A slug Studio's library or \
-                the platform shelf has is refused (`KIT_SLUG_TAKEN`). The organization's kit \
-                administrators only. Ask your person first.",
+                the platform shelf has is refused (`KIT_SLUG_TAKEN`). A kit that brings code of \
+                its own to run (`run_gears`, a `wasm` function, `services`) is refused \
+                (`KIT_RUN_GEARS_NOT_ALLOWED`): only a platform shelf kit runs code. The \
+                organization's kit administrators only. Ask your person first.",
             input_schema: shelf_source_schema,
             effect: Effect::Write,
             experimental: true,
@@ -339,7 +347,12 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "kit_platform_shelf_preview",
             description: "Read a kit from a repository a platform connection reaches without \
-                adding it to the platform's shelf. Platform administrators only.",
+                adding it to the platform's shelf: the kit as `kits_describe` describes it, \
+                with `contents.run_gears`, the gears it would run beside Studio as read and \
+                checked (id `kit-<slug>` or `kit-<slug>-<name>`, routes under `/<gear>/v1/`, \
+                each MCP tool on one of its routes, a `sha256:` image digest, resources). A \
+                gear another kit already runs is refused (`KIT_GEAR_TAKEN`). Platform \
+                administrators only.",
             input_schema: platform_source_schema,
             effect: Effect::Read,
             experimental: true,
@@ -353,8 +366,9 @@ pub fn tools() -> Vec<Tool> {
             description: "Add a kit from a repository to the platform's shelf, offered to every \
                 organization, pinned to the newest commit that touched its directory on `ref`. \
                 A slug Studio's library or an organization's own shelf has is refused \
-                (`KIT_SLUG_TAKEN`; each organization holding it is a violation's subject). \
-                Platform administrators only. Ask your person first.",
+                (`KIT_SLUG_TAKEN`; each organization holding it is a violation's subject), and \
+                so is a gear another kit already runs (`KIT_GEAR_TAKEN`). Platform \
+                administrators only. Ask your person first.",
             input_schema: platform_source_schema,
             effect: Effect::Write,
             experimental: true,
@@ -394,6 +408,22 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Read,
             experimental: false,
             run: Run::Get("/studio-kits/v1/inbox-sources"),
+        },
+        Tool {
+            name: "kit_gears",
+            description: "Whether this Studio hosts kit gears, the backends a platform kit runs \
+                beside Studio (ADR-0077), and which ones its directory holds. Platform \
+                administrators only. `host`: `off` (the directory listens on no network address; \
+                no kit gear can join) or `on` (the `kit-gears` host profile: `kube` \
+                platform-plane auth enforced, gears registering from `platform_namespaces`, \
+                their routes proxied when `gateway_proxy`). `instances`: each kit gear's \
+                instance with its `reported_state` (`registered`, `ready`, `healthy`, \
+                `quarantined`, `draining`, `unknown`; only `ready` and `healthy` serve) and \
+                whether it is `routable`.",
+            input_schema: || object(json!({}), &[]),
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-kits/v1/kit-gears"),
         },
     ]
 }
@@ -438,9 +468,9 @@ mod tests {
     #[test]
     fn each_tool_sends_the_route_a_person_would() {
         let all = tools();
-        let r = request_of(&all, "kits_describe", json!({"kit_slug": "sdlc"}));
+        let r = request_of(&all, "kits_describe", json!({"kit_slug": "fx-shelf-one"}));
         assert_eq!(r.method, Method::Get);
-        assert_eq!(r.path, "/studio-kits/v1/catalog/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/catalog/fx-shelf-one");
         assert!(r.query.is_empty());
 
         let r = request_of(&all, "kits_installed", json!({"organization_id": "o-1"}));
@@ -454,41 +484,37 @@ mod tests {
         let r = request_of(
             &all,
             "kit_organization_install",
-            json!({"organization_id": "o-1", "kit_slug": "sdlc", "version": "v1"}),
+            json!({"organization_id": "o-1", "kit_slug": "fx-shelf-one", "version": "v1"}),
         );
         assert_eq!(r.method, Method::Put);
-        assert_eq!(r.path, "/studio-kits/v1/organization-kits/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/organization-kits/fx-shelf-one");
         assert_eq!(
             r.query,
             vec![("organization_id".to_owned(), "o-1".to_owned())]
         );
         assert_eq!(r.body, json!({"version": "v1"}));
 
-        let r = request_of(
-            &all,
-            "kit_base_install",
-            json!({"kit_slug": "project-tests"}),
-        );
-        assert_eq!(r.path, "/studio-kits/v1/base-kits/project-tests");
+        let r = request_of(&all, "kit_base_install", json!({"kit_slug": "fx-notes"}));
+        assert_eq!(r.path, "/studio-kits/v1/base-kits/fx-notes");
         assert_eq!(r.body, json!({}));
 
         let r = request_of(
             &all,
             "kit_project_install",
-            json!({"project_id": "p-1", "kit_slug": "sdlc", "version": "v2"}),
+            json!({"project_id": "p-1", "kit_slug": "fx-shelf-one", "version": "v2"}),
         );
         assert_eq!(r.method, Method::Put);
-        assert_eq!(r.path, "/studio-kits/v1/project-kits/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/project-kits/fx-shelf-one");
         assert_eq!(r.query, vec![("project_id".to_owned(), "p-1".to_owned())]);
         assert_eq!(r.body, json!({"version": "v2"}));
 
         let r = request_of(
             &all,
             "kit_project_uninstall",
-            json!({"project_id": "p-1", "kit_slug": "sdlc"}),
+            json!({"project_id": "p-1", "kit_slug": "fx-shelf-one"}),
         );
         assert_eq!(r.method, Method::Delete);
-        assert_eq!(r.path, "/studio-kits/v1/project-kits/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/project-kits/fx-shelf-one");
         assert_eq!(r.query, vec![("project_id".to_owned(), "p-1".to_owned())]);
 
         let r = request_of(
@@ -543,10 +569,10 @@ mod tests {
         let r = request_of(
             &all,
             "kit_organization_uninstall",
-            json!({"organization_id": "o-1", "kit_slug": "sdlc"}),
+            json!({"organization_id": "o-1", "kit_slug": "fx-shelf-one"}),
         );
         assert_eq!(r.method, Method::Delete);
-        assert_eq!(r.path, "/studio-kits/v1/organization-kits/sdlc");
+        assert_eq!(r.path, "/studio-kits/v1/organization-kits/fx-shelf-one");
         assert_eq!(
             r.query,
             vec![("organization_id".to_owned(), "o-1".to_owned())]
@@ -581,6 +607,32 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// ADR-0077 §3 (studio-kits §3.23, step 1): an agent sees the gears a
+    /// kit runs, and that an organization's kit with code of its own or a
+    /// gear another kit runs is refused, through the routes that answer both.
+    #[test]
+    fn the_shelf_tools_say_what_a_kit_runs_and_who_may_run_it() {
+        for name in ["kits_describe", "kit_platform_shelf_preview", "kit_gdl"] {
+            assert!(tool(name).description.contains("run_gears"), "{name}");
+        }
+        for name in ["kit_shelf_add", "kit_shelf_preview"] {
+            assert!(
+                tool(name).description.contains("KIT_RUN_GEARS_NOT_ALLOWED"),
+                "{name}"
+            );
+        }
+        for name in ["kit_platform_shelf_preview", "kit_platform_shelf_add"] {
+            assert!(tool(name).description.contains("KIT_GEAR_TAKEN"), "{name}");
+        }
+        assert!(matches!(
+            tool("kit_platform_shelf_preview").run,
+            crate::mcp::sdk::Run::Post {
+                path: "/studio-kits/v1/platform-shelf/preview",
+                ..
+            }
+        ));
     }
 
     /// #1222: an agent reads the edition's kit set through the same route

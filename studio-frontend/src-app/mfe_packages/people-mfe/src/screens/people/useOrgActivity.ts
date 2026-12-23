@@ -37,7 +37,7 @@ import {
   type PersonRow,
   type PresenceEntry,
 } from '@constructor-studio/mfe-shared';
-import { GIT_KIT, INSIGHT_KIT, WorkSignalsApiService } from '../../api/WorkSignalsApiService';
+import { INSIGHT_KIT, SIGNALS_PROJECTS, WorkSignalsApiService, type WorkSignals } from '../../api/WorkSignalsApiService';
 
 /** How far back the Activity feed counts. */
 export const FEED_DAYS = 90;
@@ -131,21 +131,53 @@ async function orgProjects(orgId: string, missing: Missing[]): Promise<OrgProjec
   return per.flat().map(({ p, w }) => ({ id: p.id, name: p.name, workspaceId: w.id, workspaceName: w.name, kind: null }));
 }
 
-/** Everything the People page needs to place people on projects. */
-/**
- * Which of the other kits' sources to read: `git` (the open pull requests and
- * the activity feed) only where the project-git kit's `pull-request` type is
- * installed, as the shell publishes it; unknown reads.
- */
-export interface ActivitySources {
-  git: boolean;
+/** One project's signals as the work-signals port answered them: `null` for a part not read. */
+interface ProjectSignals {
+  pulls: OpenPullRequest[] | null;
+  feed: ActivityEvent[] | null;
 }
 
-export function useOrgActivity(
-  orgId: string | null,
-  people: readonly PersonRow[] | null,
-  sources: ActivitySources = { git: true }
-): OrgActivity {
+/**
+ * The projects' open pull requests and feeds, through the core's work-signals
+ * port: one read per `SIGNALS_PROJECTS` projects, the kits asked by the
+ * server. Where no registration applies the port says so and nothing is read:
+ * every project has none, and nothing is lost. A read that failed loses its
+ * projects' parts; a part a registration could not read is lost too.
+ */
+async function projectSignals(orgId: string, projects: readonly OrgProject[]): Promise<Map<string, ProjectSignals>> {
+  const signals = apiRegistry.getService(WorkSignalsApiService);
+  const chunks: string[][] = [];
+  for (let i = 0; i < projects.length; i += SIGNALS_PROJECTS) chunks.push(projects.slice(i, i + SIGNALS_PROJECTS).map((p) => p.id));
+  const out = new Map<string, ProjectSignals>();
+  // One read at a time: the server reads four projects at once, as this page did before.
+  await pool(chunks, 1, async (ids) => {
+    const answer: WorkSignals | null = await signals
+      .workSignals({ organizationId: orgId, projectIds: ids })
+      .fetch({ staleTime: 0 })
+      .catch(() => null);
+    for (const id of ids) {
+      if (!answer) {
+        out.set(id, { pulls: null, feed: null });
+        continue;
+      }
+      const read = answer.projects.find((p) => p.project_id === id);
+      const lost = (part: string) => !read || read.unread.some((u) => u.part === part);
+      out.set(
+        id,
+        answer.providers.length === 0
+          ? { pulls: [], feed: [] }
+          : {
+              pulls: lost('open_pull_requests') ? null : read!.open_pull_requests,
+              feed: lost('events') ? null : read!.events,
+            }
+      );
+    }
+  });
+  return out;
+}
+
+/** Everything the People page needs to place people on projects. */
+export function useOrgActivity(orgId: string | null, people: readonly PersonRow[] | null): OrgActivity {
   const [state, setState] = useState<OrgActivity>(blankActivity);
   const ids = useMemo(() => (people ?? []).map((p) => p.id).join(','), [people]);
 
@@ -154,12 +186,6 @@ export function useOrgActivity(
     let live = true;
     const api = apiRegistry.getService(PeopleApiService);
     const signals = apiRegistry.getService(WorkSignalsApiService);
-    /** A source another kit brings: `null` for a failure, `[]` where the kit is absent (no figures, no failure). */
-    const optional = <T>(read: Promise<{ items: T[] }>): Promise<T[] | null> =>
-      read.then(
-        (r) => r.items,
-        (e: unknown) => (kitAbsent(e, { kit: GIT_KIT }) ? [] : null)
-      );
     const accounts = apiRegistry.getService(AccountsApiService);
     const since = new Date(Date.now() - FEED_DAYS * 86_400_000).toISOString();
     const missing: Missing[] = [];
@@ -195,9 +221,10 @@ export function useOrgActivity(
         }))
       );
 
-      // Per project: its repositories, open pull requests, feed and desktops.
-      const per = await pool(projects, 4, async (p) => {
-        const [config, pulls, feed, desk] = await Promise.all([
+      // Per project: its repositories and desktops; the open pull requests and feeds of all, through the port.
+      const kitSignals = projectSignals(orgId, projects);
+      const perProject = await pool(projects, 4, async (p) => {
+        const [config, desk] = await Promise.all([
           accounts
             .getTenantMetadata<Parameters<typeof configRepos>[0]>({ tenantId: p.id, metadataType: PROJECT_CONFIG_TYPE })
             .fetch({ staleTime: 0 })
@@ -205,12 +232,12 @@ export function useOrgActivity(
               (e) => e?.value ?? null,
               () => null
             ),
-          sources.git ? optional(signals.openPullRequests({ projectId: p.id }).fetch({ staleTime: 0 })) : Promise.resolve([]),
-          sources.git ? optional(signals.activityFeed({ projectId: p.id }).fetch({ staleTime: 0 })) : Promise.resolve([]),
           api.desktopSessions(p.id).catch(() => null),
         ]);
-        return { p, config, pulls, feed, desk };
+        return { p, config, desk };
       });
+      const read = await kitSignals;
+      const per = perProject.map((row) => ({ ...row, ...(read.get(row.p.id) ?? { pulls: null, feed: null }) }));
       const index: ActivityIndex = new Map();
       const feeds: OrgActivity['feeds'] = [];
       const pullsAll: OrgActivity['pulls'] = [];
@@ -286,7 +313,7 @@ export function useOrgActivity(
     };
     // `ids` stands for `people`: a new array with the same people is the same load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgId, ids, sources.git]);
+  }, [orgId, ids]);
 
   return state;
 }

@@ -39,12 +39,24 @@ impl Gear for SpecQualityGear {
         let cfg: SpecQualityConfig = ctx.config_or_default()?;
         let base_url = cfg.resolve_base_url();
         let api_key = cfg.resolve_api_key();
-        if base_url.is_empty() || api_key.is_none() {
+        // Off is a valid state, never a failed start: no address (the
+        // configs' default) or no key leaves the detectors off, and says so.
+        if base_url.is_empty() {
             warn!(
-                base_url_set = !base_url.is_empty(),
                 key_set = api_key.is_some(),
-                "studio-spec-quality: upstream not (fully) configured — analysis calls will 500. \
-                 Set STUDIO_SPEC_QUALITY_BASE_URL / STUDIO_SPEC_QUALITY_API_KEY (or the YAML equivalents)"
+                "studio-spec-quality: off, no upstream address. Set {} (and {}) and restart \
+                 to turn the detectors on; until then nothing is analysed on a sync and an \
+                 analysis call answers 500",
+                cfg.base_url_env,
+                cfg.api_key_env
+            );
+        } else if api_key.is_none() {
+            warn!(
+                base_url = %base_url,
+                "studio-spec-quality: off, no upstream key. Set {} and restart to turn the \
+                 detectors on; until then nothing is analysed on a sync and an analysis call \
+                 answers 500",
+                cfg.api_key_env
             );
         } else {
             info!(base_url = %base_url, "studio-spec-quality: configured");

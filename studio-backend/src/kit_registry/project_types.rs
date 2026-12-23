@@ -33,14 +33,12 @@ use super::service::{SHELF_BUILTIN, SHELF_ORGANIZATION, SHELF_PLATFORM, is_shelf
 /// The shell's own screens a next step may open: the sections no kit brings
 /// (`studio-frontend/src-app/mfe_packages/*/mfe.json`; a test holds the two
 /// together).
-pub const SHELL_ROUTES: [&str; 13] = [
+pub const SHELL_ROUTES: [&str; 11] = [
     "/projects/overview",
     "/projects/sources",
     "/projects/sources/connect",
     "/projects/settings",
     "/projects/team",
-    "/projects/artifacts",
-    "/projects/activity",
     "/connections",
     "/kits",
     "/people",

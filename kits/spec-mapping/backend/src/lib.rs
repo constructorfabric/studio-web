@@ -23,7 +23,14 @@
 //! installation's API gate, its MCP tools, and the organization a project
 //! belongs to (`org`).
 
-use std::sync::Arc;
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
 
 use async_trait::async_trait;
 use axum::Router;
@@ -53,6 +60,8 @@ inventory::submit! {
         phrase: "the requirements and capabilities its specifications state",
     }
 }
+#[cfg(test)]
+mod kit_json_tests;
 mod org_scope;
 mod plan;
 mod product;
@@ -107,16 +116,11 @@ impl RestApiCapability for SpecMappingGear {
         })?;
         let router = claims.with_claimed_routes(router, "studio-spec-mapping");
         // The catalogue is kept per organization: a request that names one is
-        // read there, as the catalogue's own routes are (`org_scope`).
-        Ok(studio_kit_ports::gate::gate_api(
-            match ctx
-                .client_hub()
-                .get::<dyn account_management_sdk::AccountManagementClient>()
-            {
-                Ok(am) => router.layer(axum::Extension(org_scope::OrgAccess(Arc::clone(&am)))),
-                Err(_) => router,
-            },
-        ))
+        // read there, as the catalogue's own routes are (`org_scope`), once
+        // the core's check says the caller reaches it.
+        Ok(studio_kit_ports::gate::gate_api(router.layer(
+            axum::Extension(org_scope::OrgAccess(ctx.client_hub())),
+        )))
     }
 }
 
@@ -141,3 +145,49 @@ inventory::submit! {
     }
 }
 inventory::submit! { composition::ApiDomain("studio-spec-mapping") }
+
+/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with the kit, held here, beside their
+/// registrations, rather than in a list of every kit's in the core.
+#[cfg(test)]
+mod kit_gears_tests {
+    #[test]
+    fn the_crate_registers_its_kit_gears() {
+        let mut registered: Vec<(&str, &str)> =
+            inventory::iter::<studio_kit_ports::composition::KitGear>
+                .into_iter()
+                .map(|g| (g.gear, g.kit))
+                .collect();
+        registered.sort_unstable();
+        assert_eq!(
+            registered,
+            [
+                ("studio-spec-mapping", "project-domain-model"),
+                ("studio-spec-mapping", "spec-mapping")
+            ]
+        );
+    }
+}
+
+/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
+/// and tools its gears' claims name (ADR-0074 as amended: the decisions are Spec mapping's).
+#[cfg(test)]
+mod adr_claims_tests {
+    #[test]
+    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
+        let kit: serde_json::Value =
+            serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
+        let claimed = |key: &str| -> Vec<String> {
+            kit["gears"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g[key].as_array().into_iter().flatten())
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        let types = claimed("types");
+        let t = "mapping-decision";
+        assert!(types.iter().any(|x| x == t), "the type `{t}`: {types:?}");
+    }
+}

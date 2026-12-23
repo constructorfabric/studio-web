@@ -22,12 +22,12 @@ hard, never trivial); IP is governed by signed terms; improvements flow back by
 request, never by push; usage is metered and budgeted per company; the vendor
 sets the level of control (read-only or full, with or without proctoring).
 
-The first case: Constructor opens Learn to EBAC. By the end of December 2026
-EBAC wants a course in Learn, a "product" concept and single sign-on. Most of
-it is EBAC's own services.
+The first case: Constructor opens Learn to a pilot company. By the end of
+December 2026 the pilot company wants a course in Learn, a "product" concept
+and single sign-on. Most of it is the pilot company's own services.
 
 The deck's delivery phases: **Phase 0** proves the path on one hand-built
-workspace; **Phase 1** is EBAC; **Phase 2** closes the loop (self-service
+workspace; **Phase 1** is the pilot company; **Phase 2** closes the loop (self-service
 onboarding, vendor release updates, read-only review, inclusion requests,
 signed releases through the CT installer).
 
@@ -319,7 +319,7 @@ The `assistant` request hook stays a kit-to-kit extension point.
 
 ### What the P1 slice asks for
 
-The 34 P1 stories are Phases 0–1, the EBAC deadline:
+The 34 P1 stories are Phases 0–1, the pilot's deadline:
 
 - **Operator:** the Virtuozzo and Token Factory connections and the wizard
   (OP-1, OP-2, OP-3).
@@ -516,7 +516,7 @@ and capabilities; the metering port (`src/metering.rs`) records quantities
 ## P1 work plan
 
 Only P1: the 34 stories of Phases 0–1, the minimum for a company to deliver its
-first feature. EBAC wants its work by the end of December 2026, about five weeks
+first feature. The pilot company wants its work by the end of December 2026, about five weeks
 from 2026-11-27. Sizes are a first guess (S up to 3 days, M about a week, L two
 weeks or more for one person) and are to be revised after the spikes.
 
@@ -555,7 +555,7 @@ Each one decides how a work package is built. None of them builds the product.
   other beyond the spikes.
 - **Weeks 3–4:** WP5, then WP6 and WP7; WP9.
 - **Week 4:** WP8.
-- **Week 5:** a rehearsal on one EBAC task, end to end; the Phase 0 red team;
+- **Week 5:** a rehearsal on one of the pilot's tasks, end to end; the Phase 0 red team;
   fixes.
 
 **Critical path:** S2 (Glasshouse Git) → WP3 → WP5 → WP7 → WP8. The Glasshouse Git and the merge
@@ -585,20 +585,21 @@ critical path as it is.
 ## The Learn demo track (2026-12-01)
 
 The demo keeps the first case: a company customizes Constructor Learn. It is
-built on Learn's frontend, `gitlab.constr.dev:frontend/learn`: pnpm and Turbo,
+built on Learn's frontend, a partner team's frontend repository on the
+company's Git host: pnpm and Turbo,
 Vue fragments (`learner-app`, `instructor-app`, `instructor-reports`,
 `practice-experiments`) that the Constructor shell mounts at `/learn`, and
 CyPilot specifications in `documentation/architecture` (PRD, DESIGN,
 DECOMPOSITION, 15 feature specs, `cpt-*` IDs, a glossary). The build is fast,
 the change is visible, and the specifications are real. Learn's backend
-(`platform/alms/core`, .NET 10, 104 projects, Platform services and images in
-Harbor, a private NuGet feed, 6–20 minute builds) stays out of the demo.
+(.NET 10, 104 projects, platform services, private images and a private NuGet
+feed, 6–20 minute builds) stays out of the demo.
 
 The flow: a `vendor-code` project on the company's fork → findings on the
 specifications, the project domain model and the spec graph → the agent makes a
 visible change in the IDE, opened from Construct Browser only → the branch is
 pushed → Studio builds it in Kubernetes pods (own build, ADR-0054 §7) → the
-result is shown against `dev-constructor.dev`.
+result is shown against the company's dev backend.
 
 The Dockerfile, chart, build bodies, the one-host script and the demo change
 for items 5–6: [glasshouse/learn-demo.md](glasshouse/learn-demo.md).
@@ -607,13 +608,13 @@ Estimates in person-days.
 
 | # | Task | Estimate | Risk or dependency |
 |---|---|---|---|
-| 0 | Access from the Learn team: a read-only PAT on `frontend/learn`, a read-only Nexus npm token, a `dev-constructor.dev` login, how a fragment is overridden in the shell | waiting | Blocks everything |
+| 0 | Access from the partner team: a read-only token on its frontend repository, a read-only token for the company's npm mirror, a login on the company's dev backend, how a fragment is overridden in the shell | waiting | Blocks everything |
 | 1 | The Glasshouse installation: namespace `studio-glasshouse`, `scripts/glasshouse/install.sh --apply`, Postgres, Keycloak, edition `glasshouse` | 1.5–2 | DNS `studio-glasshouse.cfabric.org` from the cluster administrator |
-| 2 | The repository through GitLab: the organization's connection to `gitlab.constr.dev`, the company's fork, the `vendor-code` project | 0.5–1 | Whether the cluster reaches `gitlab.constr.dev`; otherwise a GitHub mirror |
+| 2 | The repository through GitLab: the organization's connection to the company's Git host, the company's fork, the `vendor-code` project | 0.5–1 | Whether the cluster reaches the company's Git host; otherwise a GitHub mirror |
 | 3 | Specifications, domain model, spec graph on `documentation/architecture`: CyPilot documents recognised, the spec-graph service running | 1.5–2.5 | Detectors are nondeterministic: run them before the demo |
-| 4 | The IDE session for Learn: Node and pnpm 10, Nexus access, `pnpm install`, vitest, Claude Code with the repository's `.claude` skills | 1 | The Nexus token sits in the session for the demo: short-lived, read-only |
+| 4 | The IDE session for Learn: Node and pnpm 10, npm mirror access, `pnpm install`, vitest, Claude Code with the repository's `.claude` skills | 1 | The mirror's token sits in the session for the demo: short-lived, read-only |
 | 5 | The build in Kubernetes: a Dockerfile and chart for Learn (`learner-app` → static nginx), the npm token as a BuildKit secret (own builds have no `--secret` yet), the first real run (PSA privileged, `flock`, pnpm cache) | 2–2.5 | BuildKit on a claim has never run |
-| 6 | Showing the result: the playground or the fragment in the shell against `dev-constructor.dev`, a spike with the Learn team | 0.5–1 | The playground from our host may fail sign-in or CORS against dev; then `serve:cloud` or a fragment override, the Learn team's call |
+| 6 | Showing the result: the playground or the fragment in the shell against the company's dev backend, a spike with the partner team | 0.5–1 | The playground from our host may fail sign-in or CORS against dev; then `serve:cloud` or a fragment override, the partner team's call |
 | 7 | Construct Browser live: the IDE only in the Glasshouse panel, Theia's WebSocket passes the check | 0.5 | Construct with the Glasshouse panel |
 | 8 | Rehearsal, runbook, a fallback branch with the change ready, a warm build cache | 1 | — |
 | 9 | Token Factory for the assistant: a provider driver in the LLM proxy, a model allow-list, Claude Code and Codex through it | 1–2 | An Anthropic- or OpenAI-compatible API; OpenAI only means LiteLLM for Claude Code, +1 |
@@ -628,7 +629,7 @@ model, the spec graph, the agent's change in the IDE from Construct, a green
 build in Kubernetes pods). Item 6 if its spike passes, otherwise a recording of
 `serve:cloud`. Item 9 if the API fits and the key comes by 2026-12-03. Items 10
 and 11 as "how it will be". Shipping the fragment into the Learn shell, the end
-of the SDLC, the week after, with the Learn team.
+of the SDLC, the week after, with the partner team.
 
 Repository-independent work starts now: build secrets and the PSA label of
 build namespaces, the Token Factory driver, MCP build and deploy tools, the
@@ -645,10 +646,10 @@ as stagings; budgets and metering; shared sessions for review; the kit model.
   `project-git`; a minimal `vendor-code` (snapshot and copy by hand).
   Exit (the deck's): a developer changes one Learn service and gets a green
   build, and a red team fails to get code out by any simple route.
-- **Phase 1 (EBAC):** core point 1; `partnership` without self-service
+- **Phase 1 (the pilot):** core point 1; `partnership` without self-service
   onboarding (the operator runs the steps by hand); the `assistant` hook and
-  `audit`; a staging in `delivery`; budgets per opening. Exit: EBAC delivers one
-  of its three tasks, tested on its staging and merged.
+  `audit`; a staging in `delivery`; budgets per opening. Exit: the pilot company
+  delivers one of its three tasks, tested on its staging and merged.
 - **Phase 2:** `contributions`; moving onto vendor releases; signing and the
   installer; self-service onboarding; `proctoring` and `device-trust`.
 
@@ -665,5 +666,5 @@ as stagings; budgets and metering; shared sessions for review; the kit model.
 - **The upgrade promise:** a spike before telling companies their
   customisations stay upgradable (the deck's decision 5).
 - **The deadline:** the end of December 2026 fits Phase 0 and a trimmed
-  Phase 1, with onboarding and releases done by hand and EBAC's own services
+  Phase 1, with onboarding and releases done by hand and the pilot company's own services
   built in their own repositories.

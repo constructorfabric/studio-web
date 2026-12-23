@@ -1,4 +1,4 @@
-//! Which Studio component a matcher Gear is (HYP-3180, M3 of the T9 design).
+//! Which Studio component a matcher Gear is (M3 of the T9 design).
 //!
 //! The matcher names a Gear `gears-rust/<slug>`. Studio's catalogue names a component after its
 //! crate, or `cf-gears-<last directory segment>` when the Gear has none, and keeps the **gear

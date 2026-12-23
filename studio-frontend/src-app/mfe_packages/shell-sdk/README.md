@@ -20,9 +20,10 @@ the shell's bundle all import it with no build step.
 | Import | What |
 |---|---|
 | `@constructor-studio/shell-sdk` | The shared-dependency contract (`SHARED_SINGLETONS`, `SHARED_MODULES`, `satisfies`, `sharedMismatches`) and `kit.json`'s `studio` range (`parseStudioRange`, `studioRangeAdmits`, `defaultStudioRange`) |
+| `@constructor-studio/shell-sdk/ports` | The shell's ports a kit's shell module (`kits/<slug>/shell`) fills: `ShellPorts`, `KitShell`, the editor's frame channel (`EditorConnection`, `EditorChannel`), the address its frame loads (`EditorUrl`), and `editorCan` |
 | `@constructor-studio/shell-sdk/vite` | `sharedExternals()`: the modules a bundle leaves external |
 | `@constructor-studio/shell-sdk/vitest` | `defineKitMfeProject(rootDir)`: the Vitest project of a kit's MFE |
-| `@constructor-studio/shell-sdk/testing` | `stubResizeObserver`, `createMfeBridgeFixture`, `mfeContextValue` |
+| `@constructor-studio/shell-sdk/testing` | `stubResizeObserver`, `createMfeBridgeFixture`, `mfeContextValue`, `stubFrame` |
 
 The runtime a screen uses (data hooks, page frames, grids, the host's shared
 properties and actions, i18n, the API services) is
@@ -95,8 +96,17 @@ hand. It is semver on what a kit built against the SDK may assume:
   the same line.
 - **Patch.** Fixes that change no surface.
 
+While the version is 0.x, as it is now, each rule moves down one place, as
+npm's caret and Cargo read 0.x: a change a kit may break on raises the minor
+(0.1.1 to 0.2.0), and an addition or a fix raises the patch.
+
+What each version changed, and how a kit moves to it, is
+[CHANGELOG.md](CHANGELOG.md), beside this README. A PR that raises the
+version adds its section there.
+
 Each SDK version comes from one Studio commit. Its `kit-sdk.json` names that
 Studio's `studio_version` and `kit_api`, and a kit built against it names
 `studio_range` in its `kit.json`. A Studio release whose shell changes the
-contract publishes a new major of the SDK. A kit moves to that major and
-widens or moves its `studio` range in the same change.
+contract publishes a new major of the SDK (a new minor while 0.x). A kit
+moves to that version and widens or moves its `studio` range in the same
+change.

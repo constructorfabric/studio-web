@@ -258,12 +258,11 @@ pub(crate) fn read_edition_manifest(
 
 /// Every edition's file, read and checked once.
 pub fn edition_manifests() -> Result<&'static [EditionManifest], String> {
-    static READ: OnceLock<Result<Vec<EditionManifest>, String>> = OnceLock::new();
-    READ.get_or_init(|| {
+    fn read(files: &[(&str, &str)]) -> Result<Vec<EditionManifest>, String> {
         EDITIONS
             .iter()
             .map(|edition| {
-                let body = EDITION_MANIFESTS
+                let body = files
                     .iter()
                     .find(|(e, _)| e == edition)
                     .map(|(_, b)| *b)
@@ -273,9 +272,21 @@ pub fn edition_manifests() -> Result<&'static [EditionManifest], String> {
                 read_edition_manifest(edition, body, &builtin_facts)
             })
             .collect()
-    })
-    .as_deref()
-    .map_err(Clone::clone)
+    }
+    // A test's fake kits (`kit_registry::testing::fake_kits`) and their
+    // editions.
+    #[cfg(test)]
+    if let Some(set) = crate::kit_registry::testing::kit_set() {
+        return set
+            .editions_read
+            .get_or_init(|| read(&set.editions))
+            .as_deref()
+            .map_err(Clone::clone);
+    }
+    static READ: OnceLock<Result<Vec<EditionManifest>, String>> = OnceLock::new();
+    READ.get_or_init(|| read(&EDITION_MANIFESTS))
+        .as_deref()
+        .map_err(Clone::clone)
 }
 
 /// The file of `edition`.

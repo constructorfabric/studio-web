@@ -1,4 +1,4 @@
-"""Contract tests for the matcher service API (T9, HYP-3174).
+"""Contract tests for the matcher service API (T9).
 
 Two halves. The first reads `schemas/service/matcher-service.openapi.yaml` and checks the rules the
 contract sets itself (every operation declares the failures a caller must handle, one source for the

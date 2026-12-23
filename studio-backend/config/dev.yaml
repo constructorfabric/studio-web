@@ -50,32 +50,6 @@ logging:
     file_level: debug
 
 gears:
-  # Wrapper over the external spec-quality detector service (bloat / purpose /
-  # leak / traceability). The service has its OWN bearer secret; it lives here
-  # (env STUDIO_SPEC_QUALITY_API_KEY) and never reaches the browser. Unset key
-  # = analysis calls 500 with a clear message; the backend still boots.
-  studio-spec-quality:
-    config:
-      base_url: "https://349ddd50986c491c844d92fdaefcadfe.constructor.pro"
-      api_key_env: "STUDIO_SPEC_QUALITY_API_KEY"
-
-  # Integration seam to Constructor Insight (external decision-intelligence
-  # service). Its REST root is /api — NOT /api/v1, which this gear assumed
-  # until the contract was checked against the live deployment — and the one
-  # endpoint it exposes today is the read-only analytics SQL query at
-  # /api/sql/query, surfaced as POST /cf/studio-insight/v1/query.
-  # The host is named here; only the instance TOKEN comes from the environment
-  # (STUDIO_INSIGHT_API_KEY), so the credential is never in the repository.
-  # Without it every call answers 503 and /studio-insight/v1/health reports
-  # configured=false.
-  studio-insight:
-    config:
-      base_url: "https://insight.cfabric.org"
-      base_url_env: "STUDIO_INSIGHT_BASE_URL"
-      api_key_env: "STUDIO_INSIGHT_API_KEY"
-      api_path: "/api"
-      sql_resource: "sql/query"
-
   api-gateway:
     config:
       # Throttling zones the mini-chat create-chat route names (its ThrottlingSpec);
@@ -344,6 +318,18 @@ gears:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
           x-gts-traits:
             inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.platform.gear_contributors.v1~"
+          # Who contributes to the platform's gear repositories besides its
+          # administrators (ADR-0079 Amendment 4). Written only by
+          # studio-organizations for a platform administrator (the PDP refuses
+          # anybody else's write), on the platform's root; not inherited.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio platform gear contributors"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
         - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.ci.v1~"
           # An organization's CI, Studio's own or Gitea Actions (ADR-0090).
           # Written only by studio-organizations for its administrator or a platform administrator
@@ -535,13 +521,6 @@ gears:
       enabled: false
 
   # ── Feature gears: per-user settings, files, AI chat ──
-
-  # NB `studio-documents` is deliberately absent from this profile. Its
-  # migrations are PostgreSQL only, so giving it a SQLite database here would
-  # fail the gear's init rather than enable it. The gear stands down
-  # without a `database:` section, so the rest of the assembly boots normally
-  # and the document and catalogue endpoints simply are not served. Use
-  # postgres.yaml or the compose stack when you need them.
 
   simple-user-settings:
     database:
@@ -780,36 +759,6 @@ gears:
       # boot.
       platform_admins:
         - "00000000-0000-0000-0000-00000000a001"
-
-  # ── studio-environments (slugs, namespace assignments, image records, ADR-0062) ──
-  # PostgreSQL like every other profile; without a database the gear stands
-  # down and serves nothing. The database is `studio_environments` on the
-  # compose server, created by `backend-bootstrap` from docker.yaml, as for
-  # studio-user above. One connection: a few rows per build and deploy.
-  studio-environments:
-    database:
-      server: "pg_main"
-      dbname: "studio_environments"
-      pool:
-        max_conns: 1
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── studio-audit (the audit trail, ADR-0092) ──
-  # The audit kit's store: each organization's append-only chain of events,
-  # `studio_audit` on the compose server, created by `backend-bootstrap` from
-  # docker.yaml like the databases above. Two connections: a gated action's
-  # write and the buffer's flush.
-  studio-audit:
-    database:
-      server: "pg_main"
-      dbname: "studio_audit"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
 
   graph-storage:
     database:

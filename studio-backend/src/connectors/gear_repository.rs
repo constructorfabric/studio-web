@@ -32,7 +32,7 @@ use super::github::GitHubDriver;
 use super::url_guard::HostRule;
 
 /// The provider key a gear repository connection is stored under.
-pub const PROVIDER: &str = "gear-repository";
+pub const PROVIDER: &str = studio_kit_ports::repositories::GEAR_REPOSITORY_PROVIDER;
 /// The option naming the ref to read.
 pub const OPTION_REF: &str = "ref";
 /// The option naming the repository for the engine (its root's directory).
@@ -126,18 +126,9 @@ pub fn repository_of(base_url: &str) -> anyhow::Result<String> {
     }
 }
 
-/// A source id the engine takes as a root's directory name: lowercase
-/// letters, digits and single hyphens, starting with a letter.
-pub fn is_source_id(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    !id.is_empty()
-        && bytes[0].is_ascii_lowercase()
-        && !id.ends_with('-')
-        && !id.contains("--")
-        && bytes
-            .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
-}
+/// The rule is the ports' (`studio_kit_ports::repositories`): the product
+/// kit's engine names its deployment corpus by it too.
+pub use studio_kit_ports::repositories::is_source_id;
 
 /// The options a gear repository is stored with: `ref` trimmed (blank is the
 /// default branch, and not stored), `source_id` given or taken from the

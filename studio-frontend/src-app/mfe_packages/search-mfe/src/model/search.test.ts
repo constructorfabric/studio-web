@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artifactHit, matchPlaces, plainTitle, type Place } from './search';
+import { artifactHit, matchPlaces, plainTitle, type FoundHitDto, type Place } from './search';
 
 const ws = (id: string, name: string): Place => ({ kind: 'workspace', id, name, workspaceId: id, workspaceName: name });
 const project = (id: string, name: string, w: Place): Place => ({
@@ -34,10 +34,16 @@ describe('matchPlaces', () => {
 });
 
 describe('artifactHit', () => {
-  const file = (over: Record<string, unknown> = {}) => ({
-    type_id: 'gts.cf.studio.artifact.file.v1~',
-    instance_id: 'n1',
-    value: { path: 'docs/prd.md', project_id: 'p1', workspace_id: 'w2', ...over },
+  const file = (over: Partial<FoundHitDto> = {}): FoundHitDto => ({
+    provider: 'p',
+    id: 'n1',
+    kind: 'file',
+    title: 'prd.md',
+    detail: 'docs/prd.md',
+    path: 'docs/prd.md',
+    project_id: 'p1',
+    workspace_id: 'w2',
+    ...over,
   });
 
   it('opens a file of a project in the workspace on screen in the IDE', () => {
@@ -51,11 +57,15 @@ describe('artifactHit', () => {
 
   it('opens an issue where it came from, and offers nothing for what cannot be opened', () => {
     const issue = artifactHit(
-      { type_id: 'gts.cf.studio.artifact.issue.v1~', instance_id: 'i', value: { number: 7, title: 'Broken', url: 'https://x/7' } },
+      { provider: 'p', id: 'i', kind: 'issue', title: '#7 Broken', detail: '', url: 'https://x/7' },
       { workspaceId: null }
     );
     expect(issue).toMatchObject({ kind: 'issue', title: '#7 Broken', opens: 'link', url: 'https://x/7' });
-    expect(artifactHit(file({ project_id: undefined, workspace_id: undefined }), { workspaceId: 'w2' }).opens).toBe('none');
+    expect(artifactHit(file({ project_id: null, workspace_id: null }), { workspaceId: 'w2' }).opens).toBe('none');
+  });
+
+  it('reads a title of HTML comments only as the hit’s id', () => {
+    expect(artifactHit(file({ title: '<!-- generated -->' }), { workspaceId: 'w2' }).title).toBe('n1');
   });
 });
 

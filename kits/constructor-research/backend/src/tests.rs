@@ -598,7 +598,7 @@ fn a_key_may_call_researchs_own_routes_only() {
     assert!(key_may_call("PATCH", "/applications/a1/services/s1"));
     assert!(
         !key_may_call("PATCH", "/projects/p1"),
-        "HYP-3135: not a key's"
+        "a key may not PATCH a project"
     );
     assert!(!key_may_call("GET", "/users"));
     assert!(!key_may_call("GET", "/projects/p1/desks/extra"));
