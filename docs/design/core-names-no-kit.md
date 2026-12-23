@@ -754,6 +754,14 @@ Taken on 2026-12-21; each D item above shows what it became.
      which hosts read a repository's files (`reads_files`), so the shelf
      picker names no host. The names allowlist lost 5 lines.
 
+- **Wave 8 — columns and Inbox** (2026-12-23): the projects list draws the
+  rollup's kit columns (phase, open findings, pull requests) only while
+  some row carries one, so a switched-off kit's column is not there; an
+  Inbox row and its chip are drawn by the item's record (a review request,
+  a pull request waiting on somebody, else a kit's title and name), not
+  by its source's id; the Overview's unused `workspaceStatus` went. The
+  names allowlist lost 9 lines (11 hits).
+
 ### 3.1 What is left before the allowlists go
 
 The boot proof blocks since wave 7. What keeps the allowlists:

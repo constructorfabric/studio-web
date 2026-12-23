@@ -9,7 +9,6 @@ import {
   say,
   wordsIn,
   workspaceDescription,
-  workspaceStatus,
   needText,
   needsHeadline,
   quietText,
@@ -177,8 +176,5 @@ describe("the organization's overview, in words", () => {
     expect(workspaceDescription(["a", "b", "c", "d", "e"], true)).toBe("Self-managed · a, b, c and 2 more");
     expect(workspaceDescription([], false)).toBe("No projects yet");
     expect(workspaceDescription(undefined, false)).toBe("");
-    expect(workspaceStatus(3, 213)).toBe("3 projects · 213 findings");
-    expect(workspaceStatus(1, null)).toBe("1 project");
-    expect(workspaceStatus(null, null)).toBe("");
   });
 });

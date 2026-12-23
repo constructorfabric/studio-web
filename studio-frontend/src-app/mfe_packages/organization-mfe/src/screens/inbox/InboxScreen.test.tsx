@@ -15,8 +15,8 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
 }));
 
 const sources: InboxSourceCount[] = [
-  { source: 'review-requests', kit: null, count: 2 },
-  { source: 'kit:project-lifecycle/phase-waiting', kit: { slug: 'project-lifecycle', name: 'Project lifecycle', version: '1' }, count: 1 },
+  { source: 'review-requests', kind: 'review', kit: null, count: 2 },
+  { source: 'kit:project-lifecycle/phase-waiting', kind: 'other', kit: { slug: 'project-lifecycle', name: 'Project lifecycle', version: '1' }, count: 1 },
 ];
 
 // The list has its own test (InboxGroup.test.tsx): here it reports what it read.
@@ -78,13 +78,14 @@ describe('InboxScreen', () => {
     expect(last().reloadKey).toBe(before + 2);
   });
 
-  it("names the shell's own sources in the person's words and a kit's by the kit", () => {
+  it("names a source of reviews or pull requests in the person's words and a kit's by the kit", () => {
     const t = ((key: string) => key) as never;
-    expect(sourceLabel({ source: 'pull-requests', kit: null, count: 1 }, t)).toBe('inbox_source_pulls');
-    // Studio's own two name their kit (ADR-0070 §7) and keep their own words.
+    expect(sourceLabel({ source: 'pulls', kind: 'pull', kit: null, count: 1 }, t)).toBe('inbox_source_pulls');
+    expect(sourceLabel(sources[0]!, t)).toBe('inbox_source_reviews');
+    // A kit's source of pull requests keeps the words too.
     const git = { slug: 'project-git', name: 'Git', version: '1.0.0' };
-    expect(sourceLabel({ source: 'pull-requests', kit: git, count: 1 }, t)).toBe('inbox_source_pulls');
+    expect(sourceLabel({ source: 'pulls', kind: 'pull', kit: git, count: 1 }, t)).toBe('inbox_source_pulls');
     expect(sourceLabel(sources[1]!, t)).toBe('Project lifecycle');
-    expect(sourceLabel({ source: 'kit:x/y', kit: null, count: 1 }, t)).toBe('kit:x/y');
+    expect(sourceLabel({ source: 'kit:x/y', kind: 'other', kit: null, count: 1 }, t)).toBe('kit:x/y');
   });
 });

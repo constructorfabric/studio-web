@@ -202,12 +202,3 @@ export function workspaceDescription(projects: readonly string[] | undefined, se
   if (lead) return `${lead} · ${names}`;
   return projects.length === 0 ? "No projects yet" : names;
 }
-
-/** A workspace page's status line: "3 projects · 213 findings". Unknown counts
- *  say nothing rather than 0. */
-export function workspaceStatus(projects: number | null, findings: number | null): string {
-  const parts: string[] = [];
-  if (projects !== null) parts.push(plural(projects, "project", "projects"));
-  if (findings !== null) parts.push(plural(findings, "finding", "findings"));
-  return parts.join(" · ");
-}

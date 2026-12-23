@@ -7,8 +7,12 @@
 
 import type { OpenPullRequest } from './api';
 
-/** The shell's own sources, or a kit's (`kit:<slug>/<id>`, ADR-0068 §6), rendered by its `title`. */
-export type InboxSource = 'review-requests' | 'pull-requests' | (string & {});
+/**
+ * A `studio` source's id (a kit's gear reads it, ADR-0070 §7) or a kit's
+ * `kit:<slug>/<id>` (ADR-0068 §6): the core names none (ADR-0079); a row is
+ * drawn by its record (`inbox/model.ts` `rowKind`).
+ */
+export type InboxSource = string;
 
 /** The part of a review request (studio-documents) a row shows. */
 export interface ReviewRecord {
@@ -34,9 +38,9 @@ export interface InboxItem {
   /** The source's own record: a review request, an open pull request, a kit's row. */
   record: ReviewRecord | OpenPullRequest | Record<string, unknown>;
   /**
-   * The kit a source comes from: a kit's (`kit:<slug>/<id>`), project-specs for
-   * `review-requests`, project-git for `pull-requests` (ADR-0070 §7; without the
-   * kit the server reads no such items); absent for the shell's own (`failed-runs`).
+   * The kit a `kit:<slug>/<id>` source comes from; absent for a `studio` one
+   * (a kit's gear reads it, ADR-0070 §7: without the kit the server reads no
+   * such items) and for the shell's own (`failed-runs`).
    */
   kit?: InboxKit | null;
 }
