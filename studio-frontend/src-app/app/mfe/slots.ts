@@ -76,6 +76,13 @@
  * | `admin.connections.content` | Connections (the organization's, and Admin › Integrations), below the list (what deploys with a connection) |
  * | `admin.git-spaces.content` | Admin › Git spaces, below the installation Git's settings (the runners organizations' CI runs on) |
  *
+ * Project › Settings draws one, in its CI and build card, below the
+ * organization's CI:
+ *
+ * | Slot | Where |
+ * |---|---|
+ * | `project.settings.build` | Project › Settings › CI and build, below the organization's CI (where this project builds, and the way to its build plan) |
+ *
  * A placement is a slot of its own rather than a field on the contribution:
  * a slot domain mounts its contributions into one container, so two places
  * on one screen are two domains.
@@ -116,6 +123,7 @@ export const SHELL_SLOTS = {
   adminObjectsContent: { name: 'admin.objects.content', domainId: slotDomain('admin_objects_content') },
   adminConnectionsContent: { name: 'admin.connections.content', domainId: slotDomain('admin_connections_content') },
   adminGitSpacesContent: { name: 'admin.git-spaces.content', domainId: slotDomain('admin_git_spaces_content') },
+  projectSettingsBuild: { name: 'project.settings.build', domainId: slotDomain('project_settings_build') },
 } as const;
 
 export type ShellSlot = (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS];

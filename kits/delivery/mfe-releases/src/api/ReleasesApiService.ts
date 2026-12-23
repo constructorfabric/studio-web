@@ -27,6 +27,7 @@ import type {
   EnvironmentBinding,
   EnvironmentList,
   Items,
+  ProjectArchiveState,
   ProjectBuild,
   ProjectBuildConfig,
   ProjectImage,
@@ -203,6 +204,12 @@ export class ReleasesApiService extends BaseApiService {
   saveBuildConfiguration(projectId: string) {
     return this.rest.mutation<BuildSetupView, BuildConfiguration>('PUT', `${ENV}/build-setup/configuration?${project(projectId)}`);
   }
+
+  /** The project's own settings (`project_settings`), read by Settings' build section only for
+   *  whether the project is archived, when it offers no change. */
+  readonly projectArchiveState = this.protocol(RestEndpointProtocol).queryWith<ProjectArchiveState, ProjectParams>(
+    ({ projectId }) => `/studio-organizations/v1/project-settings?${project(projectId)}`
+  );
 
   /** The organization's environments: read here only for `may_manage`, whether the caller decides deploys. */
   readonly environments = this.protocol(RestEndpointProtocol).queryWith<EnvironmentList, { organizationId: string }>(

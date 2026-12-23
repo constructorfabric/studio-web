@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOnChoice, buildOnInForce, withBuildOn } from './buildOn';
+import { buildOnChoice, buildOnInForce, withBuildOn } from './build-on';
 
 describe('buildOn', () => {
   it('reads what the project chose', () => {

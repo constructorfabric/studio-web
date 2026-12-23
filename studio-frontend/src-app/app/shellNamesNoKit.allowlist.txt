@@ -22,13 +22,10 @@ src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery               
 src-app/mfe_packages/kits-mfe/src/model/kitPage.ts model                                              4  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/kits-mfe/src/screens/home/KitDetailView.tsx model                                2  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/organization-mfe/src/overview/model.ts repositories                              1  # C: the plural in a sentence ("3 repositories cannot sync"), not the kit's screen
-src-app/mfe_packages/projects-mfe/src/api/ProjectSettingsApiService.ts studio-environments          2
 src-app/mfe_packages/projects-mfe/src/model/projectSources.ts gitea                                 1
 src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts risk                                     1  # C: a signal level of the core's project status (SignalLevel), not a kit's word
 src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts activity                                  1
 src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts specs                                     1
-src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx /releases    1
-src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx delivery     1
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/SourceRowMenu.tsx specs      1
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/sourceColumns.tsx specs      1
 src-app/mfe_packages/projects-mfe/src/screens/sources-connect/SourcesConnectDialog.tsx repositories 1

@@ -1,10 +1,11 @@
 /**
- * Where a project's builds run (ADR-0089 `build_on`, ADR-0090 §4): the
- * organization's CI decides the default, and a project may choose otherwise
- * in its build configuration.
+ * Where a project's builds run (ADR-0089 `build_on`, ADR-0090 §4), as
+ * Project › Settings shows it (the `project.settings.build` contribution):
+ * the organization's CI decides the default, and a project may choose
+ * otherwise in its build configuration.
  */
 
-import type { BuildConfiguration } from '../api/ProjectSettingsApiService';
+import type { BuildConfiguration } from '../api/types';
 
 /** What a project chose: nothing (the organization's default), its repository's CI, or an environment's cluster. */
 export type BuildOnChoice = 'default' | 'ci' | 'environment';

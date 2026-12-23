@@ -1042,4 +1042,12 @@ export interface BuildSetupView {
   /** `{registry}/{project}/{image}:sha-{commit12}`. */
   image_reference: string;
   notes: string[];
+  /** The `build_on` kind the project builds on while it chose none (the organization's CI). */
+  build_on_default?: string;
+}
+
+/** What Project › Settings' build section reads of the project's own settings (`ProjectSettingsDto`). */
+export interface ProjectArchiveState {
+  /** Read only: every write refused with `PROJECT_ARCHIVED` until restored. Absent from a server before archiving. */
+  archived?: boolean;
 }
