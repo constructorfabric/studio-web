@@ -504,8 +504,15 @@ Without `external`, such an installation cannot run a platform kit's gear at all
   within 30 s. So the directory also refuses a registration of a gear that no installation
   record asks for. The refusal is one the gear retries, so that a reinstall needs no restart.
   service-discovery has no such check today, only of the peer's name and namespace; it is a
-  change upstream and serves both drivers. The operator then removes the release, and Studio
-  takes it for removed when the gear has stopped trying to register.
+  change upstream and serves both drivers. The operator then removes the release.
+- **The directory's refusals say when the release is gone.** The directory keeps, for each gear
+  it refuses, the time of the last refused registration, and answers it to Studio. A running
+  gear tries at least every 30 s, so the schedule writes `removed` in the installation record
+  once no attempt has come for ten minutes, counted from the uninstall or from the directory's
+  own start, whichever is later. Until then the record is `waiting for removal`. Silence is
+  not proof: a pod that crashes or cannot reach the directory is silent too. It costs nothing,
+  since its registration stays refused and an attempt after `removed` puts the record back to
+  `waiting for removal`.
 - **The database outlives the release.** After `kit_gear_purge` Studio forgets the gear, and
   with `external` the operator drops the database and the Secret.
 - **The gear itself refuses a schema of a later minor.** A rollback follows Amendment 2,
@@ -532,8 +539,9 @@ takes two acts, one in Studio and one in Git, and the port has two drivers to te
   away. It is not needed for the first version and can be added over the same record.
 
 **Pending (#1202), if accepted:** step 10 of studio-kits §3.23. The pilot and steps 4 to 9 do
-not wait for it, except that the schema check belongs in the gear's first version, since a
-gear without it cannot refuse. After step 10: a tool that answers the values to put in Git
+not wait for it. The schema check is not part of step 10: it ships in the release of
+`studio-kit-ports` that the pilot is built on (step 4), since a gear without it cannot refuse.
+After step 10: a tool that answers the values to put in Git
 (digest, registry, namespace, the Secret's name), and in `kit_gears` how long a record has
 waited for the operator.
 

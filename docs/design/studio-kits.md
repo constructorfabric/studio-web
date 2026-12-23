@@ -1979,7 +1979,10 @@ Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
    kit's CI builds and pushes the image by digest and its tests pass
    there (the phase routes answer as the in-process ones do,
    `NO_SUCH_TRANSITION`, the PDP's 403); `kit_platform_shelf_preview` reads
-   its `kit.json`. The gear runs beside Studio only after step 6, first on
+   its `kit.json`. *Proposed* (Amendment 5): the pilot is built on the next
+   ports release instead, whose `oop::run` has the schema check, and its
+   tests show that the image does not start on a database that a later minor
+   migrated (`KIT_ROLLBACK_ACROSS_MIGRATION`). The gear runs beside Studio only after step 6, first on
    Dev in step 7. The repository is created at the owner's call (decision
    2). Touches the new
    repository; in this one, `docs/kits-in-their-own-repository.md` (a kit
@@ -2059,10 +2062,11 @@ Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
     routes to it. The operator creates the database and the Secret, which the
     chart takes by name. Uninstall also removes the gear's registrations, and
     the directory refuses new ones of a gear no record asks for (a change in
-    service-discovery, for both drivers). The gear does not start on a schema
-    that a later minor migrated (`studio_kit_ports::oop::run`, for both
-    drivers, from the gear's first version). The deployment
-    may name another registry and repository for the image, with either
+    service-discovery, for both drivers). The directory answers when it last
+    refused each gear, and the schedule writes `removed` in the record once
+    ten minutes have passed without an attempt, counted from the uninstall or
+    the directory's start, whichever is later. The schema check the gear
+    needs is already in it (step 4). The deployment may name another registry and repository for the image, with either
     driver. The gear chart is published with a Studio release.
     Acceptance: with `external`, Studio's service account has no right to
     create a release; install, upgrade and rollback each complete once the
@@ -2070,18 +2074,20 @@ Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
     desired digest, a day after the request as well as a minute after it,
     with no run left open or dead-lettered; uninstall switches the
     contributions off at once, the gear's routes are gone within one proxy
-    sync and stay gone while its pod still runs, and it completes once the
-    release is removed by hand; a reinstall brings them back without a
+    sync and stay gone while its pod still runs, with the record at `waiting
+    for removal`, and the record becomes `removed` within fifteen minutes of
+    the release being removed by hand, also when the directory restarted in
+    between; a reinstall brings them back without a
     restart; on a first install a wrong digest leaves the contributions off,
     and on an upgrade they stay on while the replaced instance is ready and
-    go off when only the wrong digest is left; in both cases `kit_gears`
-    shows both digests; an image copied by digest to another registry is
+    go off when only the wrong digest is left; in both cases the instance's
+    REST routes still answer and `kit_gears` shows both digests; an image copied by digest to another registry is
     accepted; a digest of an earlier minor applied by hand does not start,
     and one of the same minor does; no secret's value is in the chart's
     values or in Studio.
     Touches the deployer port in `kits/delivery/backend/src/`,
     `kit_registry/` (the record, the schedule), `deploy/` (the chart's
-    publishing and values), `studio-kit-ports` `oop`. MCP: `kit_gears`
+    publishing and values). MCP: `kit_gears`
     answers the desired and the reported digest, the Secret the gear needs,
     and what waits for the operator; the run in `task_*`.
 
