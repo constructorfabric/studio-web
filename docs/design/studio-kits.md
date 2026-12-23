@@ -2502,14 +2502,14 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-tasks`, `studio-scheduler` | core | 2, 4 | 0 | none | none |
 | `studio-presence` | studio-presence (core) | 3 | 0 | none | all three (presence is no action) |
 | `studio-mcp`, `studio-notify` | core | 1, 1 | 0 | none | `studio-mcp/v1/messages` (the route a tool calls records) |
-| `studio-environments` | studio-environments (`delivery`) | 31 | 0 | environments created, changed and removed; `push-tokens`; `config-secrets` set and removed; `deployments/{id}/decisions`; a deploy or promotion into a protected environment; `open-clusters`; `namespace-assignments` | `builds/plan`, `environments/{id}/test`, `project-environments/{id}/test` |
+| `studio-environments` | studio-environments (`delivery`) | 31 | 6 (#1308): `environment.saved`, `environment.removed`, `environment_bindings.saved`, `deployment.requested`, `deployment.decided` gated; `build.requested` noted | environments created, changed and removed; `push-tokens`; `config-secrets` set and removed; `deployments/{id}/decisions`; a deploy or promotion into a protected environment; `open-clusters`; `namespace-assignments` | `builds/plan`, `environments/{id}/test`, `project-environments/{id}/test` |
 | `studio-llm` | studio-llm-proxy (`assistant`) | 4 | 0 | the four model routes, as `model.called` (D11) | none |
-| `studio-theia` and the dynamic IDE route | studio-theia (`ide`) | 8 | 1: `ide_agent.asked` | none | `desktop-sessions/{id}/events` (the bridge's ingress; its audit entries are recorded by the sink, D10) |
+| `studio-theia` and the dynamic IDE route | studio-theia (`ide`) | 9 | 2: `ide_agent.asked`, `ide_agent.refused` (the Glasshouse guard's refusals, through the session's relay, #1294) | none | `desktop-sessions/{id}/events` (the bridge's ingress; its audit entries are recorded by the sink, D10) |
 | `studio-vendor-code` | studio-vendor-code (`vendor-code`) | 8 | 8: `project_share.started`, `.selection_changed`, `.version_published`, `.revoked`, `.accepted`, `.declined`, and Share project's `.project_shared` and `.company_project` (ADR-0086 Amendment 1), noted | `snapshots` (code published into a company's repository) | none |
 | `studio-git` | studio-git (`project-git`) | 2 | 0 | `git-receive-pack` (a push into Studio's remote) | `git-upload-pack` (a fetch) |
 | `studio-usage` | studio-usage (`org-costs`) | 2 | 0 | `prices` | none |
 | `studio-reports`, `studio-spec-graph`, `studio-spec-mapping`, `studio-spec-quality`, `studio-insight` | their kits' gears | 9, 8, 3, 5, 5 | 0 | none | runs and analyses sent as `POST`, listed in step 4 |
-| **Total** | | **about 330** | **20** | | |
+| **Total** | | **about 330** | **27** | | |
 
 Outside REST: a background run acts as its gear's service subject (channel
 `service`, `on_behalf_of` its `requested_by`); the kit installer's start-time

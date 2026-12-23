@@ -178,6 +178,8 @@ export interface BoundaryAgentOptions {
     guard: string;
     workspace: string;
     audit: string;
+    /** The relay's loopback address: where the guard reports a refusal for the organization's audit (#1294). */
+    relay?: string;
 }
 
 /**
@@ -202,6 +204,7 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
                 options: {
                     workspace: options.workspace,
                     audit: options.audit,
+                    ...(options.relay ? { relay: options.relay } : {}),
                     shellAllow: policy.shellAllow,
                     protectedPaths: policy.protectedPaths,
                 },

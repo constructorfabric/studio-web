@@ -35,9 +35,10 @@ use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-/// The shape of an event this crate writes: 1 was the event of 0.2.0, 2 is
-/// this one (ADR-0092 D3).
-pub const SCHEMA: u16 = 2;
+/// The shape of an event this crate writes: 1 was the event of 0.2.0, 2 added
+/// the request's facts, 3 is this one, with the session and the client's
+/// label (ADR-0092 D3, ADR-0094 D8).
+pub const SCHEMA: u16 = 3;
 
 /// The header a client names its channel with (`ui`, `mcp`, `agent`, `ide`,
 /// `token`): what the request says, never proof of anything (ADR-0092 D3).
@@ -46,6 +47,13 @@ pub const CHANNEL_HEADER: &str = "x-studio-channel";
 /// The header the MCP endpoint names the tool with, on each call a tool makes.
 pub const TOOL_HEADER: &str = "x-studio-tool";
 
+/// The header an IDE session's own calls name the session with
+/// (`STUDIO_SESSION_ID`): one session's events read together. What the
+/// request says, never proof of anything.
+pub const SESSION_HEADER: &str = "x-studio-session";
+/// The header a client names itself with (`construct-browser`, `opencode`,
+/// `claude-code`): an audit label only, never proof (ADR-0094 D8).
+pub const CLIENT_HEADER: &str = "x-studio-client";
 /// The header a request's correlation id may come in, when no `traceparent`
 /// says one.
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
@@ -185,6 +193,12 @@ pub struct AuditEvent {
     pub correlation: Option<String>,
     /// The client's address, as the request carried it.
     pub client: Option<String>,
+    /// The client's name for itself ([`CLIENT_HEADER`]): a label, never
+    /// proof.
+    pub client_label: Option<String>,
+    /// The IDE session the request came from ([`SESSION_HEADER`]), when it
+    /// came from one.
+    pub session: Option<String>,
     /// The route and method (`POST /studio-kits/v1/…/{kit_slug}`).
     pub route: Option<String>,
     /// What it was done to, by id or name (`org-costs`), when it names one.
@@ -247,6 +261,8 @@ impl AuditEvent {
             tool: None,
             correlation: None,
             client: None,
+            client_label: None,
+            session: None,
             route: None,
             subject: None,
             detail: Value::Null,
@@ -294,6 +310,8 @@ impl AuditEvent {
         self.tool = self.tool.or(f.tool);
         self.correlation = self.correlation.or(f.correlation);
         self.client = self.client.or(f.client);
+        self.client_label = self.client_label.or(f.client_label);
+        self.session = self.session.or(f.session);
         self.route = self.route.or(f.route);
         self.on_behalf_of = self.on_behalf_of.or(f.on_behalf_of);
         self
@@ -438,6 +456,8 @@ pub struct RequestFacts {
     pub tool: Option<String>,
     pub correlation: Option<String>,
     pub client: Option<String>,
+    pub client_label: Option<String>,
+    pub session: Option<String>,
     pub route: Option<String>,
     pub on_behalf_of: Option<Uuid>,
 }
@@ -472,11 +492,26 @@ impl RequestFacts {
             .filter(|v| !v.is_empty())
             .or_else(|| text("x-real-ip"))
             .map(|c| c.chars().take(64).collect());
+        // Labels, kept only in a plain shape: whatever else a header says is
+        // dropped, not quoted.
+        let label = |name: &str, max: usize, ok: fn(char) -> bool| {
+            text(name)
+                .filter(|v| v.len() <= max && v.chars().all(ok))
+                .map(str::to_owned)
+        };
+        let client_label = label(CLIENT_HEADER, 40, |c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.')
+        });
+        let session = label(SESSION_HEADER, 64, |c| {
+            c.is_ascii_alphanumeric() || c == '-'
+        });
         Self {
             channel,
             tool,
             correlation,
             client,
+            client_label,
+            session,
             route,
             on_behalf_of: None,
         }
