@@ -25,3 +25,7 @@ Dockerfile.*    text eol=lf
 entrypoint.sh   text eol=lf
 *.yml           text eol=lf
 *.yaml          text eol=lf
+
+# Recorded by `kits/spec-graph/engine/golden/record.py`, never written by hand:
+# collapsed in a pull request.
+kits/spec-graph/engine/tests/golden/*.json linguist-generated

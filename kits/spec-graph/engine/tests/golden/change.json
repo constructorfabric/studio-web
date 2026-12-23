@@ -23,166 +23,35 @@
   ],
   "revision": "38282cec131e279d743938c701b49955eac5a497"
  },
- "calibration": {
-  "contradiction.value": [
-   20,
-   true
-  ],
-  "id.unique": [
-   1,
-   false
-  ]
- },
+ "calibration": {"contradiction.value": [20, true], "id.unique": [1, false]},
  "decided": {
   "dismissed": {
-   "a77c5908ccb85c47": {
-    "at": "2026-12-02T00:00:00Z",
-    "by": "ann",
-    "fingerprint": "a77c5908ccb85c47",
-    "from": "service",
-    "reason": "ours"
-   },
-   "e836d1da1e6538b4": {
-    "fingerprint": "e836d1da1e6538b4",
-    "from": "repository",
-    "reason": "known"
-   }
+   "a77c5908ccb85c47": {"at": "2026-12-02T00:00:00Z", "by": "ann", "fingerprint": "a77c5908ccb85c47", "from": "service", "reason": "ours"},
+   "e836d1da1e6538b4": {"fingerprint": "e836d1da1e6538b4", "from": "repository", "reason": "known"}
   },
   "labels": {
-   "a77c5908ccb85c47": {
-    "at": "2026-12-02T00:00:00Z",
-    "by": "ann",
-    "fingerprint": "a77c5908ccb85c47",
-    "from": "service",
-    "note": "ours",
-    "rule": "id.unique",
-    "verdict": "real"
-   },
-   "l0": {
-    "fingerprint": "l0",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l1": {
-    "fingerprint": "l1",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l10": {
-    "fingerprint": "l10",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l11": {
-    "fingerprint": "l11",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l12": {
-    "fingerprint": "l12",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l13": {
-    "fingerprint": "l13",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l14": {
-    "fingerprint": "l14",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l15": {
-    "fingerprint": "l15",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l16": {
-    "fingerprint": "l16",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l17": {
-    "fingerprint": "l17",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l18": {
-    "fingerprint": "l18",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l19": {
-    "fingerprint": "l19",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l2": {
-    "fingerprint": "l2",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l3": {
-    "fingerprint": "l3",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l4": {
-    "fingerprint": "l4",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l5": {
-    "fingerprint": "l5",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l6": {
-    "fingerprint": "l6",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l7": {
-    "fingerprint": "l7",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l8": {
-    "fingerprint": "l8",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "l9": {
-    "fingerprint": "l9",
-    "from": "repository",
-    "rule": "contradiction.value",
-    "verdict": "real"
-   },
-   "x": {
-    "fingerprint": "x",
-    "from": "repository",
-    "rule": "id.unique"
-   }
+   "a77c5908ccb85c47": {"at": "2026-12-02T00:00:00Z", "by": "ann", "fingerprint": "a77c5908ccb85c47", "from": "service", "note": "ours", "rule": "id.unique", "verdict": "real"},
+   "l0": {"fingerprint": "l0", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l1": {"fingerprint": "l1", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l10": {"fingerprint": "l10", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l11": {"fingerprint": "l11", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l12": {"fingerprint": "l12", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l13": {"fingerprint": "l13", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l14": {"fingerprint": "l14", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l15": {"fingerprint": "l15", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l16": {"fingerprint": "l16", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l17": {"fingerprint": "l17", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l18": {"fingerprint": "l18", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l19": {"fingerprint": "l19", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l2": {"fingerprint": "l2", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l3": {"fingerprint": "l3", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l4": {"fingerprint": "l4", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l5": {"fingerprint": "l5", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l6": {"fingerprint": "l6", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l7": {"fingerprint": "l7", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l8": {"fingerprint": "l8", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "l9": {"fingerprint": "l9", "from": "repository", "rule": "contradiction.value", "verdict": "real"},
+   "x": {"fingerprint": "x", "from": "repository", "rule": "id.unique"}
   }
  },
  "documents": [
@@ -190,12 +59,7 @@
    "detector": "spec_graph",
    "findings": [
     {
-     "anchor": {
-      "line_end": 53,
-      "line_start": 53,
-      "quote": "The gear MUST report again. See [audit](#audit_trails) and `cpt-cf-pay-fr-ghost`.",
-      "section": null
-     },
+     "anchor": {"line_end": 53, "line_start": 53, "quote": "The gear MUST report again. See [audit](#audit_trails) and `cpt-cf-pay-fr-ghost`.", "section": null},
      "confidence": null,
      "detector": "spec_graph",
      "evidence": [],
@@ -211,12 +75,7 @@
      "title": "A link points at a heading that does not exist"
     },
     {
-     "anchor": {
-      "line_end": 51,
-      "line_start": 51,
-      "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-report-again`",
-      "section": null
-     },
+     "anchor": {"line_end": 51, "line_start": 51, "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-report-again`", "section": null},
      "confidence": null,
      "detector": "spec_graph",
      "evidence": [
@@ -234,12 +93,7 @@
      "title": "A requirement nothing in the design realizes"
     },
     {
-     "anchor": {
-      "line_end": 53,
-      "line_start": 53,
-      "quote": "The gear MUST report again. See [audit](#audit_trails) and `cpt-cf-pay-fr-ghost`.",
-      "section": null
-     },
+     "anchor": {"line_end": 53, "line_start": 53, "quote": "The gear MUST report again. See [audit](#audit_trails) and `cpt-cf-pay-fr-ghost`.", "section": null},
      "confidence": null,
      "detector": "spec_graph",
      "evidence": [],
@@ -261,17 +115,10 @@
    "detector": "spec_graph",
    "findings": [
     {
-     "anchor": {
-      "line_end": 1,
-      "line_start": 1,
-      "quote": null,
-      "section": null
-     },
+     "anchor": {"line_end": 1, "line_start": 1, "quote": null, "section": null},
      "confidence": null,
      "detector": "spec_graph",
-     "evidence": [
-      "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)"
-     ],
+     "evidence": ["not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)"],
      "gate": "advise",
      "group": "document.reachable|gears/pay/docs/guide {Name}.md",
      "id": "f3eca6c37faa878a",
@@ -290,12 +137,7 @@
    "detector": "spec_graph",
    "findings": [
     {
-     "anchor": {
-      "line_end": 6,
-      "line_start": 6,
-      "quote": "See also [nothing](./NONE.md) and [nothing",
-      "section": null
-     },
+     "anchor": {"line_end": 6, "line_start": 6, "quote": "See also [nothing](./NONE.md) and [nothing", "section": null},
      "confidence": null,
      "detector": "spec_graph",
      "evidence": [],
@@ -317,12 +159,7 @@
    "detector": "spec_graph",
    "findings": [
     {
-     "anchor": {
-      "line_end": 9,
-      "line_start": 9,
-      "quote": "Why it waits: [ADR-0003](../ADR/0003-stays.md).",
-      "section": null
-     },
+     "anchor": {"line_end": 9, "line_start": 9, "quote": "Why it waits: [ADR-0003](../ADR/0003-stays.md).", "section": null},
      "confidence": null,
      "detector": "spec_graph",
      "evidence": [],
@@ -341,10 +178,7 @@
    "path": "gears/pay/docs/features/take.md"
   }
  ],
- "gone": [
-  "428be3b04270333b",
-  "b6e8c5a043428696"
- ],
+ "gone": ["428be3b04270333b", "b6e8c5a043428696"],
  "head": {
   "files": [
    ".spec-quality.json",
@@ -371,15 +205,7 @@
   ],
   "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d"
  },
- "new": [
-  "b87815a19b548db2",
-  "9d5c89f7ea37e5cb",
-  "f3eca6c37faa878a",
-  "f395bf7f66265016",
-  "722c77e0dd27ccf9",
-  "0306e9dd9e3426e8",
-  "e836d1da1e6538b4"
- ],
+ "new": ["b87815a19b548db2", "9d5c89f7ea37e5cb", "f3eca6c37faa878a", "f395bf7f66265016", "722c77e0dd27ccf9", "0306e9dd9e3426e8", "e836d1da1e6538b4"],
  "patches": {
   ".spec-quality.json": "@@ -1,23 +1,98 @@\n {\n   \"rules\": [\n-    {\"rule\": \"template.unfilled\", \"gate\": \"advise\"},\n-    {\"rule\": \"encoding.utf8\", \"enabled\": false},\n-    {\"rule\": \"contradiction.value\", \"gate\": \"block\"},\n-    {\"rule\": \"no.such\", \"gate\": \"advise\"},\n-    {\"id\": \"gts.cf.ns.spec.rule.v1~cf.shop.rules.done_unrealized.v1\", \"rule\": \"shop.done-unrealized\",\n-     \"title\": \"Done and realized by nothing\", \"kind\": \"coverage\", \"gate\": \"block\",\n-     \"selector\": {\"node\": \"requirement\", \"where\": {\"done\": true},\n-                  \"exclude\": {\"name\": {\"matches\": \"import\"}},\n-                  \"when\": {\"none\": [{\"edge\": \"defined_in\", \"dir\": \"out\", \"count\": {\">\": 1}}]},\n-                  \"require\": {\"any\": [{\"edge\": \"realizes\", \"dir\": \"in\"},\n-                                      {\"path\": [{\"edge\": \"addresses\", \"dir\": \"in\"},\n-                                                {\"edge\": \"materialized_by\", \"dir\": \"out\"}]}]},\n-                  \"says\": \"is ticked, and nothing realizes it\"}},\n-    {\"id\": \"gts.cf.ns.spec.rule.v1~cf.shop.rules.busy.v1\", \"rule\": \"shop.busy\",\n-     \"title\": \"Too many links\", \"kind\": \"coverage\", \"gate\": \"advise\",\n-     \"selector\": {\"node\": \"document\", \"forbid\": {\"edge\": \"links_to\", \"count\": {\">=\": 2}}}},\n-    {\"id\": \"gts.cf.ns.spec.rule.v1~cf.shop.rules.titles.v1\", \"rule\": \"shop.titles\",\n-     \"title\": \"A short title\", \"kind\": \"datalog\", \"gate\": \"advise\",\n-     \"program\": \"finding(D, \\\"short\\\") :- node(D, \\\"document\\\"), prop(D, \\\"title\\\", T), match(T, \\\"^.{1,5}$\\\").\\n\"}\n+    {\n+      \"rule\": \"template.unfilled\",\n+      \"gate\": \"advise\"\n+    },\n+    {\n+      \"rule\": \"encoding.utf8\",\n+      \"enabled\": false\n+    },\n+    {\n+      \"rule\": \"contradiction.value\",\n+      \"gate\": \"block\"\n+    },\n+    {\n+      \"rule\": \"no.such\",\n+      \"gate\": \"advise\"\n+    },\n+    {\n+      \"id\": \"gts.cf.ns.spec.rule.v1~cf.shop.rules.done_unrealized.v1\",\n+      \"rule\": \"shop.done-unrealized\",\n+      \"title\": \"Done and realized by nothing\",\n+      \"kind\": \"coverage\",\n+      \"gate\": \"block\",\n+      \"selector\": {\n+        \"node\": \"requirement\",\n+        \"where\": {\n+          \"done\": true\n+        },\n+        \"exclude\": {\n+          \"name\": {\n+            \"matches\": \"import\"\n+          }\n+        },\n+        \"when\": {\n+          \"none\": [\n+            {\n+              \"edge\": \"defined_in\",\n+              \"dir\": \"out\",\n+              \"count\": {\n+                \">\": 1\n+              }\n+            }\n+          ]\n+        },\n+        \"require\": {\n+          \"any\": [\n+            {\n+              \"edge\": \"realizes\",\n+              \"dir\": \"in\"\n+            },\n+            {\n+              \"path\": [\n+                {\n+                  \"edge\": \"addresses\",\n+                  \"dir\": \"in\"\n+                },\n+                {\n+                  \"edge\": \"materialized_by\",\n+                  \"dir\": \"out\"\n+                }\n+              ]\n+            }\n+          ]\n+        },\n+        \"says\": \"is ticked, and nothing realizes it\"\n+      }\n+    },\n+    {\n+      \"id\": \"gts.cf.ns.spec.rule.v1~cf.shop.rules.busy.v1\",\n+      \"rule\": \"shop.busy\",\n+      \"title\": \"Too many links\",\n+      \"kind\": \"coverage\",\n+      \"gate\": \"advise\",\n+      \"selector\": {\n+        \"node\": \"document\",\n+        \"forbid\": {\n+          \"edge\": \"links_to\",\n+          \"count\": {\n+            \">=\": 2\n+          }\n+        }\n+      }\n+    },\n+    {\n+      \"id\": \"gts.cf.ns.spec.rule.v1~cf.shop.rules.titles.v1\",\n+      \"rule\": \"shop.titles\",\n+      \"title\": \"A short title\",\n+      \"kind\": \"datalog\",\n+      \"gate\": \"advise\",\n+      \"program\": \"finding(D, \\\"short\\\") :- node(D, \\\"document\\\"), prop(D, \\\"title\\\", T), match(T, \\\"^.{1,5}$\\\").\\n\"\n+    },\n+    {\n+      \"rule\": \"marker.balanced\",\n+      \"enabled\": false\n+    }\n   ]\n }",
   ".spec-quality/dismissed.json": "@@ -0,0 +1,10 @@\n+[\n+ {\n+  \"fingerprint\": \"e836d1da1e6538b4\",\n+  \"reason\": \"known\"\n+ },\n+ {\n+  \"fingerprint\": \"a77c5908ccb85c47\",\n+  \"reason\": \"theirs\"\n+ }\n+]",
@@ -390,22 +216,10 @@
  },
  "problems": 1,
  "review": {
-  "fingerprints": [
-   "b87815a19b548db2",
-   "9d5c89f7ea37e5cb",
-   "f3eca6c37faa878a",
-   "f395bf7f66265016",
-   "722c77e0dd27ccf9",
-   "0306e9dd9e3426e8"
-  ],
+  "fingerprints": ["b87815a19b548db2", "9d5c89f7ea37e5cb", "f3eca6c37faa878a", "f395bf7f66265016", "722c77e0dd27ccf9", "0306e9dd9e3426e8"],
   "outside_diff": [
    {
-    "anchor": {
-     "line_end": 9,
-     "line_start": 9,
-     "quote": "Why it waits: [ADR-0003](../ADR/0003-stays.md).",
-     "section": null
-    },
+    "anchor": {"line_end": 9, "line_start": 9, "quote": "Why it waits: [ADR-0003](../ADR/0003-stays.md).", "section": null},
     "confidence": null,
     "detector": "spec_graph",
     "evidence": [],
@@ -425,9 +239,7 @@
   "threads": [
    {
     "body": "**Blocking** · **A link points at a heading that does not exist** (`anchor.resolves`)\n\nno heading or anchor `#audit_trails` in gears/pay/docs/PRD.md\n\n<sub>specq · deterministic · `b87815a19b548db2`</sub>\n<!-- specq:b87815a19b548db2 -->",
-    "fingerprints": [
-     "b87815a19b548db2"
-    ],
+    "fingerprints": ["b87815a19b548db2"],
     "gate": "block",
     "line": 53,
     "path": "gears/pay/docs/PRD.md",
@@ -436,9 +248,7 @@
    },
    {
     "body": "**Advisory** · model judgment, does not block · **A requirement nothing in the design realizes** (`coverage.requirement-realized`)\n\nDESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the project traces requirements partly by id (trace mode mixed))\n\n<details><summary>Why the judges think so</summary>\n\n- DESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the project traces requirements partly by id (trace mode mixed))\n\n</details>\n\n<sub>specq · deterministic · `9d5c89f7ea37e5cb`</sub>\n<!-- specq:9d5c89f7ea37e5cb -->",
-    "fingerprints": [
-     "9d5c89f7ea37e5cb"
-    ],
+    "fingerprints": ["9d5c89f7ea37e5cb"],
     "gate": "advise",
     "line": 51,
     "path": "gears/pay/docs/PRD.md",
@@ -447,9 +257,7 @@
    },
    {
     "body": "**Advisory** · model judgment, does not block · **No document links to this one** (`document.reachable`)\n\nnot reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)\n\n<details><summary>Why the judges think so</summary>\n\n- not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)\n\n</details>\n\n<sub>specq · deterministic · `f3eca6c37faa878a`</sub>\n<!-- specq:f3eca6c37faa878a -->",
-    "fingerprints": [
-     "f3eca6c37faa878a"
-    ],
+    "fingerprints": ["f3eca6c37faa878a"],
     "gate": "advise",
     "line": 1,
     "path": "gears/pay/docs/guide {Name}.md",
@@ -458,9 +266,7 @@
    },
    {
     "body": "**Blocking** · **A link points at a file that does not exist** (`link.resolves`)\n\ngears/pay/docs/NONE.md does not exist\n\n<sub>specq · deterministic · `f395bf7f66265016`</sub>\n<!-- specq:f395bf7f66265016 -->",
-    "fingerprints": [
-     "f395bf7f66265016"
-    ],
+    "fingerprints": ["f395bf7f66265016"],
     "gate": "block",
     "line": 6,
     "path": "gears/pay/docs/DESIGN.md",
@@ -469,9 +275,7 @@
    },
    {
     "body": "**Blocking** · **An id is used but never defined** (`reference.defined`)\n\ncpt-cf-pay-fr-ghost is not defined in pay\n\n<sub>specq · deterministic · `0306e9dd9e3426e8`</sub>\n<!-- specq:0306e9dd9e3426e8 -->",
-    "fingerprints": [
-     "0306e9dd9e3426e8"
-    ],
+    "fingerprints": ["0306e9dd9e3426e8"],
     "gate": "block",
     "line": 53,
     "path": "gears/pay/docs/PRD.md",
@@ -480,10 +284,5 @@
    }
   ]
  },
- "scope": {
-  "gears": [
-   "gears/pay",
-   "gears/plain"
-  ]
- }
+ "scope": {"gears": ["gears/pay", "gears/plain"]}
 }

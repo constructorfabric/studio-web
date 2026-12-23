@@ -28,18 +28,8 @@
     "gear": "shop",
     "group": "decision.status-superseded|docs/adr/0003-newest.md|#-newest.md states it replaces #-newer.md, whose status still says",
     "locations": [
-     {
-      "line_end": 7,
-      "line_start": 7,
-      "path": "docs/adr/0003-newest.md",
-      "quote": "**Supersedes**: [ADR-0002](0002-newer.md)"
-     },
-     {
-      "line_end": 3,
-      "line_start": 3,
-      "path": "docs/adr/0002-newer.md",
-      "quote": "status: accepted"
-     }
+     {"line_end": 7, "line_start": 7, "path": "docs/adr/0003-newest.md", "quote": "**Supersedes**: [ADR-0002](0002-newer.md)"},
+     {"line_end": 3, "line_start": 3, "path": "docs/adr/0002-newer.md", "quote": "status: accepted"}
     ],
     "message": "0003-newest.md states it replaces 0002-newer.md, whose status still says `accepted`",
     "rule": "decision.status-superseded",
@@ -51,14 +41,7 @@
     "gate": "advise",
     "gear": "shop",
     "group": "document.reachable|docs/adr/0002-newer.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "docs/adr/0002-newer.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "docs/adr/0002-newer.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (docs/adr/0003-newest.md) (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "docs/adr/0002-newer.md",
@@ -69,14 +52,7 @@
     "gate": "advise",
     "gear": "shop",
     "group": "document.reachable|docs/adr/0002-newer.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "docs/adr/0003-newest.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "docs/adr/0003-newest.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "docs/adr/0003-newest.md",
@@ -87,14 +63,7 @@
     "gate": "advise",
     "gear": "shop",
     "group": "document.reachable|docs/design/untyped.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "docs/design/untyped.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "docs/design/untyped.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "docs/design/untyped.md",
@@ -105,14 +74,7 @@
     "gate": "advise",
     "gear": "shop",
     "group": "document.reachable|docs/design/untyped.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "docs/guides/island.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "docs/guides/island.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (docs/design/untyped.md) (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "docs/guides/island.md",
@@ -123,14 +85,7 @@
     "gate": "block",
     "gear": "shop",
     "group": "stale.superseded-link|docs/README.md|links to docs/adr/#-old.md, which is superseded by ADR-#",
-    "locations": [
-     {
-      "line_end": 4,
-      "line_start": 4,
-      "path": "docs/README.md",
-      "quote": "- [prices](adr/0001-old.md)"
-     }
-    ],
+    "locations": [{"line_end": 4, "line_start": 4, "path": "docs/README.md", "quote": "- [prices](adr/0001-old.md)"}],
     "message": "links to docs/adr/0001-old.md, which is superseded by ADR-0002",
     "rule": "stale.superseded-link",
     "subject": "docs/README.md:4 -> adr/0001-old.md",
@@ -141,14 +96,7 @@
     "gate": "block",
     "gear": "shop",
     "group": "type.matches-dir|docs/adr/0002-newer.md|declares type design but lives under a adr folder",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "docs/adr/0002-newer.md",
-      "quote": "type: design"
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "docs/adr/0002-newer.md", "quote": "type: design"}],
     "message": "declares type design but lives under a adr folder",
     "rule": "type.matches-dir",
     "subject": "docs/adr/0002-newer.md",
@@ -159,14 +107,7 @@
     "gate": "block",
     "gear": "shop",
     "group": "type.matches-dir|docs/design/untyped.md|declares no type; # % of the repository's specs do",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "docs/design/untyped.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "docs/design/untyped.md", "quote": null}],
     "message": "declares no type; 80 % of the repository's specs do",
     "rule": "type.matches-dir",
     "subject": "docs/design/untyped.md",
@@ -177,14 +118,7 @@
     "gate": "advise",
     "gear": "shop",
     "group": "stale.supersession-chain|docs/README.md|(sec:docs/README.md#shop) links to a decision record whose successor has itself been replaced; link the current one.",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "docs/README.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "docs/README.md", "quote": null}],
     "message": "`Shop` (sec:docs/README.md#shop) links to a decision record whose successor has itself been replaced; link the current one.",
     "rule": "stale.supersession-chain",
     "subject": "sec:docs/README.md#shop",
@@ -195,14 +129,7 @@
     "gate": "advise",
     "gear": "shop",
     "group": "shop.titles|docs/README.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "docs/README.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "docs/README.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:docs/README.md",
@@ -213,14 +140,7 @@
     "gate": "advise",
     "gear": "shop",
     "group": "shop.titles|docs/guides/named.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "docs/guides/named.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "docs/guides/named.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:docs/guides/named.md",
@@ -228,42 +148,13 @@
    }
   ],
   "revision": "38282cec131e279d743938c701b49955eac5a497",
-  "scope": {
-   "documents": "docs",
-   "project": "shop"
-  },
+  "scope": {"documents": "docs", "project": "shop"},
   "settings": {},
-  "trace": {
-   "asked": "auto",
-   "mode": "none",
-   "share": null,
-   "why": "the repository defines no CPT ids"
-  },
+  "trace": {"asked": "auto", "mode": "none", "share": null, "why": "the repository defines no CPT ids"},
   "verdicts": [
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "the repository does not use the links layer this rule needs",
-    "rule": "anchor.resolves",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "coverage.requirement-realized",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "coverage.step-implemented",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
+   {"judge": false, "place": "shop", "reason": "the repository does not use the links layer this rule needs", "rule": "anchor.resolves", "subject": "<shop>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": "shop", "reason": "trace mode none: the project does not trace by CPT ids", "rule": "coverage.requirement-realized", "subject": "<shop>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": "shop", "reason": "trace mode none: the project does not trace by CPT ids", "rule": "coverage.step-implemented", "subject": "<shop>", "verdict": "UNKNOWN"},
    {
     "judge": false,
     "place": "shop",
@@ -272,22 +163,8 @@
     "subject": "docs/adr/0002-newer.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "docs/README.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "reached through links",
-    "rule": "document.reachable",
-    "subject": "docs/adr/0001-old.md",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "shop", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "docs/README.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "reached through links", "rule": "document.reachable", "subject": "docs/adr/0001-old.md", "verdict": "PASS"},
    {
     "judge": false,
     "place": "shop",
@@ -304,22 +181,8 @@
     "subject": "docs/adr/0003-newest.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "reached through links",
-    "rule": "document.reachable",
-    "subject": "docs/design/overall.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "not reachable from any entry document by links or CPT references",
-    "rule": "document.reachable",
-    "subject": "docs/design/untyped.md",
-    "verdict": "FAIL"
-   },
+   {"judge": false, "place": "shop", "reason": "reached through links", "rule": "document.reachable", "subject": "docs/design/overall.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "not reachable from any entry document by links or CPT references", "rule": "document.reachable", "subject": "docs/design/untyped.md", "verdict": "FAIL"},
    {
     "judge": false,
     "place": "shop",
@@ -328,174 +191,27 @@
     "subject": "docs/guides/island.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "reached through its file named in a code span, not a link",
-    "rule": "document.reachable",
-    "subject": "docs/guides/named.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "docs/README.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "docs/adr/0001-old.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "docs/adr/0002-newer.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "docs/adr/0003-newest.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "docs/design/overall.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "docs/design/untyped.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "byte 0xe9 at line 3 is not UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "docs/guides/island.md",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "docs/guides/named.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "id.unique",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "docs/README.md:3 -> design/overall.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "docs/README.md:4 -> adr/0001-old.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "docs/README.md:5 -> adr/0001-old.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "docs/adr/0002-newer.md:7 -> 0001-old.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "docs/adr/0003-newest.md:7 -> 0002-newer.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "docs/design/untyped.md:3 -> ../guides/island.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "marker.balanced",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "marker.malformed",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "orphan.code-marker",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "reference.defined",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "stale.superseded",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
+   {"judge": false, "place": "shop", "reason": "reached through its file named in a code span, not a link", "rule": "document.reachable", "subject": "docs/guides/named.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "docs/README.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "docs/adr/0001-old.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "docs/adr/0002-newer.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "docs/adr/0003-newest.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "docs/design/overall.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "docs/design/untyped.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "byte 0xe9 at line 3 is not UTF-8", "rule": "encoding.utf8", "subject": "docs/guides/island.md", "verdict": "FAIL"},
+   {"judge": false, "place": "shop", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "docs/guides/named.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "trace mode none: the project does not trace by CPT ids", "rule": "id.unique", "subject": "<shop>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": "shop", "reason": "target exists", "rule": "link.resolves", "subject": "docs/README.md:3 -> design/overall.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "target exists", "rule": "link.resolves", "subject": "docs/README.md:4 -> adr/0001-old.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "target exists", "rule": "link.resolves", "subject": "docs/README.md:5 -> adr/0001-old.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "target exists", "rule": "link.resolves", "subject": "docs/adr/0002-newer.md:7 -> 0001-old.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "target exists", "rule": "link.resolves", "subject": "docs/adr/0003-newest.md:7 -> 0002-newer.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "target exists", "rule": "link.resolves", "subject": "docs/design/untyped.md:3 -> ../guides/island.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "trace mode none: the project does not trace by CPT ids", "rule": "marker.balanced", "subject": "<shop>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": "shop", "reason": "trace mode none: the project does not trace by CPT ids", "rule": "marker.malformed", "subject": "<shop>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": "shop", "reason": "trace mode none: the project does not trace by CPT ids", "rule": "orphan.code-marker", "subject": "<shop>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": "shop", "reason": "trace mode none: the project does not trace by CPT ids", "rule": "reference.defined", "subject": "<shop>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": "shop", "reason": "trace mode none: the project does not trace by CPT ids", "rule": "stale.superseded", "subject": "<shop>", "verdict": "UNKNOWN"},
    {
     "judge": false,
     "place": "shop",
@@ -504,134 +220,22 @@
     "subject": "docs/README.md:4 -> adr/0001-old.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "cites the superseded record as history",
-    "rule": "stale.superseded-link",
-    "subject": "docs/README.md:5 -> adr/0001-old.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "cites the superseded record as history",
-    "rule": "stale.superseded-link",
-    "subject": "docs/adr/0002-newer.md:7 -> 0001-old.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "status.done-consistency",
-    "subject": "<shop>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "docs/README.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "docs/adr/0001-old.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "docs/adr/0002-newer.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "docs/adr/0003-newest.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "docs/design/overall.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "docs/design/untyped.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "docs/guides/island.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "docs/guides/named.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "declares type adr",
-    "rule": "type.matches-dir",
-    "subject": "docs/adr/0001-old.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "declares type design but lives under a adr folder",
-    "rule": "type.matches-dir",
-    "subject": "docs/adr/0002-newer.md",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "declares type adr",
-    "rule": "type.matches-dir",
-    "subject": "docs/adr/0003-newest.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "declares type design",
-    "rule": "type.matches-dir",
-    "subject": "docs/design/overall.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "shop",
-    "reason": "declares no type; 80 % of the repository's specs do",
-    "rule": "type.matches-dir",
-    "subject": "docs/design/untyped.md",
-    "verdict": "FAIL"
-   }
+   {"judge": false, "place": "shop", "reason": "cites the superseded record as history", "rule": "stale.superseded-link", "subject": "docs/README.md:5 -> adr/0001-old.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "cites the superseded record as history", "rule": "stale.superseded-link", "subject": "docs/adr/0002-newer.md:7 -> 0001-old.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "trace mode none: the project does not trace by CPT ids", "rule": "status.done-consistency", "subject": "<shop>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": "shop", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "docs/README.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "docs/adr/0001-old.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "docs/adr/0002-newer.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "docs/adr/0003-newest.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "docs/design/overall.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "docs/design/untyped.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "docs/guides/island.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "docs/guides/named.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "declares type adr", "rule": "type.matches-dir", "subject": "docs/adr/0001-old.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "declares type design but lives under a adr folder", "rule": "type.matches-dir", "subject": "docs/adr/0002-newer.md", "verdict": "FAIL"},
+   {"judge": false, "place": "shop", "reason": "declares type adr", "rule": "type.matches-dir", "subject": "docs/adr/0003-newest.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "declares type design", "rule": "type.matches-dir", "subject": "docs/design/overall.md", "verdict": "PASS"},
+   {"judge": false, "place": "shop", "reason": "declares no type; 80 % of the repository's specs do", "rule": "type.matches-dir", "subject": "docs/design/untyped.md", "verdict": "FAIL"}
   ]
  },
  "gears": {
@@ -662,14 +266,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "anchor.resolves|gears/pay/docs/DESIGN.md|no heading or anchor in gears/pay/docs/PRD.md",
-    "locations": [
-     {
-      "line_end": 3,
-      "line_start": 3,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"
-     }
-    ],
+    "locations": [{"line_end": 3, "line_start": 3, "path": "gears/pay/docs/DESIGN.md", "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"}],
     "message": "no heading or anchor `#audit_trail` in gears/pay/docs/PRD.md",
     "rule": "anchor.resolves",
     "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail",
@@ -680,60 +277,29 @@
     "gate": "advise",
     "gear": "pay",
     "group": "anchor.resolves|gears/pay/docs/DESIGN.md|dialect|gears/pay/docs/DESIGN.md",
-    "locations": [
-     {
-      "line_end": 4,
-      "line_start": 4,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."
-     }
-    ],
+    "locations": [{"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."}],
     "message": "no heading or anchor `#snakecase-names` in gears/pay/docs/DESIGN.md; the heading \"snake_case names\" has the anchor `#snake_case-names`: the link's anchor was made by a slug that drops `_`, GitHub keeps it (advisory: a renderer with that slug follows it; GitHub does not)",
     "rule": "anchor.resolves",
     "subject": "gears/pay/docs/DESIGN.md:4 -> #snakecase-names",
-    "suggestion": {
-     "line_end": 4,
-     "line_start": 4,
-     "path": "gears/pay/docs/DESIGN.md",
-     "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snake_case-names) and [pricing](ADR/0001-price.md)."
-    }
+    "suggestion": {"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snake_case-names) and [pricing](ADR/0001-price.md)."}
    },
    {
     "fingerprint": "7e68fc2a68de8f5f",
     "gate": "block",
     "gear": "pay",
     "group": "anchor.resolves|gears/pay/docs/DESIGN.md|renamed|gears/pay/docs/PRD.md",
-    "locations": [
-     {
-      "line_end": 4,
-      "line_start": 4,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."
-     }
-    ],
+    "locations": [{"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."}],
     "message": "no heading or anchor `#refunding` in gears/pay/docs/PRD.md; the link names `cpt-cf-pay-fr-refund`, defined under the heading \"Refund a payment\" (`#refund-a-payment`): the heading it pointed at was renamed",
     "rule": "anchor.resolves",
     "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding",
-    "suggestion": {
-     "line_end": 4,
-     "line_start": 4,
-     "path": "gears/pay/docs/DESIGN.md",
-     "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refund-a-payment), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."
-    }
+    "suggestion": {"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refund-a-payment), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."}
    },
    {
     "fingerprint": "fa7987a88a4554a5",
     "gate": "advise",
     "gear": "pay",
     "group": "coverage.requirement-realized|gears/pay/docs/PRD.md|DESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the PRD defers it (deferred))",
-    "locations": [
-     {
-      "line_end": 23,
-      "line_start": 23,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-export`"
-     }
-    ],
+    "locations": [{"line_end": 23, "line_start": 23, "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-export`"}],
     "message": "DESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the PRD defers it (deferred))",
     "rule": "coverage.requirement-realized",
     "subject": "cpt-cf-pay-fr-export",
@@ -744,14 +310,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "coverage.requirement-realized|gears/pay/docs/PRD.md|DESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the PRD records it as a known gap)",
-    "locations": [
-     {
-      "line_end": 17,
-      "line_start": 17,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-report`"
-     }
-    ],
+    "locations": [{"line_end": 17, "line_start": 17, "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-report`"}],
     "message": "DESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the PRD records it as a known gap)",
     "rule": "coverage.requirement-realized",
     "subject": "cpt-cf-pay-fr-report",
@@ -762,14 +321,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "coverage.step-implemented|gears/pay/docs/features/take.md|ticked step with no @cpt-begin/end block in the gear's code (advisory: the project traces requirements partly by id (trace mode mixed))",
-    "locations": [
-     {
-      "line_end": 6,
-      "line_start": 6,
-      "path": "gears/pay/docs/features/take.md",
-      "quote": "2. [x] - `p1` - Charge the card - `inst-charge`"
-     }
-    ],
+    "locations": [{"line_end": 6, "line_start": 6, "path": "gears/pay/docs/features/take.md", "quote": "2. [x] - `p1` - Charge the card - `inst-charge`"}],
     "message": "ticked step with no @cpt-begin/end block in the gear's code (advisory: the project traces requirements partly by id (trace mode mixed))",
     "rule": "coverage.step-implemented",
     "subject": "cpt-cf-pay-flow-take#inst-charge",
@@ -781,18 +333,8 @@
     "gear": "pay",
     "group": "decision.status-proposed-built|gears/pay/docs/ADR/0002-price-again.md|its own text marks the decision, or a phase of it, built; its status still says",
     "locations": [
-     {
-      "line_end": 2,
-      "line_start": 2,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": "status: proposed"
-     },
-     {
-      "line_end": 11,
-      "line_start": 11,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": "**Built**: in the first release."
-     }
+     {"line_end": 2, "line_start": 2, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "status: proposed"},
+     {"line_end": 11, "line_start": 11, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Built**: in the first release."}
     ],
     "message": "its own text marks the decision, or a phase of it, built; its status still says `proposed`",
     "rule": "decision.status-proposed-built",
@@ -805,18 +347,8 @@
     "gear": "pay",
     "group": "decision.status-superseded|gears/pay/docs/ADR/0002-price-again.md|#-price-again.md states it replaces #-price.md, whose status still says",
     "locations": [
-     {
-      "line_end": 9,
-      "line_start": 9,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": "**Supersedes**: [ADR-0001](0001-price.md)"
-     },
-     {
-      "line_end": 2,
-      "line_start": 2,
-      "path": "gears/pay/docs/ADR/0001-price.md",
-      "quote": "status: accepted"
-     }
+     {"line_end": 9, "line_start": 9, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Supersedes**: [ADR-0001](0001-price.md)"},
+     {"line_end": 2, "line_start": 2, "path": "gears/pay/docs/ADR/0001-price.md", "quote": "status: accepted"}
     ],
     "message": "0002-price-again.md states it replaces 0001-price.md, whose status still says `accepted`",
     "rule": "decision.status-superseded",
@@ -828,14 +360,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0002-price-again.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0002-price-again.md",
@@ -846,14 +371,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0003-stays.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/ADR/0003-stays.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/ADR/0003-stays.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (gears/pay/docs/features/take.md) (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0003-stays.md",
@@ -864,14 +382,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0003-stays.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/features/take.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/features/take.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/features/take.md",
@@ -883,18 +394,8 @@
     "gear": "pay",
     "group": "id.unique|gears/pay/docs/PRD.md|defined # times",
     "locations": [
-     {
-      "line_end": 35,
-      "line_start": 35,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-nfr-audit`"
-     },
-     {
-      "line_end": 41,
-      "line_start": 41,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-nfr-audit`"
-     }
+     {"line_end": 35, "line_start": 35, "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-nfr-audit`"},
+     {"line_end": 41, "line_start": 41, "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-nfr-audit`"}
     ],
     "message": "defined 2 times",
     "rule": "id.unique",
@@ -906,14 +407,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "link.resolves|gears/pay/docs/DESIGN.md|gears/pay/docs/LOST.md does not exist",
-    "locations": [
-     {
-      "line_end": 3,
-      "line_start": 3,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"
-     }
-    ],
+    "locations": [{"line_end": 3, "line_start": 3, "path": "gears/pay/docs/DESIGN.md", "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"}],
     "message": "gears/pay/docs/LOST.md does not exist",
     "rule": "link.resolves",
     "subject": "gears/pay/docs/DESIGN.md:3 -> ./LOST.md",
@@ -924,14 +418,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "marker.balanced|gears/pay/src/lib.rs|begin without end, end without begin, or duplicate begin",
-    "locations": [
-     {
-      "line_end": 5,
-      "line_start": 5,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost"
-     }
-    ],
+    "locations": [{"line_end": 5, "line_start": 5, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost"}],
     "message": "begin without end, end without begin, or duplicate begin",
     "rule": "marker.balanced",
     "subject": "cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5",
@@ -942,14 +429,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "marker.malformed|gears/pay/src/lib.rs",
-    "locations": [
-     {
-      "line_end": 7,
-      "line_start": 7,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1"
-     }
-    ],
+    "locations": [{"line_end": 7, "line_start": 7, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1"}],
     "message": "a marker the scanner cannot read: a block marker needs its instruction after the phase (`@cpt-begin:<id>:p1:inst-<name>`)",
     "rule": "marker.malformed",
     "subject": "gears/pay/src/lib.rs:7 @cpt-begin:cpt-cf-pay-flow-take:p1",
@@ -960,14 +440,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "marker.malformed|gears/pay/src/lib.rs",
-    "locations": [
-     {
-      "line_end": 8,
-      "line_start": 8,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:cpt-cf-pay-flow-take"
-     }
-    ],
+    "locations": [{"line_end": 8, "line_start": 8, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take"}],
     "message": "a marker the scanner cannot read: it has no phase after the id (`:p1`)",
     "rule": "marker.malformed",
     "subject": "gears/pay/src/lib.rs:8 @cpt-begin:cpt-cf-pay-flow-take",
@@ -978,14 +451,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "marker.malformed|gears/pay/src/lib.rs",
-    "locations": [
-     {
-      "line_end": 9,
-      "line_start": 9,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:pay:p1:inst-read"
-     }
-    ],
+    "locations": [{"line_end": 9, "line_start": 9, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:pay:p1:inst-read"}],
     "message": "a marker the scanner cannot read: `pay` is not an id the profile's id grammar reads",
     "rule": "marker.malformed",
     "subject": "gears/pay/src/lib.rs:9 @cpt-begin:pay:p1:inst-read",
@@ -996,14 +462,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "orphan.code-marker|gears/pay/src/lib.rs|marker names an id/instruction no document defines",
-    "locations": [
-     {
-      "line_end": 5,
-      "line_start": 5,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost"
-     }
-    ],
+    "locations": [{"line_end": 5, "line_start": 5, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost"}],
     "message": "marker names an id/instruction no document defines",
     "rule": "orphan.code-marker",
     "subject": "cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5",
@@ -1014,14 +473,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "reference.defined|gears/pay/docs/DESIGN.md|cpt-cf-pay-fr-nowhere is not defined in pay",
-    "locations": [
-     {
-      "line_end": 21,
-      "line_start": 21,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "It needs `cpt-cf-pay-fr-nowhere` and `cpt-cf-elsewhere-fr-thing`."
-     }
-    ],
+    "locations": [{"line_end": 21, "line_start": 21, "path": "gears/pay/docs/DESIGN.md", "quote": "It needs `cpt-cf-pay-fr-nowhere` and `cpt-cf-elsewhere-fr-thing`."}],
     "message": "cpt-cf-pay-fr-nowhere is not defined in pay",
     "rule": "reference.defined",
     "subject": "gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-nowhere",
@@ -1033,18 +485,8 @@
     "gear": "pay",
     "group": "stale.superseded|gears/pay/docs/ADR/0004-gone.md|realized only through superseded decision(s) (advisory: the project traces requirements partly by id (trace mode mixed))",
     "locations": [
-     {
-      "line_end": 9,
-      "line_start": 9,
-      "path": "gears/pay/docs/ADR/0004-gone.md",
-      "quote": "Addresses `cpt-cf-pay-nfr-audit` and `cpt-cf-pay-fr-take`; `cpt-cf-pay-component-till` does it."
-     },
-     {
-      "line_end": 7,
-      "line_start": 7,
-      "path": "gears/pay/docs/ADR/0004-gone.md",
-      "quote": "**ID**: `cpt-cf-pay-adr-gone`"
-     }
+     {"line_end": 9, "line_start": 9, "path": "gears/pay/docs/ADR/0004-gone.md", "quote": "Addresses `cpt-cf-pay-nfr-audit` and `cpt-cf-pay-fr-take`; `cpt-cf-pay-component-till` does it."},
+     {"line_end": 7, "line_start": 7, "path": "gears/pay/docs/ADR/0004-gone.md", "quote": "**ID**: `cpt-cf-pay-adr-gone`"}
     ],
     "message": "realized only through superseded decision(s) (advisory: the project traces requirements partly by id (trace mode mixed))",
     "rule": "stale.superseded",
@@ -1057,18 +499,8 @@
     "gear": "pay",
     "group": "status.done-consistency|gears/pay/docs/DESIGN.md|gears/pay/docs/PRD.md",
     "locations": [
-     {
-      "line_end": 19,
-      "line_start": 12,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "- [x] `p1` - `cpt-cf-pay-fr-take`"
-     },
-     {
-      "line_end": 5,
-      "line_start": 5,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-take`"
-     }
+     {"line_end": 19, "line_start": 12, "path": "gears/pay/docs/DESIGN.md", "quote": "- [x] `p1` - `cpt-cf-pay-fr-take`"},
+     {"line_end": 5, "line_start": 5, "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-take`"}
     ],
     "message": "reference is ticked done, the definition is not (advisory: the project traces requirements partly by id (trace mode mixed))",
     "rule": "status.done-consistency",
@@ -1080,14 +512,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "status.frontmatter-vs-text|gears/pay/docs/ADR/0001-price.md|front matter says , the text says",
-    "locations": [
-     {
-      "line_end": 2,
-      "line_start": 2,
-      "path": "gears/pay/docs/ADR/0001-price.md",
-      "quote": "status: accepted"
-     }
-    ],
+    "locations": [{"line_end": 2, "line_start": 2, "path": "gears/pay/docs/ADR/0001-price.md", "quote": "status: accepted"}],
     "message": "front matter says `accepted`, the text says `proposed`",
     "rule": "status.frontmatter-vs-text",
     "subject": "gears/pay/docs/ADR/0001-price.md",
@@ -1109,14 +534,7 @@
     "gate": "advise",
     "gear": "",
     "group": "coverage.prd-has-design|gears/plain/docs/PRD.md|(doc:gears/plain/docs/PRD.md) has no DESIGN in its specification (its folder, or a DESIGN that links to it), so nothing says how its requirements are met.",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/plain/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/plain/docs/PRD.md", "quote": null}],
     "message": "`Plain` (doc:gears/plain/docs/PRD.md) has no DESIGN in its specification (its folder, or a DESIGN that links to it), so nothing says how its requirements are met.",
     "rule": "coverage.prd-has-design",
     "subject": "doc:gears/plain/docs/PRD.md",
@@ -1127,14 +545,7 @@
     "gate": "block",
     "gear": "",
     "group": "shop.done-unrealized|gears/pay/docs/PRD.md|(cpt-cf-pay-fr-refund) is ticked, and nothing realizes it.",
-    "locations": [
-     {
-      "line_end": 11,
-      "line_start": 11,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 11, "line_start": 11, "path": "gears/pay/docs/PRD.md", "quote": null}],
     "message": "`Refund a payment` (cpt-cf-pay-fr-refund) is ticked, and nothing realizes it.",
     "rule": "shop.done-unrealized",
     "subject": "cpt-cf-pay-fr-refund",
@@ -1145,14 +556,7 @@
     "gate": "advise",
     "gear": "",
     "group": "shop.titles|gears/pay/docs/PRD.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/PRD.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:gears/pay/docs/PRD.md",
@@ -1163,14 +567,7 @@
     "gate": "advise",
     "gear": "",
     "group": "shop.titles|gears/pay/docs/features/take.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/features/take.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/features/take.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:gears/pay/docs/features/take.md",
@@ -1181,14 +578,7 @@
     "gate": "advise",
     "gear": "",
     "group": "shop.titles|gears/plain/docs/PRD.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/plain/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/plain/docs/PRD.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:gears/plain/docs/PRD.md",
@@ -1196,19 +586,9 @@
    }
   ],
   "revision": "38282cec131e279d743938c701b49955eac5a497",
-  "scope": {
-   "gears": [
-    "gears/pay",
-    "gears/plain"
-   ]
-  },
+  "scope": {"gears": ["gears/pay", "gears/plain"]},
   "settings": {},
-  "trace": {
-   "asked": "auto",
-   "mode": "mixed",
-   "share": 0.57,
-   "why": "DESIGN/ADR name only 4 of 7 p1 requirements by id"
-  },
+  "trace": {"asked": "auto", "mode": "mixed", "share": 0.57, "why": "DESIGN/ADR name only 4 of 7 p1 requirements by id"},
   "verdicts": [
    {
     "judge": false,
@@ -1266,22 +646,8 @@
     "subject": "cpt-cf-pay-fr-report",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "2 realization path(s)",
-    "rule": "coverage.requirement-realized",
-    "subject": "cpt-cf-pay-fr-take",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "1 realization path(s)",
-    "rule": "coverage.requirement-realized",
-    "subject": "cpt-cf-pay-nfr-audit",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "2 realization path(s)", "rule": "coverage.requirement-realized", "subject": "cpt-cf-pay-fr-take", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "1 realization path(s)", "rule": "coverage.requirement-realized", "subject": "cpt-cf-pay-nfr-audit", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -1290,14 +656,7 @@
     "subject": "cpt-cf-pay-flow-take#inst-charge",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "bound by a code marker",
-    "rule": "coverage.step-implemented",
-    "subject": "cpt-cf-pay-flow-take#inst-read",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "bound by a code marker", "rule": "coverage.step-implemented", "subject": "cpt-cf-pay-flow-take#inst-read", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -1322,14 +681,7 @@
     "subject": "gears/pay/docs/ADR/0001-price.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reached through links",
-    "rule": "document.reachable",
-    "subject": "gears/pay/docs/ADR/0001-price.md",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "reached through links", "rule": "document.reachable", "subject": "gears/pay/docs/ADR/0001-price.md", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -1354,22 +706,8 @@
     "subject": "gears/pay/docs/ADR/0004-gone.md",
     "verdict": "PASS"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "gears/pay/docs/DESIGN.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "gears/pay/docs/PRD.md",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "gears/pay/docs/DESIGN.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "gears/pay/docs/PRD.md", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -1378,246 +716,36 @@
     "subject": "gears/pay/docs/features/take.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "plain",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "gears/plain/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0002-price-again.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0003-stays.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0004-gone.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/DESIGN.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/features/take.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "plain",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/plain/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-adr-gone",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-adr-price",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-adr-price-again",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-adr-stays",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-component-till",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-flow-take",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-export",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-import",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-notify",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-refund",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-report",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-take",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined 2 times",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-nfr-audit",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/ADR/0002-price-again.md:9 -> 0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "gears/pay/docs/LOST.md does not exist",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:3 -> ./LOST.md",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:4 -> #snakecase-names",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:4 -> ADR/0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/features/take.md:9 -> ../ADR/0003-stays.md",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "plain", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "gears/plain/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0002-price-again.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0003-stays.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0004-gone.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/DESIGN.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/features/take.md", "verdict": "PASS"},
+   {"judge": false, "place": "plain", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/plain/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-adr-gone", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-adr-price", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-adr-price-again", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-adr-stays", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-component-till", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-flow-take", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-export", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-import", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-notify", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-refund", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-report", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-take", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined 2 times", "rule": "id.unique", "subject": "cpt-cf-pay-nfr-audit", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/ADR/0002-price-again.md:9 -> 0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "gears/pay/docs/LOST.md does not exist", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:3 -> ./LOST.md", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:4 -> #snakecase-names", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:4 -> ADR/0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/features/take.md:9 -> ../ADR/0003-stays.md", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -1626,14 +754,7 @@
     "subject": "cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "begin/end pair",
-    "rule": "marker.balanced",
-    "subject": "cpt-cf-pay-flow-take#inst-read@gears/pay/src/lib.rs:2",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "begin/end pair", "rule": "marker.balanced", "subject": "cpt-cf-pay-flow-take#inst-read@gears/pay/src/lib.rs:2", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -1666,22 +787,8 @@
     "subject": "cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "marker resolves to a defined item",
-    "rule": "orphan.code-marker",
-    "subject": "cpt-cf-pay-flow-take#inst-read@gears/pay/src/lib.rs:2",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "marker resolves to a defined item",
-    "rule": "orphan.code-marker",
-    "subject": "cpt-cf-pay-flow-take@gears/pay/src/lib.rs:1",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "marker resolves to a defined item", "rule": "orphan.code-marker", "subject": "cpt-cf-pay-flow-take#inst-read@gears/pay/src/lib.rs:2", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "marker resolves to a defined item", "rule": "orphan.code-marker", "subject": "cpt-cf-pay-flow-take@gears/pay/src/lib.rs:1", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -1690,14 +797,7 @@
     "subject": "cpt-other-pay-dod-take@gears/pay/src/lib.rs:10",
     "verdict": "UNKNOWN"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "id of a gear outside the graph",
-    "rule": "reference.defined",
-    "subject": "gears/pay/docs/DESIGN.md->cpt-cf-elsewhere-fr-thing",
-    "verdict": "UNKNOWN"
-   },
+   {"judge": false, "place": "pay", "reason": "id of a gear outside the graph", "rule": "reference.defined", "subject": "gears/pay/docs/DESIGN.md->cpt-cf-elsewhere-fr-thing", "verdict": "UNKNOWN"},
    {
     "judge": false,
     "place": "pay",
@@ -1706,30 +806,9 @@
     "subject": "gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-nowhere",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "a non-superseded path exists",
-    "rule": "stale.superseded",
-    "subject": "cpt-cf-pay-fr-take",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "realized only through superseded decision(s)",
-    "rule": "stale.superseded",
-    "subject": "cpt-cf-pay-nfr-audit",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reference and definition both done",
-    "rule": "status.done-consistency",
-    "subject": "gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-refund",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "a non-superseded path exists", "rule": "stale.superseded", "subject": "cpt-cf-pay-fr-take", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "realized only through superseded decision(s)", "rule": "stale.superseded", "subject": "cpt-cf-pay-nfr-audit", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "reference and definition both done", "rule": "status.done-consistency", "subject": "gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-refund", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -1746,78 +825,15 @@
     "subject": "gears/pay/docs/ADR/0001-price.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0002-price-again.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0003-stays.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0004-gone.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "the title still has the placeholder {Gear Name}",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/DESIGN.md",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/features/take.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "plain",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/plain/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "the repository does not use the structure layer this rule needs",
-    "rule": "type.matches-dir",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   }
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0002-price-again.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0003-stays.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0004-gone.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "the title still has the placeholder {Gear Name}", "rule": "template.unfilled", "subject": "gears/pay/docs/DESIGN.md", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/features/take.md", "verdict": "PASS"},
+   {"judge": false, "place": "plain", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/plain/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": null, "reason": "the repository does not use the structure layer this rule needs", "rule": "type.matches-dir", "subject": "<repository>", "verdict": "UNKNOWN"}
   ]
  },
  "gears, strictly": {
@@ -1848,14 +864,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "anchor.resolves|gears/pay/docs/DESIGN.md|no heading or anchor in gears/pay/docs/PRD.md",
-    "locations": [
-     {
-      "line_end": 3,
-      "line_start": 3,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"
-     }
-    ],
+    "locations": [{"line_end": 3, "line_start": 3, "path": "gears/pay/docs/DESIGN.md", "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"}],
     "message": "no heading or anchor `#audit_trail` in gears/pay/docs/PRD.md",
     "rule": "anchor.resolves",
     "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail",
@@ -1866,60 +875,29 @@
     "gate": "advise",
     "gear": "pay",
     "group": "anchor.resolves|gears/pay/docs/DESIGN.md|dialect|gears/pay/docs/DESIGN.md",
-    "locations": [
-     {
-      "line_end": 4,
-      "line_start": 4,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."
-     }
-    ],
+    "locations": [{"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."}],
     "message": "no heading or anchor `#snakecase-names` in gears/pay/docs/DESIGN.md; the heading \"snake_case names\" has the anchor `#snake_case-names`: the link's anchor was made by a slug that drops `_`, GitHub keeps it (advisory: a renderer with that slug follows it; GitHub does not)",
     "rule": "anchor.resolves",
     "subject": "gears/pay/docs/DESIGN.md:4 -> #snakecase-names",
-    "suggestion": {
-     "line_end": 4,
-     "line_start": 4,
-     "path": "gears/pay/docs/DESIGN.md",
-     "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snake_case-names) and [pricing](ADR/0001-price.md)."
-    }
+    "suggestion": {"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snake_case-names) and [pricing](ADR/0001-price.md)."}
    },
    {
     "fingerprint": "7e68fc2a68de8f5f",
     "gate": "block",
     "gear": "pay",
     "group": "anchor.resolves|gears/pay/docs/DESIGN.md|renamed|gears/pay/docs/PRD.md",
-    "locations": [
-     {
-      "line_end": 4,
-      "line_start": 4,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."
-     }
-    ],
+    "locations": [{"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."}],
     "message": "no heading or anchor `#refunding` in gears/pay/docs/PRD.md; the link names `cpt-cf-pay-fr-refund`, defined under the heading \"Refund a payment\" (`#refund-a-payment`): the heading it pointed at was renamed",
     "rule": "anchor.resolves",
     "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding",
-    "suggestion": {
-     "line_end": 4,
-     "line_start": 4,
-     "path": "gears/pay/docs/DESIGN.md",
-     "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refund-a-payment), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."
-    }
+    "suggestion": {"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refund-a-payment), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."}
    },
    {
     "fingerprint": "fa7987a88a4554a5",
     "gate": "advise",
     "gear": "pay",
     "group": "coverage.requirement-realized|gears/pay/docs/PRD.md|DESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the PRD defers it (deferred))",
-    "locations": [
-     {
-      "line_end": 23,
-      "line_start": 23,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-export`"
-     }
-    ],
+    "locations": [{"line_end": 23, "line_start": 23, "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-export`"}],
     "message": "DESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the PRD defers it (deferred))",
     "rule": "coverage.requirement-realized",
     "subject": "cpt-cf-pay-fr-export",
@@ -1930,14 +908,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "coverage.requirement-realized|gears/pay/docs/PRD.md|DESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the PRD records it as a known gap)",
-    "locations": [
-     {
-      "line_end": 17,
-      "line_start": 17,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-report`"
-     }
-    ],
+    "locations": [{"line_end": 17, "line_start": 17, "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-report`"}],
     "message": "DESIGN does not mention it, no design element realizes it, no decision addresses it; DESIGN.md may answer it in prose: a question for the realization judge (advisory: the PRD records it as a known gap)",
     "rule": "coverage.requirement-realized",
     "subject": "cpt-cf-pay-fr-report",
@@ -1948,14 +919,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "coverage.step-implemented|gears/pay/docs/features/take.md|ticked step with no @cpt-begin/end block in the gear's code",
-    "locations": [
-     {
-      "line_end": 6,
-      "line_start": 6,
-      "path": "gears/pay/docs/features/take.md",
-      "quote": "2. [x] - `p1` - Charge the card - `inst-charge`"
-     }
-    ],
+    "locations": [{"line_end": 6, "line_start": 6, "path": "gears/pay/docs/features/take.md", "quote": "2. [x] - `p1` - Charge the card - `inst-charge`"}],
     "message": "ticked step with no @cpt-begin/end block in the gear's code",
     "rule": "coverage.step-implemented",
     "subject": "cpt-cf-pay-flow-take#inst-charge",
@@ -1967,18 +931,8 @@
     "gear": "pay",
     "group": "decision.status-proposed-built|gears/pay/docs/ADR/0002-price-again.md|its own text marks the decision, or a phase of it, built; its status still says",
     "locations": [
-     {
-      "line_end": 2,
-      "line_start": 2,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": "status: proposed"
-     },
-     {
-      "line_end": 11,
-      "line_start": 11,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": "**Built**: in the first release."
-     }
+     {"line_end": 2, "line_start": 2, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "status: proposed"},
+     {"line_end": 11, "line_start": 11, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Built**: in the first release."}
     ],
     "message": "its own text marks the decision, or a phase of it, built; its status still says `proposed`",
     "rule": "decision.status-proposed-built",
@@ -1991,18 +945,8 @@
     "gear": "pay",
     "group": "decision.status-superseded|gears/pay/docs/ADR/0002-price-again.md|#-price-again.md states it replaces #-price.md, whose status still says",
     "locations": [
-     {
-      "line_end": 9,
-      "line_start": 9,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": "**Supersedes**: [ADR-0001](0001-price.md)"
-     },
-     {
-      "line_end": 2,
-      "line_start": 2,
-      "path": "gears/pay/docs/ADR/0001-price.md",
-      "quote": "status: accepted"
-     }
+     {"line_end": 9, "line_start": 9, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Supersedes**: [ADR-0001](0001-price.md)"},
+     {"line_end": 2, "line_start": 2, "path": "gears/pay/docs/ADR/0001-price.md", "quote": "status: accepted"}
     ],
     "message": "0002-price-again.md states it replaces 0001-price.md, whose status still says `accepted`",
     "rule": "decision.status-superseded",
@@ -2014,14 +958,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0002-price-again.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0002-price-again.md",
@@ -2032,14 +969,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0003-stays.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/ADR/0003-stays.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/ADR/0003-stays.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (gears/pay/docs/features/take.md) (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0003-stays.md",
@@ -2050,14 +980,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0003-stays.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/features/take.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/features/take.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/features/take.md",
@@ -2068,14 +991,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "link.resolves|gears/pay/docs/DESIGN.md|gears/pay/docs/LOST.md does not exist",
-    "locations": [
-     {
-      "line_end": 3,
-      "line_start": 3,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"
-     }
-    ],
+    "locations": [{"line_end": 3, "line_start": 3, "path": "gears/pay/docs/DESIGN.md", "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"}],
     "message": "gears/pay/docs/LOST.md does not exist",
     "rule": "link.resolves",
     "subject": "gears/pay/docs/DESIGN.md:3 -> ./LOST.md",
@@ -2086,14 +1002,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "marker.balanced|gears/pay/src/lib.rs|begin without end, end without begin, or duplicate begin",
-    "locations": [
-     {
-      "line_end": 5,
-      "line_start": 5,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost"
-     }
-    ],
+    "locations": [{"line_end": 5, "line_start": 5, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost"}],
     "message": "begin without end, end without begin, or duplicate begin",
     "rule": "marker.balanced",
     "subject": "cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5",
@@ -2104,14 +1013,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "marker.malformed|gears/pay/src/lib.rs",
-    "locations": [
-     {
-      "line_end": 7,
-      "line_start": 7,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1"
-     }
-    ],
+    "locations": [{"line_end": 7, "line_start": 7, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1"}],
     "message": "a marker the scanner cannot read: a block marker needs its instruction after the phase (`@cpt-begin:<id>:p1:inst-<name>`)",
     "rule": "marker.malformed",
     "subject": "gears/pay/src/lib.rs:7 @cpt-begin:cpt-cf-pay-flow-take:p1",
@@ -2122,14 +1024,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "marker.malformed|gears/pay/src/lib.rs",
-    "locations": [
-     {
-      "line_end": 8,
-      "line_start": 8,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:cpt-cf-pay-flow-take"
-     }
-    ],
+    "locations": [{"line_end": 8, "line_start": 8, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take"}],
     "message": "a marker the scanner cannot read: it has no phase after the id (`:p1`)",
     "rule": "marker.malformed",
     "subject": "gears/pay/src/lib.rs:8 @cpt-begin:cpt-cf-pay-flow-take",
@@ -2140,14 +1035,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "marker.malformed|gears/pay/src/lib.rs",
-    "locations": [
-     {
-      "line_end": 9,
-      "line_start": 9,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:pay:p1:inst-read"
-     }
-    ],
+    "locations": [{"line_end": 9, "line_start": 9, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:pay:p1:inst-read"}],
     "message": "a marker the scanner cannot read: `pay` is not an id the profile's id grammar reads",
     "rule": "marker.malformed",
     "subject": "gears/pay/src/lib.rs:9 @cpt-begin:pay:p1:inst-read",
@@ -2158,14 +1046,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "orphan.code-marker|gears/pay/src/lib.rs|marker names an id/instruction no document defines",
-    "locations": [
-     {
-      "line_end": 5,
-      "line_start": 5,
-      "path": "gears/pay/src/lib.rs",
-      "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost"
-     }
-    ],
+    "locations": [{"line_end": 5, "line_start": 5, "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost"}],
     "message": "marker names an id/instruction no document defines",
     "rule": "orphan.code-marker",
     "subject": "cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5",
@@ -2176,14 +1057,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "reference.defined|gears/pay/docs/DESIGN.md|cpt-cf-pay-fr-nowhere is not defined in pay",
-    "locations": [
-     {
-      "line_end": 21,
-      "line_start": 21,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "It needs `cpt-cf-pay-fr-nowhere` and `cpt-cf-elsewhere-fr-thing`."
-     }
-    ],
+    "locations": [{"line_end": 21, "line_start": 21, "path": "gears/pay/docs/DESIGN.md", "quote": "It needs `cpt-cf-pay-fr-nowhere` and `cpt-cf-elsewhere-fr-thing`."}],
     "message": "cpt-cf-pay-fr-nowhere is not defined in pay",
     "rule": "reference.defined",
     "subject": "gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-nowhere",
@@ -2195,18 +1069,8 @@
     "gear": "pay",
     "group": "stale.superseded|gears/pay/docs/ADR/0004-gone.md|realized only through superseded decision(s)",
     "locations": [
-     {
-      "line_end": 9,
-      "line_start": 9,
-      "path": "gears/pay/docs/ADR/0004-gone.md",
-      "quote": "Addresses `cpt-cf-pay-nfr-audit` and `cpt-cf-pay-fr-take`; `cpt-cf-pay-component-till` does it."
-     },
-     {
-      "line_end": 7,
-      "line_start": 7,
-      "path": "gears/pay/docs/ADR/0004-gone.md",
-      "quote": "**ID**: `cpt-cf-pay-adr-gone`"
-     }
+     {"line_end": 9, "line_start": 9, "path": "gears/pay/docs/ADR/0004-gone.md", "quote": "Addresses `cpt-cf-pay-nfr-audit` and `cpt-cf-pay-fr-take`; `cpt-cf-pay-component-till` does it."},
+     {"line_end": 7, "line_start": 7, "path": "gears/pay/docs/ADR/0004-gone.md", "quote": "**ID**: `cpt-cf-pay-adr-gone`"}
     ],
     "message": "realized only through superseded decision(s)",
     "rule": "stale.superseded",
@@ -2219,18 +1083,8 @@
     "gear": "pay",
     "group": "status.done-consistency|gears/pay/docs/DESIGN.md|gears/pay/docs/PRD.md",
     "locations": [
-     {
-      "line_end": 19,
-      "line_start": 12,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "- [x] `p1` - `cpt-cf-pay-fr-take`"
-     },
-     {
-      "line_end": 5,
-      "line_start": 5,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-take`"
-     }
+     {"line_end": 19, "line_start": 12, "path": "gears/pay/docs/DESIGN.md", "quote": "- [x] `p1` - `cpt-cf-pay-fr-take`"},
+     {"line_end": 5, "line_start": 5, "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-take`"}
     ],
     "message": "reference is ticked done, the definition is not",
     "rule": "status.done-consistency",
@@ -2242,14 +1096,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "status.frontmatter-vs-text|gears/pay/docs/ADR/0001-price.md|front matter says , the text says",
-    "locations": [
-     {
-      "line_end": 2,
-      "line_start": 2,
-      "path": "gears/pay/docs/ADR/0001-price.md",
-      "quote": "status: accepted"
-     }
-    ],
+    "locations": [{"line_end": 2, "line_start": 2, "path": "gears/pay/docs/ADR/0001-price.md", "quote": "status: accepted"}],
     "message": "front matter says `accepted`, the text says `proposed`",
     "rule": "status.frontmatter-vs-text",
     "subject": "gears/pay/docs/ADR/0001-price.md",
@@ -2271,14 +1118,7 @@
     "gate": "advise",
     "gear": "",
     "group": "coverage.prd-has-design|gears/plain/docs/PRD.md|(doc:gears/plain/docs/PRD.md) has no DESIGN in its specification (its folder, or a DESIGN that links to it), so nothing says how its requirements are met.",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/plain/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/plain/docs/PRD.md", "quote": null}],
     "message": "`Plain` (doc:gears/plain/docs/PRD.md) has no DESIGN in its specification (its folder, or a DESIGN that links to it), so nothing says how its requirements are met.",
     "rule": "coverage.prd-has-design",
     "subject": "doc:gears/plain/docs/PRD.md",
@@ -2289,14 +1129,7 @@
     "gate": "block",
     "gear": "",
     "group": "shop.done-unrealized|gears/pay/docs/PRD.md|(cpt-cf-pay-fr-refund) is ticked, and nothing realizes it.",
-    "locations": [
-     {
-      "line_end": 11,
-      "line_start": 11,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 11, "line_start": 11, "path": "gears/pay/docs/PRD.md", "quote": null}],
     "message": "`Refund a payment` (cpt-cf-pay-fr-refund) is ticked, and nothing realizes it.",
     "rule": "shop.done-unrealized",
     "subject": "cpt-cf-pay-fr-refund",
@@ -2307,14 +1140,7 @@
     "gate": "advise",
     "gear": "",
     "group": "shop.titles|gears/pay/docs/PRD.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/PRD.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:gears/pay/docs/PRD.md",
@@ -2325,14 +1151,7 @@
     "gate": "advise",
     "gear": "",
     "group": "shop.titles|gears/pay/docs/features/take.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/features/take.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/features/take.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:gears/pay/docs/features/take.md",
@@ -2343,14 +1162,7 @@
     "gate": "advise",
     "gear": "",
     "group": "shop.titles|gears/plain/docs/PRD.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/plain/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/plain/docs/PRD.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:gears/plain/docs/PRD.md",
@@ -2358,31 +1170,9 @@
    }
   ],
   "revision": "38282cec131e279d743938c701b49955eac5a497",
-  "scope": {
-   "gears": [
-    "gears/pay",
-    "gears/plain"
-   ]
-  },
-  "settings": {
-   "rules": [
-    {
-     "gate": "advise",
-     "rule": "link.resolves"
-    },
-    {
-     "enabled": false,
-     "rule": "id.unique"
-    }
-   ],
-   "trace": "strict"
-  },
-  "trace": {
-   "asked": "strict",
-   "mode": "strict",
-   "share": 0.57,
-   "why": "set in the project's settings"
-  },
+  "scope": {"gears": ["gears/pay", "gears/plain"]},
+  "settings": {"rules": [{"gate": "advise", "rule": "link.resolves"}, {"enabled": false, "rule": "id.unique"}], "trace": "strict"},
+  "trace": {"asked": "strict", "mode": "strict", "share": 0.57, "why": "set in the project's settings"},
   "verdicts": [
    {
     "judge": false,
@@ -2440,22 +1230,8 @@
     "subject": "cpt-cf-pay-fr-report",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "2 realization path(s)",
-    "rule": "coverage.requirement-realized",
-    "subject": "cpt-cf-pay-fr-take",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "1 realization path(s)",
-    "rule": "coverage.requirement-realized",
-    "subject": "cpt-cf-pay-nfr-audit",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "2 realization path(s)", "rule": "coverage.requirement-realized", "subject": "cpt-cf-pay-fr-take", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "1 realization path(s)", "rule": "coverage.requirement-realized", "subject": "cpt-cf-pay-nfr-audit", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -2464,14 +1240,7 @@
     "subject": "cpt-cf-pay-flow-take#inst-charge",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "bound by a code marker",
-    "rule": "coverage.step-implemented",
-    "subject": "cpt-cf-pay-flow-take#inst-read",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "bound by a code marker", "rule": "coverage.step-implemented", "subject": "cpt-cf-pay-flow-take#inst-read", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -2496,14 +1265,7 @@
     "subject": "gears/pay/docs/ADR/0001-price.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reached through links",
-    "rule": "document.reachable",
-    "subject": "gears/pay/docs/ADR/0001-price.md",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "reached through links", "rule": "document.reachable", "subject": "gears/pay/docs/ADR/0001-price.md", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -2528,22 +1290,8 @@
     "subject": "gears/pay/docs/ADR/0004-gone.md",
     "verdict": "PASS"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "gears/pay/docs/DESIGN.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "gears/pay/docs/PRD.md",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "gears/pay/docs/DESIGN.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "gears/pay/docs/PRD.md", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -2552,246 +1300,36 @@
     "subject": "gears/pay/docs/features/take.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "plain",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "gears/plain/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0002-price-again.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0003-stays.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0004-gone.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/DESIGN.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/features/take.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "plain",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/plain/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-adr-gone",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-adr-price",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-adr-price-again",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-adr-stays",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-component-till",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-flow-take",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-export",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-import",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-notify",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-refund",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-report",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined once",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-fr-take",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "defined 2 times",
-    "rule": "id.unique",
-    "subject": "cpt-cf-pay-nfr-audit",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/ADR/0002-price-again.md:9 -> 0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "gears/pay/docs/LOST.md does not exist",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:3 -> ./LOST.md",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:4 -> #snakecase-names",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:4 -> ADR/0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/features/take.md:9 -> ../ADR/0003-stays.md",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "plain", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "gears/plain/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0002-price-again.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0003-stays.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0004-gone.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/DESIGN.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/features/take.md", "verdict": "PASS"},
+   {"judge": false, "place": "plain", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/plain/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-adr-gone", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-adr-price", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-adr-price-again", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-adr-stays", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-component-till", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-flow-take", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-export", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-import", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-notify", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-refund", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-report", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined once", "rule": "id.unique", "subject": "cpt-cf-pay-fr-take", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "defined 2 times", "rule": "id.unique", "subject": "cpt-cf-pay-nfr-audit", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/ADR/0002-price-again.md:9 -> 0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "gears/pay/docs/LOST.md does not exist", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:3 -> ./LOST.md", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:4 -> #snakecase-names", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:4 -> ADR/0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/features/take.md:9 -> ../ADR/0003-stays.md", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -2800,14 +1338,7 @@
     "subject": "cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "begin/end pair",
-    "rule": "marker.balanced",
-    "subject": "cpt-cf-pay-flow-take#inst-read@gears/pay/src/lib.rs:2",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "begin/end pair", "rule": "marker.balanced", "subject": "cpt-cf-pay-flow-take#inst-read@gears/pay/src/lib.rs:2", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -2840,22 +1371,8 @@
     "subject": "cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "marker resolves to a defined item",
-    "rule": "orphan.code-marker",
-    "subject": "cpt-cf-pay-flow-take#inst-read@gears/pay/src/lib.rs:2",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "marker resolves to a defined item",
-    "rule": "orphan.code-marker",
-    "subject": "cpt-cf-pay-flow-take@gears/pay/src/lib.rs:1",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "marker resolves to a defined item", "rule": "orphan.code-marker", "subject": "cpt-cf-pay-flow-take#inst-read@gears/pay/src/lib.rs:2", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "marker resolves to a defined item", "rule": "orphan.code-marker", "subject": "cpt-cf-pay-flow-take@gears/pay/src/lib.rs:1", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -2864,14 +1381,7 @@
     "subject": "cpt-other-pay-dod-take@gears/pay/src/lib.rs:10",
     "verdict": "UNKNOWN"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "id of a gear outside the graph",
-    "rule": "reference.defined",
-    "subject": "gears/pay/docs/DESIGN.md->cpt-cf-elsewhere-fr-thing",
-    "verdict": "UNKNOWN"
-   },
+   {"judge": false, "place": "pay", "reason": "id of a gear outside the graph", "rule": "reference.defined", "subject": "gears/pay/docs/DESIGN.md->cpt-cf-elsewhere-fr-thing", "verdict": "UNKNOWN"},
    {
     "judge": false,
     "place": "pay",
@@ -2880,30 +1390,9 @@
     "subject": "gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-nowhere",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "a non-superseded path exists",
-    "rule": "stale.superseded",
-    "subject": "cpt-cf-pay-fr-take",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "realized only through superseded decision(s)",
-    "rule": "stale.superseded",
-    "subject": "cpt-cf-pay-nfr-audit",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reference and definition both done",
-    "rule": "status.done-consistency",
-    "subject": "gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-refund",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "a non-superseded path exists", "rule": "stale.superseded", "subject": "cpt-cf-pay-fr-take", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "realized only through superseded decision(s)", "rule": "stale.superseded", "subject": "cpt-cf-pay-nfr-audit", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "reference and definition both done", "rule": "status.done-consistency", "subject": "gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-refund", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -2920,78 +1409,15 @@
     "subject": "gears/pay/docs/ADR/0001-price.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0002-price-again.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0003-stays.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0004-gone.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "the title still has the placeholder {Gear Name}",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/DESIGN.md",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/features/take.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "plain",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/plain/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "the repository does not use the structure layer this rule needs",
-    "rule": "type.matches-dir",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   }
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0002-price-again.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0003-stays.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0004-gone.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "the title still has the placeholder {Gear Name}", "rule": "template.unfilled", "subject": "gears/pay/docs/DESIGN.md", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/features/take.md", "verdict": "PASS"},
+   {"judge": false, "place": "plain", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/plain/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": null, "reason": "the repository does not use the structure layer this rule needs", "rule": "type.matches-dir", "subject": "<repository>", "verdict": "UNKNOWN"}
   ]
  },
  "gears, untraced": {
@@ -3022,14 +1448,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "anchor.resolves|gears/pay/docs/DESIGN.md|no heading or anchor in gears/pay/docs/PRD.md",
-    "locations": [
-     {
-      "line_end": 3,
-      "line_start": 3,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"
-     }
-    ],
+    "locations": [{"line_end": 3, "line_start": 3, "path": "gears/pay/docs/DESIGN.md", "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"}],
     "message": "no heading or anchor `#audit_trail` in gears/pay/docs/PRD.md",
     "rule": "anchor.resolves",
     "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail",
@@ -3040,37 +1459,18 @@
     "gate": "advise",
     "gear": "pay",
     "group": "anchor.resolves|gears/pay/docs/DESIGN.md|dialect|gears/pay/docs/DESIGN.md",
-    "locations": [
-     {
-      "line_end": 4,
-      "line_start": 4,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."
-     }
-    ],
+    "locations": [{"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."}],
     "message": "no heading or anchor `#snakecase-names` in gears/pay/docs/DESIGN.md; the heading \"snake_case names\" has the anchor `#snake_case-names`: the link's anchor was made by a slug that drops `_`, GitHub keeps it (advisory: a renderer with that slug follows it; GitHub does not)",
     "rule": "anchor.resolves",
     "subject": "gears/pay/docs/DESIGN.md:4 -> #snakecase-names",
-    "suggestion": {
-     "line_end": 4,
-     "line_start": 4,
-     "path": "gears/pay/docs/DESIGN.md",
-     "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snake_case-names) and [pricing](ADR/0001-price.md)."
-    }
+    "suggestion": {"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "text": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snake_case-names) and [pricing](ADR/0001-price.md)."}
    },
    {
     "fingerprint": "7e68fc2a68de8f5f",
     "gate": "block",
     "gear": "pay",
     "group": "anchor.resolves|gears/pay/docs/DESIGN.md|no heading or anchor in gears/pay/docs/PRD.md",
-    "locations": [
-     {
-      "line_end": 4,
-      "line_start": 4,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."
-     }
-    ],
+    "locations": [{"line_end": 4, "line_start": 4, "path": "gears/pay/docs/DESIGN.md", "quote": "[`cpt-cf-pay-fr-refund`](./PRD.md#refunding), [names](#snakecase-names) and [pricing](ADR/0001-price.md)."}],
     "message": "no heading or anchor `#refunding` in gears/pay/docs/PRD.md",
     "rule": "anchor.resolves",
     "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding",
@@ -3082,18 +1482,8 @@
     "gear": "pay",
     "group": "decision.status-proposed-built|gears/pay/docs/ADR/0002-price-again.md|its own text marks the decision, or a phase of it, built; its status still says",
     "locations": [
-     {
-      "line_end": 2,
-      "line_start": 2,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": "status: proposed"
-     },
-     {
-      "line_end": 11,
-      "line_start": 11,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": "**Built**: in the first release."
-     }
+     {"line_end": 2, "line_start": 2, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "status: proposed"},
+     {"line_end": 11, "line_start": 11, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Built**: in the first release."}
     ],
     "message": "its own text marks the decision, or a phase of it, built; its status still says `proposed`",
     "rule": "decision.status-proposed-built",
@@ -3106,18 +1496,8 @@
     "gear": "pay",
     "group": "decision.status-superseded|gears/pay/docs/ADR/0002-price-again.md|#-price-again.md states it replaces #-price.md, whose status still says",
     "locations": [
-     {
-      "line_end": 9,
-      "line_start": 9,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": "**Supersedes**: [ADR-0001](0001-price.md)"
-     },
-     {
-      "line_end": 2,
-      "line_start": 2,
-      "path": "gears/pay/docs/ADR/0001-price.md",
-      "quote": "status: accepted"
-     }
+     {"line_end": 9, "line_start": 9, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Supersedes**: [ADR-0001](0001-price.md)"},
+     {"line_end": 2, "line_start": 2, "path": "gears/pay/docs/ADR/0001-price.md", "quote": "status: accepted"}
     ],
     "message": "0002-price-again.md states it replaces 0001-price.md, whose status still says `accepted`",
     "rule": "decision.status-superseded",
@@ -3129,14 +1509,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0002-price-again.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/ADR/0002-price-again.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0002-price-again.md",
@@ -3147,14 +1520,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0003-stays.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/ADR/0003-stays.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/ADR/0003-stays.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (gears/pay/docs/features/take.md) (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0003-stays.md",
@@ -3165,14 +1531,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0004-gone.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/ADR/0004-gone.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/ADR/0004-gone.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0004-gone.md",
@@ -3183,14 +1542,7 @@
     "gate": "advise",
     "gear": "pay",
     "group": "document.reachable|gears/pay/docs/ADR/0003-stays.md",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/features/take.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/features/take.md", "quote": null}],
     "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/features/take.md",
@@ -3201,14 +1553,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "link.resolves|gears/pay/docs/DESIGN.md|gears/pay/docs/LOST.md does not exist",
-    "locations": [
-     {
-      "line_end": 3,
-      "line_start": 3,
-      "path": "gears/pay/docs/DESIGN.md",
-      "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"
-     }
-    ],
+    "locations": [{"line_end": 3, "line_start": 3, "path": "gears/pay/docs/DESIGN.md", "quote": "See [the PRD](./PRD.md), [a lost one](./LOST.md), [audit](./PRD.md#audit_trail),"}],
     "message": "gears/pay/docs/LOST.md does not exist",
     "rule": "link.resolves",
     "subject": "gears/pay/docs/DESIGN.md:3 -> ./LOST.md",
@@ -3219,14 +1564,7 @@
     "gate": "block",
     "gear": "pay",
     "group": "status.frontmatter-vs-text|gears/pay/docs/ADR/0001-price.md|front matter says , the text says",
-    "locations": [
-     {
-      "line_end": 2,
-      "line_start": 2,
-      "path": "gears/pay/docs/ADR/0001-price.md",
-      "quote": "status: accepted"
-     }
-    ],
+    "locations": [{"line_end": 2, "line_start": 2, "path": "gears/pay/docs/ADR/0001-price.md", "quote": "status: accepted"}],
     "message": "front matter says `accepted`, the text says `proposed`",
     "rule": "status.frontmatter-vs-text",
     "subject": "gears/pay/docs/ADR/0001-price.md",
@@ -3248,14 +1586,7 @@
     "gate": "advise",
     "gear": "",
     "group": "coverage.prd-has-design|gears/plain/docs/PRD.md|(doc:gears/plain/docs/PRD.md) has no DESIGN in its specification (its folder, or a DESIGN that links to it), so nothing says how its requirements are met.",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/plain/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/plain/docs/PRD.md", "quote": null}],
     "message": "`Plain` (doc:gears/plain/docs/PRD.md) has no DESIGN in its specification (its folder, or a DESIGN that links to it), so nothing says how its requirements are met.",
     "rule": "coverage.prd-has-design",
     "subject": "doc:gears/plain/docs/PRD.md",
@@ -3266,14 +1597,7 @@
     "gate": "advise",
     "gear": "",
     "group": "shop.titles|gears/pay/docs/PRD.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/PRD.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:gears/pay/docs/PRD.md",
@@ -3284,14 +1608,7 @@
     "gate": "advise",
     "gear": "",
     "group": "shop.titles|gears/pay/docs/features/take.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/pay/docs/features/take.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/pay/docs/features/take.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:gears/pay/docs/features/take.md",
@@ -3302,14 +1619,7 @@
     "gate": "advise",
     "gear": "",
     "group": "shop.titles|gears/plain/docs/PRD.md|short",
-    "locations": [
-     {
-      "line_end": 1,
-      "line_start": 1,
-      "path": "gears/plain/docs/PRD.md",
-      "quote": null
-     }
-    ],
+    "locations": [{"line_end": 1, "line_start": 1, "path": "gears/plain/docs/PRD.md", "quote": null}],
     "message": "short",
     "rule": "shop.titles",
     "subject": "doc:gears/plain/docs/PRD.md",
@@ -3317,21 +1627,9 @@
    }
   ],
   "revision": "38282cec131e279d743938c701b49955eac5a497",
-  "scope": {
-   "gears": [
-    "gears/pay",
-    "gears/plain"
-   ]
-  },
-  "settings": {
-   "trace": "none"
-  },
-  "trace": {
-   "asked": "none",
-   "mode": "none",
-   "share": null,
-   "why": "set in the project's settings"
-  },
+  "scope": {"gears": ["gears/pay", "gears/plain"]},
+  "settings": {"trace": "none"},
+  "trace": {"asked": "none", "mode": "none", "share": null, "why": "set in the project's settings"},
   "verdicts": [
    {
     "judge": false,
@@ -3357,22 +1655,8 @@
     "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "coverage.requirement-realized",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "coverage.step-implemented",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   },
+   {"judge": false, "place": null, "reason": "trace mode none: the project does not trace by CPT ids", "rule": "coverage.requirement-realized", "subject": "<repository>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": null, "reason": "trace mode none: the project does not trace by CPT ids", "rule": "coverage.step-implemented", "subject": "<repository>", "verdict": "UNKNOWN"},
    {
     "judge": false,
     "place": "pay",
@@ -3397,14 +1681,7 @@
     "subject": "gears/pay/docs/ADR/0001-price.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reached through links",
-    "rule": "document.reachable",
-    "subject": "gears/pay/docs/ADR/0001-price.md",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "reached through links", "rule": "document.reachable", "subject": "gears/pay/docs/ADR/0001-price.md", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -3429,22 +1706,8 @@
     "subject": "gears/pay/docs/ADR/0004-gone.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "gears/pay/docs/DESIGN.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "gears/pay/docs/PRD.md",
-    "verdict": "PASS"
-   },
+   {"judge": false, "place": "pay", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "gears/pay/docs/DESIGN.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "gears/pay/docs/PRD.md", "verdict": "PASS"},
    {
     "judge": false,
     "place": "pay",
@@ -3453,198 +1716,30 @@
     "subject": "gears/pay/docs/features/take.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "plain",
-    "reason": "reached through an entry document",
-    "rule": "document.reachable",
-    "subject": "gears/plain/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0002-price-again.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0003-stays.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/ADR/0004-gone.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/DESIGN.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/pay/docs/features/take.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "plain",
-    "reason": "valid UTF-8",
-    "rule": "encoding.utf8",
-    "subject": "gears/plain/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "id.unique",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/ADR/0002-price-again.md:9 -> 0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "gears/pay/docs/LOST.md does not exist",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:3 -> ./LOST.md",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:4 -> #snakecase-names",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/DESIGN.md:4 -> ADR/0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "target exists",
-    "rule": "link.resolves",
-    "subject": "gears/pay/docs/features/take.md:9 -> ../ADR/0003-stays.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "marker.balanced",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "marker.malformed",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "orphan.code-marker",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "reference.defined",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "stale.superseded",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "trace mode none: the project does not trace by CPT ids",
-    "rule": "status.done-consistency",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   },
+   {"judge": false, "place": "plain", "reason": "reached through an entry document", "rule": "document.reachable", "subject": "gears/plain/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0002-price-again.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0003-stays.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/ADR/0004-gone.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/DESIGN.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/pay/docs/features/take.md", "verdict": "PASS"},
+   {"judge": false, "place": "plain", "reason": "valid UTF-8", "rule": "encoding.utf8", "subject": "gears/plain/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": null, "reason": "trace mode none: the project does not trace by CPT ids", "rule": "id.unique", "subject": "<repository>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/ADR/0002-price-again.md:9 -> 0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "gears/pay/docs/LOST.md does not exist", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:3 -> ./LOST.md", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:4 -> #snakecase-names", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/DESIGN.md:4 -> ADR/0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "target exists", "rule": "link.resolves", "subject": "gears/pay/docs/features/take.md:9 -> ../ADR/0003-stays.md", "verdict": "PASS"},
+   {"judge": false, "place": null, "reason": "trace mode none: the project does not trace by CPT ids", "rule": "marker.balanced", "subject": "<repository>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": null, "reason": "trace mode none: the project does not trace by CPT ids", "rule": "marker.malformed", "subject": "<repository>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": null, "reason": "trace mode none: the project does not trace by CPT ids", "rule": "orphan.code-marker", "subject": "<repository>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": null, "reason": "trace mode none: the project does not trace by CPT ids", "rule": "reference.defined", "subject": "<repository>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": null, "reason": "trace mode none: the project does not trace by CPT ids", "rule": "stale.superseded", "subject": "<repository>", "verdict": "UNKNOWN"},
+   {"judge": false, "place": null, "reason": "trace mode none: the project does not trace by CPT ids", "rule": "status.done-consistency", "subject": "<repository>", "verdict": "UNKNOWN"},
    {
     "judge": false,
     "place": "pay",
@@ -3653,78 +1748,15 @@
     "subject": "gears/pay/docs/ADR/0001-price.md",
     "verdict": "FAIL"
    },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0001-price.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0002-price-again.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0003-stays.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/ADR/0004-gone.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "the title still has the placeholder {Gear Name}",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/DESIGN.md",
-    "verdict": "FAIL"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "pay",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/pay/docs/features/take.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": "plain",
-    "reason": "no placeholder in the title",
-    "rule": "template.unfilled",
-    "subject": "gears/plain/docs/PRD.md",
-    "verdict": "PASS"
-   },
-   {
-    "judge": false,
-    "place": null,
-    "reason": "the repository does not use the structure layer this rule needs",
-    "rule": "type.matches-dir",
-    "subject": "<repository>",
-    "verdict": "UNKNOWN"
-   }
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0001-price.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0002-price-again.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0003-stays.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/ADR/0004-gone.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "the title still has the placeholder {Gear Name}", "rule": "template.unfilled", "subject": "gears/pay/docs/DESIGN.md", "verdict": "FAIL"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": "pay", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/pay/docs/features/take.md", "verdict": "PASS"},
+   {"judge": false, "place": "plain", "reason": "no placeholder in the title", "rule": "template.unfilled", "subject": "gears/plain/docs/PRD.md", "verdict": "PASS"},
+   {"judge": false, "place": null, "reason": "the repository does not use the structure layer this rule needs", "rule": "type.matches-dir", "subject": "<repository>", "verdict": "UNKNOWN"}
   ]
  }
 }

@@ -28,8 +28,23 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, sys.argv[1])
 
 
-def write(path: pathlib.Path, answers: dict, indent: int | None = 1) -> None:
-    path.write_text(json.dumps(answers, indent=indent, ensure_ascii=False, sort_keys=True) + "\n")
+def lines(value, depth: int = 0) -> str:
+    """JSON with whatever fits on a line kept on one, so that a diff shows a record, not its commas."""
+    flat = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    if not isinstance(value, (dict, list)) or depth + len(flat) <= 200:
+        return flat
+    pad = " " * (depth + 1)
+    if isinstance(value, dict):
+        parts = [f"{json.dumps(k, ensure_ascii=False)}: {lines(v, depth + 1)}" for k, v in sorted(value.items())]
+    else:
+        parts = [lines(v, depth + 1) for v in value]
+    start, end = "{}" if isinstance(value, dict) else "[]"
+    return f"{start}\n{pad}" + f",\n{pad}".join(parts) + f"\n{' ' * depth}{end}"
+
+
+def write(path: pathlib.Path, answers: dict) -> None:
+    # What a part answers may hold tuples and integer keys: read back, it is what JSON holds.
+    path.write_text(lines(json.loads(json.dumps(answers))) + "\n")
 
 
 def datalog() -> dict:
@@ -564,7 +579,7 @@ if len(sys.argv) > 2:
         answers = ask[what](repo, rev, scope)
     else:
         answers = graph(repo, rev, places or gears_of(repo, rev))
-    write(pathlib.Path(to), answers, None)
+    pathlib.Path(to).write_text(json.dumps(answers, ensure_ascii=False, sort_keys=True) + "\n")
 else:
     parts = {"datalog": datalog, "text": text, "profile": profile, "project": project,
              "rules": rules_of_faults, "change": change_of_faults, "stored": stored_of_faults, "registry": registry, "infer": inferred}
