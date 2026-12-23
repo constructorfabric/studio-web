@@ -25,22 +25,13 @@ src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery               
 src-app/mfe_packages/kits-mfe/src/model/kitPage.ts model                                              4  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/kits-mfe/src/screens/home/HomeScreen.tsx components                            1
 src-app/mfe_packages/kits-mfe/src/screens/home/KitDetailView.tsx model                                2  # C: a kit manifest's own section, not the assistant's type
-src-app/mfe_packages/organization-mfe/src/inbox/model.ts pull-requests                              1
-src-app/mfe_packages/organization-mfe/src/inbox/model.ts review-requests                            1
-src-app/mfe_packages/organization-mfe/src/inbox/types.ts pull-requests                              1
-src-app/mfe_packages/organization-mfe/src/inbox/types.ts review-requests                            1
-src-app/mfe_packages/organization-mfe/src/overview/model.ts finding                                 1
 src-app/mfe_packages/organization-mfe/src/overview/model.ts repositories                              1  # C: the plural in a sentence ("3 repositories cannot sync"), not the kit's screen
-src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx pull-requests               1
-src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx review-requests             1
 src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts insight                            1
 src-app/mfe_packages/projects-mfe/src/api/ProjectSettingsApiService.ts studio-environments          2
 src-app/mfe_packages/projects-mfe/src/model/projectSources.ts gitea                                 1
 src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts risk                                     1  # C: a signal level of the core's project status (SignalLevel), not a kit's word
 src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts activity                                  1
 src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts specs                                     1
-src-app/mfe_packages/projects-mfe/src/screens/project-list/components/ProjectsGrid.tsx issues       2
-src-app/mfe_packages/projects-mfe/src/screens/project-list/components/ProjectsGrid.tsx phase          2  # B: the phase rollup column, contributed by the kit (wave 3b)
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx /releases    1
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx delivery     1
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/SourceRowMenu.tsx specs      1
