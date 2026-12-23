@@ -803,7 +803,7 @@ Taken on 2026-12-21; each D item above shows what it became.
    as search's `comment` or the people types' `check` and `comment`); the
    imports' one line is the session test reading the ide kit's frame
    protocol.
-9. **Wave 9 — the last B lines** (2026-12-23), backend:
+9. **Wave 9 — the last B lines** (2026-12-23):
 
    - The requires check (ADR-0071 §5) is the core's logic,
      `kit_registry/requires_reads.rs`, which the core's tests run on fake
@@ -815,9 +815,19 @@ Taken on 2026-12-21; each D item above shows what it became.
      the assembly it judges them again.
    - `ontology.core.json`'s `activity` is class C: the model's own type,
      which a kit's tab shares the name of.
+   - The editor session test no longer imports `@constructor-studio/ide-shell`:
+     a fake kit fills the `editor.connect` port over the port's own shape,
+     and the test checks what the shell decides (greetings, opens, theme,
+     tokens), not the frame's protocol. The protocol (both versions, holding
+     messages until the answer, only the latest open) stays tested in
+     `kits/ide/shell/src/frameBridge.test.ts`.
+   - The frontend proof (§1.3) blocks `test-frontend`, as the boot proof
+     blocks `test-backend`.
 
    The tests' allowlist goes from 41 lines (138 hits) to 31 (112), all
-   class C; the production allowlist stays at 31 lines, all class C.
+   class C; the production allowlist stays at 31 lines, all class C; the
+   frontend's names list keeps 14 lines, all class C, and its imports list
+   is empty: no allowlist holds a class A or B line.
 
 ### 3.1 What is left before the allowlists go
 
@@ -832,8 +842,15 @@ The boot proof blocks since wave 7. What keeps the allowlists:
 - ~~the requires check's allowlist in the core~~ (wave 9: the assembly's)
   and ~~`ontology.core.json`'s `activity`~~ (wave 9: class C);
 - ~~the repository sync code in mfe-shared~~ (wave 8: project-git-shared),
-  and the core MFEs' imports of kit packages (`kitImports.allowlist.txt`,
-  one test line since wave 8).
+  and ~~the core MFEs' imports of kit packages~~ (wave 9:
+  `kitImports.allowlist.txt` is empty).
+
+What is left is outside the ratchets, which read the core's code: the
+types-registry's static entities of kit types still sit in the core's
+profiles (`sb/config/*.yaml`, `entities:`), because a kit's config overlay
+replaces a list rather than adding to it. Moving them needs a list merge in
+`kit_config.rs` and a check over the profiles; that is the next wave.
+The allowlists stay as ratchets of class C lines: they shrink, never grow.
 
 ## 4. Traceability
 
