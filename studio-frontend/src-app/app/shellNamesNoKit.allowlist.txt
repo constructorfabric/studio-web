@@ -16,30 +16,17 @@
 #
 #   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
 
-src-app/mfe_packages/admin-mfe/src/screens/admin/ProfileSection.tsx /api-docs                       1
-src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts model                                         1  # C: a kit manifest's own section, not the assistant's type
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery                                     1  # C: the kit library's section `delivery`, a value of kit.json's `category`, not the delivery kit
-src-app/mfe_packages/kits-mfe/src/model/kitPage.ts model                                              4  # C: a kit manifest's own section, not the assistant's type
-src-app/mfe_packages/kits-mfe/src/screens/home/KitDetailView.tsx model                                2  # C: a kit manifest's own section, not the assistant's type
-src-app/mfe_packages/organization-mfe/src/overview/model.ts repositories                              1  # C: the plural in a sentence ("3 repositories cannot sync"), not the kit's screen
-src-app/mfe_packages/projects-mfe/src/model/projectSources.ts gitea                                 1
-src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts risk                                     1  # C: a signal level of the core's project status (SignalLevel), not a kit's word
-src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts activity                                  1
-src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts specs                                     1
-src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/SourceRowMenu.tsx specs      1
-src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/sourceColumns.tsx specs      1
-src-app/mfe_packages/projects-mfe/src/screens/sources-connect/SourcesConnectDialog.tsx repositories 1
-src-app/mfe_packages/projects-mfe/src/shared/useSourceRowActions.ts /projects/specs                 1
-src-app/mfe_packages/search-mfe/src/screens/search/i18n/en.json comment                             1
-src-app/mfe_packages/shared/src/artifacts/ArtifactIngestApiService.ts studio-artifact-ingest        1
-src-app/mfe_packages/shared/src/artifacts/projectArtifacts.ts studio-artifact-ingest                  1  # A: the repository sync's read of a project's artifacts, moved from builds/ beside the sync code (owner's decision 2, wave 3e)
-src-app/mfe_packages/shared/src/artifacts/sync/syncEffects.ts artifacts                             3
-src-app/mfe_packages/shared/src/artifacts/sync/syncRequest.ts gitea                                 1
-src-app/mfe_packages/shared/src/connector/ConnectorsApiService.ts repositories                      1
-src-app/mfe_packages/shared/src/frames/frameMessages.ts message                                       2  # C: the DOM's message event, not the assistant's type
-src-app/mfe_packages/shared/src/host/hostProperties.ts constructor_studio.space.                      1  # C: the editor frame property's id before 2026-12-22, kept readable for a kit bundle built then
-src-app/mfe_packages/shared/src/people/activity.ts model                                              1  # C: the access config's field, not the assistant's type
-src-app/mfe_packages/shared/src/people/types.ts check                                               1
-src-app/mfe_packages/shared/src/people/types.ts comment                                             1
-src-app/mfe_packages/shared/src/tasks/runs.ts phase                                                   1  # C: a task run's progress field, not the lifecycle kit's type
-src-app/mfe_packages/shell-sdk/testing.js message                                                     1  # C: the DOM's message event in the frame stub, not the assistant's type
+src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts model                      1  # C: a kit manifest's own section, not the assistant's type
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery                  1  # C: the kit library's section `delivery`, a value of kit.json's `category`, not the delivery kit
+src-app/mfe_packages/kits-mfe/src/model/kitPage.ts model                           4  # C: a kit manifest's own section, not the assistant's type
+src-app/mfe_packages/kits-mfe/src/screens/home/KitDetailView.tsx model             2  # C: a kit manifest's own section, not the assistant's type
+src-app/mfe_packages/organization-mfe/src/overview/model.ts repositories           1  # C: the plural in a sentence ("3 repositories cannot sync"), not the kit's screen
+src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts risk                  1  # C: a signal level of the core's project status (SignalLevel), not a kit's word
+src-app/mfe_packages/search-mfe/src/screens/search/i18n/en.json comment          1  # C: the English word for a search hit's kind, not the project-git model type
+src-app/mfe_packages/shared/src/frames/frameMessages.ts message                    2  # C: the DOM's message event, not the assistant's type
+src-app/mfe_packages/shared/src/host/hostProperties.ts constructor_studio.space.   1  # C: the editor frame property's id before 2026-12-22, kept readable for a kit bundle built then
+src-app/mfe_packages/shared/src/people/activity.ts model                           1  # C: the access config's field, not the assistant's type
+src-app/mfe_packages/shared/src/people/types.ts check                            1  # C: an activity event's kind in the core's work-signals port (studio_kit_ports::signals), not the project-tests model type
+src-app/mfe_packages/shared/src/people/types.ts comment                          1  # C: an activity event's kind in the core's work-signals port (studio_kit_ports::signals), not the project-git model type
+src-app/mfe_packages/shared/src/tasks/runs.ts phase                                1  # C: a task run's progress field, not the lifecycle kit's type
+src-app/mfe_packages/shell-sdk/testing.js message                                  1  # C: the DOM's message event in the frame stub, not the assistant's type
