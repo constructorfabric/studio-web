@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:atom",
   "name": "Constructor Research",
-  "description": "Build a project's product in Constructor Research and run it there as one of its applications: the Research projects, their hardware, and the deploys, rollbacks and addresses of what runs there. For the whole organization, or for one project.",
+  "description": "Build a project's product in Constructor Research and run it there as one of its applications: Research projects, their hardware, and the deploys, rollbacks and addresses of what runs. A Constructor Research tab in the organization, and tools for the organization or one project. Needs Delivery and access to Constructor Research.",
   "publisher": "Constructor Fabric",
   "category": "delivery",
   "levels": [

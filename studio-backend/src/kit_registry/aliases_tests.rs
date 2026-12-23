@@ -265,7 +265,7 @@ async fn installations_under_the_old_slugs_count_as_the_kits_they_resolve_to() {
         ),
     ]);
     let org = installer.installed(&caller(ORG), ORG).await.unwrap();
-    // Issues was removed while the Project model and Git stayed: the merged
+    // Issues was removed while the Application model and Git stayed: the merged
     // kits apply (ADR-0071 §8), and nothing names a retired slug.
     assert_eq!(
         slugs(&org.base),
@@ -397,7 +397,7 @@ async fn a_merged_kit_stays_removed_only_where_everything_merged_into_it_was() {
     )]);
     let base = installer.installed(&caller(ORG), ORG).await.unwrap().base;
     assert!(!slugs(&base).contains(&"project-git"));
-    // project-issues also went into the Project model, which was not removed.
+    // project-issues also went into the Application model, which was not removed.
     assert!(slugs(&base).contains(&"project-domain-model"));
     // A document naming no retired slug is already current: its removal of
     // project-git stands (a removal from before the merge with nothing else

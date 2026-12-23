@@ -1,6 +1,6 @@
-# api-docs-mfe — the Docs & API kit
+# api-docs-mfe — the API reference kit
 
-The Docs & API kit's screen, in the kit's own folder
+The API reference kit's screen, in the kit's own folder
 (`kits/studio-api-docs/mfe`, issue #1201) beside its `kit.json`: it imports
 only the shell SDK's packages and builds and tests with the shell SDK's
 helpers. The kit has no gear: the route it reads is the gateway's.

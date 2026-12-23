@@ -2,7 +2,7 @@
 //! domain model), what the project has to decide before it builds from them,
 //! and reviews of its documents, as MCP tools (`studio_kit_ports::mcp`).
 //!
-//! The same reads and writes the portal's Issues and Project domain model tabs
+//! The same reads and writes the portal's Issues and Application model tabs
 //! use: an agent sees the queue a person sees, and accepts or rejects a fact by
 //! the `fact_key` the model returns, without hashing anything itself. The
 //! review tools act on the requests the inbox (`user_profile/mcp.rs`) lists

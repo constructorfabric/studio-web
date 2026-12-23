@@ -203,7 +203,7 @@ MCP tools (`project_plan`, `project_findings`), its write route
 (`POST /decisions`), which answer `KIT_NOT_INSTALLED` where it does not apply, and
 the decisions' type (`mapping-decision`, dormant without the kit: its rows stay,
 readable; ADR-0074 amendment §B). `project_capabilities` and
-`project_requirements` read what the documents say, and are the Project model
+`project_requirements` read what the documents say, and are the Application model
 kit's. The plan's reads (`GET /plan`,
 `GET /findings`, `GET /decisions`) ask the same shared check themselves, once
 the caller is shown to reach the project, and answer `KIT_NOT_INSTALLED` too;

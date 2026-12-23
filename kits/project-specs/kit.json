@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:file-text",
   "name": "Specs",
-  "description": "A project's specifications and their quality, and the document types a workspace offers.",
+  "description": "A project's specifications, their quality checks and reviews, and the document types a workspace offers. A Specs tab in each project and Document types in each workspace. Needs no other kit.",
   "publisher": "Constructor Fabric",
   "category": "planning",
   "levels": [

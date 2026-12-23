@@ -22,8 +22,8 @@
 ///
 /// A gear more than one kit brings is registered once per kit, and starts
 /// while any of them is on: studio-spec-mapping serves the Spec mapping kit's
-/// plan and the Project model kit's capabilities and requirements, so it runs
-/// in an edition with Project model and without Spec mapping. What a kit
+/// plan and the Application model kit's capabilities and requirements, so it runs
+/// in an edition with Application model and without Spec mapping. What a kit
 /// claims of it (its tools, its write routes) still answers only while that
 /// kit is on.
 pub struct KitGear {

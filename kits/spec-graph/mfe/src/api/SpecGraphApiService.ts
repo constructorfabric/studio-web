@@ -61,7 +61,7 @@ export class SpecGraphApiService extends BaseApiService {
     );
   }
 
-  /** Recorded in Project model's decision table; a dismissal also leaves checks and reviews. */
+  /** Recorded in Application model's decision table; a dismissal also leaves checks and reviews. */
   decide(projectId: string, fingerprint: string) {
     return this.protocol(RestEndpointProtocol).mutation<
       unknown,

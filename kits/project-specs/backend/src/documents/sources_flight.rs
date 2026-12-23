@@ -1,7 +1,7 @@
 //! One read of a project's sources shared by the requests that want it at
 //! once, and kept for a few seconds after (#1041).
 //!
-//! The Project domain model screen opens with some eight concurrent reads
+//! The Application model screen opens with some eight concurrent reads
 //! (the model, its work, requirements, glossary, build estimate, reviews…),
 //! and each of them read the project's bindings, documents, uploads and
 //! checkout from the start. After a backend start that was eight cold walks

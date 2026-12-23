@@ -3,8 +3,8 @@
   "slug": "project-domain-model",
   "version": "0.1.0",
   "icon": "lucide:shapes",
-  "name": "Project model",
-  "description": "What a project's documents say the application is, and the open questions they leave to decide (not the Studio domain model).",
+  "name": "Application model",
+  "description": "What a project's documents say the application is, its entities and what they do, and the open questions the documents leave to decide. Application model and Open questions tabs in each project. Needs Specs and Assistant.",
   "publisher": "Constructor Fabric",
   "category": "planning",
   "levels": [
@@ -14,7 +14,7 @@
     {
       "kind": "tab",
       "level": "project",
-      "label": "Project domain model",
+      "label": "Application model",
       "route": "/domain-model",
       "mfe": "domain-model-mfe"
     },

@@ -2,7 +2,7 @@
  * Which key an LLM-backed action runs on, beside its button (issue #1130):
  * the key that will be used, and the others the person may pick instead. The
  * default is the backend's own order, so not touching it changes nothing.
- * One component for every such action (the Project domain model build, the
+ * One component for every such action (the Application model build, the
  * Issues tab's build).
  */
 

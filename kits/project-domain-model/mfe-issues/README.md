@@ -1,4 +1,4 @@
-# issues-mfe — Open questions, the Project model's screen
+# issues-mfe — Open questions, the Application model's screen
 
 The project-domain-model kit's second screen, in the kit's own folder
 (`kits/project-domain-model/mfe-issues`, issue #1201) beside `mfe/`

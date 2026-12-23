@@ -3,7 +3,7 @@
 # one file. It restates what package.json and mfe.json say, and those tools
 # check that they agree, so keep them in step when either changes.
 #
-# The `project-git` kit's (Git collaboration, ADR-0071 step 5) project
+# The `project-git` kit's (Git, ADR-0071 step 5) project
 # sections, Activity and Artifacts (which came from projects-mfe), and its
 # widgets on the project's Overview, in the kit's folder
 # (`kits/project-git/mfe`). The Timeline, the `project-lifecycle` kit's, is

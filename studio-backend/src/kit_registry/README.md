@@ -38,13 +38,13 @@ This README is what you need to work in the directory.
   `organization` (each organization's own, `shelf.rs`: see below). `?shelf=` filters
   `GET /catalog`; the IDE asks for `official` only, the kits `cfs` can install.
   The built-in kits are the portal's features, cut by function (ADR-0071
-  §6): `project-specs` (Specs), `project-domain-model` (Project model),
-  `project-lifecycle` (Planning), `project-git` (Git collaboration),
-  `project-tests` (Tests), `project-product` (Product), `delivery` (Builds,
-  releases & environments), `constructor-research`, `gears-matcher`
+  §6): `project-specs` (Specs), `project-domain-model` (Application model),
+  `project-lifecycle` (Planning), `project-git` (Git),
+  `project-tests` (Tests), `project-product` (Product), `delivery`
+  (Delivery), `constructor-research`, `gears-matcher`
   (Gears matcher, ADR-0072), `spec-mapping` (Spec mapping, ADR-0074),
-  `components` (Catalogue), `org-costs`, `org-reports`, `studio-api-docs` (level
-  `platform`) and `assistant`
+  `components` (Component catalogue), `org-costs`, `org-reports`,
+  `studio-api-docs` (API reference, level `platform`) and `assistant`
   (Studio AI, the chat panel the shell docks in its sidebar; no route, its
   permissions are studio-llm-proxy's client settings and chat completions) and
   `constructor-research`. Which built-in kits a deployment has, and on what

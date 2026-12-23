@@ -59,7 +59,7 @@ export const PROJECT_TABS: readonly { id: ProjTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'issues', label: 'Issues' },
   { id: 'specs', label: 'Specs' },
-  { id: 'model', label: 'Project domain model' },
+  { id: 'model', label: 'Application model' },
   { id: 'components', label: 'Product' },
   { id: 'parts', label: 'Components' },
   { id: 'releases', label: 'Releases' },

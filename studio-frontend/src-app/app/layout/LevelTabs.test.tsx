@@ -261,12 +261,12 @@ describe('LevelTabs (the level navigation)', () => {
     expect(tab('Connections').getAttribute('aria-current')).toBeNull();
   });
 
-  it('draws no row over a screen of the product menu (Docs & API)', () => {
+  it('draws no row over a screen of the product menu (API reference)', () => {
     const docs = {
       id: 'ext.api-docs',
       domain: SCREEN_DOMAIN,
       entry: 'entry.api-docs',
-      presentation: { label: 'Docs & API', route: '/api-docs', order: 10, level: 'organization', placement: 'product' },
+      presentation: { label: 'API reference', route: '/api-docs', order: 10, level: 'organization', placement: 'product' },
     };
     registered.value = [settings, connections, people, docs];
     mounted.value = [docs];

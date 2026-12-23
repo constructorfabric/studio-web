@@ -702,7 +702,10 @@ Taken on 2026-12-21; each D item above shows what it became.
    `descriptions` in other languages, answered by `project-creation-types`.
    The 22 built-in kits the library placed by slug name their category,
    and the official shelf's two theirs (audit, gitea, quotas and
-   vm-sessions name none and stay under `other`, as before);
+   vm-sessions named none and stayed under `other`; since then two more
+   sections, `solutions` and `platform`, file audit, quotas and
+   vm-sessions under `platform`, gitea under `delivery`, and mna and
+   vendor-code under `solutions`);
    project-specs' review source moves on `review_request`, and the four
    project types' next steps have Russian and Arabic words. The library
    files a kit by its category, the top bar's Inbox count reads again on

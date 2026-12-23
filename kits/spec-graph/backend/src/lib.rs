@@ -12,7 +12,7 @@
 //!
 //! The service keeps the project's graph in the project's own graph-storage
 //! tenant, runs the long jobs itself (index, contradiction search, judges),
-//! and keeps labels and dismissals per project; decisions are Project model's.
+//! and keeps labels and dismissals per project; decisions are Application model's.
 //! The Spec graph kit (`kits/spec-graph/kit.json`) claims the
 //! tools and the write routes, so where it is not installed they answer
 //! `KIT_NOT_INSTALLED` (ADR-0071). The integration's design is the neurosymbolic

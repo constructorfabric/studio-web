@@ -1,7 +1,7 @@
 /**
  * How long a heavy read shared by several screens answers them again: the
  * project domain model, its glossary and the build estimate, read by the
- * Project domain model screen and the Issues screen alike, and a level's
+ * Application model screen and the Issues screen alike, and a level's
  * settings document, read by the top bar, the sidebar and the bar over the
  * screen. A read within this long of the last answer shares it (and a read in
  * flight is joined), unless the caller asks `fresh`: after a write, or once a

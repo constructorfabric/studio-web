@@ -1,4 +1,4 @@
-# The Docs & API kit's backend: its `kit.json`, and nothing else.
+# The API reference kit's backend: its `kit.json`, and nothing else.
 # The API reference: a screen and the gateway's route it reads.
 #
 # Studio links it as it links every kit's crate
@@ -8,7 +8,7 @@
 # only, never on cf-studio-backend.
 [package]
 name = "studio-api-docs-kit"
-description = "Constructor Studio: Docs & API kit's manifest"
+description = "Constructor Studio: API reference kit's manifest"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"

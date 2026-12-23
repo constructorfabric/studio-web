@@ -1,5 +1,5 @@
 /**
- * The Docs & API kit's app: the framework's i18n, the shared query cache, and
+ * The API reference kit's app: the framework's i18n, the shared query cache, and
  * the shared session (every MFE sends the person's bearer through it).
  */
 
