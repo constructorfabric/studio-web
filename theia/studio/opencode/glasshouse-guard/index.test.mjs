@@ -574,3 +574,13 @@ test('under restore, a protected folder a command made is taken away once its fi
     assert.equal(existsSync(guarded.at('src/.vscode')), false);
     assert.equal(guarded.read('docs/.vscode/kept.json'), '{}\n', 'one that was there before stays');
 });
+
+test('under restore, an empty protected folder that was there before the command stays', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    mkdirSync(guarded.at('.vscode'));
+    guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('.vscode/settings.json'), '{}\n');
+    });
+    assert.equal(existsSync(guarded.at('.vscode/settings.json')), false, 'the file the command made is moved out');
+    assert.equal(existsSync(guarded.at('.vscode')), true, 'the empty folder the developer had stays');
+});

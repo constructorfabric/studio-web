@@ -233,6 +233,8 @@ export default {
      */
     const protectedEntries = (copy) => {
       const found = new Map();
+      // The protected folders there now, empty ones included: restore() takes away only those a command made.
+      found.folders = new Set();
       let bytes = 0;
       const folders = [workspace];
       while (folders.length > 0) {
@@ -244,6 +246,7 @@ export default {
           const name = relative(workspace, path).split(sep).join("/");
           const wholeFolder = isProtected(`${name}/-`);
           if (entry.isDirectory()) {
+            if (wholeFolder) found.folders.add(name);
             if (entry.name === ".git" && !locked) {
               if (!gitEntries(path, name, copy)) return undefined;
             } else if (wholeFolder && !copy) found.set(name, { hash: "folder" });
@@ -362,7 +365,8 @@ export default {
       // A protected folder the command made (src/.prompts) is left empty once its files are out: take it away too.
       for (const { name } of changes.filter((change) => change.kept)) {
         for (let folder = dirname(name); folder !== "."; folder = dirname(folder)) {
-          if (!isProtected(`${folder}/-`) || [...before.keys()].some((was) => was.startsWith(`${folder}/`))) continue;
+          if (!isProtected(`${folder}/-`) || before.folders?.has(folder)
+            || [...before.keys()].some((was) => was.startsWith(`${folder}/`))) continue;
           try {
             if (readdirSync(join(workspace, folder)).length === 0) rmdirSync(join(workspace, folder));
           } catch {
