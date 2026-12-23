@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:git-fork",
   "name": "Vendor code",
-  "description": "Work on a vendor's code as a company, and the vendor's side of it: the company's project is a fork of the vendor's repository, its specifications improved and read into an application model, changed in the IDE, built and deployed; a vendor organization shares an existing product with companies as snapshots. A Vendor snapshots tab in the organization and a Shared with tab in each project. Needs Gitea, Repositories, Specs, Application model, IDE and Delivery.",
+  "description": "Work on a vendor's code as a company, and the vendor's side of it: the company's project is a fork of the vendor's repository, its specifications improved and read into an application model, changed in the IDE, built and deployed; a vendor organization shares an existing product with companies as snapshots. A Vendor snapshots tab in the organization and a Shared with tab in each project. Needs Gitea, Git, Specs, Application model, IDE and Delivery.",
   "publisher": "Constructor Fabric",
   "category": "solutions",
   "levels": [

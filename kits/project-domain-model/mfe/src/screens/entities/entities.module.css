@@ -1,4 +1,4 @@
-/* Project domain model › Entities (the prototype's .dm-layers, .dm-map2, .dm-diagram, .dm-card, .dm-ego, .dm-editor). */
+/* Application model › Entities (the prototype's .dm-layers, .dm-map2, .dm-diagram, .dm-card, .dm-ego, .dm-editor). */
 
 .layers {
   display: grid;

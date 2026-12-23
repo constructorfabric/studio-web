@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:network",
   "name": "Dependency map",
-  "description": "See what a project is made of and how it is built and deployed, read from its own repositories and documents: its services, apps and libraries, how they depend on each other, and the Dockerfiles, charts, pipelines and environments behind them. A Dependency map tab in each project. Needs Repositories and Specs.",
+  "description": "See what a project is made of and how it is built and deployed, read from its own repositories and documents: its services, apps and libraries, how they depend on each other, and the Dockerfiles, charts, pipelines and environments behind them. A Dependency map tab in each project. Needs Git and Specs.",
   "publisher": "Constructor Fabric",
   "category": "product",
   "levels": [

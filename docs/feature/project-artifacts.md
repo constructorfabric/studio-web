@@ -61,7 +61,7 @@ issues, pull requests and files pulled out of them by the artifact-ingest gear.
 The project's own Studio documents, the files uploaded to it (#693), come first.
 The table is the project's second section, reached from its Artifacts tab
 under the project's header (`cpt-studiofrontend-dod-shell-levels-shell-draws`).
-The tab is the Repositories kit's (`project-git`), drawn by an entry of
+The tab is the Git kit's (`project-git`), drawn by an entry of
 its MFE (`activity-mfe`, `kits/project-git/mfe`, entry `artifacts`) that a
 link to `/projects/artifacts` mounts alone, without the project frame (#1201).
 A project created from existing
@@ -858,7 +858,7 @@ that cancels or retries. The phase, the counts and the gear's summary stay in
 the store. The Artifacts section reports only the repositories that did not come
 through, as before. Why one did not is in the sync engine's own words
 (mfe-shared `artifacts/sync`, `useSyncText`), which both realms read: the
-frame's Sources and the Repositories kit's Artifacts.
+frame's Sources and the Git kit's Artifacts.
 
 The system **MUST** show each repository's sync as its own line — queued,
 importing with its phase and counts, cancelling, succeeded with the gear's
@@ -918,7 +918,7 @@ project frame and not announced to it. The frame does not name the tab it lands
 on, which is a kit's: it opens the project tab whose kit claims the moment in
 its manifest (`presentation.landing`: `first-import`), as the shell publishes
 the tabs, and only from Overview, where a project opens; with no tab claiming
-it, as with Repositories off, it stays. The import starts either way.
+it, as with Git off, it stays. The import starts either way.
 
 Repositories attached later, from Connect source in Sources, cross the same
 boundary the same way: the dialog writes the config, and the project frame finds
@@ -1060,7 +1060,7 @@ placeholder, a dash or a zero dressed as an answer.
 - [ ] A project with no sources and no Studio document shows an empty state that says so and offers no sync.
 - [ ] A project with sources, nothing ingested and no Studio document shows an empty state that offers a sync.
 - [ ] A search or filter that matches no artifact says so under the column headers and offers to clear the search and both filters.
-- [ ] Creating a project from selected repositories leaves the wizard closed, the project open, and the Artifacts section showing; with Repositories off, the project stays on Overview and its repositories are still synced.
+- [ ] Creating a project from selected repositories leaves the wizard closed, the project open, and the Artifacts section showing; with Git off, the project stays on Overview and its repositories are still synced.
 - [ ] Rows appear in that table while the import is still running, without a reload and without the member acting.
 - [ ] The header's totals climb as the import proceeds and stop when it finishes.
 - [ ] Opening the same project by hand from the list, before its import has been run, reaches the same section and starts the same import.

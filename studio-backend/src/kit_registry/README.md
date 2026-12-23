@@ -39,7 +39,7 @@ This README is what you need to work in the directory.
   `GET /catalog`; the IDE asks for `official` only, the kits `cfs` can install.
   The built-in kits are the portal's features, cut by function (ADR-0071
   §6): `project-specs` (Specs), `project-domain-model` (Application model),
-  `project-lifecycle` (Planning), `project-git` (Repositories),
+  `project-lifecycle` (Planning), `project-git` (Git),
   `project-tests` (Tests), `project-product` (Product), `delivery`
   (Delivery), `constructor-research`, `gears-matcher`
   (Gears matcher, ADR-0072), `spec-mapping` (Spec mapping, ADR-0074),

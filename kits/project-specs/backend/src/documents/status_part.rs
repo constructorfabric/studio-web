@@ -255,7 +255,7 @@ fn model(model: Option<ModelFacts>) -> PathStep {
         done,
         status,
         tab: "model",
-        action: "Open Project domain model",
+        action: "Open Application model",
         flow: None,
     };
     let Some(m) = model else {

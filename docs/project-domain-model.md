@@ -126,7 +126,7 @@ when the checkout is on a detached `HEAD`). They are the commit the reading
 was *taken* at: an unchanged document is not read again, so a later commit
 that left its text alone keeps the earlier one. `GET /project-domain-model`
 and the coverage answer them as `source_commit` and `source_ref` on every
-document and every fact, and the Project domain model tab shows them beside
+document and every fact, and the Application model tab shows them beside
 the passage (`main @ 4fbc802`). A Studio document, an uploaded source and a
 reading kept before they were recorded answer null.
 
@@ -197,7 +197,7 @@ where this one stopped. Its stages:
 
 ```mermaid
 sequenceDiagram
-    participant P as Portal (Project domain model tab)
+    participant P as Portal (Application model tab)
     participant D as studio-documents (spec_model/)
     participant L as studio-llm-proxy
     participant G as studio-artifact-ingest
@@ -366,7 +366,7 @@ and `project_domain_model_coverage` read the two routes above.
 | `POST` | `/project-domain-model/glossary/distinct` | Two entries are different things: kept on both as `distinct_from`, so they are not offered as one thing again; `204` |
 | `POST` | `/project-domain-model/glossary/decisions` | Name an entry, or make it an alias of another; `201` with the decision |
 | `POST` | `/project-domain-model/glossary/proposals?project_id=` | Rename `from` to `to` in the documents' prose (whole words, first letter's case kept; code, links and front matter untouched) as one pull request; `201` with the files and the pull request, `400` when no document uses `from` |
-| `POST` | `/project-domain-model/sentences/proposals?project_id=` | Add one sentence to one of the project's documents, as a paragraph after the block line `line` is in, on the `revision` the model read, as a pull request: how the Project domain model tab states a relation no document states and how the Glossary tells two words apart; `201` with the pull request, `400` when the file is not documentation, changed since it was read, or the line is blank or code |
+| `POST` | `/project-domain-model/sentences/proposals?project_id=` | Add one sentence to one of the project's documents, as a paragraph after the block line `line` is in, on the `revision` the model read, as a pull request: how the Application model tab states a relation no document states and how the Glossary tells two words apart; `201` with the pull request, `400` when the file is not documentation, changed since it was read, or the line is blank or code |
 | `GET` | `/project-domain-model/work?project_id=` | The identifiers the documents define with a label, with the synced issues, pull requests and commits that name them ([the links](project-and-product.md#the-links)) |
 | `GET` | `/project-domain-model/requirements?project_id=` | Every labelled requirement with its statement and the basis its block states ([below](#requirements-and-their-basis)) |
 | `GET` | `/project-domain-model/decisions?project_id=` | Every ✓/✗ recorded on the project's findings, the model's and the Spec Quality detectors' alike |
@@ -442,7 +442,7 @@ written, so a correction never hides a contradiction the text still holds.
 ## Requirements and their basis
 
 `requirements.rs`, served by `GET /project-domain-model/requirements` and shown in the
-Project domain model tab's Requirements view. Asked for by the September 2026
+Application model tab's Requirements view. Asked for by the September 2026
 interviews (problem 1.4: "the model invents content", raised by ten people in
 five companies, High at all three scored companies): a reader wants to see
 which requirements rest on something and which do not.
@@ -547,7 +547,7 @@ citation says where a requirement comes from, not that it is proven. A trace
 from a requirement to the code or a test is a name found there, never a claim
 that it is covered.
 
-## The Project domain model tab
+## The Application model tab
 
 A project tab beside Specs and Components in the portal
 (`studio-frontend`), with three views:

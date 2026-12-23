@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:rocket",
   "name": "Delivery",
-  "description": "Build a project, keep its images and deploy them to its environments, one step up the ladder at a time. An Infrastructure tab in the organization for the places and environments it holds, and a Releases tab in each project. Needs Repositories.",
+  "description": "Build a project, keep its images and deploy them to its environments, one step up the ladder at a time. An Infrastructure tab in the organization for the places and environments it holds, and a Releases tab in each project. Needs Git.",
   "publisher": "Constructor Fabric",
   "category": "delivery",
   "levels": [

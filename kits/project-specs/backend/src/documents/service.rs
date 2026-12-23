@@ -2629,7 +2629,7 @@ impl DocumentsService {
     /// each document stands: what every `GET /project-domain-model` read
     /// starts from (the model, its work, requirements, glossary, coverage…).
     ///
-    /// The Project domain model screen asks for it from several requests at
+    /// The Application model screen asks for it from several requests at
     /// once, and each of them matched the stored extractions against the
     /// documents for itself. Computed once for the concurrent requests of one
     /// caller and kept for [`super::sources_flight::SOURCES_KEPT_FOR`], keyed

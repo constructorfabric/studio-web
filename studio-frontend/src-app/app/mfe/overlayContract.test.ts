@@ -392,7 +392,7 @@ describe('generated MFE manifest', () => {
       }
     });
 
-    it("names Repositories for Artifacts: it shows what artifact-ingest synced (ADR-0071 amended)", () => {
+    it("names Git for Artifacts: it shows what artifact-ingest synced (ADR-0071 amended)", () => {
       const ext = extensions.find((e) => e.presentation?.route === '/projects/artifacts');
       expect(ext).toBeDefined();
       expect(ext?.presentation?.kit).toBe('project-git');
@@ -624,12 +624,12 @@ describe('generated MFE manifest', () => {
         // artifacts it opens (#1074).
         'IDE',
         'Specs',
-        // The Project domain model kit's screen (domain-model-mfe, order 31):
+        // The Application model kit's screen (domain-model-mfe, order 31):
         // right after Specs, as in the prototype — it is made of the specs.
         // Not the Studio domain model (Admin › Domain model, ADR-0066).
-        'Project domain model',
+        'Application model',
         // The Spec graph kit's screen (spec-graph-mfe, order 32): right after
-        // the Project domain model it extends; shown only where that opt-in kit
+        // the Application model it extends; shown only where that opt-in kit
         // is installed.
         'Spec graph',
         // The Tests kit's own screen (ADR-0069), between the shell's sections.

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:flask-conical",
   "name": "Tests",
-  "description": "A project's test runs and their results, with its open pull requests. A Tests tab in each project. Needs Repositories and Specs.",
+  "description": "A project's test runs and their results, with its open pull requests. A Tests tab in each project. Needs Git and Specs.",
   "publisher": "Constructor Fabric",
   "category": "delivery",
   "levels": [

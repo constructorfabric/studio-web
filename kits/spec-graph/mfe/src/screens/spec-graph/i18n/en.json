@@ -76,7 +76,7 @@
   "setup_need_root": "name the directory",
   "setup_need_name": "give the documents a name",
   "view_ontology": "Ontology",
-  "ontology_hint": "What the spec graph is built of: the node and edge types the service makes of a project's documents, and how many of each this project's graph holds. This is the kit's model of the documents; Studio's Project domain model is another thing.",
+  "ontology_hint": "What the spec graph is built of: the node and edge types the service makes of a project's documents, and how many of each this project's graph holds. This is the kit's model of the documents; Studio's Application model is another thing.",
   "ontology_nodes": "Node types",
   "ontology_edges": "Edge types",
   "ontology_type": "Type",

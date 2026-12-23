@@ -39,7 +39,7 @@ describe('PullsView', () => {
     service.runs = () => ({ fetch: () => Promise.resolve({ items: [{ id: 'p', job: 'prepare', state: 'succeeded' }], total: 0 }) });
   });
 
-  it('says Repositories is not installed where its gear does not answer', async () => {
+  it('says Git is not installed where its gear does not answer', async () => {
     service.openPullRequests = () => ({
       fetch: () => Promise.reject(Object.assign(new Error('Request failed with status code 404'), { response: { status: 404, data: '' } })),
     });

@@ -615,7 +615,7 @@ describe('ReleasesScreen', () => {
       expect(await screen.findByText('Fix the cart')).toBeTruthy();
     });
 
-    it('says Repositories is not installed in place of the CI runs where its gear refuses', async () => {
+    it('says Git is not installed in place of the CI runs where its gear refuses', async () => {
       setUp({ deployments: [] });
       const nodes = service.nodes as (params: { type: string }) => { fetch: () => Promise<unknown> };
       service.nodes = (params: { type: string }) =>

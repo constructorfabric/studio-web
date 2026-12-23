@@ -1,5 +1,5 @@
 /**
- * What Project › Project domain model reads and writes, ported from the prototype's
+ * What Project › Application model reads and writes, ported from the prototype's
  * client (src/api.ts at 00828880, ADR-0069 §5) — the calls its
  * `spec-model-tab.tsx` made. Each gear keeps its own path under the gateway
  * prefix:

@@ -3,7 +3,7 @@
   "slug": "project-git",
   "version": "0.1.0",
   "icon": "lucide:git-pull-request",
-  "name": "Repositories",
+  "name": "Git",
   "description": "Work on a project's repositories: their pull requests, tracker issues and the discussion on both, the artifacts read from them, and the project's Activity. Activity, Artifacts and Pull requests tabs in each project. Needs a Git host connected to the organization.",
   "publisher": "Constructor Fabric",
   "category": "delivery",

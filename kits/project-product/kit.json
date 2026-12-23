@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:package",
   "name": "Product",
-  "description": "Extends a project and its repositories with a Product: its description, what it is made of with the configurator and frontend, the check of that composition, and the project's Components. Product and Components tabs in each project. Needs Repositories.",
+  "description": "Extends a project and its repositories with a Product: its description, what it is made of with the configurator and frontend, the check of that composition, and the project's Components. Product and Components tabs in each project. Needs Git.",
   "publisher": "Constructor Fabric",
   "category": "product",
   "levels": [
