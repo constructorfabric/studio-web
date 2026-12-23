@@ -980,6 +980,7 @@ is tried again only when its registration changes.
 | `admin.objects.content` | `…shell.slots.admin_objects_content.v1` | Objects, below its title (the components kit's types and which of them are components) |
 | `admin.connections.content` | `…shell.slots.admin_connections_content.v1` | Connections and Admin › Integrations, below the list, never on the profile (the delivery kit's environments by cluster and registry) |
 | `admin.git-spaces.content` | `…shell.slots.admin_git_spaces_content.v1` | Admin › Git spaces, below the installation Git's settings (the Gitea kit's runner settings and each organization's runner) |
+| `project.settings.build` | `…shell.slots.project_settings_build.v1` | Project › Settings › CI and build, below the organization's CI (the delivery kit's build place and plan) |
 
 Project › Overview is laid out like a repository's home page — a wide main
 column and a narrow sidebar — and a kit places its block by the slot it names:

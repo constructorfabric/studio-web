@@ -12,7 +12,8 @@ export type KitContentSlotName =
   | 'admin.profile.connections'
   | 'admin.objects.content'
   | 'admin.connections.content'
-  | 'admin.git-spaces.content';
+  | 'admin.git-spaces.content'
+  | 'project.settings.build';
 
 export const KIT_CONTENT_SLOT_EVENT = 'studio:kit-content-slot';
 

@@ -4,9 +4,9 @@
  *
  * - the project's own settings (`project_settings`, `project_settings_set`:
  *   `/studio-organizations/v1/project-settings`);
- * - where its builds run: the organization's CI (`organization_ci`,
- *   ADR-0090) and the project's build configuration (`build_setup`,
- *   `build_setup_configure`, ADR-0089; the Delivery kit's studio-environments);
+ * - which CI the organization builds on (`organization_ci`, ADR-0090); the
+ *   project's own build configuration is the contribution of the kit that
+ *   keeps it (the `project.settings.build` anchor);
  * - the kits that apply to it (`kits_installed`, `kits_catalog`,
  *   `kit_project_install`, `kit_project_uninstall`: studio-kits).
  */
@@ -67,27 +67,6 @@ export interface OrganizationCi {
   /** The `build_on` kind a project that chose none builds on: `environment` or `ci`. */
   build_on: string;
   options: OrganizationCiOption[];
-}
-
-/** Where a build runs or publishes (ADR-0089). */
-export interface BuildPlace {
-  kind: 'environment' | 'ci';
-  environment_id?: string | null;
-}
-
-/** The chosen half of a project's build; everything else in it is sent back as read. */
-export interface BuildConfiguration {
-  build_on?: BuildPlace | null;
-  publish_to?: BuildPlace | null;
-  parts?: unknown[];
-}
-
-/** What Settings reads of `GET /studio-environments/v1/build-setup`. */
-export interface BuildSetup {
-  parts: { id: string }[];
-  configuration: BuildConfiguration;
-  /** The `build_on` kind the project builds on while it chose none (the organization's CI). */
-  build_on_default?: string;
 }
 
 /** One installation (`InstalledKitDto`), as Settings reads it. */
@@ -153,18 +132,6 @@ export class ProjectSettingsApiService extends BaseApiService {
   readonly organizationCi = this.protocol(RestEndpointProtocol).queryWith<OrganizationCi, { organizationId: string }>(
     ({ organizationId }) => `/studio-organizations/v1/ci?${new URLSearchParams({ organization_id: organizationId })}`
   );
-
-  readonly buildSetup = this.protocol(RestEndpointProtocol).queryWith<BuildSetup, { projectId: string }>(
-    ({ projectId }) => `/studio-environments/v1/build-setup?${project(projectId)}`
-  );
-
-  /** The WHOLE configuration replaces the kept one, as `build_setup_configure` does. */
-  configureBuild(projectId: string) {
-    return this.rest.mutation<BuildSetup, BuildConfiguration>(
-      'PUT',
-      `/studio-environments/v1/build-setup/configuration?${project(projectId)}`
-    );
-  }
 
   readonly installedKits = this.protocol(RestEndpointProtocol).queryWith<InstalledKits, { projectId: string }>(
     ({ projectId }) => `/studio-kits/v1/installed-kits?${project(projectId)}`

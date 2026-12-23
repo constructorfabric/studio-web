@@ -731,6 +731,13 @@ Taken on 2026-12-21; each D item above shows what it became.
    build setup, the rest wave 6d lists), and the frontend proof is not
    built yet.
 
+- **Wave 8 — Settings build setup** (2026-12-23): Project › Settings › CI
+  and build keeps the organization's CI and draws an anchor below it,
+  `project.settings.build`, which the delivery kit's releases MFE fills
+  (where the project builds, the plan's part count, Open Build) with its own
+  `studio-environments` calls. Without the kit the card shows the
+  organization's CI alone. The names allowlist lost its 3 Settings lines.
+
 ### 3.1 What is left before the allowlists go
 
 The boot proof blocks since wave 7. What keeps the allowlists:

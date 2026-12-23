@@ -240,13 +240,13 @@ describe("the Overview's placements", () => {
 });
 
 /**
- * The admin screens draw no kit's section themselves: each section is the
- * contribution a kit's manifest makes to the screen's anchor. The domain id
- * in that manifest is the only link, so a typo in it, or a contribution
- * dropped from it, would take the section away with the screens' tests
- * still green.
+ * The admin screens and Project › Settings draw no kit's section themselves:
+ * each section is the contribution a kit's manifest makes to the screen's
+ * anchor. The domain id in that manifest is the only link, so a typo in it,
+ * or a contribution dropped from it, would take the section away with the
+ * screens' tests still green.
  */
-describe("the admin screens' anchors", () => {
+describe("the screens' anchors", () => {
   /** Each anchor's contributions: the kit whose package makes it, the kit it shows for, and whether its entry is the package's. */
   const contributed = (domainId: string) =>
     manifests.flatMap((m) =>
@@ -264,6 +264,7 @@ describe("the admin screens' anchors", () => {
     { slot: SHELL_SLOTS.adminObjectsContent, kit: 'components' },
     { slot: SHELL_SLOTS.adminConnectionsContent, kit: 'delivery' },
     { slot: SHELL_SLOTS.adminGitSpacesContent, kit: 'gitea' },
+    { slot: SHELL_SLOTS.projectSettingsBuild, kit: 'delivery' },
   ])('$slot.name has the contribution of the $kit kit', ({ slot, kit }) => {
     expect(contributed(slot.domainId), slot.name).toEqual([{ package: kit, kit, entry: true }]);
   });
