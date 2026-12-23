@@ -204,7 +204,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 
 | where | what | class | change | size |
 |---|---|---|---|---|
-| ~~`sb/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml`~~ | kit config blocks | B | **done** (wave 5b): `kits/<slug>/config/<profile>.yaml`, registered by the kit's crate (`composition::KitConfig`) and laid under the profile as it loads (`sb/src/kit_config.rs`). Left: the types-registry's static entities of kit types, which are lists (an overlay replaces a list) | M-L |
+| ~~`sb/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml`~~ | kit config blocks | B | **done** (wave 5b): `kits/<slug>/config/<profile>.yaml`, registered by the kit's crate (`composition::KitConfig`) and laid under the profile as it loads (`sb/src/kit_config.rs`). The types-registry's static entities of kit types, a list a kit's section could only replace, went in wave 10: a kit's `types:` | M-L |
 | ~~`sb/Cargo.toml:66-78`~~ | `graph` turns on kit features; `theia-bridge` / `theia-event-broker` forward to the ide kit's (wave 2b) | B | **done** (wave 5a): the assembly crate (`sb/assembly/Cargo.toml`) owns `theia-bridge`, `theia-event-broker`, `github-mirror` and the kits' part of `graph`; the same flags reach it | S |
 | `deploy/helm/studio-web/values.yaml`, ~~`templates/backend/deployment.yaml`~~, `templates/{research-emulator,spec-graph}/` | kit env and values | B | the Deployment's kit env **done** (wave 5b): a partial per kit, `templates/kits/_<slug>.tpl`, rendered where the Deployment asks for its place (`studio-web.kitEnv`). Left: the values (Helm reads one values file unless every call passes more), `GITHUB_TOKEN` (two kits read it), the clone and gearbox volumes and claims, and the research-emulator and spec-graph templates (moving a manifest changes its `# Source:`) | L |
 | `deploy/helm/{gears-matcher,spec-graph}`, `deploy/glasshouse/gitea`, `deploy/k8s/studio-environments` | kit charts outside `kits/` | B | move under the kit | M |
@@ -828,6 +828,29 @@ Taken on 2026-12-21; each D item above shows what it became.
    class C; the production allowlist stays at 31 lines, all class C; the
    frontend's names list keeps 14 lines, all class C, and its imports list
    is empty: no allowlist holds a class A or B line.
+10. **Wave 10 — the kits' types leave the core's profiles** (2026-12-23):
+
+   - A kit's file (`kits/<slug>/config/<profile>.yaml`) may list `types:`,
+     the tenant types its gears read. `kit_config.rs` adds them after the
+     profile's own in types-registry's `config.entities`, in the kits' slug
+     order, instead of a kit's section replacing the list. A `$id` seeded
+     twice, by the profile and a kit or by two kits, stops the load; a
+     profile with no `types-registry` section takes no kit's types.
+   - Nine documents moved, unchanged, from `dev`, `docker`, `k8s`, `oidc`
+     and `postgres` (`stand-product` had none of them): the Delivery kit's
+     `environment.list`, `.bindings` and `.deployments`; the Product kit's
+     `product.gear_explanations`; the Costs kit's `usage.prices` and
+     `.budgets`; the Vendor code kit's `vendor_code.project_shares`,
+     `.share_artifacts` and `.workspace_origin`. The Costs and Vendor code
+     kits register a config folder for the first time. The core's code names
+     none of the nine; `environment.list` appears in the core only in a
+     comment (`url_guard.rs`).
+   - The checks (`kit_config_tests.rs`, `gts_inventory.rs`): no core
+     profile seeds a tenant type that a kit's code reads and the core's does
+     not; a kit seeds only types its own code reads; every profile, with its
+     kits' files, still seeds every one of them; the profiles' type sets are
+     compared with their kits' files laid. A build that links no kit seeds
+     the core's types only.
 
 ### 3.1 What is left before the allowlists go
 
@@ -837,20 +860,17 @@ The boot proof blocks since wave 7. What keeps the allowlists:
   tests run on the repository's files, on fake kits, or in the assembly);
   its normal dependencies, features, `registered_gears.rs`, the
   `include_str!` of kit.json and the CI crate lists went in wave 5a;
-- ~~kit config in the core profiles~~ (wave 5b), but the
-  types-registry's static entities of kit types;
+- ~~kit config in the core profiles~~ (wave 5b), and ~~the
+  types-registry's static entities of kit types~~ (wave 10: a kit's
+  `types:`);
 - ~~the requires check's allowlist in the core~~ (wave 9: the assembly's)
   and ~~`ontology.core.json`'s `activity`~~ (wave 9: class C);
 - ~~the repository sync code in mfe-shared~~ (wave 8: project-git-shared),
   and ~~the core MFEs' imports of kit packages~~ (wave 9:
   `kitImports.allowlist.txt` is empty).
 
-What is left is outside the ratchets, which read the core's code: the
-types-registry's static entities of kit types still sit in the core's
-profiles (`sb/config/*.yaml`, `entities:`), because a kit's config overlay
-replaces a list rather than adding to it. Moving them needs a list merge in
-`kit_config.rs` and a check over the profiles; that is the next wave.
-The allowlists stay as ratchets of class C lines: they shrink, never grow.
+Nothing is left that names a kit in the core's code or profiles. The
+allowlists stay as ratchets of class C lines: they shrink, never grow.
 
 ## 4. Traceability
 

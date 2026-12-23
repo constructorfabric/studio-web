@@ -13,6 +13,7 @@ kit pins too.
 
 ## [Unreleased]
 
+- `composition::KitConfig`: a kit's file may list `types:`, the tenant types its gears read, which the core adds after the profile's own in types-registry's `config.entities`; a `$id` seeded twice stops the load. The core's profiles seed the core's types only. An addition; no item changed.
 - Added `previews`, the screen-previews port: `ScreenPreviews` (with `PreviewsQuery`), the pictures a kit's gear keeps of micro-frontend screens, read as the person through its own routes. The core's studio-user asks every registration whose kit applies (`GET /studio-user/v1/me/screen-previews`); the kit library names no kit.
 - Added `signals::PeopleFigures` (with `FiguresQuery`) and `signals::figures`: what a kit's gear counts of an organization's members' work, asked by the core's studio-user (`POST /studio-user/v1/me/people-figures`) for People.
 - Added `sources::SourcesChanged` (with `SourcesOf`) and `sources::on_change`: what a kit's gear does when a person changed a tenant's sources, asked by the core's studio-user (`POST /studio-user/v1/me/sources-changed`).

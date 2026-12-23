@@ -110,8 +110,11 @@ pub fn linked_kits() -> impl Iterator<Item = &'static str> {
 /// is, and a gear's section comes from one kit. A file may also say which of
 /// the kit's gears that profile leaves without a database, and why
 /// (`without_database:`, gear to reason), which the core's check of the
-/// profiles reads and the backend does not. A kit this build does not link
-/// configures nothing.
+/// profiles reads and the backend does not. A file may also list `types:`,
+/// the tenant types the kit's gears read: the core adds them after the
+/// profile's own in types-registry's `config.entities` (a list a section could
+/// only replace), and a `$id` seeded twice stops the load. A kit this build
+/// does not link configures nothing.
 pub struct KitConfig {
     /// The kit, by slug.
     pub kit: &'static str,
