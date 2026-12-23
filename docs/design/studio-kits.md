@@ -2063,8 +2063,8 @@ Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
     chart takes by name. Uninstall also removes the gear's registrations, and
     the directory refuses new ones of a gear no record asks for (a change in
     service-discovery, for both drivers). The directory answers when it last
-    refused each gear, and the schedule writes `removed` in the record once
-    ten minutes have passed without an attempt, counted from the uninstall or
+    refused each gear, and the schedule writes `silent, removal not
+    confirmed` in the record once ten minutes have passed without an attempt, counted from the uninstall or
     the directory's start, whichever is later. The schema check the gear
     needs is already in it (step 4). The deployment may name another registry and repository for the image, with either
     driver. The gear chart is published with a Studio release.
@@ -2075,9 +2075,9 @@ Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
     with no run left open or dead-lettered; uninstall switches the
     contributions off at once, the gear's routes are gone within one proxy
     sync and stay gone while its pod still runs, with the record at `waiting
-    for removal`, and the record becomes `removed` within fifteen minutes of
-    the release being removed by hand, also when the directory restarted in
-    between; a reinstall brings them back without a
+    for removal`, and the record becomes `silent, removal not confirmed`
+    within fifteen minutes of the release being removed by hand or of the
+    directory's last start, whichever is later; a reinstall brings them back without a
     restart; on a first install a wrong digest leaves the contributions off,
     and on an upgrade they stay on while the replaced instance is ready and
     go off when only the wrong digest is left; in both cases the instance's

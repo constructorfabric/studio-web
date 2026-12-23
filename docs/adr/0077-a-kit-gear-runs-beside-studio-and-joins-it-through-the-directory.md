@@ -505,14 +505,15 @@ Without `external`, such an installation cannot run a platform kit's gear at all
   record asks for. The refusal is one the gear retries, so that a reinstall needs no restart.
   service-discovery has no such check today, only of the peer's name and namespace; it is a
   change upstream and serves both drivers. The operator then removes the release.
-- **The directory's refusals say when the release is gone.** The directory keeps, for each gear
+- **The directory's refusals say when a removed gear has gone silent.** The directory keeps, for each gear
   it refuses, the time of the last refused registration, and answers it to Studio. A running
-  gear tries at least every 30 s, so the schedule writes `removed` in the installation record
-  once no attempt has come for ten minutes, counted from the uninstall or from the directory's
-  own start, whichever is later. Until then the record is `waiting for removal`. Silence is
-  not proof: a pod that crashes or cannot reach the directory is silent too. It costs nothing,
-  since its registration stays refused and an attempt after `removed` puts the record back to
-  `waiting for removal`.
+  gear tries at least every 30 s, so the schedule writes `silent, removal not confirmed` in
+  the installation record once no attempt has come for ten minutes, counted from the uninstall
+  or from the directory's own start, whichever is later. Until then the record is `waiting for
+  removal`, and a later attempt puts it back there. Silence is not proof: a pod that crashes or
+  cannot reach the directory is silent too. So Studio never claims that the release is gone,
+  and `kit_gears` tells the operator to check the cluster before dropping the database and the
+  Secret. The uninstall is complete for Studio in either state.
 - **The database outlives the release.** After `kit_gear_purge` Studio forgets the gear, and
   with `external` the operator drops the database and the Secret.
 - **The gear itself refuses a schema of a later minor.** A rollback follows Amendment 2,
