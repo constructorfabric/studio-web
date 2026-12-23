@@ -731,6 +731,20 @@ Taken on 2026-12-21; each D item above shows what it became.
    build setup, the rest wave 6d lists), and the frontend proof is not
    built yet.
 
+   - Wave 8 — backend leftovers (2026-12-23): a tool's per-person hourly
+     limit is its kit's registration (`studio_kit_ports::mcp::ToolLimit`:
+     `spec_check` 60, `ide_agent_ask` 30, as before), and a deployment
+     sets another number by the tool's name
+     (`gears.studio-mcp.config.tool_calls_per_hour`, in place of
+     `spec_checks_per_hour` and `ide_agent_asks_per_hour`); the domain
+     model tool's description names no kit's tool; `gear-declared-types.json`,
+     the real kit set's snapshot, moved to the assembly
+     (`sb/assembly/`). The production allowlist went from 34 lines
+     (84 hits) to 31 (81), its `kit_registry/manifest.rs delivery` a
+     class C line (a library section); the tests' from 49 (281) to 41
+     (138). Left as §2.2 says: `requires_allowlist.txt` and
+     `ontology.core.json`'s `activity`.
+
 ### 3.1 What is left before the allowlists go
 
 The boot proof blocks since wave 7. What keeps the allowlists:
