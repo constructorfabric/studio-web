@@ -34,13 +34,18 @@ backend:
     image:
       repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia-glasshouse
     # The IDE's boundary around the vendor's code (#1146; keys in
-    # studio-web/values.yaml, backend.sessions.boundary). On by default, the
-    # member may turn it off in Settings; the agent keeps reading Git state
-    # and the project's own checks. A product on another stack lists its own
-    # commands here, in an environment's file, instead of rebuilding the IDE.
+    # studio-web/values.yaml, backend.sessions.boundary). On and locked: the
+    # switch in Settings has no effect, so a member cannot turn it off and
+    # with it the agent's rules and guard; the agent keeps reading Git state
+    # and the project's own checks. Locked keeps it on whatever `enabled`
+    # says. `locked: false` with `enabled: false` only makes it off by
+    # default: a member's saved choice still wins. To turn it off for
+    # everyone, set STUDIO_IDE_BOUNDARY=off. A product on another
+    # stack lists its own commands here, in an environment's file, instead of
+    # rebuilding the IDE.
     boundary:
       enabled: true
-      locked: false
+      locked: true
       terminal: false
       textFiles: [txt, md, csv]
       shellAllow:
