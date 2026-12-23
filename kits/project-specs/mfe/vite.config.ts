@@ -22,6 +22,9 @@ export default defineConfig({
         './lifecycle': './src/lifecycle.tsx',
         // Project › Specs, carried over from projects-mfe.
         './specs': './src/specsLifecycle.tsx',
+        // Project › Sources' Upload documents (the shell's `project.sources.content` slot).
+        './sourcesUploads': './src/sourcesUploadsLifecycle.tsx',
+        './artifactsUploads': './src/artifactsUploadsLifecycle.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.
       // Shared deps are externalized via rollupOptions.external and provided

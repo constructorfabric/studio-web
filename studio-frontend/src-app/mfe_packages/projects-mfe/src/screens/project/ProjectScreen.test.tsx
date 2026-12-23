@@ -5,7 +5,7 @@ import type { SettingsSectionProps } from './sections/settings/SettingsSection';
 
 /** The header's actions belong to the open section (DoD `...-sources-connect-overlay`). */
 
-const { nav, project, openSourcesConnect, refresh, remove, openPlace, openScreen, context, settingsProps, importing, landing } = vi.hoisted(() => ({
+const { nav, project, openSourcesConnect, refresh, remove, openPlace, openScreen, context, settingsProps, archived } = vi.hoisted(() => ({
   settingsProps: { current: null as SettingsSectionProps | null },
   nav: { section: 'overview' as string },
   project: { current: { data: { id: 'p-1', name: 'Billing' } as unknown, isLoading: false, isError: false } },
@@ -14,8 +14,7 @@ const { nav, project, openSourcesConnect, refresh, remove, openPlace, openScreen
   remove: vi.fn(),
   openPlace: vi.fn(),
   openScreen: vi.fn(),
-  importing: { isFirstImport: false, start: vi.fn() },
-  landing: { firstImport: null as string | null },
+  archived: { current: false },
   context: {
     org: null as { id: string; name: string } | null,
     workspace: null as { id: string; name: string } | null,
@@ -41,9 +40,6 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   openPlace,
   openScreen,
 }));
-vi.mock('../../shared/useLandingRoute', () => ({
-  useLandingRoute: (moment: string) => (moment === 'first-import' ? landing.firstImport : null),
-}));
 
 vi.mock('../../i18n', () => {
   const text = () => (key: string, params?: Record<string, unknown>) =>
@@ -57,17 +53,15 @@ vi.mock('../../i18n', () => {
   };
 });
 
-vi.mock('@constructor-studio/mfe-shared/artifacts/read', () => ({
-  useArtifactCount: () => ({ total: 0, sources: [], loading: false, failed: false }),
-}));
-vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
-  useArtifactImport: () => importing,
-  useSyncTranslations: () => ({ isLoaded: true, error: null }),
-}));
-vi.mock('../../shared/useSourcesSync', () => ({ useSourcesSync: vi.fn() }));
 vi.mock('../../shared/useProjectSettings', () => ({
-  useProjectSettings: () => ({ settings: null, loading: false, failed: false, retry: vi.fn(), save: vi.fn(), setArchived: vi.fn() }),
+  useProjectSettings: () => ({
+    settings: archived.current ? { archived: true } : null,
+    loading: false,
+    failed: false,
+    retry: vi.fn(),
+    save: vi.fn(),
+    setArchived: vi.fn(),
+  }),
 }));
 vi.mock('../../actions/sourcesConnectActions', () => ({ openSourcesConnect }));
 vi.mock('./sections/sources/SourcesSection', () => ({ SourcesSection: () => null }));
@@ -79,8 +73,6 @@ vi.mock('./sections/settings/SettingsSection', () => ({
 }));
 vi.mock('./sections/PlaceholderSection', () => ({ PlaceholderSection: () => null }));
 vi.mock('./sections/overview/OverviewSection', () => ({ OverviewSection: () => null }));
-// Sources' header has Upload documents beside Connect source.
-vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({ UploadDocumentsButton: () => null }));
 
 import { ProjectScreen } from './ProjectScreen';
 
@@ -92,45 +84,39 @@ beforeEach(() => {
   remove.mockReset();
   openPlace.mockClear();
   openScreen.mockClear();
-  importing.isFirstImport = false;
-  importing.start = vi.fn();
-  landing.firstImport = null;
+  archived.current = false;
   context.org = null;
   context.workspace = null;
   project.current = { data: { id: 'p-1', name: 'Billing' }, isLoading: false, isError: false };
 });
 
-// DoD `...-project-artifacts-import-detect`: the frame lands where a kit claims the first import.
-describe("a project's first import", () => {
-  beforeEach(() => {
+/**
+ * A kit's watch over the open project (its sources' first import and sync) is
+ * its contribution to an anchor every section draws; the frame imports and
+ * syncs nothing itself.
+ */
+describe("the frame's watch anchor", () => {
+  const watch = () => document.querySelector('[data-kit-content-anchor="project.frame"]');
+
+  it.each(PROJECT_SECTIONS)('is drawn in %s, in an organization', (section) => {
+    nav.section = section;
     context.org = { id: 'org-1', name: 'Fabric' };
-    importing.isFirstImport = true;
-  });
-
-  it('starts, and opens the tab whose kit claims it, from Overview', () => {
-    nav.section = 'overview';
-    landing.firstImport = '/projects/artifacts';
     render(<ProjectScreen projectId="p-1" />);
-
-    expect(importing.start).toHaveBeenCalledTimes(1);
-    expect(openScreen).toHaveBeenCalledWith(null, '/projects/artifacts');
+    expect(watch()).not.toBeNull();
   });
 
-  it('starts and stays where no tab claims it, as with its kit off', () => {
+  it('is not drawn without an organization', () => {
     nav.section = 'overview';
     render(<ProjectScreen projectId="p-1" />);
-
-    expect(importing.start).toHaveBeenCalledTimes(1);
-    expect(openScreen).not.toHaveBeenCalled();
+    expect(watch()).toBeNull();
   });
 
-  it('leaves a section the person chose alone', () => {
-    nav.section = 'sources';
-    landing.firstImport = '/projects/artifacts';
+  it('is not drawn in an archived project, which nothing is imported or synced into', () => {
+    nav.section = 'overview';
+    context.org = { id: 'org-1', name: 'Fabric' };
+    archived.current = true;
     render(<ProjectScreen projectId="p-1" />);
-
-    expect(importing.start).toHaveBeenCalledTimes(1);
-    expect(openScreen).not.toHaveBeenCalled();
+    expect(watch()).toBeNull();
   });
 });
 

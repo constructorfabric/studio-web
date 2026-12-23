@@ -3,8 +3,10 @@ import { isValidGtsID } from '@globaltypesystem/gts-ts';
 import {
   STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL,
   STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY,
+  STUDIO_SHARED_PROPERTY_LIVE_EVENT,
+  STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
 } from '@constructor-studio/mfe-shared';
-import { buildStudioScreenDomain } from './bootstrap';
+import { buildSlotDomain, buildStudioScreenDomain } from './bootstrap';
 import { SHELL_SLOTS } from './slots';
 
 const registerDomain = vi.fn();
@@ -290,6 +292,16 @@ describe('bootstrapMFE (host-app)', () => {
     const domain = buildStudioScreenDomain();
     expect(domain.sharedProperties).toContain(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL);
     expect(domain.sharedProperties).toContain(STUDIO_SHARED_PROPERTY_EDITOR_FRAME_URL_LEGACY);
+  });
+
+  it('declares on a slot domain which screens show and what happened last, for a kit contribution to read', () => {
+    // A contribution links to a tab, or to the tab that claims a moment, only
+    // where that tab shows; a kit's watch over a project follows the live
+    // events. Undeclared, an entry requiring either fails contract validation.
+    const domain = buildSlotDomain(SHELL_SLOTS.projectFrame);
+    expect(domain.id).toBe(SHELL_SLOTS.projectFrame.domainId);
+    expect(domain.sharedProperties).toContain(STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE);
+    expect(domain.sharedProperties).toContain(STUDIO_SHARED_PROPERTY_LIVE_EVENT);
   });
 
   it('gives the frame address a well-formed GTS id', () => {

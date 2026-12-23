@@ -17,7 +17,13 @@ import {
   type DataGridLoadResult,
 } from '@gears-frontx/ui-kit';
 import { useFormatters, useMfeBridge } from '@gears-frontx/react';
-import { requestOpenArtifact, useOrganization, useWorkspace } from '@constructor-studio/mfe-shared';
+import {
+  KitContentSlot,
+  requestOpenArtifact,
+  useOrganization,
+  useWorkspace,
+  type SharedDocument,
+} from '@constructor-studio/mfe-shared';
 import {
   GridClearFilters,
   GridEmpty,
@@ -31,13 +37,10 @@ import {
 import { Files } from 'lucide-react';
 import { useArtifactsText } from '../../i18n';
 import { readArtifactsPage, useArtifacts } from './useArtifacts';
-import { useArtifactImport, useProjectImport, useSyncText } from '@constructor-studio/mfe-shared/artifacts/sync';
+import { useArtifactImport, useProjectImport, useSyncText } from '@constructor-studio/project-git-shared/artifacts/sync';
 import { ReadFailed, SectionSkeleton } from './SectionStates';
 import type { ArtifactRow } from '../../model/artifact';
-import type { ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
-import type { DocumentDto } from '@constructor-studio/project-specs-shared/documents/types';
-import { requestOpenDocument } from '@constructor-studio/project-specs-shared/documents/open';
-import { UploadPanel } from '@constructor-studio/project-specs-shared/documents/upload';
+import type { ArtifactKind } from '@constructor-studio/project-git-shared/artifacts/types';
 import {
   ARTIFACT_COLUMN_IDS,
   ArtifactCellsProvider,
@@ -140,11 +143,10 @@ const TriggerBridge: React.FC<{ triggerRef: React.RefObject<(() => void) | null>
 
 interface ArtifactsSectionProps {
   projectId: string;
-  projectName: string;
 }
 
 // @cpt-dod:cpt-studiofrontend-dod-project-artifacts-page:p1
-export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId, projectName }) => {
+export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId }) => {
   const t = useArtifactsText();
   const syncText = useSyncText();
   const { formatRelative } = useFormatters();
@@ -163,11 +165,11 @@ export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId, p
   const triggerRef = React.useRef<(() => void) | null>(null);
   const reloadList = React.useCallback(() => triggerRef.current?.(), []);
 
-  const { projectTotal, repositoryTotal, repositoryTotalFailed, repositories, repoNames, own, sources, loading, failed, refetch } =
-    useArtifacts(projectId, workspace?.id ?? null, repository, reloadList, org?.id ?? null);
+  const { projectTotal, repositoryTotal, repositoryTotalFailed, repositories, repoNames, own, openDocument, sources, loading, failed, refetch } =
+    useArtifacts(projectId, repository, reloadList, org?.id ?? null);
 
   // `load` stays one function for the grid's life: it reads the documents and the names from here.
-  const current = React.useRef<{ own: readonly DocumentDto[]; repoNames: ReadonlyMap<string, string> }>({
+  const current = React.useRef<{ own: readonly SharedDocument[]; repoNames: ReadonlyMap<string, string> }>({
     own,
     repoNames,
   });
@@ -214,9 +216,9 @@ export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId, p
   const onOpen = React.useCallback(
     (row: ArtifactRow) =>
       row.kind === 'document'
-        ? requestOpenDocument(bridge, projectId, { id: row.id, title: row.name })
+        ? openDocument?.({ id: row.id, title: row.name, updatedAt: '' })
         : requestOpenArtifact(bridge, projectId, row),
-    [bridge, projectId]
+    [bridge, projectId, openDocument]
   );
 
   const labels = React.useMemo(
@@ -301,7 +303,10 @@ export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId, p
     const notThrough = importState.repos.filter(notComeThrough);
     return (
       <div className={`${styles.section} ${styles.stateBlock}`}>
-        <UploadPanel projectId={projectId} projectName={projectName} section="artifacts" className={styles.upload} />
+        {/* What a kit adds to the project's files, such as its documents' upload. */}
+        <div className={styles.upload}>
+          <KitContentSlot name="project.files.content" />
+        </div>
         <Empty className={styles.empty}>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -337,7 +342,9 @@ export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId, p
   const chosen = repositories.find((entry) => entry.id === repository) ?? null;
   return (
     <div ref={findThemedRoot} className={styles.section}>
-      <UploadPanel projectId={projectId} projectName={projectName} section="artifacts" className={styles.upload} />
+      <div className={styles.upload}>
+        <KitContentSlot name="project.files.content" />
+      </div>
       <header className={styles.strip}>
         <p className={styles.totals}>
           {chosen === null ? (

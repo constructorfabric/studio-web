@@ -959,8 +959,8 @@ extension of `gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.co
 whose `presentation` carries `label`, `order` (ascending, then id), `kit`
 (set by the shell for a runtime package), and optionally `level` and `screen`
 (the route of the item it goes with). A slot passes theme, language,
-organization, workspace, project, section, the person and the last studio
-event. Each contribution mounts on its own action chain into its own shadow
+organization, workspace, project, section, the person, the last studio
+event and the screens available. Each contribution mounts on its own action chain into its own shadow
 root; one that fails is a small note in its place and on the kit's tile, and
 is tried again only when its registration changes.
 
@@ -972,6 +972,12 @@ is tried again only when its registration changes.
 | `project.overview.lead` | `…shell.slots.project_overview_lead.v1` | Project › Overview, top of the main column (the path) |
 | `project.overview.content` | `…shell.slots.project_overview_content.v1` | Project › Overview, main column after What to do now (cards) |
 | `project.overview.side` | `…shell.slots.project_overview_side.v1` | Project › Overview, the sidebar after About and Repositories (compact sections drawn with `OverviewSideSection`) |
+| `project.overview.repositories` | `…shell.slots.project_overview_repositories.v1` | Project › Overview, the sidebar's Repositories after About (the Git kit's, with each source's last sync; the frame's plain list where none fills it) |
+| `project.sources.content` | `…shell.slots.project_sources_content.v1` | Project › Sources, above the list (the Specs kit's Upload documents, and its column of the list through `usePublishSourceFacts`) |
+| `project.sources.list` | `…shell.slots.project_sources_list.v1` | Project › Sources, the list (the Git kit's table; the frame's plain list where none fills it) |
+| `project.settings.repositories` | `…shell.slots.project_settings_repositories.v1` | Settings › Repositories, the card's list (the Git kit's, with sync and row menu; the frame's plain list where none fills it, and in an archived project) |
+| `project.frame` | `…shell.slots.project_frame.v1` | every section of the project frame, drawing nothing; not in an archived project (the Git kit's first import and sync of the sources) |
+| `project.files.content` | `…shell.slots.project_files_content.v1` | above the Git kit's Artifacts list (the Specs kit's Upload documents, which shares the project's own documents with the list through `useShareProjectDocuments`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
 | `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox, above its list (Vendor code's "Invitations from vendors") |
 | `organization.workspaces.content` | `…shell.slots.organization_workspaces_content.v1` | Organization › Workspaces, above the list, drawn with no workspace too (Vendor code's "Invitations from vendors") |

@@ -778,6 +778,25 @@ Taken on 2026-12-21; each D item above shows what it became.
   `studio-environments` calls. Without the kit the card shows the
   organization's CI alone. The names allowlist lost its 3 Settings lines.
 
+- **Wave 8 — Sources slot** (2026-12-23): the project frame keeps the
+  sources (its config, mfe-shared `projectSources`, `writeProjectSources`),
+  Connect source and anchors; project-git fills them. `project.sources.list`
+  takes its Sources table, row menu and footer, `project.settings.repositories`
+  and `project.overview.repositories` its lists with each source's sync,
+  `project.frame` (drawn on every section, not when archived) its first
+  import and sync watch; each anchor's `empty` is the frame's plain list.
+  mfe-shared's `artifacts/**` and `projectArtifacts` moved to
+  project-git-shared (delivery, project-product and project-tests import them
+  there, each requiring project-git). The Specs column is project-specs':
+  from `project.sources.content` it publishes a column and the Uploaded files
+  row (mfe-shared `usePublishSourceFacts`), its counts keyed by the source's
+  path (`repo_full_path`, new in `specs-per-source`); above project-git's
+  Artifacts list, `project.files.content`, it shares the project's documents
+  (`useShareProjectDocuments`). Neither kit imports the other; with
+  project-specs off there is no column, with project-git off Sources is the
+  plain list. "Open specs" goes through the core's hand-off and the `source`
+  landing moment, as before. Both allowlists lost every Sources line.
+
 ### 3.1 What is left before the allowlists go
 
 The boot proof blocks since wave 7. What keeps the allowlists:

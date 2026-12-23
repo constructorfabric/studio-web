@@ -342,7 +342,7 @@ describe('the Specs section', () => {
   it("starts from the source Sources handed off through the shared cache, over the slice's, and takes it", async () => {
     specRows.mockResolvedValue(answer([PRD, API, ADR]));
     given('prd', 'with_findings', 'adr');
-    handoffs.set(JSON.stringify(['studio-documents', 'specs-handoff', 'p-1']), { source: 'acme/api' });
+    handoffs.set(JSON.stringify(['project', 'source-handoff', 'p-1']), { source: 'acme/api' });
     renderSection();
 
     await screen.findByText('api.md');
@@ -355,7 +355,7 @@ describe('the Specs section', () => {
   it('keeps the source Sources handed off for a Retry after the first read failed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     specRows.mockRejectedValueOnce(new Error('503')).mockResolvedValue(answer([PRD, API, ADR]));
-    handoffs.set(JSON.stringify(['studio-documents', 'specs-handoff', 'p-1']), { source: 'acme/api' });
+    handoffs.set(JSON.stringify(['project', 'source-handoff', 'p-1']), { source: 'acme/api' });
     renderSection();
 
     expect(await screen.findByText('read_failed')).toBeTruthy();

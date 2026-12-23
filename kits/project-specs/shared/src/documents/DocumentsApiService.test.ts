@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { RestProtocol } from '@gears-frontx/react';
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios';
 import { IDEMPOTENCY_KEY_HEADER } from '@constructor-studio/mfe-shared';
-import { ARTIFACT_INGEST_API_BASE_URL } from '@constructor-studio/mfe-shared/artifacts';
 import { DOCUMENTS_API_BASE_URL, DocumentsApiService, startsQualityRun } from './DocumentsApiService';
+
+/** Another gear's base: the same path under it is not a run of this one. */
+const OTHER_GEAR_BASE_URL = '/cf/other-gear/v1';
 
 describe('startsQualityRun', () => {
   const QUALITY = `${DOCUMENTS_API_BASE_URL}/workspaces/w-1/projects/p-1/quality`;
@@ -18,7 +20,7 @@ describe('startsQualityRun', () => {
     // every literal path as a call.
     expect(startsQualityRun(`${DOCUMENTS_API_BASE_URL}/workspaces/w-1/projects/p-1/documents`)).toBe(false);
     expect(startsQualityRun(`${QUALITY}/purpose/x`)).toBe(false);
-    expect(startsQualityRun(`${ARTIFACT_INGEST_API_BASE_URL}/workspaces/w-1/projects/p-1/quality/leak`)).toBe(
+    expect(startsQualityRun(`${OTHER_GEAR_BASE_URL}/workspaces/w-1/projects/p-1/quality/leak`)).toBe(
       false
     );
   });

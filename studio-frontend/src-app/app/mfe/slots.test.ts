@@ -271,6 +271,53 @@ describe("the screens' anchors", () => {
 });
 
 /**
+ * Project › Sources draws no kit's part of the sources itself: the documents'
+ * upload is the project-specs kit's contribution to the anchor above its list,
+ * linked by the domain id in the kit's manifest alone.
+ */
+/**
+ * The project frame's anchors that name no kit: what is known of a source and
+ * syncing it is the Git kit's, documents are the specs kit's. The domain ids in
+ * the kits' manifests are the only link, so a typo there would take the part
+ * away with the screens' tests still green.
+ */
+describe("the project frame's anchors", () => {
+  const contributedTo = (domainId: string) =>
+    manifests.flatMap((m) =>
+      (m.extensions ?? [])
+        .filter((e) => e.domain === domainId)
+        .map((e) => ({
+          package: m.kit,
+          kit: e.presentation.kit,
+          entry: (m.entries ?? []).some((entry) => entry.id === e.entry),
+        }))
+    );
+
+  it.each([
+    [SHELL_SLOTS.projectSourcesContent, 'project-specs'],
+    [SHELL_SLOTS.projectFilesContent, 'project-specs'],
+    [SHELL_SLOTS.projectSourcesList, 'project-git'],
+    [SHELL_SLOTS.projectSettingsRepositories, 'project-git'],
+    [SHELL_SLOTS.projectOverviewRepositories, 'project-git'],
+    [SHELL_SLOTS.projectFrame, 'project-git'],
+  ])('$name has the part of one kit, %s', (slot, kit) => {
+    expect(contributedTo(slot.domainId)).toEqual([{ package: kit, kit, entry: true }]);
+  });
+
+  it('are each a domain of their own', () => {
+    const anchors = [
+      SHELL_SLOTS.projectSourcesContent,
+      SHELL_SLOTS.projectFilesContent,
+      SHELL_SLOTS.projectSourcesList,
+      SHELL_SLOTS.projectSettingsRepositories,
+      SHELL_SLOTS.projectOverviewRepositories,
+      SHELL_SLOTS.projectFrame,
+    ];
+    expect(new Set(anchors.map((slot) => slot.domainId)).size).toBe(anchors.length);
+  });
+});
+
+/**
  * A vendor's invitation is answered where the company's owner can reach it
  * with no workspace yet (ADR-0086 Amendment 4): the Inbox, where the header's
  * button and the item lead, and Organization › Workspaces, where Projects
