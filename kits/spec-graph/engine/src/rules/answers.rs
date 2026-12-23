@@ -11,8 +11,6 @@ use super::{Finding, Gate, Location, Registry, Replacement};
 use crate::text::{captures, first_chars, regex};
 
 const DETECTOR: &str = "spec_graph";
-/// What a finding rests on; no rule here asks a model.
-const SOURCE: &str = "deterministic";
 static HUNK: LazyLock<Regex> = LazyLock::new(|| regex(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@"));
 
 /// A document's findings: one `spec_finding` node (`docs/spec-findings.md`).
@@ -43,6 +41,9 @@ pub struct SpecFinding {
     pub suggestion: Option<Replacement>,
     /// `None` for one read from the graph, which does not keep it.
     pub group: Option<String>,
+    /// The commit a model found it at, for one kept from an earlier run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub judged_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -91,7 +92,7 @@ impl SpecFinding {
                 f.gate,
                 title,
                 f.message.clone(),
-                SOURCE.to_owned(),
+                f.source().to_owned(),
             )
         }
     }
@@ -124,6 +125,7 @@ impl SpecFinding {
             source,
             suggestion: None,
             group: None,
+            judged_at: None,
         }
     }
 }
@@ -132,15 +134,14 @@ impl SpecFinding {
 #[must_use]
 pub fn by_document(findings: &[&Finding], registry: &Registry) -> Vec<DocumentFindings> {
     DocumentFindings::group(findings.iter().map(|f| {
-        let path = f.locations.first().map(|l| l.path.clone());
-        (path, SpecFinding::of(f, registry))
+        let finding = SpecFinding::of(f, registry);
+        (f.locations.first().map(|l| l.path.clone()), finding)
     }))
 }
 
 impl DocumentFindings {
-    pub(crate) fn group(
-        findings: impl Iterator<Item = (Option<String>, SpecFinding)>,
-    ) -> Vec<Self> {
+    /// Findings by document, in the order first met.
+    pub fn group(findings: impl Iterator<Item = (Option<String>, SpecFinding)>) -> Vec<Self> {
         let mut out: Vec<Self> = Vec::new();
         let mut at: BTreeMap<Option<String>, usize> = BTreeMap::new();
         for (path, finding) in findings {
@@ -302,7 +303,8 @@ fn body(group: &[&Finding], title: &str, path: &str, line: usize) -> String {
         .collect();
     let _ = write!(
         out,
-        "\n\n<sub>specq · {SOURCE} · {}</sub>",
+        "\n\n<sub>specq · {} · {}</sub>",
+        group[0].source(),
         marks.join(", ")
     );
     for f in group {

@@ -22,12 +22,14 @@ use spec_graph_engine::explore::{
     neighbors, node, ontology_with_counts, overview, search, subgraph,
 };
 use spec_graph_engine::graph::Payload;
-use spec_graph_engine::index::index;
+use spec_graph_engine::index::{clear_others, index};
 use spec_graph_engine::ontology::{name, ontology};
 use spec_graph_engine::project::Repository;
-use spec_graph_engine::rules::{Decided, Dismissal, Origin, Scope, Settings, graphs};
+use spec_graph_engine::rules::{
+    Decided, Dismissal, Origin, Outcome, Scope, Settings, check, graphs,
+};
 use spec_graph_engine::storage::{Batch, Direction, NewEdge, Row, Storage, StorageError};
-use spec_graph_engine::stored::{metrics, stored_findings};
+use spec_graph_engine::stored::{judgments, metrics, model_findings, still_true, stored_findings};
 
 fn decided(ask: &Json) -> Decided {
     let mut out = Decided::default();
@@ -78,7 +80,10 @@ fn answers(storage: &Memory, ask: &Json, golden: &Json) {
         ("overview of some", names(&["document", "section"]), 20),
     ] {
         let got = json!(now(overview(storage, &types, limit)).unwrap());
-        let (got, expected) = (drawn(got), drawn(everything[what].take()));
+        let (got, mut expected) = (drawn(got), drawn(everything[what].take()));
+        // the Python engine drew the facts' concepts too: thousands of dots with no line between
+        let shown = expected["types"].as_array_mut().unwrap();
+        shown.retain(|t| t != "concept");
         for (field, expected) in expected.as_object().unwrap() {
             assert_eq!(&got[field], expected, "{what}: {field}");
         }
@@ -455,4 +460,135 @@ fn types_are_registered_after_those_they_name() {
         seen.push(id);
     }
     assert_eq!(seen.len(), ontology().nodes.len() + ontology().edges.len());
+}
+
+/// What the realization judge wrote is applied by the next check, with no model.
+#[test]
+fn a_check_applies_the_judges_answers() {
+    let case: Json = serde_json::from_str(include_str!("../golden/stored.json")).unwrap();
+    let golden: Json = serde_json::from_str(include_str!("golden/rules.json")).unwrap();
+    let repository = unpacked(&common::faults(), &golden["gears"]);
+    let scope = scope(&golden["gears"]["scope"]);
+    let storage = Memory::default();
+    now(indexed(
+        &storage,
+        &repository,
+        &scope,
+        "2026-12-23T09:00:00Z",
+        1,
+    ));
+    now(storage.write(judged(&case))).unwrap();
+    let answers = now(judgments(&storage)).unwrap();
+    let settings = Settings {
+        judgments: &answers,
+        ..Settings::default()
+    };
+    let check = check(&repository, &scope, settings).unwrap();
+    let says = |id: &str| {
+        let of = |v: &&spec_graph_engine::rules::Verdict| {
+            v.rule == "coverage.requirement-realized" && v.subject == id
+        };
+        check.verdicts.iter().find(of).unwrap()
+    };
+    let refund = says("cpt-cf-pay-fr-refund");
+    assert_eq!(
+        (refund.outcome, refund.reason.as_str()),
+        (
+            Outcome::Pass,
+            "judge: realized by cpt-cf-pay-component-till"
+        )
+    );
+    let report = says("cpt-cf-pay-fr-report");
+    assert_eq!(
+        (report.outcome, report.reason.as_str()),
+        (
+            Outcome::Fail,
+            "judge: the DESIGN prose does not realize it (read DESIGN.md:1)"
+        )
+    );
+    let of = |f: &&spec_graph_engine::rules::Finding| f.subject == "cpt-cf-pay-fr-report";
+    let finding = check.findings.iter().find(of).unwrap();
+    assert_eq!(finding.source(), "llm:some-model@realization-judge/2");
+    assert_eq!(finding.gate, spec_graph_engine::rules::Gate::Advise);
+    // the requirement first, then what the model read
+    let paths: Vec<&str> = finding.locations.iter().map(|l| l.path.as_str()).collect();
+    assert_eq!(paths, ["gears/pay/docs/PRD.md", "gears/pay/docs/DESIGN.md"]);
+}
+
+#[test]
+fn a_models_finding_holds_while_its_passages_do() {
+    let storage = Memory::default();
+    let payload = |v: Json| v.as_object().unwrap().clone();
+    let finding = |name: &str| Row {
+        key: format!("finding:{name}:1"),
+        type_id: ontology().nodes["finding"].id.clone(),
+        name: None,
+        payload: payload(json!({
+            "scope": "findings:p", "rule": "contradiction.value", "gate": "block", "fingerprint": name,
+            "explanation": "why", "source": "llm:m@1", "revision": "0123456789abcdef",
+        })),
+    };
+    let cite = |name: &str, lines: &str, quote: &str| NewEdge {
+        type_id: ontology().edges["finding_cites"].id.clone(),
+        src: format!("finding:{name}:1"),
+        dst: "doc:a.md".into(),
+        discriminator: Some(quote.into()),
+        payload: payload(json!({"role": "at", "path": "a.md", "lines": lines, "quote": quote})),
+    };
+    now(storage.write(Batch {
+        nodes: ["moved", "gone", "seen", "bare"].map(finding).into(),
+        edges: vec![
+            cite("moved", "1-2", "The limit is **10 MB**, no more"),
+            cite("gone", "1", "The limit is 20 MB"),
+            cite("seen", "1", "The limit"),
+        ],
+        replace: None,
+    }))
+    .unwrap();
+    let repository = files(&[("a.md", "# Limits\n\n> The limit is `10 MB`,\n> no more.\n")]);
+    let found = now(model_findings(&storage)).unwrap();
+    let (kept, figures) = still_true(
+        found,
+        &repository,
+        &std::collections::HashSet::from(["seen"]),
+    )
+    .unwrap();
+    assert_eq!(
+        json!(figures),
+        json!({"shown": 1, "stale": 1, "revision": ["0123456789ab"]})
+    );
+    assert_eq!(kept[0].0.as_deref(), Some("a.md"));
+    let shown = json!(kept[0].1);
+    assert_eq!(
+        (&shown["id"], &shown["gate"], &shown["judged_at"]),
+        (&json!("moved"), &json!("advise"), &json!("0123456789ab"))
+    );
+    assert_eq!(
+        (&shown["anchor"]["line_start"], &shown["anchor"]["line_end"]),
+        (&json!(3), &json!(4))
+    );
+}
+
+/// A project once read as gears, then as one folder of documents.
+#[test]
+fn a_place_no_longer_read_leaves_the_graph() {
+    let requirement = "# Pay\n\n- [ ] `p1` - **ID**: `cpt-cf-pay-fr-a`\n";
+    let repository = files(&[
+        ("gears/pay/docs/PRD.md", requirement),
+        ("docs/README.md", "# Docs\n"),
+    ]);
+    let storage = Memory::default();
+    let scope = Scope::Gears(vec!["gears/pay".into()]);
+    let at = "2026-12-23T09:00:00Z";
+    now(indexed(&storage, &repository, &scope, at, 1));
+    now(indexed(&storage, &repository, &docs(), at, 2));
+    assert!(storage.tables().rows.contains_key("cpt-cf-pay-fr-a"));
+    now(clear_others(&storage, &["p"], 3)).unwrap();
+    let tables = storage.tables();
+    let left: Vec<&String> = tables
+        .rows
+        .keys()
+        .filter(|k| !k.starts_with("finding:"))
+        .collect();
+    assert_eq!(left, ["doc:docs/README.md", "sec:docs/README.md#docs"]);
 }

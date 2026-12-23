@@ -8,6 +8,20 @@ fn resolved(case: &Json) -> (Profile, Vec<String>) {
     Profile::resolve(text("repository"), text("documents"), case.get("project"))
 }
 
+fn assert_holds(got: &Json, expected: &Json, at: &str) {
+    if let (Some(got), Some(expected)) = (got.as_object(), expected.as_object()) {
+        // what no rule reads is not kept
+        let read = |key: &String| {
+            !(at.ends_with(": documents") && ["layout", "root"].contains(&key.as_str()))
+        };
+        for (key, value) in expected.iter().filter(|(k, _)| read(k)) {
+            assert_holds(&got[key], value, &format!("{at}.{key}"));
+        }
+    } else {
+        assert_eq!(got, expected, "{at}");
+    }
+}
+
 #[test]
 fn resolves_as_the_python_engine_did() {
     let cases: Json = serde_json::from_str(include_str!("../golden/profile_cases.json")).unwrap();
@@ -17,6 +31,14 @@ fn resolves_as_the_python_engine_did() {
         assert_eq!(json!(problems), golden[name]["problems"], "{name}");
         let expected: Profile = serde_json::from_value(golden[name]["profile"].clone()).unwrap();
         assert_eq!(format!("{profile:?}"), format!("{expected:?}"), "{name}");
+        // shown as it is, but for the lists it leaves empty
+        let (Json::Object(shown), Json::Object(says)) = (json!(profile), &golden[name]["profile"])
+        else {
+            panic!("{name}")
+        };
+        for (section, said) in says {
+            assert_holds(&shown[section], said, &format!("{name}: {section}"));
+        }
     }
 }
 

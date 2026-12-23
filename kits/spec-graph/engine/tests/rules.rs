@@ -185,6 +185,13 @@ fn changes_to_rules_do_what_they_did_in_the_python_engine() {
             .iter()
             .map(|(k, r)| (k.clone(), json!([r["gate"], registry.enabled(k)])));
         assert_eq!(Json::Object(rules.collect()), golden["rules"], "{name}");
+        let report = registry.report(&labels);
+        for (rule, expected) in golden["report"].as_object().unwrap() {
+            for (field, expected) in expected.as_object().unwrap() {
+                let got = &report["rules"][rule][field];
+                assert_eq!(got, expected, "{name}: {rule} {field}");
+            }
+        }
         let calibrated = calibration(&labels).into_iter().map(|(rule, c)| {
             let suggested = registry.suggested(&rule, &c).map(|g| match g {
                 Gate::Block => "block",
@@ -215,6 +222,7 @@ fn a_delta_counts_equal_findings() {
         place: None,
         suggestion: None,
         group: String::new(),
+        model: None,
     };
     let (new, gone) = (vec![link(1), link(9)], vec![link(3)]);
     let lines = |found: Vec<&Finding>| found.iter().map(|f| f.subject.clone()).collect::<Vec<_>>();

@@ -17,7 +17,7 @@ const SUBGRAPH: u32 = 1000;
 /// Edges listed at a node.
 const NEIGHBORS: usize = 300;
 /// Most of a graph: the overview shows them only when asked to.
-const LEFT_OUT: [&str; 2] = ["section", "fact"];
+const LEFT_OUT: [&str; 3] = ["section", "fact", "concept"];
 /// What a node tells of its payload, besides its text.
 const SHOWN: [&str; 22] = [
     "cpt_id",

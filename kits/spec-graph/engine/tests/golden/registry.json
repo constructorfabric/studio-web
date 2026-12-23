@@ -7,6 +7,7 @@
     ".spec-quality.json rules[1] (a.b): a coverage selector needs `node` (a node type); a coverage selector needs `require` (a relation every selected node must have) or `forbid` (one it must not have)"
    ],
    "labels": [],
+   "report": {},
    "rules": {
     "anchor.resolves": [
      "block",
@@ -140,6 +141,7 @@
     ".spec-quality.json rules[0]: `link.resolves` is built in; change it with an override"
    ],
    "labels": [],
+   "report": {},
    "rules": {
     "anchor.resolves": [
      "block",
@@ -273,6 +275,7 @@
     ".spec-quality.json: not valid JSON ('list' object has no attribute 'get')"
    ],
    "labels": [],
+   "report": {},
    "rules": {
     "anchor.resolves": [
      "block",
@@ -404,6 +407,7 @@
    "calibration": {},
    "errors": [],
    "labels": [],
+   "report": {},
    "rules": {
     "a.b": [
      "advise",
@@ -544,6 +548,7 @@
     ".spec-quality.json rules[3]: cannot override kindly, title"
    ],
    "labels": [],
+   "report": {},
    "rules": {
     "anchor.resolves": [
      "block",
@@ -811,6 +816,32 @@
      "verdict": "not"
     }
    ],
+   "report": {
+    "id.unique": {
+     "decided": 9,
+     "may_block": false,
+     "not": 5,
+     "precision": 0.44,
+     "precision_lower_95": 0.19,
+     "precision_upper_95": 0.73,
+     "real": 4,
+     "unsure": 0
+    },
+    "link.resolves": {
+     "decided": 15,
+     "may_block": false,
+     "not": 14,
+     "precision": 0.07,
+     "precision_lower_95": 0.01,
+     "precision_upper_95": 0.3,
+     "real": 1,
+     "suggest": {
+      "gate": "advise",
+      "why": "14 of 15 findings labelled not real: precision at most 30%"
+     },
+     "unsure": 0
+    }
+   },
    "rules": {
     "anchor.resolves": [
      "block",
@@ -942,6 +973,7 @@
    "calibration": {},
    "errors": [],
    "labels": [],
+   "report": {},
    "rules": {
     "anchor.resolves": [
      "block",
@@ -1182,6 +1214,22 @@
      "verdict": "not"
     }
    ],
+   "report": {
+    "link.resolves": {
+     "decided": 20,
+     "may_block": true,
+     "not": 1,
+     "precision": 0.95,
+     "precision_lower_95": 0.76,
+     "precision_upper_95": 0.99,
+     "real": 19,
+     "suggest": {
+      "gate": "block",
+      "why": "19 of 20 findings labelled real: precision at least 76%"
+     },
+     "unsure": 0
+    }
+   },
    "rules": {
     "anchor.resolves": [
      "block",
@@ -1313,6 +1361,7 @@
    "calibration": {},
    "errors": [],
    "labels": [],
+   "report": {},
    "rules": {
     "anchor.resolves": [
      "block",
@@ -1446,6 +1495,7 @@
     ".spec-quality.json: not valid JSON (Expecting property name enclosed in double quotes: line 1 column 2 (char 1))"
    ],
    "labels": [],
+   "report": {},
    "rules": {
     "anchor.resolves": [
      "block",
@@ -1686,6 +1736,18 @@
      "verdict": "real"
     }
    ],
+   "report": {
+    "contradiction.value": {
+     "decided": 20,
+     "may_block": true,
+     "not": 0,
+     "precision": 1.0,
+     "precision_lower_95": 0.84,
+     "precision_upper_95": 1.0,
+     "real": 20,
+     "unsure": 0
+    }
+   },
    "rules": {
     "anchor.resolves": [
      "block",
@@ -1868,6 +1930,18 @@
      "verdict": "unsure"
     }
    ],
+   "report": {
+    "contradiction.value": {
+     "decided": 6,
+     "may_block": false,
+     "not": 1,
+     "precision": 0.83,
+     "precision_lower_95": 0.44,
+     "precision_upper_95": 0.97,
+     "real": 5,
+     "unsure": 2
+    }
+   },
    "rules": {
     "anchor.resolves": [
      "block",
@@ -2001,6 +2075,7 @@
     "service rules[0]: `contradiction.value` rests on a model; it may block after calibration (>= 10 labels, lower bound >= 0.7); now: no labels"
    ],
    "labels": [],
+   "report": {},
    "rules": {
     "anchor.resolves": [
      "block",

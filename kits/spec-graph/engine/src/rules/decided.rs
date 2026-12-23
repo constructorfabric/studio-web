@@ -79,10 +79,10 @@ pub struct Decided {
 impl Decided {
     /// The repository's decisions under the project's. An entry that cannot be
     /// read is left out.
-    pub(super) fn with_repository(
-        &self,
-        repository: &dyn Repository,
-    ) -> Result<Self, ProjectError> {
+    ///
+    /// # Errors
+    /// A file cannot be read.
+    pub fn with_repository(&self, repository: &dyn Repository) -> Result<Self, ProjectError> {
         let mut out = Self::default();
         for mut l in entries::<Label>(repository, LABELS)? {
             l.from = Origin::Repository;

@@ -1,0 +1,532 @@
+{
+ "documents": {
+  "answer": {
+   "accept": {},
+   "evidence": [
+    {
+     "key": "code.markers",
+     "proposed": false,
+     "says": "files with markers the scanner reads: 1 .rs; the profile reads **/* except 19 documentation and data types"
+    },
+    {
+     "key": "code.markers",
+     "proposed": false,
+     "says": "3 marker lines in 1 files the scanner cannot read, e.g. gears/pay/src/lib.rs:7 `// @cpt-begin:cpt-cf-pay-flow-take:p1`; marker.malformed reports them in the files the profile reads"
+    },
+    {
+     "key": "documents.kinds",
+     "proposed": false,
+     "says": "8 documents: 3 DESIGN, 3 OTHER, 2 ADR (0 by file or folder name, 4 by front matter `type:`, 1 by their first folder, 3 with no kind)"
+    },
+    {
+     "key": "ids",
+     "proposed": false,
+     "says": "no CPT ids defined: the CPT rules do not apply (trace mode none)"
+    },
+    {
+     "key": "vocabulary",
+     "proposed": false,
+     "says": "front-matter statuses: 2 accepted, 1 superseded"
+    },
+    {
+     "key": "trace",
+     "proposed": false,
+     "says": "none (the repository defines no CPT ids)"
+    }
+   ],
+   "proposed": {},
+   "trace": {
+    "asked": "auto",
+    "mode": "none",
+    "share": null,
+    "why": "the repository defines no CPT ids"
+   }
+  },
+  "files": [
+   ".spec-quality.json",
+   "docs/README.md",
+   "docs/adr/0001-old.md",
+   "docs/adr/0002-newer.md",
+   "docs/adr/0003-newest.md",
+   "docs/design/overall.md",
+   "docs/design/untyped.md",
+   "docs/guides/island.md",
+   "docs/guides/named.md",
+   "gears/pay/docs/ADR/0001-price.md",
+   "gears/pay/docs/ADR/0002-price-again.md",
+   "gears/pay/docs/ADR/0003-stays.md",
+   "gears/pay/docs/ADR/0004-gone.md",
+   "gears/pay/docs/DESIGN.md",
+   "gears/pay/docs/PRD.md",
+   "gears/pay/docs/features/take.md",
+   "gears/pay/src/lib.rs",
+   "gears/plain/docs/PRD.md",
+   "src/main.rs"
+  ],
+  "project": null,
+  "revision": "c5b51fea2a85e0b00007ced5399ecb7a0f5cc5a9",
+  "scope": {
+   "documents": "docs",
+   "project": "shop"
+  }
+ },
+ "gears": {
+  "answer": {
+   "accept": {},
+   "evidence": [
+    {
+     "key": "code.markers",
+     "proposed": false,
+     "says": "files with markers the scanner reads: 1 .rs; the profile reads **/* except 19 documentation and data types"
+    },
+    {
+     "key": "code.markers",
+     "proposed": false,
+     "says": "3 marker lines in 1 files the scanner cannot read, e.g. gears/pay/src/lib.rs:7 `// @cpt-begin:cpt-cf-pay-flow-take:p1`; marker.malformed reports them in the files the profile reads"
+    },
+    {
+     "key": "documents.kinds",
+     "proposed": false,
+     "says": "8 documents: 4 ADR, 2 PRD, 1 DESIGN, 1 FEATURE (8 by file or folder name, 0 by front matter `type:`, 0 by their first folder, 0 with no kind)"
+    },
+    {
+     "key": "ids",
+     "proposed": false,
+     "says": "CPT items: 7 requirement, 4 decision, 1 behavior, 1 design_element"
+    },
+    {
+     "key": "vocabulary",
+     "proposed": false,
+     "says": "front-matter statuses: 1 accepted, 1 proposed, 1 superseded"
+    },
+    {
+     "key": "documents.units",
+     "proposed": false,
+     "says": "2 PRDs in 2 specifications by gear; 1 without a DESIGN"
+    },
+    {
+     "key": "anchors",
+     "proposed": false,
+     "says": "1 links build anchors without `_` (GitHub keeps it). If the documents are read with a renderer that drops it, set anchors: no-underscore"
+    },
+    {
+     "key": "trace",
+     "proposed": false,
+     "says": "mixed (DESIGN/ADR name only 4 of 7 p1 requirements by id)"
+    }
+   ],
+   "proposed": {},
+   "trace": {
+    "asked": "auto",
+    "mode": "mixed",
+    "share": 0.57,
+    "why": "DESIGN/ADR name only 4 of 7 p1 requirements by id"
+   }
+  },
+  "files": [
+   ".spec-quality.json",
+   "docs/README.md",
+   "docs/adr/0001-old.md",
+   "docs/adr/0002-newer.md",
+   "docs/adr/0003-newest.md",
+   "docs/design/overall.md",
+   "docs/design/untyped.md",
+   "docs/guides/island.md",
+   "docs/guides/named.md",
+   "gears/pay/docs/ADR/0001-price.md",
+   "gears/pay/docs/ADR/0002-price-again.md",
+   "gears/pay/docs/ADR/0003-stays.md",
+   "gears/pay/docs/ADR/0004-gone.md",
+   "gears/pay/docs/DESIGN.md",
+   "gears/pay/docs/PRD.md",
+   "gears/pay/docs/features/take.md",
+   "gears/pay/src/lib.rs",
+   "gears/plain/docs/PRD.md",
+   "src/main.rs"
+  ],
+  "project": null,
+  "revision": "c5b51fea2a85e0b00007ced5399ecb7a0f5cc5a9",
+  "scope": {
+   "gears": [
+    "gears/pay",
+    "gears/plain"
+   ]
+  }
+ },
+ "languages and records": {
+  "answer": {
+   "accept": {
+    "anchors": "github",
+    "code": {
+     "exclude": [
+      "**/*.lock"
+     ],
+     "markers": [
+      "**/*.rs",
+      "**/*.sql",
+      "**/*.ts"
+     ]
+    },
+    "documents": {
+     "kinds": [
+      {
+       "kind": "PRD",
+       "match": [
+        "PRD.md"
+       ]
+      },
+      {
+       "kind": "DESIGN",
+       "match": [
+        "DESIGN*.md"
+       ]
+      },
+      {
+       "kind": "ADR",
+       "match": [
+        "ADR/**/*.md"
+       ]
+      },
+      {
+       "kind": "DECOMPOSITION",
+       "match": [
+        "DECOMPOSITION.md"
+       ]
+      },
+      {
+       "kind": "FEATURE",
+       "match": [
+        "features/**/*.md"
+       ]
+      },
+      {
+       "kind": "UPSTREAM_REQS",
+       "match": [
+        "UPSTREAM_REQS.md"
+       ]
+      },
+      {
+       "kind": "ADR",
+       "match": [
+        "**/ADR/*.md"
+       ]
+      },
+      {
+       "kind": "FEATURE",
+       "match": [
+        "**/features/*.md"
+       ]
+      },
+      {
+       "kind": "PRD",
+       "match": [
+        "**/PRD.md"
+       ]
+      },
+      {
+       "kind": "DESIGN",
+       "match": [
+        "**/DESIGN*.md"
+       ]
+      },
+      {
+       "kind": "DECOMPOSITION",
+       "match": [
+        "**/DECOMPOSITION.md"
+       ]
+      },
+      {
+       "kind": "FEATURE",
+       "match": [
+        "**/FEATURE.md"
+       ]
+      },
+      {
+       "kind": "UPSTREAM_REQS",
+       "match": [
+        "**/UPSTREAM_REQS.md"
+       ]
+      },
+      {
+       "kind": "ADR",
+       "match": [
+        "**/decisions/*.md"
+       ]
+      }
+     ]
+    },
+    "records": {
+     "folders": [
+      "adr",
+      "decisions"
+     ]
+    }
+   },
+   "effect": {
+    "after": {
+     "blocking": 11,
+     "by_rule": {
+      "coverage.prd-has-design|advise": 1,
+      "decision.status-superseded|block": 1,
+      "document.reachable|advise": 9,
+      "marker.balanced|block": 1,
+      "marker.malformed|block": 5,
+      "orphan.code-marker|block": 1,
+      "shop.titles|advise": 5,
+      "stale.superseded-link|block": 1,
+      "stale.supersession-chain|advise": 1,
+      "type.matches-dir|block": 2
+     },
+     "findings": 27
+    },
+    "before": {
+     "blocking": 8,
+     "by_rule": {
+      "coverage.prd-has-design|advise": 1,
+      "decision.status-superseded|block": 1,
+      "document.reachable|advise": 9,
+      "marker.balanced|block": 1,
+      "marker.malformed|block": 3,
+      "shop.titles|advise": 5,
+      "stale.superseded-link|block": 1,
+      "stale.supersession-chain|advise": 1,
+      "type.matches-dir|block": 2
+     },
+     "findings": 24
+    },
+    "by_language": {
+     "sql": {},
+     "ts": {
+      "marker.malformed|block": 2,
+      "orphan.code-marker|block": 1
+     }
+    },
+    "changes": {
+     "marker.malformed|block": [
+      3,
+      5
+     ],
+     "orphan.code-marker|block": [
+      0,
+      1
+     ]
+    }
+   },
+   "evidence": [
+    {
+     "key": "code.markers",
+     "proposed": false,
+     "says": "files with markers the scanner reads: 3 .sql, 3 .ts, 1 .py, 1 .rs; the profile reads **/*.rs except 2 documentation and data types"
+    },
+    {
+     "key": "code.markers",
+     "proposed": true,
+     "says": "read the markers in .sql, .ts files too (6 files the profile does not read now)"
+    },
+    {
+     "key": "code.markers",
+     "proposed": false,
+     "says": "5 marker lines in 2 files the scanner cannot read, e.g. app/e.ts:1 `// @cpt-begin:cpt-x-demo-flow-search:p1`; marker.malformed reports them in the files the profile reads"
+    },
+    {
+     "key": "documents.kinds",
+     "proposed": false,
+     "says": "16 documents: 7 OTHER, 4 DESIGN, 3 PRD, 2 ADR (3 by file or folder name, 5 by front matter `type:`, 1 by their first folder, 7 with no kind)"
+    },
+    {
+     "key": "documents.kinds",
+     "proposed": true,
+     "says": "read the records in decisions/ (3), adr/ (1), adrs/ (1) as decision records (ADR): nothing gives them a kind now"
+    },
+    {
+     "key": "ids",
+     "proposed": false,
+     "says": "CPT items: 1 behavior, 1 requirement"
+    },
+    {
+     "key": "vocabulary",
+     "proposed": false,
+     "says": "front-matter statuses: 3 accepted, 2 superseded, 1 draft-ish; not in the vocabulary: draft-ish"
+    },
+    {
+     "key": "documents.units",
+     "proposed": false,
+     "says": "3 PRDs in 3 specifications by folder-of; 1 without a DESIGN"
+    },
+    {
+     "key": "trace",
+     "proposed": false,
+     "says": "strict (DESIGN/ADR name 1 of 1 p1 requirements by id)"
+    }
+   ],
+   "proposed": {
+    "code": {
+     "exclude": [
+      "**/*.lock"
+     ],
+     "markers": [
+      "**/*.rs",
+      "**/*.sql",
+      "**/*.ts"
+     ]
+    },
+    "documents": {
+     "kinds": [
+      {
+       "kind": "PRD",
+       "match": [
+        "PRD.md"
+       ]
+      },
+      {
+       "kind": "DESIGN",
+       "match": [
+        "DESIGN*.md"
+       ]
+      },
+      {
+       "kind": "ADR",
+       "match": [
+        "ADR/**/*.md"
+       ]
+      },
+      {
+       "kind": "DECOMPOSITION",
+       "match": [
+        "DECOMPOSITION.md"
+       ]
+      },
+      {
+       "kind": "FEATURE",
+       "match": [
+        "features/**/*.md"
+       ]
+      },
+      {
+       "kind": "UPSTREAM_REQS",
+       "match": [
+        "UPSTREAM_REQS.md"
+       ]
+      },
+      {
+       "kind": "ADR",
+       "match": [
+        "**/ADR/*.md"
+       ]
+      },
+      {
+       "kind": "FEATURE",
+       "match": [
+        "**/features/*.md"
+       ]
+      },
+      {
+       "kind": "PRD",
+       "match": [
+        "**/PRD.md"
+       ]
+      },
+      {
+       "kind": "DESIGN",
+       "match": [
+        "**/DESIGN*.md"
+       ]
+      },
+      {
+       "kind": "DECOMPOSITION",
+       "match": [
+        "**/DECOMPOSITION.md"
+       ]
+      },
+      {
+       "kind": "FEATURE",
+       "match": [
+        "**/FEATURE.md"
+       ]
+      },
+      {
+       "kind": "UPSTREAM_REQS",
+       "match": [
+        "**/UPSTREAM_REQS.md"
+       ]
+      },
+      {
+       "kind": "ADR",
+       "match": [
+        "**/decisions/*.md"
+       ]
+      }
+     ]
+    },
+    "records": {
+     "folders": [
+      "adr",
+      "decisions"
+     ]
+    }
+   },
+   "trace": {
+    "asked": "auto",
+    "mode": "strict",
+    "share": 1.0,
+    "why": "DESIGN/ADR name 1 of 1 p1 requirements by id"
+   }
+  },
+  "files": [
+   ".hidden/a.ts",
+   ".spec-quality.json",
+   "app/a.ts",
+   "app/b.ts",
+   "app/c.ts",
+   "app/e.ts",
+   "app/notes.ts",
+   "app/one.py",
+   "app/one.sql",
+   "app/three.sql",
+   "app/two.sql",
+   "docs/README.md",
+   "docs/adr/0001-old.md",
+   "docs/adr/0002-newer.md",
+   "docs/adr/0003-newest.md",
+   "docs/alone/PRD.md",
+   "docs/decisions/0001-a.md",
+   "docs/decisions/0002-b.md",
+   "docs/decisions/0003-c.md",
+   "docs/design/overall.md",
+   "docs/design/untyped.md",
+   "docs/guides/island.md",
+   "docs/guides/named.md",
+   "docs/more/adrs/0001-a.md",
+   "docs/spec/DESIGN.md",
+   "docs/spec/PRD.md",
+   "docs/typed.md",
+   "gears/pay/docs/ADR/0001-price.md",
+   "gears/pay/docs/ADR/0002-price-again.md",
+   "gears/pay/docs/ADR/0003-stays.md",
+   "gears/pay/docs/ADR/0004-gone.md",
+   "gears/pay/docs/DESIGN.md",
+   "gears/pay/docs/PRD.md",
+   "gears/pay/docs/features/take.md",
+   "gears/pay/src/lib.rs",
+   "gears/plain/docs/PRD.md",
+   "src/main.rs"
+  ],
+  "project": {
+   "anchors": "github",
+   "code": {
+    "exclude": [
+     "**/*.sql",
+     "**/*.lock"
+    ],
+    "markers": [
+     "**/*.rs"
+    ]
+   }
+  },
+  "revision": "3594e0c23ae0b9e0346e94ed7b1ba89f59a2a8c9",
+  "scope": {
+   "documents": "docs",
+   "project": "shop"
+  }
+ }
+}

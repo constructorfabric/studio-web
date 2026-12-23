@@ -10,6 +10,7 @@ mod data;
 mod decided;
 mod decisions;
 mod findings;
+mod judged;
 mod layers;
 mod links;
 mod registry;
@@ -30,6 +31,7 @@ pub use answers::{
 pub use check::{Check, Comparison, Scope, Settings, check, compare, graphs};
 pub use decided::{Answer, Decided, Dismissal, Label, Origin};
 pub use findings::{Finding, Gate, Location, Replacement, delta};
+pub use judged::Judgment;
 pub use layers::Trace;
 pub use registry::{Calibration, Registry, Rule, calibration};
 pub use rule::problems;
@@ -82,6 +84,8 @@ pub struct Verdict {
     pub fix: Option<Replacement>,
     /// A model could settle it: the design may answer in prose.
     pub for_judge: bool,
+    /// The model whose answer this is (`llm:<model>@<question>`).
+    pub model: Option<String>,
 }
 
 impl Verdict {
@@ -104,6 +108,7 @@ impl Verdict {
             group: None,
             fix: None,
             for_judge: false,
+            model: None,
         }
     }
 }

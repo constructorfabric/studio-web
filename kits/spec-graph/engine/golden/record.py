@@ -251,7 +251,7 @@ def changed(case: dict):
                 file.write_text(text)
         subprocess.run(["git", "-C", repo, "add", "-fA", "."], check=True)
         subprocess.run(["git", "-C", repo, "-c", "user.name=golden", "-c", "user.email=golden@example.com",
-                        "commit", "-qm", "change"], check=True,
+                        "commit", "--allow-empty", "-qm", "change"], check=True,
                        env={**os.environ, "GIT_AUTHOR_DATE": "2026-12-23T10:00:00Z",
                             "GIT_COMMITTER_DATE": "2026-12-23T10:00:00Z", "GIT_CONFIG_GLOBAL": os.devnull})
         yield repo
@@ -484,6 +484,39 @@ def rules_of_faults() -> dict:
                 "documents": rules(repo, "HEAD", documents)}
 
 
+def infer(repo: str, rev: str, scope: dict, project: dict | None) -> dict:
+    """What the service answered when asked to infer a profile."""
+    from collections import Counter
+
+    from ingest.project import Corpus
+    from ontology.profile import resolve
+    from specq import infer
+
+    def most_common(self, n=None):   # of two as frequent, the one that came first went first
+        return sorted(self.items(), key=lambda kv: (-kv[1], kv[0]))[:n]
+
+    of_python, Counter.most_common = Counter.most_common, most_common
+    gears, docs, name = scope.get("gears", ["."]), scope.get("documents"), scope.get("project")
+    now, _ = resolve(None, docs, project)
+    r = infer.infer(repo, rev, gears, docs, name, now)
+    accept = infer.merged(project, r["proposed"])
+    out = {"proposed": r["proposed"], "accept": accept, "evidence": r["evidence"], "trace": r["trace"]}
+    if r["proposed"]:
+        out["effect"] = infer.effect(repo, rev, gears, docs, name, now, resolve(None, docs, accept)[0], r["languages"])
+    Counter.most_common = of_python
+    corpus = Corpus(repo, rev)
+    return {"revision": corpus.rev, "files": corpus.files("."), "scope": scope, "project": project, "answer": out}
+
+
+def inferred() -> dict:
+    gears = {"gears": ["gears/pay", "gears/plain"]}
+    out = {}
+    for name, c in json.loads((HERE / "infer_cases.json").read_text()).items():
+        with changed({"files": c["files"]}) as repo:
+            out[name] = infer(repo, "HEAD", c.get("scope", gears), c.get("project"))
+    return out
+
+
 def registry() -> dict:
     from ontology.rule import validate
     from specq.registry import calibration, load
@@ -498,6 +531,7 @@ def registry() -> dict:
             "errors": reg.errors,
             "rules": {k: [r["gate"], r.get("enabled", True)] for k, r in reg.rules.items()},
             "labels": labels,
+            "report": calibration(labels, None, reg.rules),
             "calibration": {k: [v["decided"], v["precision_lower_95"], v["precision_upper_95"], v["may_block"],
                                 (v.get("suggest") or {}).get("gate")]
                             for k, v in calibration(labels, None, reg.rules).items()},
@@ -523,15 +557,16 @@ if len(sys.argv) > 2:
         answers = change(repo, base, head, {"documents": docs[0], "project": "p"})
     elif what == "text":
         answers = text_of_repository(repo, rev)
-    elif what in ("rules", "stored"):
+    elif what in ("rules", "stored", "infer"):
         gears = [folder for folder, _ in gears_of(repo, rev).values()]
         scope = {"documents": docs[0], "project": "p"} if docs else {"gears": gears}
-        answers = (rules if what == "rules" else stored)(repo, rev, scope)
+        ask = {"rules": rules, "stored": stored, "infer": lambda *a: infer(*a, None)}
+        answers = ask[what](repo, rev, scope)
     else:
         answers = graph(repo, rev, places or gears_of(repo, rev))
     write(pathlib.Path(to), answers, None)
 else:
     parts = {"datalog": datalog, "text": text, "profile": profile, "project": project,
-             "rules": rules_of_faults, "change": change_of_faults, "stored": stored_of_faults, "registry": registry}
+             "rules": rules_of_faults, "change": change_of_faults, "stored": stored_of_faults, "registry": registry, "infer": inferred}
     for name, part in parts.items():
         write(HERE.parent / "tests" / "golden" / f"{name}.json", part())

@@ -55,9 +55,17 @@ pub struct Finding {
     pub suggestion: Option<Replacement>,
     /// Findings of one cause in one place, which a list shows as one row.
     pub group: String,
+    /// The model whose answer it rests on; such a finding is advice.
+    pub model: Option<String>,
 }
 
 impl Finding {
+    /// What it rests on: `deterministic`, or the model.
+    #[must_use]
+    pub fn source(&self) -> &str {
+        self.model.as_deref().unwrap_or("deterministic")
+    }
+
     /// The finding a failure makes.
     pub(super) fn of(v: Verdict) -> Option<Self> {
         if v.outcome != Outcome::Fail {
@@ -82,10 +90,12 @@ impl Finding {
         }
         let (gate, message) = match v.advice {
             Some(why) => (Gate::Advise, format!("{} (advisory: {why})", v.reason)),
+            None if v.model.is_some() => (Gate::Advise, v.reason),
             None => (Gate::Block, v.reason),
         };
         let mut finding = Self::new(v.rule, gate, &v.subject, message, locations, v.place);
         finding.suggestion = v.fix;
+        finding.model = v.model;
         finding.group = v.group.unwrap_or(finding.group);
         Some(finding)
     }
@@ -109,6 +119,7 @@ impl Finding {
             locations,
             place,
             suggestion: None,
+            model: None,
         }
     }
 }

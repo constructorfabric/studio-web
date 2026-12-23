@@ -176,6 +176,44 @@ impl Registry {
         rule.insert("built_gate".to_owned(), built);
     }
 
+    /// What a project's labels say of each rule, beside the gate it has.
+    #[must_use]
+    pub fn report(&self, labels: &Decided) -> Value {
+        let percent = |share: f64| format!("{:.0}%", share * 100.0);
+        let rules = calibration(labels).into_iter().map(|(name, c)| {
+            #[allow(clippy::cast_precision_loss)]
+            let precision = (c.decided() > 0).then(|| c.real as f64 / c.decided() as f64);
+            let mut says = json!({
+                "real": c.real, "not": c.not_real, "unsure": c.unsure, "decided": c.decided(),
+                "precision": precision.map(two_places), "precision_lower_95": c.at_least,
+                "precision_upper_95": c.at_most, "may_block": c.may_block,
+            });
+            if let Some(rule) = self.rules.get(&name) {
+                says["gate"] = json!(field(rule, "gate"));
+                says["overridden_by"] = json!(rule.get("overridden_by"));
+            }
+            if let Some(gate) = self.suggested(&name, &c) {
+                let (labelled, word, bound, share) = match gate {
+                    Gate::Advise => (c.not_real, "not real", "at most", c.at_most),
+                    Gate::Block => (c.real, "real", "at least", c.at_least),
+                };
+                let why = format!(
+                    "{labelled} of {} findings labelled {word}: precision {bound} {}",
+                    c.decided(),
+                    percent(share)
+                );
+                says["suggest"] = json!({"gate": gate, "why": why});
+            }
+            (name, says)
+        });
+        json!({
+            "rules": Value::Object(rules.collect()),
+            "threshold": {
+                "min_labels": LABELS, "min_precision_lower": MAY_BLOCK, "max_precision_upper": TOO_LOW,
+            },
+        })
+    }
+
     /// The gate a rule's labels speak for, when it is not the one it has.
     #[must_use]
     pub fn suggested(&self, name: &str, labels: &Calibration) -> Option<Gate> {
@@ -227,13 +265,16 @@ pub fn calibration(labels: &Decided) -> BTreeMap<String, Calibration> {
             Answer::Unsure => c.unsure += 1,
         }
     }
-    let two_places = |x: f64| (x * 100.0).round() / 100.0;
     for c in out.values_mut() {
         c.at_least = two_places(wilson(c.real, c.decided()));
         c.at_most = two_places(1.0 - wilson(c.not_real, c.decided()));
         c.may_block = c.decided() >= LABELS && c.at_least >= MAY_BLOCK;
     }
     out
+}
+
+fn two_places(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
 }
 
 /// The lower bound of a share seen `part` times in `all` (Wilson's, at 95 %).

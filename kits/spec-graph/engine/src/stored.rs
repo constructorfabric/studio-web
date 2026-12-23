@@ -8,8 +8,10 @@ use serde_json::Value;
 use crate::graph::{Payload, text};
 use crate::index::SEEDS;
 use crate::ontology::{self, ontology};
-use crate::rules::{Anchor, Decided, DocumentFindings, Gate, Related, SpecFinding};
+use crate::project::Repository;
+use crate::rules::{Anchor, Decided, DocumentFindings, Gate, Judgment, Related, SpecFinding};
 use crate::storage::{Direction, Link, Row, Storage, StorageError, Walk};
+use crate::text::first_chars;
 
 type Answer<T> = Result<T, StorageError>;
 
@@ -43,7 +45,7 @@ pub async fn stored_findings<S: Storage>(
     let shown = rows.len();
     let found = rows.iter().map(|r| {
         let cites = cites.remove(&r.key).unwrap_or_default();
-        shaped(r, &cites)
+        shaped(r, gate(r), &cites)
     });
     Ok(StoredFindings {
         count,
@@ -130,7 +132,7 @@ async fn links<S: Storage>(
     Ok(out)
 }
 
-fn shaped(finding: &Row, cites: &[Cite]) -> (Option<String>, SpecFinding) {
+fn shaped(finding: &Row, gate: Gate, cites: &[Cite]) -> (Option<String>, SpecFinding) {
     let p = &finding.payload;
     let or = |a: &str, b: &str| if a.is_empty() { b } else { a }.to_owned();
     let mut places = cites.iter().map(|c| Related {
@@ -143,7 +145,7 @@ fn shaped(finding: &Row, cites: &[Cite]) -> (Option<String>, SpecFinding) {
     let shaped = SpecFinding::stored(
         identity(finding).to_owned(),
         text(p, "rule").to_owned(),
-        gate(finding),
+        gate,
         or(text(p, "title"), text(p, "rule")),
         message,
         source,
@@ -170,6 +172,176 @@ fn anchor(c: &Cite) -> Anchor {
         line_end: lines.next_back().or(first),
         quote: quote.map(str::to_owned),
     }
+}
+
+/// The answers of the realization judge, one for a requirement: the latest.
+///
+/// # Errors
+/// The storage's.
+pub async fn judgments<S: Storage>(storage: &S) -> Answer<Vec<Judgment>> {
+    let requirements = storage.nodes(ontology().node("requirement")).await?;
+    let keys: Vec<String> = requirements.into_iter().map(|r| r.key).collect();
+    let mut said: BTreeMap<String, Vec<(Payload, String)>> = BTreeMap::new();
+    let mut found = links(storage, &keys, &["judged_realizes"], Direction::In).await?;
+    found.sort_by(|a, b| a.key.cmp(&b.key));
+    for link in found {
+        let says = storage.edge(&link.key).await?;
+        said.entry(link.dst).or_default().push((says, link.src));
+    }
+    let when = |p: &Payload| {
+        let of = p.get("provenance").and_then(Value::as_object);
+        of.map(|p| text(p, "produced_at").to_owned())
+            .unwrap_or_default()
+    };
+    let latest = said.into_iter().filter_map(|(requirement, rows)| {
+        let last = rows.iter().map(|(p, _)| when(p)).max()?;
+        let of_last: Vec<_> = rows.iter().filter(|(p, _)| when(p) == last).collect();
+        let (p, _) = of_last.first()?;
+        let by = p.get("provenance").and_then(Value::as_object);
+        let model = by.map_or("", |b| text(b, "model"));
+        let elements = of_last.iter().map(|(_, src)| src.clone());
+        let lines = text(p, "lines").split(',').map(str::trim);
+        Some(Judgment {
+            requirement,
+            realized: text(p, "realized") == "yes",
+            elements: elements
+                .filter(|s| !s.starts_with("doc:") && !s.starts_with("sec:"))
+                .collect(),
+            quote: Some(text(p, "quote").to_owned()).filter(|q| !q.is_empty()),
+            model: if model.is_empty() {
+                text(p, "tier").to_owned()
+            } else {
+                model.to_owned()
+            },
+            path: text(p, "path").to_owned(),
+            lines: lines.filter(|l| !l.is_empty()).map(str::to_owned).collect(),
+        })
+    });
+    Ok(latest.collect())
+}
+
+/// A finding a model made in an earlier run, and the document it is in.
+#[derive(Debug, Clone)]
+pub struct ModelFinding(Option<String>, SpecFinding);
+
+/// The findings of the models, but for those a check makes itself of
+/// [`judgments`].
+///
+/// # Errors
+/// The storage's.
+pub async fn model_findings<S: Storage>(storage: &S) -> Answer<Vec<ModelFinding>> {
+    let mut rows = storage.nodes(ontology().node("finding")).await?;
+    rows.retain(|r| {
+        let p = &r.payload;
+        let by = text(p, "source");
+        let by = if by.is_empty() { text(p, "tier") } else { by };
+        by.starts_with("llm:") && text(p, "rule") != "coverage.requirement-realized"
+    });
+    let mut rows = once(rows);
+    rows.sort_by_cached_key(|r| (gate(r) == Gate::Advise, r.key.clone()));
+    let mut cites = cites(storage, &rows).await?;
+    let found = rows.iter().filter_map(|r| {
+        let (path, mut finding) = shaped(r, Gate::Advise, &cites.remove(&r.key)?);
+        let at = first_chars(text(&r.payload, "revision"), 12);
+        finding.judged_at = Some(at.to_owned()).filter(|a| !a.is_empty());
+        Some(ModelFinding(path, finding))
+    });
+    Ok(found.collect())
+}
+
+/// A finding with its document's path.
+pub type InDocument = (Option<String>, SpecFinding);
+
+/// How many of the models' findings a check shows.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Judged {
+    pub shown: usize,
+    /// A passage they cite reads differently now.
+    pub stale: usize,
+    /// The commits they were found at.
+    #[serde(rename = "revision")]
+    pub revisions: BTreeSet<String>,
+}
+
+/// The models' findings that hold in `repository` still: every passage they
+/// cite is in its document word for word. Its lines follow it. Each comes with
+/// its document, for [`DocumentFindings::group`].
+///
+/// `seen`: the fingerprints of findings already shown.
+///
+/// # Errors
+/// A file cannot be read.
+pub fn still_true(
+    found: Vec<ModelFinding>,
+    repository: &dyn Repository,
+    seen: &HashSet<&str>,
+) -> std::io::Result<(Vec<InDocument>, Judged)> {
+    let mut texts: HashMap<String, Option<Vec<String>>> = HashMap::new();
+    let (mut kept, mut figures) = (Vec::new(), Judged::default());
+    for ModelFinding(path, mut finding) in found {
+        if seen.contains(finding.id.as_str()) {
+            continue;
+        }
+        let first = path.clone().map(|p| (p, &mut finding.anchor)).into_iter();
+        let rest = finding.related.iter_mut();
+        let mut holds = true;
+        for (path, anchor) in first.chain(rest.map(|r| (r.path.clone(), &mut r.anchor))) {
+            if !texts.contains_key(&path) {
+                let lines = match repository.read(&path) {
+                    Ok(bytes) => {
+                        let text = String::from_utf8_lossy(&bytes).into_owned();
+                        Some(text.split('\n').map(plain).collect())
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => return Err(e),
+                };
+                texts.insert(path.clone(), lines);
+            }
+            let lines = texts.get(&path).and_then(Option::as_ref);
+            holds = lines.is_some_and(|l| follow(anchor, l));
+            if !holds {
+                break;
+            }
+        }
+        if holds {
+            figures.shown += 1;
+            figures.revisions.extend(finding.judged_at.clone());
+            kept.push((path, finding));
+        } else {
+            figures.stale += 1;
+        }
+    }
+    Ok((kept, figures))
+}
+
+/// Text as a quote is compared: without markup and spacing.
+fn plain(text: &str) -> String {
+    let text: String = text
+        .chars()
+        .filter(|c| !"*_`".contains(*c))
+        .map(|c| if ">#|".contains(c) { ' ' } else { c })
+        .collect();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
+/// Moves a place to where its quote stands in `lines`; false when it is gone.
+fn follow(anchor: &mut Anchor, lines: &[String]) -> bool {
+    let quote = plain(anchor.quote.as_deref().unwrap_or(""));
+    if quote.is_empty() || !lines.join(" ").contains(&quote) {
+        return false;
+    }
+    let start = first_chars(&quote, 40);
+    let at = lines
+        .iter()
+        .position(|l| l.contains(start) || !l.is_empty() && quote.starts_with(l.as_str()));
+    if let Some(at) = at.map(|i| i + 1) {
+        let first = anchor.line_start.unwrap_or(at);
+        let last = anchor.line_end.unwrap_or(first);
+        anchor.line_start = Some(at);
+        anchor.line_end = Some(at + last.saturating_sub(first));
+    }
+    true
 }
 
 /// Figures over a project's graph.

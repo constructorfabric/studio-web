@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use super::registry::CONFIG;
 use super::{
-    Decided, Evidence, Finding, Ground, Outcome, Registry, Trace, Verdict, data, decisions, delta,
-    layers, links, structure, traceability,
+    Decided, Evidence, Finding, Ground, Judgment, Outcome, Registry, Trace, Verdict, data,
+    decisions, delta, judged, layers, links, structure, traceability,
 };
 use crate::datalog::Budget;
 use crate::graph::{Edge, GraphView};
@@ -41,6 +41,8 @@ pub struct Settings<'a> {
     pub rules: &'a [Value],
     /// What its people decided about findings.
     pub decided: Option<&'a Decided>,
+    /// What a model answered where a rule could not.
+    pub judgments: &'a [Judgment],
     /// How requirements are traced, over what the profile says.
     pub trace: Option<&'a str>,
     /// What each rule written as a program may use.
@@ -219,7 +221,8 @@ fn check_with(
     let graph = Projection::view(parts.projections);
     let names = places.into_iter().map(|p| p.name).collect();
     let ground = Ground::new(&graph, &profile, repository, names)?;
-    let (verdicts, trace) = verdicts(&ground, asked, project)?;
+    let (mut verdicts, trace) = verdicts(&ground, asked, project)?;
+    judged::apply(&mut verdicts, settings.judgments);
 
     let mut findings: Vec<Finding> = verdicts.iter().cloned().filter_map(Finding::of).collect();
     let mut facts = None;

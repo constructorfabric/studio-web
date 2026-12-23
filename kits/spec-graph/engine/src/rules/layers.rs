@@ -23,7 +23,7 @@ pub(super) struct Layers {
 }
 
 /// How a project traces its requirements.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Trace {
     /// `strict`, `mixed` or `none`.
     pub mode: String,

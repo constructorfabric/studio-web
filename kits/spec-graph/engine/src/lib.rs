@@ -7,6 +7,7 @@
 //! - [`project`]: a repository at a commit as a graph;
 //! - [`graph`]: the graph the rules read;
 //! - [`rules`]: what is wrong in it, without a model;
+//! - [`infer`]: what the repository shows of its profile;
 //! - [`datalog`]: the rules people write as programs;
 //! - [`index`]: the graph and its findings written to a storage;
 //! - [`storage`]: what the engine asks of that storage;
@@ -18,6 +19,7 @@ pub mod datalog;
 pub mod explore;
 pub mod graph;
 pub mod index;
+pub mod infer;
 pub mod ontology;
 pub mod profile;
 pub mod project;

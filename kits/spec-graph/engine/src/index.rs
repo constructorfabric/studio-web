@@ -1,11 +1,11 @@
 //! Writing a repository's graph and its findings to the storage.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::json;
 
 use crate::graph::{GraphView, Payload, number, text};
-use crate::ontology::ontology;
+use crate::ontology::{ANY_NODE, ontology};
 use crate::project::{EXTRACTOR, fields};
 use crate::rules::{Finding, Registry};
 use crate::storage::{Batch, Direction, NewEdge, Replace, Row, Storage, StorageError, Walk};
@@ -64,6 +64,28 @@ pub async fn index<S: Storage>(
             replace,
         })
         .await
+}
+
+/// Empties what the storage holds of every other place than `kept`: a project
+/// may have been indexed with other documents before.
+///
+/// # Errors
+/// The storage's.
+pub async fn clear_others<S: Storage>(
+    storage: &S,
+    kept: &[&str],
+    generation: i64,
+) -> Result<(), StorageError> {
+    let rows = storage.nodes(ANY_NODE).await?;
+    let places: BTreeSet<&str> = rows
+        .iter()
+        .filter_map(|r| text(&r.payload, "scope").strip_prefix("gear:"))
+        .filter(|p| !kept.contains(p))
+        .collect();
+    for place in places {
+        index(storage, place, GraphView::default(), generation).await?;
+    }
+    Ok(())
 }
 
 /// Writes nodes with the edges `edges` gives them, in batches the storage has
@@ -174,7 +196,7 @@ fn rows(found: Found, scope: &str, sections: &Sections, registry: &Registry) -> 
             "fingerprint": f.fingerprint,
             "gate": f.gate,
             "title": registry.title(&f.rule),
-            "source": "deterministic",
+            "source": f.source(),
             "provenance": provenance,
         }));
         for (i, l) in f.locations.iter().enumerate() {

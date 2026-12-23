@@ -217,6 +217,7 @@ fn a_thread_gives_the_message_the_other_places_and_the_fix() {
         place: None,
         suggestion: Some(fix),
         group: String::new(),
+        model: None,
     };
     let registry = Registry::new(None, &[], &Decided::default());
     let shown =

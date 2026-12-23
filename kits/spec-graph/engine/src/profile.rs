@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fancy_regex::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::graph::{DOCUMENT_KINDS, SPEC_ITEMS};
@@ -39,7 +39,7 @@ const ANCHORS: [&str; 2] = ["github", "no-underscore"];
 const TRACE: [&str; 4] = ["auto", "mixed", "none", "strict"];
 const UNITS: [&str; 4] = ["explicit", "folder-of", "gear", "links-to"];
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Profile {
     pub preset: String,
     #[serde(default)]
@@ -58,7 +58,7 @@ pub struct Profile {
     pub sources: BTreeMap<String, Vec<String>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Documents {
     /// In the order they are tried.
     #[serde(default)]
@@ -80,12 +80,12 @@ pub struct Documents {
     pub units: Units,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DocumentKind {
     /// The project's name for it.
     pub kind: String,
     /// What the rules read it as; its name when left out.
-    #[serde(rename = "as")]
+    #[serde(rename = "as", skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
     #[serde(rename = "match")]
     pub globs: Vec<String>,
@@ -99,17 +99,19 @@ impl DocumentKind {
 }
 
 /// Which documents make one specification.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Units {
     pub by: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     #[serde(default)]
     pub units: BTreeMap<String, Vec<String>>,
     /// The kinds that join a unit by linking to the document that names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub links: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Ids {
     pub pattern: String,
     /// An id's kind token to the type of node it makes.
@@ -119,7 +121,7 @@ pub struct Ids {
 }
 
 /// How decision records are written.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Records {
     pub folders: Vec<String>,
     /// A record's file, with a group around its number.
@@ -132,7 +134,7 @@ pub struct Records {
     pub stays_open: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Code {
     pub markers: Vec<String>,
     #[serde(default)]
@@ -146,7 +148,7 @@ pub struct Code {
     pub tests: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Thresholds {
     pub strict_share: f64,
     /// A design element that names more requirements than this is an index.
@@ -264,7 +266,7 @@ fn in_repository(config: Option<&str>, problems: &mut Vec<String>) -> Map<String
     Map::new()
 }
 
-fn merge(base: &mut Map<String, Value>, over: &Map<String, Value>) {
+pub(crate) fn merge(base: &mut Map<String, Value>, over: &Map<String, Value>) {
     for (key, value) in over {
         match (base.get_mut(key), value) {
             (Some(Value::Object(below)), Value::Object(above)) => merge(below, above),
