@@ -13,6 +13,8 @@ kit pins too.
 
 ## [Unreleased]
 
+- Added `mcp::ToolLimit` and `mcp::tool_limits`: how many calls of one tool one person may make in an hour, registered by the gear that serves the tool beside its `ToolSet`. studio-mcp builds its limits from every registration and names no tool; a deployment sets another number per tool (`gears.studio-mcp.config.tool_calls_per_hour`), in place of the core's `spec_checks_per_hour` and `ide_agent_asks_per_hour`. An addition.
+
 - The host binds platform settings to each registered kit. Administrators can replace or retain a write-only credential. Session driver factories receive their configuration at startup and a UUID-scoped private launch store instead of the ClientHub.
 
 - `composition::LinkedKit` is how every built-in kit's manifest reaches Studio, not only a kit's at a git tag: the core compiles no `kit.json` in, so a kit's crate that does not register its own is not a built-in kit. The library lists the linked kits in the order Studio's assembly registers, then the others by slug. No item changed.

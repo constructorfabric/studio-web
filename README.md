@@ -247,8 +247,8 @@ setting on Kubernetes:
   `keycloak/realm-studio.json`; an existing one, which read that file only on
   first boot, gets it by the `kcadm.sh` commands in
   [`docs/mcp.md`](docs/mcp.md#setting-it-up-on-a-deployment). Dev has it;
-- `gears.studio-mcp.config.spec_checks_per_hour` (default 60) limits spec
-  checks per person.
+- `gears.studio-mcp.config.tool_calls_per_hour` sets a tool's calls per
+  person and hour in place of its kit's limit (`spec_check` 60 by default).
 
 Under Compose no issuer is named, so the agent takes a token by hand: a
 password grant against `https://localhost:8443/realms/studio` with
