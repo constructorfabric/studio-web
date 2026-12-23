@@ -1,4 +1,4 @@
-# The Insight kit's backend: the studio-insight gear, the seam to Constructor
+# The Constructor Insight kit's backend: the studio-insight gear, the seam to Constructor
 # Insight (ADR-0079 §7, issue #1201).
 #
 # A crate of its own, as Vendor code's and Spec graph's are: it depends on the
@@ -9,7 +9,7 @@
 # this crate resolves to.
 [package]
 name = "insight-kit"
-description = "Constructor Studio Insight kit: the seam to Constructor Insight, delivery per component and the metrics board's repository half"
+description = "Constructor Studio: the Constructor Insight kit, the seam to Constructor Insight, delivery per component and the metrics board's repository half"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"

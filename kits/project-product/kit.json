@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:package",
   "name": "Product",
-  "description": "What a project's product is made of in Gears: its composition overview, configurator, description and frontend, and the project's Components. The project's dependency map, read from its repositories, is the Dependency map kit's.",
+  "description": "Extends a project and its repositories with a Product: its description, what it is made of with the configurator and frontend, the check of that composition, and the project's Components. Product and Components tabs in each project. Needs Git.",
   "publisher": "Constructor Fabric",
   "category": "product",
   "levels": [

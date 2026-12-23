@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::reach::Reached;
 
-/// Whether a caller reaches a project. Filled by Project model's documents
+/// Whether a caller reaches a project. Filled by Application model's documents
 /// gear (the kit a kit that reads a project's documents requires).
 #[async_trait]
 pub trait ProjectReach: Send + Sync + 'static {

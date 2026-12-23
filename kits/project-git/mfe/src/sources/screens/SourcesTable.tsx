@@ -1,5 +1,5 @@
 /**
- * Project › Sources' list, the Git collaboration kit's (`project-git`): the
+ * Project › Sources' list, the Git kit's (`project-git`): the
  * project's repositories with their pull requests, commits, syncs and clones,
  * the columns other kits publish of them (`useSourceFacts`, such as the
  * Specs kit's specs) and the rows those kits add. The project frame draws the

@@ -907,7 +907,7 @@ Constructor Insight is a separate product; one gear is the assembly's only place
 
 ##### Responsibility scope
 
-`kits/insight/backend/` (the Insight kit's crate): `/studio-insight/v1/{health,query,pull,push}` and `/studio-insight/v1/components/{metrics,pull-requests}` over Insight's `POST /api/sql/query`; `InsightClient` and `port::ComponentDelivery` on the ClientHub.
+`kits/insight/backend/` (the Constructor Insight kit's crate): `/studio-insight/v1/{health,query,pull,push}` and `/studio-insight/v1/components/{metrics,pull-requests}` over Insight's `POST /api/sql/query`; `InsightClient` and `port::ComponentDelivery` on the ClientHub.
 
 ##### Responsibility boundaries
 

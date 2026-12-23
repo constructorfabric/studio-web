@@ -1,7 +1,7 @@
 //! The component delivery port: delivery figures per component of a
 //! repository, as a catalogue asks them (ADR-0079 §4).
 //!
-//! The Insight kit's studio-insight answers it from Constructor Insight's
+//! The Constructor Insight kit's studio-insight answers it from Constructor Insight's
 //! warehouse and publishes a [`ComponentDelivery`] on the ClientHub; the
 //! components catalogue (`components_catalog::activity`) asks it "what moved
 //! in these gears?" and joins the answers to its own catalogue, because that

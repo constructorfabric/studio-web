@@ -3,7 +3,7 @@
   "slug": "gears-project",
   "version": "0.1.0",
   "name": "Gears",
-  "description": "Compose a product from Gears, configure its components and ship it through Releases.",
+  "description": "Extends a project's Product and Releases with Gears: a new project can start as a Gears project, its product composed from gears, its components configured, and shipped through Releases. It has no tab of its own; it adds the Gears project type and its next steps (connect repositories, compose the product) to project creation. Needs Product and Delivery.",
   "publisher": "Constructor Fabric",
   "category": "product",
   "icon": "lucide:boxes",

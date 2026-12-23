@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:chart-column",
   "name": "Reports",
-  "description": "Every report Studio draws, configured once for the organization.",
+  "description": "The reports Studio draws for an organization, such as the roadmap workbook, each configured once and refreshed from the plan file in the organization's repository. A Reports tab in the organization. Needs a GitHub connection to the repository that holds the plan.",
   "publisher": "Constructor Fabric",
   "category": "reporting",
   "levels": [

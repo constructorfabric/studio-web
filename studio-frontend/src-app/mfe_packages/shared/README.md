@@ -167,7 +167,7 @@ frame's nav slice). A realm that learns its project from the host in its
 root (`STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT`) makes a holder with
 `createProjectScope()`, passes it to the engines in `init.ts`, and `set`s it
 from the root, as the Specs kit's tab does (`kits/project-specs/mfe`,
-`src/scope.ts` and `SpecsRoot`) and Git collaboration's Artifacts
+`src/scope.ts` and `SpecsRoot`) and the Git kit's Artifacts
 (`kits/project-git/mfe`, `src/scope.ts` and `ArtifactsRoot`, with the
 organization).
 

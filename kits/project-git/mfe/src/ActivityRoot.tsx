@@ -1,5 +1,5 @@
 /**
- * Project › Activity, the Git collaboration kit's (`project-git`) project
+ * Project › Activity, the Git kit's (`project-git`) project
  * section. The Timeline (ADR-0066), which shared this entry, is the Project
  * lifecycle kit's own MFE's (`kits/project-lifecycle/mfe`).
  */

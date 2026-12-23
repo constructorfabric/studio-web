@@ -86,7 +86,7 @@ anchors where the rest shows: the list (`project.sources.list`), above it
 (`project.sources.content`), Settings › Repositories
 (`project.settings.repositories`), Overview's Repositories
 (`project.overview.repositories`) and an invisible watch on every section
-(`project.frame`). The Git collaboration kit (`project-git`) fills the list,
+(`project.frame`). The Git kit (`project-git`) fills the list,
 Settings and Overview with the table, the row menu, the syncs and the first
 import, below; where it is off, the frame lists the config's sources plainly.
 The Specs kit (`project-specs`) fills the anchor above the list with Upload
@@ -1165,6 +1165,6 @@ The table (#688):
 Uploaded files (#693):
 
 - [ ] Once the project has a Studio document of its own, the table ends with an Uploaded files row: an upload tile, "Files added to this project", Role `—`, the number of documents as its Specs, Pull requests "Not applicable", Commits `—`, and the newest document's creation as its Last sync.
-- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled. With Git collaboration off, the menu has no Open uploaded documents and the number opens nothing.
+- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled. With Git off, the menu has no Open uploaded documents and the number opens nothing.
 - [ ] Searching "upload" keeps the row; a search for a repository's path leaves it out.
 - [ ] A document of the workspace, which the project also lists, is not counted in the row.

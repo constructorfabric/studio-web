@@ -1,5 +1,5 @@
 /**
- * Docs & API — the built-in kit `studio-api-docs` (ADR-0069), the prototype's
+ * API reference — the built-in kit `studio-api-docs` (ADR-0069), the prototype's
  * /api-docs/ page carried over: the backend's own `/cf/openapi.json`, grouped
  * by the gear that serves it (model/apiDocs.ts, unchanged), in Scalar — a
  * viewer that shows `x-tagGroups` as a level of its own.

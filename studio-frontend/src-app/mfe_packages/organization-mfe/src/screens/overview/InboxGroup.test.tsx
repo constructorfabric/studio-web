@@ -191,7 +191,7 @@ describe('InboxGroup', () => {
   });
 
   it('offers no way into a pull request whose kit is not installed here, and keeps Done and Snooze', async () => {
-    const kit = { slug: 'project-git', name: 'Git collaboration', version: '0.1.0' };
+    const kit = { slug: 'project-git', name: 'Git', version: '0.1.0' };
     shared.value = {
       [STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE]: { routes: ['/organization/overview'], kits: ['project-lifecycle'] },
     };

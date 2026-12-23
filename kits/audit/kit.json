@@ -5,7 +5,8 @@
   "icon": "lucide:scroll-text",
   "organization_removable": false,
   "name": "Audit",
-  "description": "The audit trail: who did what, in which organization, when and how, as every gear writes it. Each event is kept in its organization's append-only chain, each linked to the one before it by a hash, on the audit's own database. Where the edition guarantees the audit, a gated action whose event is not kept is refused, and Studio does not start without it.",
+  "description": "An audit trail of who did what, in which organization, when and how, kept in each organization's append-only chain where every event is linked to the one before it. It works at organization level and has no screen; an agent can read its status. It needs its own database; where the edition guarantees the audit, an action whose event is not kept is refused and Studio does not start without it.",
+  "category": "platform",
   "publisher": "Constructor Fabric",
   "levels": [
     "organization"

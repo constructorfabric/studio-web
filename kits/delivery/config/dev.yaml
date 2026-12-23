@@ -1,4 +1,4 @@
-# The delivery (Builds, releases & environments) kit's gears in Studio's `dev` profile
+# The delivery (Delivery) kit's gears in Studio's `dev` profile
 # (studio-backend/config/dev.yaml), which names no kit. The kit's crate
 # registers this file (studio_kit_ports::kit_config!), and the backend lays
 # the profile, its APP__ variables and any --overlay over it, in that order

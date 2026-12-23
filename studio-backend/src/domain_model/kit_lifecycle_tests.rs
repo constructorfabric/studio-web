@@ -185,7 +185,7 @@ fn person(subject: Uuid) -> SecurityContext {
 }
 
 /// Take `kit` out of the base kits, and first the base kits that require it,
-/// and theirs in turn (ADR-0071 §5: the Project model requires Specs, and
+/// and theirs in turn (ADR-0071 §5: the Application model requires Specs, and
 /// the Dependency map does, #1220).
 async fn uninstall_base_with_dependents(installer: &KitInstaller, kit: &str) {
     uninstall_base_chain(installer, kit, false).await;

@@ -1,5 +1,5 @@
 {{- /*
-  The Insight kit's part of the backend Deployment (_kits.tpl): the
+  The Constructor Insight kit's part of the backend Deployment (_kits.tpl): the
   Constructor Insight instance token. The host, which the comment below
   places in config/k8s.yaml, is the kit's section of that profile,
   kits/insight/config/k8s.yaml (the comment is rendered, so it is left as

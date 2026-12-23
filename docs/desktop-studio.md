@@ -562,7 +562,7 @@ front is widened to the assistants' 360px (`settleRightPanelWidth`,
 
 **Specs → Domain model** shows the project's domain model below the editor:
 what its documents say the application is, and where they disagree. It is the
-model of the portal's project tab *Project domain model* (`docs/project-domain-model.md`),
+model of the portal's project tab *Application model* (`docs/project-domain-model.md`),
 read through the documents gear's `/studio-documents/v1/project-domain-model` routes (the desktop still calls
 them by their deprecated `/spec-model` alias), and
 the desktop's only: it is bound in `studio-electron-frontend-module.ts`, so a

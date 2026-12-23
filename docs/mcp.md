@@ -285,14 +285,14 @@ ADR-0069 §4); an agent installs one the way a person does.
 **A tool that comes with a kit.** Most tools above belong to a kit, which
 claims them (ADR-0071 §4; `kits_describe` lists them under `gears`): the
 `project_domain_model_*` tools, `project_capabilities` and
-`project_requirements` are the Project model's (`project-domain-model`);
+`project_requirements` are the Application model's (`project-domain-model`);
 `project_findings` and `project_plan` Spec mapping's (`spec-mapping`, a base kit
 an organization may uninstall, ADR-0074); `project_gear_match*` and
 `gear_match_usage` the Gears matcher's (`gears-matcher`); `review_requests`, `review_verdict`, `spec_check`
 and `spec_check_result` Specs'; `project_phase*` Planning's
 (`project-lifecycle`); the `product_*` tools and `gdl_file` Product's
 (`project-product`); `build_list` and every environments tool but
-`research_*` Builds, releases & environments' (`delivery`, which
+`research_*` Delivery' (`delivery`, which
 `constructor-research` requires); `research_*` Constructor Research's;
 the `mna_*` tools M&A due diligence's (`mna`, studio-web#1024)
 (ADR-0071 §6; until step 5 the last three were `product-releases` and
@@ -472,7 +472,7 @@ do in the portal, the tool refuses with the same `403` or refusal code.
 A deploy to a protected environment stops at `awaiting_approval` until an
 organization administrator decides; `project_deploy` deploys a passed build
 only (a rollback, a promotion or an uninstall is `deploy_request`). The four
-`project_*` ship tools are the Builds, releases & environments kit's
+`project_*` ship tools are the Delivery kit's
 (`delivery`), so a project without it answers `KIT_NOT_INSTALLED`.
 
 **In Glasshouse** (`STUDIO_EDITION=glasshouse`) the vendor's code never
