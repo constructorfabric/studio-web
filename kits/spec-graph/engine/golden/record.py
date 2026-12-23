@@ -4,11 +4,12 @@
     python golden/record.py <checkout of the Python engine> text <repository> <commit> <file.json>
     python golden/record.py <checkout of the Python engine> graph <repository> <commit> <file.json> [<documents>]
     python golden/record.py <checkout of the Python engine> rules <repository> <commit> <file.json> [<documents>]
+    python golden/record.py <checkout of the Python engine> stored <repository> <commit> <file.json> [<documents>]
     python golden/record.py <checkout of the Python engine> change <repository> <base>..<head> <file.json> <documents>
 
 The first rewrites `tests/golden/*.json`. The others record a whole repository:
 what is read from every document and code file, its graph, what the rules
-answer, or what a change brings, over the folder of its documents or, without
+answer, what the screens read from the stored graph, or what a change brings, over the folder of its documents or, without
 one, over its gears. The tests of the same names say how to compare with them.
 Run this only while the Python engine is the reference.
 """
@@ -100,6 +101,16 @@ def text_of_repository(repo: str, rev: str) -> dict:
     return out
 
 
+def named(g, folder: str, name: str | None):
+    """Python cuts two characters off a code file's path below `.`: what it means."""
+    for n in g.nodes.values():
+        p = n["payload"]
+        if folder == "." and n["node_key"].startswith("code:"):
+            n["name"] = p["path"]
+            p["crate"] = p["path"].split("/")[0] if "/" in p["path"] else name
+    return g
+
+
 def graph(repo: str, rev: str, places: dict[str, tuple[str, str | None]]) -> dict:
     """`places`: a name to its folder and its documents' folder (None: a gear's own)."""
     from ingest.project import Corpus, project_gear
@@ -110,13 +121,7 @@ def graph(repo: str, rev: str, places: dict[str, tuple[str, str | None]]) -> dic
     def one(name: str, known: dict[str, str]):
         folder, docs = places[name]
         g = project_gear(corpus, folder, known, docs_root=docs, name=name if docs else None)
-        for n in g.nodes.values():
-            p = n["payload"]
-            if folder == "." and n["node_key"].startswith("code:"):
-                # Python cuts two characters off a path below `.`: what it means
-                n["name"] = p["path"]
-                p["crate"] = p["path"].split("/")[0] if "/" in p["path"] else name
-        return g
+        return named(g, folder, name)
 
     known = {}
     if len(places) > 1:
@@ -233,8 +238,9 @@ def change(repo: str, base: str, head: str, scope: dict, project: dict | None = 
     }
 
 
-def change_of_faults() -> dict:
-    case = json.loads((HERE / "change.json").read_text())
+@contextlib.contextmanager
+def changed(case: dict):
+    """The faults as one commit, and `case`'s files as the next."""
     with committed("faults") as repo:
         for path, text in case["files"].items():
             file = pathlib.Path(repo) / path
@@ -248,7 +254,199 @@ def change_of_faults() -> dict:
                         "commit", "-qm", "change"], check=True,
                        env={**os.environ, "GIT_AUTHOR_DATE": "2026-12-23T10:00:00Z",
                             "GIT_COMMITTER_DATE": "2026-12-23T10:00:00Z", "GIT_CONFIG_GLOBAL": os.devnull})
+        yield repo
+
+
+def change_of_faults() -> dict:
+    case = json.loads((HERE / "change.json").read_text())
+    with changed(case) as repo:
         return change(repo, "HEAD~1", "HEAD", {"gears": ["gears/pay", "gears/plain"]}, case["project"])
+
+
+class Memory:
+    """graph-storage in memory, behind the interface of `ingest.client.GraphClient`.
+    `tests/common/memory.rs` is the same in Rust."""
+
+    def __init__(self):
+        self.rows, self.links = {}, {}
+
+    def ingest(self, nodes, edges, scope=None, embed=None):
+        if scope:
+            kept = {n["node_key"] for n in nodes}
+            for key in [k for k, r in self.rows.items() if (r["payload"] or {}).get("scope") == scope[1]]:
+                for e in [k for k, link in self.links.items() if link["src"] == key and "static_edge" in link["type"]]:
+                    del self.links[e]
+                if key not in kept:
+                    self.delete_node(key)
+        for n in nodes:
+            self.rows[n["node_key"]] = {"node_key": n["node_key"], "type_id": n["type_id"], "name": n["name"],
+                                        "payload": n["payload"]}
+        for e in edges:
+            src, dst, at = e["src_node_key"], e["dst_node_key"], e.get("discriminator")
+            for end in (src, dst):
+                self.rows.setdefault(end, {"node_key": end, "type_id": PHANTOM, "name": None, "payload": {}})
+            key = f"{e['type_id']}|{src}|{dst}|{at or ''}"
+            self.links[key] = {"type": e["type_id"], "src": src, "dst": dst, "payload": e.get("payload") or {}}
+
+    def delete_node(self, key):
+        del self.rows[key]
+        for e in [k for k, link in self.links.items() if key in (link["src"], link["dst"])]:
+            del self.links[e]
+
+    def delete_edge(self, key):
+        del self.links[key]
+
+    def purge_node(self, key):
+        self.delete_node(key)
+
+    def node(self, key):
+        from ingest.client import GraphError
+        if key not in self.rows:
+            raise GraphError(404, key)
+        return self.rows[key]
+
+    def edge(self, key):
+        return self.links[key]
+
+    def list_nodes(self, pattern):
+        for key in sorted(self.rows):
+            if pattern.endswith("*") or self.rows[key]["type_id"] == pattern:
+                yield self.rows[key]
+
+    def search(self, query, limit, type_patterns):
+        hits = [r for _, r in sorted(self.rows.items()) if query.lower() in (r["name"] or "").lower()
+                and (not type_patterns or r["type_id"] in type_patterns)]
+        return {"hits": hits[:limit]}
+
+    def traverse(self, seeds, depth, edge_type_patterns=None, node_type_patterns=None, direction="either",
+                 max_nodes=1000):
+        if not hasattr(self, "at") or self.at[0] != len(self.links):
+            near = {}
+            for key in sorted(self.links):
+                for end in {self.links[key]["src"], self.links[key]["dst"]}:
+                    near.setdefault(end, []).append(key)
+            self.at = (len(self.links), near)
+        found = [k for k in dict.fromkeys(seeds) if k in self.rows]
+        have, edges, wave, cut = set(found), {}, found, False
+        for _ in range(depth):
+            after = []
+            for here in wave:
+                for key in self.at[1].get(here, []):
+                    e = self.links[key]
+                    if edge_type_patterns and e["type"] not in edge_type_patterns:
+                        continue
+                    for way, a, b in (("outgoing", e["src"], e["dst"]), ("incoming", e["dst"], e["src"])):
+                        if a != here or direction not in (way, "either"):
+                            continue
+                        if b not in have:
+                            if node_type_patterns and self.rows[b]["type_id"] not in node_type_patterns:
+                                continue
+                            if len(have) >= max_nodes:
+                                cut = True
+                                continue
+                            have.add(b)
+                            after.append(b)
+                        edges[key] = {"edge_key": key, "edge_type_id": e["type"], "src": e["src"], "dst": e["dst"]}
+            found, wave = found + after, after
+        return {"nodes": [self.rows[k] for k in found], "edges": [edges[k] for k in sorted(edges)], "truncated": cut}
+
+
+PHANTOM = "gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~"
+
+
+def index(client: Memory, repo: str, rev: str, scope: dict, at: str, generation: int) -> None:
+    """What the `index` job did: the graph, then the findings of the rules."""
+    from ingest.project import Corpus, project_gear
+    from specq import check, store
+
+    corpus, docs, name = Corpus(repo, rev), scope.get("documents"), scope.get("project")
+    folders = scope.get("gears", ["."])
+    known = {}
+    if not docs:
+        for folder in folders:
+            for key, n in project_gear(corpus, folder).nodes.items():
+                if "cpt_id" in n["payload"]:
+                    known[key] = n["type_id"].rsplit(".", 2)[-2]
+    for folder in folders:
+        g = named(project_gear(corpus, folder, known, docs_root=docs, name=name), folder, name)
+        nodes, edges = g.batch()
+        client.ingest(nodes, edges, ("scope", f"gear:{name or folder.removeprefix('gears/')}", generation))
+    reg = check.registry(repo, rev, None, None, None)
+    found, _ = check.deterministic(repo, rev, folders, docs, name, None, reg, "auto")
+    batch = store.batch
+
+    def told_apart(*args):
+        # two places in one section got one edge: which of them was kept is the storage's choice
+        nodes, edges = batch(*args)
+        for e in edges:
+            e["discriminator"] += ":" + e["payload"]["role"]
+        return nodes, edges
+
+    store.batch = told_apart
+    # Python calls a rule written as a program a model's
+    store.write(client, [{**f.to_dict(), "source": "deterministic"} for f in found], "p/rules", corpus.rev,
+                {name} if docs else {f.removeprefix("gears/") for f in folders}, None, at)
+    store.batch = batch
+
+
+def answers_of(client: Memory, ask: dict) -> dict:
+    from graphmcp.tools import GraphTools
+    from specq import contract
+
+    tools = GraphTools(client)
+    found = tools.findings(limit=200)
+    kept = [contract.from_graph(f) for f in found["findings"] if f["fingerprint"] not in ask.get("dismissed", [])]
+    return {
+        "ontology": tools.ontology(counts=True),
+        "overview": tools.graph(),
+        "overview of some": tools.graph(types=["document", "section"], limit=20),
+        "node": {k: tools.node(k) for k in ask["keys"]},
+        "neighbors": {k: tools.neighbors(k) for k in ask["keys"]},
+        "incoming": {k: tools.neighbors(k, direction="incoming") for k in ask["keys"]},
+        "subgraph": {k: tools.subgraph(k) for k in ask["keys"]},
+        "subgraph of some": {k: tools.subgraph(k, 3, ["document", "requirement"], 10) for k in ask["keys"]},
+        "search": {q: tools.search(q, ["requirement", "section"], limit=5) for q in ask["queries"]},
+        "findings": {"count": found["count"], "shown": len(kept), "dismissed": len(found["findings"]) - len(kept),
+                     "documents": contract.by_document(kept)},
+        "metrics": tools.metrics("p"),
+    }
+
+
+def stored(repo: str, rev: str, scope: dict) -> dict:
+    """A whole repository, indexed once; every tenth node is asked about, at most 300 of them."""
+    from ingest.project import Corpus
+
+    client, corpus = Memory(), Corpus(repo, rev)
+    index(client, repo, rev, scope, "2026-12-23T09:00:00Z", 1)
+    keys = [k for k, r in sorted(client.rows.items()) if r["type_id"] != PHANTOM][::10][:300]
+    ask = {"keys": keys, "queries": ["graph", "error", "tenant"]}
+    return {"revision": corpus.rev, "files": corpus.files("."), "scope": scope, "ask": ask,
+            "answers": answers_of(client, ask)}
+
+
+def stored_of_faults() -> dict:
+    """The sample indexed, judged, changed and indexed again."""
+    from ingest.project import Corpus
+    from ontology.model import edge_type_id, node_type_id
+
+    case, after = (json.loads((HERE / f).read_text()) for f in ("stored.json", "change.json"))
+    scope, client, runs = {"gears": ["gears/pay", "gears/plain"]}, Memory(), []
+    with changed(after) as repo:
+        for i, rev in enumerate(["HEAD~1", "HEAD"]):
+            index(client, repo, rev, scope, f"2026-12-23T1{i}:00:00Z", i + 1)
+            if i == 0:   # what the judges wrote
+                client.ingest([{**n, "type_id": node_type_id(n.pop("type"))} for n in case["nodes"]],
+                              [{**e, "type_id": edge_type_id(e.pop("type"))} for e in case["edges"]])
+            runs.append({
+                "revision": Corpus(repo, rev).rev,
+                "files": Corpus(repo, rev).files("."),
+                "nodes": {k: [r["type_id"], r["name"], {f: v for f, v in r["payload"].items() if f != "provenance"}]
+                          for k, r in client.rows.items()},
+                "edges": {k: {f: v for f, v in e["payload"].items() if f != "provenance"}
+                          for k, e in client.links.items()},
+                "answers": answers_of(client, case["ask"]),
+            })
+    return {"scope": scope, "runs": runs}
 
 
 def project() -> dict:
@@ -307,14 +505,15 @@ if len(sys.argv) > 2:
         answers = change(repo, base, head, {"documents": docs[0], "project": "p"})
     elif what == "text":
         answers = text_of_repository(repo, rev)
-    elif what == "rules":
+    elif what in ("rules", "stored"):
         gears = [folder for folder, _ in gears_of(repo, rev).values()]
-        answers = rules(repo, rev, {"documents": docs[0], "project": "p"} if docs else {"gears": gears})
+        scope = {"documents": docs[0], "project": "p"} if docs else {"gears": gears}
+        answers = (rules if what == "rules" else stored)(repo, rev, scope)
     else:
         answers = graph(repo, rev, places or gears_of(repo, rev))
     write(pathlib.Path(to), answers, None)
 else:
     parts = {"datalog": datalog, "text": text, "profile": profile, "project": project,
-             "rules": rules_of_faults, "change": change_of_faults, "registry": registry}
+             "rules": rules_of_faults, "change": change_of_faults, "stored": stored_of_faults, "registry": registry}
     for name, part in parts.items():
         write(HERE.parent / "tests" / "golden" / f"{name}.json", part())

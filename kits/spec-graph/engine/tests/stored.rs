@@ -1,0 +1,383 @@
+//! The graph in its storage: what the Python engine wrote there and read from
+//! it, then what differs on purpose.
+//!
+//! To compare over a whole repository, unpacked at the same commit:
+//!
+//! ```text
+//! python golden/record.py <Python engine> stored <repository> <commit> /tmp/stored.json docs
+//! git -C <repository> archive <commit> | tar -x -C /tmp/unpacked
+//! STORED=/tmp/stored.json UNPACKED=/tmp/unpacked cargo test --release --test stored -- --ignored
+//! ```
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use common::memory::{Memory, now};
+use common::{Changed, files, scope, texts, unordered, unpacked};
+use serde_json::{Value as Json, json};
+use spec_graph_engine::explore::{
+    neighbors, node, ontology_with_counts, overview, search, subgraph,
+};
+use spec_graph_engine::graph::Payload;
+use spec_graph_engine::index::{Found, index, keep_findings};
+use spec_graph_engine::ontology::{name, ontology};
+use spec_graph_engine::project::Repository;
+use spec_graph_engine::rules::{Decided, Dismissal, Origin, Scope, Settings, check, graphs};
+use spec_graph_engine::storage::{Batch, Direction, NewEdge, Row, Storage, StorageError};
+use spec_graph_engine::stored::{metrics, stored_findings};
+
+/// What an `index` run does.
+fn indexed(storage: &Memory, repository: &dyn Repository, scope: &Scope, at: &str, run: i64) {
+    for (place, graph) in graphs(repository, scope, Settings::default()).unwrap() {
+        now(index(storage, &place, graph, run)).unwrap();
+    }
+    let check = check(repository, scope, Settings::default()).unwrap();
+    let found = Found {
+        findings: &check.findings,
+        label: "p/rules",
+        revision: repository.revision(),
+        at,
+    };
+    now(keep_findings(storage, found, &check.graph, &check.registry)).unwrap();
+}
+
+fn decided(ask: &Json) -> Decided {
+    let mut out = Decided::default();
+    for fingerprint in ask.get("dismissed").map(texts).unwrap_or_default() {
+        let dismissal = Dismissal {
+            fingerprint: fingerprint.clone(),
+            reason: String::new(),
+            by: None,
+            at: None,
+            from: Origin::Service,
+        };
+        out.dismissed.insert(fingerprint, dismissal);
+    }
+    out
+}
+
+/// Checks each answer of the screens against the recorded one.
+fn answers(storage: &Memory, ask: &Json, golden: &Json) {
+    let names = |types: &[&str]| types.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let same = |what: &str, got: Json| {
+        let expected = &golden[what];
+        assert!(!expected.is_null(), "{what} is not recorded");
+        if let (Some(got), Some(expected)) = (got.as_object(), expected.as_object()) {
+            for (field, expected) in expected {
+                assert_eq!(got.get(field), Some(expected), "{what}: {field}");
+            }
+        }
+        assert_eq!(&got, expected, "{what}");
+    };
+    let keys = texts(&ask["keys"]);
+    let each = |answer: &dyn Fn(&str) -> Json| -> Json {
+        keys.iter().map(|k| (k.clone(), answer(k))).collect()
+    };
+    same(
+        "ontology",
+        json!(now(ontology_with_counts(storage)).unwrap()),
+    );
+
+    // edges come in the order the nodes are asked about, some at a time
+    let drawn = |mut picture: Json| {
+        let edges = picture["edges"].as_array_mut().unwrap();
+        edges.sort_by_key(ToString::to_string);
+        picture
+    };
+    let mut everything = golden.clone();
+    for (what, types, limit) in [
+        ("overview", names(&[]), 4000),
+        ("overview of some", names(&["document", "section"]), 20),
+    ] {
+        let got = json!(now(overview(storage, &types, limit)).unwrap());
+        let (got, expected) = (drawn(got), drawn(everything[what].take()));
+        for (field, expected) in expected.as_object().unwrap() {
+            assert_eq!(&got[field], expected, "{what}: {field}");
+        }
+    }
+
+    // the Python engine gave a node of the storage's own type that type's whole id
+    let mut expected = golden["node"].clone();
+    for shown in expected.as_object_mut().unwrap().values_mut() {
+        shown["type"] = name(shown["type"].as_str().unwrap()).into();
+    }
+    assert_eq!(each(&|k| json!(now(node(storage, k)).unwrap())), expected);
+    for (what, way) in [("neighbors", ""), ("incoming", "incoming")] {
+        let way = Direction::named(way);
+        same(
+            what,
+            each(&|k| json!(now(neighbors(storage, k, way)).unwrap())),
+        );
+    }
+    same(
+        "subgraph",
+        each(&|k| json!(now(subgraph(storage, k, 2, &[], 300)).unwrap())),
+    );
+    let some = names(&["document", "requirement"]);
+    same(
+        "subgraph of some",
+        each(&|k| json!(now(subgraph(storage, k, 3, &some, 10)).unwrap())),
+    );
+    let types = names(&["requirement", "section"]);
+    let queries = texts(&ask["queries"]);
+    let hits = queries.iter().map(|q| {
+        let hits = now(search(storage, q, &types, 5)).unwrap();
+        (q.clone(), json!(hits))
+    });
+    same("search", hits.collect());
+
+    let mut got = json!(now(stored_findings(storage, &decided(ask), 200)).unwrap());
+    let mut expected = golden["findings"].clone();
+    assert_eq!(
+        unordered(&got["documents"].take()),
+        unordered(&expected["documents"].take())
+    );
+    assert_eq!(got, expected);
+    same("metrics", json!(now(metrics(storage, "p")).unwrap()));
+}
+
+fn without_provenance(mut payload: Payload) -> Payload {
+    payload.remove("provenance");
+    payload
+}
+
+/// What the models wrote between two runs, from `golden/stored.json`.
+fn judged(case: &Json) -> Batch {
+    let text = |v: &Json| v.as_str().unwrap().to_owned();
+    let payload = |v: &Json| v["payload"].as_object().unwrap().clone();
+    let nodes = case["nodes"].as_array().unwrap().iter().map(|n| Row {
+        key: text(&n["node_key"]),
+        type_id: ontology().nodes[n["type"].as_str().unwrap()].id.clone(),
+        name: Some(text(&n["name"])),
+        payload: payload(n),
+    });
+    let edges = case["edges"].as_array().unwrap().iter().map(|e| NewEdge {
+        type_id: ontology().edges[e["type"].as_str().unwrap()].id.clone(),
+        src: text(&e["src_node_key"]),
+        dst: text(&e["dst_node_key"]),
+        discriminator: e["discriminator"].as_str().map(str::to_owned),
+        payload: payload(e),
+    });
+    Batch {
+        nodes: nodes.collect(),
+        edges: edges.collect(),
+        replace: None,
+    }
+}
+
+#[test]
+fn an_indexed_graph_holds_and_answers_what_it_did_in_the_python_engine() {
+    let golden: Json = serde_json::from_str(include_str!("golden/stored.json")).unwrap();
+    let case: Json = serde_json::from_str(include_str!("../golden/stored.json")).unwrap();
+    let change: Json = serde_json::from_str(include_str!("../golden/change.json")).unwrap();
+    let runs = golden["runs"].as_array().unwrap();
+    let before = unpacked(&common::faults(), &runs[0]);
+    let after = Changed {
+        faults: unpacked(&common::faults(), &runs[1]),
+        files: serde_json::from_value(change["files"].clone()).unwrap(),
+    };
+    let repositories: [&dyn Repository; 2] = [&before, &after];
+    let (storage, scope) = (Memory::default(), scope(&golden["scope"]));
+    for (i, repository) in repositories.into_iter().enumerate() {
+        let run = i64::try_from(i).unwrap() + 1;
+        indexed(
+            &storage,
+            repository,
+            &scope,
+            &format!("2026-12-23T1{i}:00:00Z"),
+            run,
+        );
+        if i == 0 {
+            now(storage.write(judged(&case))).unwrap();
+        }
+        {
+            let tables = storage.tables();
+            let nodes: BTreeMap<_, _> = tables
+                .rows
+                .iter()
+                .map(|(k, r)| {
+                    (
+                        k,
+                        json!([r.type_id, r.name, without_provenance(r.payload.clone())]),
+                    )
+                })
+                .collect();
+            let recorded = runs[i]["nodes"].as_object().unwrap();
+            for (key, expected) in recorded {
+                assert_eq!(nodes.get(key), Some(expected), "{key}");
+            }
+            assert_eq!(nodes.len(), recorded.len());
+            let edges: BTreeMap<_, _> = tables
+                .links
+                .iter()
+                .map(|(k, (_, p))| (k, json!(without_provenance(p.clone()))))
+                .collect();
+            let recorded = runs[i]["edges"].as_object().unwrap();
+            for (key, expected) in recorded {
+                assert_eq!(edges.get(key), Some(expected), "{key}");
+            }
+            assert_eq!(edges.len(), recorded.len());
+        }
+        answers(&storage, &case["ask"], &runs[i]["answers"]);
+    }
+}
+
+#[test]
+#[ignore = "needs recorded answers in $STORED and the repository's files in $UNPACKED"]
+fn a_repositorys_graph_answers_what_it_did_in_the_python_engine() {
+    let at = |name: &str| PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("${name}")));
+    let golden: Json =
+        serde_json::from_str(&std::fs::read_to_string(at("STORED")).unwrap()).unwrap();
+    let repository = unpacked(&at("UNPACKED"), &golden);
+    let storage = Memory::default();
+    let scope = scope(&golden["scope"]);
+    indexed(&storage, &repository, &scope, "2026-12-23T09:00:00Z", 1);
+    answers(&storage, &golden["ask"], &golden["answers"]);
+    let tables = storage.tables();
+    println!(
+        "{} nodes, {} edges, {} keys asked about",
+        tables.rows.len(),
+        tables.links.len(),
+        golden["ask"]["keys"].as_array().unwrap().len()
+    );
+}
+
+fn docs() -> Scope {
+    Scope::Documents {
+        project: "p".into(),
+        folder: "docs".into(),
+    }
+}
+
+#[test]
+fn a_batch_too_slow_to_embed_is_sent_in_smaller_ones() {
+    use std::fmt::Write;
+    let mut page = String::new();
+    for i in 0..150 {
+        write!(page, "# Part {i}\n\nText.\n\n").unwrap();
+    }
+    let repository = files(&[("docs/README.md", &page)]);
+    let storage = Memory::default();
+    storage.tables().slow_over = Some(30);
+    let (place, graph) = graphs(&repository, &docs(), Settings::default())
+        .unwrap()
+        .remove(0);
+    now(index(&storage, &place, graph.clone(), 1)).unwrap();
+    // the last one, with the scope to replace, has nothing new
+    let all = graph.nodes.len();
+    assert_eq!(storage.tables().batches[..4], [100, 50, 25, 25]);
+    assert_eq!(storage.tables().batches.last(), Some(&all));
+    assert_eq!(storage.tables().rows.len(), all);
+
+    let stuck = Memory::default();
+    stuck.tables().slow_over = Some(0);
+    let end = now(index(&stuck, &place, graph, 1));
+    assert!(matches!(end, Err(StorageError::OutOfTime)));
+    assert_eq!(stuck.tables().batches, [100, 50, 25, 12, 10]);
+}
+
+/// In the Python engine the second took the first one's place.
+#[test]
+fn two_places_in_one_section_are_both_kept() {
+    let page = "# Pay\n\n- [ ] `p1` - **ID**: `cpt-cf-pay-fr-a`\n\n- [ ] `p1` - **ID**: `cpt-cf-pay-fr-a`\n";
+    let repository = files(&[("gears/pay/docs/PRD.md", page)]);
+    let storage = Memory::default();
+    let scope = Scope::Gears(vec!["gears/pay".into()]);
+    indexed(&storage, &repository, &scope, "2026-12-23T09:00:00Z", 1);
+    let found = now(stored_findings(&storage, &Decided::default(), 200)).unwrap();
+    let twice = found
+        .documents
+        .iter()
+        .flat_map(|d| &d.findings)
+        .find(|f| f.rule == "id.unique");
+    let twice = twice.unwrap();
+    let section = twice.anchor.section.as_deref();
+    assert_eq!((section, twice.anchor.line_start), (Some("pay"), Some(3)));
+    assert_eq!(twice.related[0].anchor.line_start, Some(5));
+}
+
+/// A reference to something undefined ends at a node of the storage's own.
+#[test]
+fn a_node_of_an_unknown_type_goes_by_its_short_name() {
+    let page = "# Pay\n\nSee [nothing](./NONE.md).\n";
+    let repository = files(&[("docs/README.md", page)]);
+    let storage = Memory::default();
+    indexed(&storage, &repository, &docs(), "2026-12-23T09:00:00Z", 1);
+    let none = now(node(&storage, "doc:docs/NONE.md")).unwrap();
+    assert_eq!(none.node_type, "phantom_node");
+    let missing = now(subgraph(&storage, "doc:elsewhere.md", 2, &[], 300));
+    assert!(matches!(missing, Err(StorageError::Missing(_))));
+}
+
+/// The storage refuses a payload with a field its type does not have, or
+/// without one it needs, and an edge between other types.
+#[test]
+fn what_is_written_fits_the_ontology() {
+    let golden: Json = serde_json::from_str(include_str!("golden/stored.json")).unwrap();
+    let repository = unpacked(&common::faults(), &golden["runs"][0]);
+    let storage = Memory::default();
+    indexed(
+        &storage,
+        &repository,
+        &scope(&golden["scope"]),
+        "2026-12-23T09:00:00Z",
+        1,
+    );
+    let tables = storage.tables();
+    let types = || ontology().nodes.values().chain(ontology().edges.values());
+    let fits = |type_id: &str, payload: &Payload| {
+        let found = types().find(|t| t.id == type_id).unwrap();
+        let schema = &found.schema["allOf"][1]["properties"]["payload"];
+        for field in payload.keys() {
+            assert!(
+                schema["properties"].get(field).is_some(),
+                "{type_id}: {field}"
+            );
+        }
+        for field in schema["required"].as_array().into_iter().flatten() {
+            let field = field.as_str().unwrap();
+            assert!(payload.contains_key(field), "{type_id}: no {field}");
+        }
+    };
+    for row in tables
+        .rows
+        .values()
+        .filter(|r| !r.type_id.contains("phantom"))
+    {
+        fits(&row.type_id, &row.payload);
+    }
+    for (link, payload) in tables.links.values() {
+        fits(&link.type_id, payload);
+        let edge = ontology()
+            .edges
+            .values()
+            .find(|t| t.id == link.type_id)
+            .unwrap();
+        for (end, types) in [(&link.src, &edge.from), (&link.dst, &edge.to)] {
+            let end = &tables.rows[end].type_id;
+            let known = types.iter().any(|t| ontology().nodes[t].id == *end);
+            assert!(known || end.contains("phantom"), "{}: {end}", link.key);
+        }
+    }
+}
+
+/// An edge's schema names its ends' types: they are registered before it.
+#[test]
+fn types_are_registered_after_those_they_name() {
+    let mut seen = Vec::new();
+    for (id, schema) in ontology().schemas() {
+        for side in ["src_types", "dst_types"] {
+            for end in schema["x-gts-traits"][side]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                assert!(seen.contains(&end.as_str().unwrap()), "{id}: {end}");
+            }
+        }
+        seen.push(id);
+    }
+    assert_eq!(seen.len(), ontology().nodes.len() + ontology().edges.len());
+}

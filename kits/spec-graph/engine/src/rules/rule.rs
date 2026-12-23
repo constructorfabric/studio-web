@@ -21,7 +21,7 @@ use fancy_regex::Regex;
 use serde_json::Value;
 
 use super::Rule;
-use crate::graph::{EDGES, NODES};
+use crate::ontology::{self, ontology};
 use crate::text::{captures, listed, regex};
 
 const ID: &str =
@@ -204,9 +204,8 @@ fn selector(kind: &str, selector: &Value, out: &mut Vec<String>) {
         );
     }
     let Some(node) = node else { return };
-    let Some(node) = node.as_str().filter(|n| NODES.contains(n)) else {
-        let known: BTreeSet<&str> = NODES.into();
-        let known = known.into_iter().collect::<Vec<_>>().join(", ");
+    let Some(node) = node.as_str().filter(|n| ontology().nodes.contains_key(*n)) else {
+        let known = ontology::names(&ontology().nodes);
         let node = node
             .as_str()
             .map_or_else(|| node.to_string(), str::to_owned);
@@ -313,14 +312,14 @@ fn condition(c: &Value, node: &str, at: &str, out: &mut Vec<String>) {
             at.to_owned()
         };
         let edge = hop.get("edge").and_then(Value::as_str).unwrap_or("");
-        let Some((_, src, dst)) = EDGES.iter().find(|(name, _, _)| *name == edge) else {
-            let known: BTreeSet<&str> = EDGES.iter().map(|(name, _, _)| *name).collect();
-            let known = known.into_iter().collect::<Vec<_>>().join(", ");
+        let Some(edge_type) = ontology().edges.get(edge) else {
+            let known = ontology::names(&ontology().edges);
             out.push(format!(
                 "{here}: `{edge}` is not an edge type; known: {known}"
             ));
             return;
         };
+        let (src, dst) = (&edge_type.from, &edge_type.to);
         let dir = hop
             .get("dir")
             .map_or(Some("out"), Value::as_str)
@@ -333,8 +332,8 @@ fn condition(c: &Value, node: &str, at: &str, out: &mut Vec<String>) {
         }
         let mut next = BTreeSet::new();
         for (way, near, far) in [("out", src, dst), ("in", dst, src)] {
-            if [way, "either"].contains(&dir) && near.iter().any(|t| types.contains(t)) {
-                next.extend(far.iter().copied());
+            if [way, "either"].contains(&dir) && near.iter().any(|t| types.contains(t.as_str())) {
+                next.extend(far.iter().map(String::as_str));
             }
         }
         if next.is_empty() {
@@ -343,8 +342,9 @@ fn condition(c: &Value, node: &str, at: &str, out: &mut Vec<String>) {
             } else {
                 ("end at", "out")
             };
-            let sorted =
-                |types: &[&'static str]| listed(types.iter().copied().collect::<BTreeSet<_>>());
+            let sorted = |types: &[String]| {
+                listed(types.iter().map(String::as_str).collect::<BTreeSet<_>>())
+            };
             out.push(format!(
                 "{here}: `{edge}` edges do not {side} {} (they go {} -> {}); try dir {other} or another edge",
                 listed(types),

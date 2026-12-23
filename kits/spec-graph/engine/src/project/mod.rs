@@ -21,7 +21,7 @@ use crate::text::labels::{labels, linked_documents, uses};
 use crate::text::{beside, captures, first_chars, folder, group, lines, regex};
 
 /// Written into each node's provenance.
-const EXTRACTOR: &str = concat!("spec-graph-engine/", env!("CARGO_PKG_VERSION"));
+pub(crate) const EXTRACTOR: &str = concat!("spec-graph-engine/", env!("CARGO_PKG_VERSION"));
 /// Characters of an item's text kept.
 const ITEM_TEXT: usize = 1500;
 
@@ -186,7 +186,7 @@ impl Projection {
     }
 }
 
-fn fields(v: Value) -> Payload {
+pub(crate) fn fields(v: Value) -> Payload {
     match v {
         Value::Object(fields) => fields,
         _ => Payload::new(),

@@ -1,0 +1,405 @@
+//! The stored graph as the Graph and Ontology screens and an assistant read it.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::graph::{Payload, document_path, number};
+use crate::index::SEEDS;
+use crate::ontology::{self, ANY_NODE, Map, ontology};
+use crate::storage::{Direction, Link, Row, Storage, StorageError, Walk};
+use crate::text::first_chars;
+
+/// Nodes a picture of everything has at most, and one around a node.
+const OVERVIEW: usize = 4000;
+const SUBGRAPH: u32 = 1000;
+/// Edges listed at a node.
+const NEIGHBORS: usize = 300;
+/// Most of a graph: the overview shows them only when asked to.
+const LEFT_OUT: [&str; 2] = ["section", "fact"];
+/// What a node tells of its payload, besides its text.
+const SHOWN: [&str; 22] = [
+    "cpt_id",
+    "kind",
+    "gear",
+    "path",
+    "line",
+    "title",
+    "quote",
+    "priority",
+    "task",
+    "done",
+    "doc_kind",
+    "status",
+    "rule",
+    "verdict",
+    "subject",
+    "explanation",
+    "level",
+    "status_word",
+    "label",
+    "unit",
+    "entry",
+    "kind_name",
+];
+/// What an edge tells of a model's conclusion.
+const JUDGED: [&str; 7] = [
+    "realized", "built", "done", "role", "quote", "path", "lines",
+];
+
+type Answer<T> = Result<T, StorageError>;
+
+/// The ontology with how many nodes of each type the graph holds.
+///
+/// # Errors
+/// The storage's.
+pub async fn ontology_with_counts<S: Storage>(storage: &S) -> Answer<Map> {
+    let mut counts = BTreeMap::new();
+    for row in storage.nodes(ANY_NODE).await? {
+        *counts.entry(type_of(&row)).or_default() += 1;
+    }
+    Ok(Map {
+        counts: Some(counts),
+        ..ontology::map()
+    })
+}
+
+fn type_of(row: &Row) -> String {
+    ontology::name(&row.type_id).to_owned()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Hits {
+    pub hits: Vec<Hit>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Hit {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub node_type: String,
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// `types`: names of the types to look among; all when empty.
+///
+/// # Errors
+/// The storage's.
+pub async fn search<S: Storage>(
+    storage: &S,
+    query: &str,
+    types: &[String],
+    limit: u32,
+) -> Answer<Hits> {
+    let found = storage
+        .search(query, &ids(types), limit.clamp(1, 50))
+        .await?;
+    let hit = |r: Row| Hit {
+        path: document_path(&r.key).map(str::to_owned),
+        node_type: type_of(&r),
+        name: r.name,
+        key: r.key,
+    };
+    Ok(Hits {
+        hits: found.into_iter().map(hit).collect(),
+    })
+}
+
+/// Ids of the types the ontology knows among `names`.
+fn ids(names: &[String]) -> Vec<String> {
+    let known = names.iter().filter_map(|n| ontology().nodes.get(n));
+    known.map(|t| t.id.clone()).collect()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Shown {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub node_type: String,
+    pub name: Option<String>,
+    pub payload: Payload,
+}
+
+/// One node.
+///
+/// # Errors
+/// The storage's; [`StorageError::Missing`] for a key it does not have.
+pub async fn node<S: Storage>(storage: &S, key: &str) -> Answer<Shown> {
+    let row = storage.node(key).await?;
+    let mut payload = only(&row.payload, &SHOWN);
+    if let Some(text) = row.payload.get("text").and_then(Value::as_str)
+        && !text.is_empty()
+    {
+        payload.insert("text".to_owned(), first_chars(text, 1500).into());
+    }
+    Ok(Shown {
+        key: key.to_owned(),
+        node_type: type_of(&row),
+        name: row.name,
+        payload,
+    })
+}
+
+fn only(payload: &Payload, fields: &[&str]) -> Payload {
+    let mut out = payload.clone();
+    out.retain(|field, _| fields.contains(&field.as_str()));
+    out
+}
+
+/// The edges at a node: the keys at their other ends, by the edge's type.
+#[derive(Debug, Clone, Serialize)]
+pub struct Neighbors {
+    pub key: String,
+    #[serde(rename = "in")]
+    pub incoming: BTreeMap<String, Vec<String>>,
+    #[serde(rename = "out")]
+    pub outgoing: BTreeMap<String, Vec<String>>,
+    pub judged: Vec<Judged>,
+    pub truncated: bool,
+}
+
+/// What a model concluded, and which.
+#[derive(Debug, Clone, Serialize)]
+pub struct Judged {
+    pub edge: String,
+    pub from: String,
+    pub to: String,
+    #[serde(flatten)]
+    pub says: Payload,
+    pub by: By,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct By {
+    pub method: Option<Value>,
+    pub model: Option<Value>,
+    pub at: Option<Value>,
+}
+
+/// # Errors
+/// The storage's.
+pub async fn neighbors<S: Storage>(
+    storage: &S,
+    key: &str,
+    direction: Direction,
+) -> Answer<Neighbors> {
+    let walk = Walk {
+        seeds: vec![key.to_owned()],
+        depth: 1,
+        direction,
+        max_nodes: 1000,
+        ..Walk::default()
+    };
+    let found = storage.walk(walk).await?;
+    let mut out = Neighbors {
+        key: key.to_owned(),
+        incoming: BTreeMap::new(),
+        outgoing: BTreeMap::new(),
+        judged: Vec::new(),
+        truncated: found.truncated || found.edges.len() > NEIGHBORS,
+    };
+    for link in found.edges.into_iter().take(NEIGHBORS) {
+        let edge = ontology::name(&link.type_id).to_owned();
+        let (side, other) = if link.src == key {
+            (&mut out.outgoing, &link.dst)
+        } else {
+            (&mut out.incoming, &link.src)
+        };
+        side.entry(edge.clone()).or_default().push(other.clone());
+        if analysis(&link) {
+            let payload = storage.edge(&link.key).await?;
+            let provenance = |field: &str| payload.get("provenance")?.get(field).cloned();
+            out.judged.push(Judged {
+                edge,
+                from: link.src,
+                to: link.dst,
+                says: only(&payload, &JUDGED),
+                by: By {
+                    method: provenance("method"),
+                    model: provenance("model"),
+                    at: provenance("produced_at"),
+                },
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn analysis(link: &Link) -> bool {
+    let edge = ontology().edges.get(ontology::name(&link.type_id));
+    edge.is_some_and(|t| t.analysis)
+}
+
+/// Nodes and the edges between them, to be drawn.
+#[derive(Debug, Clone, Serialize)]
+pub struct Picture {
+    pub nodes: Vec<Dot>,
+    pub edges: Vec<Line>,
+    /// There is more than is shown.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Dot {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub node_type: String,
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Line {
+    pub from: String,
+    pub to: String,
+    #[serde(rename = "type")]
+    pub edge_type: String,
+    /// `static`, or `analysis` for a conclusion.
+    pub kind: &'static str,
+}
+
+impl From<Row> for Dot {
+    fn from(r: Row) -> Self {
+        let path = r.payload.get("path").and_then(Value::as_str);
+        let path = path
+            .filter(|p| !p.is_empty())
+            .or_else(|| document_path(&r.key));
+        Self {
+            path: path.map(str::to_owned),
+            line: number(&r.payload, "line"),
+            node_type: type_of(&r),
+            name: r.name,
+            key: r.key,
+        }
+    }
+}
+
+impl From<Link> for Line {
+    fn from(l: Link) -> Self {
+        Self {
+            edge_type: ontology::name(&l.type_id).to_owned(),
+            kind: if analysis(&l) { "analysis" } else { "static" },
+            from: l.src,
+            to: l.dst,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Subgraph {
+    pub key: String,
+    pub depth: u8,
+    #[serde(flatten)]
+    pub picture: Picture,
+}
+
+/// What is within `depth` edges of a node, through nodes of `types` only (all
+/// when empty). At most 4 edges away and 1000 nodes.
+///
+/// # Errors
+/// The storage's; [`StorageError::Missing`] for a key it does not have.
+pub async fn subgraph<S: Storage>(
+    storage: &S,
+    key: &str,
+    depth: u8,
+    types: &[String],
+    limit: u32,
+) -> Answer<Subgraph> {
+    let (depth, limit) = (depth.clamp(1, 4), limit.clamp(1, SUBGRAPH));
+    let walk = Walk {
+        seeds: vec![key.to_owned()],
+        depth,
+        node_types: ids(types),
+        max_nodes: limit,
+        ..Walk::default()
+    };
+    let found = storage.walk(walk).await?;
+    if !found.nodes.iter().any(|n| n.key == key) {
+        // says so when there is no such node
+        storage.node(key).await?;
+    }
+    let truncated = found.truncated || found.nodes.len() >= limit as usize;
+    let have: HashSet<&str> = found.nodes.iter().map(|n| n.key.as_str()).collect();
+    let mut edges = found.edges;
+    edges.retain(|e| have.contains(e.src.as_str()) && have.contains(e.dst.as_str()));
+    Ok(Subgraph {
+        key: key.to_owned(),
+        depth,
+        picture: Picture {
+            edges: edges.into_iter().map(Line::from).collect(),
+            nodes: found.nodes.into_iter().map(Dot::from).collect(),
+            truncated,
+        },
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Overview {
+    pub types: BTreeSet<String>,
+    /// How many nodes of each type the graph holds, shown or not.
+    pub counts: BTreeMap<String, usize>,
+    #[serde(flatten)]
+    pub picture: Picture,
+}
+
+/// The whole graph, or its nodes of `types`. Without them, no sections and
+/// facts: most of the nodes are those. At most 4000 nodes.
+///
+/// # Errors
+/// The storage's.
+pub async fn overview<S: Storage>(storage: &S, types: &[String], limit: usize) -> Answer<Overview> {
+    let mut wanted: BTreeSet<String> = types.iter().cloned().collect();
+    if wanted.is_empty() {
+        wanted.extend(ontology().nodes.keys().cloned());
+        wanted.retain(|t| !LEFT_OUT.contains(&t.as_str()));
+    }
+    let limit = limit.clamp(1, OVERVIEW);
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut nodes = Vec::new();
+    let mut truncated = false;
+    for dot in storage.nodes(ANY_NODE).await?.into_iter().map(Dot::from) {
+        *counts.entry(dot.node_type.clone()).or_default() += 1;
+        if wanted.contains(&dot.node_type) {
+            if nodes.len() < limit {
+                nodes.push(dot);
+            } else {
+                truncated = true;
+            }
+        }
+    }
+    let have: HashSet<&str> = nodes.iter().map(|n| n.key.as_str()).collect();
+    let mut seen = HashSet::new();
+    let mut edges = Vec::new();
+    for part in nodes.chunks(SEEDS) {
+        let walk = Walk {
+            seeds: part.iter().map(|n| n.key.clone()).collect(),
+            depth: 1,
+            direction: Direction::Out,
+            max_nodes: 5000,
+            ..Walk::default()
+        };
+        let found = storage.walk(walk).await?;
+        truncated |= found.truncated;
+        for link in found.edges {
+            let shown = have.contains(link.src.as_str()) && have.contains(link.dst.as_str());
+            if shown && seen.insert(link.key.clone()) {
+                edges.push(Line::from(link));
+            }
+        }
+    }
+    Ok(Overview {
+        types: wanted,
+        counts,
+        picture: Picture {
+            nodes,
+            edges,
+            truncated,
+        },
+    })
+}

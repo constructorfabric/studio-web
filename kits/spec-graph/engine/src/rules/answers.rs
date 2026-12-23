@@ -39,9 +39,10 @@ pub struct SpecFinding {
     pub related: Vec<Related>,
     pub evidence: Vec<String>,
     pub confidence: Option<f64>,
-    pub source: &'static str,
+    pub source: String,
     pub suggestion: Option<Replacement>,
-    pub group: String,
+    /// `None` for one read from the graph, which does not keep it.
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -77,22 +78,52 @@ impl SpecFinding {
             path: l.path.clone(),
             anchor: Anchor::at(l),
         };
-        let advice = f.gate == Gate::Advise;
+        let title = registry.title(&f.rule).to_owned();
+        let (id, rule) = (f.fingerprint.clone(), f.rule.clone());
         Self {
-            id: f.fingerprint.clone(),
-            rule: f.rule.clone(),
-            detector: DETECTOR,
-            severity: if advice { "medium" } else { "high" },
-            gate: f.gate,
-            title: registry.title(&f.rule).to_owned(),
-            message: f.message.clone(),
             anchor: first.map(Anchor::at).unwrap_or_default(),
             related: rest.into_iter().flatten().map(related).collect(),
-            evidence: advice.then(|| f.message.clone()).into_iter().collect(),
-            confidence: None,
-            source: SOURCE,
             suggestion: f.suggestion.clone(),
-            group: f.group.clone(),
+            group: Some(f.group.clone()),
+            ..Self::stored(
+                id,
+                rule,
+                f.gate,
+                title,
+                f.message.clone(),
+                SOURCE.to_owned(),
+            )
+        }
+    }
+
+    /// What the graph keeps of a finding, without its places.
+    pub(crate) fn stored(
+        id: String,
+        rule: String,
+        gate: Gate,
+        title: String,
+        message: String,
+        source: String,
+    ) -> Self {
+        let advice = gate == Gate::Advise;
+        Self {
+            id,
+            rule,
+            detector: DETECTOR,
+            severity: if advice { "medium" } else { "high" },
+            gate,
+            title,
+            anchor: Anchor::default(),
+            related: Vec::new(),
+            evidence: Some(message.clone())
+                .filter(|m| advice && !m.is_empty())
+                .into_iter()
+                .collect(),
+            message,
+            confidence: None,
+            source,
+            suggestion: None,
+            group: None,
         }
     }
 }
@@ -100,22 +131,31 @@ impl SpecFinding {
 /// Findings by the document of their first place, in the order first met.
 #[must_use]
 pub fn by_document(findings: &[&Finding], registry: &Registry) -> Vec<DocumentFindings> {
-    let mut out: Vec<DocumentFindings> = Vec::new();
-    let mut at: BTreeMap<Option<&str>, usize> = BTreeMap::new();
-    for f in findings {
-        let path = f.locations.first().map(|l| l.path.as_str());
-        let i = *at.entry(path).or_insert_with(|| {
-            let path = path.map(str::to_owned);
-            out.push(DocumentFindings {
-                path,
-                detector: DETECTOR,
-                findings: Vec::new(),
+    DocumentFindings::group(findings.iter().map(|f| {
+        let path = f.locations.first().map(|l| l.path.clone());
+        (path, SpecFinding::of(f, registry))
+    }))
+}
+
+impl DocumentFindings {
+    pub(crate) fn group(
+        findings: impl Iterator<Item = (Option<String>, SpecFinding)>,
+    ) -> Vec<Self> {
+        let mut out: Vec<Self> = Vec::new();
+        let mut at: BTreeMap<Option<String>, usize> = BTreeMap::new();
+        for (path, finding) in findings {
+            let i = *at.entry(path.clone()).or_insert_with(|| {
+                out.push(Self {
+                    path,
+                    detector: DETECTOR,
+                    findings: Vec::new(),
+                });
+                out.len() - 1
             });
-            out.len() - 1
-        });
-        out[i].findings.push(SpecFinding::of(f, registry));
+            out[i].findings.push(finding);
+        }
+        out
     }
-    out
 }
 
 /// The lines of the new file a review comment may stand on: those a patch adds

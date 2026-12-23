@@ -119,6 +119,66 @@ fn in_force(
     ))
 }
 
+/// The graph of each place of a scope, to be indexed: a check's graph is all of
+/// them in one.
+///
+/// # Errors
+/// A file cannot be read.
+pub fn graphs(
+    repository: &dyn Repository,
+    scope: &Scope,
+    settings: Settings<'_>,
+) -> Result<Vec<(String, GraphView)>, ProjectError> {
+    let parts = Parts::of(repository, scope, settings)?;
+    let names = parts.places.into_iter().map(|p| p.name);
+    let views = parts
+        .projections
+        .into_iter()
+        .map(|p| Projection::view(vec![p]));
+    Ok(names.zip(views).collect())
+}
+
+/// A scope's places as they are projected.
+struct Parts {
+    places: Vec<Place>,
+    projections: Vec<Projection>,
+    profile: Profile,
+    /// How requirements are traced: asked for, or as the profile says.
+    trace: String,
+    problems: Vec<String>,
+}
+
+impl Parts {
+    fn of(
+        repository: &dyn Repository,
+        scope: &Scope,
+        settings: Settings<'_>,
+    ) -> Result<Self, ProjectError> {
+        let (places, root): (Vec<Place>, _) = match scope {
+            Scope::Gears(folders) => (folders.iter().map(|f| Place::gear(f)).collect(), None),
+            Scope::Documents { project, folder } => {
+                let place = Place {
+                    name: project.clone(),
+                    folder: String::new(),
+                    documents: folder.clone(),
+                };
+                (vec![place], Some(folder.as_str()))
+            }
+        };
+        let config = read(repository, CONFIG)?;
+        let (profile, problems) = Profile::resolve(config.as_deref(), root, settings.profile);
+        let asked = settings.trace.filter(|t| *t != "auto");
+        let trace = asked.unwrap_or(&profile.trace).to_owned();
+        Ok(Self {
+            projections: project_all(repository, &places, &profile, trace != "none")?,
+            places,
+            profile,
+            trace,
+            problems,
+        })
+    }
+}
+
 fn check_with(
     repository: &dyn Repository,
     scope: &Scope,
@@ -126,26 +186,15 @@ fn check_with(
     registry: Registry,
     decided: Decided,
 ) -> Result<Check, ProjectError> {
-    let (places, root, project) = match scope {
-        Scope::Gears(folders) => (folders.iter().map(|f| Place::gear(f)).collect(), None, ""),
-        Scope::Documents { project, folder } => {
-            let place = Place {
-                name: project.clone(),
-                folder: String::new(),
-                documents: folder.clone(),
-            };
-            (vec![place], Some(folder.as_str()), project.as_str())
-        }
+    let project = match scope {
+        Scope::Gears(_) => "",
+        Scope::Documents { project, .. } => project,
     };
-    let config = read(repository, CONFIG)?;
-    let (profile, mut problems) = Profile::resolve(config.as_deref(), root, settings.profile);
+    let parts = Parts::of(repository, scope, settings)?;
+    let (places, profile, asked) = (parts.places, parts.profile, parts.trace.as_str());
+    let mut problems = parts.problems;
     problems.extend(registry.errors.iter().cloned());
-
-    let asked = settings
-        .trace
-        .filter(|t| *t != "auto")
-        .unwrap_or(&profile.trace);
-    let graph = Projection::view(project_all(repository, &places, &profile, asked != "none")?);
+    let graph = Projection::view(parts.projections);
     let names = places.into_iter().map(|p| p.name).collect();
     let ground = Ground::new(&graph, &profile, repository, names)?;
     let (verdicts, trace) = verdicts(&ground, asked, project)?;

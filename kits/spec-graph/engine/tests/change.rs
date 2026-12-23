@@ -14,38 +14,15 @@
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use common::{Files, Unpacked, files};
+use common::{Changed, Files, files, scope, sorted, texts, unordered, unpacked};
 use serde_json::{Value as Json, json};
 use spec_graph_engine::project::Repository;
 use spec_graph_engine::rules::{
     Answer, Comparison, Decided, Dismissal, Finding, Gate, Location, Origin, Registry, Replacement,
     Scope, Settings, by_document, calibration, compare, shown_lines, threads,
 };
-
-fn texts(v: &Json) -> Vec<String> {
-    v.as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t.as_str().unwrap().to_owned())
-        .collect()
-}
-
-fn sorted(mut rows: Vec<Json>) -> Vec<Json> {
-    rows.sort_by_key(ToString::to_string);
-    rows
-}
-
-/// The documents with their findings, whatever their order.
-fn unordered(documents: &Json) -> Vec<Json> {
-    let documents = documents.as_array().unwrap().iter().cloned();
-    let each = documents.map(|mut d| {
-        d["findings"] = sorted(d["findings"].as_array().unwrap().clone()).into();
-        d
-    });
-    sorted(each.collect())
-}
 
 /// Checks a change against its recorded answer; `base` and `head` hold the
 /// files.
@@ -55,13 +32,7 @@ fn compared(
     own: &Decided,
     golden: &Json,
 ) -> Comparison {
-    let scope = match &golden["scope"] {
-        s if s.get("gears").is_some() => Scope::Gears(texts(&s["gears"])),
-        s => Scope::Documents {
-            project: s["project"].as_str().unwrap().to_owned(),
-            folder: s["documents"].as_str().unwrap().to_owned(),
-        },
-    };
+    let scope = scope(&golden["scope"]);
     let settings = Settings {
         decided: Some(own),
         ..Settings::default()
@@ -116,53 +87,20 @@ fn compared(
     change
 }
 
-/// The sample `golden/faults` with files of `golden/change.json` in their place.
-struct Changed {
-    faults: Unpacked,
-    files: BTreeMap<String, Option<String>>,
-}
-
-impl Repository for Changed {
-    fn revision(&self) -> &str {
-        self.faults.revision()
-    }
-    fn time(&self) -> &str {
-        self.faults.time()
-    }
-    fn files(&self) -> Vec<String> {
-        self.faults.files()
-    }
-    fn read(&self, path: &str) -> std::io::Result<Vec<u8>> {
-        match self.files.get(path) {
-            Some(Some(text)) => Ok(text.clone().into_bytes()),
-            Some(None) => Err(std::io::ErrorKind::NotFound.into()),
-            None => self.faults.read(path),
-        }
-    }
-}
-
-fn unpacked(root: &Path, commit: &Json) -> Unpacked {
-    Unpacked {
-        root: root.to_owned(),
-        revision: commit["revision"].as_str().unwrap().to_owned(),
-        files: texts(&commit["files"]),
-    }
-}
-
 #[test]
 fn a_change_brings_what_it_did_in_the_python_engine() {
     let golden: Json = serde_json::from_str(include_str!("golden/change.json")).unwrap();
     let case: Json = serde_json::from_str(include_str!("../golden/change.json")).unwrap();
-    let faults = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/golden/faults"));
+    let faults = common::faults();
     let head = Changed {
-        faults: unpacked(faults, &golden["head"]),
+        faults: unpacked(&faults, &golden["head"]),
         files: serde_json::from_value(case["files"].clone()).unwrap(),
     };
     let own = Decided {
         labels: serde_json::from_value(case["project"]["labels"].clone()).unwrap(),
         dismissed: serde_json::from_value(case["project"]["dismissed"].clone()).unwrap(),
     };
-    let change = compared(&unpacked(faults, &golden["base"]), &head, &own, &golden);
+    let change = compared(&unpacked(&faults, &golden["base"]), &head, &own, &golden);
     assert_eq!(json!(change.head.problems.len()), golden["problems"]);
 
     // the project's decisions are over the repository's, and each says whose it is

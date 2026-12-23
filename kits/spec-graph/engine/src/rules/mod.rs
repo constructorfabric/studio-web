@@ -27,7 +27,7 @@ pub use answers::{
     Anchor, DocumentFindings, Outside, Related, SpecFinding, Thread, Threads, by_document,
     shown_lines, threads,
 };
-pub use check::{Check, Comparison, Scope, Settings, check, compare};
+pub use check::{Check, Comparison, Scope, Settings, check, compare, graphs};
 pub use decided::{Answer, Decided, Dismissal, Label, Origin};
 pub use findings::{Finding, Gate, Location, Replacement, delta};
 pub use layers::Trace;

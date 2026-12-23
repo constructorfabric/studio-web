@@ -1,0 +1,491 @@
+{
+ "nodes": [
+  {
+   "node_key": "finding:both:1",
+   "type": "finding",
+   "name": "contradiction.value: both",
+   "payload": {
+    "scope": "findings:p/contradictions",
+    "gear": "pay",
+    "revision": "abc",
+    "rule": "contradiction.value",
+    "verdict": "FAIL",
+    "subject": "the subject of both",
+    "explanation": "why both",
+    "fingerprint": "both",
+    "gate": "advise",
+    "title": "Two passages disagree",
+    "source": "llm:some-model@1",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "node_key": "finding:both:2",
+   "type": "finding",
+   "name": "contradiction.value: both",
+   "payload": {
+    "scope": "findings:p",
+    "gear": "pay",
+    "revision": "abc",
+    "rule": "contradiction.value",
+    "verdict": "FAIL",
+    "subject": "the subject of both",
+    "explanation": "why both",
+    "fingerprint": "both",
+    "gate": "advise",
+    "title": "The repository's own copy",
+    "source": "llm:some-model@1",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "node_key": "finding:linked:1",
+   "type": "finding",
+   "name": "contradiction.value: linked",
+   "payload": {
+    "scope": "findings:p/contradictions",
+    "gear": "pay",
+    "revision": "abc",
+    "rule": "contradiction.value",
+    "verdict": "FAIL",
+    "subject": "the subject of linked",
+    "explanation": "why linked",
+    "fingerprint": "linked",
+    "gate": "block",
+    "title": "Two passages disagree",
+    "source": "llm:some-model@1",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "node_key": "finding:same:1",
+   "type": "finding",
+   "name": "contradiction.decision: same",
+   "payload": {
+    "scope": "findings:p/contradictions",
+    "gear": "pay",
+    "revision": "abc",
+    "rule": "contradiction.decision",
+    "verdict": "FAIL",
+    "subject": "the subject of same",
+    "explanation": "why same",
+    "fingerprint": "same",
+    "gate": "advise",
+    "title": "Two passages disagree",
+    "source": "manual check",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.decision",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "node_key": "finding:gone:1",
+   "type": "finding",
+   "name": "contradiction.value: gone",
+   "payload": {
+    "scope": "findings:p/contradictions",
+    "gear": "pay",
+    "revision": "abc",
+    "rule": "contradiction.value",
+    "verdict": "FAIL",
+    "subject": "the subject of gone",
+    "explanation": "why gone",
+    "fingerprint": "gone",
+    "gate": "advise",
+    "title": "Two passages disagree",
+    "source": "llm:some-model@1",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "node_key": "finding:bare:1",
+   "type": "finding",
+   "name": "contradiction.value: bare",
+   "payload": {
+    "scope": "findings:p/contradictions",
+    "gear": "pay",
+    "revision": "abc",
+    "rule": "contradiction.value",
+    "verdict": "FAIL",
+    "subject": "the subject of bare",
+    "explanation": "",
+    "fingerprint": "bare",
+    "gate": "advise",
+    "title": "",
+    "source": "llm:some-model@1",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "node_key": "finding:other:1",
+   "type": "finding",
+   "name": "contradiction.value: other",
+   "payload": {
+    "scope": "findings:pp/rules",
+    "gear": "pay",
+    "revision": "abc",
+    "rule": "contradiction.value",
+    "verdict": "FAIL",
+    "subject": "the subject of other",
+    "explanation": "why other",
+    "fingerprint": "other",
+    "gate": "advise",
+    "title": "Two passages disagree",
+    "source": "llm:some-model@1",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  }
+ ],
+ "edges": [
+  {
+   "type": "finding_cites",
+   "src_node_key": "finding:both:1",
+   "dst_node_key": "doc:gears/pay/docs/PRD.md",
+   "discriminator": "run:side_b",
+   "payload": {
+    "role": "side_b",
+    "path": "gears/pay/docs/PRD.md",
+    "lines": "9",
+    "quote": "so it says",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "finding_cites",
+   "src_node_key": "finding:both:1",
+   "dst_node_key": "doc:gears/pay/docs/ADR/0001-price.md",
+   "discriminator": "run:side_a",
+   "payload": {
+    "role": "side_a",
+    "path": "gears/pay/docs/ADR/0001-price.md",
+    "lines": "3-4",
+    "quote": "so it says",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "finding_cites",
+   "src_node_key": "finding:both:2",
+   "dst_node_key": "doc:gears/pay/docs/ADR/0001-price.md",
+   "discriminator": "run:side_a",
+   "payload": {
+    "role": "side_a",
+    "path": "gears/pay/docs/ADR/0001-price.md",
+    "lines": "3-4",
+    "quote": "so it says",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "finding_cites",
+   "src_node_key": "finding:both:2",
+   "dst_node_key": "sec:gears/pay/docs/PRD.md#refunding",
+   "discriminator": "run:side_b",
+   "payload": {
+    "role": "side_b",
+    "path": "gears/pay/docs/PRD.md",
+    "lines": "9-12",
+    "quote": "so it says",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "finding_cites",
+   "src_node_key": "finding:linked:1",
+   "dst_node_key": "doc:gears/pay/docs/DESIGN.md",
+   "discriminator": "run:side_a",
+   "payload": {
+    "role": "side_a",
+    "path": "gears/pay/docs/DESIGN.md",
+    "lines": "3",
+    "quote": "so it says",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "finding_cites",
+   "src_node_key": "finding:linked:1",
+   "dst_node_key": "doc:gears/pay/docs/PRD.md",
+   "discriminator": "run:side_b",
+   "payload": {
+    "role": "side_b",
+    "path": "gears/pay/docs/PRD.md",
+    "lines": "1-2",
+    "quote": "so it says",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "finding_cites",
+   "src_node_key": "finding:same:1",
+   "dst_node_key": "sec:gears/pay/docs/PRD.md#refunding",
+   "discriminator": "run:side_a",
+   "payload": {
+    "role": "side_a",
+    "path": "gears/pay/docs/PRD.md",
+    "lines": "9",
+    "quote": "so it says",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "finding_cites",
+   "src_node_key": "finding:same:1",
+   "dst_node_key": "doc:gears/pay/docs/PRD.md",
+   "discriminator": "run:side_b",
+   "payload": {
+    "role": "side_b",
+    "path": "gears/pay/docs/PRD.md",
+    "lines": "",
+    "quote": "so it says",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:contradiction.value",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "judged_realizes",
+   "src_node_key": "cpt-cf-pay-component-till",
+   "dst_node_key": "cpt-cf-pay-fr-refund",
+   "discriminator": "run",
+   "payload": {
+    "realized": "yes",
+    "quote": "the till pays it back",
+    "path": "gears/pay/docs/DESIGN.md",
+    "lines": "17",
+    "context": "graph",
+    "tier": "some-model",
+    "prompt": "1",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:judged_realizes",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "judged_realizes",
+   "src_node_key": "doc:gears/pay/docs/DESIGN.md",
+   "dst_node_key": "cpt-cf-pay-fr-report",
+   "discriminator": "run",
+   "payload": {
+    "realized": "no",
+    "quote": "",
+    "path": "gears/pay/docs/DESIGN.md",
+    "lines": "1",
+    "tier": "some-model",
+    "prompt": "1",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:judged_realizes",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "judged_built",
+   "src_node_key": "cpt-cf-pay-fr-take",
+   "dst_node_key": "doc:gears/pay/docs/DESIGN.md",
+   "discriminator": "run",
+   "payload": {
+    "built": "partial",
+    "done": true,
+    "quote": "half of it",
+    "path": "gears/pay/docs/DESIGN.md",
+    "lines": "9",
+    "tier": "some-model",
+    "prompt": "1",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:judged_built",
+     "model": "some-model"
+    }
+   }
+  },
+  {
+   "type": "judged_built",
+   "src_node_key": "cpt-cf-pay-fr-refund",
+   "dst_node_key": "doc:gears/pay/docs/DESIGN.md",
+   "discriminator": "run",
+   "payload": {
+    "built": "no",
+    "done": false,
+    "quote": "",
+    "path": "gears/pay/docs/DESIGN.md",
+    "lines": "10",
+    "tier": "some-model",
+    "prompt": "1",
+    "revision": "abc",
+    "provenance": {
+     "produced_by": {
+      "subject_id": "judge",
+      "subject_type": "automation"
+     },
+     "produced_at": "2026-12-23T10:30:00Z",
+     "method": "llm-judge:judged_built",
+     "model": "some-model"
+    }
+   }
+  }
+ ],
+ "ask": {
+  "keys": [
+   "cpt-cf-pay-fr-take",
+   "cpt-cf-pay-fr-refund",
+   "cpt-cf-pay-component-till",
+   "doc:gears/pay/docs/PRD.md",
+   "doc:gears/pay/docs/DESIGN.md",
+   "sec:gears/pay/docs/PRD.md#refunding",
+   "code:gears/pay/src/lib.rs",
+   "finding:both:2"
+  ],
+  "queries": [
+   "take",
+   "refund",
+   "PRD"
+  ],
+  "dismissed": [
+   "gone",
+   "b6e8c5a043428696"
+  ]
+ }
+}

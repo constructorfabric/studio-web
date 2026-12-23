@@ -1,10 +1,14 @@
 //! Repositories for the tests.
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+pub mod memory;
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value as Json;
 use spec_graph_engine::project::Repository;
+use spec_graph_engine::rules::Scope;
 
 /// Files on disk, with the commit the recorded answers name.
 pub struct Unpacked {
@@ -64,4 +68,74 @@ pub fn files(texts: &[(&str, &str)]) -> Files {
             .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
             .collect(),
     )
+}
+
+pub fn texts(v: &Json) -> Vec<String> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap().to_owned())
+        .collect()
+}
+
+pub fn sorted(mut rows: Vec<Json>) -> Vec<Json> {
+    rows.sort_by_key(ToString::to_string);
+    rows
+}
+
+/// The documents with their findings, whatever their order.
+pub fn unordered(documents: &Json) -> Vec<Json> {
+    let documents = documents.as_array().unwrap().iter().cloned();
+    let each = documents.map(|mut d| {
+        d["findings"] = sorted(d["findings"].as_array().unwrap().clone()).into();
+        d
+    });
+    sorted(each.collect())
+}
+
+pub fn scope(v: &Json) -> Scope {
+    if v.get("gears").is_some() {
+        return Scope::Gears(texts(&v["gears"]));
+    }
+    Scope::Documents {
+        project: v["project"].as_str().unwrap().to_owned(),
+        folder: v["documents"].as_str().unwrap().to_owned(),
+    }
+}
+
+pub fn faults() -> PathBuf {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/golden/faults").into()
+}
+
+/// The sample `golden/faults` with files of `golden/change.json` in their place.
+pub struct Changed {
+    pub faults: Unpacked,
+    pub files: BTreeMap<String, Option<String>>,
+}
+
+impl Repository for Changed {
+    fn revision(&self) -> &str {
+        self.faults.revision()
+    }
+    fn time(&self) -> &str {
+        self.faults.time()
+    }
+    fn files(&self) -> Vec<String> {
+        self.faults.files()
+    }
+    fn read(&self, path: &str) -> std::io::Result<Vec<u8>> {
+        match self.files.get(path) {
+            Some(Some(text)) => Ok(text.clone().into_bytes()),
+            Some(None) => Err(std::io::ErrorKind::NotFound.into()),
+            None => self.faults.read(path),
+        }
+    }
+}
+
+pub fn unpacked(root: &Path, commit: &Json) -> Unpacked {
+    Unpacked {
+        root: root.to_owned(),
+        revision: commit["revision"].as_str().unwrap().to_owned(),
+        files: texts(&commit["files"]),
+    }
 }
