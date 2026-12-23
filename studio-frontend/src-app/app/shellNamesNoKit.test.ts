@@ -235,7 +235,29 @@ function rustSources(dir: string): string[] {
 }
 
 /** A Rust file without its test module. */
-const withoutTests = (text: string): string => text.split(/#\[cfg\(test\)\]\s*mod /)[0];
+// A Rust file without its inline test modules (`#[cfg(test)] mod tests { … }`),
+// each cut by its braces so the code after it is still read; a test module's
+// declaration (`#[cfg(test)] #[path = "…"] mod x_tests;`) only names another
+// file and stays. Braces inside strings or comments are not told apart: a test
+// module is code, and an unbalanced one ends the file as before.
+const withoutTests = (text: string): string => {
+  const head = /#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod \w+\s*\{/g;
+  let out = "";
+  let from = 0;
+  for (let m = head.exec(text); m; m = head.exec(text)) {
+    out += text.slice(from, m.index);
+    let depth = 1;
+    let i = m.index + m[0].length;
+    while (i < text.length && depth > 0) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}") depth--;
+      i++;
+    }
+    from = i;
+    head.lastIndex = i;
+  }
+  return out + text.slice(from);
+};
 
 /** A Rust file read: its path, and its text without its test module. */
 interface RustFile {
@@ -264,10 +286,12 @@ function kitProviders(kitDir: string): string[] {
   const moduleFile = (path_: string[]): RustFile | undefined => {
     // `super::` and `self::` from a module at the crate's root, or a bare
     // module name, are the crate's own modules.
-    const segments = ["super", "self"].includes(path_[0]) || !["studio_kit_ports", "crate"].includes(path_[0]) ? ["crate", ...path_.filter((s) => s !== "super" && s !== "self")] : path_;
-    const [root, ...rest] = segments;
-    const base = root === "studio_kit_ports" ? portsSrc : root === "crate" ? kitSrc : undefined;
-    if (!base) return undefined;
+    const parts =
+      path_[0] === "studio_kit_ports" || path_[0] === "crate"
+        ? path_
+        : ["crate", ...path_.filter((s) => s !== "super" && s !== "self")];
+    const [root, ...rest] = parts;
+    const base = root === "studio_kit_ports" ? portsSrc : kitSrc;
     const rel = rest.length ? path.join(...rest) : "lib";
     const files = root === "studio_kit_ports" ? ports : own;
     return files.find((f) => f.file === `${path.join(base, rel)}.rs` || f.file === path.join(base, rel, "mod.rs"));

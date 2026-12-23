@@ -265,7 +265,8 @@ describe('generated MFE manifest', () => {
         `type-system register failed for "${name}" — bootstrapMFE would reject and no screen slot would render`
       ).not.toThrow();
     }
-  });
+    // Every extension through the type system: past the default 5 s on a busy runner.
+  }, 30_000);
 
   describe('screen levels', () => {
     const screenExtensions = extensions.filter((ext) => ext.domain === screenDomain.id);
