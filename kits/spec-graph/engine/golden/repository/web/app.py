@@ -1,0 +1,1 @@
+# `cpt-shop-fr-pay`

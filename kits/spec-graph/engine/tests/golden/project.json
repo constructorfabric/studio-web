@@ -1,0 +1,2879 @@
+{
+ "documents": {
+  "edges": [
+   [
+    "defined_in",
+    "cpt-shop-component-part",
+    "sec:docs/payments/deep/part.md#part",
+    null,
+    {
+     "line": 6,
+     "path": "docs/payments/deep/part.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-shop-fr-pay",
+    "sec:docs/payments/PRD.md#pay",
+    null,
+    {
+     "line": 5,
+     "path": "docs/payments/PRD.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:docs/payments/PRD.md",
+    "cpt-shop-fr-pay",
+    null,
+    {
+     "line": 5,
+     "path": "docs/payments/PRD.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:docs/payments/deep/part.md",
+    "cpt-shop-component-part",
+    null,
+    {
+     "line": 6,
+     "path": "docs/payments/deep/part.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:docs/README.md",
+    "sec:docs/README.md#docs",
+    null,
+    {
+     "line": 1,
+     "path": "docs/README.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:docs/adr/0001-shop.md",
+    "sec:docs/adr/0001-shop.md#shop",
+    null,
+    {
+     "line": 1,
+     "path": "docs/adr/0001-shop.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:docs/design/overall.md",
+    "sec:docs/design/overall.md#overall",
+    null,
+    {
+     "line": 1,
+     "path": "docs/design/overall.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:docs/payments/PRD.md",
+    "sec:docs/payments/PRD.md#pay",
+    null,
+    {
+     "line": 3,
+     "path": "docs/payments/PRD.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:docs/payments/PRD.md",
+    "sec:docs/payments/PRD.md#payments",
+    null,
+    {
+     "line": 1,
+     "path": "docs/payments/PRD.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:docs/payments/deep/part.md",
+    "sec:docs/payments/deep/part.md#part",
+    null,
+    {
+     "line": 4,
+     "path": "docs/payments/deep/part.md"
+    }
+   ],
+   [
+    "implemented_by",
+    "cpt-cf-billing-flow-pay",
+    "code:gears/billing/src/lib.rs",
+    "scope:L1",
+    {
+     "balanced": true,
+     "line_begin": 1,
+     "line_end": 1,
+     "marker": "scope",
+     "marker_kind": "flow",
+     "phase": 1
+    }
+   ],
+   [
+    "implemented_by",
+    "cpt-cf-billing-flow-pay#inst-ask",
+    "code:gears/billing/src/lib.rs",
+    "L3-5",
+    {
+     "balanced": true,
+     "line_begin": 3,
+     "line_end": 5,
+     "marker": "block",
+     "marker_kind": "block",
+     "phase": 1
+    }
+   ],
+   [
+    "links_to",
+    "sec:docs/README.md#docs",
+    "doc:docs/payments/PRD.md",
+    "L3:payments/PRD.md",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 3,
+     "line_text": "- [Payments](payments/PRD.md)",
+     "path": "docs/README.md",
+     "target": "payments/PRD.md",
+     "text": "Payments"
+    }
+   ],
+   [
+    "links_to",
+    "sec:docs/README.md#docs",
+    "path:",
+    "L4:../",
+    {
+     "anchor": "",
+     "exists": false,
+     "line": 4,
+     "line_text": "- [Root](../) and [here](#docs)",
+     "path": "docs/README.md",
+     "target": "../",
+     "text": "Root"
+    }
+   ],
+   [
+    "links_to",
+    "sec:docs/README.md#docs",
+    "sec:docs/README.md#docs",
+    "L4:#docs",
+    {
+     "anchor": "docs",
+     "exists": true,
+     "line": 4,
+     "line_text": "- [Root](../) and [here](#docs)",
+     "path": "docs/README.md",
+     "target": "#docs",
+     "text": "here"
+    }
+   ],
+   [
+    "links_to",
+    "sec:docs/adr/0001-shop.md#shop",
+    "doc:docs/payments/PRD.md",
+    "L3:/docs/payments/PRD.md",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 3,
+     "line_text": "[Payments](/docs/payments/PRD.md)",
+     "path": "docs/adr/0001-shop.md",
+     "target": "/docs/payments/PRD.md",
+     "text": "Payments"
+    }
+   ],
+   [
+    "links_to",
+    "sec:docs/design/overall.md#overall",
+    "doc:docs/payments/PRD.md",
+    "L3:../payments/PRD.md",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 3,
+     "line_text": "A design of [payments](../payments/PRD.md).",
+     "path": "docs/design/overall.md",
+     "target": "../payments/PRD.md",
+     "text": "payments"
+    }
+   ],
+   [
+    "mentions",
+    "code:gears/billing/src/lib.rs",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "lines": [
+      4
+     ],
+     "path": "gears/billing/src/lib.rs"
+    }
+   ],
+   [
+    "mentions",
+    "code:gears/billing/tests/pay.rs",
+    "cpt-cf-ledger-component-book",
+    null,
+    {
+     "lines": [
+      1,
+      2
+     ],
+     "path": "gears/billing/tests/pay.rs"
+    }
+   ],
+   [
+    "mentions",
+    "code:web/app.py",
+    "cpt-shop-fr-pay",
+    null,
+    {
+     "lines": [
+      1
+     ],
+     "path": "web/app.py"
+    }
+   ],
+   [
+    "realizes",
+    "cpt-shop-component-part",
+    "cpt-shop-fr-pay",
+    null,
+    {
+     "lines": [
+      8
+     ],
+     "path": "docs/payments/deep/part.md"
+    }
+   ],
+   [
+    "references",
+    "doc:docs/payments/deep/part.md",
+    "cpt-shop-fr-pay",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      8
+     ],
+     "path": "docs/payments/deep/part.md",
+     "task": false,
+     "via": "id"
+    }
+   ]
+  ],
+  "files": [
+   ".hidden/app.py",
+   "docs/README.md",
+   "docs/adr/0001-shop.md",
+   "docs/design/overall.md",
+   "docs/payments/PRD.md",
+   "docs/payments/deep/part.md",
+   "gears/billing/README.md",
+   "gears/billing/docs/ADR/0001-pricing.md",
+   "gears/billing/docs/ADR/0002-flat.md",
+   "gears/billing/docs/ADR/0003-steps.md",
+   "gears/billing/docs/ADR/0004-last.md",
+   "gears/billing/docs/DECOMPOSITION.md",
+   "gears/billing/docs/DESIGN.md",
+   "gears/billing/docs/PRD.md",
+   "gears/billing/docs/features/pay.md",
+   "gears/billing/docs/notes.md",
+   "gears/billing/src/lib.rs",
+   "gears/billing/src/plain.rs",
+   "gears/billing/tests/pay.rs",
+   "gears/ledger/docs/DESIGN.md",
+   "gears/ledger/docs/PRD.md",
+   "web/app.py"
+  ],
+  "nodes": {
+   "code:gears/billing/src/lib.rs": [
+    "code_file",
+    "gears/billing/src/lib.rs",
+    {
+     "crate": "gears",
+     "gear": "shop",
+     "path": "gears/billing/src/lib.rs",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "role": "src",
+     "scope": "gear:shop"
+    }
+   ],
+   "code:gears/billing/tests/pay.rs": [
+    "code_file",
+    "gears/billing/tests/pay.rs",
+    {
+     "crate": "gears",
+     "gear": "shop",
+     "path": "gears/billing/tests/pay.rs",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "role": "test",
+     "scope": "gear:shop"
+    }
+   ],
+   "code:web/app.py": [
+    "code_file",
+    "web/app.py",
+    {
+     "crate": "web",
+     "gear": "shop",
+     "path": "web/app.py",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "role": "other",
+     "scope": "gear:shop"
+    }
+   ],
+   "cpt-shop-component-part": [
+    "design_element",
+    "Part",
+    {
+     "cpt_id": "cpt-shop-component-part",
+     "done": false,
+     "gear": "shop",
+     "kind": "component",
+     "line": 6,
+     "path": "docs/payments/deep/part.md",
+     "quote": "**ID**: `cpt-shop-component-part`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "task": false,
+     "text": "For cpt-shop-fr-pay.",
+     "title": "Part"
+    }
+   ],
+   "cpt-shop-fr-pay": [
+    "requirement",
+    "Pay",
+    {
+     "cpt_id": "cpt-shop-fr-pay",
+     "done": false,
+     "gear": "shop",
+     "kind": "fr",
+     "line": 5,
+     "path": "docs/payments/PRD.md",
+     "quote": "**ID**: `cpt-shop-fr-pay`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "status": "in_force",
+     "task": false,
+     "title": "Pay"
+    }
+   ],
+   "doc:docs/README.md": [
+    "document",
+    "Docs",
+    {
+     "doc_kind": "OTHER",
+     "entry": true,
+     "gear": "shop",
+     "path": "docs/README.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "title": "Docs",
+     "unit": []
+    }
+   ],
+   "doc:docs/adr/0001-shop.md": [
+    "document",
+    "Shop",
+    {
+     "doc_kind": "ADR",
+     "entry": false,
+     "gear": "shop",
+     "path": "docs/adr/0001-shop.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "title": "Shop",
+     "unit": [
+      "docs/payments"
+     ]
+    }
+   ],
+   "doc:docs/design/overall.md": [
+    "document",
+    "Overall",
+    {
+     "doc_kind": "DESIGN",
+     "entry": false,
+     "gear": "shop",
+     "path": "docs/design/overall.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "title": "Overall",
+     "unit": [
+      "docs/payments"
+     ]
+    }
+   ],
+   "doc:docs/payments/PRD.md": [
+    "document",
+    "Payments",
+    {
+     "doc_kind": "PRD",
+     "entry": true,
+     "gear": "shop",
+     "path": "docs/payments/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "title": "Payments",
+     "unit": [
+      "docs/payments"
+     ]
+    }
+   ],
+   "doc:docs/payments/deep/part.md": [
+    "document",
+    "Part",
+    {
+     "declared_type": "design",
+     "doc_kind": "DESIGN",
+     "entry": false,
+     "gear": "shop",
+     "path": "docs/payments/deep/part.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "title": "Part",
+     "unit": [
+      "docs/payments"
+     ]
+    }
+   ],
+   "sec:docs/README.md#docs": [
+    "section",
+    "Docs",
+    {
+     "anchor": "docs",
+     "doc_kind": "OTHER",
+     "gear": "shop",
+     "level": 1,
+     "line": 1,
+     "path": "docs/README.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "text": "- [Payments](payments/PRD.md) - [Root](../) and [here](#docs)",
+     "title": "Docs"
+    }
+   ],
+   "sec:docs/adr/0001-shop.md#shop": [
+    "section",
+    "Shop",
+    {
+     "anchor": "shop",
+     "doc_kind": "ADR",
+     "gear": "shop",
+     "level": 1,
+     "line": 1,
+     "path": "docs/adr/0001-shop.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "text": "[Payments](/docs/payments/PRD.md)",
+     "title": "Shop"
+    }
+   ],
+   "sec:docs/design/overall.md#overall": [
+    "section",
+    "Overall",
+    {
+     "anchor": "overall",
+     "doc_kind": "DESIGN",
+     "gear": "shop",
+     "level": 1,
+     "line": 1,
+     "path": "docs/design/overall.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "text": "A design of [payments](../payments/PRD.md).",
+     "title": "Overall"
+    }
+   ],
+   "sec:docs/payments/PRD.md#pay": [
+    "section",
+    "Pay",
+    {
+     "anchor": "pay",
+     "doc_kind": "PRD",
+     "gear": "shop",
+     "level": 2,
+     "line": 3,
+     "path": "docs/payments/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "text": "**ID**: `cpt-shop-fr-pay`",
+     "title": "Pay"
+    }
+   ],
+   "sec:docs/payments/PRD.md#payments": [
+    "section",
+    "Payments",
+    {
+     "anchor": "payments",
+     "doc_kind": "PRD",
+     "gear": "shop",
+     "level": 1,
+     "line": 1,
+     "path": "docs/payments/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "title": "Payments"
+    }
+   ],
+   "sec:docs/payments/deep/part.md#part": [
+    "section",
+    "Part",
+    {
+     "anchor": "part",
+     "doc_kind": "DESIGN",
+     "gear": "shop",
+     "level": 1,
+     "line": 4,
+     "path": "docs/payments/deep/part.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:shop",
+     "text": "**ID**: `cpt-shop-component-part` For `cpt-shop-fr-pay`.",
+     "title": "Part"
+    }
+   ]
+  },
+  "places": [
+   [
+    "shop",
+    ".",
+    "docs"
+   ]
+  ],
+  "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+  "time": "2026-12-23T09:00:00Z",
+  "warnings": [
+   "gears/billing/src/lib.rs:2: scope marker on non-behavior id cpt-cf-billing-fr-real-cost"
+  ]
+ },
+ "gears": {
+  "edges": [
+   [
+    "addresses",
+    "cpt-cf-billing-adr-pricing",
+    "cpt-cf-billing-fr-later",
+    null,
+    {
+     "lines": [
+      23
+     ],
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "addresses",
+    "cpt-cf-billing-adr-pricing",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "lines": [
+      8
+     ],
+     "path": "gears/billing/docs/ADR/0001-pricing.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-actor-owner",
+    "sec:gears/billing/docs/PRD.md#actors",
+    null,
+    {
+     "line": 29,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-adr-pricing",
+    "sec:gears/billing/docs/ADR/0001-pricing.md#adr-0001-pricing",
+    null,
+    {
+     "line": 6,
+     "path": "gears/billing/docs/ADR/0001-pricing.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-component-pricer",
+    "sec:gears/billing/docs/DESIGN.md#1-pricer",
+    null,
+    {
+     "line": 8,
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-featstatus-pay",
+    "sec:gears/billing/docs/features/pay.md#pay",
+    null,
+    {
+     "line": 3,
+     "path": "gears/billing/docs/features/pay.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-feature-one",
+    "sec:gears/billing/docs/DECOMPOSITION.md#work",
+    null,
+    {
+     "line": 3,
+     "path": "gears/billing/docs/DECOMPOSITION.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-feature-two",
+    "sec:gears/billing/docs/DECOMPOSITION.md#work",
+    null,
+    {
+     "line": 7,
+     "path": "gears/billing/docs/DECOMPOSITION.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-flow-pay",
+    "sec:gears/billing/docs/features/pay.md#flow",
+    null,
+    {
+     "line": 9,
+     "path": "gears/billing/docs/features/pay.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-fr-later",
+    "sec:gears/billing/docs/PRD.md#fr-3-later",
+    null,
+    {
+     "line": 21,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-fr-old-way",
+    "sec:gears/billing/docs/PRD.md#fr-2-old-way-superseded",
+    null,
+    {
+     "line": 17,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-fr-real-cost",
+    "sec:gears/billing/docs/PRD.md#fr-1-real-cost",
+    null,
+    {
+     "line": 11,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-interface-api",
+    "sec:gears/billing/docs/PRD.md#actors",
+    null,
+    {
+     "line": 30,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-billing-interface-index",
+    "sec:gears/billing/docs/DESIGN.md#index",
+    null,
+    {
+     "line": 19,
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-ledger-component-book",
+    "sec:gears/ledger/docs/DESIGN.md#ledger-design",
+    null,
+    {
+     "line": 3,
+     "path": "gears/ledger/docs/DESIGN.md"
+    }
+   ],
+   [
+    "defined_in",
+    "cpt-cf-ledger-fr-books",
+    "sec:gears/ledger/docs/PRD.md#fr-1-books",
+    null,
+    {
+     "line": 5,
+     "path": "gears/ledger/docs/PRD.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/ADR/0001-pricing.md",
+    "cpt-cf-billing-adr-pricing",
+    null,
+    {
+     "line": 6,
+     "path": "gears/billing/docs/ADR/0001-pricing.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/DECOMPOSITION.md",
+    "cpt-cf-billing-feature-one",
+    null,
+    {
+     "line": 3,
+     "path": "gears/billing/docs/DECOMPOSITION.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/DECOMPOSITION.md",
+    "cpt-cf-billing-feature-two",
+    null,
+    {
+     "line": 7,
+     "path": "gears/billing/docs/DECOMPOSITION.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-component-pricer",
+    null,
+    {
+     "line": 8,
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-interface-index",
+    null,
+    {
+     "line": 19,
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/PRD.md",
+    "cpt-cf-billing-actor-owner",
+    null,
+    {
+     "line": 29,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/PRD.md",
+    "cpt-cf-billing-fr-later",
+    null,
+    {
+     "line": 21,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/PRD.md",
+    "cpt-cf-billing-fr-old-way",
+    null,
+    {
+     "line": 17,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/PRD.md",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "line": 11,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/PRD.md",
+    "cpt-cf-billing-fr-real-cost",
+    "dup:L25",
+    {
+     "line": 25,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/PRD.md",
+    "cpt-cf-billing-interface-api",
+    null,
+    {
+     "line": 30,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/features/pay.md",
+    "cpt-cf-billing-featstatus-pay",
+    null,
+    {
+     "line": 3,
+     "path": "gears/billing/docs/features/pay.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/features/pay.md",
+    "cpt-cf-billing-flow-pay",
+    null,
+    {
+     "line": 9,
+     "path": "gears/billing/docs/features/pay.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/features/pay.md",
+    "cpt-cf-billing-flow-pay#inst-ask",
+    null,
+    {
+     "line": 11,
+     "path": "gears/billing/docs/features/pay.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/billing/docs/features/pay.md",
+    "cpt-cf-billing-flow-pay#inst-pay",
+    null,
+    {
+     "line": 12,
+     "path": "gears/billing/docs/features/pay.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/ledger/docs/DESIGN.md",
+    "cpt-cf-ledger-component-book",
+    null,
+    {
+     "line": 3,
+     "path": "gears/ledger/docs/DESIGN.md"
+    }
+   ],
+   [
+    "defines",
+    "doc:gears/ledger/docs/PRD.md",
+    "cpt-cf-ledger-fr-books",
+    null,
+    {
+     "line": 5,
+     "path": "gears/ledger/docs/PRD.md"
+    }
+   ],
+   [
+    "depends_on",
+    "cpt-cf-billing-feature-one",
+    "cpt-cf-billing-feature-two",
+    null,
+    {
+     "lines": [
+      5
+     ],
+     "path": "gears/billing/docs/DECOMPOSITION.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/README.md",
+    "sec:gears/billing/README.md#billing",
+    null,
+    {
+     "line": 1,
+     "path": "gears/billing/README.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/ADR/0001-pricing.md",
+    "sec:gears/billing/docs/ADR/0001-pricing.md#adr-0001-pricing",
+    null,
+    {
+     "line": 4,
+     "path": "gears/billing/docs/ADR/0001-pricing.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/ADR/0002-flat.md",
+    "sec:gears/billing/docs/ADR/0002-flat.md#adr-0002-flat",
+    null,
+    {
+     "line": 4,
+     "path": "gears/billing/docs/ADR/0002-flat.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/ADR/0003-steps.md",
+    "sec:gears/billing/docs/ADR/0003-steps.md#adr-0003-steps",
+    null,
+    {
+     "line": 5,
+     "path": "gears/billing/docs/ADR/0003-steps.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/ADR/0004-last.md",
+    "sec:gears/billing/docs/ADR/0004-last.md#adr-0004-last",
+    null,
+    {
+     "line": 1,
+     "path": "gears/billing/docs/ADR/0004-last.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/DECOMPOSITION.md",
+    "sec:gears/billing/docs/DECOMPOSITION.md#work",
+    null,
+    {
+     "line": 1,
+     "path": "gears/billing/docs/DECOMPOSITION.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/DESIGN.md",
+    "sec:gears/billing/docs/DESIGN.md#1-pricer",
+    null,
+    {
+     "line": 6,
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/DESIGN.md",
+    "sec:gears/billing/docs/DESIGN.md#12-billing-design",
+    null,
+    {
+     "line": 1,
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/DESIGN.md",
+    "sec:gears/billing/docs/DESIGN.md#index",
+    null,
+    {
+     "line": 17,
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/PRD.md",
+    "sec:gears/billing/docs/PRD.md#actors",
+    null,
+    {
+     "line": 27,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/PRD.md",
+    "sec:gears/billing/docs/PRD.md#billing-prd",
+    null,
+    {
+     "line": 5,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/PRD.md",
+    "sec:gears/billing/docs/PRD.md#fr-1-real-cost",
+    null,
+    {
+     "line": 9,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/PRD.md",
+    "sec:gears/billing/docs/PRD.md#fr-2-old-way-superseded",
+    null,
+    {
+     "line": 15,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/PRD.md",
+    "sec:gears/billing/docs/PRD.md#fr-3-later",
+    null,
+    {
+     "line": 19,
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/features/pay.md",
+    "sec:gears/billing/docs/features/pay.md#flow",
+    null,
+    {
+     "line": 7,
+     "path": "gears/billing/docs/features/pay.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/features/pay.md",
+    "sec:gears/billing/docs/features/pay.md#pay",
+    null,
+    {
+     "line": 1,
+     "path": "gears/billing/docs/features/pay.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/billing/docs/notes.md",
+    "sec:gears/billing/docs/notes.md#notes",
+    null,
+    {
+     "line": 1,
+     "path": "gears/billing/docs/notes.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/ledger/docs/DESIGN.md",
+    "sec:gears/ledger/docs/DESIGN.md#ledger-design",
+    null,
+    {
+     "line": 1,
+     "path": "gears/ledger/docs/DESIGN.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/ledger/docs/PRD.md",
+    "sec:gears/ledger/docs/PRD.md#fr-1-books",
+    null,
+    {
+     "line": 3,
+     "path": "gears/ledger/docs/PRD.md"
+    }
+   ],
+   [
+    "has_section",
+    "doc:gears/ledger/docs/PRD.md",
+    "sec:gears/ledger/docs/PRD.md#ledger-prd",
+    null,
+    {
+     "line": 1,
+     "path": "gears/ledger/docs/PRD.md"
+    }
+   ],
+   [
+    "has_step",
+    "cpt-cf-billing-flow-pay",
+    "cpt-cf-billing-flow-pay#inst-ask",
+    null,
+    {
+     "order": 1
+    }
+   ],
+   [
+    "has_step",
+    "cpt-cf-billing-flow-pay",
+    "cpt-cf-billing-flow-pay#inst-pay",
+    null,
+    {
+     "order": 2
+    }
+   ],
+   [
+    "implemented_by",
+    "cpt-cf-billing-flow-pay",
+    "code:gears/billing/src/lib.rs",
+    "scope:L1",
+    {
+     "balanced": true,
+     "line_begin": 1,
+     "line_end": 1,
+     "marker": "scope",
+     "marker_kind": "flow",
+     "phase": 1
+    }
+   ],
+   [
+    "implemented_by",
+    "cpt-cf-billing-flow-pay#inst-ask",
+    "code:gears/billing/src/lib.rs",
+    "L3-5",
+    {
+     "balanced": true,
+     "line_begin": 3,
+     "line_end": 5,
+     "marker": "block",
+     "marker_kind": "block",
+     "phase": 1
+    }
+   ],
+   [
+    "involves",
+    "cpt-cf-billing-fr-real-cost",
+    "cpt-cf-billing-actor-owner",
+    null,
+    {
+     "lines": [
+      13
+     ],
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/README.md#billing",
+    "doc:gears/billing/docs/PRD.md",
+    "L3:docs/PRD.md",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 3,
+     "line_text": "Start at [the PRD](docs/PRD.md); [site](https://example.com), [code](src/lib.rs).",
+     "path": "gears/billing/README.md",
+     "target": "docs/PRD.md",
+     "text": "the PRD"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/docs/ADR/0002-flat.md#adr-0002-flat",
+    "doc:gears/billing/docs/ADR/0001-pricing.md",
+    "L6:./0001-pricing.md",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 6,
+     "line_text": "- **Supersedes**: [ADR-0001](./0001-pricing.md)",
+     "path": "gears/billing/docs/ADR/0002-flat.md",
+     "target": "./0001-pricing.md",
+     "text": "ADR-0001"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/docs/ADR/0004-last.md#adr-0004-last",
+    "doc:gears/billing/docs/ADR/0001-pricing.md",
+    "L3:0001-pricing.md",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 3,
+     "line_text": "> **Superseded by [ADR-0001](0001-pricing.md)**, says a mistaken banner.",
+     "path": "gears/billing/docs/ADR/0004-last.md",
+     "target": "0001-pricing.md",
+     "text": "ADR-0001"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/docs/DESIGN.md#12-billing-design",
+    "doc:gears/billing/docs/gone.md",
+    "L3:./gone.md",
+    {
+     "anchor": "",
+     "exists": false,
+     "line": 3,
+     "line_text": "See [PRD](./PRD.md#fr-1-real-cost), [code](../src/lib.rs), [folder](../src/), [gone](./gone.md),",
+     "path": "gears/billing/docs/DESIGN.md",
+     "target": "./gone.md",
+     "text": "gone"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/docs/DESIGN.md#12-billing-design",
+    "path:gears/billing/docs/nothing.png",
+    "L4:./nothing.png",
+    {
+     "anchor": "",
+     "exists": false,
+     "line": 4,
+     "line_text": "[nothing](./nothing.png), `PRD.md` and `gears/ledger/docs/PRD.md`.",
+     "path": "gears/billing/docs/DESIGN.md",
+     "target": "./nothing.png",
+     "text": "nothing"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/docs/DESIGN.md#12-billing-design",
+    "path:gears/billing/src",
+    "L3:../src/",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 3,
+     "line_text": "See [PRD](./PRD.md#fr-1-real-cost), [code](../src/lib.rs), [folder](../src/), [gone](./gone.md),",
+     "path": "gears/billing/docs/DESIGN.md",
+     "target": "../src/",
+     "text": "folder"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/docs/DESIGN.md#12-billing-design",
+    "path:gears/billing/src/lib.rs",
+    "L3:../src/lib.rs",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 3,
+     "line_text": "See [PRD](./PRD.md#fr-1-real-cost), [code](../src/lib.rs), [folder](../src/), [gone](./gone.md),",
+     "path": "gears/billing/docs/DESIGN.md",
+     "target": "../src/lib.rs",
+     "text": "code"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/docs/DESIGN.md#12-billing-design",
+    "sec:gears/billing/docs/PRD.md#fr-1-real-cost",
+    "L3:./PRD.md#fr-1-real-cost",
+    {
+     "anchor": "fr-1-real-cost",
+     "exists": true,
+     "line": 3,
+     "line_text": "See [PRD](./PRD.md#fr-1-real-cost), [code](../src/lib.rs), [folder](../src/), [gone](./gone.md),",
+     "path": "gears/billing/docs/DESIGN.md",
+     "target": "./PRD.md#fr-1-real-cost",
+     "text": "PRD"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/docs/PRD.md#actors",
+    "doc:gears/billing/docs/DESIGN.md",
+    "L32:DESIGN.md",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 32,
+     "line_text": "**ID**: [`cpt-cf-billing-fr-linked`](DESIGN.md)",
+     "path": "gears/billing/docs/PRD.md",
+     "target": "DESIGN.md",
+     "text": "                          "
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/billing/docs/notes.md#notes",
+    "doc:gears/billing/docs/PRD.md",
+    "L3:PRD.md",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 3,
+     "line_text": "FR-1 here is only [a link](PRD.md).",
+     "path": "gears/billing/docs/notes.md",
+     "target": "PRD.md",
+     "text": "a link"
+    }
+   ],
+   [
+    "links_to",
+    "sec:gears/ledger/docs/DESIGN.md#ledger-design",
+    "doc:gears/billing/docs/PRD.md",
+    "L5:../../billing/docs/PRD.md",
+    {
+     "anchor": "",
+     "exists": true,
+     "line": 5,
+     "line_text": "For `cpt-cf-billing-fr-real-cost`, FR-1; see [billing](../../billing/docs/PRD.md).",
+     "path": "gears/ledger/docs/DESIGN.md",
+     "target": "../../billing/docs/PRD.md",
+     "text": "billing"
+    }
+   ],
+   [
+    "materialized_by",
+    "cpt-cf-billing-adr-pricing",
+    "cpt-cf-billing-component-pricer",
+    null,
+    {
+     "lines": [
+      8
+     ],
+     "path": "gears/billing/docs/ADR/0001-pricing.md"
+    }
+   ],
+   [
+    "mentions",
+    "code:gears/billing/src/lib.rs",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "lines": [
+      4
+     ],
+     "path": "gears/billing/src/lib.rs"
+    }
+   ],
+   [
+    "mentions",
+    "code:gears/billing/tests/pay.rs",
+    "cpt-cf-ledger-component-book",
+    null,
+    {
+     "lines": [
+      1,
+      2
+     ],
+     "path": "gears/billing/tests/pay.rs"
+    }
+   ],
+   [
+    "names_document",
+    "sec:gears/billing/docs/DESIGN.md#12-billing-design",
+    "doc:gears/billing/docs/PRD.md",
+    "L4:PRD.md",
+    {
+     "line": 4,
+     "line_text": "[nothing](./nothing.png), `PRD.md` and `gears/ledger/docs/PRD.md`.",
+     "path": "gears/billing/docs/DESIGN.md",
+     "text": "PRD.md"
+    }
+   ],
+   [
+    "realizes",
+    "cpt-cf-billing-component-pricer",
+    "cpt-cf-billing-fr-later",
+    null,
+    {
+     "lines": [
+      10
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "realizes",
+    "cpt-cf-billing-component-pricer",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "lines": [
+      15
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "realizes",
+    "cpt-cf-billing-component-pricer",
+    "cpt-cf-billing-fr-real-cost",
+    "alias:L10",
+    {
+     "lines": [
+      10
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "realizes",
+    "cpt-cf-ledger-component-book",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "lines": [
+      13
+     ],
+     "path": "gears/billing/docs/PRD.md"
+    }
+   ],
+   [
+    "realizes",
+    "cpt-cf-ledger-component-book",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "lines": [
+      5
+     ],
+     "path": "gears/ledger/docs/DESIGN.md"
+    }
+   ],
+   [
+    "realizes",
+    "cpt-cf-ledger-component-book",
+    "cpt-cf-ledger-fr-books",
+    "alias:L5",
+    {
+     "lines": [
+      5
+     ],
+     "path": "gears/ledger/docs/DESIGN.md"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/ADR/0001-pricing.md",
+    "cpt-cf-billing-component-pricer",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      8
+     ],
+     "path": "gears/billing/docs/ADR/0001-pricing.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/ADR/0001-pricing.md",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      8
+     ],
+     "path": "gears/billing/docs/ADR/0001-pricing.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DECOMPOSITION.md",
+    "cpt-cf-billing-feature-one",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      9
+     ],
+     "path": "gears/billing/docs/DECOMPOSITION.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DECOMPOSITION.md",
+    "cpt-cf-billing-feature-two",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      5
+     ],
+     "path": "gears/billing/docs/DECOMPOSITION.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-component-pricer",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      14,
+      15
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-fr-a",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      21
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-fr-b",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      21
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-fr-c",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      21
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-fr-d",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      21
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-fr-e",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      22
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-fr-f",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      22
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-fr-later",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      10
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      15,
+      22
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-fr-real-cost",
+    "alias:L10",
+    {
+     "checked": false,
+     "lines": [
+      10
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "label"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/DESIGN.md",
+    "cpt-cf-billing-nfr-real-fast",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      22
+     ],
+     "path": "gears/billing/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/PRD.md",
+    "cpt-cf-billing-actor-owner",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      13
+     ],
+     "path": "gears/billing/docs/PRD.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/PRD.md",
+    "cpt-cf-billing-adr-pricing",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      23
+     ],
+     "path": "gears/billing/docs/PRD.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/billing/docs/PRD.md",
+    "cpt-cf-ledger-component-book",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      13
+     ],
+     "path": "gears/billing/docs/PRD.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/ledger/docs/DESIGN.md",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "checked": false,
+     "lines": [
+      5
+     ],
+     "path": "gears/ledger/docs/DESIGN.md",
+     "task": false,
+     "via": "id"
+    }
+   ],
+   [
+    "references",
+    "doc:gears/ledger/docs/DESIGN.md",
+    "cpt-cf-ledger-fr-books",
+    "alias:L5",
+    {
+     "checked": false,
+     "lines": [
+      5
+     ],
+     "path": "gears/ledger/docs/DESIGN.md",
+     "task": false,
+     "via": "label"
+    }
+   ],
+   [
+    "relates_to",
+    "cpt-cf-billing-feature-two",
+    "cpt-cf-billing-feature-one",
+    null,
+    {
+     "context": "work_item->work_item",
+     "lines": [
+      9
+     ],
+     "path": "gears/billing/docs/DECOMPOSITION.md"
+    }
+   ],
+   [
+    "relates_to",
+    "cpt-cf-billing-interface-index",
+    "cpt-cf-billing-fr-a",
+    null,
+    {
+     "context": "hub:design_element->requirement",
+     "lines": [
+      21
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "relates_to",
+    "cpt-cf-billing-interface-index",
+    "cpt-cf-billing-fr-b",
+    null,
+    {
+     "context": "hub:design_element->requirement",
+     "lines": [
+      21
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "relates_to",
+    "cpt-cf-billing-interface-index",
+    "cpt-cf-billing-fr-c",
+    null,
+    {
+     "context": "hub:design_element->requirement",
+     "lines": [
+      21
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "relates_to",
+    "cpt-cf-billing-interface-index",
+    "cpt-cf-billing-fr-d",
+    null,
+    {
+     "context": "hub:design_element->requirement",
+     "lines": [
+      21
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "relates_to",
+    "cpt-cf-billing-interface-index",
+    "cpt-cf-billing-fr-e",
+    null,
+    {
+     "context": "hub:design_element->requirement",
+     "lines": [
+      22
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "relates_to",
+    "cpt-cf-billing-interface-index",
+    "cpt-cf-billing-fr-f",
+    null,
+    {
+     "context": "hub:design_element->requirement",
+     "lines": [
+      22
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "relates_to",
+    "cpt-cf-billing-interface-index",
+    "cpt-cf-billing-fr-real-cost",
+    null,
+    {
+     "context": "hub:design_element->requirement",
+     "lines": [
+      22
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "relates_to",
+    "cpt-cf-billing-interface-index",
+    "cpt-cf-billing-nfr-real-fast",
+    null,
+    {
+     "context": "hub:design_element->requirement",
+     "lines": [
+      22
+     ],
+     "path": "gears/billing/docs/DESIGN.md"
+    }
+   ],
+   [
+    "specifies",
+    "cpt-cf-billing-featstatus-pay",
+    "cpt-cf-billing-flow-pay",
+    null,
+    {
+     "line": 9,
+     "path": "gears/billing/docs/features/pay.md"
+    }
+   ],
+   [
+    "supersedes",
+    "doc:gears/billing/docs/ADR/0001-pricing.md",
+    "doc:gears/billing/docs/ADR/0004-last.md",
+    "whole",
+    {
+     "how": "banner",
+     "line": 3,
+     "path": "gears/billing/docs/ADR/0004-last.md",
+     "quote": "> **Superseded by [ADR-0001](0001-pricing.md)**, says a mistaken banner.",
+     "scope": "whole"
+    }
+   ],
+   [
+    "supersedes",
+    "doc:gears/billing/docs/ADR/0002-flat.md",
+    "doc:gears/billing/docs/ADR/0001-pricing.md",
+    "whole",
+    {
+     "how": "supersedes-field",
+     "line": 6,
+     "path": "gears/billing/docs/ADR/0002-flat.md",
+     "quote": "- **Supersedes**: [ADR-0001](./0001-pricing.md)",
+     "scope": "whole"
+    }
+   ],
+   [
+    "supersedes",
+    "doc:gears/billing/docs/ADR/0003-steps.md",
+    "doc:gears/billing/docs/ADR/0002-flat.md",
+    "whole",
+    {
+     "how": "front-matter",
+     "line": 2,
+     "path": "gears/billing/docs/ADR/0002-flat.md",
+     "quote": "status: superseded by ADR-0003",
+     "scope": "whole"
+    }
+   ],
+   [
+    "supersedes",
+    "doc:gears/billing/docs/ADR/0004-last.md",
+    "doc:gears/billing/docs/ADR/0002-flat.md",
+    "partial",
+    {
+     "how": "banner",
+     "line": 7,
+     "path": "gears/billing/docs/ADR/0002-flat.md",
+     "quote": "- One point is superseded by ADR-0004.",
+     "scope": "partial"
+    }
+   ],
+   [
+    "supersedes",
+    "doc:gears/billing/docs/ADR/0004-last.md",
+    "doc:gears/billing/docs/ADR/0003-steps.md",
+    "partial",
+    {
+     "how": "sentence",
+     "line": 5,
+     "path": "gears/billing/docs/ADR/0004-last.md",
+     "quote": "ADR-0003 is superseded. It also supersedes its \"rounding\" driver, ADR-0002, in part.",
+     "scope": "partial"
+    }
+   ],
+   [
+    "supersedes",
+    "doc:gears/billing/docs/ADR/0004-last.md",
+    "doc:gears/billing/docs/ADR/0003-steps.md",
+    "whole",
+    {
+     "how": "front-matter",
+     "line": 2,
+     "path": "gears/billing/docs/ADR/0003-steps.md",
+     "quote": "status: Accepted; superseded_by: [ADR-0004](0004-last.md)",
+     "scope": "whole"
+    }
+   ]
+  ],
+  "files": [
+   ".hidden/app.py",
+   "docs/README.md",
+   "docs/adr/0001-shop.md",
+   "docs/design/overall.md",
+   "docs/payments/PRD.md",
+   "docs/payments/deep/part.md",
+   "gears/billing/README.md",
+   "gears/billing/docs/ADR/0001-pricing.md",
+   "gears/billing/docs/ADR/0002-flat.md",
+   "gears/billing/docs/ADR/0003-steps.md",
+   "gears/billing/docs/ADR/0004-last.md",
+   "gears/billing/docs/DECOMPOSITION.md",
+   "gears/billing/docs/DESIGN.md",
+   "gears/billing/docs/PRD.md",
+   "gears/billing/docs/features/pay.md",
+   "gears/billing/docs/notes.md",
+   "gears/billing/src/lib.rs",
+   "gears/billing/src/plain.rs",
+   "gears/billing/tests/pay.rs",
+   "gears/ledger/docs/DESIGN.md",
+   "gears/ledger/docs/PRD.md",
+   "web/app.py"
+  ],
+  "nodes": {
+   "code:gears/billing/src/lib.rs": [
+    "code_file",
+    "src/lib.rs",
+    {
+     "crate": "src",
+     "gear": "billing",
+     "path": "gears/billing/src/lib.rs",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "role": "src",
+     "scope": "gear:billing"
+    }
+   ],
+   "code:gears/billing/tests/pay.rs": [
+    "code_file",
+    "tests/pay.rs",
+    {
+     "crate": "tests",
+     "gear": "billing",
+     "path": "gears/billing/tests/pay.rs",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "role": "test",
+     "scope": "gear:billing"
+    }
+   ],
+   "cpt-cf-billing-actor-owner": [
+    "actor",
+    "Actors",
+    {
+     "cpt_id": "cpt-cf-billing-actor-owner",
+     "done": false,
+     "gear": "billing",
+     "kind": "actor",
+     "line": 29,
+     "path": "gears/billing/docs/PRD.md",
+     "quote": "**ID**: `cpt-cf-billing-actor-owner`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "task": false,
+     "title": "Actors"
+    }
+   ],
+   "cpt-cf-billing-adr-pricing": [
+    "decision",
+    "ADR-0001 Pricing",
+    {
+     "cpt_id": "cpt-cf-billing-adr-pricing",
+     "done": false,
+     "gear": "billing",
+     "kind": "adr",
+     "line": 6,
+     "path": "gears/billing/docs/ADR/0001-pricing.md",
+     "quote": "**ID**: `cpt-cf-billing-adr-pricing`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "status": "Accepted",
+     "task": false,
+     "text": "Shapes cpt-cf-billing-component-pricer for cpt-cf-billing-fr-real-cost.",
+     "title": "ADR-0001 Pricing"
+    }
+   ],
+   "cpt-cf-billing-component-pricer": [
+    "design_element",
+    "1. Pricer",
+    {
+     "cpt_id": "cpt-cf-billing-component-pricer",
+     "done": false,
+     "gear": "billing",
+     "kind": "component",
+     "line": 8,
+     "path": "gears/billing/docs/DESIGN.md",
+     "quote": "**ID**: `cpt-cf-billing-component-pricer`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "task": false,
+     "text": "Answers FR-1 and cpt-cf-billing-fr-later. | Requirement | Element | |---|---| | FR-3 | cpt-cf-billing-component-pricer | | cpt-cf-billing-fr-real-cost | cpt-cf-billing-component-pricer |",
+     "title": "1. Pricer"
+    }
+   ],
+   "cpt-cf-billing-featstatus-pay": [
+    "work_item",
+    "Pay",
+    {
+     "cpt_id": "cpt-cf-billing-featstatus-pay",
+     "done": false,
+     "gear": "billing",
+     "kind": "featstatus",
+     "line": 3,
+     "path": "gears/billing/docs/features/pay.md",
+     "quote": "**ID**: `cpt-cf-billing-featstatus-pay`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "task": false,
+     "text": "Covers FR-1. ## Flow",
+     "title": "Pay"
+    }
+   ],
+   "cpt-cf-billing-feature-one": [
+    "work_item",
+    "Work",
+    {
+     "cpt_id": "cpt-cf-billing-feature-one",
+     "done": false,
+     "gear": "billing",
+     "kind": "feature",
+     "line": 3,
+     "path": "gears/billing/docs/DECOMPOSITION.md",
+     "quote": "- [ ] **ID**: `cpt-cf-billing-feature-one`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "task": true,
+     "text": "- Depends On: cpt-cf-billing-feature-two",
+     "title": "Work"
+    }
+   ],
+   "cpt-cf-billing-feature-two": [
+    "work_item",
+    "Work",
+    {
+     "cpt_id": "cpt-cf-billing-feature-two",
+     "done": false,
+     "gear": "billing",
+     "kind": "feature",
+     "line": 7,
+     "path": "gears/billing/docs/DECOMPOSITION.md",
+     "quote": "- [ ] **ID**: `cpt-cf-billing-feature-two`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "task": true,
+     "text": "- cpt-cf-billing-feature-one",
+     "title": "Work"
+    }
+   ],
+   "cpt-cf-billing-flow-pay": [
+    "behavior",
+    "Flow",
+    {
+     "cpt_id": "cpt-cf-billing-flow-pay",
+     "done": true,
+     "gear": "billing",
+     "kind": "flow",
+     "line": 9,
+     "path": "gears/billing/docs/features/pay.md",
+     "quote": "- [x] **ID**: `cpt-cf-billing-flow-pay`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "task": true,
+     "text": "1. - p1 - Ask the price - inst-ask 2. - p2 - Pay - inst-pay 2. - p2 - Pay again - inst-pay",
+     "title": "Flow"
+    }
+   ],
+   "cpt-cf-billing-flow-pay#inst-ask": [
+    "step",
+    "Ask the price",
+    {
+     "done": true,
+     "gear": "billing",
+     "inst": "ask",
+     "line": 11,
+     "order": 1,
+     "parent_id": "cpt-cf-billing-flow-pay",
+     "path": "gears/billing/docs/features/pay.md",
+     "phase": 1,
+     "quote": "1. [x] - `p1` - Ask the price - `inst-ask`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "Ask the price"
+    }
+   ],
+   "cpt-cf-billing-flow-pay#inst-pay": [
+    "step",
+    "Pay",
+    {
+     "done": false,
+     "gear": "billing",
+     "inst": "pay",
+     "line": 12,
+     "order": 2,
+     "parent_id": "cpt-cf-billing-flow-pay",
+     "path": "gears/billing/docs/features/pay.md",
+     "phase": 2,
+     "quote": "2. [ ] - `p2` - Pay - `inst-pay`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "Pay"
+    }
+   ],
+   "cpt-cf-billing-fr-later": [
+    "requirement",
+    "FR-3 Later",
+    {
+     "cpt_id": "cpt-cf-billing-fr-later",
+     "done": false,
+     "gear": "billing",
+     "kind": "fr",
+     "line": 21,
+     "path": "gears/billing/docs/PRD.md",
+     "quote": "**ID**: `cpt-cf-billing-fr-later`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "status": "deferred",
+     "status_word": "deferred",
+     "task": false,
+     "text": "> Deferred: next year. See cpt-cf-billing-adr-pricing.",
+     "title": "FR-3 Later"
+    }
+   ],
+   "cpt-cf-billing-fr-old-way": [
+    "requirement",
+    "FR-2 Old way (superseded)",
+    {
+     "cpt_id": "cpt-cf-billing-fr-old-way",
+     "done": false,
+     "gear": "billing",
+     "kind": "fr",
+     "label": "FR-2",
+     "line": 17,
+     "path": "gears/billing/docs/PRD.md",
+     "quote": "- [ ] **ID**: `cpt-cf-billing-fr-old-way`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "status": "withdrawn",
+     "status_word": "superseded",
+     "task": true,
+     "title": "FR-2 Old way (superseded)"
+    }
+   ],
+   "cpt-cf-billing-fr-real-cost": [
+    "requirement",
+    "FR-1 Real cost",
+    {
+     "cpt_id": "cpt-cf-billing-fr-real-cost",
+     "done": true,
+     "gear": "billing",
+     "kind": "fr",
+     "label": "FR-1",
+     "line": 11,
+     "path": "gears/billing/docs/PRD.md",
+     "priority": "p1",
+     "quote": "- [x] `p1` - **ID**: `cpt-cf-billing-fr-real-cost`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "status": "in_force",
+     "task": true,
+     "text": "For cpt-cf-billing-actor-owner, by cpt-cf-ledger-component-book.",
+     "title": "FR-1 Real cost"
+    }
+   ],
+   "cpt-cf-billing-interface-api": [
+    "requirement",
+    "Actors",
+    {
+     "cpt_id": "cpt-cf-billing-interface-api",
+     "done": false,
+     "gear": "billing",
+     "kind": "interface",
+     "line": 30,
+     "path": "gears/billing/docs/PRD.md",
+     "quote": "**ID**: `cpt-cf-billing-interface-api`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "status": "in_force",
+     "task": false,
+     "title": "Actors"
+    }
+   ],
+   "cpt-cf-billing-interface-index": [
+    "design_element",
+    "Index",
+    {
+     "cpt_id": "cpt-cf-billing-interface-index",
+     "done": false,
+     "gear": "billing",
+     "kind": "interface",
+     "line": 19,
+     "path": "gears/billing/docs/DESIGN.md",
+     "quote": "**ID**: `cpt-cf-billing-interface-index`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "task": false,
+     "text": "cpt-cf-billing-fr-a, cpt-cf-billing-fr-b, cpt-cf-billing-fr-c, cpt-cf-billing-fr-d, cpt-cf-billing-fr-e, cpt-cf-billing-fr-f, cpt-cf-billing-fr-real-cost, cpt-cf-billing-nfr-real-fast. <a id=\"named\"></a>",
+     "title": "Index"
+    }
+   ],
+   "cpt-cf-ledger-component-book": [
+    "design_element",
+    "Ledger design",
+    {
+     "cpt_id": "cpt-cf-ledger-component-book",
+     "done": false,
+     "gear": "ledger",
+     "kind": "component",
+     "line": 3,
+     "path": "gears/ledger/docs/DESIGN.md",
+     "quote": "**ID**: `cpt-cf-ledger-component-book`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:ledger",
+     "task": false,
+     "text": "For cpt-cf-billing-fr-real-cost, FR-1; see [billing](../../billing/docs/PRD.md).",
+     "title": "Ledger design"
+    }
+   ],
+   "cpt-cf-ledger-fr-books": [
+    "requirement",
+    "FR-1 Books",
+    {
+     "cpt_id": "cpt-cf-ledger-fr-books",
+     "done": false,
+     "gear": "ledger",
+     "kind": "fr",
+     "label": "FR-1",
+     "line": 5,
+     "path": "gears/ledger/docs/PRD.md",
+     "quote": "**ID**: `cpt-cf-ledger-fr-books`",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:ledger",
+     "status": "in_force",
+     "task": false,
+     "title": "FR-1 Books"
+    }
+   ],
+   "doc:gears/billing/README.md": [
+    "document",
+    "Billing",
+    {
+     "doc_kind": "OTHER",
+     "entry": true,
+     "gear": "billing",
+     "path": "gears/billing/README.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "title": "Billing",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/billing/docs/ADR/0001-pricing.md": [
+    "document",
+    "ADR-0001 Pricing",
+    {
+     "doc_kind": "ADR",
+     "entry": false,
+     "gear": "billing",
+     "path": "gears/billing/docs/ADR/0001-pricing.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "status": "Accepted",
+     "title": "ADR-0001 Pricing",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/billing/docs/ADR/0002-flat.md": [
+    "document",
+    "ADR-0002 Flat",
+    {
+     "doc_kind": "ADR",
+     "entry": false,
+     "gear": "billing",
+     "path": "gears/billing/docs/ADR/0002-flat.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "status": "superseded by ADR-0003",
+     "title": "ADR-0002 Flat",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/billing/docs/ADR/0003-steps.md": [
+    "document",
+    "ADR-0003 Steps",
+    {
+     "doc_kind": "ADR",
+     "entry": false,
+     "gear": "billing",
+     "path": "gears/billing/docs/ADR/0003-steps.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "status": "Accepted",
+     "superseded_by": "[ADR-0004](0004-last.md)",
+     "title": "ADR-0003 Steps",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/billing/docs/ADR/0004-last.md": [
+    "document",
+    "ADR-0004 Last",
+    {
+     "doc_kind": "ADR",
+     "entry": false,
+     "gear": "billing",
+     "path": "gears/billing/docs/ADR/0004-last.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "title": "ADR-0004 Last",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/billing/docs/DECOMPOSITION.md": [
+    "document",
+    "Work",
+    {
+     "doc_kind": "DECOMPOSITION",
+     "entry": true,
+     "gear": "billing",
+     "path": "gears/billing/docs/DECOMPOSITION.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "title": "Work",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/billing/docs/DESIGN.md": [
+    "document",
+    "1.2 Billing design",
+    {
+     "doc_kind": "DESIGN",
+     "entry": true,
+     "gear": "billing",
+     "path": "gears/billing/docs/DESIGN.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "title": "1.2 Billing design",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/billing/docs/PRD.md": [
+    "document",
+    "Billing PRD",
+    {
+     "declared_type": "prd",
+     "doc_kind": "PRD",
+     "entry": true,
+     "gear": "billing",
+     "path": "gears/billing/docs/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "status": "accepted",
+     "status_line": "draft",
+     "title": "Billing PRD",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/billing/docs/features/pay.md": [
+    "document",
+    "Pay",
+    {
+     "doc_kind": "FEATURE",
+     "entry": false,
+     "gear": "billing",
+     "path": "gears/billing/docs/features/pay.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "title": "Pay",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/billing/docs/notes.md": [
+    "document",
+    "Notes",
+    {
+     "doc_kind": "OTHER",
+     "entry": false,
+     "gear": "billing",
+     "path": "gears/billing/docs/notes.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "title": "Notes",
+     "unit": [
+      "billing"
+     ]
+    }
+   ],
+   "doc:gears/ledger/docs/DESIGN.md": [
+    "document",
+    "Ledger design",
+    {
+     "doc_kind": "DESIGN",
+     "entry": true,
+     "gear": "ledger",
+     "path": "gears/ledger/docs/DESIGN.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:ledger",
+     "title": "Ledger design",
+     "unit": [
+      "ledger"
+     ]
+    }
+   ],
+   "doc:gears/ledger/docs/PRD.md": [
+    "document",
+    "Ledger PRD",
+    {
+     "doc_kind": "PRD",
+     "entry": true,
+     "gear": "ledger",
+     "path": "gears/ledger/docs/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:ledger",
+     "title": "Ledger PRD",
+     "unit": [
+      "ledger"
+     ]
+    }
+   ],
+   "path:gears/billing/src": [
+    "repo_path",
+    "gears/billing/src",
+    {
+     "gear": "billing",
+     "is_dir": true,
+     "path": "gears/billing/src",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing"
+    }
+   ],
+   "path:gears/billing/src/lib.rs": [
+    "repo_path",
+    "gears/billing/src/lib.rs",
+    {
+     "gear": "billing",
+     "is_dir": false,
+     "path": "gears/billing/src/lib.rs",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing"
+    }
+   ],
+   "sec:gears/billing/README.md#billing": [
+    "section",
+    "Billing",
+    {
+     "anchor": "billing",
+     "doc_kind": "OTHER",
+     "gear": "billing",
+     "level": 1,
+     "line": 1,
+     "path": "gears/billing/README.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "Start at [the PRD](docs/PRD.md); [site](https://example.com), [code](src/lib.rs).",
+     "title": "Billing"
+    }
+   ],
+   "sec:gears/billing/docs/ADR/0001-pricing.md#adr-0001-pricing": [
+    "section",
+    "ADR-0001 Pricing",
+    {
+     "anchor": "adr-0001-pricing",
+     "doc_kind": "ADR",
+     "gear": "billing",
+     "level": 1,
+     "line": 4,
+     "path": "gears/billing/docs/ADR/0001-pricing.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "**ID**: `cpt-cf-billing-adr-pricing` Shapes `cpt-cf-billing-component-pricer` for `cpt-cf-billing-fr-real-cost`.",
+     "title": "ADR-0001 Pricing"
+    }
+   ],
+   "sec:gears/billing/docs/ADR/0002-flat.md#adr-0002-flat": [
+    "section",
+    "ADR-0002 Flat",
+    {
+     "anchor": "adr-0002-flat",
+     "doc_kind": "ADR",
+     "gear": "billing",
+     "level": 1,
+     "line": 4,
+     "path": "gears/billing/docs/ADR/0002-flat.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "- **Supersedes**: [ADR-0001](./0001-pricing.md) - One point is superseded by ADR-0004. - Superseded by nothing.",
+     "title": "ADR-0002 Flat"
+    }
+   ],
+   "sec:gears/billing/docs/ADR/0003-steps.md#adr-0003-steps": [
+    "section",
+    "ADR-0003 Steps",
+    {
+     "anchor": "adr-0003-steps",
+     "doc_kind": "ADR",
+     "gear": "billing",
+     "level": 1,
+     "line": 5,
+     "path": "gears/billing/docs/ADR/0003-steps.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "This replaces the flat price of ADR-0002. ``` supersedes ADR-0001 ```",
+     "title": "ADR-0003 Steps"
+    }
+   ],
+   "sec:gears/billing/docs/ADR/0004-last.md#adr-0004-last": [
+    "section",
+    "ADR-0004 Last",
+    {
+     "anchor": "adr-0004-last",
+     "doc_kind": "ADR",
+     "gear": "billing",
+     "level": 1,
+     "line": 1,
+     "path": "gears/billing/docs/ADR/0004-last.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "> **Superseded by [ADR-0001](0001-pricing.md)**, says a mistaken banner. ADR-0003 is superseded. It also supersedes its \"rounding\" driver, ADR-0002, in part.",
+     "title": "ADR-0004 Last"
+    }
+   ],
+   "sec:gears/billing/docs/DECOMPOSITION.md#work": [
+    "section",
+    "Work",
+    {
+     "anchor": "work",
+     "doc_kind": "DECOMPOSITION",
+     "gear": "billing",
+     "level": 1,
+     "line": 1,
+     "path": "gears/billing/docs/DECOMPOSITION.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "- [ ] **ID**: `cpt-cf-billing-feature-one` - **Depends On**: `cpt-cf-billing-feature-two` - [ ] **ID**: `cpt-cf-billing-feature-two` - `cpt-cf-billing-feature-one`",
+     "title": "Work"
+    }
+   ],
+   "sec:gears/billing/docs/DESIGN.md#1-pricer": [
+    "section",
+    "1. Pricer",
+    {
+     "anchor": "1-pricer",
+     "doc_kind": "DESIGN",
+     "gear": "billing",
+     "level": 2,
+     "line": 6,
+     "path": "gears/billing/docs/DESIGN.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "**ID**: `cpt-cf-billing-component-pricer` Answers FR-1 and `cpt-cf-billing-fr-later`. | Requirement | Element | |---|---| | FR-3 | `cpt-cf-billing-component-pricer` | | `cpt-cf-billing-fr-real-cost` | `cpt-cf-billing-component-pricer` |",
+     "title": "Pricer"
+    }
+   ],
+   "sec:gears/billing/docs/DESIGN.md#12-billing-design": [
+    "section",
+    "1.2 Billing design",
+    {
+     "anchor": "12-billing-design",
+     "doc_kind": "DESIGN",
+     "gear": "billing",
+     "level": 1,
+     "line": 1,
+     "path": "gears/billing/docs/DESIGN.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "See [PRD](./PRD.md#fr-1-real-cost), [code](../src/lib.rs), [folder](../src/), [gone](./gone.md), [nothing](./nothing.png), `PRD.md` and `gears/ledger/docs/PRD.md`.",
+     "title": "Billing design"
+    }
+   ],
+   "sec:gears/billing/docs/DESIGN.md#index": [
+    "section",
+    "Index",
+    {
+     "anchor": "index",
+     "doc_kind": "DESIGN",
+     "gear": "billing",
+     "level": 2,
+     "line": 17,
+     "path": "gears/billing/docs/DESIGN.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "**ID**: `cpt-cf-billing-interface-index` `cpt-cf-billing-fr-a`, `cpt-cf-billing-fr-b`, `cpt-cf-billing-fr-c`, `cpt-cf-billing-fr-d`, `cpt-cf-billing-fr-e`, `cpt-cf-billing-fr-f`, `cpt-cf-billing-fr-real-cost`, `cpt-cf-billing-nfr-real-fast`. <a id=\"named\"></a>",
+     "title": "Index"
+    }
+   ],
+   "sec:gears/billing/docs/DESIGN.md#named": [
+    "section",
+    "named",
+    {
+     "anchor": "named",
+     "doc_kind": "DESIGN",
+     "gear": "billing",
+     "level": 0,
+     "line": 0,
+     "path": "gears/billing/docs/DESIGN.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "title": "named"
+    }
+   ],
+   "sec:gears/billing/docs/PRD.md#actors": [
+    "section",
+    "Actors",
+    {
+     "anchor": "actors",
+     "doc_kind": "PRD",
+     "gear": "billing",
+     "level": 4,
+     "line": 27,
+     "path": "gears/billing/docs/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "**ID**: `cpt-cf-billing-actor-owner` **ID**: `cpt-cf-billing-interface-api` **ID**: `cpt-cf-billing-strange-thing` **ID**: [`cpt-cf-billing-fr-linked`](DESIGN.md)",
+     "title": "Actors"
+    }
+   ],
+   "sec:gears/billing/docs/PRD.md#billing-prd": [
+    "section",
+    "Billing PRD",
+    {
+     "anchor": "billing-prd",
+     "doc_kind": "PRD",
+     "gear": "billing",
+     "level": 1,
+     "line": 5,
+     "path": "gears/billing/docs/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "Status: draft",
+     "title": "Billing PRD"
+    }
+   ],
+   "sec:gears/billing/docs/PRD.md#fr-1-real-cost": [
+    "section",
+    "FR-1 Real cost",
+    {
+     "anchor": "fr-1-real-cost",
+     "doc_kind": "PRD",
+     "gear": "billing",
+     "level": 4,
+     "line": 9,
+     "path": "gears/billing/docs/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "- [x] `p1` - **ID**: `cpt-cf-billing-fr-real-cost` For `cpt-cf-billing-actor-owner`, by `cpt-cf-ledger-component-book`.",
+     "title": "FR-1 Real cost"
+    }
+   ],
+   "sec:gears/billing/docs/PRD.md#fr-2-old-way-superseded": [
+    "section",
+    "FR-2 Old way (superseded)",
+    {
+     "anchor": "fr-2-old-way-superseded",
+     "doc_kind": "PRD",
+     "gear": "billing",
+     "level": 4,
+     "line": 15,
+     "path": "gears/billing/docs/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "- [ ] **ID**: `cpt-cf-billing-fr-old-way`",
+     "title": "FR-2 Old way (superseded)"
+    }
+   ],
+   "sec:gears/billing/docs/PRD.md#fr-3-later": [
+    "section",
+    "FR-3 Later",
+    {
+     "anchor": "fr-3-later",
+     "doc_kind": "PRD",
+     "gear": "billing",
+     "level": 4,
+     "line": 19,
+     "path": "gears/billing/docs/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "**ID**: `cpt-cf-billing-fr-later` > **Deferred:** next year. See `cpt-cf-billing-adr-pricing`. **ID**: `cpt-cf-billing-fr-real-cost`",
+     "title": "FR-3 Later"
+    }
+   ],
+   "sec:gears/billing/docs/features/pay.md#flow": [
+    "section",
+    "Flow",
+    {
+     "anchor": "flow",
+     "doc_kind": "FEATURE",
+     "gear": "billing",
+     "level": 2,
+     "line": 7,
+     "path": "gears/billing/docs/features/pay.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "- [x] **ID**: `cpt-cf-billing-flow-pay` 1. [x] - `p1` - Ask the price - `inst-ask` 2. [ ] - `p2` - Pay - `inst-pay` 2. [ ] - `p2` - Pay again - `inst-pay`",
+     "title": "Flow"
+    }
+   ],
+   "sec:gears/billing/docs/features/pay.md#pay": [
+    "section",
+    "Pay",
+    {
+     "anchor": "pay",
+     "doc_kind": "FEATURE",
+     "gear": "billing",
+     "level": 1,
+     "line": 1,
+     "path": "gears/billing/docs/features/pay.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "**ID**: `cpt-cf-billing-featstatus-pay` Covers FR-1.",
+     "title": "Pay"
+    }
+   ],
+   "sec:gears/billing/docs/notes.md#notes": [
+    "section",
+    "Notes",
+    {
+     "anchor": "notes",
+     "doc_kind": "OTHER",
+     "gear": "billing",
+     "level": 1,
+     "line": 1,
+     "path": "gears/billing/docs/notes.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:billing",
+     "text": "FR-1 here is only [a link](PRD.md).",
+     "title": "Notes"
+    }
+   ],
+   "sec:gears/ledger/docs/DESIGN.md#ledger-design": [
+    "section",
+    "Ledger design",
+    {
+     "anchor": "ledger-design",
+     "doc_kind": "DESIGN",
+     "gear": "ledger",
+     "level": 1,
+     "line": 1,
+     "path": "gears/ledger/docs/DESIGN.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:ledger",
+     "text": "**ID**: `cpt-cf-ledger-component-book` For `cpt-cf-billing-fr-real-cost`, FR-1; see [billing](../../billing/docs/PRD.md).",
+     "title": "Ledger design"
+    }
+   ],
+   "sec:gears/ledger/docs/PRD.md#fr-1-books": [
+    "section",
+    "FR-1 Books",
+    {
+     "anchor": "fr-1-books",
+     "doc_kind": "PRD",
+     "gear": "ledger",
+     "level": 4,
+     "line": 3,
+     "path": "gears/ledger/docs/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:ledger",
+     "text": "**ID**: `cpt-cf-ledger-fr-books`",
+     "title": "FR-1 Books"
+    }
+   ],
+   "sec:gears/ledger/docs/PRD.md#ledger-prd": [
+    "section",
+    "Ledger PRD",
+    {
+     "anchor": "ledger-prd",
+     "doc_kind": "PRD",
+     "gear": "ledger",
+     "level": 1,
+     "line": 1,
+     "path": "gears/ledger/docs/PRD.md",
+     "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+     "scope": "gear:ledger",
+     "title": "Ledger PRD"
+    }
+   ]
+  },
+  "places": [
+   [
+    "billing",
+    "gears/billing",
+    null
+   ],
+   [
+    "ledger",
+    "gears/ledger",
+    null
+   ]
+  ],
+  "revision": "6e9e2ea737708791699398832f8e3de28a80093b",
+  "time": "2026-12-23T09:00:00Z",
+  "warnings": [
+   "gears/billing/docs/PRD.md:25: duplicate definition of cpt-cf-billing-fr-real-cost",
+   "gears/billing/docs/PRD.md:31: unknown id kind: cpt-cf-billing-strange-thing",
+   "gears/billing/docs/PRD.md:32: definition in link form (`cfs` reports it): cpt-cf-billing-fr-linked",
+   "gears/billing/src/lib.rs:2: scope marker on non-behavior id cpt-cf-billing-fr-real-cost"
+  ]
+ }
+}

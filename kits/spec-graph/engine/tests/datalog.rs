@@ -177,6 +177,7 @@ fn a_graph_gives_its_facts() {
         edge_type: "links_to".to_owned(),
         src: "sec:docs/a.md#x".to_owned(),
         dst: "doc:docs/b.md".to_owned(),
+        discriminator: None,
         payload: payload(json!({"line": 7, "lines": [7]})),
     });
     let expected = json!({

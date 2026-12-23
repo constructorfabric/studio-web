@@ -1,0 +1,292 @@
+{
+  "preset": "cf-sdlc",
+  "description": "One documentation directory (insight, studio-web): specs at any depth, kinds by file and folder name, CPT ids where used.",
+  "documents": {
+    "layout": "docs-root",
+    "root": "docs",
+    "kinds": [
+      {
+        "kind": "PRD",
+        "match": [
+          "PRD.md"
+        ]
+      },
+      {
+        "kind": "DESIGN",
+        "match": [
+          "DESIGN*.md"
+        ]
+      },
+      {
+        "kind": "ADR",
+        "match": [
+          "ADR/**/*.md"
+        ]
+      },
+      {
+        "kind": "DECOMPOSITION",
+        "match": [
+          "DECOMPOSITION.md"
+        ]
+      },
+      {
+        "kind": "FEATURE",
+        "match": [
+          "features/**/*.md"
+        ]
+      },
+      {
+        "kind": "UPSTREAM_REQS",
+        "match": [
+          "UPSTREAM_REQS.md"
+        ]
+      },
+      {
+        "kind": "ADR",
+        "match": [
+          "**/ADR/*.md"
+        ]
+      },
+      {
+        "kind": "FEATURE",
+        "match": [
+          "**/features/*.md"
+        ]
+      },
+      {
+        "kind": "PRD",
+        "match": [
+          "**/PRD.md"
+        ]
+      },
+      {
+        "kind": "DESIGN",
+        "match": [
+          "**/DESIGN*.md"
+        ]
+      },
+      {
+        "kind": "DECOMPOSITION",
+        "match": [
+          "**/DECOMPOSITION.md"
+        ]
+      },
+      {
+        "kind": "FEATURE",
+        "match": [
+          "**/FEATURE.md"
+        ]
+      },
+      {
+        "kind": "UPSTREAM_REQS",
+        "match": [
+          "**/UPSTREAM_REQS.md"
+        ]
+      }
+    ],
+    "front_matter_types": {
+      "adr": "ADR",
+      "design": "DESIGN",
+      "feature": "FEATURE",
+      "prd": "PRD",
+      "decomposition": "DECOMPOSITION"
+    },
+    "entries": [
+      "readme.md",
+      "index.md",
+      "prd.md",
+      "design.md",
+      "decomposition.md"
+    ],
+    "outside_entries": [
+      "readme.md",
+      "index.md"
+    ],
+    "units": {
+      "by": "folder-of",
+      "kind": "PRD"
+    },
+    "folder_kinds": {
+      "adr": "ADR",
+      "design": "DESIGN",
+      "feature": "FEATURE",
+      "prd": "PRD",
+      "decomposition": "DECOMPOSITION"
+    },
+    "typed_dirs": {
+      "adr": "ADR",
+      "design": "DESIGN",
+      "feature": "FEATURE",
+      "features": "FEATURE",
+      "prd": "PRD",
+      "decomposition": "DECOMPOSITION"
+    }
+  },
+  "ids": {
+    "pattern": "cpt-[a-z0-9][a-z0-9-]+",
+    "kinds": {
+      "fr": "requirement",
+      "nfr": "requirement",
+      "usecase": "requirement",
+      "contract": "requirement",
+      "upreq": "requirement",
+      "actor": "actor",
+      "design": "design_element",
+      "principle": "design_element",
+      "constraint": "design_element",
+      "component": "design_element",
+      "seq": "design_element",
+      "db": "design_element",
+      "dbtable": "design_element",
+      "entity": "design_element",
+      "topology": "design_element",
+      "tech": "design_element",
+      "adr": "decision",
+      "status": "work_item",
+      "feature": "work_item",
+      "featstatus": "work_item",
+      "flow": "behavior",
+      "algo": "behavior",
+      "state": "behavior",
+      "dod": "behavior"
+    },
+    "labels": "^\\W*(?P<label>[A-Z][A-Z0-9]{0,7}-\\d+)(?![\\w-])"
+  },
+  "vocabulary": {
+    "draft": [
+      "proposed",
+      "draft",
+      "wip",
+      "in progress",
+      "in-progress"
+    ],
+    "out_of_force": [
+      "supersed",
+      "deprecat",
+      "retired",
+      "obsolete",
+      "rejected",
+      "withdrawn"
+    ],
+    "withdrawn": [
+      "superseded",
+      "deprecated",
+      "withdrawn",
+      "obsolete",
+      "dropped"
+    ],
+    "deferred": [
+      "deferred",
+      "postponed",
+      "on hold"
+    ],
+    "gap_known": [
+      "known gap"
+    ],
+    "tbd": [
+      "TBD"
+    ],
+    "drivers": [
+      "driver",
+      "traceab",
+      "design response",
+      "realis",
+      "realiz"
+    ],
+    "history": [
+      "supersed",
+      "replac",
+      "deprecat",
+      "historical",
+      "history",
+      "formerly",
+      "previous",
+      "old "
+    ]
+  },
+  "records": {
+    "folders": [
+      "adr"
+    ],
+    "file": "(?:^|/)(\\d{3,4})-[^/]*\\.md$",
+    "prefix": [
+      "ADR"
+    ],
+    "replaces": [
+      "supersedes",
+      "replaces",
+      "retires"
+    ],
+    "denied": [
+      "superseded by nothing",
+      "not (?:be )?supersed",
+      "n[o']t supersede",
+      "would be false",
+      "never supersed",
+      "no longer supersed"
+    ],
+    "partial": [
+      "\\bsupersedes (?:its|this ADR's|ADR[- ]?\\d+'s)\\b",
+      "superseded (?:for|in|under|only)\\b",
+      "\\bin part\\b",
+      "\\bpartially\\b",
+      "§"
+    ],
+    "built": [
+      "\\*Built\\b[:.]",
+      "\\*\\*Built\\*\\*",
+      "\\*\\*Shipped\\*\\*",
+      "\\bImplemented in #\\d+",
+      "^\\s*What is built\\b",
+      "^\\s*Status:[^\\n]*\\bbuilt\\b"
+    ],
+    "stays_open": [
+      "\\b(stays|remains|stay|remain|kept|keep it)\\s+(proposed|draft)\\b"
+    ]
+  },
+  "code": {
+    "markers": [
+      "**/*"
+    ],
+    "exclude": [
+      "**/*.md",
+      "**/*.markdown",
+      "**/*.rst",
+      "**/*.txt",
+      "**/*.adoc",
+      "**/*.json",
+      "**/*.yaml",
+      "**/*.yml",
+      "**/*.toml",
+      "**/*.lock",
+      "**/*.csv",
+      "**/*.svg",
+      "**/*.png",
+      "**/*.jpg",
+      "**/*.jpeg",
+      "**/*.gif",
+      "**/*.ico",
+      "**/*.pdf",
+      "**/*.zip"
+    ],
+    "hidden": false,
+    "comments": [
+      "//",
+      "/*",
+      "*",
+      "#",
+      "--"
+    ],
+    "tests": [
+      "**/tests/**",
+      "**/*_test.rs",
+      "**/*tests.rs"
+    ]
+  },
+  "anchors": "github",
+  "thresholds": {
+    "strict_share": 0.9,
+    "hub_fanout": 6
+  },
+  "trace": "auto"
+}

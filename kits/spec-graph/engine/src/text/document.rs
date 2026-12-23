@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use fancy_regex::Regex;
 
-use super::{all, beside, captures, first_chars, lines, regex};
+use super::{all, beside, captures, first_chars, is_fence, lines, regex};
 
 /// Characters of a section kept: what is embedded and judged is shorter.
 const SECTION_TEXT: usize = 4000;
@@ -28,6 +28,7 @@ static STATUS: LazyLock<Regex> =
 static LINK_IN_TITLE: LazyLock<Regex> = LazyLock::new(|| regex(r"\[([^\]]*)\]\([^)]*\)"));
 static TAG: LazyLock<Regex> = LazyLock::new(|| regex(r"<[^>]+>"));
 static NOT_IN_ANCHOR: LazyLock<Regex> = LazyLock::new(|| regex(r"[^\p{L}\p{N}\p{M} _-]"));
+static FILE_IN_CODE: LazyLock<Regex> = LazyLock::new(|| regex(r"`([^`\s]+\.md)(?:#[^`\s]*)?`"));
 static SCHEME: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^[a-z][a-z0-9+.-]*:"));
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,8 +156,38 @@ impl Document {
     }
 }
 
+/// The Markdown files a document names in code spans (`research-notes.md`)
+/// rather than links, each once a line.
+#[must_use]
+pub fn files_in_code(text: &str) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut fenced = false;
+    for (i, raw) in lines(text).enumerate() {
+        if is_fence(raw) {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || !raw.contains('`') {
+            continue;
+        }
+        for m in all(&FILE_IN_CODE, raw) {
+            let named = (i + 1, m[1].to_owned());
+            if !named.1.contains("://")
+                && !out
+                    .iter()
+                    .rev()
+                    .take_while(|o| o.0 == i + 1)
+                    .any(|o| *o == named)
+            {
+                out.push(named);
+            }
+        }
+    }
+    out
+}
+
 /// The front matter's top-level `key: value` lines, and how many lines it takes.
-pub(super) fn front_matter(lines: &[&str]) -> (BTreeMap<String, String>, usize) {
+pub(crate) fn front_matter(lines: &[&str]) -> (BTreeMap<String, String>, usize) {
     let mut out = BTreeMap::new();
     if lines.first().is_none_or(|l| l.trim() != "---") {
         return (out, 0);

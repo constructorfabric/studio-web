@@ -12,32 +12,34 @@ pub mod labels;
 
 use fancy_regex::{Captures, Regex};
 
-fn lines(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) use document::front_matter;
+
+pub(crate) fn lines(text: &str) -> impl Iterator<Item = &str> {
     text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
 }
 
 /// One of the engine's own patterns.
-fn regex(pattern: &str) -> Regex {
+pub(crate) fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).unwrap_or_else(|e| panic!("`{pattern}`: {e}"))
 }
 
 /// The match in a line. A pattern that gives up on a line has none in it.
-fn captures<'t>(regex: &Regex, line: &'t str) -> Option<Captures<'t, str>> {
+pub(crate) fn captures<'t>(regex: &Regex, line: &'t str) -> Option<Captures<'t, str>> {
     regex.captures(line).ok().flatten()
 }
 
-fn all<'r, 't>(
+pub(crate) fn all<'r, 't>(
     regex: &'r Regex,
     line: &'t str,
 ) -> impl Iterator<Item = Captures<'t, str>> + use<'r, 't> {
     regex.captures_iter(line).map_while(Result::ok)
 }
 
-fn group<'t>(m: &Captures<'t, str>, name: &str) -> Option<&'t str> {
+pub(crate) fn group<'t>(m: &Captures<'t, str>, name: &str) -> Option<&'t str> {
     m.name(name).map(|g| g.as_str())
 }
 
-fn first_chars(s: &str, n: usize) -> &str {
+pub(crate) fn first_chars(s: &str, n: usize) -> &str {
     s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
 }
 
@@ -62,10 +64,18 @@ fn normal(path: &str) -> String {
 
 /// A path written in the document at `from`, as a repository path. One that
 /// opens with `/` starts at the repository's root.
-fn beside(from: &str, path: &str) -> String {
+pub(crate) fn beside(from: &str, path: &str) -> String {
     if path.starts_with('/') {
         return normal(path);
     }
-    let folder = from.rsplit_once('/').map_or("", |(folder, _)| folder);
-    normal(&format!("{folder}/{path}"))
+    normal(&format!("{}/{path}", folder(from)))
+}
+
+/// The folder a path is in; empty at the root.
+pub(crate) fn folder(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+pub(crate) fn is_fence(line: &str) -> bool {
+    line.trim_start().starts_with("```")
 }

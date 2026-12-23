@@ -10,8 +10,8 @@ use std::sync::LazyLock;
 
 use fancy_regex::Regex;
 
-use super::ids::{Definition, IdGrammar, is_fence};
-use super::{all, beside, captures, group, lines, regex};
+use super::ids::{Definition, IdGrammar};
+use super::{all, beside, captures, group, is_fence, lines, regex};
 
 /// The label a heading opens with, when a project says nothing else.
 pub const LABEL: &str = r"^\W*(?P<label>[A-Z][A-Z0-9]{0,7}-\d+)(?![\w-])";

@@ -4,7 +4,7 @@
 //! To compare over a whole repository:
 //!
 //! ```text
-//! python golden/record.py <Python engine> <repository> <commit> /tmp/answers.json
+//! python golden/record.py <Python engine> text <repository> <commit> /tmp/answers.json
 //! ANSWERS=/tmp/answers.json cargo test --release --test text -- --ignored
 //! ```
 

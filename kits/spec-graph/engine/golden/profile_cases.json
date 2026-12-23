@@ -1,0 +1,62 @@
+{
+ "gears": {},
+ "one folder": {
+  "documents": "docs"
+ },
+ "repository": {
+  "repository": "{\"profile\": {\"code\": {\"markers\": [\"**/*.rs\"]}, \"vocabulary\": {\"tbd\": [\"TBD\", \"TODO\"]}}}"
+ },
+ "both, the project wins": {
+  "documents": "docs",
+  "repository": "{\"profile\": {\"anchors\": \"no-underscore\", \"trace\": \"none\"}}",
+  "project": {
+   "trace": "strict",
+   "thresholds": {
+    "hub_fanout": 9
+   }
+  }
+ },
+ "another preset": {
+  "project": {
+   "preset": "cf-sdlc"
+  }
+ },
+ "own kinds": {
+  "project": {
+   "documents": {
+    "kinds": [
+     {
+      "kind": "RFC",
+      "as": "DESIGN",
+      "match": [
+       "rfc/*.md"
+      ]
+     }
+    ]
+   },
+   "ids": {
+    "kinds": {
+     "rfc": "design_element"
+    }
+   }
+  }
+ },
+ "unknown preset": {
+  "project": {
+   "preset": "mine",
+   "trace": "none"
+  }
+ },
+ "not JSON objects": {
+  "repository": "{\"profile\": [1]}"
+ },
+ "nothing in the file": {
+  "repository": "{}"
+ },
+ "wrong everywhere": {
+  "repository": "{\"profile\": {\"nope\": 1, \"also\": 2, \"anchors\": \"x\", \"trace\": \"y\", \"documents\": {\"units\": {\"by\": \"z\"}, \"kinds\": [{\"kind\": \"RFC\", \"match\": []}, {\"kind\": \"PRD\"}, {\"match\": []}]}, \"ids\": {\"pattern\": \"(?P<n>a)\", \"labels\": \"b\", \"kinds\": {\"Fr\": \"requirement\", \"x\": \"thing\"}}, \"records\": {\"file\": \"c\"}}}",
+  "project": {
+   "trace": "none"
+  }
+ }
+}

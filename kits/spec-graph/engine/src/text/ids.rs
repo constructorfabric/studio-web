@@ -9,8 +9,7 @@ use std::sync::LazyLock;
 
 use fancy_regex::{Captures, Regex};
 
-use super::document::front_matter;
-use super::{all, captures, first_chars, group, lines, regex};
+use super::{all, captures, first_chars, front_matter, group, is_fence, lines, regex};
 
 /// Ids as the markup writes them, when a project says nothing else.
 pub const CPT_ID: &str = "cpt-[a-z0-9][a-z0-9-]+";
@@ -26,10 +25,6 @@ static STEP: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 static LIKE_A_MARKER: LazyLock<Regex> = LazyLock::new(|| regex(r"@cpt-[a-z][a-z0-9-]*:\S"));
-
-pub(super) fn is_fence(line: &str) -> bool {
-    line.trim_start().starts_with("```")
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Definition {
