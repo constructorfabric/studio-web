@@ -48,31 +48,7 @@ kit_registry/aliases.rs project-domain-model             1  # C: retired slugs k
 kit_registry/aliases.rs project-git                      2  # C: retired slugs kept readable
 kit_registry/aliases.rs project-lifecycle                1  # C: retired slugs kept readable
 kit_registry/aliases.rs project-product                  2  # C: retired slugs kept readable
-kit_registry/manifest.rs constructor-research            1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs dependency-map                  1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs gears-matcher                   1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs gears-project                   1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs kits/assistant/                 1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs kits/audit/                     1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs kits/components/                1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs kits/delivery/                  1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs kits/gitea/                     1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs kits/ide/                       1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs kits/insight/                   1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs kits/mna/                       1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs kits/quotas/                    1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs org-costs                       1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs org-reports                     1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs project-domain-model            1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs project-git                     1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs project-lifecycle               1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs project-product                 1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs project-specs                   1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs project-tests                   1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs spec-graph                      1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs spec-mapping                    1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs studio-api-docs                 1  # B: the built-in manifests, listed by build.rs (wave 5)
-kit_registry/manifest.rs vendor-code                     1  # B: the built-in manifests, listed by build.rs (wave 5)
+kit_registry/manifest.rs delivery                        1
 mcp/mod.rs ide_agent_ask                                 1  # B: per-tool rate limits, from the kits that own the tools (wave 3)
 mcp/mod.rs spec_check                                    1  # B: per-tool rate limits, from the kits that own the tools (wave 3)
 organizations/status.rs repositories                     1  # C: the shell's own step's noun and unread source, not the kit's tab

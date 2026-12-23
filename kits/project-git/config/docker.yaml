@@ -1,0 +1,55 @@
+# The Git collaboration (project-git) kit's gears in Studio's `docker` profile
+# (studio-backend/config/docker.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+gears:
+  # ── github-mirror (reads GitHub for platform_auth connections) ──
+  # Its own database, as in k8s.yaml; without one the gear refuses to start
+  # and the whole backend with it. `backend-bootstrap` creates it. Only the
+  # published image links the mirror (`--features ...,github-mirror`), and the
+  # published-snapshot E2E runs that image with this profile; a local compose
+  # build without the feature leaves the section unused. dev.yaml leaves it
+  # out (DATABASE_OMISSIONS in src/gts_inventory.rs says why).
+  github-mirror:
+    database:
+      server: "pg_main"
+      dbname: "studio_github_mirror"
+      pool:
+        max_conns: 2
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"
+    config:
+      api_base_url: "https://api.github.com"
+
+  # ── studio-artifact-ingest (the artifact index) ──
+  # A mirror of the artifact graph's listing fields — scope, repo, type,
+  # updated_at — as indexed columns, so a project's artifacts, specs and
+  # source activity are one query instead of a walk of the tenant's whole
+  # graph (kits/project-git/backend/src/artifact_ingest/index.rs). Filled from the graph on a tenant's
+  # first read and kept current by every ingest. Drop the block and nothing is
+  # lost but speed: every listing walks the graph as before.
+  #
+  # `pool` is small for the same reason as studio-events': each read is one
+  # indexed query, and every connection is counted against pg_main's budget.
+  studio-artifact-ingest:
+    database:
+      server: "pg_main"
+      dbname: "studio_artifact_index"
+      pool:
+        max_conns: 2
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"
+        max_lifetime: "30m"
+    config:
+      # The artifact graph as domain objects (ADR-0066 §8a): `model`, or
+      # `graph` for the gear's own graph types and the index above.
+      storage:
+        artifacts: "model"
+      # Repository syncs run at once, 1..=8. Each holds its own memory peak:
+      # #563 held it to one after OOM kills (#561); chunked stores and PR
+      # linking in portions have lowered the peak since.
+      ingest:
+        parallel: ${STUDIO_INGEST_PARALLEL:-3}

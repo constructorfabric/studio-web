@@ -6,10 +6,9 @@
 # its `test-support`), and no kit's crate depends on another's (ADR-0079): so
 # the test of the two together is a crate of its own, a test and nothing
 # else, the way the Constructor Research kit's `kit.json` requires delivery.
-# The core's own tests need neither kit. Nothing links it but the Studio
-# backend's dev-dependencies, which bring it into `cargo test -p
-# constructor-research-e2e`, run with the core's tests so the two kits are
-# built once, with the features the core's tests turn on.
+# The core's own tests need neither kit, and link none. A member of the
+# backend's workspace, it tests itself: `cargo test -p
+# constructor-research-e2e`, or with the rest, `--workspace`.
 [package]
 name = "constructor-research-e2e"
 description = "Constructor Studio: the delivery kit's Research client against the Constructor Research kit's emulator"
@@ -17,6 +16,8 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "constructor_research_e2e"

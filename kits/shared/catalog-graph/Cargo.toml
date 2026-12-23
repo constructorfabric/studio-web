@@ -2,16 +2,14 @@
 # the Components kit's studio-components-catalog and the Project product
 # kit's studio-product (docs/design/core-names-no-kit.md, wave 3d).
 #
-# No kit's crate: a crate the two kits' crates link, as they link the ports.
-# It names the core only through `studio-kit-ports` and depends on external
-# crates otherwise, never on cf-studio-backend or a kit's crate. The core does
-# not depend on it: the core's stores read what they need of the vocabulary
-# through the catalogue-graph port's registrations
-# (`studio_kit_ports::catalog_graph`), which this crate and the kits submit.
-# Until the kits have their own repositories the Studio backend's Cargo.lock
-# records it, through the kits that link it by path. A path dependency that is
-# not a workspace member gets no dev-dependencies resolved, so what its tests
-# use is a dependency here.
+# No kit's crate: a crate the two kits' crates link, as they link the ports. It
+# names the core only through `studio-kit-ports` and depends on external crates
+# otherwise, never on cf-studio-backend or a kit's crate. The core does not
+# depend on it: the core's stores read what they need of the vocabulary through
+# the catalogue-graph port's registrations (`studio_kit_ports::catalog_graph`),
+# which this crate and the kits submit. Until the kits have their own
+# repositories the Studio backend's Cargo.lock records it, through the kits
+# that link it by path.
 [package]
 name = "catalog-graph"
 description = "Constructor Studio kits' catalogue graph vocabulary: the node and edge types, their ids and schemas, and the records kept apart from the nodes"
@@ -19,6 +17,8 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "catalog_graph"

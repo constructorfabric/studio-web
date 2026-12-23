@@ -482,10 +482,37 @@ async fn a_vendor_starts_a_share_and_the_company_owner_finds_the_invitation() {
     let invitations = w.ports.received(&owner(), None).await.unwrap();
     assert_eq!(invitations.len(), 1);
     assert_eq!(invitations[0].id, share.id);
-    let inbox = w.ports.inbox(&owner()).await.unwrap();
+    let inbox = w.ports.inbox(&owner(), None).await.unwrap();
     assert_eq!(inbox.len(), 1);
+    // The item says where it is answered: the block at the top of the Inbox,
+    // which needs no workspace (ADR-0086 Amendment 4).
+    assert_eq!(
+        crate::share_rest::inbox_title(&inbox[0]),
+        "Acme shares Shop with your organization: accept or decline it in Invitations from \
+         vendors, at the top of the Inbox"
+    );
+    // The organization the Inbox is read for: the company's own, the same
+    // item; another one the caller owns none of, nothing.
+    assert_eq!(
+        w.ports.inbox(&owner(), Some(COMPANY)).await.unwrap().len(),
+        1
+    );
+    assert!(
+        w.ports
+            .inbox(&owner(), Some(VENDOR))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // A member who is no owner has no item, and may not list.
-    assert!(w.ports.inbox(&member()).await.unwrap().is_empty());
+    assert!(w.ports.inbox(&member(), None).await.unwrap().is_empty());
+    assert!(
+        w.ports
+            .inbox(&member(), Some(COMPANY))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         w.ports.received(&member(), None).await,
         Err(Denied::NotAnOwner)
@@ -644,7 +671,7 @@ async fn only_an_owner_of_the_company_accepts_or_declines() {
         Err(Denied::State { .. })
     ));
     // An accepted share is no invitation any more.
-    assert!(w.ports.inbox(&owner()).await.unwrap().is_empty());
+    assert!(w.ports.inbox(&owner(), None).await.unwrap().is_empty());
     assert!(actions(&w).contains(&"project_share.accepted".to_owned()));
 }
 
@@ -843,7 +870,7 @@ async fn after_revoke_nothing_is_published_and_the_invitation_is_gone() {
             ..
         })
     ));
-    assert!(w.ports.inbox(&owner()).await.unwrap().is_empty());
+    assert!(w.ports.inbox(&owner(), None).await.unwrap().is_empty());
     assert!(
         w.ports
             .answer(&owner(), share.id, None, true)
@@ -1540,4 +1567,51 @@ async fn a_workspace_another_accept_is_making_asks_to_try_again() {
     let (kept, _) = w.ports.find(&owner(), id, None).await.unwrap();
     assert_eq!(kept.state, ShareState::Invited);
     assert_eq!(w.workspaces.names(), ["Default"]);
+}
+
+/// ADR-0086 Amendment 4: a company that never installed the kit still sees
+/// and answers a share. The kit's `every_organization` names exactly the
+/// company's side, the Inbox source this gear answers and the tools that
+/// read and answer an invitation, each one this gear serves; the vendor's
+/// side keeps applying only where the kit is installed.
+#[test]
+fn the_company_side_reaches_organizations_without_the_kit() {
+    let kit: Value = serde_json::from_str(include_str!("../../kit.json")).unwrap();
+    let every = &kit["every_organization"];
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(names(&every["inbox"]), ["share-invitations"]);
+    let source = kit["inbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "share-invitations")
+        .unwrap();
+    assert_eq!(source["path"], "/studio-vendor-code/v1/share-inbox");
+    let company = [
+        "project_share_invitations",
+        "project_share_workspace",
+        "project_share_accept",
+        "project_share_decline",
+    ];
+    assert_eq!(names(&every["mcp_tools"]), company);
+    let served: Vec<&str> = crate::mcp::tools().iter().map(|t| t.name).collect();
+    for tool in company {
+        assert!(served.contains(&tool), "`{tool}` is this gear's");
+    }
+    for vendor in [
+        "project_share_start",
+        "project_share_publish",
+        "project_share_revoke",
+    ] {
+        assert!(
+            !names(&every["mcp_tools"]).iter().any(|t| t == vendor),
+            "{vendor}"
+        );
+    }
 }

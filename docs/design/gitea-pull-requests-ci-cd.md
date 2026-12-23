@@ -67,7 +67,7 @@ host's refusal. Record the actor, revision, style and result.
 
 ## C. Event delivery
 
-The image in `deploy/glasshouse/gitea/gitea.yaml` pins 28.4.0-rootless.
+The image in `deploy/glasshouse/gitea/gitea.template.yaml` pins 28.4.0-rootless.
 The kit requires the same version and all six event families. Compare the [webhook guide](https://docs.gitea.com/usage/repository/webhooks/)
 with the [28.4.0 event definitions](https://github.com/go-gitea/gitea/blob/v28.4.0/modules/webhook/type.go).
 
@@ -131,16 +131,56 @@ Delivery's `build_on_default` supplies the project default (ADR-0090 §4).
 
 ### Runner deployment
 
-Set `STUDIO_RUNNER_CLUSTER_URL` to the HTTPS API of the environment cluster
-and mount its CA and bootstrap deployer token at `STUDIO_RUNNER_CLUSTER_CA_FILE`
-and `STUDIO_RUNNER_CLUSTER_TOKEN_FILE`. Set `STUDIO_RUNNER_IMAGE` and
-`STUDIO_RUNNER_JOB_IMAGE` to images pinned by digest. Use a Kubernetes
-job-pod runner and a job image containing the project's lint and test
-tools. Install the bootstrap policy first. Reserve the actions organization
-on the installation for the platform's mirrors. Provisioning verifies the
-checkout and artifact upload revisions, creating missing mirrors there.
-Removing a runner leaves its managed namespace because bootstrap permits
-deletion only for previews.
+Runners are needed only for organizations that chose `gitea-actions` as
+their CI. An organization on Studio's own CI (`studio`) builds without one.
+
+A cluster administrator prepares the cluster once. They apply the bootstrap
+policy (`deploy/k8s/studio-environments/bootstrap.yaml`) and give the
+`deployer` account's token, the cluster's HTTPS API server and its CA.
+Studio never makes that account and never asks for more rights.
+
+A platform administrator then stores the runner settings in Studio: Admin ›
+Git spaces › Runners, `ci_runner_settings_set` or
+`PUT /studio-gitea/v1/runner-settings`. There are five settings:
+
+| Setting | Kept in | Checked on write |
+|---|---|---|
+| Cluster URL | the Git space ledger | `https://`, a host, no credentials, query or fragment |
+| Cluster CA | the Git space ledger | one or more parseable PEM certificates |
+| Deployer token | credstore, `studio-ci-runner-cluster-token` on the platform's root | printable, no spaces |
+| Runner image | the Git space ledger | `<image>@sha256:<64 hex digits>` |
+| Job image | the Git space ledger | the same |
+
+The token is write-only. `ci_runner_settings` and
+`GET /studio-gitea/v1/runner-settings` answer `token_set`, never the value.
+A write without a token keeps the kept one. The first write needs one.
+`ci_runner_settings_clear` (`DELETE`) removes the stored settings and the
+token. Every change is a gated audit event of `studio-gitea` on the
+platform's root: `ci_runner_settings.changed` or `ci_runner_settings.cleared`.
+
+Stored settings win over the deployment's variables, as a whole. While
+nothing is stored, provisioning reads `STUDIO_RUNNER_CLUSTER_URL`,
+`STUDIO_RUNNER_CLUSTER_CA_FILE`, `STUDIO_RUNNER_CLUSTER_TOKEN_FILE`,
+`STUDIO_RUNNER_IMAGE` and `STUDIO_RUNNER_JOB_IMAGE`, as it did before
+settings could be stored. Stored settings never borrow a variable. Without
+a kept token they refuse to provision. The deployment's token therefore
+never goes to an address typed in Studio. The Helm chart sets none of these
+variables. The answer's `source` says which applies: `stored`,
+`environment` or `none`. Each provisioning call reads the settings again.
+A runner provisioned before a change keeps running until it is provisioned
+again (`ci_runner_provision`).
+
+The settings are the kit's own, not a reference to a cluster connection.
+A Kubernetes connection belongs to one organization and comes from the
+delivery kit. The Git space catalogue reaches only the platform's Gitea
+connections. Runners for every organization need the platform's own
+credential.
+
+Use a Kubernetes job-pod runner and a job image containing the project's
+lint and test tools. Reserve the actions organization on the installation
+for the platform's mirrors. Provisioning verifies the checkout and artifact
+upload revisions, creating missing mirrors there. Removing a runner leaves
+its managed namespace because bootstrap permits deletion only for previews.
 
 ### Trust boundary for runner builds
 

@@ -46,32 +46,6 @@ logging:
     file_level: debug
 
 gears:
-  # Wrapper over the external spec-quality detector service (bloat / purpose /
-  # leak / traceability). Its address comes from STUDIO_SPEC_QUALITY_BASE_URL
-  # and its OWN bearer secret from STUDIO_SPEC_QUALITY_API_KEY, which never
-  # reaches the browser. Either unset = the detectors are off: the backend
-  # logs so and still boots, and analysis calls 500 with a clear message.
-  studio-spec-quality:
-    config:
-      base_url: "${STUDIO_SPEC_QUALITY_BASE_URL:-}"
-      api_key_env: "STUDIO_SPEC_QUALITY_API_KEY"
-
-  # Integration seam to Constructor Insight (external decision-intelligence
-  # service). Its REST root is /api and the one endpoint it exposes today is
-  # the read-only analytics SQL query at /api/sql/query, surfaced as
-  # POST /cf/studio-insight/v1/query. The instance TOKEN has its own secret
-  # (env STUDIO_INSIGHT_API_KEY) and never reaches the browser.
-  # Unset = every Insight call answers 503 with
-  # a clear message and /studio-insight/v1/health reports configured=false;
-  # the backend still boots.
-  studio-insight:
-    config:
-      base_url: "https://insight.cfabric.org"
-      base_url_env: "STUDIO_INSIGHT_BASE_URL"
-      api_key_env: "STUDIO_INSIGHT_API_KEY"
-      api_path: "/api"
-      sql_resource: "sql/query"
-
   api-gateway:
     config:
       # Throttling zones the mini-chat create-chat route names (its ThrottlingSpec);
@@ -600,39 +574,6 @@ gears:
     config:
       vendor: "constructorfabric"
 
-  # ── Persistent credstore value store (issue #66) ──
-  # This section is what decides whether secret VALUES survive a restart.
-  # credstore selects exactly ONE backend plugin per vendor and the LOWEST
-  # priority wins (toolkit::plugins::choose_plugin_instance), so at 50 this
-  # gear displaces static-credstore-plugin (100) outright — there is no chain
-  # and no fallback between the two.
-  #
-  # Values are sealed with AES-256-GCM under STUDIO_CREDSTORE_KEY (base64,
-  # 32 bytes -> `openssl rand -base64 32`). The key is deliberately NOT in this
-  # file: it arrives via the env var named by key_env below, and a literal key
-  # here would travel in the image and show up in --print-config.
-  #
-  # Key unset      -> WARN, this gear stands down, static-credstore-plugin wins
-  #                   again and you get the pre-#66 behaviour (values die with
-  #                   the process) instead of a failed boot.
-  # Key malformed  -> boot fails loudly, because degrading quietly would only
-  #                   surface as lost secrets after the next restart.
-  # Key changed    -> old rows no longer decrypt and read as absent; they are
-  #                   re-sealed on the next write (bootstrap at boot, or the
-  #                   user re-entering a token).
-  studio-documents:
-    database:
-      server: "pg_main"
-      dbname: "studio_documents"
-    config:
-      # Where each kind of this gear's data is kept (ADR-0066): `model` as
-      # domain objects in the graph, read through POST /query; `tables` in
-      # this database. Rows of a kind switched to `model` move on first read.
-      storage:
-        process: "model"
-        reviews: "model"
-        documents: "model"
-
   studio-user:
     database:
       server: "pg_main"
@@ -655,6 +596,26 @@ gears:
       platform_admins:
         - "00000000-0000-4000-8000-000000000a11"
 
+  # ── Persistent credstore value store (issue #66) ──
+  # This section is what decides whether secret VALUES survive a restart.
+  # credstore selects exactly ONE backend plugin per vendor and the LOWEST
+  # priority wins (toolkit::plugins::choose_plugin_instance), so at 50 this
+  # gear displaces static-credstore-plugin (100) outright — there is no chain
+  # and no fallback between the two.
+  #
+  # Values are sealed with AES-256-GCM under STUDIO_CREDSTORE_KEY (base64,
+  # 32 bytes -> `openssl rand -base64 32`). The key is deliberately NOT in this
+  # file: it arrives via the env var named by key_env below, and a literal key
+  # here would travel in the image and show up in --print-config.
+  #
+  # Key unset      -> WARN, this gear stands down, static-credstore-plugin wins
+  #                   again and you get the pre-#66 behaviour (values die with
+  #                   the process) instead of a failed boot.
+  # Key malformed  -> boot fails loudly, because degrading quietly would only
+  #                   surface as lost secrets after the next restart.
+  # Key changed    -> old rows no longer decrypt and read as absent; they are
+  #                   re-sealed on the next write (bootstrap at boot, or the
+  #                   user re-entering a token).
   studio-credstore-pg:
     database:
       server: "pg_main"
@@ -721,61 +682,6 @@ gears:
         acquire_timeout: "10s"
     config: {}
 
-  # ── studio-product (a product's description by revision, ADR-0053) ──
-  studio-product:
-    database:
-      server: "pg_main"
-      dbname: "studio_product"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-
-  # ── studio-environments (slugs, namespace assignments, image records, ADR-0062) ──
-  # A few rows per build and deploy. One connection: each one here is one
-  # more per replica on pg_main's budget.
-  studio-environments:
-    database:
-      server: "pg_main"
-      dbname: "studio_environments"
-      pool:
-        max_conns: 1
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── studio-audit (the audit trail, ADR-0092) ──
-  # The audit kit's store: each organization's append-only chain of events.
-  # Every gated action writes its event here before it changes anything, so
-  # the gear has a pool of its own: two connections, a gated action's write
-  # and the buffer's flush.
-  studio-audit:
-    database:
-      server: "pg_main"
-      dbname: "studio_audit"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-
-  # ── studio-quotas (the Limits kit: organization limits, ADR-0085) ──
-  # Off by default: with `enforce: false` a counted creation (an IDE session)
-  # is admitted and logged. On, a session of an organization the kit is
-  # installed for takes a lease from the platform's quota-resolver at
-  # `resolver_url`, given back when the session ends; at the limit it is
-  # refused with 429 ORGANIZATION_LIMIT_EXHAUSTED, and with the resolver down
-  # with 503 ORGANIZATION_LIMITS_UNAVAILABLE. Enforcing with no URL refuses
-  # with 503. The platform-plane credential is never written here: a
-  # projected ServiceAccount token file, or a shared secret in the variable
-  # `resolver_token_env` names.
-  studio-quotas:
-    config:
-      enforce: ${STUDIO_QUOTAS_ENFORCE:-false}
-      resolver_url: "${STUDIO_QUOTAS_RESOLVER_URL:-}"
-      resolver_token_path: "${STUDIO_QUOTAS_RESOLVER_TOKEN_PATH:-}"
-      resolver_token_env: "STUDIO_QUOTAS_RESOLVER_TOKEN"
-
   # ── usage-collector (the platform's metering store, issue #781) ──
   # What model calls and IDE sessions use is recorded here by studio-llm-proxy
   # and studio-session; the records live with the storage plugin below.
@@ -808,36 +714,6 @@ gears:
       pool_size_max: 2
       vendor: "constructorfabric"
 
-  # ── studio-artifact-ingest (the artifact index) ──
-  # A mirror of the artifact graph's listing fields — scope, repo, type,
-  # updated_at — as indexed columns, so a project's artifacts, specs and
-  # source activity are one query instead of a walk of the tenant's whole
-  # graph (kits/project-git/backend/src/artifact_ingest/index.rs). Filled from the graph on a tenant's
-  # first read and kept current by every ingest. Drop the block and nothing is
-  # lost but speed: every listing walks the graph as before.
-  #
-  # `pool` is small for the same reason as studio-events': each read is one
-  # indexed query, and every connection is counted against pg_main's budget.
-  studio-artifact-ingest:
-    database:
-      server: "pg_main"
-      dbname: "studio_artifact_index"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-        max_lifetime: "30m"
-    config:
-      client_credentials:
-        client_id: "mini-chat"
-        client_secret: "mini-chat-dev-secret"
-      mirror_base_url: "http://127.0.0.1:8090/cf"
-      # The artifact graph as domain objects (ADR-0066 §8a): `model`, or
-      # `graph` for the gear's own graph types and the index above.
-      storage:
-        artifacts: "model"
-
   # ── studio-domain-model (the domain read model) ──
   # Every live domain object and relation as rows, so POST /query runs in
   # Postgres with no bound on a type's size, follows relations both ways and
@@ -856,13 +732,6 @@ gears:
         idle_timeout: "5m"
         max_lifetime: "30m"
     config: {}
-
-  github-mirror:
-    database:
-      server: "pg_main"
-      dbname: "studio_github_mirror"
-    config:
-      api_base_url: "https://api.github.com"
 
   # ── studio-scheduler (cron/interval schedules) ──
   # Owns schedules and nothing else: each tick it enqueues due runs into
@@ -1062,51 +931,6 @@ gears:
       vendor: "constructorfabric"
       priority: 100
 
-  # A self-hosted Gitea: the installation's own Git (Glasshouse). Plain
-  # http only for the exact host:port in STUDIO_PLAIN_HTTP_GIT_HOSTS (a
-  # local stand's, scripts/glasshouse/local-cluster.sh); unset elsewhere.
-  gitea-connector-plugin:
-    config:
-      vendor: "constructorfabric"
-      priority: 100
-
-  # Model providers. These are the credentials the IDE agents authenticate
-  # with: an Anthropic key powers @theia/ai-claude-code, an OpenAI key powers
-  # @theia/ai-codex. The OpenAI driver also validates any OpenAI-compatible
-  # endpoint (Groq, vLLM) via the instance URL. A personal, workspace or
-  # organization AI connection is also where studio-llm-proxy finds a key for
-  # a member who keeps none in their profile.
-  anthropic-connector-plugin:
-    config:
-      vendor: "constructorfabric"
-      priority: 100
-
-  openai-connector-plugin:
-    config:
-      vendor: "constructorfabric"
-      priority: 100
-
-  # A model gateway: the installation's own LLM endpoint, speaking
-  # Anthropic's or OpenAI's API. Offered only when it has hosts:
-  # STUDIO_LLM_GATEWAY_HOSTS (Helm backend.llmGateway.hosts) replaces `hosts`.
-  # A host on a private network also goes into studio-connector's
-  # private_hosts. See kits/assistant/backend/README.md.
-  llm-gateway-connector-plugin:
-    config:
-      vendor: "constructorfabric"
-      priority: 100
-      hosts: []
-      label: "Model gateway"
-
-  # The installation's own OpenAI-compatible gateways, each an AI connection
-  # of provider <id>: offered only when STUDIO_LLM_GATEWAYS configures any
-  # (Helm backend.llmGateways); each pinned to its host, its key used as a
-  # member's profile key `<id>-key` is. See kits/assistant/backend/README.md.
-  openai-gateway-connector-plugin:
-    config:
-      vendor: "constructorfabric"
-      priority: 100
-
   # Chat platforms — where Studio delivers notifications. Two drivers per
   # platform, and the difference matters when configuring one:
   #
@@ -1166,14 +990,6 @@ gears:
   studio-connector:
     config:
       private_hosts: "${STUDIO_CONNECTOR_PRIVATE_HOSTS:-}"
-
-  # ── studio-llm-proxy: the agents' and the IDE chat's way to their providers ──
-  # Every call goes out on the CALLER's key: their profile key, else an AI
-  # connection they reach (personal, workspace, organization). No key lives
-  # here and none is seeded from the environment. `providers` (defaults in
-  # kits/assistant/backend/src/providers.rs) may override a provider's chat_model.
-  studio-llm-proxy:
-    config: {}
 
   # static-authn-plugin is link-time active here too; pinned BELOW the OIDC
   # plugin so it never wins the vendor selection in this profile.

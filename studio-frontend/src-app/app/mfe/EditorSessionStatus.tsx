@@ -3,7 +3,8 @@
  * What the editor's session is doing, drawn by the shell over the editor's
  * slot while the editor is on screen. The slot stays mounted underneath.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { sizeChoice } from './sessionSizeChoice';
 import { eventBus, useAppSelector } from '@gears-frontx/react';
 import { Button } from '@gears-frontx/ui-kit/button';
 import { Check, Circle, Copy, Download, LoaderCircle, ShieldCheck, X } from 'lucide-react';
@@ -279,7 +280,18 @@ export function EditorSessionStatus() {
   const session = useAppSelector(
     (state) => state[EDITOR_SESSION_SLICE_KEY] as EditorSessionState | undefined
   );
+  const choice = useSyncExternalStore(sizeChoice.subscribe, sizeChoice.current);
   if (!session?.shown) return null;
+  if (choice) return (
+    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background" role="group" aria-label={t('editor_choose_size')}>
+      <h2 className="font-semibold">{t('editor_choose_size')}</h2>
+      {choice.sizes.map((size) => (
+        <Button key={size.id} onClick={() => choice.select(size.id)}>
+          {size.id} · {size.vcpus} vCPU · {size.memory_gib} GiB · {size.gpus} GPU
+        </Button>
+      ))}
+    </div>
+  );
   const clones = session.clones ?? [];
 
   if (session.phase === 'launching') return <Launching session={session} t={t} />;

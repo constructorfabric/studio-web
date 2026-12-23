@@ -61,6 +61,10 @@ pub struct KitDto {
     /// grant that lets it answer. Null for a lucide icon, for none, and for
     /// an organization's kit read without its organization.
     pub icon_url: Option<String>,
+    /// The section of the kit library it is shown under, as its manifest
+    /// names it: `planning`, `product`, `delivery`, `research`, `reporting`
+    /// or `studio`. Null for a kit that names none, shown under `other`.
+    pub category: Option<String>,
     /// The kit's type, computed from what it brings (ADR-0068 §8): `runtime`
     /// (its own code runs in Studio: micro-frontend bundles loaded at run
     /// time, WebAssembly or agent functions, a kit service), `gears` (built on
@@ -642,6 +646,7 @@ impl From<KitDescriptor> for KitDto {
             levels: value.levels,
             icon: value.icon,
             icon_url: None,
+            category: value.category,
         }
     }
 }
@@ -2566,6 +2571,10 @@ pub struct KitInboxSourceQueryDto {
     /// Which screen and tool answer an item; null when the source names
     /// none, and an item opens the kit's workspace.
     pub destination: Option<KitInboxDestinationDto>,
+    /// The studio-events subject types whose events may change what the
+    /// source holds (`review_request`): the portal reads the Inbox count
+    /// again on one. Empty when the source names none.
+    pub moves_on: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -2598,6 +2607,7 @@ async fn list_inbox_sources(
             title: s.source.title,
             workspace_field: s.source.workspace_field,
             destination: s.source.destination.map(Into::into),
+            moves_on: s.source.moves_on,
         })
         .collect();
     let (items, total) = page_of(items, page);

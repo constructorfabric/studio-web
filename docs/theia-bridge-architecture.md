@@ -2,7 +2,8 @@
 
 Status: the bridge is live. CI lints, builds and tests the backend with
 `--features theia-bridge`, the release image is built with it, and
-`studio-backend/config/k8s.yaml` turns on `studio-theia` and studio-session's
+the IDE kit's section of the k8s profile (`kits/ide/config/k8s.yaml`) turns on
+`studio-theia`, and `studio-backend/config/k8s.yaml` studio-session's
 `theia_control_enabled`. The Theia (node) side is built by the session image
 (`theia/Dockerfile`); a local build still needs the X11 dev libs (§9). Broker
 *publish* (`--features theia-event-broker`) is not live yet: it needs the broker

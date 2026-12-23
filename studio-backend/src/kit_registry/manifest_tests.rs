@@ -1,5 +1,5 @@
 use super::*;
-use crate::kit_registry::testing::{DEAL, DOCS, GLASS, NOTES, fake_kits};
+use crate::kit_registry::testing::{DEAL, DOCS, GLASS, NOTES, fake_kits, repository_kits};
 
 const OPS: &str = r#"{
   "slug": "ops-runbooks",
@@ -382,22 +382,94 @@ fn a_studio_source_is_one_studio_reads_and_its_kit_declares() {
     }
 }
 
-/// Every source of Studio's own a gear of this build registers is declared,
-/// as a `studio` source, by the built-in kit that turns it on (ADR-0070 §7):
-/// whichever kits are linked.
+// That every source of Studio's own a gear registers is declared, as a
+// `studio` source, by the built-in kit that turns it on (ADR-0070 §7) is the
+// assembly's to check (`core_over_kits`), over the kits it links: the core's
+// tests link none.
+
+/// OPS with `key` set to the JSON `value`.
+fn ops_with(key: &str, value: &str) -> Result<KitManifest, String> {
+    let mut v: serde_json::Value = serde_json::from_str(OPS).unwrap();
+    v[key] = serde_json::from_str(value).unwrap();
+    read_kit_json(&v.to_string())
+}
+
 #[test]
-fn every_registered_studio_source_is_a_built_in_kit_s() {
-    for registered in studio_kit_ports::inbox::sources() {
-        assert!(
-            builtin_manifests_ref().iter().any(|m| m
-                .inbox
-                .iter()
-                .any(|s| s.id == registered.id && s.kind() == INBOX_KIND_STUDIO)),
-            "{} (registered by {}) is no built-in kit's `studio` source",
-            registered.id,
-            registered.gear
-        );
+fn a_kit_files_itself_under_one_of_the_library_s_categories() {
+    // The library's sections, read from the kit, so the portal names none.
+    let m = ops_with("category", r#""planning""#).unwrap();
+    assert_eq!(m.category.as_deref(), Some("planning"));
+    assert_eq!(read_kit_json(OPS).unwrap().category, None);
+    for bad in [r#""Delivery""#, r#""other""#, r#""""#, r#""ops""#] {
+        let why = ops_with("category", bad).unwrap_err();
+        assert!(why.contains("category"), "{bad}: {why}");
     }
+}
+
+#[test]
+fn the_catalogue_carries_each_built_in_kit_s_category() {
+    let _kits = repository_kits();
+    let catalogue = crate::kit_registry::service::builtin_catalogue();
+    let manifests = builtin_manifests_ref();
+    // The built-in kits file themselves: the library has sections to show.
+    assert!(manifests.iter().any(|m| m.category.is_some()));
+    for m in manifests {
+        let listed = catalogue.iter().find(|k| k.slug == m.slug).expect("listed");
+        assert_eq!(listed.category, m.category, "{}", m.slug);
+    }
+}
+
+#[test]
+fn an_inbox_source_names_the_events_that_move_it() {
+    let m = ops_with(
+        "inbox",
+        r#"[{"id": "stale-runbooks", "label": "x", "moves_on": ["review_request", "task_run"]}]"#,
+    )
+    .unwrap();
+    assert_eq!(m.inbox[0].moves_on, ["review_request", "task_run"]);
+    // Not written back when empty, so a stored manifest reads the same.
+    assert!(
+        !serde_json::to_string(&read_kit_json(OPS).unwrap().inbox[0])
+            .unwrap()
+            .contains("moves_on")
+    );
+    for bad in [
+        r#"["Review_Request"]"#,
+        r#"["review-request"]"#,
+        r#"[""]"#,
+        r#"["a","b","c","d","e","f","g","h","i"]"#,
+    ] {
+        let source = format!(r#"[{{"id": "stale-runbooks", "label": "x", "moves_on": {bad}}}]"#);
+        let why = ops_with("inbox", &source).unwrap_err();
+        assert!(why.contains("moves_on"), "{bad}: {why}");
+    }
+}
+
+#[test]
+fn a_next_step_carries_its_words_in_other_languages() {
+    let body = TYPED.replace(
+        r#""label": "Connect the data room","#,
+        r#""label": "Connect the data room",
+                    "labels": {"ru": "Подключите комнату данных", "pt-BR": "Conecte a sala"},
+                    "descriptions": {"ar": "اربط غرفة البيانات"},"#,
+    );
+    let m = read_kit_json(&body).unwrap();
+    let step = &m.project_creation.as_ref().unwrap().next_steps[0];
+    assert_eq!(step.labels["ru"], "Подключите комнату данных");
+    assert_eq!(step.descriptions["ar"], "اربط غرفة البيانات");
+    for (from, to) in [
+        (r#""ru": "Подключите комнату данных""#, r#""russian": "x""#),
+        (r#""ru": "Подключите комнату данных""#, r#""RU": "x""#),
+        (r#""ru": "Подключите комнату данных""#, r#""ru": " ""#),
+    ] {
+        let why = read_kit_json(&body.replace(from, to)).unwrap_err();
+        assert!(why.contains("labels"), "{to}: {why}");
+    }
+    let long = format!(r#""ar": "{}""#, "x".repeat(401));
+    let why = read_kit_json(&body.replace(r#""ar": "اربط غرفة البيانات""#, &long)).unwrap_err();
+    assert!(why.contains("descriptions"), "{why}");
+    assert!(language_code_ok("ru") && language_code_ok("pt-BR") && language_code_ok("es-419"));
+    assert!(!language_code_ok("r") && !language_code_ok("ru-ru") && !language_code_ok("ru_RU"));
 }
 
 /// OPS with `icon` and, when given, the bundles it declares.
@@ -922,21 +994,35 @@ fn every_builtin_kit_runs_in_this_studio() {
     }
 }
 
-/// #1200: a kit crate's own `kit.json` (`studio_kit_ports::composition::LinkedKit`)
-/// joins the built-in kits after the listed ones, by slug; a slug the list
-/// already has is the same kit and is read once.
+/// #1200: each kit crate registers its own `kit.json`
+/// (`studio_kit_ports::composition::LinkedKit`); the library lists them in
+/// the order the assembly registers (`LibraryOrder`), then the ones it does
+/// not order, by slug, each slug once whatever the order they were linked in.
 #[test]
-fn a_linked_kit_crate_brings_its_kit_json() {
-    const LISTED: &str = r#"{"slug": "listed", "name": "Listed"}"#;
+fn linked_kits_are_listed_in_the_library_order_then_by_slug() {
+    const FIRST: &str = r#"{"slug": "first", "name": "First"}"#;
+    const SECOND: &str = r#"{"slug": "second", "name": "Second"}"#;
     const PARTNER: &str = r#"{"slug": "partner", "name": "Partner", "studio": ">=0.1.0"}"#;
     const ANOTHER: &str = r#"{"slug": "another", "name": "Another"}"#;
-    const AGAIN: &str = r#"{"slug": "listed", "name": "Listed again"}"#;
-    let index = with_linked(&[LISTED], [PARTNER, AGAIN, ANOTHER, PARTNER]);
+    const AGAIN: &str = r#"{"slug": "second", "name": "Second again"}"#;
+    let order = ["second", "first", "absent"];
+    let index = in_library_order(&order, [PARTNER, FIRST, AGAIN, ANOTHER, SECOND, PARTNER]);
     assert_eq!(
         index.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(),
-        ["listed", "another", "partner"]
+        ["second", "first", "another", "partner"]
     );
-    assert_eq!(index[0].1, LISTED);
+    // The same slug twice: the text that sorts first, whatever the link order.
+    assert_eq!(index[0].1, AGAIN);
+    let reversed = in_library_order(&order, [SECOND, ANOTHER, AGAIN, FIRST, PARTNER]);
+    assert_eq!(index, reversed);
+    // No order registered: every kit by slug.
+    assert_eq!(
+        in_library_order(&[], [SECOND, FIRST])
+            .iter()
+            .map(|(s, _)| s.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
 }
 
 /// #1200: whatever kit crates this build links register their own
@@ -1320,4 +1406,70 @@ fn a_gear_another_kit_runs_is_taken() {
     // Its own earlier version is not another kit.
     assert_eq!(run_gear_taken(&a, [&a]), None);
     assert_eq!(run_gear_taken(&a, [&kit("c", "kit-c")]), None);
+}
+
+/// ADR-0086 Amendment 4: what of a built-in kit reaches the organizations
+/// that did not install it is named in its `every_organization`, and only
+/// there: an `endpoint` Inbox source of its own and tools its `gears` claim,
+/// each once. An organization's own kit reaches no other organization.
+#[test]
+fn every_organization_names_a_built_in_kit_s_endpoint_sources_and_claimed_tools() {
+    let kit = |every: serde_json::Value| {
+        serde_json::json!({
+            "slug": "fx-share", "name": "Share", "levels": ["organization"],
+            "inbox": [
+                {"id": "invites", "label": "Invitations", "kind": "endpoint",
+                 "path": "/studio-fx-share/v1/inbox"},
+                {"id": "stale", "label": "Stale", "query": {"type": "fx-thing"}}
+            ],
+            "permissions": {"reads": ["GET /studio-fx-share/v1/inbox"]},
+            "gears": [{"gear": "studio-fx-share",
+                       "mcp_tools": ["fx_share_accept", "fx_share_start"]}],
+            "every_organization": every,
+        })
+        .to_string()
+    };
+    let builtin = |every: serde_json::Value| read_manifest(&kit(every), Shelf::Builtin);
+    let read = builtin(serde_json::json!({
+        "inbox": ["invites"], "mcp_tools": ["fx_share_accept"]
+    }))
+    .unwrap();
+    assert_eq!(read.every_organization.inbox, ["invites"]);
+    assert_eq!(read.every_organization.mcp_tools, ["fx_share_accept"]);
+    // Absent, or empty, is nothing, and is not written back.
+    let none = builtin(serde_json::json!({})).unwrap();
+    assert!(none.every_organization.is_empty());
+    assert!(
+        serde_json::to_value(&none)
+            .unwrap()
+            .get("every_organization")
+            .is_none()
+    );
+
+    let refused = |every: serde_json::Value, says: &str| {
+        let why = builtin(every).unwrap_err();
+        assert!(why.contains(says), "{why}");
+    };
+    refused(
+        serde_json::json!({"inbox": ["stale"]}),
+        "only an `endpoint` source reaches",
+    );
+    refused(
+        serde_json::json!({"inbox": ["nobody"]}),
+        "none of the kit's inbox sources",
+    );
+    refused(
+        serde_json::json!({"mcp_tools": ["fx_share_other"]}),
+        "no MCP tool the kit's `gears` claim",
+    );
+    refused(
+        serde_json::json!({"mcp_tools": ["fx_share_accept", "fx_share_accept"]}),
+        "named twice",
+    );
+    refused(serde_json::json!({"anything": ["else"]}), "unknown field");
+    // An organization's own kit, or one on the platform's shelf, does not
+    // reach organizations that did not install it.
+    let why = read_kit_json(&kit(serde_json::json!({"inbox": ["invites"]}))).unwrap_err();
+    assert!(why.contains("only a kit built into Studio"), "{why}");
+    read_kit_json(&kit(serde_json::json!({}))).unwrap();
 }

@@ -6,6 +6,7 @@
   "name": "Assistant",
   "description": "Studio AI: the chat assistant docked beside every screen, answering on the person's own model key.",
   "publisher": "Constructor Fabric",
+  "category": "studio",
   "levels": [
     "organization",
     "workspace",

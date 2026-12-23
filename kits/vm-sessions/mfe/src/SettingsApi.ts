@@ -1,0 +1,31 @@
+import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
+
+export interface Settings {
+  backend_ip: string;
+  workspace_gib: number;
+  default_size: string;
+  gpu_organizations: string[];
+  sizes: Record<string, unknown>;
+  provider: Record<string, string>;
+}
+
+export interface View {
+  settings: Settings | null;
+  credential_set: boolean;
+}
+
+export interface Update {
+  settings: Settings;
+  application_credential_id?: string;
+  application_credential_secret?: string;
+}
+
+export class SettingsApi extends BaseApiService {
+  constructor() {
+    const rest = new RestProtocol({ timeout: 30000 });
+    super({ baseURL: '/cf/studio-kits/v1' }, rest, new RestEndpointProtocol(rest));
+  }
+
+  readonly read = this.protocol(RestEndpointProtocol).query<View>('/session-settings');
+  readonly save = this.protocol(RestEndpointProtocol).mutation<View, Update>('PUT', '/session-settings');
+}

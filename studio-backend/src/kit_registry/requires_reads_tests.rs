@@ -219,9 +219,12 @@ fn judged(
     kits.contains_key(kit) && placing.contains(other.as_str())
 }
 
-/// Each kit gear is a built-in kit's, and none is a domain of the core's.
+/// Each kit gear is a built-in kit's, and none is a domain of the core's:
+/// here the fake kits' gears, as their crates would register them; the kits
+/// this binary links are the assembly's to check (`core_over_kits`).
 #[test]
 fn every_kit_gear_is_a_built_in_kit_s_and_none_is_the_core_s() {
+    let _kits = fake_kits();
     let kits = by_slug();
     for g in inventory::iter::<KitGear> {
         assert!(

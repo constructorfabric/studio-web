@@ -709,6 +709,7 @@ pub fn host(hub: &Arc<ClientHub>) -> anyhow::Result<KitHost> {
         )
     })?;
     Ok(KitHost {
+        settings: None,
         objects,
         access,
         hub: Arc::clone(hub),

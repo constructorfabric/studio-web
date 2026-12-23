@@ -151,6 +151,12 @@ pub struct ProjectNextStepDto {
     pub id: String,
     pub label: String,
     pub description: String,
+    /// `label` in other languages, by language code (`ru`, `ar`), as the
+    /// kit's manifest gives them: the portal shows the person's, else
+    /// `label`.
+    pub labels: std::collections::BTreeMap<String, String>,
+    /// `description` in other languages, as `labels`.
+    pub descriptions: std::collections::BTreeMap<String, String>,
     /// The portal route of the screen where it is done (`/projects/sources`).
     pub route: String,
     /// The step of the project's path (`GET project-status` `path[].step`)
@@ -227,6 +233,8 @@ fn type_dto(t: OrgProjectType) -> ProjectTypeKitDto {
             id: n.id.clone(),
             label: n.label.clone(),
             description: n.description.clone(),
+            labels: n.labels.clone(),
+            descriptions: n.descriptions.clone(),
             route: n.route.clone(),
             done_when: n.done_when.clone(),
         })

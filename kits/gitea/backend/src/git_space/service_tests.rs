@@ -242,6 +242,8 @@ struct Store {
     made_with: Vec<String>,
     /// Fail this many connection creates before one succeeds.
     fail_creates: u32,
+    /// The runner cluster's token, as credstore would keep it.
+    runner_token: Option<String>,
 }
 
 struct FakeBacking {
@@ -251,6 +253,13 @@ struct FakeBacking {
 
 #[async_trait]
 impl Backing for FakeBacking {
+    async fn runner_cluster_token(&self) -> anyhow::Result<Option<String>> {
+        Ok(self.store.lock().unwrap().runner_token.clone())
+    }
+    async fn keep_runner_cluster_token(&self, value: Option<&str>) -> anyhow::Result<()> {
+        self.store.lock().unwrap().runner_token = value.map(str::to_owned);
+        Ok(())
+    }
     async fn load(&self) -> anyhow::Result<(Ledger, Option<i64>)> {
         let s = self.store.lock().unwrap();
         Ok((s.ledger.clone(), s.version))
@@ -812,4 +821,265 @@ fn the_ledger_is_written_by_its_gear_alone() {
             .any(|h| h.type_ids.contains(&super::GIT_SPACES_METADATA_TYPE)),
         "the Git space ledger is not gear-held"
     );
+}
+
+/* ── Runner settings (ADR-0090 §5) ── */
+
+const RUNNER_CA: &str = include_str!("../testdata/runner_cluster_ca.pem");
+const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn runner_input(token: Option<&str>) -> super::service::RunnerSettingsInput {
+    super::service::RunnerSettingsInput {
+        cluster_url: "https://cluster.example.com:6443/".into(),
+        cluster_ca: RUNNER_CA.into(),
+        cluster_token: token.map(str::to_owned),
+        runner_image: format!("registry.example.com/ci/runner@sha256:{DIGEST}"),
+        job_image: format!("registry.example.com/ci/job@sha256:{DIGEST}"),
+    }
+}
+
+#[tokio::test]
+async fn only_a_platform_administrator_reads_and_sets_the_runner_settings() {
+    let w = world(true, false).await;
+    for who in [OWNER, MEMBER, STRANGER] {
+        assert!(matches!(
+            w.svc.runner_settings(&ctx(who)).await,
+            Err(Denied::PlatformAdminRequired)
+        ));
+        assert!(matches!(
+            w.svc
+                .set_runner_settings(&ctx(who), runner_input(Some("t")))
+                .await,
+            Err(Denied::PlatformAdminRequired)
+        ));
+        assert!(matches!(
+            w.svc.clear_runner_settings(&ctx(who)).await,
+            Err(Denied::PlatformAdminRequired)
+        ));
+    }
+    assert!(
+        w.backing
+            .store
+            .lock()
+            .unwrap()
+            .ledger
+            .settings
+            .runners
+            .is_none()
+    );
+    assert!(w.backing.store.lock().unwrap().runner_token.is_none());
+}
+
+#[tokio::test]
+async fn stored_runner_settings_keep_the_token_write_only() {
+    let w = world(true, false).await;
+    let admin = ctx(ADMIN);
+    let before = w.svc.runner_settings(&admin).await.unwrap();
+    assert!(before.stored.is_none());
+    assert!(!before.token_set);
+
+    // The first time, the token is required.
+    assert!(matches!(
+        w.svc.set_runner_settings(&admin, runner_input(None)).await,
+        Err(Denied::Refused(super::model::Refusal::BadText(_)))
+    ));
+
+    let set = w
+        .svc
+        .set_runner_settings(&admin, runner_input(Some(" deployer-token \n")))
+        .await
+        .unwrap();
+    assert_eq!(set.source(), "stored");
+    assert!(set.token_set);
+    let stored = set.stored.clone().unwrap();
+    assert_eq!(stored.cluster_url, "https://cluster.example.com:6443");
+    assert_eq!(
+        stored.updated_by.as_deref(),
+        Some(ADMIN.to_string().as_str())
+    );
+    // The token is in credstore, trimmed, and nowhere in the ledger.
+    {
+        let s = w.backing.store.lock().unwrap();
+        assert_eq!(s.runner_token.as_deref(), Some("deployer-token"));
+        assert!(
+            !serde_json::to_string(&s.ledger)
+                .unwrap()
+                .contains("deployer-token")
+        );
+    }
+
+    // Set again without a token: the kept one stays.
+    let mut again = runner_input(None);
+    again.cluster_url = "https://other.example.com".into();
+    let kept = w.svc.set_runner_settings(&admin, again).await.unwrap();
+    assert!(kept.token_set);
+    assert_eq!(
+        kept.stored.unwrap().cluster_url,
+        "https://other.example.com"
+    );
+    assert_eq!(
+        w.backing.store.lock().unwrap().runner_token.as_deref(),
+        Some("deployer-token")
+    );
+}
+
+#[tokio::test]
+async fn runner_settings_are_checked_before_anything_is_kept() {
+    let w = world(true, false).await;
+    let admin = ctx(ADMIN);
+    let cases: [fn(&mut super::service::RunnerSettingsInput); 5] = [
+        |i| i.cluster_url = "http://cluster.example.com".into(),
+        |i| i.cluster_ca = "not a certificate".into(),
+        |i| i.runner_image = "registry.example.com/ci/runner:latest".into(),
+        |i| i.job_image = "job@sha256:abc".into(),
+        |i| i.cluster_token = Some("two words".into()),
+    ];
+    for change in cases {
+        let mut input = runner_input(Some("t"));
+        change(&mut input);
+        assert!(matches!(
+            w.svc.set_runner_settings(&admin, input).await,
+            Err(Denied::Refused(super::model::Refusal::BadText(_)))
+        ));
+    }
+    let s = w.backing.store.lock().unwrap();
+    assert!(s.ledger.settings.runners.is_none());
+    assert!(s.runner_token.is_none());
+}
+
+#[tokio::test]
+async fn clearing_the_runner_settings_takes_the_token_too() {
+    let w = world(true, false).await;
+    let admin = ctx(ADMIN);
+    assert!(matches!(
+        w.svc.clear_runner_settings(&admin).await,
+        Err(Denied::Refused(super::model::Refusal::NoRunnerSettings))
+    ));
+    w.svc
+        .set_runner_settings(&admin, runner_input(Some("t")))
+        .await
+        .unwrap();
+    w.svc.clear_runner_settings(&admin).await.unwrap();
+    let after = w.svc.runner_settings(&admin).await.unwrap();
+    assert!(after.stored.is_none());
+    assert!(!after.token_set);
+    assert_ne!(after.source(), "stored");
+    // Cleared twice: nothing is left to clear.
+    assert!(matches!(
+        w.svc.clear_runner_settings(&admin).await,
+        Err(Denied::Refused(super::model::Refusal::NoRunnerSettings))
+    ));
+}
+
+/// Stored settings win as a whole: a provisioning call reads them, with
+/// their own token, and refuses without one rather than borrow the
+/// deployment's.
+#[tokio::test]
+async fn provisioning_reads_the_stored_settings_with_their_own_token() {
+    let w = world(true, false).await;
+    let admin = ctx(ADMIN);
+    w.svc
+        .set_runner_settings(&admin, runner_input(Some("t")))
+        .await
+        .unwrap();
+    // Without the token (credstore lost it): no fallback to the variables.
+    w.backing.store.lock().unwrap().runner_token = None;
+    {
+        let mut s = w.backing.store.lock().unwrap();
+        s.ledger.requests.push(super::model::GitSpaceRequest {
+            organization_id: ORG,
+            organization_name: "Acme Corp".into(),
+            status: STATUS_READY.into(),
+            requested_by: OWNER.to_string(),
+            requested_at: "t".into(),
+            note: None,
+            decided_by: None,
+            decided_at: None,
+            reason: None,
+            progress: super::model::Progress {
+                gitea_org: Some("acme-corp".into()),
+                connection_id: Some(Uuid::from_u128(7)),
+                ..Default::default()
+            },
+            last_error: None,
+            run_id: None,
+            updated_at: "t".into(),
+        });
+    }
+    let refused = w
+        .svc
+        .ci_runner(
+            &admin,
+            ORG,
+            studio_kit_ports::git_space::RunnerAction::Status,
+        )
+        .await;
+    match refused {
+        Err(Denied::Failed(e)) => {
+            assert!(format!("{e:#}").contains("token is not set"), "{e:#}")
+        }
+        other => panic!("expected the missing token, got {other:?}"),
+    }
+}
+
+/// What the audit kept, as a recorder of the test's.
+#[derive(Default)]
+struct Kept(Mutex<Vec<studio_kit_ports::audit::AuditEvent>>);
+
+#[async_trait]
+impl studio_kit_ports::audit::AuditRecorder for Kept {
+    async fn record(
+        &self,
+        _ctx: &SecurityContext,
+        events: Vec<studio_kit_ports::audit::AuditEvent>,
+    ) -> anyhow::Result<()> {
+        self.0.lock().unwrap().extend(events);
+        Ok(())
+    }
+}
+
+/// Setting and clearing the runner settings are gated audit events on the
+/// platform's root, written ahead and closed with their outcome, and the
+/// token is in none of them.
+#[tokio::test]
+async fn a_runner_settings_change_is_audited_without_its_token() {
+    use studio_kit_ports::audit::Outcome;
+    let w = world(true, false).await;
+    let kept = Arc::new(Kept::default());
+    let svc = GitSpaceService::new(
+        w.backing.clone(),
+        Arc::new(FakeAuthority),
+        w.runner.clone(),
+        reqwest::Client::new(),
+    )
+    .with_audit(studio_kit_ports::audit::Audit::fixed(kept.clone()));
+    let admin = ctx(ADMIN);
+    svc.set_runner_settings(&admin, runner_input(Some("secret-deployer-token")))
+        .await
+        .unwrap();
+    svc.clear_runner_settings(&admin).await.unwrap();
+    let events = kept.0.lock().unwrap();
+    let seen: Vec<(&str, Outcome)> = events
+        .iter()
+        .map(|e| (e.action.as_str(), e.outcome))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("ci_runner_settings.changed", Outcome::Attempted),
+            ("ci_runner_settings.changed", Outcome::Done),
+            ("ci_runner_settings.cleared", Outcome::Attempted),
+            ("ci_runner_settings.cleared", Outcome::Done),
+        ]
+    );
+    for e in events.iter() {
+        assert_eq!(e.tenant, studio_kit_ports::connectors::PLATFORM_ROOT_TENANT);
+        assert_eq!(e.gear, "studio-gitea");
+        assert!(
+            !serde_json::to_string(e)
+                .unwrap()
+                .contains("secret-deployer-token")
+        );
+    }
+    assert_eq!(events[0].detail["token_replaced"], true);
 }

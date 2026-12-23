@@ -13,7 +13,7 @@ list of edits to make.
 | File | Change | Why |
 |---|---|---|
 | `docker-compose.yml` | `backend.build.args.CARGO_FEATURES: "--features theia-bridge"` | Links the `studio-theia` gear (additive to `llm` + `graph`). |
-| `config/docker.yaml` | `studio-theia.config.enabled: true` | Mounts the ingress + control routes. |
+| `kits/ide/config/docker.yaml` | `studio-theia.config.enabled: true` | Mounts the ingress + control routes. The IDE kit's section of the docker profile, laid under `config/docker.yaml` when the backend loads it. |
 | `config/docker.yaml` | `studio-session.config.theia_control_enabled: true` | Mints the per-session S2S token and injects `STUDIO_THEIA_S2S_TOKEN` + `STUDIO_GATEWAY_URL` into the session container, so the forwarder self-arms. |
 | `config/docker.yaml` | `studio-session.config.control_reach_host: host.docker.internal` | Backend is containerised; session containers publish ports on the host, so it dials siblings via the host gateway. |
 | `config/docker.yaml` | `studio-session.config.image: cf-studio-theia:local` | The ghcr `edge` tag predates `studio-event-forwarder.ts`; a local build carries it. |
@@ -120,6 +120,6 @@ them by using `StudioEventsSink`.
   automatically.
 - **No `studio-theia:` lines in the log** → the gear is off. Check the backend was
   built with `--features theia-bridge` (`docker compose build backend`) and
-  `studio-theia.enabled: true` is in `config/docker.yaml`.
+  `studio-theia.enabled: true` is in `kits/ide/config/docker.yaml`.
 - **Forwarder silent** → the session container is missing `STUDIO_THEIA_S2S_TOKEN`;
   confirm `studio-session.theia_control_enabled: true`.

@@ -116,7 +116,10 @@ One image, any environment:
   `write:admin` is used as it is; otherwise the site administrator's user name
   and password make Studio's own `studio-provisioner` token once (the password
   is never stored). A changed Secret is applied at the next start (a hash of
-  its values is compared, never a value). Disabled, nothing is rendered.
+  its values is compared, never a value). Disabled, nothing is rendered. The
+  glasshouse edition turns it on (`editions/glasshouse.yaml`), and "3. Deploy
+  Infrastructure" makes its Gitea and the Secret `gitea-admin`
+  ([docs/deploy/editions.md](../docs/deploy/editions.md)).
 
   ```yaml
   backend:

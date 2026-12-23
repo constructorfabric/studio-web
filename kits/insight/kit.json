@@ -6,6 +6,7 @@
   "name": "Insight",
   "description": "What moved in the repositories an organization's projects are made of, from Constructor Insight: git, CI and task figures for the metrics board, and delivery per component for the components catalogue.",
   "publisher": "Constructor Fabric",
+  "category": "reporting",
   "levels": [
     "organization"
   ]

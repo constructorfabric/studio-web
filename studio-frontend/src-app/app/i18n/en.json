@@ -1,6 +1,8 @@
 {
   "editor_session_launching": "Starting the editor…",
   "editor_launch_step_workspace": "Starting the workspace",
+  "editor_choose_size": "Choose a session size",
+  "editor_launch_step_booting": "Starting the virtual machine",
   "editor_launch_step_volume": "Attaching the workspace volume",
   "editor_launch_step_clone": "Cloning the sources",
   "editor_launch_step_cloning": "Cloning {repository} ({index} of {total})",

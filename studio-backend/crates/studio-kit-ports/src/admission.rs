@@ -51,6 +51,9 @@ pub mod resources {
     /// IDE sessions running at once in an organization: an allocation, one
     /// per session, taken at launch and given back when the session ends.
     pub const SESSIONS_RUNNING: &str = "studio.sessions.running";
+    pub const SESSION_VCPUS: &str = "studio.sessions.vcpus";
+    pub const SESSION_MEMORY_GIB: &str = "studio.sessions.memory_gib";
+    pub const SESSION_GPUS: &str = "studio.sessions.gpus";
     /// Previews running at once in an organization: an allocation, one per
     /// preview deployment, taken when it is deployed and given back when it
     /// is removed.

@@ -1,0 +1,26 @@
+[package]
+name = "vm-sessions-kit"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+workspace = "../../../studio-backend"
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+axum = "0.8"
+base64 = "0.22"
+inventory = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+tokio = { version = "1", features = ["time", "sync", "macros", "rt"] }
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+utoipa = "5"
+uuid = { version = "1", features = ["serde", "v4"] }

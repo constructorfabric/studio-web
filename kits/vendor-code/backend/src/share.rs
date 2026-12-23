@@ -401,8 +401,9 @@ pub fn whole_project_parts(
     choices: &[RepositoryChoice],
 ) -> Result<Vec<SharePart>, BadSelection> {
     let same = |a: &str, b: &str| {
-        a.trim().trim_matches('/').to_ascii_lowercase()
-            == b.trim().trim_matches('/').to_ascii_lowercase()
+        a.trim()
+            .trim_matches('/')
+            .eq_ignore_ascii_case(b.trim().trim_matches('/'))
     };
     for (i, c) in choices.iter().enumerate() {
         if !repositories

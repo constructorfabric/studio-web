@@ -1,0 +1,2 @@
+FROM scratch
+COPY --chown=107:107 --chmod=0440 session.qcow2 /disk/session.qcow2

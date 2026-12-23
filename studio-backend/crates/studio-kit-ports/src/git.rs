@@ -212,6 +212,7 @@ pub struct Pushed {
 /// `inventory::submit! { studio_kit_ports::git::PushListener { … } }`. Heard
 /// only while `gear` starts in this deployment, after the push succeeded,
 /// best effort: a listener logs what it could not do.
+#[allow(clippy::type_complexity)] // the signature is the port: one place, read once
 pub struct PushListener {
     /// The listening gear's name; a switched-off gear hears nothing.
     pub gear: &'static str,

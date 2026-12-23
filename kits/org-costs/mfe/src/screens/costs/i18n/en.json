@@ -53,6 +53,7 @@
   "remove": "Remove",
   "no_model_priced": "No model is priced: model calls are counted but cost nothing in the report.",
   "session_cpu": "IDE session, per CPU core hour",
+  "session_gpu": "GPU per hour",
   "session_memory": "per GiB hour",
   "currency": "Currency",
   "unpriced": "unpriced",

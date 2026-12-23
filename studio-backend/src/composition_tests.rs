@@ -26,7 +26,7 @@ use super::{
 };
 use crate::kit_registry::testing::{
     self as fx, BOARD, BOARD_GEAR, DEAL, DOCS, GLASS, GLASS_GEAR, GUARD, GUARD_GEAR, NOTES,
-    NOTES_GEAR, SHARED, TOOLS, fake_kits,
+    NOTES_GEAR, SHARED, TOOLS, fake_kits, repository_kits,
 };
 
 fn vendor(kits: Value) -> Value {
@@ -204,9 +204,11 @@ fn an_edition_s_kits_are_its_file_s() {
 }
 
 /// The assembly's check: every kit this build links runs in an edition this
-/// binary knows.
+/// binary knows. The kits as the repository has them, since the core's
+/// tests link none.
 #[test]
 fn every_built_in_kit_names_only_known_editions() {
+    let _kits = repository_kits();
     for kit in known_kits() {
         let editions = kit_editions(&kit);
         assert!(!editions.is_empty(), "{kit} runs in no edition");

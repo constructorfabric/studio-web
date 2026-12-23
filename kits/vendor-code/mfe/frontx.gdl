@@ -8,8 +8,10 @@
 # repositories, and the dialog that publishes one. And Project › Shared with,
 # in every project of a vendor organization -- the companies the project's
 # code is shared with, published from the project's own repositories. And the
-# company's "Invitations from vendors" block above a workspace's project list
-# (a slot contribution, not a screen), where its owners accept or decline.
+# company's "Invitations from vendors" block (a slot contribution, not a
+# screen) in the Inbox, on Organization › Workspaces and above a workspace's
+# project list, where its owners accept or decline, with or without a
+# workspace.
 gdl_version = "1.5"
 
 mfe(

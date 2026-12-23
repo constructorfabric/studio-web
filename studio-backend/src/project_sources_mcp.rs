@@ -50,7 +50,7 @@ pub fn tools() -> Vec<Tool> {
                 `share_mode`, `gears_here` (new gears go here) and `publish_here` (a \
                 published product.gdl goes here). Empty for a project with none. Each also \
                 carries `clone`, the last clone or fetch of it: `state` (`cloned`, `failed` \
-                or `never`), `at`, `by` (`desktop` or `ide_session`), and when it failed its \
+                or `never`), `at`, `by` (desktop, IDE session or sync), and when it failed its \
                 `cause`, `cause_text`, `action` and `action_text` (what fixes it). `clone` is \
                 absent when the clone status cannot be read.",
             input_schema: || object(json!({ "project_id": project_id() }), &["project_id"]),
@@ -233,7 +233,7 @@ mod tests {
         ]});
         let clones = json!({ "total": 2, "items": [
             { "clone_url": "https://github.com/acme/api.git", "full_path": "acme/api",
-              "state": "failed", "at": "2026-11-12T10:00:00Z", "by": "ide_session",
+              "state": "failed", "at": "2026-11-12T10:00:00Z", "by": "desktop",
               "cause": "connection_not_found", "cause_text": "…", "action": "reconnect",
               "action_text": "…", "upstream_status": null, "detail": null },
             { "clone_url": "https://github.com/acme/web.git", "full_path": "acme/web",
@@ -242,6 +242,7 @@ mod tests {
         let out = with_reading(listed.clone(), "clone", Some(&clones));
         let api = &out["sources"][0]["clone"];
         assert_eq!(api["state"], "failed");
+        assert_eq!(api["by"], "desktop");
         assert_eq!(api["cause"], "connection_not_found");
         assert_eq!(api["action"], "reconnect");
         assert!(api.get("upstream_status").is_none());
@@ -252,8 +253,25 @@ mod tests {
         assert_eq!(with_reading(listed.clone(), "clone", None), listed);
     }
 
+    /// A reading a fake kit's gear adds to each source, as the Project Git
+    /// kit adds its clone status: the core's tests link no kit's crate.
+    const FX_READING: &str = "fx-last-sync";
+
+    fn read_nothing(_: Api, _: String) -> studio_kit_ports::sources::ReadingFuture {
+        Box::pin(async { None })
+    }
+
+    inventory::submit! {
+        SourceReading {
+            key: FX_READING,
+            gear: crate::kit_registry::testing::NOTES_GEAR,
+            read: read_nothing,
+        }
+    }
+
     /// #1070 review: a read-modify-write through `project_sources` and
-    /// `project_sources_set` stores the sources, not their clone status.
+    /// `project_sources_set` stores the sources, not what a kit read of them
+    /// (the clone status).
     #[test]
     fn a_list_read_and_sent_back_stores_no_clone_status() {
         let stored = json!({
@@ -263,16 +281,16 @@ mod tests {
                   "clone_url": "https://github.com/acme/api.git", "gears_here": true }
             ]
         });
-        let clones = json!({ "total": 1, "items": [
+        let syncs = json!({ "total": 1, "items": [
             { "clone_url": "https://github.com/acme/api.git", "full_path": "acme/api",
               "state": "failed", "cause": "no_connection", "action": "connect" }
         ]});
-        let read = with_reading(sources_of(&stored), "clone", Some(&clones));
-        assert_eq!(read["sources"][0]["clone"]["state"], "failed");
+        let read = with_reading(sources_of(&stored), FX_READING, Some(&syncs));
+        assert_eq!(read["sources"][0][FX_READING]["state"], "failed");
 
         let written = with_sources(stored.clone(), read["sources"].clone()).unwrap();
         assert_eq!(written, stored, "the round trip changes nothing");
-        assert!(written["sources"][0].get("clone").is_none());
+        assert!(written["sources"][0].get(FX_READING).is_none());
         // A non-object entry is left as it is.
         assert_eq!(
             with_sources(json!({}), json!([1])).unwrap(),

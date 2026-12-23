@@ -1,6 +1,12 @@
 //! ADR-0090 §5. Only the bootstrap account talks to Kubernetes. The runner
 //! gets a namespaced service account and jobs get no Kubernetes credential.
-use super::{gitea_admin::GiteaAdmin, service::Backing};
+//! The cluster and the images come from [`RunnerConfig`], read at each call:
+//! stored by a platform administrator, else the deployment's variables.
+use super::{
+    gitea_admin::GiteaAdmin,
+    runner_config::{RunnerConfig, cluster_client},
+    service::Backing,
+};
 use anyhow::{Context, Result, ensure};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -19,23 +25,16 @@ struct Cluster {
     token: String,
 }
 impl Cluster {
-    fn configured() -> Result<Self> {
-        let root = std::env::var("STUDIO_RUNNER_CLUSTER_URL")?;
+    fn configured(config: &RunnerConfig) -> Result<Self> {
+        let access = config.cluster()?;
         ensure!(
-            root.starts_with("https://"),
+            access.url.starts_with("https://"),
             "runner cluster requires HTTPS"
         );
-        let ca = std::fs::read(std::env::var("STUDIO_RUNNER_CLUSTER_CA_FILE")?)?;
-        let token = std::fs::read_to_string(std::env::var("STUDIO_RUNNER_CLUSTER_TOKEN_FILE")?)?;
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(30))
-            .add_root_certificate(reqwest::Certificate::from_pem(&ca)?)
-            .build()?;
         Ok(Self {
-            http,
-            root: root.trim_end_matches('/').to_owned(),
-            token: token.trim().to_owned(),
+            http: cluster_client(&access.ca)?,
+            root: access.url.trim_end_matches('/').to_owned(),
+            token: access.token,
         })
     }
     async fn call(
@@ -173,11 +172,12 @@ pub(super) async fn reconcile(
     reached: &Reached,
     owner: &str,
     action: RunnerAction,
+    config: &RunnerConfig,
 ) -> Result<RunnerStatus> {
     let org = reached.tenant().to_string();
     let ns = format!("studio-ci-{org}");
     let path = format!("/orgs/{owner}/actions/runners");
-    let cluster = Cluster::configured()?;
+    let cluster = Cluster::configured(config)?;
     let nspath = format!("/api/v1/namespaces/{ns}");
     let namespace = cluster.call(Method::GET, &nspath, None).await?;
     if let Some(v) = &namespace {
@@ -208,14 +208,8 @@ pub(super) async fn reconcile(
     let ours: Vec<_> = all.iter().filter(|r| r["name"] == ns).collect();
     let mut registered = ours.len();
     if action == RunnerAction::Provision {
-        let image = std::env::var("STUDIO_RUNNER_IMAGE")?;
-        let job = std::env::var("STUDIO_RUNNER_JOB_IMAGE")?;
-        for value in [&image, &job] {
-            ensure!(
-                value.contains("@sha256:") && !value.contains([',', ' ', '\n']),
-                "pin runner images by digest"
-            )
-        }
+        // Pinned by digest, with no space or comma (they go into a label).
+        let (image, job) = config.images()?;
         mirrors(admin).await?;
         let robot = studio_kit_ports::ci::robot_file(reached.tenant())
             .map(|p| -> Result<Value> { Ok(serde_json::from_slice(&std::fs::read(p)?)?) })

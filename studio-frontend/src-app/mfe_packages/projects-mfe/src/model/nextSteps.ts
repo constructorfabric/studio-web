@@ -39,6 +39,30 @@ export function typeOf(
 /** A type's key in a choice: its id, else (an older server) its kit. */
 export const typeKey = (type: ProjectTypeKit): string => type.type_id ?? type.slug;
 
+/** The word for `language` among a manifest's translations: the exact code, then its language alone (`pt` for `pt-BR`). */
+function wordIn(words: Readonly<Record<string, string>> | undefined, language: string): string | null {
+  if (!words) return null;
+  for (const code of [language, language.split('-')[0]]) {
+    const word = Object.prototype.hasOwnProperty.call(words, code) ? words[code] : undefined;
+    if (typeof word === 'string' && word.trim() !== '') return word;
+  }
+  return null;
+}
+
+/**
+ * A step's label and description in the person's language: the type kit's
+ * manifest brings them beside its English ones (`labels`, `descriptions`),
+ * as a screen's `mfe.json` brings its name, so the portal's dictionaries
+ * hold no kit's words. Where it has none for the language, the manifest's
+ * own.
+ */
+export function stepWords(step: ProjectNextStep, language: string): { label: string; description: string } {
+  return {
+    label: wordIn(step.labels, language) ?? step.label,
+    description: wordIn(step.descriptions, language) ?? step.description,
+  };
+}
+
 /**
  * The domain-model type a `field:` step reads the project's object as: the
  * core Project type. A project of a kit's type is that kit's subtype of

@@ -70,7 +70,7 @@ export function statusOf(kit: CatalogKit, installed: InstalledKits | null): KitS
 }
 
 export function kitRows(kits: readonly CatalogKit[], installed: InstalledKits | null): KitRow[] {
-  return kits.map((kit) => ({ ...kit, id: kit.slug, status: statusOf(kit, installed), category: kitCategory(kit.slug) }));
+  return kits.map((kit) => ({ ...kit, id: kit.slug, status: statusOf(kit, installed), category: kitCategory(kit) }));
 }
 
 /** Whether `row` passes the grid's filters: within a filter any choice, across filters every one. */

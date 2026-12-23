@@ -59,6 +59,10 @@ impl BrowserPresence {
         f(&mut self.seen.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
+    pub fn last_seen(&self, id: Uuid) -> Option<u64> {
+        self.with(|seen| seen.get(&id).map(|entry| entry.last))
+    }
+
     /// A request for session `id` passed at `now`.
     pub fn touch(&self, id: Uuid, now: u64) {
         self.with(|seen| {

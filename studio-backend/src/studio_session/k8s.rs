@@ -765,6 +765,7 @@ impl SessionDriver for KubernetesDriver {
             let sources =
                 super::driver::adopted_sources(env_value(ROOT_URL_ENV), env_value(SOURCES_ENV));
             out.push(AdoptedSession {
+                size: None,
                 workspace_id: ws,
                 tenant_id: tenant,
                 handle: name.clone(),

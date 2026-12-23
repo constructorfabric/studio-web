@@ -75,14 +75,15 @@ pub(super) fn refusal(d: Denied) -> SpaceRefusal {
         Denied::PlatformAdminRequired => SpaceRefusal::PlatformAdminRequired,
         Denied::OwnerRequired => SpaceRefusal::OwnerRequired,
         Denied::NotFound => SpaceRefusal::NotFound,
-        Denied::Refused(Refusal::NotFound) => {
-            SpaceRefusal::RequestNotFound(Refusal::NotFound.message())
+        Denied::Refused(r @ (Refusal::NotFound | Refusal::NoRunnerSettings)) => {
+            SpaceRefusal::RequestNotFound(r.message())
         }
         Denied::Refused(r @ Refusal::BadText(_)) => SpaceRefusal::Invalid(r.message()),
         Denied::Refused(r) => SpaceRefusal::Precondition {
             code: r.code().to_owned(),
             message: r.message(),
         },
+        Denied::Unavailable(why) => SpaceRefusal::Failed(anyhow::anyhow!(why)),
         Denied::Failed(e) => SpaceRefusal::Failed(e),
     }
 }

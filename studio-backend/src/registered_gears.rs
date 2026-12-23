@@ -23,13 +23,9 @@ use types_registry as _;
 use postgres_usage_collector_plugin as _;
 use usage_collector as _;
 
-// Kits whose backend is a crate of its own (ADR-0079, #1158): every kit
-// crate Cargo.toml depends on, by path under `kits/` or as a git dependency
-// pinned to a tag (#1200). `build.rs` writes one `use` per crate
-// (`build/kit_crates.rs`), so adding a kit to the build is one Cargo.toml line
-// and this file names no kit. A kit crate names the core only through
-// `studio_kit_ports`.
-include!(concat!(env!("OUT_DIR"), "/linked_kits.rs"));
+// The kits' crates are the assembly's (`assembly/`, ADR-0079): the core
+// links no kit, its tests included. Each kit crate names the core only
+// through `studio_kit_ports`.
 
 // Dev auth plugins (static tokens; swap for OIDC plugins in production)
 use oidc_authn_plugin as _; // real login (config/oidc.yaml profile)
@@ -75,8 +71,3 @@ use mini_chat as _;
 // during boot, so a deployment without that server must not link it.
 #[cfg(feature = "graph")]
 use graph_storage as _;
-
-// How `build.rs` finds the kit crates, tested here (it runs no tests itself).
-#[cfg(test)]
-#[path = "../build/kit_crates.rs"]
-mod kit_crates;

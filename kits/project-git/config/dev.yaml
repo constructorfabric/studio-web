@@ -1,0 +1,18 @@
+# The Git collaboration (project-git) kit's gears in Studio's `dev` profile
+# (studio-backend/config/dev.yaml), which names no kit. The kit's crate
+# registers this file (studio_kit_ports::kit_config!), and the backend lays
+# the profile, its APP__ variables and any --overlay over it, in that order
+# (studio-backend/src/kit_config.rs).
+
+# What dev.yaml, a profile without PostgreSQL, gives no database, and why:
+# read by the core's check that every profile gives a gear a database or
+# says why not (studio-backend/src/gts_inventory.rs). Not configuration:
+# the backend reads `gears:` only.
+without_database:
+  studio-artifact-ingest: >-
+    the artifact index is PostgreSQL only (its ordering is `COLLATE "C"`),
+    and it is an optimisation rather than a store: without it every listing
+    walks the graph as it did before, and nothing is lost
+  github-mirror: >-
+    the mirror is linked only with the `github-mirror` feature, which no
+    default build turns on; it is tried on postgres.yaml first (#895)

@@ -5,11 +5,10 @@
 # A crate of its own, as the other kits' are: it depends on the kits' ports
 # (`studio-kit-ports`), on the catalogue graph's vocabulary the kits share
 # (`catalog-graph`, `kits/shared/catalog-graph`) and on external crates only,
-# never on cf-studio-backend nor on another kit's crate. Until the kit has its own
-# repository the Studio backend links it by path (studio-backend/Cargo.toml,
-# src/registered_gears.rs) and its Cargo.lock records every version this crate
-# resolves to. A path dependency that is not a workspace member gets no
-# dev-dependencies resolved, so what its tests use is a dependency here.
+# never on cf-studio-backend nor on another kit's crate. Until the kit has its
+# own repository the Studio backend links it by path
+# (studio-backend/assembly/Cargo.toml) and its Cargo.lock records every version
+# this crate resolves to.
 #
 # It reaches the other kits only through the ports' neutral contracts
 # (ADR-0079 Amendment 4): the catalogue's organization gear repository
@@ -24,6 +23,8 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "project_product_kit"
@@ -31,7 +32,7 @@ doctest = false
 
 [features]
 # The description, assembly and gear-match stores' tests against a throwaway
-# PostgreSQL (`src/test_pg.rs`), turned on from the Studio backend's
+# PostgreSQL (`src/test_pg.rs`), turned on for the crate's own tests by its
 # dev-dependencies.
 test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
 
@@ -86,3 +87,14 @@ testcontainers = { version = "0.23", optional = true }
 testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
 libc = { version = "0.2", optional = true }
 tokio-postgres = { version = "0.7", optional = true }
+
+[dev-dependencies]
+# The crate's own tests take its `test-support`: a member of the workspace
+# tests itself (`cargo test -p project-product-kit`, or with the rest,
+# `--workspace`).
+project-product-kit = { path = ".", features = ["test-support"] }
+# The ports' test constructors its tests use: a task context with no queue
+# behind it (`tasks::TaskContext::for_tests`) and the MCP tools' requests
+# (`mcp::request_of`), so `cargo test -p project-product-kit` builds alone,
+# not only beside crates that turn them on.
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports", features = ["test-support"] }

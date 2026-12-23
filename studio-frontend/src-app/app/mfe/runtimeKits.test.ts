@@ -48,7 +48,11 @@ class FakeRegistry {
 }
 
 /** A kit package listing one screen at `/<kit>` and, with `panel`, one panel. */
-function pkg(kit: string, version: string, opts: { panel?: boolean; domain?: string; basePath?: string; broken?: boolean } = {}): KitMfeManifest {
+function pkg(
+  kit: string,
+  version: string,
+  opts: { panel?: boolean; domain?: string; basePath?: string; broken?: boolean; everyOrganization?: boolean } = {}
+): KitMfeManifest {
   const ns = kit.replace(/-/g, '_');
   const entry = `${MF}example.${ns}.mfe.main.v1`;
   const extensions: Ext[] = [
@@ -64,7 +68,11 @@ function pkg(kit: string, version: string, opts: { panel?: boolean; domain?: str
       id: `gts.frontx.mfes.ext.extension.v1~example.${ns}.slots.panel.v1`,
       domain: SLOT,
       entry,
-      presentation: { label: `${kit} panel`, screen: '/projects/overview' },
+      presentation: {
+        label: `${kit} panel`,
+        screen: '/projects/overview',
+        ...(opts.everyOrganization && { kit: 'other', everyOrganization: true }),
+      },
     });
   }
   return {
@@ -144,6 +152,13 @@ describe('RuntimeKits: registration, removal and upgrade', () => {
     expect(notified).toBe(1);
     // Shown only where its own kit is installed, whatever the bundle says.
     expect(registry.getExtensionsForDomain(SLOT)[0].presentation?.kit).toBe('alpha');
+  });
+
+  it("keeps a kit loaded at run time to the organizations that have it: reaching every organization is a built-in kit's", async () => {
+    await kits.sync([pkg('alpha', '1.0.0', { panel: true, everyOrganization: true })], ORIGIN);
+    const presentation = registry.getExtensionsForDomain(SLOT)[0].presentation;
+    expect(presentation?.kit).toBe('alpha');
+    expect(presentation).not.toHaveProperty('everyOrganization');
   });
 
   it('does nothing for a package listed again at the same revision', async () => {

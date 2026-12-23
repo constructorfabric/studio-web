@@ -16,34 +16,12 @@
 #
 #   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
 
-src-app/app/layout/AvailableScreens.tsx /space                                                        1  # B: a requires_browser property (wave 6)
 src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-components-catalog                   1  # B: Integrations' repository browser syncs a project's catalogue (a later wave)
 src-app/mfe_packages/admin-mfe/src/screens/admin/ProfileSection.tsx /api-docs                       1
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts gitea                                       1
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts model                                         1  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts studio-components-catalog                   1
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts assistant                                    1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts components                                   1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts constructor-research                         1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery                                     6  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts dependency-map                               1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts gears-matcher                                1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts gears-project                                1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts ide                                          1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts insight                                      1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts mna                                          1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts org-costs                                    1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts org-reports                                  1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-domain-model                         1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-git                                  1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-lifecycle                            1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-product                              1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-specs                                1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts project-tests                                1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts spec-graph                                   1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts spec-mapping                                 1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts studio-api-docs                              1  # B: a category field in kit.json (wave 6)
-src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts vendor-code                                  1  # B: a category field in kit.json (wave 6)
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery                                     1  # C: the kit library's section `delivery`, a value of kit.json's `category`, not the delivery kit
 src-app/mfe_packages/kits-mfe/src/model/kitPage.ts model                                              4  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/kits-mfe/src/screens/home/HomeScreen.tsx components                            1
 src-app/mfe_packages/kits-mfe/src/screens/home/KitDetailView.tsx model                                2  # C: a kit manifest's own section, not the assistant's type
@@ -52,12 +30,9 @@ src-app/mfe_packages/organization-mfe/src/inbox/model.ts review-requests        
 src-app/mfe_packages/organization-mfe/src/inbox/types.ts pull-requests                              1
 src-app/mfe_packages/organization-mfe/src/inbox/types.ts review-requests                            1
 src-app/mfe_packages/organization-mfe/src/overview/model.ts finding                                 1
-src-app/mfe_packages/organization-mfe/src/overview/model.ts repositories                            1  # C: the plural in a sentence ("3 repositories cannot sync"), not the kit's screen
+src-app/mfe_packages/organization-mfe/src/overview/model.ts repositories                              1  # C: the plural in a sentence ("3 repositories cannot sync"), not the kit's screen
 src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx pull-requests               1
 src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx review-requests             1
-src-app/mfe_packages/organization-mfe/src/screens/overview/OverviewScreen.tsx /infrastructure       2
-src-app/mfe_packages/organization-mfe/src/screens/overview/OverviewScreen.tsx /releases             4
-src-app/mfe_packages/organization-mfe/src/screens/workspaces/WorkspacesScreen.tsx /projects/specs   1
 src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts insight                            1
 src-app/mfe_packages/projects-mfe/src/api/ProjectSettingsApiService.ts studio-environments          2
 src-app/mfe_packages/projects-mfe/src/model/projectSources.ts gitea                                 1
@@ -66,7 +41,6 @@ src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts activity              
 src-app/mfe_packages/projects-mfe/src/model/sourceRows.ts specs                                     1
 src-app/mfe_packages/projects-mfe/src/screens/project-list/components/ProjectsGrid.tsx issues       2
 src-app/mfe_packages/projects-mfe/src/screens/project-list/components/ProjectsGrid.tsx phase          2  # B: the phase rollup column, contributed by the kit (wave 3b)
-src-app/mfe_packages/projects-mfe/src/screens/project/sections/overview/OverviewSection.tsx ide     2
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx /releases    1
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx delivery     1
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/SourceRowMenu.tsx specs      1

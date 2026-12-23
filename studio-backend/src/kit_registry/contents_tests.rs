@@ -3,7 +3,7 @@ use super::{
     find, read_manifest,
 };
 use crate::kit_registry::service::{builtin_catalogue, official_catalogue};
-use crate::kit_registry::testing::{BOARD, DEAL, DOCS, GLASS, NOTES, fake_kits};
+use crate::kit_registry::testing::{BOARD, DEAL, DOCS, GLASS, NOTES, fake_kits, repository_kits};
 
 #[test]
 fn every_builtin_kit_has_a_detail() {
@@ -372,9 +372,13 @@ type = "directory"
 /// is in a package kit X lists, and every package a kit lists names the kit.
 /// A package may draw several kits' screens (`infrastructure-mfe`:
 /// `delivery`'s and `constructor-research`'s); the core's packages draw
-/// none, the project frame (`projects-mfe`) included.
+/// none, the project frame (`projects-mfe`) included. A kit's own package
+/// (`kits/<slug>/mfe`) that only fills a core screen's slot draws no screen,
+/// so its kit lists it nowhere (`gitea-mfe`, the runners in Admin › Git
+/// spaces). Both sides as the repository has them, read from disk.
 #[test]
 fn builtin_kits_and_the_portal_s_mfes_name_each_other() {
+    let _kits = repository_kits();
     use std::collections::BTreeSet;
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -388,16 +392,29 @@ fn builtin_kits_and_the_portal_s_mfes_name_each_other() {
     // (package, kit) and (package, route, kit), as the portal declares them.
     let mut portal: BTreeSet<(String, String)> = BTreeSet::new();
     let mut portal_routes: BTreeSet<(String, String, String)> = BTreeSet::new();
+    // (package, kit) for a slot contribution from the kit's own folder.
+    let mut own_slots: BTreeSet<(String, String)> = BTreeSet::new();
     for (package, dir) in packages {
         let Ok(body) = std::fs::read_to_string(dir.join("mfe.json")) else {
             continue;
         };
         let doc: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let own_kit = dir
+            .parent()
+            .filter(|kit| kit.join("kit.json").is_file())
+            .and_then(|kit| kit.file_name())
+            .map(|slug| slug.to_string_lossy().into_owned());
         for ext in doc["extensions"].as_array().into_iter().flatten() {
             let Some(kit) = ext["presentation"]["kit"].as_str() else {
                 continue;
             };
             portal.insert((package.clone(), kit.to_owned()));
+            let slot = ext["domain"]
+                .as_str()
+                .is_some_and(|d| d.contains("~constructor_studio.shell.slots."));
+            if slot && ext["presentation"]["route"].is_null() && own_kit.as_deref() == Some(kit) {
+                own_slots.insert((package.clone(), kit.to_owned()));
+            }
             if let Some(route) = ext["presentation"]["route"].as_str() {
                 portal_routes.insert((package.clone(), route.to_owned(), kit.to_owned()));
             }
@@ -423,7 +440,10 @@ fn builtin_kits_and_the_portal_s_mfes_name_each_other() {
         }
     }
 
-    let unlisted: Vec<_> = portal.difference(&kits).collect();
+    let unlisted: Vec<_> = portal
+        .difference(&kits)
+        .filter(|pair| !own_slots.contains(*pair))
+        .collect();
     assert!(
         unlisted.is_empty(),
         "(package, kit): an mfe.json gives the kit a screen its kit.json does not list: {unlisted:?}"

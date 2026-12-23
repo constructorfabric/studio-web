@@ -149,6 +149,7 @@
   "invitation_decline": "Отклонить",
   "invitation_declining": "Отклоняем…",
   "invitation_open_project": "Открыть проект",
+  "invitation_open_workspace": "Открыть воркспейс",
   "invitation_decline_title": "Отклонить {project} от {vendor}?",
   "invitation_decline_body": "Отклонённое приглашение остаётся отклонённым: {vendor} придётся снова поделиться проектом с {org}.",
   "invitation_declined_note": "Отклонено. {vendor} может поделиться проектом снова.",

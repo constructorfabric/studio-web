@@ -11,6 +11,9 @@ use crate::kit_registry::installed::{
     Refusal,
 };
 use crate::kit_registry::service::{BUILTIN_VERSION, builtin_catalogue, official_catalogue};
+// The aliases name the product's kits: their tests read this repository's
+// kits from disk, since the core's tests link none.
+use crate::kit_registry::testing::repository_kits;
 
 const ORG: Uuid = Uuid::from_u128(0xa1a5);
 const PROJECT: Uuid = Uuid::from_u128(0xa1a6);
@@ -21,6 +24,7 @@ const ADMIN: Uuid = Uuid::from_u128(0xad);
 /// ADR's migration and in `docs/design/studio-kits.md`.
 #[test]
 fn the_aliases_are_the_adr_s_and_each_says_when_it_goes() {
+    let _kits = repository_kits();
     let listed: Vec<(&str, &[&str])> = ALIASES.iter().map(|a| (a.retired, a.resolves_to)).collect();
     assert_eq!(
         listed,
@@ -232,6 +236,7 @@ fn slugs(kits: &[InstalledKit]) -> Vec<&str> {
 
 #[tokio::test]
 async fn installations_under_the_old_slugs_count_as_the_kits_they_resolve_to() {
+    let _kits = repository_kits();
     let (installer, store) = stand(&[
         // The platform removed Issues only, and recorded Activity itself.
         (
@@ -363,6 +368,7 @@ async fn installations_under_the_old_slugs_count_as_the_kits_they_resolve_to() {
 
 #[tokio::test]
 async fn a_merged_kit_stays_removed_only_where_everything_merged_into_it_was() {
+    let _kits = repository_kits();
     let removed = |slugs: &[&str]| InstalledDocument {
         removed_builtin: slugs.iter().map(|s| (*s).to_owned()).collect(),
         ..InstalledDocument::default()
@@ -408,6 +414,7 @@ async fn a_merged_kit_stays_removed_only_where_everything_merged_into_it_was() {
 
 #[tokio::test]
 async fn a_request_naming_a_retired_slug_acts_on_what_it_resolves_to() {
+    let _kits = repository_kits();
     let (installer, _) = stand(&[]);
     let platform = caller(PLATFORM_TENANT);
     installer

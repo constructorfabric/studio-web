@@ -26,7 +26,8 @@
     ],
     "optional": [
       "spec-graph",
-      "vendor-code"
+      "vendor-code",
+      "vm-sessions"
     ]
   },
   "guarantees": [

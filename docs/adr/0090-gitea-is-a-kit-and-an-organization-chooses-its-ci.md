@@ -24,7 +24,7 @@ Today it is not a kit. It is spread over the core:
   (`connectors/git_space`), which provisions one Gitea organization, service
   user, team, token and organization connection per Studio organization;
 - Gitea itself, deployed beside Studio by scripts
-  (`deploy/glasshouse/gitea/gitea.yaml`, `scripts/glasshouse/test-gitea.sh`,
+  (`deploy/glasshouse/gitea/gitea.template.yaml`, `scripts/glasshouse/test-gitea.sh`,
   `scripts/glasshouse/local-cluster.sh gitea`), not by the chart.
 
 The Glasshouse plan recorded on 2026-11-27 that "builds are Studio's": CI runs
@@ -225,6 +225,25 @@ Gitea 28.4, so it could not be done through MCP.
    `environments/workflow.rs` that builds through Studio's Job (§6, path 1).
 4. **Start a build on `ci`** (ADR-0089 §7) for every CI host, and Gitea
    Packages as `publish_to` where Gitea has a root host.
+
+## Amendment 1: the runner settings are stored in Studio
+
+2026-12-22. §5 placed the runners on the environment's cluster but did not
+say where Studio learns which cluster. Until now it came from the
+deployment's variables only, and no chart set them. A platform
+administrator now stores the runner settings in Studio: the cluster's API
+server, its CA, the bootstrap deployer's token and the two images. They
+are set in Admin › Git spaces, with `ci_runner_settings_set` or with
+`PUT /studio-gitea/v1/runner-settings`. `ci_runner_settings` reads them and
+`ci_runner_settings_clear` clears them. The three tools extend §8, and only
+a platform administrator may call them. The token is kept in credstore,
+write-only. The rest is kept in the Git space ledger. Stored settings win,
+as a whole, over the variables. The variables still apply while nothing is stored. A cluster
+administrator still applies the bootstrap policy and gives the token. The
+settings are the kit's own, not a reference to a Kubernetes connection: such
+a connection is one organization's, and runners for every organization
+need the platform's credential. The details are in
+`docs/design/gitea-pull-requests-ci-cd.md`, "Runner deployment".
 
 ## Consequences
 

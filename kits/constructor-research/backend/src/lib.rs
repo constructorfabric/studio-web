@@ -52,6 +52,28 @@
 //! and brings its command through the command-line port
 //! (`studio_kit_ports::cli::CliCommand`).
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
+// Its gears' sections in the deployment profiles Studio ships, which name no
+// kit (`kits/<slug>/config/<profile>.yaml`), laid under the profile when the
+// backend loads it (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "constructor-research",
+        profiles: &[
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+        ],
+    }
+}
+
 mod account; // the two calls the Research connector makes of Research itself (ADR-0049 §6)
 mod driver; // the Research connector driver (ADR-0049 §1)
 mod oidc;

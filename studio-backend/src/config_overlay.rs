@@ -84,7 +84,8 @@ impl Overlay {
 }
 
 /// `over` laid on `base`: mappings merge key by key, anything else replaces.
-fn merge(base: &mut Value, over: &Value) {
+/// The kits' sections of a profile are laid the same way ([`crate::kit_config`]).
+pub(crate) fn merge(base: &mut Value, over: &Value) {
     match (base, over) {
         (Value::Object(base), Value::Object(over)) => {
             for (key, value) in over {

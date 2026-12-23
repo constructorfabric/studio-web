@@ -9,6 +9,9 @@
 //!   handler runs. Reads are never claimed: shell summaries and other kits'
 //!   screens keep reading.
 //! - **a claimed MCP tool**: studio-mcp asks [`tool_refusal`] before a call.
+//!   A tool its built-in kit names in `every_organization` (the answer to
+//!   what another organization sent, ADR-0086 Amendment 4) is refused only
+//!   where the deployment does not run the kit.
 //! - **what only a kit brings inside a gear** (Constructor Research in
 //!   studio-environments, a project's phase): the gear asks [`require_kit`]
 //!   and answers with the same [`KitRefusal`].
@@ -145,6 +148,17 @@ pub async fn require_kit_with(
     }
 }
 
+/// The refusal of a call of something `claim` marks as reaching every
+/// organization (a kit's `every_organization`): none while the deployment
+/// runs the kit, whether the organization installed it or not; the gear
+/// answers what is the caller's (an invitation to the caller's
+/// organization). A kit the deployment does not run applies nowhere.
+pub fn every_organization_refusal(claim: &super::claims::Claim) -> Option<KitRefusal> {
+    (!crate::composition::kit_on(&claim.kit)).then(|| KitRefusal::NotInstalled {
+        kit: claim.kit.clone(),
+    })
+}
+
 /// [`require_kit_with`] through the ClientHub, for a gear that has already
 /// shown the caller reaches `tenant`.
 pub async fn require_kit(
@@ -246,7 +260,9 @@ async fn claimed_call_in(
 }
 
 /// Why MCP tool `tool`, called with `args`, is refused for its kit: `None`
-/// when no kit claims it or the kit applies.
+/// when no kit claims it or the kit applies. A tool its kit names in
+/// `every_organization` answers in every organization while the deployment
+/// runs the kit ([`every_organization_refusal`]).
 pub async fn tool_refusal(
     hub: &ClientHub,
     ctx: &SecurityContext,
@@ -254,6 +270,9 @@ pub async fn tool_refusal(
     args: &Map<String, Value>,
 ) -> Option<KitRefusal> {
     let claim = Claims::builtin().tool_claim(tool)?;
+    if claim.every_organization {
+        return every_organization_refusal(claim);
+    }
     let mut named = Named::default();
     named.take_object(args);
     claimed_call_in(hub, ctx, &claim.kit, &named).await.err()

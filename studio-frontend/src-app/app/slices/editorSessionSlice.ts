@@ -54,7 +54,7 @@ export type { EditorCloneProblem, EditorSourceClone };
  * Pod placed on a node), its volume attached, the editor booting in it, then
  * the IDE in the frame opening. `null` before the backend has said.
  */
-export type EditorLaunchStage = 'workspace' | 'volume' | 'editor' | 'opening';
+export type EditorLaunchStage = 'workspace' | 'volume' | 'booting' | 'editor' | 'opening';
 
 export interface EditorSessionState {
   phase: EditorSessionPhase;

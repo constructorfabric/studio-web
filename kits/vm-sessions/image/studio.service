@@ -1,0 +1,15 @@
+[Unit]
+Description=Studio session
+After=cloud-final.service docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/bin/bash /opt/studio/boot.sh
+Restart=always
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

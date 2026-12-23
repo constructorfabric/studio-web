@@ -1,7 +1,7 @@
 /** The details: name, project type, goal, owner. The type decides what follows (ADR-0073). */
 
 // @cpt-dod:cpt-studiofrontend-dod-project-create-owner:p1
-import { User } from '@constructor-studio/mfe-shared';
+import { User, useScreenLanguage } from '@constructor-studio/mfe-shared';
 import React, { useId } from 'react';
 import {
   Avatar,
@@ -19,7 +19,7 @@ import { useProjectCreateText } from '../../../i18n';
 import { CREATE_SLICE_KEY, editDraft } from '../../../slices/createSlice';
 import { useCurrentUser } from '../../../shared/useCurrentUser';
 import { displayName } from '../../../model/project';
-import { typeKey } from '../../../model/nextSteps';
+import { stepWords, typeKey } from '../../../model/nextSteps';
 import type { ProjectTypeKit } from '../../../api/ProjectStatusApiService';
 import styles from '../NewProjectWizard.module.css';
 
@@ -83,7 +83,8 @@ export const DetailsStep: React.FC<{ projectTypes?: readonly ProjectTypeKit[] }>
   const picked = draft.typeId
     ? projectTypes.find((type) => typeKey(type) === draft.typeId)
     : projectTypes.find((type) => type.slug === draft.typeKit);
-  const nextLabels = (picked?.next_steps ?? []).map((step) => step.label);
+  const language = useScreenLanguage();
+  const nextLabels = (picked?.next_steps ?? []).map((step) => stepWords(step, language).label);
 
   return (
     <>

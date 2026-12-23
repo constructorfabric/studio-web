@@ -2,12 +2,10 @@
 # session clones from (ADR-0027, ADR-0079 §7, #1201).
 #
 # A crate of its own, as the other kits' are: it depends on the kits' ports
-# (`studio-kit-ports`) and on external crates only, never on
-# cf-studio-backend. Until the kit has its own repository the Studio backend
-# links it by path (studio-backend/Cargo.toml, src/registered_gears.rs) and
-# its Cargo.lock records every version this crate resolves to. A path
-# dependency that is not a workspace member gets no dev-dependencies resolved,
-# so what its tests use is a dependency here.
+# (`studio-kit-ports`) and on external crates only, never on cf-studio-backend.
+# Until the kit has its own repository the Studio backend links it by path
+# (studio-backend/assembly/Cargo.toml) and its Cargo.lock records every version
+# this crate resolves to.
 #
 # Its other gear, studio-artifact-ingest (the sync of a project's
 # repositories into the artifact graph), moved here from the core's crate
@@ -25,18 +23,21 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "project_git_kit"
 doctest = false
 
 [features]
-# The artifact graph in the graph-storage gear (`artifact_ingest::graph_backend`).
-# Cargo takes no `--features` for a package outside the workspace, so the
-# Studio backend's own `graph` feature turns it on.
+# The artifact graph in the graph-storage gear
+# (`artifact_ingest::graph_backend`). The Studio backend's own `graph` feature
+# turns it on (studio-backend/assembly/Cargo.toml).
 graph = ["dep:graph_storage_sdk"]
 # The index and clone-status tests' throwaway PostgreSQL (`src/test_pg.rs`),
-# turned on from the Studio backend's dev-dependencies.
+# turned on for the crate's own tests by its dev-dependencies, and for the
+# assembly's test of its reads over the core's read model.
 test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
 # The github-mirror gear (cf-gears-github-mirror), which a connection with
 # `platform_auth` is read through (#1094). The Studio backend forwards its own
@@ -105,3 +106,13 @@ testcontainers = { version = "0.23", optional = true }
 testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
 libc = { version = "0.2", optional = true }
 tokio-postgres = { version = "0.7", optional = true }
+
+[dev-dependencies]
+# The crate's own tests take its `test-support`: a member of the workspace
+# tests itself (`cargo test -p project-git-kit`, or with the rest,
+# `--workspace`).
+project-git-kit = { path = ".", features = ["test-support"] }
+# The ports' test constructors its tests use: a progress reporter nobody reads
+# (`tasks::SyncReporter::detached`), so `cargo test -p project-git-kit` builds
+# alone, not only beside crates that turn them on.
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports", features = ["test-support"] }

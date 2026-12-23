@@ -195,6 +195,7 @@ describe('where an accepted project goes', () => {
     expect(workspaceNote({ kind: 'accepted', workspace: { id: 'w', name: 'Acme — projects', created: true } })).toEqual({
       key: 'invitation_workspace_made',
       workspace: 'Acme — projects',
+      id: 'w',
     });
     expect(workspaceNote({ kind: 'accepted', workspace: { id: 'w', name: 'Default', created: false } })?.key).toBe(
       'invitation_workspace_used'

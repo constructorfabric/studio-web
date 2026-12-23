@@ -190,8 +190,12 @@ pub fn functions() -> Vec<Registered> {
 
 /// The port's host over `host`: what a kit crate's function is started
 /// with.
-pub fn port_host(host: &KitHost) -> port::KitHost {
+pub fn port_host(host: &KitHost, kit: &'static str) -> port::KitHost {
     port::KitHost {
+        settings: Some(Arc::new(crate::kit_storage::Store::new(
+            host.hub.clone(),
+            kit,
+        ))),
         objects: Arc::new(PortObjects(Arc::clone(&host.runtime))),
         access: Arc::new(PortAccess(host.access.clone())),
         hub: Arc::clone(&host.hub),
@@ -208,7 +212,6 @@ pub struct Started(pub Vec<(&'static str, Arc<dyn KitRoutes>)>);
 /// answered `project-phase` and drew the lifecycle's phase on every
 /// Overview (a minimal Studio, 2026-12-01).
 pub fn start_all(host: &KitHost) -> anyhow::Result<Started> {
-    let ported = port_host(host);
     let mut out = Vec::new();
     for f in functions()
         .into_iter()
@@ -216,7 +219,7 @@ pub fn start_all(host: &KitHost) -> anyhow::Result<Started> {
     {
         let started = match f.start {
             Start::Core(start) => start(host),
-            Start::Port(start) => start(&ported),
+            Start::Port(start) => start(&port_host(host, f.kit)),
         };
         let routes = started
             .map_err(|e| anyhow::anyhow!("the kit `{}`'s function did not start: {e:#}", f.kit))?;
