@@ -35,7 +35,9 @@ pub struct NewEdge {
 }
 
 /// Rows with this value in their payload's `scope` that a batch does not bring
-/// are removed, and so are their static edges.
+/// are removed with their static edges, and so are the static edges only an
+/// earlier batch of the scope brought. A row some analysis edge still ends at
+/// stays, without its static edges.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replace {
     pub scope: String,
@@ -78,8 +80,11 @@ pub struct Walk {
     pub seeds: Vec<String>,
     pub depth: u8,
     pub direction: Direction,
-    /// Ids of the types to follow and to return; all when empty.
+    /// Ids of the types to follow; all when empty.
     pub edge_types: Vec<String>,
+    /// Ids of the types to return besides the seeds, with the edges between
+    /// them; all when empty. The walk goes through every node, and
+    /// `max_nodes` counts them all.
     pub node_types: Vec<String>,
     pub max_nodes: u32,
 }
@@ -105,7 +110,7 @@ pub enum StorageError {
 impl std::fmt::Display for StorageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Missing(key) => write!(f, "the graph has no `{key}`"),
+            Self::Missing(key) => write!(f, "`{key}` is not in the graph"),
             Self::OutOfTime => f.write_str("the graph storage ran out of time"),
             Self::Other(e) => write!(f, "the graph storage: {e}"),
         }

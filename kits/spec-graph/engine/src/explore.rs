@@ -299,8 +299,8 @@ pub struct Subgraph {
     pub picture: Picture,
 }
 
-/// What is within `depth` edges of a node, through nodes of `types` only (all
-/// when empty). At most 4 edges away and 1000 nodes.
+/// What is within `depth` edges of a node: its nodes of `types` (all when
+/// empty) and the edges between them. At most 4 edges away and 1000 nodes.
 ///
 /// # Errors
 /// The storage's; [`StorageError::Missing`] for a key it does not have.

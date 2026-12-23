@@ -271,22 +271,31 @@ class Memory:
         self.rows, self.links = {}, {}
 
     def ingest(self, nodes, edges, scope=None, embed=None):
-        if scope:
-            kept = {n["node_key"] for n in nodes}
-            for key in [k for k, r in self.rows.items() if (r["payload"] or {}).get("scope") == scope[1]]:
-                for e in [k for k, link in self.links.items() if link["src"] == key and "static_edge" in link["type"]]:
-                    del self.links[e]
-                if key not in kept:
-                    self.delete_node(key)
         for n in nodes:
             self.rows[n["node_key"]] = {"node_key": n["node_key"], "type_id": n["type_id"], "name": n["name"],
                                         "payload": n["payload"]}
+        brought = set()
         for e in edges:
             src, dst, at = e["src_node_key"], e["dst_node_key"], e.get("discriminator")
             for end in (src, dst):
                 self.rows.setdefault(end, {"node_key": end, "type_id": PHANTOM, "name": None, "payload": {}})
             key = f"{e['type_id']}|{src}|{dst}|{at or ''}"
-            self.links[key] = {"type": e["type_id"], "src": src, "dst": dst, "payload": e.get("payload") or {}}
+            self.links[key] = {"type": e["type_id"], "src": src, "dst": dst, "payload": e.get("payload") or {},
+                               "of": scope and scope[1]}
+            brought.add(key)
+        if scope:
+            self.replace(scope[1], {n["node_key"] for n in nodes}, brought)
+
+    def replace(self, scope, nodes, edges):
+        """What graph-storage removes: the static edges the scope no longer brings and those at a node it no longer
+        brings, then these nodes, but for the ones a conclusion is still about."""
+        gone = {k for k, r in self.rows.items() if (r["payload"] or {}).get("scope") == scope and k not in nodes}
+        for key, link in list(self.links.items()):
+            left = link["of"] == scope and key not in edges or link["src"] in gone or link["dst"] in gone
+            if left and "static_edge" in link["type"]:
+                del self.links[key]
+        for key in gone - {end for link in self.links.values() for end in (link["src"], link["dst"])}:
+            del self.rows[key]
 
     def delete_node(self, key):
         del self.rows[key]
@@ -339,8 +348,6 @@ class Memory:
                         if a != here or direction not in (way, "either"):
                             continue
                         if b not in have:
-                            if node_type_patterns and self.rows[b]["type_id"] not in node_type_patterns:
-                                continue
                             if len(have) >= max_nodes:
                                 cut = True
                                 continue
@@ -348,6 +355,9 @@ class Memory:
                             after.append(b)
                         edges[key] = {"edge_key": key, "edge_type_id": e["type"], "src": e["src"], "dst": e["dst"]}
             found, wave = found + after, after
+        if node_type_patterns:  # of what the walk came to, whatever is between
+            found = [k for k in found if k in seeds or self.rows[k]["type_id"] in node_type_patterns]
+            edges = {k: e for k, e in edges.items() if e["src"] in found and e["dst"] in found}
         return {"nodes": [self.rows[k] for k in found], "edges": [edges[k] for k in sorted(edges)], "truncated": cut}
 
 

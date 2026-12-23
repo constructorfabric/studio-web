@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod memory;
+pub mod stored;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -104,7 +105,8 @@ pub fn scope(v: &Json) -> Scope {
 }
 
 pub fn faults() -> PathBuf {
-    concat!(env!("CARGO_MANIFEST_DIR"), "/golden/faults").into()
+    // the same from the kit's gear, whose tests take this module too
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/golden/faults").into()
 }
 
 /// The sample `golden/faults` with files of `golden/change.json` in their place.

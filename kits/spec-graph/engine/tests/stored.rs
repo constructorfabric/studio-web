@@ -15,33 +15,19 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use common::memory::{Memory, now};
+use common::stored::{indexed, judged};
 use common::{Changed, files, scope, texts, unordered, unpacked};
 use serde_json::{Value as Json, json};
 use spec_graph_engine::explore::{
     neighbors, node, ontology_with_counts, overview, search, subgraph,
 };
 use spec_graph_engine::graph::Payload;
-use spec_graph_engine::index::{Found, index, keep_findings};
+use spec_graph_engine::index::index;
 use spec_graph_engine::ontology::{name, ontology};
 use spec_graph_engine::project::Repository;
-use spec_graph_engine::rules::{Decided, Dismissal, Origin, Scope, Settings, check, graphs};
-use spec_graph_engine::storage::{Batch, Direction, NewEdge, Row, Storage, StorageError};
+use spec_graph_engine::rules::{Decided, Dismissal, Origin, Scope, Settings, graphs};
+use spec_graph_engine::storage::{Direction, Storage, StorageError};
 use spec_graph_engine::stored::{metrics, stored_findings};
-
-/// What an `index` run does.
-fn indexed(storage: &Memory, repository: &dyn Repository, scope: &Scope, at: &str, run: i64) {
-    for (place, graph) in graphs(repository, scope, Settings::default()).unwrap() {
-        now(index(storage, &place, graph, run)).unwrap();
-    }
-    let check = check(repository, scope, Settings::default()).unwrap();
-    let found = Found {
-        findings: &check.findings,
-        label: "p/rules",
-        revision: repository.revision(),
-        at,
-    };
-    now(keep_findings(storage, found, &check.graph, &check.registry)).unwrap();
-}
 
 fn decided(ask: &Json) -> Decided {
     let mut out = Decided::default();
@@ -143,30 +129,6 @@ fn without_provenance(mut payload: Payload) -> Payload {
     payload
 }
 
-/// What the models wrote between two runs, from `golden/stored.json`.
-fn judged(case: &Json) -> Batch {
-    let text = |v: &Json| v.as_str().unwrap().to_owned();
-    let payload = |v: &Json| v["payload"].as_object().unwrap().clone();
-    let nodes = case["nodes"].as_array().unwrap().iter().map(|n| Row {
-        key: text(&n["node_key"]),
-        type_id: ontology().nodes[n["type"].as_str().unwrap()].id.clone(),
-        name: Some(text(&n["name"])),
-        payload: payload(n),
-    });
-    let edges = case["edges"].as_array().unwrap().iter().map(|e| NewEdge {
-        type_id: ontology().edges[e["type"].as_str().unwrap()].id.clone(),
-        src: text(&e["src_node_key"]),
-        dst: text(&e["dst_node_key"]),
-        discriminator: e["discriminator"].as_str().map(str::to_owned),
-        payload: payload(e),
-    });
-    Batch {
-        nodes: nodes.collect(),
-        edges: edges.collect(),
-        replace: None,
-    }
-}
-
 #[test]
 fn an_indexed_graph_holds_and_answers_what_it_did_in_the_python_engine() {
     let golden: Json = serde_json::from_str(include_str!("golden/stored.json")).unwrap();
@@ -182,13 +144,13 @@ fn an_indexed_graph_holds_and_answers_what_it_did_in_the_python_engine() {
     let (storage, scope) = (Memory::default(), scope(&golden["scope"]));
     for (i, repository) in repositories.into_iter().enumerate() {
         let run = i64::try_from(i).unwrap() + 1;
-        indexed(
+        now(indexed(
             &storage,
             repository,
             &scope,
             &format!("2026-12-23T1{i}:00:00Z"),
             run,
-        );
+        ));
         if i == 0 {
             now(storage.write(judged(&case))).unwrap();
         }
@@ -233,7 +195,13 @@ fn a_repositorys_graph_answers_what_it_did_in_the_python_engine() {
     let repository = unpacked(&at("UNPACKED"), &golden);
     let storage = Memory::default();
     let scope = scope(&golden["scope"]);
-    indexed(&storage, &repository, &scope, "2026-12-23T09:00:00Z", 1);
+    now(indexed(
+        &storage,
+        &repository,
+        &scope,
+        "2026-12-23T09:00:00Z",
+        1,
+    ));
     answers(&storage, &golden["ask"], &golden["answers"]);
     let tables = storage.tables();
     println!(
@@ -285,7 +253,13 @@ fn two_places_in_one_section_are_both_kept() {
     let repository = files(&[("gears/pay/docs/PRD.md", page)]);
     let storage = Memory::default();
     let scope = Scope::Gears(vec!["gears/pay".into()]);
-    indexed(&storage, &repository, &scope, "2026-12-23T09:00:00Z", 1);
+    now(indexed(
+        &storage,
+        &repository,
+        &scope,
+        "2026-12-23T09:00:00Z",
+        1,
+    ));
     let found = now(stored_findings(&storage, &Decided::default(), 200)).unwrap();
     let twice = found
         .documents
@@ -304,7 +278,13 @@ fn a_node_of_an_unknown_type_goes_by_its_short_name() {
     let page = "# Pay\n\nSee [nothing](./NONE.md).\n";
     let repository = files(&[("docs/README.md", page)]);
     let storage = Memory::default();
-    indexed(&storage, &repository, &docs(), "2026-12-23T09:00:00Z", 1);
+    now(indexed(
+        &storage,
+        &repository,
+        &docs(),
+        "2026-12-23T09:00:00Z",
+        1,
+    ));
     let none = now(node(&storage, "doc:docs/NONE.md")).unwrap();
     assert_eq!(none.node_type, "phantom_node");
     let missing = now(subgraph(&storage, "doc:elsewhere.md", 2, &[], 300));
@@ -318,13 +298,13 @@ fn what_is_written_fits_the_ontology() {
     let golden: Json = serde_json::from_str(include_str!("golden/stored.json")).unwrap();
     let repository = unpacked(&common::faults(), &golden["runs"][0]);
     let storage = Memory::default();
-    indexed(
+    now(indexed(
         &storage,
         &repository,
         &scope(&golden["scope"]),
         "2026-12-23T09:00:00Z",
         1,
-    );
+    ));
     let tables = storage.tables();
     let types = || ontology().nodes.values().chain(ontology().edges.values());
     let fits = |type_id: &str, payload: &Payload| {

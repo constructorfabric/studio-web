@@ -16,6 +16,8 @@ const PHANTOM: &str = "gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~"
 pub struct Tables {
     pub rows: BTreeMap<String, Row>,
     pub links: BTreeMap<String, (Link, Payload)>,
+    /// The scope each edge was brought by.
+    owners: BTreeMap<String, String>,
     /// The size of each batch written, and of the first ones refused.
     pub batches: Vec<usize>,
     /// Batches with more nodes to embed than this run out of time.
@@ -45,6 +47,28 @@ impl Tables {
         assert!(self.rows.remove(key).is_some(), "no {key}");
         self.links.retain(|_, (l, _)| l.src != key && l.dst != key);
         self.near = None;
+    }
+
+    /// What graph-storage removes: the static edges the scope no longer brings
+    /// and those at a node it no longer brings, then these nodes, but for the
+    /// ones a conclusion is still about.
+    fn replace(&mut self, scope: &str, nodes: &BTreeSet<String>, edges: &BTreeSet<String>) {
+        let of = |r: &Row| r.payload.get("scope").and_then(|s| s.as_str()) == Some(scope);
+        let gone = self
+            .rows
+            .iter()
+            .filter(|(k, r)| of(r) && !nodes.contains(*k));
+        let gone: BTreeSet<String> = gone.map(|(k, _)| k.clone()).collect();
+        let owners = &self.owners;
+        self.links.retain(|key, (l, _)| {
+            let dropped = owners.get(key).is_some_and(|o| o == scope) && !edges.contains(key);
+            let left = dropped || gone.contains(&l.src) || gone.contains(&l.dst);
+            !(left && l.type_id.contains("static_edge"))
+        });
+        let ends = self.links.values().flat_map(|(l, _)| [&l.src, &l.dst]);
+        let ends: BTreeSet<&String> = ends.collect();
+        self.rows
+            .retain(|k, _| !gone.contains(k) || ends.contains(k));
     }
 
     fn near(&mut self) -> Arc<HashMap<String, Vec<String>>> {
@@ -89,7 +113,7 @@ impl Storage for Memory {
         let mut tables = self.tables();
         let near = tables.near();
         let mut have = BTreeSet::new();
-        let mut found: Vec<String> = walk.seeds;
+        let mut found: Vec<String> = walk.seeds.clone();
         found.retain(|k| tables.rows.contains_key(k) && have.insert(k.clone()));
         let (mut wave, mut edges, mut truncated) = (found.clone(), BTreeMap::new(), false);
         for _ in 0..walk.depth {
@@ -108,10 +132,6 @@ impl Storage for Memory {
                             continue;
                         }
                         if !have.contains(b) {
-                            let kind = &tables.rows[b].type_id;
-                            if !walk.node_types.is_empty() && !walk.node_types.contains(kind) {
-                                continue;
-                            }
                             if have.len() >= walk.max_nodes as usize {
                                 truncated = true;
                                 continue;
@@ -125,6 +145,12 @@ impl Storage for Memory {
             }
             found.extend(after.iter().cloned());
             wave = after;
+        }
+        if !walk.node_types.is_empty() {
+            let kind = |k: &String| &tables.rows[k].type_id;
+            found.retain(|k| walk.seeds.contains(k) || walk.node_types.contains(kind(k)));
+            let shown: BTreeSet<&String> = found.iter().collect();
+            edges.retain(|_, l| shown.contains(&l.src) && shown.contains(&l.dst));
         }
         Ok(Walked {
             nodes: found.iter().map(|k| tables.rows[k].clone()).collect(),
@@ -165,21 +191,9 @@ impl Storage for Memory {
         if tables.slow_over.is_some_and(|most| new > most) {
             return Err(StorageError::OutOfTime);
         }
-        if let Some(replace) = batch.replace {
-            let kept: BTreeSet<&str> = batch.nodes.iter().map(|n| n.key.as_str()).collect();
-            let mut old: Vec<String> = tables.rows.keys().cloned().collect();
-            old.retain(|k| {
-                let scope = tables.rows[k].payload.get("scope").and_then(|s| s.as_str());
-                scope == Some(&replace.scope)
-            });
-            let gone: BTreeSet<&String> = old.iter().collect();
-            tables
-                .links
-                .retain(|_, (l, _)| !gone.contains(&l.src) || !l.type_id.contains("static_edge"));
-            for key in old.iter().filter(|k| !kept.contains(k.as_str())) {
-                tables.delete(key);
-            }
-        }
+        let scope = batch.replace.map(|r| r.scope);
+        let kept: BTreeSet<String> = batch.nodes.iter().map(|n| n.key.clone()).collect();
+        let mut brought = BTreeSet::new();
         for n in batch.nodes {
             tables.rows.insert(n.key.clone(), n);
         }
@@ -199,7 +213,14 @@ impl Storage for Memory {
                 src: e.src,
                 dst: e.dst,
             };
+            brought.insert(link.key.clone());
+            if let Some(scope) = &scope {
+                tables.owners.insert(link.key.clone(), scope.clone());
+            }
             tables.links.insert(link.key.clone(), (link, e.payload));
+        }
+        if let Some(scope) = scope {
+            tables.replace(&scope, &kept, &brought);
         }
         tables.near = None;
         Ok(())

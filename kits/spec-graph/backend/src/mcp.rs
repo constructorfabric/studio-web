@@ -167,7 +167,7 @@ fn subgraph() -> Value {
             "project_id": { "type": "string", "description": PROJECT },
             "key": { "type": "string", "description": "The centre node's key." },
             "depth": { "type": "integer", "minimum": 1, "maximum": 4, "description": "Hops out (default 2)." },
-            "types": { "type": "string", "description": "Node type names, comma-separated: only those on the way." },
+            "types": { "type": "string", "description": "Node type names, comma-separated: only those of what is found." },
             "limit": { "type": "integer", "description": "At most this many nodes (default 300, at most 1000)." }
         }),
         &["project_id", "key"],

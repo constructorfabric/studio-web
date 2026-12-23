@@ -119,7 +119,7 @@ fails. Need more? Add it to the owner's `sdk` or `port`.
 `Cargo.lock` and one `target/`: the assembly (`assembly/`, package
 `studio-backend`, which builds the `studio-backend` binary), the kits' ports
 (`crates/*`), the vendored plugin (`plugins/*`) and every kit's crate
-(`../kits/*/backend`, `../kits/*/e2e`, `../kits/shared/*`).
+(`../kits/*/backend`, `../kits/*/e2e`, `../kits/*/engine`, `../kits/shared/*`).
 
 - **The core depends on no kit's crate**
   (`assembly::core_kit_tests::the_core_depends_on_no_kit_crate`), so no

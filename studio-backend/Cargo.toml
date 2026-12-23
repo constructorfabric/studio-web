@@ -36,6 +36,7 @@ members = [
     "plugins/*",
     "../kits/*/backend",
     "../kits/*/e2e",
+    "../kits/*/engine",
     "../kits/shared/*",
 ]
 # `cargo build`, `cargo run` and `cargo test` here take the core and the

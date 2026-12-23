@@ -1,5 +1,6 @@
 //! The routes under `/studio-spec-graph/v1`: a project's spec graph, its
-//! checks, reviews, runs and findings, through the spec-graph service.
+//! checks, reviews, runs and findings, through the spec-graph service, and what
+//! the graph holds (`/graph/*`), which the engine reads from graph-storage.
 //!
 //! Every route takes `?project_id=` and first shows that the caller reaches the
 //! project (`ProjectReach::project_workspace`, Application model's). The reads stay
@@ -15,6 +16,7 @@ use axum::extract::{Path, Query};
 use axum::http::{HeaderMap, HeaderValue};
 use axum::{Extension, Router};
 use reqwest::Method;
+use serde::Serialize;
 use serde_json::{Value, json};
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
@@ -27,7 +29,11 @@ use uuid::Uuid;
 use studio_kit_ports::mcp::api_as;
 use studio_kit_ports::project::{ProjectReach, ProjectSources};
 
+use spec_graph_engine::explore;
+use spec_graph_engine::storage::{Direction, StorageError};
+
 use crate::client::{CallHeaders, Client, UpstreamError};
+use crate::graph::ProjectGraph;
 
 #[resource_error(gts_id!("cf.studio._.spec_graph.v1~"))]
 pub struct SpecGraphError;
@@ -245,7 +251,7 @@ pub struct SubgraphQuery {
     pub project_id: String,
     pub key: String,
     pub depth: Option<u32>,
-    /// Node type names, comma-separated: only those nodes on the way.
+    /// Node type names, comma-separated: only those of what is found.
     pub types: Option<String>,
     pub limit: Option<u32>,
 }
@@ -1083,6 +1089,42 @@ async fn tool(st: &State, name: &str, project_id: Uuid, mut args: Value) -> ApiR
     Ok(v.get("result").cloned().unwrap_or(Value::Null))
 }
 
+/// The project's graph in graph-storage, as the caller may see it.
+fn graph_of(st: &State, ctx: SecurityContext, project_id: Uuid) -> ApiResult<ProjectGraph> {
+    ProjectGraph::of(&st.hub, ctx, project_id)
+        .ok_or_else(|| unavailable("graph-storage is not part of this deployment"))
+}
+
+/// What the engine says of the graph, as the routes answer it.
+fn answer<T: Serialize>(said: Result<T, StorageError>) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let answer = serde_json::to_value(said.map_err(refused)?)
+        .map_err(|e| CanonicalError::internal(e.to_string()).create())?;
+    Ok(Json(SpecGraphAnswerDto { answer }))
+}
+
+fn not_in_graph(what: &str) -> CanonicalError {
+    SpecGraphError::not_found(format!("{what} (build it with an index run)"))
+        .with_resource("spec-graph")
+        .create()
+}
+
+/// A refusal of graph-storage's stays what it is.
+fn refused(e: StorageError) -> CanonicalError {
+    match e {
+        // the screen knows a missing node by these words
+        StorageError::Missing(key) => not_in_graph(&format!("not in the project's graph: {key}")),
+        StorageError::OutOfTime => unavailable(e.to_string()),
+        StorageError::Other(e) => match e.downcast::<CanonicalError>() {
+            // the caller reaches the project: nothing was ever written to its graph
+            Ok(e) if matches!(*e, CanonicalError::NotFound { .. }) => {
+                not_in_graph("not in the project's graph: anything")
+            }
+            Ok(e) => *e,
+            Err(e) => CanonicalError::internal(e.to_string()).create(),
+        },
+    }
+}
+
 async fn search_graph(
     Extension(ctx): Extension<SecurityContext>,
     Extension(st): Extension<Arc<State>>,
@@ -1090,13 +1132,10 @@ async fn search_graph(
     Json(req): Json<SpecGraphSearchRequest>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    let mut args = json!({"query": req.query, "limit": req.limit.unwrap_or(10).min(50)});
-    if let Some(t) = req.types {
-        args["types"] = json!(t);
-    }
-    Ok(Json(SpecGraphAnswerDto {
-        answer: tool(&st, "search", project_id, args).await?,
-    }))
+    let graph = graph_of(&st, ctx, project_id)?;
+    let types = req.types.unwrap_or_default();
+    let limit = req.limit.unwrap_or(10);
+    answer(explore::search(&graph, &req.query, &types, limit).await)
 }
 
 async fn get_graph_node(
@@ -1105,9 +1144,8 @@ async fn get_graph_node(
     Query(q): Query<KeyQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    Ok(Json(SpecGraphAnswerDto {
-        answer: tool(&st, "node", project_id, json!({"key": q.key})).await?,
-    }))
+    let graph = graph_of(&st, ctx, project_id)?;
+    answer(explore::node(&graph, &q.key).await)
 }
 
 async fn get_graph_neighbors(
@@ -1116,24 +1154,19 @@ async fn get_graph_neighbors(
     Query(q): Query<NodeQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    let mut args = json!({"key": q.key});
-    if let Some(d) = q.direction {
-        args["direction"] = json!(d);
-    }
-    Ok(Json(SpecGraphAnswerDto {
-        answer: tool(&st, "neighbors", project_id, args).await?,
-    }))
+    let graph = graph_of(&st, ctx, project_id)?;
+    let direction = Direction::named(q.direction.as_deref().unwrap_or_default());
+    answer(explore::neighbors(&graph, &q.key, direction).await)
 }
 
 /// `a, b ,c` -> `["a", "b", "c"]`.
-fn type_list(raw: Option<&str>) -> Option<Vec<String>> {
-    let v: Vec<String> = raw?
+fn type_list(raw: Option<&str>) -> Vec<String> {
+    raw.unwrap_or_default()
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
-        .collect();
-    (!v.is_empty()).then_some(v)
+        .collect()
 }
 
 async fn get_subgraph(
@@ -1142,16 +1175,11 @@ async fn get_subgraph(
     Query(q): Query<SubgraphQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    let mut args = json!({"key": q.key, "depth": q.depth.unwrap_or(2).clamp(1, 4)});
-    if let Some(t) = type_list(q.types.as_deref()) {
-        args["types"] = json!(t);
-    }
-    if let Some(l) = q.limit {
-        args["limit"] = json!(l.min(1000));
-    }
-    Ok(Json(SpecGraphAnswerDto {
-        answer: tool(&st, "subgraph", project_id, args).await?,
-    }))
+    let graph = graph_of(&st, ctx, project_id)?;
+    let types = type_list(q.types.as_deref());
+    let depth = u8::try_from(q.depth.unwrap_or(2)).unwrap_or(u8::MAX);
+    let limit = q.limit.unwrap_or(300);
+    answer(explore::subgraph(&graph, &q.key, depth, &types, limit).await)
 }
 
 async fn get_overview(
@@ -1160,16 +1188,10 @@ async fn get_overview(
     Query(q): Query<OverviewQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    let mut args = json!({});
-    if let Some(t) = type_list(q.types.as_deref()) {
-        args["types"] = json!(t);
-    }
-    if let Some(l) = q.limit {
-        args["limit"] = json!(l.min(4000));
-    }
-    Ok(Json(SpecGraphAnswerDto {
-        answer: tool(&st, "graph", project_id, args).await?,
-    }))
+    let graph = graph_of(&st, ctx, project_id)?;
+    let types = type_list(q.types.as_deref());
+    let limit = q.limit.map_or(usize::MAX, |l| l as usize);
+    answer(explore::overview(&graph, &types, limit).await)
 }
 
 async fn get_ontology(
@@ -1178,9 +1200,8 @@ async fn get_ontology(
     Query(q): Query<ProjectQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    Ok(Json(SpecGraphAnswerDto {
-        answer: tool(&st, "ontology", project_id, json!({"counts": true})).await?,
-    }))
+    let graph = graph_of(&st, ctx, project_id)?;
+    answer(explore::ontology_with_counts(&graph).await)
 }
 
 async fn get_metrics(
@@ -1639,7 +1660,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         "The nodes `depth` hops out from a node (1-4, default 2), both directions, and the edges \
          between them: each node with its key, type, name and file; each edge static (from the \
          documents) or analysis (a judge's conclusion). `types` (comma-separated node type names) \
-         keeps only those nodes on the way; at most `limit` nodes (300 by default, 1000 at most), \
+         keeps only those of the nodes found; at most `limit` nodes (300 by default, 1000 at most), \
          `truncated` when there were more.",
     )
     .tag("StudioSpecGraph")
@@ -1791,13 +1812,13 @@ mod tests {
     }
 
     #[test]
-    fn type_lists_are_comma_separated_and_never_empty() {
+    fn type_lists_are_comma_separated() {
         assert_eq!(
             type_list(Some(" document, requirement ,,")),
-            Some(vec!["document".to_owned(), "requirement".to_owned()])
+            ["document", "requirement"]
         );
-        assert_eq!(type_list(Some(" , ")), None);
-        assert_eq!(type_list(None), None);
+        assert!(type_list(Some(" , ")).is_empty());
+        assert!(type_list(None).is_empty());
     }
 
     #[test]

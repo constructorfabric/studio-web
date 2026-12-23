@@ -495,8 +495,9 @@ Taken on 2026-12-21; each D item above shows what it became.
      `Cargo.lock` and `target/` stay where they were and the binary is still
      `studio-backend/target/<profile>/studio-backend`. Its members are found
      by glob: `assembly`, `crates/*`, `plugins/*`, `../kits/*/backend`,
-     `../kits/*/e2e` and `../kits/shared/*`; a kit's crate points back with
-     `package.workspace`. The default members are the core and the
+     `../kits/*/e2e` and `../kits/shared/*` (since then also
+     `../kits/*/engine`, a kit's logic apart from Studio); a kit's crate
+     points back with `package.workspace`. The default members are the core and the
      assembly, so plain `cargo build`, `cargo run` and `cargo test`, and the
      flags CI, the gate, `backend-check.sh`, `Dockerfile.src` and
      docker-compose pass (`--features theia-bridge,github-mirror`), work as

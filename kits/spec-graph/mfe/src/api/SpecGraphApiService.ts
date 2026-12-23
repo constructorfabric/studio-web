@@ -129,7 +129,7 @@ export class SpecGraphApiService extends BaseApiService {
     { projectId: string; key: string }
   >(({ projectId, key }) => `${BASE}/graph/neighbors?${q({ project_id: projectId, key })}`);
 
-  /** The graph around one node, `depth` hops out; `types` keeps only those nodes on the way. */
+  /** The graph around one node, `depth` hops out; `types` keeps only those of the nodes found. */
   readonly subgraph = this.protocol(RestEndpointProtocol).queryWith<
     { answer: Picture },
     { projectId: string; key: string; depth: number; types: string }

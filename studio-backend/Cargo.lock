@@ -8400,20 +8400,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "spec-graph-engine"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex 0.19.2",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+]
+
+[[package]]
 name = "spec-graph-kit"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "cf-gears-authz-resolver-sdk",
+ "cf-gears-graph-storage",
+ "cf-gears-graph-storage-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
  "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-odata",
  "cf-gears-toolkit-security",
  "inventory",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "spec-graph-engine",
  "studio-kit-ports",
  "tokio",
  "toml_edit",

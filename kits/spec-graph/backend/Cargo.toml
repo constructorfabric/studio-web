@@ -23,6 +23,8 @@ doctest = false
 
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+# The kit's engine: what the gear answers without the service.
+spec-graph-engine = { path = "../engine" }
 
 anyhow = "1"
 async-trait = "0.1"
@@ -37,7 +39,15 @@ tracing = "0.1"
 utoipa = "5"
 uuid = { version = "1", features = ["serde", "v4"] }
 
+graph_storage_sdk = { package = "cf-gears-graph-storage-sdk", version = "=0.4.2" }
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
 toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+
+[dev-dependencies]
+# The real graph-storage in process, over its in-memory store, as the core's
+# own tests run it (`studio-backend/src/test_graph.rs`).
+authz_resolver_sdk = { package = "cf-gears-authz-resolver-sdk", version = "=0.8.0" }
+graph_storage = { package = "cf-gears-graph-storage", version = "=0.4.2", features = ["test-support"] }

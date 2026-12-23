@@ -1,11 +1,13 @@
 //! studio-spec-graph: a project's documents as a typed graph, checked by
-//! deterministic rules and judged by models, through the external spec-graph
-//! service (the neurosymbolic stand's `specq.server`).
+//! deterministic rules and judged by models.
 //!
-//! The gear is a thin, authenticated proxy, as `studio-spec-quality` and the
-//! Gears matcher's client are:
+//! What the graph holds (`/graph/*`) the kit's engine (`spec-graph-engine`)
+//! reads from graph-storage here, as the caller. The rest goes through the
+//! external spec-graph service (the neurosymbolic stand's `specq.server`)
+//! until the engine has it too:
 //! - [`config`]: where the service is, its key, and how the service reaches
 //!   this backend's Git proxy;
+//! - `graph`: a project's graph in graph-storage, for the engine;
 //! - `client`: the service's REST API (its contract: `GET /v1/openapi.json`);
 //! - `rest`: the routes under `/studio-spec-graph/v1`, each for one project;
 //! - `mcp`: the same as MCP tools.
@@ -34,6 +36,7 @@ inventory::submit! {
 
 mod client;
 pub mod config;
+mod graph;
 mod mcp;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
