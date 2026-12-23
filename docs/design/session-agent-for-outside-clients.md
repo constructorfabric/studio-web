@@ -587,8 +587,10 @@ client class:
 
 Glasshouse's defaults: `full` for Construct Browser on a trusted device (its
 chat is held to the Glasshouse page's restrictions, [§8](#8-changes-in-construct-browser));
-`answers` for MCP and other clients; `off` for any client while the device
-check fails. The level is applied in the host, next to the data, so what is
+`off` for Construct while its device check fails. The device check is
+Construct's only: MCP, A2A and other clients are checked by their short-lived
+token and the person's rights (ADR-0094 D4) and get `answers` at most, a
+ceiling in the host's code that no policy raises. The level is applied in the host, next to the data, so what is
 withheld never leaves the Pod. The guard adds one sentence to the system
 context of a remote conversation: that it is shown outside the session and
 long quotations of the workspace's code are withheld. Replacement is best
@@ -768,7 +770,9 @@ Listed apart, for Construct's own repository.
    the `construct-browser` client, content level `full` behind the check of
    today.
 4. **Device trust.** The proof on the agent routes once the companion decision
-   lands; Glasshouse's policy switches to `device: required`.
+   lands, for Construct Browser; Glasshouse's policy switches to
+   `device: required` for Construct's class. MCP and A2A clients are not part
+   of it (ADR-0094 D4).
 5. **The model credential exchanged** for one only `studio-llm-proxy`
    accepts; presence and limits tuned from what waves 2 and 3 measured.
 6. **More agents and clients.** Codex and Claude Code through their ACP
@@ -806,10 +810,11 @@ Listed apart, for Construct's own repository.
    without activity (30 min proposed)?
 5. **Does a turn go on after its client leaves** (proposed: yes, until its
    credential lapses or 60 min)?
-6. **MCP in Glasshouse:** on with `answers`, or off until device trust covers
-   MCP clients too?
-7. **The new privilege `session.agent`:** worth having, or is `session.open`
-   enough?
+6. ~~**MCP in Glasshouse:** on with `answers`, or off until device trust covers
+   MCP clients too?~~ Decided 2026-12-23: on, `answers` at most, short-lived
+   token and the person's rights; the device check is Construct's only.
+7. ~~**The new privilege `session.agent`:** worth having, or is `session.open`
+   enough?~~ Decided 2026-12-23: added.
 8. **Where Construct runs the turn** (main process proposed, [§8](#8-changes-in-construct-browser)
    item 3): Construct's owner decides.
 9. **ADR-0082's Codex path:** fold it into the host as one more driver (proposed),
