@@ -360,6 +360,14 @@ jobs:
         run: npm run type-check:mfe
       - name: Test
         run: npm test
+      # The core's frontend builds with no kit's MFE or shell module in the
+      # tree (docs/design/core-names-no-kit.md §1.3): a copy without
+      # kits/*/mfe, mfe-* and shell, over this job's node_modules. Advisory
+      # until it has passed here; then blocking, as the boot proof is.
+      - name: "Proof: the core's frontend builds without the kits' MFEs"
+        continue-on-error: true
+        timeout-minutes: 20
+        run: node ../scripts/core-frontend-proof.mjs
       # A picture of each of the portal's own screens into the dist/ it ships
       # (scripts/mfe-screen-previews.mjs): nginx serves them under
       # /screen-previews/, where the product map and a kit's page read them
