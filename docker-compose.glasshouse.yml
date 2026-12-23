@@ -70,7 +70,11 @@ services:
         ".opencode/*", "*/.opencode/*", ".claude/*", "*/.claude/*", ".github/workflows/*", ".gitlab-ci.yml",
         "Makefile", "*/Makefile", "build.rs", "*/build.rs", "jest.config.*", "*/jest.config.*",
         "vitest.config.*", "*/vitest.config.*", "eslint.config.*", "*/eslint.config.*",
-        ".eslintrc*", "*/.eslintrc*", ".prettierrc*", "*/.prettierrc*"]}
+        ".eslintrc*", "*/.eslintrc*", ".prettierrc*", "*/.prettierrc*",
+        ".theia/*", "*/.theia/*", ".vscode/*", "*/.vscode/*",
+        "AGENTS.md", "*/AGENTS.md", "CLAUDE.md", "*/CLAUDE.md", ".cf-studio/*", "*/.cf-studio/*",
+        "AGENTS.override.md", "*/AGENTS.override.md", "CLAUDE.local.md", "*/CLAUDE.local.md", ".prompts/*", "*/.prompts/*",
+        "*.theia-workspace", "*.code-workspace"]}
       # The spec-graph service below (studio-spec-graph). The key is the
       # demo's own, the same on both sides; the subject is the realm file's
       # service account of the client `spec-graph`.

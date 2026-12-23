@@ -408,6 +408,8 @@ jobs:
       # The launcher's half of the workspace-root contract: a workspace that is
       # not a git repository is an ordinary workspace.
       - run: node --test theia/browser-app/scripts/start-browser.test.js
+      # The agent guard's refusals, through the permission hook OpenCode calls.
+      - run: node --test theia/studio/opencode/glasshouse-guard/index.test.mjs
 
   # The one check that spans both trees: every URL the portal calls has
   # to exist in the backend's committed API surface (rule G3 of
