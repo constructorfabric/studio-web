@@ -86,6 +86,50 @@ pub fn registrations() -> impl Iterator<Item = &'static WorkSignals> {
     inventory::iter::<WorkSignals>.into_iter()
 }
 
+/// What a kit's gear counts of an organization's members' work over a
+/// window: pull requests authored and reviews given, per git login, as its
+/// own route answers it. The core's studio-user asks every registration
+/// whose kit applies to the organization
+/// (`POST /studio-user/v1/me/people-figures`), as the person, and People
+/// shows them beside the signals.
+pub struct PeopleFigures {
+    /// Its id, as the answer names the registrations that were asked.
+    pub id: &'static str,
+    /// The kit it belongs to: asked only where that kit applies.
+    pub kit: &'static str,
+    /// The gear that reads it: a gear the deployment does not run is not
+    /// asked.
+    pub gear: &'static str,
+    /// Where its figures stand among the registrations', lowest first.
+    pub order: u16,
+    /// Its figures for the query, read as the person: `{logins, authored,
+    /// reviewed, truncated}`, `authored` and `reviewed` one row per login
+    /// and repository; `null` when it has nothing to say here (its gear's
+    /// upstream is not set up), which People shows as no figures, not as a
+    /// failure.
+    pub read: fn(Api, FiguresQuery) -> FiguresFuture,
+}
+
+/// Whose figures, over how long.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FiguresQuery {
+    pub organization: String,
+    /// The git logins asked about; a registration answers only those the
+    /// organization's members confirmed.
+    pub logins: Vec<String>,
+    /// The window, in days back from now.
+    pub days: u32,
+}
+
+pub type FiguresFuture = Pin<Box<dyn Future<Output = Result<Value, crate::mcp::ToolError>> + Send>>;
+
+inventory::collect!(PeopleFigures);
+
+/// Every [`PeopleFigures`] registration, as submitted.
+pub fn figures() -> impl Iterator<Item = &'static PeopleFigures> {
+    inventory::iter::<PeopleFigures>.into_iter()
+}
+
 /// The `items` of a list answer (`{items: [...]}`), none when it has none.
 pub fn items_of(answer: Value) -> Vec<Value> {
     match answer {

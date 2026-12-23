@@ -6,7 +6,6 @@ import { Button } from '@gears-frontx/ui-kit';
 import { openScreen, useEverLoaded } from '@constructor-studio/mfe-shared';
 import { useSourcesSectionTranslations, useSourcesText } from '../../../../i18n';
 import { openSourcesConnect } from '../../../../actions/sourcesConnectActions';
-import { UploadDocumentsButton } from '@constructor-studio/project-specs-shared/documents/upload';
 
 /**
  * Organization › Connections, the shell's (ADR-0071 step 6): where the
@@ -17,7 +16,7 @@ import { UploadDocumentsButton } from '@constructor-studio/project-specs-shared/
 export const CONNECTIONS_ROUTE = '/connections';
 
 /** The Sources header's actions */
-export const SourcesActions: React.FC<{ projectId: string }> = ({ projectId }) => {
+export const SourcesActions: React.FC = () => {
   const { isLoaded } = useSourcesSectionTranslations();
   const everLoaded = useEverLoaded(isLoaded);
   const t = useSourcesText();
@@ -36,7 +35,6 @@ export const SourcesActions: React.FC<{ projectId: string }> = ({ projectId }) =
       >
         {t('manage_connections')}
       </Button>
-      <UploadDocumentsButton projectId={projectId} section="sources" />
       <Button size="sm" icon={<Plug />} onClick={() => openSourcesConnect(bridge)}>
         {t('connect_source')}
       </Button>

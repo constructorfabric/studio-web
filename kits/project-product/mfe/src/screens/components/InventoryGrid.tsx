@@ -17,7 +17,7 @@ import {
   filterTagGroup,
   type DataGridTableColumn,
 } from '@gears-frontx/ui-kit';
-import { ComponentTypeIcon, registryComponentType, type ComponentType } from '@constructor-studio/components-shared';
+import { ComponentTypeIcon, registryComponentType, type ComponentType } from '../../model/component-type';
 import {
   GridClearFilters,
   GridEmpty,
@@ -43,7 +43,7 @@ export type InventoryGridRow = InventoryRow & { id: string };
 /** The filter key of whose a component is. */
 export const INVENTORY_ROLE_FILTER = 'whose';
 
-/** The glyph the Components screens draw for the row's type (mfe-shared): a
+/** The glyph the Components screens draw for the row's type (`model/component-type`): a
  *  service the project's build tools declare is a service, the rest by their
  *  registry kind, word for word. */
 export function inventoryType(r: Pick<InventoryRow, 'role' | 'kind'>): ComponentType {

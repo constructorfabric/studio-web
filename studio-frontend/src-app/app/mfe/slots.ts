@@ -26,7 +26,7 @@
  * - **What a contribution is told**: the slot domains declare the same
  *   shared properties as the overlay domain plus the section and the live
  *   event — theme, language, organization, workspace, project, section,
- *   person, last studio event. An entry asking for anything else is refused
+ *   person, last studio event, the screens available. An entry asking for anything else is refused
  *   at registration.
  * - **Isolation**: each contribution mounts on its own action chain into its
  *   own shadow root; one that fails to load or mount is replaced by a small
@@ -66,6 +66,20 @@
  * | `project.overview.content` | the main column, after "What to do now" (cards) |
  * | `project.overview.side` | the sidebar, after About and Repositories (compact sections) |
  *
+ * The project frame keeps the project's sources (its config) and lets them be
+ * connected; what is known of each, and syncing them, is a kit's. So its
+ * sections draw anchors where that shows, each with a plain list of the
+ * config's sources where no kit fills it, and name no kit:
+ *
+ * | Slot | Where |
+ * |---|---|
+ * | `project.overview.repositories` | Overview's sidebar, after About (the sources, with what a kit knows of them) |
+ * | `project.sources.content` | Project › Sources, above the list (a kit's part of the sources, such as its documents' upload) |
+ * | `project.sources.list` | Project › Sources' list of the sources |
+ * | `project.settings.repositories` | Settings › Repositories' list of the sources |
+ * | `project.frame` | every section of the frame, drawing nothing (a kit's watch over the open project, such as its sources' sync) |
+ * | `project.files.content` | above a kit tab's list of the project's files (another kit's part of them, such as its documents' upload) |
+ *
  * The admin MFE's screens expose anchors at the places a kit's section used
  * to be drawn by the screen itself, so the screen names no kit:
  *
@@ -75,6 +89,13 @@
  * | `admin.objects.content` | Objects, below its title (the graph's types and which of them are components) |
  * | `admin.connections.content` | Connections (the organization's, and Admin › Integrations), below the list (what deploys with a connection) |
  * | `admin.git-spaces.content` | Admin › Git spaces, below the installation Git's settings (the runners organizations' CI runs on) |
+ *
+ * Project › Settings draws one, in its CI and build card, below the
+ * organization's CI:
+ *
+ * | Slot | Where |
+ * |---|---|
+ * | `project.settings.build` | Project › Settings › CI and build, below the organization's CI (where this project builds, and the way to its build plan) |
  *
  * A placement is a slot of its own rather than a field on the contribution:
  * a slot domain mounts its contributions into one container, so two places
@@ -108,6 +129,12 @@ export const SHELL_SLOTS = {
   projectOverviewLead: { name: 'project.overview.lead', domainId: slotDomain('project_overview_lead') },
   projectOverviewContent: { name: 'project.overview.content', domainId: slotDomain('project_overview_content') },
   projectOverviewSide: { name: 'project.overview.side', domainId: slotDomain('project_overview_side') },
+  projectOverviewRepositories: { name: 'project.overview.repositories', domainId: slotDomain('project_overview_repositories') },
+  projectSourcesContent: { name: 'project.sources.content', domainId: slotDomain('project_sources_content') },
+  projectSourcesList: { name: 'project.sources.list', domainId: slotDomain('project_sources_list') },
+  projectSettingsRepositories: { name: 'project.settings.repositories', domainId: slotDomain('project_settings_repositories') },
+  projectFrame: { name: 'project.frame', domainId: slotDomain('project_frame') },
+  projectFilesContent: { name: 'project.files.content', domainId: slotDomain('project_files_content') },
   organizationOverviewContent: { name: 'organization.overview.content', domainId: slotDomain('organization_overview_content') },
   organizationInboxContent: { name: 'organization.inbox.content', domainId: slotDomain('organization_inbox_content') },
   organizationWorkspacesContent: { name: 'organization.workspaces.content', domainId: slotDomain('organization_workspaces_content') },
@@ -116,6 +143,7 @@ export const SHELL_SLOTS = {
   adminObjectsContent: { name: 'admin.objects.content', domainId: slotDomain('admin_objects_content') },
   adminConnectionsContent: { name: 'admin.connections.content', domainId: slotDomain('admin_connections_content') },
   adminGitSpacesContent: { name: 'admin.git-spaces.content', domainId: slotDomain('admin_git_spaces_content') },
+  projectSettingsBuild: { name: 'project.settings.build', domainId: slotDomain('project_settings_build') },
 } as const;
 
 export type ShellSlot = (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS];

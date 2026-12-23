@@ -8,7 +8,7 @@
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
-import { fetchProjectArtifacts } from '@constructor-studio/mfe-shared';
+import { fetchProjectArtifacts } from '@constructor-studio/project-git-shared/artifacts/model';
 import type {
   ArtifactNodePage,
   Capability,

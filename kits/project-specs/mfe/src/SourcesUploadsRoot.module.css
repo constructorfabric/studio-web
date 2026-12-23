@@ -1,0 +1,28 @@
+/*
+ * Sources' Upload documents, in the anchor above the frame's list: the
+ * button at the row's end, the panel of the files picked below it.
+ *
+ * No Tailwind inside the shadow root: the re-anchored kit tokens shadow the
+ * shell's utilities, so a color utility would resolve to hsl(<hex>) and drop.
+ */
+
+.root {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  color: var(--foreground);
+}
+
+/* The kit's theme.css paints `body, [data-theme]`; the frame's section keeps its own. */
+.root[data-theme] {
+  background: transparent;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}

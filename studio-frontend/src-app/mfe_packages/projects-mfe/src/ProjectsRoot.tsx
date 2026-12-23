@@ -23,7 +23,6 @@ import {
 } from './slices/navSlice';
 import { StudioScopeProvider } from './shared/workspaceProjects';
 import { publishWorkspaceScope } from './actions/workspaceActions';
-import { useUploadToasts } from '@constructor-studio/project-specs-shared/documents/upload';
 import styles from './ProjectsRoot.module.css';
 
 /** This MFE's screen-domain root. */
@@ -37,8 +36,6 @@ export const ProjectsRoot: React.FC = () => {
   useEffect(() => {
     publishWorkspaceScope(bridge);
   }, [bridge]);
-  // Here, not in a section: an upload's toast outlives a switch of section or project.
-  useUploadToasts();
   const projectId = useAppSelector((state) => state[NAV_SLICE_KEY].projectId);
 
   const projectIdRef = useRef(projectId);

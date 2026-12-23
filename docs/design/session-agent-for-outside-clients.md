@@ -215,7 +215,7 @@ ADR-0082 (proposed, a proof of concept) is the path this design extends:
   caller's token and subject id.
 - Rights: `session.open` to ask, `document.edit` as well for
   `workspace-write`, through studio-user's `OrgAuthority::may_use`; 30 asks an
-  hour per person (`gears.studio-mcp.config.ide_agent_asks_per_hour`).
+  hour per person (`gears.studio-mcp.config.tool_calls_per_hour.ide_agent_ask`).
 - Audit: `ide_agent.asked`, noted, with the sandbox, the thread and the
   prompt's length, never the prompt (`rest.rs`).
 - ADR-0082 rejected "a port on the session" as a second door past the
@@ -550,7 +550,7 @@ Checked by the backend on every call, in this order:
    off, whether a trusted device is needed, the content level.
 6. **The device** ([§6.3](#63-credentials)).
 7. **Limits**: ADR-0082's per-person rate for MCP asks
-   (`ide_agent_asks_per_hour`), at most `agent_runs_per_session` running turns
+   (`tool_calls_per_hour.ide_agent_ask`), at most `agent_runs_per_session` running turns
    (4 by default; ADR-0082 had 2 for Codex), one running turn per conversation
    (OpenCode's own rule), at most `agent_streams_per_person` open event
    streams (4).

@@ -21,6 +21,8 @@ export default defineConfig({
       exposes: {
         './lifecycle': './src/lifecycle.tsx',
         './overviewDeployments': './src/overviewDeployments.tsx',
+        // Project › Settings' build section (the shell's `project.settings.build` slot).
+        './settingsBuild': './src/settingsBuild.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.
       // Shared deps are externalized via rollupOptions.external and provided
@@ -29,6 +31,10 @@ export default defineConfig({
       // mf-manifest.json must be generated alongside remoteEntry.js so that
       // MfeHandlerMF can discover expose chunk paths without regex-parsing the bundle.
       manifest: true,
+      // The one stylesheet goes to every entry, as in infrastructure-mfe: the
+      // Settings section's styles would otherwise sit in a chunk no expose is
+      // credited with.
+      bundleAllCSS: true,
     }),
     frontxMfGts(),
   ],

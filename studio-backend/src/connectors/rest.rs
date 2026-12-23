@@ -234,6 +234,10 @@ pub struct ProviderDto {
     /// `true` when `holder` is the only one: the form offers no choice and
     /// sends it as the `scope`.
     pub holder_fixed: bool,
+    /// Whether a repository's files can be read through a connection of it
+    /// (a kit's shelf, a passport): a source host that cannot list or read
+    /// files answers `false`.
+    pub reads_files: bool,
 }
 
 /// One field of the form a connection is made with.
@@ -842,6 +846,7 @@ async fn list_providers(
                 fields: p.fields.into_iter().map(FormFieldDto::from).collect(),
                 holder: p.holder.to_owned(),
                 holder_fixed: p.holder_fixed,
+                reads_files: p.reads_files,
             })
             .collect(),
     }))

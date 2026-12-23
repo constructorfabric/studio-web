@@ -8,7 +8,7 @@
  * it got: prepare (the generated tree), images, publish (images and chart in
  * the environment's registry). Build starts one in Studio or in CI. */
 
-import type { BuildArtifactNode as ArtifactNode } from "@constructor-studio/mfe-shared";
+import type { ArtifactNode } from "../artifacts/artifactNode";
 
 /** One CI run, as the Builds tab shows it. */
 export interface BuildRun {

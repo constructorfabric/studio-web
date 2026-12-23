@@ -36,6 +36,7 @@ export {
   type ScreenRefusal,
   type ShellTab,
 } from './host/screens';
+export { landingRoute, useLandingRoute } from './host/landing';
 export { STUDIO_MFE_ENTRY_IFRAME } from './host/hostTypes';
 export { projectPlaceOf, pullRequestAddress, type ProjectPlace } from './host/addresses';
 export {
@@ -254,6 +255,47 @@ export {
 export { checkoutDirectory, sessionSources, type SessionSource } from './project/sessionSources';
 export { projectConfigQuery, useProjectConfig, type ProjectConfigState } from './project/useProjectConfig';
 export {
+  branchNameProblem,
+  repositoryHost,
+  repositoryKey,
+  sameRepository,
+  withBranch,
+  withShareMode,
+  withSources,
+  withoutSource,
+  type ShareMode,
+} from './project/projectSources';
+export { writeProjectSources } from './project/writeProjectSources';
+export { noteSourcesAttached, sourcesAttachedInTab } from './project/sourcesAttached';
+export {
+  SOURCE_FACTS_CHANGED_EVENT,
+  publishSourceFacts,
+  sourceFactsOf,
+  usePublishSourceFacts,
+  useSourceFacts,
+  withdrawSourceFacts,
+  type SourceFact,
+  type SourceFactColumn,
+  type SourceFactRow,
+} from './project/sourceFacts';
+export {
+  PROJECT_DOCUMENTS_CHANGED_EVENT,
+  projectDocumentsOf,
+  shareProjectDocuments,
+  useSharedProjectDocuments,
+  useShareProjectDocuments,
+  withdrawProjectDocuments,
+  type ProjectDocumentsShare,
+  type SharedDocument,
+} from './project/projectDocuments';
+export {
+  handOffSource,
+  sourceHandoffKey,
+  takeSourceHandoff,
+  useSourceHandoff,
+  type SourceHandoff,
+} from './project/sourceHandoff';
+export {
   NO_PROJECT_SCOPE,
   createProjectScope,
   scopeSubscription,
@@ -459,24 +501,6 @@ export {
   organizationVendorPath,
 } from './data/organizationVendor';
 export { SHARED_FRESH_MS, freshness } from './data/freshness';
-// An artifact node as the model holds it; the project-git kit's builds model
-// (@constructor-studio/project-git-shared) reads its CI runs and IDE builds.
-export type { ArtifactNode as BuildArtifactNode } from './artifacts/artifactNode';
-// A project's repositories, CI runs and IDE builds, through the query where the model answers.
-export {
-  ARTIFACT_MODEL_TYPE,
-  ARTIFACT_SEARCH_FIELDS,
-  artifactNodeOf,
-  artifactsInModel,
-  fetchProjectArtifacts,
-  likeLiteral,
-  projectArtifacts,
-  projectArtifactsQuery,
-  type ArtifactKind,
-  type ArtifactModelType,
-  type ProjectArtifactPage,
-  type ProjectArtifactsOptions,
-} from './artifacts/projectArtifacts';
 // People and teams (people-mfe, team-mfe).
 export * from './people';
 

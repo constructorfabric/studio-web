@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "The components kit's word and glyph for what a component is (the catalogue's type), shared with the kits that list components. Not a micro-frontend.",
+  "description": "The components kit's word and glyph for what a component is (the catalogue's type), for the kit's screens. Not a micro-frontend.",
   "exports": {
     ".": "./src/components/componentType.tsx"
   },

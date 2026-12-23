@@ -649,5 +649,19 @@
   "build_plan_dockerfile_of": "Dockerfile المولَّد لـ {part}",
   "build_plan_dockerfile_reset": "العودة إلى المولَّد",
   "build_plan_unknown_environment": "البيئة {id} (غير موجودة)",
-  "build_plan_stale_drop": "احذف هذه الاختيارات"
+  "build_plan_stale_drop": "احذف هذه الاختيارات",
+  "settings_build_on_in_force": "يُبنى هذا المشروع على",
+  "settings_build_on_environment": "عنقود بيئة",
+  "settings_build_on_ci": "التكامل المستمر للمستودع",
+  "settings_build_on_unknown": "غير معروف بعد",
+  "settings_build_parts": "خطة البناء",
+  "settings_build_parts_count_one": "جزء واحد ({count})، مستمد من مستودعاته",
+  "settings_build_parts_count_few": "{count} أجزاء، مستمدة من مستودعاته",
+  "settings_build_parts_count_many": "{count} جزءًا، مستمدة من مستودعاته",
+  "settings_build_on_choice": "أين يُبنى هذا المشروع",
+  "settings_build_on_choice_default": "الافتراضي للمؤسسة: {place}",
+  "settings_build_on_choice_hint": "تُختار البيئة في علامة تبويب البناء مع أجزاء الخطة.",
+  "settings_build_open": "فتح البناء",
+  "settings_build_read_failed": "تعذّرت قراءة إعدادات بناء المشروع.",
+  "settings_build_save_failed": "تعذّر تغيير مكان بناء المشروع. {reason}"
 }

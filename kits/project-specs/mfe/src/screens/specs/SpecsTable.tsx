@@ -21,7 +21,7 @@ import { useSpecsText } from '../../i18n';
 import { requestOpenSpec } from '../../actions/specActions';
 import { documentTypeOptions, specsFooter, type SpecRow } from '../../model/specRows';
 import { isSpecsFilter, sourceSpecsFilter, SPECS_FILTERS, type SpecsFilterSeed } from '../../model/specsFilter';
-import { useSpecsHandoff } from '@constructor-studio/project-specs-shared/documents/specs-handoff';
+import { useSourceHandoff } from '@constructor-studio/mfe-shared';
 import {
   GRID_PAGE_LIMITS,
   GridEmpty,
@@ -73,7 +73,7 @@ const FiltersFromSlice: React.FC<{ projectId: string; read: boolean }> = ({ proj
   const dispatch = useAppDispatch();
   const saved = useAppSelector((state) => state[SPECS_FILTER_SLICE_KEY]);
   // Sources' "Open specs" left its source in the shared query cache: it wins over what this realm kept.
-  const handoff = useSpecsHandoff(projectId);
+  const handoff = useSourceHandoff(projectId);
   const [{ seed, handedOff }] = useState((): { seed: SpecsFilterSeed; handedOff: boolean } => {
     if (screenView(window.location.search) === 'failing-specs') {
       return { seed: { search: '', filter: 'failing', documentType: null }, handedOff: false };

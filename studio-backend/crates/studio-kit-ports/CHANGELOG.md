@@ -13,6 +13,13 @@ kit pins too.
 
 ## [Unreleased]
 
+- Added `previews`, the screen-previews port: `ScreenPreviews` (with `PreviewsQuery`), the pictures a kit's gear keeps of micro-frontend screens, read as the person through its own routes. The core's studio-user asks every registration whose kit applies (`GET /studio-user/v1/me/screen-previews`); the kit library names no kit.
+- Added `signals::PeopleFigures` (with `FiguresQuery`) and `signals::figures`: what a kit's gear counts of an organization's members' work, asked by the core's studio-user (`POST /studio-user/v1/me/people-figures`) for People.
+- Added `sources::SourcesChanged` (with `SourcesOf`) and `sources::on_change`: what a kit's gear does when a person changed a tenant's sources, asked by the core's studio-user (`POST /studio-user/v1/me/sources-changed`).
+- Added `git_host::GitHostDriver::reads_files` (provided as `false`): whether a repository's files can be read through the host; studio-connector's provider list answers it as `reads_files`.
+
+- Added `mcp::ToolLimit` and `mcp::tool_limits`: how many calls of one tool one person may make in an hour, registered by the gear that serves the tool beside its `ToolSet`. studio-mcp builds its limits from every registration and names no tool; a deployment sets another number per tool (`gears.studio-mcp.config.tool_calls_per_hour`), in place of the core's `spec_checks_per_hour` and `ide_agent_asks_per_hour`. An addition.
+
 - The host binds platform settings to each registered kit. Administrators can replace or retain a write-only credential. Session driver factories receive their configuration at startup and a UUID-scoped private launch store instead of the ClientHub.
 
 - `composition::LinkedKit` is how every built-in kit's manifest reaches Studio, not only a kit's at a git tag: the core compiles no `kit.json` in, so a kit's crate that does not register its own is not a built-in kit. The library lists the linked kits in the order Studio's assembly registers, then the others by slug. No item changed.

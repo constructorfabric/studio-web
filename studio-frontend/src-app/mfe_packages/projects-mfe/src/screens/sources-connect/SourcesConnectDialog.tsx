@@ -43,7 +43,7 @@ import {
 } from '../../slices/sourcesConnectSlice';
 import { useProjectConfig } from '@constructor-studio/mfe-shared';
 import { MAX_SOURCES } from '../../model/projectDraft';
-import { repositoryKey } from '../../model/projectSources';
+import { repositoryKey } from '@constructor-studio/mfe-shared';
 import { RepositoryPicker } from '../../components/RepositoryPicker';
 import { SelectionNote } from '../../components/SelectionNote';
 import '../../events/sourcesConnectEvents';
@@ -171,7 +171,7 @@ const ConnectBody: React.FC = () => {
       className={frame.card}
       data-theme={dataTheme}
       data-fit=""
-      data-step={providerId ? 'repositories' : 'providers'}
+      data-step={providerId ? 'pick' : 'providers'}
     >
       {showSkeleton ? (
         <Skeleton className={frame.titleSkeleton} />
