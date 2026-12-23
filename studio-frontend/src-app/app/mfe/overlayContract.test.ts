@@ -738,7 +738,7 @@ describe('generated MFE manifest', () => {
       expect(new Set(moments).size).toBe(moments.length);
       expect(
         Object.fromEntries(claims.flatMap((ext) => (ext.presentation?.landing ?? []).map((moment) => [moment, ext.presentation?.route])))
-      ).toEqual({ 'first-import': '/projects/artifacts', uploads: '/projects/artifacts' });
+      ).toEqual({ 'first-import': '/projects/artifacts', uploads: '/projects/artifacts', source: '/projects/specs' });
     });
 
     it('gives every item sharing an entry with another of its level a section of its own', () => {
