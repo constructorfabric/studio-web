@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 256,
+  "open_violations": 254,
   "operations": [
     {
       "method": "DELETE",
@@ -9821,7 +9821,7 @@
     {
       "method": "POST",
       "path": "/studio-user/v1/me/people-figures",
-      "operation_id": "studio_user.post_people_figures",
+      "operation_id": "studio_user.count_people_figures",
       "tag": "StudioUser",
       "summary": "What the kits that apply count of an organization's members' work",
       "authenticated": true,
@@ -9839,7 +9839,7 @@
     {
       "method": "POST",
       "path": "/studio-user/v1/me/sources-changed",
-      "operation_id": "studio_user.post_sources_changed",
+      "operation_id": "studio_user.send_sources_changed",
       "tag": "StudioUser",
       "summary": "Tell the kits that a tenant's sources changed, so they read them again now",
       "authenticated": true,

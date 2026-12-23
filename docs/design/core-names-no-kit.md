@@ -869,6 +869,41 @@ Taken on 2026-12-21; each D item above shows what it became.
      (`research`). A boot-proof check that a new organization's model has
      no kit-origin property is the next one to add.
 
+11. **Wave 11 — a connection only a kit reads is the kit's driver**
+    (2026-12-23):
+
+    - The connection picker on the core-only stand still offered Registries
+      and Assembly services, though only a kit reads either connection: a
+      registry the delivery kit's deploys (`deploy.rs`, `service.rs`), an
+      assembly strategy's service the product kit's studio-product
+      (`gear_match/services.rs`). Their drivers were the core's.
+    - `registry-connector-plugin` moved to the delivery kit's crate
+      (`kits/delivery/backend/src/plugins/registry`, the driver
+      `registry_driver.rs`), and `assembly-service-connector-plugin` to the
+      product kit's (`kits/project-product/backend/src/plugins/assembly_service`,
+      `assembly_service_driver.rs`), the way Kubernetes' went: each a
+      `ProviderDriver` through the connector-driver port, its instance id a
+      `DriverSlot`, its gear a `KitGear` that stands down with its kit. Gear
+      names and GTS instance ids are unchanged, so deployed profiles still
+      name them. The core's `KNOWN_DRIVERS` and its plugin-instance list name
+      neither; `gts-types.json` lists them among the kits' slots.
+    - The ports gained `ProviderDriver::holder_fixed` and
+      `assembly::builtin_strategy` (both provided), for what the drivers
+      asked of the core before.
+    - What stays the core's, by who reads the connection: source hosts (the
+      core's `GitHost` port and a project's Sources), chat platforms (the
+      core's studio-notify and tasks), gear repositories (the core builds
+      the list and reads the tokens, while Gears stays a promoted capability).
+    - The check: `core_over_kits::connectors` holds every kit's connector
+      plugin to standing down with its kit, and all of them with every kit
+      off. The frontend names ratchet now reads each kit's connector
+      providers from its crate (`ProviderDriver::provider`); two new lines,
+      both class C: `registry` in admin-mfe is a connection's category, and
+      `llm-gateway` keys connections-mfe's brand glyphs, open on purpose
+      (the driver saying its icon would retire the line). The backend
+      ratchet does not take the provider ids: `registry` is an ordinary word
+      of the core's Rust (`types_registry`, `HostRule::Registry`).
+
 ### 3.1 What is left before the allowlists go
 
 The boot proof blocks since wave 7. What keeps the allowlists:

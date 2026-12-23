@@ -387,7 +387,7 @@ pub fn register_routes(
         .layer(Extension(service.clone()));
 
     let router = OperationBuilder::post("/studio-user/v1/me/people-figures")
-        .operation_id("studio_user.post_people_figures")
+        .operation_id("studio_user.count_people_figures")
         .summary("What the kits that apply count of an organization's members' work")
         .description(
             "People's figures (`studio_kit_ports::signals::PeopleFigures`): pull requests \
@@ -412,7 +412,7 @@ pub fn register_routes(
         .layer(Extension(service.clone()));
 
     OperationBuilder::post("/studio-user/v1/me/sources-changed")
-        .operation_id("studio_user.post_sources_changed")
+        .operation_id("studio_user.send_sources_changed")
         .summary("Tell the kits that a tenant's sources changed, so they read them again now")
         .description(
             "After a person saved an organization's or a project's sources \

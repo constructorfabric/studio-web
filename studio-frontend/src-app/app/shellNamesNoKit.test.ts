@@ -20,7 +20,9 @@
  *   `${…}`; its first segment and its tab (`space`, `specs`) as a whole
  *   string, unless the shell draws a screen there too or it is one of the
  *   shell's own words (a level or a placement);
- * - a kit MFE's GTS namespace (`constructor_studio.releases.`) by its prefix.
+ * - a kit MFE's GTS namespace (`constructor_studio.releases.`) by its prefix;
+ * - a connector provider a kit's driver registers (`registry`, `research`,
+ *   read from its crate's `ProviderDriver::provider`): as a model type is.
  *
  * Each `file token count` is held to `shellNamesNoKit.allowlist.txt`: a count
  * above the list's fails (a new reference), and so does one below it (a
@@ -202,12 +204,62 @@ function kitNames(): Map<string, Needle> {
       // A core package that still draws a kit's screen is the core's.
       if (screen.mfe && !corePackages.has(screen.mfe)) addName(screen.mfe, `package of kit ${kit.slug}`);
     }
+    for (const provider of kitProviders(path.dirname(file)))
+      addName(provider, `connector provider of kit ${kit.slug}`);
     for (const type of kit.model?.types ?? []) {
       const id = type.id ?? type.name ?? "";
       // A project type derives the core's Project: `project` is the shell's word.
       if (!id || id === "project") continue;
       addName(id, `type of kit ${kit.slug}`);
       if (camel(id) !== id) addName(camel(id), `type of kit ${kit.slug}`);
+    }
+  }
+  return out;
+}
+
+/** The `.rs` files under `dir`, tests aside. */
+function rustSources(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!/^tests?$|^testdata$/.test(entry.name)) out.push(...rustSources(full));
+    } else if (entry.name.endsWith(".rs") && !/_tests?\.rs$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+/** A Rust file without its test module. */
+const withoutTests = (text: string): string => text.split(/#\[cfg\(test\)\]\s*mod /)[0];
+
+/**
+ * The connector providers kit `kitDir`'s drivers register: what each
+ * `ProviderDriver::provider` answers, a literal or a `const NAME: &str` of
+ * the kit's crate or the ports'.
+ */
+function kitProviders(kitDir: string): string[] {
+  const own = rustSources(path.join(kitDir, "backend", "src")).map((f) => withoutTests(fs.readFileSync(f, "utf8")));
+  const ports = rustSources(path.resolve(FRONTEND, "..", "studio-backend", "crates", "studio-kit-ports", "src")).map((f) =>
+    withoutTests(fs.readFileSync(f, "utf8")),
+  );
+  const constant = (name: string): string | undefined => {
+    const re = new RegExp(`const ${name}: &str = "([a-z0-9_-]+)"`);
+    for (const text of [...own, ...ports]) {
+      const m = re.exec(text);
+      if (m) return m[1];
+    }
+    return undefined;
+  };
+  const out: string[] = [];
+  for (const text of own) {
+    if (!/ProviderDriver for /.test(text)) continue;
+    for (const m of text.matchAll(/fn provider\(&self\) -> &'static str \{\s*([^}]+?)\s*\}/g)) {
+      const body = m[1];
+      const literal = /^"([a-z0-9_-]+)"$/.exec(body)?.[1];
+      const named = /^(?:[a-z_]+::)*([A-Z][A-Z0-9_]*)$/.exec(body)?.[1];
+      const id = literal ?? (named ? constant(named) : undefined);
+      if (id) out.push(id);
     }
   }
   return out;

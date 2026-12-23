@@ -105,7 +105,8 @@ pub(crate) mod images_sink; // a pipeline's published images, recorded (ADR-0062
 mod inbox; // deploys awaiting approval in the Inbox tool (the Inbox port, ADR-0079)
 pub(crate) mod infra; // a product's infra services, placed and installed with it (ADR-0064)
 mod mcp;
-mod mcp_ship; // build, follow and deploy a branch from an agent (docs/mcp.md)
+mod mcp_ship;
+pub(crate) mod registry_driver; // a container registry's driver (ADR-0048) // build, follow and deploy a branch from an agent (docs/mcp.md)
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
     studio_kit_ports::mcp::ToolSet {
@@ -150,6 +151,10 @@ mod workflow; // the build workflow proposed to a product's repository (ADR-0048
 /// Kubernetes — the cluster an organization's environments deploy into.
 #[path = "plugins/kubernetes/mod.rs"]
 mod kubernetes_connector_plugin;
+/// A container registry — where the organization's products are pushed and
+/// its clusters pull from (ADR-0048).
+#[path = "plugins/registry/mod.rs"]
+mod registry_connector_plugin;
 
 use std::sync::{Arc, OnceLock};
 
@@ -392,6 +397,12 @@ inventory::submit! {
         kit: "delivery",
     }
 }
+inventory::submit! {
+    studio_kit_ports::composition::KitGear {
+        gear: "registry-connector-plugin",
+        kit: "delivery",
+    }
+}
 inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-environments") }
 
 #[cfg(test)]
@@ -434,6 +445,7 @@ mod kit_gears_tests {
             registered,
             [
                 ("kubernetes-connector-plugin", "delivery"),
+                ("registry-connector-plugin", "delivery"),
                 ("studio-environments", "delivery")
             ]
         );

@@ -404,13 +404,18 @@ its own crate `gitea-kit`, `kits/gitea/backend/src/plugin/`, ADR-0090 §1),
 `slack-connector-plugin`,
 `slack-webhook-connector-plugin`, `zulip-connector-plugin`,
 `zulip-webhook-connector-plugin`, `discord-connector-plugin`,
-`discord-webhook-connector-plugin`, `kubernetes-connector-plugin`,
-`gear-repository-connector-plugin`, `registry-connector-plugin`,
+`discord-webhook-connector-plugin`, `kubernetes-connector-plugin` and
+`registry-connector-plugin` (the delivery kit's, in its own crate
+`delivery-kit`, `kits/delivery/backend/src/plugins/`; the registry's since
+ADR-0079 wave 11), `gear-repository-connector-plugin`,
 `research-connector-plugin` (the Constructor Research kit's, in its own crate
 `constructor-research-kit`, `kits/constructor-research/backend/src/plugin/`,
 ADR-0049), `assembly-service-connector-plugin` (the service
 an organization kit's assembly strategy runs on: its address and secret, one
-option `strategy`, verified with `GET /v1/info`; ADR-0074). Each registers its instance (vendor
+option `strategy`, verified with `GET /v1/info`; ADR-0074; the product kit's,
+in `project-product-kit`, `kits/project-product/backend/src/plugins/`, since
+ADR-0079 wave 11). A kit's plugin stands down with its kit, so a deployment
+that does not run the kit offers its provider nowhere. Each registers its instance (vendor
 `constructorfabric`, priority 100 by default) and publishes its
 `ConnectorDriver`. A profile that does not declare the connector contract
 skips the scoped registration instead of failing the boot. A kit brings a
