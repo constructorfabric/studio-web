@@ -13,10 +13,25 @@ describe('the boundary policy the session is launched with', () => {
             kind: 'policy',
             policy: {
                 enabled: true, locked: false, shellAllow: ['go test*', 'dotnet test*'], protectedPaths: [], textFiles: ['md', 'adoc'], terminal: false,
+                commandMode: 'restore',
             },
         });
         const locked = parseBoundaryPolicy('{"enabled":false,"locked":true,"terminal":true}');
         expect(locked.kind === 'policy' && [locked.policy.enabled, locked.policy.locked, locked.policy.terminal]).toEqual([false, true, true]);
+    });
+
+    it('reads what guards the protected paths around a command, and anything it does not know is restore', () => {
+        const mode = (raw: string) => {
+            const reading = parseBoundaryPolicy(raw);
+            return reading.kind === 'policy' ? reading.policy.commandMode : undefined;
+        };
+        expect(mode('{"commandMode":"lock"}')).toBe('lock');
+        expect(mode('{"commandMode":"restore"}')).toBe('restore');
+        expect(mode('{"commandMode":"off"}')).toBe('off');
+        expect(mode('{"commandMode":"LOCK"}')).toBe('restore');
+        expect(mode('{"commandMode":true}')).toBe('restore');
+        expect(mode('{}')).toBe('restore');
+        expect(GLASSHOUSE_FALLBACK_POLICY.commandMode).toBe('restore');
     });
 
     it('tells no boundary, no variable at all and an unreadable one apart', () => {
@@ -37,17 +52,17 @@ describe('the boundary policy the session is launched with', () => {
     });
 
     it('gives the agent the commands and protected paths of the policy, not built-in ones', () => {
-        const reading = parseBoundaryPolicy('{"shellAllow":["go test*"],"protectedPaths":["go.mod"]}');
+        const reading = parseBoundaryPolicy('{"shellAllow":["go test*"],"protectedPaths":["go.mod"],"commandMode":"lock"}');
         const config = boundaryOpenCodeConfig(reading.kind === 'policy' ? reading.policy : GLASSHOUSE_FALLBACK_POLICY,
             { guard: '/guard', workspace: '/w', audit: '/a' }) as {
             permissions: Array<{ action: string; resource: string; effect: string }>;
-            plugins: Array<{ options: { shellAllow: string[]; protectedPaths: string[] } }>;
+            plugins: Array<{ options: { shellAllow: string[]; protectedPaths: string[]; commandMode: string } }>;
         };
         const rules = config.permissions.map(rule => `${rule.effect} ${rule.action} ${rule.resource}`);
         expect(rules).toContain('allow shell go test*');
         expect(rules).toContain('deny edit go.mod');
         expect(rules.some(rule => rule.includes('npm'))).toBe(false);
-        expect(config.plugins[0].options).toMatchObject({ shellAllow: ['go test*'], protectedPaths: ['go.mod'] });
+        expect(config.plugins[0].options).toMatchObject({ shellAllow: ['go test*'], protectedPaths: ['go.mod'], commandMode: 'lock' });
     });
 });
 

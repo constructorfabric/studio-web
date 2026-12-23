@@ -48,6 +48,13 @@ backend:
       locked: true
       terminal: false
       textFiles: [txt, md, csv]
+      # Around an allowed command, put back what it changed in protectedPaths
+      # (and, with Landlock, let it write only in the workspace and its temp
+      # folder).
+      # `lock` makes them read-only instead, but also stops builds adding
+      # files beside a protected one (dist/, .next/, Cargo.lock in a repository
+      # with AGENTS.md at its top): not until builds pass under it.
+      commandMode: restore
       shellAllow:
         - git status*
         - git diff*

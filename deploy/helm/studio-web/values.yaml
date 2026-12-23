@@ -661,6 +661,10 @@ backend:
     #   protectedPaths  workspace files the agent cannot change, `*` globs
     #   textFiles       extensions "text files only" shows, e.g. [md, txt]
     #   terminal        the terminal stays while it is on (default false)
+    #   commandMode     what guards protectedPaths around an allowed command:
+    #                   restore (put back what it changed; default), lock
+    #                   (read-only while it runs; Landlock, Linux 6.2+; also
+    #                   stops builds adding files beside a protected one), off
     # No value may hold a `'`.
     boundary: {}
 

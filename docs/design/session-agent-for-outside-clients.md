@@ -18,7 +18,9 @@ lifecycle, the audit and the MCP tools. The decision is
 [ADR-0094](../adr/0094-an-outside-client-drives-the-sessions-agent-through-studio.md).
 
 Facts about OpenCode and ACP carry the version and the source they were read
-from; facts about Studio carry the file. Nothing here was run on a stand.
+from; facts about Studio carry the file. Nothing here was run on a stand,
+except the locked shell of [§3.4](#34-the-boundary-around-the-agent), which
+was tried on a local Compose stack running the glasshouse edition.
 
 ## Table of Contents
 
@@ -152,9 +154,68 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   `webfetch`, `websearch`, `browser`, `external_directory`, MCP and plugins
   denied; `.env` files unreadable; `protectedPaths` not editable;
 - the guard plugin (`theia/studio/opencode/glasshouse-guard/index.js`), which
-  re-checks every tool call in code, refuses chained shell commands, keeps
+  re-checks every tool call in code, refuses chained shell commands and
+  commands that name a protected path (read as bash reads the words, quotes
+  taken off; a file pattern is matched against the protected entries), keeps
   `package.json` scripts, strips secret-looking variables from the shell, and
-  tells the model in the system context what is blocked.
+  tells the model in the system context what is blocked;
+- around each allowed command, which still runs the project's own scripts,
+  the policy's `commandMode` decides what guards the protected paths:
+  `restore` (the default, and Glasshouse's), `lock`, or `off`;
+- `restore`: the guard copies the protected paths before a command and puts
+  them back after it, with their permissions, keeping the changed version in
+  the quarantine, and tells the agent. A new protected file or folder, even an
+  empty one or one too large to copy, is moved to the quarantine. When a
+  restore fails, the guard keeps its copy and refuses every tool call until a
+  retry puts the files back. Where Landlock is usable, the command also runs in the
+  launcher below with an outer lock only: the whole workspace is writable, so
+  builds work, but outside it the command writes only in its scratch folder
+  and `/dev`, and the launcher ends what it leaves running (a detached writer
+  cannot change a protected file after the check; `/tmp`, where OpenCode and
+  the IDE load code from, stays read-only). `.git` is writable to commands in
+  this mode, so the guard also puts back each repository's `.git/config`,
+  `.git/config.worktree`, each linked worktree's
+  `.git/worktrees/<name>/config.worktree` and `.git/hooks/`, which decide what
+  git runs later,
+  outside any lock. The agent cannot edit a protected file through a hard link
+  a command made to it;
+- `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has
+  Python 3 (the image build checks it), the guard sets OpenCode's `SHELL` to
+  `glasshouse-guard/shell/bash`, which runs `landlock.py --shell`. The
+  launcher restricts itself, then runs bash:
+  - a command may write ordinary files in the workspace, a private scratch
+    folder (`TMPDIR`, `XDG_CACHE_HOME` and npm's cache point there) and
+    `/dev`; the protected paths, `.git`, `/app`, the home folder and `/tmp`
+    are read-only for it and for everything it starts;
+  - the launcher is a child subreaper, and ends every process the command
+    started when it ends;
+  - if the lock cannot be applied, the command does not run (exit 126);
+  - Landlock grants rights per folder, so a new protected file in a folder
+    that had none (`src/AGENTS.md`) can still be created. After each command
+    the guard moves such entries to `glasshouse-quarantine/` beside the audit
+    file and tells the agent; nothing is deleted;
+  - commands cannot create, remove or rename entries in a folder that holds
+    a protected file: the top of a repository with `AGENTS.md`, a package
+    with its own `jest.config.js`. Builds write there (`dist/`, `.next/`,
+    `.tsbuildinfo`, `Cargo.lock`, `target/`), so `npm run build`, a clean
+    rebuild and `cargo test` fail under the lock in the `/workspace/<name>`
+    layout (checked 23 Dec 2026). The guard makes the usual output folders
+    (`node_modules`, `dist`, `build`, `out`, `coverage`, `target`, and the
+    workspace-top folders `CARGO_TARGET_DIR` and `CARGO_HOME` name) at the
+    workspace's top before a command and removes those left empty; that does
+    not help inside a repository. This is why `restore` is the default;
+  - without Landlock ABI 3, `lock` falls back to `restore`, and the agent is
+    told the files are restored, not locked;
+  - from Landlock ABI 6 (Linux 6.12) a locked command also cannot send
+    signals to, or connect to the abstract Unix sockets of, processes outside
+    its lock. Network access (ABI 4, by port only) and pathname Unix sockets
+    (ABI 9) are not limited; the IDE's and the server's processes run as the
+    same user in the same container;
+- `off`: neither; the guard still refuses the agent's own edits.
+- in every mode, a command can still change files outside `protectedPaths`,
+  such as the `scripts` section of `package.json`: the guard keeps the agent's
+  own edits to it, not a command's. Comparing it before and after each command
+  is a follow-up.
 
 The boundary governs what the **agent** may do. It does not govern what a
 **client of the agent's server** may ask the server for: the server's own
@@ -597,7 +658,9 @@ effort — it finds spans that match files, not paraphrases — and the audit
 
 **The loopback server.** The server OpenChamber starts for the IDE listens on
 loopback, and so would the fallback driver's, in a Pod where an allowed script
-runs the project's own code. `opencode acp` opens no port of its own (OpenCode
+runs the project's own code; the locked shell of
+[§3.4](#34-the-boundary-around-the-agent) limits that code's writes, not its
+connections. `opencode acp` opens no port of its own (OpenCode
 2's documentation; checked in [spike S3](#102-spikes)). The fallback driver's
 server always has a password only the host knows; [spike S1](#102-spikes)
 confirms the IDE's server is started the same way.
@@ -834,6 +897,8 @@ Listed apart, for Construct's own repository.
   `theia/studio/src/node/agent-runs.ts`,
   `theia/studio/src/common/glasshouse-boundary.ts`,
   `theia/studio/opencode/glasshouse-guard/index.js`,
+  `theia/studio/opencode/glasshouse-guard/landlock.py`,
+  `theia/studio/opencode/glasshouse-guard/shell/bash`,
   `deploy/helm/editions/glasshouse.yaml`,
   `deploy/helm/studio-web/templates/backend/sessions-netpol.yaml`,
   `studio-backend/src/studio_session/` (`proxy.rs`, `rest.rs`, `service.rs`,

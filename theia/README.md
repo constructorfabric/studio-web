@@ -80,6 +80,7 @@ its lists.
 | `protectedPaths` | none | Workspace files the agent cannot change, `*` globs. |
 | `textFiles` | none | Extensions "text files only" shows, such as `["txt", "md", "csv"]`. |
 | `terminal` | `false` | The terminal stays available while the boundary is on. |
+| `commandMode` | `restore` | What guards `protectedPaths` around an allowed command, which runs the project's own code: `restore` puts back what it changed, and where Landlock is usable runs the command with only the workspace and its temp folder writable; `lock` makes them read-only while it runs (Landlock, Linux 6.2+; elsewhere it restores), which also stops the command adding or removing files in a folder that holds a protected one, where builds write; `off` does neither. |
 
 A session launched without the variable, by a backend from before #1146, gets
 the old built-in Glasshouse lists when the IDE is opened with
@@ -108,6 +109,8 @@ plugin in `studio/opencode/glasshouse-guard`, which checks each tool call:
   commands, `cd`, and the scripts the project defines, such as
   `npm run <script>` and `npm test`). Chained, piped or redirected commands
   are refused.
+- What an allowed command changes in `protectedPaths` is put back after it, or
+  locked while it runs, as the policy's `commandMode` says.
 - It has no web access, no MCP servers and no session sharing.
 
 Set `STUDIO_GLASSHOUSE_BOUNDARY` to `on` or `off` in the session environment to
