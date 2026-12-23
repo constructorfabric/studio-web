@@ -34,8 +34,7 @@ import { APP_SESSION_SLICE_KEY } from '@/app/slices/appSessionSlice';
 import { StudioSessionApiService, type StudioSessionState } from '@/app/api';
 import { env } from '@/app/config/env';
 import { resetShellPorts, shellPortsContext } from '@/app/ports/shellPorts';
-// The two kits' shell modules, whose ports this session is driven over.
-import { sourceClones } from '@constructor-studio/project-git-shell';
+// The ide kit's frame channel, whose protocol this session's frame is driven in.
 import { frameChannel } from '@constructor-studio/ide-shell';
 import { DARK_THEME_ID } from '@/app/themes/dark';
 import { DEFAULT_THEME_ID } from '@/app/themes/default';
@@ -52,6 +51,17 @@ import { createEditorSession, isEditorFrame } from './editorSessionEffects';
 /** `space-mfe`'s entry (`kits/ide/mfe/mfe.json`, the IDE kit's), the editor's frame. */
 const EDITOR_FRAME_ENTRY =
   'gts.frontx.mfes.mfe.entry.v1~constructor_studio.mfes.mfe.entry_iframe.v1~constructor_studio.space.mfe.main.v1';
+
+/** What the fake kit's clone status answers for a source. */
+interface FakeCloneStatus {
+  full_path: string;
+  state: 'cloned' | 'failed' | 'never';
+  cause?: string | null;
+  cause_text?: string | null;
+  action?: string | null;
+  action_text?: string | null;
+  detail?: string | null;
+}
 
 const PROJECT = 'p1';
 const ORG = 'o1';
@@ -217,13 +227,22 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
       fetch: () => Promise.resolve({ items: [], total: 0 }),
     })
   );
-  // The project-git kit's port, as its shell module fills it, over this stub.
   resetShellPorts();
   // The ide kit's frame channel, as its shell module fills the port for an IDE that hears its frame.
   shellPortsContext.fill('ide', 'editor.connect', frameChannel);
-  shellPortsContext.fill('project-git', 'editor.cloneStatus', async (projectId) =>
-    sourceClones(((await cloneStatus({ projectId }).fetch()) as { items: Parameters<typeof sourceClones>[0] }).items)
-  );
+  // A fake kit's clone status, over this stub: the port's own shape, no kit's read behind it.
+  shellPortsContext.fill('fake-sources', 'editor.cloneStatus', async (projectId) => {
+    const { items } = (await cloneStatus({ projectId }).fetch()) as { items: FakeCloneStatus[] };
+    return items.map((s) => ({
+      repository: s.full_path,
+      state: s.state,
+      cause: s.cause ?? null,
+      causeText: s.cause_text ?? null,
+      action: s.action ?? null,
+      actionText: s.action_text ?? null,
+      detail: s.detail ?? null,
+    }));
+  });
   const services = new Map<unknown, unknown>([
     [StudioEventsApiService, events],
     [StudioSessionApiService, sessions],
