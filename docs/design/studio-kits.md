@@ -517,6 +517,22 @@ the person's language, or one the company has. The gear lists and makes the
 workspaces through the platform's account-management client as the caller;
 the project goes there through `ProjectCreation::ensure_project_in`.
 
+Which models a share's code may reach (ADR-0086 Amendment 5, #1307): the
+vendor sets a list on the share (`PUT …/shares/{id}/models`, MCP
+`project_share_models`), the company's owner may narrow it
+(`PUT …/shares/{id}/company-models`, MCP `project_share_company_models`, a
+company tool every organization reaches), both kept on the share in the
+vendor's ledger and both gated in the audit (`project_share.models_set`,
+`.models_narrowed`). An entry is a model (`claude-sonnet-4-5`), a prefix
+(`claude-*`) or a provider's models (`anthropic/claude-*`); a model must be on
+both lists. A share whose vendor set none takes the installation's
+`STUDIO_VENDOR_CODE_MODELS`; with that unset, none. The gear registers the
+model request guard (`studio_kit_ports::model_guard`, #1223): a request from a
+workspace the gear marked as a vendor's goes only to a model every share whose
+company project went there allows (`MODEL_NOT_APPROVED` otherwise, from the
+assistant kit's proxy); other workspaces and requests outside a workspace go
+as before. The guard keeps a workspace's rules 30 s.
+
 An organization's own kit can be a project type too (ADR-0073 Amendment 2).
 An organization's project types are the built-in ones plus the kits it
 installed from its shelf whose overlay derives a subtype of Project
@@ -2505,7 +2521,7 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-environments` | studio-environments (`delivery`) | 31 | 0 | environments created, changed and removed; `push-tokens`; `config-secrets` set and removed; `deployments/{id}/decisions`; a deploy or promotion into a protected environment; `open-clusters`; `namespace-assignments` | `builds/plan`, `environments/{id}/test`, `project-environments/{id}/test` |
 | `studio-llm` | studio-llm-proxy (`assistant`) | 4 | 0 | the four model routes, as `model.called` (D11) | none |
 | `studio-theia` and the dynamic IDE route | studio-theia (`ide`) | 8 | 1: `ide_agent.asked` | none | `desktop-sessions/{id}/events` (the bridge's ingress; its audit entries are recorded by the sink, D10) |
-| `studio-vendor-code` | studio-vendor-code (`vendor-code`) | 8 | 8: `project_share.started`, `.selection_changed`, `.version_published`, `.revoked`, `.accepted`, `.declined`, and Share project's `.project_shared` and `.company_project` (ADR-0086 Amendment 1), noted | `snapshots` (code published into a company's repository) | none |
+| `studio-vendor-code` | studio-vendor-code (`vendor-code`) | 10 | 10: `project_share.started`, `.selection_changed`, `.version_published`, `.revoked`, `.accepted`, `.declined`, Share project's `.project_shared` and `.company_project` (ADR-0086 Amendment 1), noted, and the share's models, `.models_set` and `.models_narrowed` (Amendment 5), gated | `snapshots` (code published into a company's repository) | none |
 | `studio-git` | studio-git (`project-git`) | 2 | 0 | `git-receive-pack` (a push into Studio's remote) | `git-upload-pack` (a fetch) |
 | `studio-usage` | studio-usage (`org-costs`) | 2 | 0 | `prices` | none |
 | `studio-reports`, `studio-spec-graph`, `studio-spec-mapping`, `studio-spec-quality`, `studio-insight` | their kits' gears | 9, 8, 3, 5, 5 | 0 | none | runs and analyses sent as `POST`, listed in step 4 |

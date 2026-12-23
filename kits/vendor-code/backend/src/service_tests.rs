@@ -1598,6 +1598,7 @@ fn the_company_side_reaches_organizations_without_the_kit() {
         "project_share_workspace",
         "project_share_accept",
         "project_share_decline",
+        "project_share_company_models",
     ];
     assert_eq!(names(&every["mcp_tools"]), company);
     let served: Vec<&str> = crate::mcp::tools().iter().map(|t| t.name).collect();
@@ -1614,4 +1615,67 @@ fn the_company_side_reaches_organizations_without_the_kit() {
             "{vendor}"
         );
     }
+}
+
+#[tokio::test]
+async fn the_vendor_sets_a_share_s_models_and_only_the_company_s_owner_narrows_them() {
+    let w = world(false, false);
+    let share = w
+        .ports
+        .start(&vendor(), PROJECT, COMPANY, vec![specs()])
+        .await
+        .unwrap();
+    let list = |l: &[&str]| Some(l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
+    let set = w
+        .ports
+        .set_models(&vendor(), share.id, None, list(&[" Claude-* ", "gpt-5"]))
+        .await
+        .unwrap();
+    assert_eq!(set.allowed_models, list(&["claude-*", "gpt-5"]));
+    assert!(matches!(
+        w.ports
+            .set_models(&vendor(), share.id, None, list(&["cl*ude"]))
+            .await,
+        Err(Denied::Invalid { .. })
+    ));
+    // The company does not set the vendor's list, and the vendor does not
+    // narrow it for the company.
+    assert!(
+        w.ports
+            .set_models(&owner(), share.id, None, list(&["gpt-*"]))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        w.ports
+            .narrow_models(&vendor(), share.id, None, list(&["claude-*"]))
+            .await,
+        Err(Denied::NotAnOwner)
+    );
+    assert_eq!(
+        w.ports
+            .narrow_models(&member(), share.id, None, list(&["claude-*"]))
+            .await,
+        Err(Denied::NotAnOwner)
+    );
+    let narrowed = w
+        .ports
+        .narrow_models(&owner(), share.id, None, list(&["claude-sonnet-*"]))
+        .await
+        .unwrap();
+    assert_eq!(narrowed.company_models, list(&["claude-sonnet-*"]));
+    // Kept on the vendor's share, beside its own list.
+    let seen = w.ports.find(&vendor(), share.id, None).await.unwrap().0;
+    assert_eq!(seen.allowed_models, list(&["claude-*", "gpt-5"]));
+    assert_eq!(seen.company_models, list(&["claude-sonnet-*"]));
+    // null takes the default again.
+    let reset = w
+        .ports
+        .set_models(&vendor(), share.id, None, None)
+        .await
+        .unwrap();
+    assert_eq!(reset.allowed_models, None);
+    let done = actions(&w);
+    assert!(done.contains(&"project_share.models_set".to_owned()));
+    assert!(done.contains(&"project_share.models_narrowed".to_owned()));
 }

@@ -633,6 +633,15 @@ pub struct ProjectShare {
     /// when absent (a share accepted before).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub company_workspace_id: Option<Uuid>,
+    /// The models the share's code may be sent to, as the vendor set them
+    /// (#1307, `model_rules`); the installation's default when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_models: Option<Vec<String>>,
+    /// The company's narrowing of [`Self::allowed_models`]: a model must be
+    /// on both. Written by the company, in the vendor's ledger, as an answer
+    /// to the share is; none when the company did not narrow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company_models: Option<Vec<String>>,
 }
 
 fn yes() -> bool {
@@ -727,6 +736,8 @@ impl ProjectShare {
             linked_run_id: None,
             linked_version: None,
             company_workspace_id: None,
+            allowed_models: None,
+            company_models: None,
         }
     }
 
