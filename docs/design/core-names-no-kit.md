@@ -730,6 +730,15 @@ Taken on 2026-12-21; each D item above shows what it became.
    larger reworks (the Sources slot, the projects list's columns, Settings'
    build setup, the rest wave 6d lists), and the frontend proof is not
    built yet.
+8. **Wave 8 — small leftovers and the frontend proof** (2026-12-23):
+   project-product draws its own type glyph, the session test fills clone
+   status from a fake kit, and Profile no longer links `/api-docs`; the
+   catalogue sync, the shelf's providers, the previews read and Insight's
+   figures keep class B lines, each waiting on a server change.
+   `scripts/core-frontend-proof.mjs` builds the frontend from a copy
+   without `kits/*/{mfe,mfe-*,shell}` (`kits/*/shared` stays while core
+   MFEs import it) and checks the manifests name no kit MFE; it passed
+   locally and runs in `test-frontend`, advisory until it passes on CI.
 
    - Wave 8 — backend leftovers (2026-12-23): a tool's per-person hourly
      limit is its kit's registration (`studio_kit_ports::mcp::ToolLimit`:
