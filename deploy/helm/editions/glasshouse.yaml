@@ -26,8 +26,9 @@ backend:
     # switch in Settings has no effect, so a member cannot turn it off and
     # with it the agent's rules and guard; the agent keeps reading Git state
     # and the project's own checks. Locked keeps it on whatever `enabled`
-    # says: to turn it off for everyone, set `locked: false` with
-    # `enabled: false`, or set STUDIO_IDE_BOUNDARY=off. A product on another
+    # says. `locked: false` with `enabled: false` only makes it off by
+    # default: a member's saved choice still wins. To turn it off for
+    # everyone, set STUDIO_IDE_BOUNDARY=off. A product on another
     # stack lists its own commands here, in an environment's file, instead of
     # rebuilding the IDE.
     boundary:
