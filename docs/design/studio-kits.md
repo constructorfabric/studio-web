@@ -1996,15 +1996,18 @@ Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
     port's second driver, chosen by the deployment's configuration: the run
     `kit_gear.deploy` records the desired digest and waits; the gear's
     registration carries the digest its chart gave it; an instance with
-    another digest is not routed, except the one an upgrade replaces. The
-    deployment may name another registry and repository for the image, with
-    either driver. The gear chart is published with a Studio release.
+    another digest switches no contribution on, though the gateway still
+    routes to it. The deployment may name another registry and repository
+    for the image, with either driver. The gear chart is published with a
+    Studio release.
     Acceptance: with `external`, Studio's service account has no right to
-    create a release; install, upgrade, rollback and uninstall each complete
-    once the chart is applied by hand at the desired digest; a wrong digest
-    leaves the contributions off, and `kit_gears` shows both digests; an image
-    copied by digest to another registry is accepted. Touches the deployer
-    port in `kits/delivery/backend/src/`, `kit_registry/`, `deploy/` (the
+    create a release; install, upgrade and rollback each complete once the
+    chart is applied by hand at the desired digest; uninstall switches the
+    contributions off at once and completes once the release is removed by
+    hand; on a first install a wrong digest leaves the contributions off, and
+    on an upgrade the replaced instance keeps serving with them on; in both
+    cases `kit_gears` shows both digests; an image copied by digest to
+    another registry is accepted. Touches the deployer port in `kits/delivery/backend/src/`, `kit_registry/`, `deploy/` (the
     chart's publishing and values). MCP: `kit_gears` answers the desired and
     the reported digest; the waiting run in `task_*`.
 

@@ -462,8 +462,12 @@ Without `external`, such an installation cannot run a platform kit's gear at all
 - **The kit's contributions follow the running gear.** They go live when the gear is
   registered, `ready`, and reports the desired digest. Until then the run says it waits for
   the operator; waiting is not a failure. During an upgrade the digest being replaced keeps
-  serving. An instance that reports any other digest is not routed, and `kit_gears` shows
-  both digests.
+  serving, and the contributions stay on. An instance that reports any other digest switches
+  nothing on, and `kit_gears` shows both digests.
+- **A wrong digest is shown, not cut off.** The gateway picks an instance by its state, not by
+  its digest, so the REST routes of a ready instance answer whatever digest it reports, until
+  the operator corrects Git. Refusing it traffic would take a filter in the gateway or the
+  directory, which this amendment does not propose.
 - **The reported digest is a statement, not a proof.** The chart hands the gear its digest,
   and the gear puts it in its registration. This catches a forgotten or mistaken rollout. It
   does not protect against the installation's own operator, who controls the cluster anyway.
