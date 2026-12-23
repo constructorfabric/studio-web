@@ -227,7 +227,7 @@
     "suggestion": null
    }
   ],
-  "revision": "6b3fb99008450ae83b1290b0a9359c7b6b8a603e",
+  "revision": "38282cec131e279d743938c701b49955eac5a497",
   "scope": {
    "documents": "docs",
    "project": "shop"
@@ -854,7 +854,7 @@
       "quote": null
      }
     ],
-    "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
+    "message": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (gears/pay/docs/features/take.md) (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0003-stays.md",
     "suggestion": null
@@ -863,7 +863,7 @@
     "fingerprint": "af041c06bf6cfe58",
     "gate": "advise",
     "gear": "pay",
-    "group": "document.reachable|gears/pay/docs/features/take.md",
+    "group": "document.reachable|gears/pay/docs/ADR/0003-stays.md",
     "locations": [
      {
       "line_end": 1,
@@ -1195,7 +1195,7 @@
     "suggestion": null
    }
   ],
-  "revision": "6b3fb99008450ae83b1290b0a9359c7b6b8a603e",
+  "revision": "38282cec131e279d743938c701b49955eac5a497",
   "scope": {
    "gears": [
     "gears/pay",
@@ -1341,7 +1341,7 @@
    {
     "judge": false,
     "place": "pay",
-    "reason": "not reachable from any entry document by links or CPT references",
+    "reason": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (gears/pay/docs/features/take.md)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0003-stays.md",
     "verdict": "FAIL"
@@ -1608,6 +1608,14 @@
     "reason": "target exists",
     "rule": "link.resolves",
     "subject": "gears/pay/docs/DESIGN.md:4 -> ADR/0001-price.md",
+    "verdict": "PASS"
+   },
+   {
+    "judge": false,
+    "place": "pay",
+    "reason": "target exists",
+    "rule": "link.resolves",
+    "subject": "gears/pay/docs/features/take.md:9 -> ../ADR/0003-stays.md",
     "verdict": "PASS"
    },
    {
@@ -2032,7 +2040,7 @@
       "quote": null
      }
     ],
-    "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
+    "message": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (gears/pay/docs/features/take.md) (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0003-stays.md",
     "suggestion": null
@@ -2041,7 +2049,7 @@
     "fingerprint": "af041c06bf6cfe58",
     "gate": "advise",
     "gear": "pay",
-    "group": "document.reachable|gears/pay/docs/features/take.md",
+    "group": "document.reachable|gears/pay/docs/ADR/0003-stays.md",
     "locations": [
      {
       "line_end": 1,
@@ -2349,7 +2357,7 @@
     "suggestion": null
    }
   ],
-  "revision": "6b3fb99008450ae83b1290b0a9359c7b6b8a603e",
+  "revision": "38282cec131e279d743938c701b49955eac5a497",
   "scope": {
    "gears": [
     "gears/pay",
@@ -2507,7 +2515,7 @@
    {
     "judge": false,
     "place": "pay",
-    "reason": "not reachable from any entry document by links or CPT references",
+    "reason": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (gears/pay/docs/features/take.md)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0003-stays.md",
     "verdict": "FAIL"
@@ -2774,6 +2782,14 @@
     "reason": "target exists",
     "rule": "link.resolves",
     "subject": "gears/pay/docs/DESIGN.md:4 -> ADR/0001-price.md",
+    "verdict": "PASS"
+   },
+   {
+    "judge": false,
+    "place": "pay",
+    "reason": "target exists",
+    "rule": "link.resolves",
+    "subject": "gears/pay/docs/features/take.md:9 -> ../ADR/0003-stays.md",
     "verdict": "PASS"
    },
    {
@@ -3139,7 +3155,7 @@
       "quote": null
      }
     ],
-    "message": "not reachable from any entry document by links or CPT references (advisory: a document nothing links to is a gap in navigation, not in the spec)",
+    "message": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (gears/pay/docs/features/take.md) (advisory: a document nothing links to is a gap in navigation, not in the spec)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0003-stays.md",
     "suggestion": null
@@ -3166,7 +3182,7 @@
     "fingerprint": "af041c06bf6cfe58",
     "gate": "advise",
     "gear": "pay",
-    "group": "document.reachable|gears/pay/docs/features/take.md",
+    "group": "document.reachable|gears/pay/docs/ADR/0003-stays.md",
     "locations": [
      {
       "line_end": 1,
@@ -3300,7 +3316,7 @@
     "suggestion": null
    }
   ],
-  "revision": "6b3fb99008450ae83b1290b0a9359c7b6b8a603e",
+  "revision": "38282cec131e279d743938c701b49955eac5a497",
   "scope": {
    "gears": [
     "gears/pay",
@@ -3400,7 +3416,7 @@
    {
     "judge": false,
     "place": "pay",
-    "reason": "not reachable from any entry document by links or CPT references",
+    "reason": "not reachable from any entry document by links or CPT references; only from documents that are themselves unreachable (gears/pay/docs/features/take.md)",
     "rule": "document.reachable",
     "subject": "gears/pay/docs/ADR/0003-stays.md",
     "verdict": "FAIL"
@@ -3571,6 +3587,14 @@
     "reason": "target exists",
     "rule": "link.resolves",
     "subject": "gears/pay/docs/DESIGN.md:4 -> ADR/0001-price.md",
+    "verdict": "PASS"
+   },
+   {
+    "judge": false,
+    "place": "pay",
+    "reason": "target exists",
+    "rule": "link.resolves",
+    "subject": "gears/pay/docs/features/take.md:9 -> ../ADR/0003-stays.md",
     "verdict": "PASS"
    },
    {

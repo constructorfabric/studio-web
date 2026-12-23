@@ -4,8 +4,8 @@ use serde_json::Value;
 
 use super::registry::CONFIG;
 use super::{
-    Evidence, Finding, Ground, Label, Outcome, Registry, Trace, Verdict, data, decisions, layers,
-    links, structure, traceability,
+    Decided, Evidence, Finding, Ground, Outcome, Registry, Trace, Verdict, data, decisions, delta,
+    layers, links, structure, traceability,
 };
 use crate::datalog::Budget;
 use crate::graph::GraphView;
@@ -37,7 +37,8 @@ pub struct Settings<'a> {
     pub profile: Option<&'a Value>,
     /// Changes to rules: `{"rule", "gate"}` or `{"rule", "enabled"}`.
     pub rules: &'a [Value],
-    pub labels: &'a [Label],
+    /// What its people decided about findings.
+    pub decided: Option<&'a Decided>,
     /// How requirements are traced, over what the profile says.
     pub trace: Option<&'a str>,
     /// What each rule written as a program may use.
@@ -53,10 +54,21 @@ pub struct Check {
     pub trace: Trace,
     pub profile: Profile,
     pub registry: Registry,
+    /// The repository's and the project's decisions. `findings` holds the
+    /// dismissed ones too ([`Decided::open`]).
+    pub decided: Decided,
     pub graph: GraphView,
     /// What is wrong in the profile's or the rules' changes, and the rules
     /// that did not finish.
     pub problems: Vec<String>,
+}
+
+/// What a change brings.
+#[derive(Debug)]
+pub struct Comparison {
+    pub new: Vec<Finding>,
+    pub gone: Vec<Finding>,
+    pub head: Check,
 }
 
 /// Checks a repository with the rules that need no model.
@@ -67,6 +79,52 @@ pub fn check(
     repository: &dyn Repository,
     scope: &Scope,
     settings: Settings<'_>,
+) -> Result<Check, ProjectError> {
+    let (registry, decided) = in_force(repository, settings)?;
+    check_with(repository, scope, settings, registry, decided)
+}
+
+/// Checks a repository at two commits. The rules and the decisions are those
+/// at `head`, so that changing a rule is not taken for changing a document.
+///
+/// # Errors
+/// A file cannot be read.
+pub fn compare(
+    base: &dyn Repository,
+    head: &dyn Repository,
+    scope: &Scope,
+    settings: Settings<'_>,
+) -> Result<Comparison, ProjectError> {
+    let (registry, decided) = in_force(head, settings)?;
+    let before = check_with(base, scope, settings, registry.clone(), decided.clone())?;
+    let head = check_with(head, scope, settings, registry, decided)?;
+    let (new, gone) = delta(&before.findings, &head.findings);
+    let own = |found: Vec<&Finding>| found.into_iter().cloned().collect();
+    let (new, gone) = (own(new), own(gone));
+    Ok(Comparison { new, gone, head })
+}
+
+fn in_force(
+    repository: &dyn Repository,
+    settings: Settings<'_>,
+) -> Result<(Registry, Decided), ProjectError> {
+    let decided = settings
+        .decided
+        .unwrap_or(&Decided::default())
+        .with_repository(repository)?;
+    let config = read(repository, CONFIG)?;
+    Ok((
+        Registry::new(config.as_deref(), settings.rules, &decided),
+        decided,
+    ))
+}
+
+fn check_with(
+    repository: &dyn Repository,
+    scope: &Scope,
+    settings: Settings<'_>,
+    registry: Registry,
+    decided: Decided,
 ) -> Result<Check, ProjectError> {
     let (places, root, project) = match scope {
         Scope::Gears(folders) => (folders.iter().map(|f| Place::gear(f)).collect(), None, ""),
@@ -79,9 +137,8 @@ pub fn check(
             (vec![place], Some(folder.as_str()), project.as_str())
         }
     };
-    let config = config(repository)?;
+    let config = read(repository, CONFIG)?;
     let (profile, mut problems) = Profile::resolve(config.as_deref(), root, settings.profile);
-    let registry = Registry::new(config.as_deref(), settings.rules, settings.labels);
     problems.extend(registry.errors.iter().cloned());
 
     let asked = settings
@@ -115,17 +172,22 @@ pub fn check(
         trace,
         profile,
         registry,
+        decided,
         graph,
         problems,
     })
 }
 
-fn config(repository: &dyn Repository) -> Result<Option<String>, ProjectError> {
-    match repository.read(CONFIG) {
+/// A file's text; `None` when there is no such file.
+pub(super) fn read(
+    repository: &dyn Repository,
+    path: &str,
+) -> Result<Option<String>, ProjectError> {
+    match repository.read(path) {
         Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(ProjectError::Read {
-            path: CONFIG.to_owned(),
+            path: path.to_owned(),
             error,
         }),
     }

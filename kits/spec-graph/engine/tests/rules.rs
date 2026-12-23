@@ -18,8 +18,8 @@ use common::{Files, Unpacked};
 use serde_json::{Value as Json, json};
 use spec_graph_engine::datalog::Budget;
 use spec_graph_engine::rules::{
-    Check, Finding, Gate, Label, Outcome, Registry, Scope, Settings, Verdict, calibration, check,
-    delta, problems,
+    Check, Decided, Finding, Gate, Label, Outcome, Registry, Scope, Settings, Verdict, calibration,
+    check, delta, problems,
 };
 
 fn verdict(v: &Verdict) -> Json {
@@ -164,6 +164,14 @@ fn changes_to_rules_do_what_they_did_in_the_python_engine() {
     for (name, case) in cases["changes"].as_object().unwrap() {
         let golden = &golden["changes"][name];
         let labels: Vec<Label> = serde_json::from_value(golden["labels"].clone()).unwrap();
+        let labels = labels
+            .into_iter()
+            .map(|l| (l.fingerprint.clone(), l))
+            .collect();
+        let labels = Decided {
+            labels,
+            ..Decided::default()
+        };
         let project = case["project"].as_array().cloned().unwrap_or_default();
         let registry = Registry::new(case["repository"].as_str(), &project, &labels);
         // the words for what is not JSON are the parser's own

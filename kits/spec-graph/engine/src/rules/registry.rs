@@ -6,10 +6,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::Gate;
+use super::decided::{Answer, Decided};
 use super::rule::{needs_model, problems};
 
 const BUILT_IN: &str = include_str!("builtin.json");
@@ -25,14 +25,6 @@ const TOO_LOW: f64 = 0.5;
 /// A rule as data; [`problems`] says what it may hold.
 pub type Rule = Map<String, Value>;
 
-/// What a person said of a finding: `real`, `not` or `unsure`.
-#[derive(Debug, Clone, Deserialize)]
-pub struct Label {
-    pub fingerprint: String,
-    pub rule: String,
-    pub verdict: String,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct Registry {
     pub rules: BTreeMap<String, Rule>,
@@ -46,7 +38,7 @@ fn field<'r>(rule: &'r Rule, name: &str) -> &'r str {
 
 impl Registry {
     #[must_use]
-    pub fn new(repository: Option<&str>, project: &[Value], labels: &[Label]) -> Self {
+    pub fn new(repository: Option<&str>, project: &[Value], labels: &Decided) -> Self {
         let rules: Vec<Rule> =
             serde_json::from_str(BUILT_IN).unwrap_or_else(|e| panic!("the built-in rules: {e}"));
         let mut out = Self::default();
@@ -69,6 +61,13 @@ impl Registry {
             out.change(entry, &format!("service rules[{i}]"), "service", labels);
         }
         out
+    }
+
+    /// What a finding of the rule means, in a line.
+    #[must_use]
+    pub fn title<'r>(&'r self, rule: &'r str) -> &'r str {
+        let title = self.rules.get(rule).map_or("", |r| field(r, "title"));
+        if title.is_empty() { rule } else { title }
     }
 
     /// A rule nobody registered is on.
@@ -94,7 +93,7 @@ impl Registry {
     }
 
     /// An entry of the repository's: a new rule, or a change to one.
-    fn entry(&mut self, entry: &Value, at: &str, labels: &[Label]) {
+    fn entry(&mut self, entry: &Value, at: &str, labels: &Decided) {
         let whole = entry
             .as_object()
             .filter(|e| e.contains_key("id") || e.contains_key("kind"));
@@ -128,7 +127,7 @@ impl Registry {
         }
     }
 
-    fn change(&mut self, entry: &Value, at: &str, from: &str, labels: &[Label]) {
+    fn change(&mut self, entry: &Value, at: &str, from: &str, labels: &Decided) {
         let Some((entry, name)) = entry.as_object().and_then(|e| Some((e, e.get("rule")?))) else {
             self.errors.push(format!("{at}: an entry needs `rule`"));
             return;
@@ -218,14 +217,14 @@ impl Calibration {
 
 /// By rule.
 #[must_use]
-pub fn calibration(labels: &[Label]) -> BTreeMap<String, Calibration> {
+pub fn calibration(labels: &Decided) -> BTreeMap<String, Calibration> {
     let mut out: BTreeMap<String, Calibration> = BTreeMap::new();
-    for l in labels {
+    for l in labels.labels.values() {
         let c = out.entry(l.rule.clone()).or_default();
-        match l.verdict.as_str() {
-            "real" => c.real += 1,
-            "not" => c.not_real += 1,
-            _ => c.unsure += 1,
+        match l.verdict {
+            Answer::Real => c.real += 1,
+            Answer::Not => c.not_real += 1,
+            Answer::Unsure => c.unsure += 1,
         }
     }
     let two_places = |x: f64| (x * 100.0).round() / 100.0;

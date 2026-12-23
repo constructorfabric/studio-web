@@ -5,6 +5,7 @@ use std::fmt::Write;
 use std::sync::LazyLock;
 
 use fancy_regex::Regex;
+use serde::Serialize;
 use sha1::{Digest, Sha1};
 
 use super::{Outcome, Verdict};
@@ -15,7 +16,8 @@ static CODE_SPAN: LazyLock<Regex> = LazyLock::new(|| regex(r"`[^`]*`"));
 static DIGITS: LazyLock<Regex> = LazyLock::new(|| regex(r"\d+"));
 
 /// Whether a finding may stop a merge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Gate {
     Block,
     Advise,
@@ -30,10 +32,12 @@ pub struct Location {
 }
 
 /// Lines as they should read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Replacement {
     pub path: String,
+    #[serde(rename = "line_start")]
     pub first_line: usize,
+    #[serde(rename = "line_end")]
     pub last_line: usize,
     pub text: String,
 }

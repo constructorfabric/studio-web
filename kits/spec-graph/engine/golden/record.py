@@ -4,12 +4,13 @@
     python golden/record.py <checkout of the Python engine> text <repository> <commit> <file.json>
     python golden/record.py <checkout of the Python engine> graph <repository> <commit> <file.json> [<documents>]
     python golden/record.py <checkout of the Python engine> rules <repository> <commit> <file.json> [<documents>]
+    python golden/record.py <checkout of the Python engine> change <repository> <base>..<head> <file.json> <documents>
 
 The first rewrites `tests/golden/*.json`. The others record a whole repository:
-what is read from every document and code file, its graph, or what the rules
-answer, over the folder of its documents or, without one, over its gears.
-`tests/text.rs`, `tests/project.rs` and `tests/rules.rs` say how to compare with them. Run this only while the Python
-engine is the reference.
+what is read from every document and code file, its graph, what the rules
+answer, or what a change brings, over the folder of its documents or, without
+one, over its gears. The tests of the same names say how to compare with them.
+Run this only while the Python engine is the reference.
 """
 
 import contextlib
@@ -190,6 +191,66 @@ def committed(folder: str):
         yield tmp
 
 
+def change(repo: str, base: str, head: str, scope: dict, project: dict | None = None) -> dict:
+    """What `head` brings over `base`, as the service answered a review. `project`: its decisions."""
+    from ingest.project import Corpus
+    from specq import check, contract, labels
+
+    with tempfile.TemporaryDirectory() as kept:
+        os.environ["NS_LABELS"] = kept
+        own = project or {"labels": {}, "dismissed": {}}
+        (pathlib.Path(kept) / "p.json").write_text(json.dumps(own))
+        docs, name = scope.get("documents"), scope.get("project")
+        res = check.check(repo, base, head, scope.get("gears", ["."]), docs_root=docs, name=name,
+                          extra_labels=list(own["labels"].values()))
+        decided = labels.merged("p", repo)   # reads the working copy: `head`
+        calibrated = labels.calibration("p", repo)["rules"]
+    new = [f.to_dict() for f in res.new if f.fingerprint not in decided["dismissed"]]
+    patches, path = {}, None
+    diff = subprocess.run(["git", "-C", repo, "diff", "--no-color", "-U3", base, head],
+                          check=True, capture_output=True).stdout.decode(errors="replace")
+    for line in diff.split("\n"):
+        if line.startswith("diff --git"):
+            path = None
+        elif line.startswith("+++ b/"):
+            path = line[6:].removesuffix("\t")
+        elif path:
+            patches.setdefault(path, []).append(line)
+    # its own reading of the diff stops at a byte that is not UTF-8
+    contract.diff_lines = lambda *_: {p: contract.commentable("\n".join(lines)) for p, lines in patches.items()}
+    return {
+        "base": {"revision": res.base, "files": Corpus(repo, base).files(".")},
+        "head": {"revision": res.head, "files": Corpus(repo, head).files(".")},
+        "scope": scope,
+        "patches": {p: "\n".join(lines) for p, lines in patches.items()},
+        "problems": len(res.stats.get("config_errors", [])),
+        "new": [f.fingerprint for f in res.new],
+        "gone": [f.fingerprint for f in res.gone],
+        "decided": decided,
+        "calibration": {rule: [c["decided"], c["may_block"]] for rule, c in calibrated.items()},
+        "documents": contract.by_document(new),
+        "review": contract.review_threads(repo, res.base, res.head, new),
+    }
+
+
+def change_of_faults() -> dict:
+    case = json.loads((HERE / "change.json").read_text())
+    with committed("faults") as repo:
+        for path, text in case["files"].items():
+            file = pathlib.Path(repo) / path
+            if text is None:
+                file.unlink()
+            else:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(text)
+        subprocess.run(["git", "-C", repo, "add", "-fA", "."], check=True)
+        subprocess.run(["git", "-C", repo, "-c", "user.name=golden", "-c", "user.email=golden@example.com",
+                        "commit", "-qm", "change"], check=True,
+                       env={**os.environ, "GIT_AUTHOR_DATE": "2026-12-23T10:00:00Z",
+                            "GIT_COMMITTER_DATE": "2026-12-23T10:00:00Z", "GIT_CONFIG_GLOBAL": os.devnull})
+        return change(repo, "HEAD~1", "HEAD", {"gears": ["gears/pay", "gears/plain"]}, case["project"])
+
+
 def project() -> dict:
     with committed("repository") as repo:
         return {"gears": graph(repo, "HEAD", gears_of(repo, "HEAD")),
@@ -241,7 +302,10 @@ def profile() -> dict:
 if len(sys.argv) > 2:
     what, repo, rev, to, *docs = sys.argv[2:]
     places = {pathlib.Path(repo).name: (".", docs[0])} if docs else None
-    if what == "text":
+    if what == "change":
+        base, head = rev.split("..")
+        answers = change(repo, base, head, {"documents": docs[0], "project": "p"})
+    elif what == "text":
         answers = text_of_repository(repo, rev)
     elif what == "rules":
         gears = [folder for folder, _ in gears_of(repo, rev).values()]
@@ -251,6 +315,6 @@ if len(sys.argv) > 2:
     write(pathlib.Path(to), answers, None)
 else:
     parts = {"datalog": datalog, "text": text, "profile": profile, "project": project,
-             "rules": rules_of_faults, "registry": registry}
+             "rules": rules_of_faults, "change": change_of_faults, "registry": registry}
     for name, part in parts.items():
         write(HERE.parent / "tests" / "golden" / f"{name}.json", part())

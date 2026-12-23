@@ -4,8 +4,10 @@
 //! an answer of its own: the graph does not hold what the rule needs. It is
 //! never taken for a pass.
 
+mod answers;
 mod check;
 mod data;
+mod decided;
 mod decisions;
 mod findings;
 mod layers;
@@ -21,10 +23,15 @@ use std::rc::Rc;
 
 use fancy_regex::Regex;
 
-pub use check::{Check, Scope, Settings, check};
+pub use answers::{
+    Anchor, DocumentFindings, Outside, Related, SpecFinding, Thread, Threads, by_document,
+    shown_lines, threads,
+};
+pub use check::{Check, Comparison, Scope, Settings, check, compare};
+pub use decided::{Answer, Decided, Dismissal, Label, Origin};
 pub use findings::{Finding, Gate, Location, Replacement, delta};
 pub use layers::Trace;
-pub use registry::{Calibration, Label, Registry, Rule, calibration};
+pub use registry::{Calibration, Registry, Rule, calibration};
 pub use rule::problems;
 
 use crate::graph::{Edge, GraphView, Node, Payload, number, text};
