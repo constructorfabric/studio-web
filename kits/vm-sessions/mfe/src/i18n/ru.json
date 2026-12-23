@@ -24,5 +24,7 @@
   "error": "Не удалось загрузить или сохранить настройки. Проверьте права и параметры.",
   "loading": "Загрузка настроек…",
   "invalid": "Проверьте размеры и числовые значения.",
-  "instructions": "Для каждого размера задайте vcpus, memory_gib, gpus и warm. Добавьте flavor для OpenStack или gpu_resource для GPU в KubeVirt. Для Windows добавьте windows_image, а в OpenStack также windows_sha512. Windows запускается без пула."
+  "instructions": "Для каждого размера задайте vcpus, memory_gib, gpus и warm. Добавьте flavor для OpenStack или gpu_resource для GPU в KubeVirt. Для Windows добавьте windows_image, а в OpenStack также windows_sha512. Windows запускается без пула.",
+  "boot": "Корневой том (ГиБ)",
+  "volume_type": "Тип тома (необязательно)"
 }

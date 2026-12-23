@@ -24,5 +24,7 @@
   "error": "Could not load or save settings. Check your permissions and configuration.",
   "loading": "Loading settings…",
   "invalid": "Check the sizes and numeric values.",
-  "instructions": "Each size needs vcpus, memory_gib, gpus and warm. Add flavor for OpenStack or gpu_resource for GPU devices on KubeVirt. For Windows add windows_image and, on OpenStack, windows_sha512. Windows starts cold."
+  "instructions": "Each size needs vcpus, memory_gib, gpus and warm. Add flavor for OpenStack or gpu_resource for GPU devices on KubeVirt. For Windows add windows_image and, on OpenStack, windows_sha512. Windows starts cold.",
+  "boot": "Root volume (GiB)",
+  "volume_type": "Volume type (optional)"
 }

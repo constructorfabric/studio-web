@@ -10,6 +10,13 @@ const cloudFields = { auth_url: 'auth', project: 'project', network: 'network', 
 const clusterFields = { namespace: 'namespace', storage_class: 'storage', image: 'image' };
 const initial = { standard: { vcpus: 4, memory_gib: 8, gpus: 0, warm: 0 } };
 
+/** OpenStack's root volume size and its optional Cinder volume type; an empty type is left out. */
+function cloudDisks(driver: string, read: (key: string) => string): Record<string, string | number> {
+  if (driver !== 'openstack') return {};
+  const type = read('volume_type');
+  return { boot_gib: Number(read('boot_gib') || 40), ...(type ? { volume_type: type } : {}) };
+}
+
 export function updateOf(form: FormData): Update {
   const read = (key: string) => String(form.get(key) ?? '').trim();
   const driver = read('driver');
@@ -18,7 +25,7 @@ export function updateOf(form: FormData): Update {
   if (!sizes || Array.isArray(sizes) || !Object.prototype.hasOwnProperty.call(sizes, read('default_size'))) throw new Error('size');
   const update: Update = {
     settings: {
-      provider: { driver, ...Object.fromEntries(Object.keys(fields).map((key) => [key, read(key)])) },
+      provider: { driver, ...Object.fromEntries(Object.keys(fields).map((key) => [key, read(key)])), ...cloudDisks(driver, read) },
       sizes,
       backend_ip: read('backend_ip'),
       default_size: read('default_size'),
@@ -43,7 +50,7 @@ export function SettingsScreen() {
     let active = true;
     void apiRegistry.getService(SettingsApi).read.fetch({ staleTime: 0 }).then((result) => {
       if (!active) return;
-      setDriver(result.settings?.provider.driver ?? 'kubevirt');
+      setDriver(String(result.settings?.provider.driver ?? 'kubevirt'));
       setView(result);
     }).catch(() => { if (active) setMessage('error'); });
     return () => { active = false; };
@@ -91,6 +98,8 @@ export function SettingsScreen() {
           </label>
         ))}
         {cloud && <>
+          <label>{t('boot')}<input type="number" min="10" max="2048" name="boot_gib" required defaultValue={current?.provider.driver === 'openstack' ? current.provider.boot_gib ?? 40 : 40} /></label>
+          <label>{t('volume_type')}<input name="volume_type" dir="ltr" defaultValue={current?.provider.driver === 'openstack' ? current.provider.volume_type ?? '' : ''} /></label>
           <label>{t('credential')}<input name="credential" autoComplete="off" required={!view.credential_set} /></label>
           <label>{t('secret')}<input type="password" name="secret" autoComplete="new-password" required={!view.credential_set} /></label>
           <p>{t(view.credential_set ? 'set' : 'unset')}</p>

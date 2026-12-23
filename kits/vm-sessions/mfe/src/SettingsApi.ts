@@ -6,7 +6,7 @@ export interface Settings {
   default_size: string;
   gpu_organizations: string[];
   sizes: Record<string, unknown>;
-  provider: Record<string, string>;
+  provider: Record<string, string | number>;
 }
 
 export interface View {
