@@ -30,7 +30,7 @@ export class OpenCodeRelay {
     private readonly members = new Map<string, () => string>();
     private readonly refusals = new Map<string, RefusalWindow>();
     private readonly target: string | undefined;
-    private readonly refusalTarget: string | undefined;
+    private readonly refusalTarget: { url: string; workspaceId: string } | undefined;
     private flusher: NodeJS.Timeout | undefined;
     private readonly model: string;
     private readonly server = http.createServer((request, response) => this.forward(request, response));
@@ -186,7 +186,7 @@ export class OpenCodeRelay {
         if (!bearer || !this.refusalTarget) {
             return;
         }
-        const url = new URL(this.refusalTarget);
+        const url = new URL(this.refusalTarget.url);
         const transport = url.protocol === 'https:' ? https : http;
         const request = transport.request(url, {
             method: 'POST',
@@ -195,7 +195,7 @@ export class OpenCodeRelay {
         // The audit is told when it can be; the guard's refusal never waits for it.
         request.on('error', () => undefined);
         request.setTimeout(10_000, () => request.destroy());
-        request.end(JSON.stringify(event));
+        request.end(JSON.stringify({ workspace_id: this.refusalTarget.workspaceId, ...event }));
     }
 
     private forward(req: http.IncomingMessage, res: http.ServerResponse): void {
@@ -293,10 +293,10 @@ function guardDirectory(env: NodeJS.ProcessEnv): string {
     return found ?? candidates[candidates.length - 1];
 }
 
-/** Where a refusal is recorded: the IDE kit's route on the session's workspace, under the same gateway as the model proxy. */
-function refusalUrl(env: NodeJS.ProcessEnv): string | undefined {
+/** Where a refusal is recorded, and for which workspace: the IDE kit's route under the same gateway as the model proxy. */
+function refusalUrl(env: NodeJS.ProcessEnv): { url: string; workspaceId: string } | undefined {
     const match = /^(.*)\/studio-llm\/v1\/workspaces\/([A-Za-z0-9-]+)\/providers\/[a-z][a-z0-9-]*\/?$/.exec(env.OPENAI_BASE_URL ?? '');
-    return match ? `${match[1]}/studio-theia/v1/workspaces/${match[2]}/agent-refusals` : undefined;
+    return match ? { url: `${match[1]}/studio-theia/v1/agent-refusals`, workspaceId: match[2] } : undefined;
 }
 
 function studioProviderUrl(env: NodeJS.ProcessEnv): string | undefined {

@@ -9611,6 +9611,21 @@
     },
     {
       "method": "POST",
+      "path": "/studio-theia/v1/agent-refusals",
+      "operation_id": "studio_theia.create_agent_refusal",
+      "tag": "StudioTheia",
+      "summary": "Record that the Glasshouse guard refused a tool call of the session's agent",
+      "authenticated": true,
+      "request": "AgentRefusalRequest",
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-theia/v1/agent-runs",
       "operation_id": "studio_theia.start_agent_run",
       "tag": "StudioTheia",

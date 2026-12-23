@@ -231,8 +231,8 @@ it('forwards the guard\'s refusals to the audit as the connection\'s person, cod
         expect(await post(refusal)).toBe(202);
         await settle();
         expect(received).toEqual([{
-            url: '/cf/studio-theia/v1/workspaces/work-1/agent-refusals', bearer: 'Bearer member-one',
-            session: 'session-7', client: 'opencode', channel: 'agent', body: JSON.stringify({ ...refusal, count: 1 }),
+            url: '/cf/studio-theia/v1/agent-refusals', bearer: 'Bearer member-one',
+            session: 'session-7', client: 'opencode', channel: 'agent', body: JSON.stringify({ workspace_id: 'work-1', ...refusal, count: 1 }),
         }]);
 
         // A burst: 60 a minute one by one, the rest counted and sent as one event when the connection goes.

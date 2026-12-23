@@ -402,7 +402,7 @@ inventory::submit! {
         gear: "studio-theia",
         action: IDE_AGENT_REFUSED,
         gate: studio_kit_ports::audit::Gate::Noted,
-        routes: &["POST /studio-theia/v1/workspaces/{workspace_id}/agent-refusals"],
+        routes: &["POST /studio-theia/v1/agent-refusals"],
         detail: &["rule", "tool", "target", "count"],
         summary: "The Glasshouse guard refused a tool call of the session's agent; \
                   never the command, the path or the file.",
@@ -428,6 +428,8 @@ const MAX_REFUSAL_COUNT: u32 = 10_000;
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
 pub struct AgentRefusalRequest {
+    /// The workspace whose IDE session's guard refused the call.
+    pub workspace_id: Uuid,
     /// Why: `internet`, `outside_workspace`, `secret_file`, `git_folder`,
     /// `protected_path`, `shell_not_allowed` or `package_scripts`.
     pub rule: String,
@@ -492,12 +494,12 @@ fn agent_refused(
 /// Record that the guard refused a tool call of the agent in this workspace's
 /// session, as the person whose IDE it is: the relay forwards the guard's
 /// report with that connection's bearer (#1294).
-async fn record_agent_refusal(
+async fn create_agent_refusal(
     Extension(ctx): Extension<SecurityContext>,
     Extension(guard): Extension<AgentGuard>,
-    Path(workspace_id): Path<Uuid>,
     Json(body): Json<AgentRefusalRequest>,
 ) -> ApiResult<StatusCode> {
+    let workspace_id = body.workspace_id;
     // Noted where the core proves the caller reaches: a workspace it does not
     // reach is refused, as an agent run is.
     let reached = studio_kit_ports::reach::reach(&guard.hub, &ctx, workspace_id)
@@ -1009,12 +1011,12 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
-    router = OperationBuilder::post("/studio-theia/v1/workspaces/{workspace_id}/agent-refusals")
-        .operation_id("studio_theia.record_agent_refusal")
+    router = OperationBuilder::post("/studio-theia/v1/agent-refusals")
+        .operation_id("studio_theia.create_agent_refusal")
         .summary("Record that the Glasshouse guard refused a tool call of the session's agent")
         .description(
             "Notes, in the organization's audit, that the Glasshouse guard refused \
-             one of the agent's tool calls in this workspace's IDE session, as the \
+             one of the agent's tool calls in the named workspace's IDE session, as the \
              caller: the session's relay sends it with the person's own token. \
              Only codes are taken (the rule, the tool, the kind of target), never \
              the command, the path or a file (#1294).",
@@ -1022,9 +1024,8 @@ pub fn register_routes(
         .tag("StudioTheia")
         .authenticated()
         .require_license_features::<License>([])
-        .path_param("workspace_id", "Workspace id")
         .json_request::<AgentRefusalRequest>(openapi, "The refusal")
-        .handler(record_agent_refusal)
+        .handler(create_agent_refusal)
         .no_content_response(StatusCode::NO_CONTENT, "Noted")
         .error_400(openapi)
         .error_401(openapi)
@@ -1196,6 +1197,7 @@ mod tests {
 
     fn refusal(rule: &str, tool: &str, target: &str, count: Option<u32>) -> AgentRefusalRequest {
         AgentRefusalRequest {
+            workspace_id: Uuid::nil(),
             rule: rule.into(),
             tool: tool.into(),
             target: target.into(),
