@@ -31,14 +31,6 @@ composition_editions_tests.rs vendor-code                         7  # C: an edi
 connectors/github.rs artifacts                                    1  # C: a Git host API's own field (`artifacts`), not the kit's word
 connectors/gitlab/outputs.rs artifacts                            2  # C: a Git host API's own field (`artifacts`), not the kit's word
 connectors/gitlab/tests.rs artifacts                              2  # C: a Git host API's own field (`artifacts`), not the kit's word
-domain_model/gear-declared-types.json project-product             2  # B: declared types by registration (wave 4)
-domain_model/gear-declared-types.json studio-artifact-ingest     28  # B: declared types by registration (wave 4)
-domain_model/gear-declared-types.json studio-components-catalog  37  # B: declared types by registration (wave 4)
-domain_model/gear-declared-types.json studio-documents           41  # B: declared types by registration (wave 4)
-domain_model/gear-declared-types.json studio-environments         8  # B: declared types by registration (wave 4)
-domain_model/gear-declared-types.json studio-product             21  # B: declared types by registration (wave 4)
-domain_model/gear-declared-types.json studio-reports              2  # B: declared types by registration (wave 4)
-domain_model/gear-declared-types.json studio-usage                4  # B: declared types by registration (wave 4)
 domain_model/ontology.core.json activity                          4  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 kit_registry/aliases_tests.rs assistant                           1  # C: retired slugs kept readable
 kit_registry/aliases_tests.rs audit                               1  # C: retired slugs kept readable

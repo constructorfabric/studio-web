@@ -20,6 +20,7 @@ mod gitlab_avatar;
 mod grants_tests;
 mod inbox;
 mod invitations;
+mod kit_parts; // what a core screen asks the kits for besides: screen previews, people's figures, a re-read of sources
 mod kit_ports; // what Search and People find through the kits: the search and work-signals ports
 mod leaving;
 mod mcp;
@@ -1139,6 +1140,7 @@ impl RestApiCapability for StudioUserGear {
         let platform = self.platform.get().cloned().flatten();
         let router = rest::register_routes(router, openapi, service.clone());
         let router = kit_ports::register_routes(router, openapi, service.clone());
+        let router = kit_parts::register_routes(router, openapi, service.clone());
         Ok(studio_kit_ports::gate::gate_api(
             platform_rest::register_routes(router, openapi, service, platform),
         ))

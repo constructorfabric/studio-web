@@ -57,6 +57,7 @@ mod config;
 mod delivery;
 mod metrics_board; // its half of the metrics board (ADR-0079)
 mod people; // the People page's figures, asked for an organization's members
+mod people_port; // the same figures, through the core's work-signals port
 pub mod port;
 mod rest;
 #[cfg(test)]

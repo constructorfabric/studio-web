@@ -148,7 +148,7 @@ function serve(over: Record<string, unknown> = {}) {
       value: { brief: 'kept', sources: [{ connection_id: 'c1', full_path: 'acme/web', clone_url: 'https://github.com/acme/web' }] },
     }),
     putTenantMetadata: write('putTenantMetadata'),
-    syncProjectCatalogue: write('syncProjectCatalogue'),
+    sourcesChanged: write('sourcesChanged'),
     ...over,
   });
 }
@@ -541,6 +541,6 @@ describe('Integrations: a connection', () => {
         },
       ],
     });
-    await waitFor(() => expect(calls.find((c) => c.what === 'syncProjectCatalogue')?.arg).toEqual(['o1']));
+    await waitFor(() => expect(calls.find((c) => c.what === 'sourcesChanged')?.arg).toEqual(['o1', 'o1']));
   });
 });

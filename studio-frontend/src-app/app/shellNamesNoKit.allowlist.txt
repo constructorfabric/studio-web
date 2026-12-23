@@ -16,14 +16,10 @@
 #
 #   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
 
-src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-components-catalog                   1  # B: Integrations' repository browser syncs a project's catalogue (a later wave)
 src-app/mfe_packages/admin-mfe/src/screens/admin/ProfileSection.tsx /api-docs                       1
-src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts gitea                                       1
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts model                                         1  # C: a kit manifest's own section, not the assistant's type
-src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts studio-components-catalog                   1
 src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery                                     1  # C: the kit library's section `delivery`, a value of kit.json's `category`, not the delivery kit
 src-app/mfe_packages/kits-mfe/src/model/kitPage.ts model                                              4  # C: a kit manifest's own section, not the assistant's type
-src-app/mfe_packages/kits-mfe/src/screens/home/HomeScreen.tsx components                            1
 src-app/mfe_packages/kits-mfe/src/screens/home/KitDetailView.tsx model                                2  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/organization-mfe/src/inbox/model.ts pull-requests                              1
 src-app/mfe_packages/organization-mfe/src/inbox/model.ts review-requests                            1
@@ -33,7 +29,6 @@ src-app/mfe_packages/organization-mfe/src/overview/model.ts finding             
 src-app/mfe_packages/organization-mfe/src/overview/model.ts repositories                              1  # C: the plural in a sentence ("3 repositories cannot sync"), not the kit's screen
 src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx pull-requests               1
 src-app/mfe_packages/organization-mfe/src/screens/inbox/InboxScreen.tsx review-requests             1
-src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts insight                            1
 src-app/mfe_packages/projects-mfe/src/api/ProjectSettingsApiService.ts studio-environments          2
 src-app/mfe_packages/projects-mfe/src/model/projectSources.ts gitea                                 1
 src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts risk                                     1  # C: a signal level of the core's project status (SignalLevel), not a kit's word

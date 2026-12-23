@@ -16,6 +16,10 @@ use studio_kit_ports::mcp::{
     project_id, required_text,
 };
 
+/// The tool that asks the agent, counted per person and hour (`lib.rs`'s
+/// `ToolLimit`).
+pub const ASK: &str = "ide_agent_ask";
+
 const RUNS: &str = "/studio-theia/v1/agent-runs";
 const RUN: &str = "/studio-theia/v1/agent-runs/{run_id}";
 
@@ -27,7 +31,7 @@ const POLL: Duration = Duration::from_secs(3);
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
-            name: "ide_agent_ask",
+            name: ASK,
             description: "Ask the coding agent in the project's live IDE session: the agent the \
                 project's developers chat with in the IDE, working on the project's own checkout \
                 with its tools and instructions. It runs as you, with your Studio access. Answers \
@@ -115,7 +119,7 @@ fn ide_agent_ask(api: Api, args: Map<String, Value>) -> ToolFuture {
         let project = required_text(&args, "project_id")?;
         let body = ask_body(&args)?;
         // Each question is a model turn on the caller's key: counted per hour.
-        api.take("ide_agent_ask")?;
+        api.take(ASK)?;
         let query = vec![("project_id".to_owned(), project)];
         let started = Instant::now();
         let run = api.post(RUNS, &query, &body).await?;
@@ -212,5 +216,13 @@ mod tests {
         assert!(ask.experimental);
         let wait = tools.iter().find(|t| t.name == "ide_agent_wait").unwrap();
         assert_eq!(wait.effect, Effect::Read);
+    }
+
+    #[test]
+    fn a_person_may_ask_thirty_questions_an_hour() {
+        let limits: Vec<(&str, u32)> = studio_kit_ports::mcp::tool_limits()
+            .map(|l| (l.tool, l.per_hour))
+            .collect();
+        assert!(limits.contains(&("ide_agent_ask", 30)), "{limits:?}");
     }
 }

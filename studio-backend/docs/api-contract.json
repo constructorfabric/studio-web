@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 254,
+  "open_violations": 256,
   "operations": [
     {
       "method": "DELETE",
@@ -5819,6 +5819,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-user/v1/me/screen-previews",
+      "operation_id": "studio_user.get_screen_previews",
+      "tag": "StudioUser",
+      "summary": "The pictures the kits that apply keep of a micro-frontend's screens",
+      "authenticated": true,
+      "responses": [
+        "ScreenPreviewsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-user/v1/me/search",
       "operation_id": "studio_user.search_my_organization",
       "tag": "StudioUser",
@@ -9798,6 +9815,41 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-user/v1/me/people-figures",
+      "operation_id": "studio_user.post_people_figures",
+      "tag": "StudioUser",
+      "summary": "What the kits that apply count of an organization's members' work",
+      "authenticated": true,
+      "request": "PeopleFiguresAsk",
+      "responses": [
+        "PeopleFiguresDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-user/v1/me/sources-changed",
+      "operation_id": "studio_user.post_sources_changed",
+      "tag": "StudioUser",
+      "summary": "Tell the kits that a tenant's sources changed, so they read them again now",
+      "authenticated": true,
+      "responses": [
+        "SourcesChangedDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
         "500"
       ]
     },
