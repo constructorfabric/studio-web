@@ -245,9 +245,14 @@ A scheduled run, `session.pool`, beside `session.reap` (§12).
 - `metadata`: the keys a Pod's labels carry (§3), plus `cf.studio.size` from
   phase 2 and `cf.studio.claimed_at` for a claimed pooled server. No secret;
 - `flavorRef` from the size;
-- `block_device_mapping_v2`: the image as the local root disk (boot index 0,
-  deleted with the server) and the workspace volume (not bootable,
-  `delete_on_termination: false`);
+- no `imageRef`: a flavor may have no local disk (the Glasshouse project's
+  have none), so the server always boots from a volume.
+  `block_device_mapping_v2` holds a root volume Nova makes from the verified
+  image (`source_type: image`, `destination_type: volume`, boot index 0,
+  `boot_gib` GiB, `delete_on_termination: true`) and, unless the server is
+  pooled, the workspace volume (not bootable, `delete_on_termination: false`).
+  Both take `volume_type` when the settings name one: a project may have no
+  quota for the cloud's default type;
 - `networks: [{ port: <the port> }]`. Nova applies the port's security
   groups, so the session group is set on the port, not on the server;
 - `user_data` (phase 1) and `config_drive: true`;
@@ -920,6 +925,7 @@ installation's values hold the real ones.
 | `openstack_gateway_url` | the backend as VMs reach it | none: required |
 | `openstack_availability_zone` | where servers and volumes go | the cloud's default |
 | `openstack_workspace_volume_size`, `openstack_workspace_volume_type` | the volume | `10` GiB; the cloud's default type |
+| `boot_gib`, `volume_type` (in the kit's settings) | the root volume's size; the type of the root and workspace volumes | `40` GiB; the cloud's default type |
 
 **`kubevirt`:**
 
@@ -1044,6 +1050,10 @@ The following example shows just the settings object.
 For OpenStack set `driver` to `openstack`, `auth_url` to the Keystone URL
 (for example `https://keystone.example.com/v3`), and supply `project`, `network`,
 `security_group` and `image` UUIDs, `sha512` and a `flavor` ID per size.
+Optionally set `boot_gib`, the root volume each server boots from (40 GiB by
+default, 10 to 2048), and `volume_type`, the Cinder type of the root and
+workspace volumes; name one where the project has no quota for the default
+type.
 Provide a routed private network and restrict ingress to the backend address.
 Close metadata access, including from the default egress rules. For KubeVirt
 install the operator on KVM nodes, enable hotplug for pools and bind the
