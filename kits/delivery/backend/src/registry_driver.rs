@@ -16,15 +16,24 @@
 //! The credential is used by the server only: a deploy writes it into the
 //! project's namespace as the pull secret, and pulls the chart with it. A
 //! member's machine never holds it (ADR-0027).
+//!
+//! This kit's, not the core's (ADR-0079, wave 11): only its deploys read a
+//! registry connection, so a deployment without the kit offers none.
 
 use anyhow::{anyhow, bail};
 use async_trait::async_trait;
 use reqwest::StatusCode;
 
-use super::driver::{
-    ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverCheck, DriverIdentity,
+use studio_kit_ports::connectors::{
+    ConnectionAuth, ConnectorCategory, DriverCheck, DriverIdentity, DriverSlot, HostRule,
+    ProviderDriver,
 };
-use super::url_guard::{HostRule, check_url};
+use studio_kit_ports::url_guard::check_url;
+
+/// The driver's instance id under studio-connector's plugin contract.
+pub const REGISTRY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.registry_connector.v1";
+
+inventory::submit! { DriverSlot { instance_id: REGISTRY_INSTANCE_ID, source_host: false } }
 
 // How the server logs in to a registry and what its token may do: the ports'
 // (`studio_kit_ports::registry`, moved there for the delivery kit's crate,
@@ -44,7 +53,7 @@ impl RegistryDriver {
 }
 
 #[async_trait]
-impl ConnectorDriver for RegistryDriver {
+impl ProviderDriver for RegistryDriver {
     fn provider(&self) -> &'static str {
         "registry"
     }
@@ -167,5 +176,20 @@ fn scope_check(scopes: anyhow::Result<TokenScopes>) -> DriverCheck {
             ok: false,
             detail: format!("the registry did not say ({e:#})"),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use studio_kit_ports::connectors::Holder;
+
+    /// Only the organization holds a registry: the server uses it alone.
+    #[test]
+    fn a_registry_is_the_organizations() {
+        let driver = RegistryDriver::new(reqwest::Client::new());
+        assert_eq!(driver.holder(), Holder::Organization);
+        assert!(!driver.holder_fixed());
+        assert_eq!(driver.provider(), "registry");
     }
 }

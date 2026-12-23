@@ -527,6 +527,12 @@ pub trait ProviderDriver: Send + Sync + 'static {
         default_holder(self.category(), self.signs_in())
     }
 
+    /// Whether the [holder](Self::holder) is the only one: the form then
+    /// offers no choice.
+    fn holder_fixed(&self) -> bool {
+        false
+    }
+
     /* ── Signing in (ADR-0049 §1) ──
      *
      * A provider whose credential is obtained by sending the person to its

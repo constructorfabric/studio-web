@@ -11,16 +11,25 @@
 //! verifying a connection asks `GET /v1/info` with the secret as a bearer,
 //! which proves the service answers and speaks it. studio-product reads the
 //! connection when it runs or reads a match of that strategy (`gear_match`).
+//!
+//! This kit's, not the core's (ADR-0079, wave 11): only studio-product reads
+//! an assembly service connection, so a deployment without the kit offers
+//! none.
 
 use std::collections::BTreeMap;
 
 use anyhow::{Context, anyhow};
 use async_trait::async_trait;
 
-use super::driver::{
-    ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverIdentity, FieldKind, FormField,
-    Holder,
+use studio_kit_ports::connectors::{
+    ConnectionAuth, ConnectorCategory, DriverIdentity, DriverSlot, FieldKind, FormField, Holder,
+    ProviderDriver,
 };
+
+/// The driver's instance id under studio-connector's plugin contract.
+pub const ASSEMBLY_SERVICE_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.assembly_service_connector.v1";
+
+inventory::submit! { DriverSlot { instance_id: ASSEMBLY_SERVICE_INSTANCE_ID, source_host: false } }
 
 /// The ports' name for it (`studio_kit_ports::assembly`), which a kit's
 /// gear finds a strategy's service by.
@@ -78,7 +87,7 @@ pub fn normalize_options(
 }
 
 #[async_trait]
-impl ConnectorDriver for AssemblyServiceDriver {
+impl ProviderDriver for AssemblyServiceDriver {
     fn provider(&self) -> &'static str {
         PROVIDER
     }
@@ -153,7 +162,7 @@ impl ConnectorDriver for AssemblyServiceDriver {
 /// organization's own kit provides: which kit that is depends on the
 /// organization, which a connection's test is not told.
 fn declared_contract(id: &str) -> Option<String> {
-    crate::kit_registry::port::builtin_strategy(id).and_then(|s| s.service)
+    studio_kit_ports::assembly::builtin_strategy(id).and_then(|s| s.service)
 }
 
 impl AssemblyServiceDriver {
@@ -211,6 +220,32 @@ mod tests {
     #[test]
     fn a_strategy_no_built_in_kit_provides_names_no_contract() {
         assert_eq!(declared_contract("acme_matcher_nobody_ships"), None);
+    }
+
+    fn names(driver: &dyn ProviderDriver) -> Vec<String> {
+        driver.form_fields().into_iter().map(|f| f.name).collect()
+    }
+
+    /// An assembly service: the strategy, a required address (there is no
+    /// default) and the secret; only the organization, with no choice.
+    #[test]
+    fn an_assembly_service_names_its_strategy_and_has_one_holder() {
+        let driver = AssemblyServiceDriver::new(reqwest::Client::new());
+        let fields = driver.form_fields();
+        assert_eq!(
+            names(&driver),
+            ["strategy", FormField::BASE_URL, FormField::TOKEN]
+        );
+        let strategy = &fields[0];
+        assert_eq!(strategy.kind, FieldKind::Text);
+        assert!(strategy.required);
+        assert_eq!(strategy.max_length, Some(40));
+        let pattern = strategy.pattern.expect("a strategy id has a shape");
+        assert_eq!(pattern, "^[a-z][a-z0-9_]{0,39}$");
+        assert!(fields[1].required, "no default address, so one is typed");
+        assert_eq!(driver.holder(), Holder::Organization);
+        assert!(driver.holder_fixed());
+        assert_eq!(driver.provider(), PROVIDER);
     }
 
     #[test]

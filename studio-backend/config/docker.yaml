@@ -339,37 +339,6 @@ gears:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
           x-gts-traits:
             inheritance_policy: "override_only"
-        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.vendor_code.project_shares.v1~"
-          # Project shares (ADR-0086): the shares an organization gives and
-          # those it received. Written only by studio-vendor-code; not inherited.
-          "$schema": "http://json-schema.org/draft-07/schema#"
-          description: "Studio vendor-code project shares (free-form until gears issue #4)"
-          type: "object"
-          allOf:
-            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
-          x-gts-traits:
-            inheritance_policy: "override_only"
-        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.vendor_code.share_artifacts.v1~"
-          # The frozen artifact copies of a vendor's share versions (ADR-0086),
-          # by content hash. Written only by studio-vendor-code; not inherited.
-          "$schema": "http://json-schema.org/draft-07/schema#"
-          description: "Studio vendor-code frozen share artifacts (free-form until gears issue #4)"
-          type: "object"
-          allOf:
-            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
-          x-gts-traits:
-            inheritance_policy: "override_only"
-        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.vendor_code.workspace_origin.v1~"
-          # The mark of a vendor's workspace in a company (ADR-0086 Amendment 3):
-          # the vendor organization whose shared projects the workspace holds.
-          # Written only by studio-vendor-code; not inherited.
-          "$schema": "http://json-schema.org/draft-07/schema#"
-          description: "Studio vendor-code workspace origin (free-form until gears issue #4)"
-          type: "object"
-          allOf:
-            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
-          x-gts-traits:
-            inheritance_policy: "override_only"
         - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.vendor.v1~"
           # Whether an organization is a vendor (ADR-0073 Amendment 4).
           # Written only by studio-organizations for a platform administrator
@@ -412,68 +381,6 @@ gears:
           # refuses anybody else's write), on the project; not inherited.
           "$schema": "http://json-schema.org/draft-07/schema#"
           description: "Studio project archive flag (free-form until gears issue #4)"
-          type: "object"
-          allOf:
-            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
-          x-gts-traits:
-            inheritance_policy: "override_only"
-        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.product.gear_explanations.v1~"
-          # Gears in plain words, per organization. Written only by studio-product.
-          "$schema": "http://json-schema.org/draft-07/schema#"
-          description: "Studio gear explanations of an organization (free-form until gears issue #4)"
-          type: "object"
-          allOf:
-            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
-          x-gts-traits:
-            inheritance_policy: "override_only"
-        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.prices.v1~"
-          # An organization's price list for model tokens and IDE sessions
-          # (issue #781). Written only by studio-usage (the PDP refuses anybody
-          # else's write), on the organization; not inherited.
-          "$schema": "http://json-schema.org/draft-07/schema#"
-          description: "Studio price list of an organization (free-form until gears issue #4)"
-          type: "object"
-          allOf:
-            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
-          x-gts-traits:
-            inheritance_policy: "override_only"
-        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.budgets.v1~"
-          # An organization's monthly budgets (issue #781): warnings, never
-          # limits. Written only by studio-usage, on the organization; not inherited.
-          "$schema": "http://json-schema.org/draft-07/schema#"
-          description: "Studio budgets of an organization (free-form until gears issue #4)"
-          type: "object"
-          allOf:
-            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
-          x-gts-traits:
-            inheritance_policy: "override_only"
-        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.list.v1~"
-          # An organization's deployment environments (ADR-0043): cluster
-          # connection, registry, namespace pattern, protection. Written only by
-          # studio-environments (the PDP refuses anybody else's write), on the
-          # organization; not inherited, the gear reads the organization's own row.
-          "$schema": "http://json-schema.org/draft-07/schema#"
-          description: "Studio deployment environments of an organization (free-form until gears issue #4)"
-          type: "object"
-          allOf:
-            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
-          x-gts-traits:
-            inheritance_policy: "override_only"
-        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.bindings.v1~"
-          # A project's product profiles bound to its organization's environments.
-          "$schema": "http://json-schema.org/draft-07/schema#"
-          description: "Studio profile-to-environment bindings of a project (free-form until gears issue #4)"
-          type: "object"
-          allOf:
-            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
-          x-gts-traits:
-            inheritance_policy: "override_only"
-        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.deployments.v1~"
-          # What runs where: an organization's deployment records. Written only by
-          # studio-environments, so a record cannot be forged through the generic
-          # metadata route.
-          "$schema": "http://json-schema.org/draft-07/schema#"
-          description: "Studio deployment records of an organization (free-form until gears issue #4)"
           type: "object"
           allOf:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"

@@ -248,13 +248,20 @@ describe('frameChannel', () => {
     channel.open({ kind: 'file', ref: 'web/README.md', address: 'path' });
     channel.open({ kind: 'document', ref: 'd1', address: 'workspace', workspaceId: 'w1', title: 'PRD' });
     channel.token('T2', { sub: 'u1', kind: 'person' }, 'Payments');
+    channel.theme('dark');
 
-    expect(f.sent().slice(-3)).toEqual([
+    expect(f.sent().slice(-4)).toEqual([
       { type: 'ide.openInEditor', path: 'web/README.md' },
       { type: 'ide.openDocument', workspaceId: 'w1', documentId: 'd1', title: 'PRD' },
       { type: 'ide.token', apiToken: 'T2', viewer: { sub: 'u1', kind: 'person' }, workspaceName: 'Payments' },
+      { type: 'ide.theme', theme: 'dark' },
     ]);
+    // A disposed channel stops listening: a reload greets nobody.
     channel.dispose();
+    const before = f.sent().length;
+    f.load();
+    vi.advanceTimersByTime(10_000);
+    expect(f.sent()).toHaveLength(before);
     vi.useRealTimers();
   });
 });

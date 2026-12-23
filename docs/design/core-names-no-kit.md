@@ -204,7 +204,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 
 | where | what | class | change | size |
 |---|---|---|---|---|
-| ~~`sb/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml`~~ | kit config blocks | B | **done** (wave 5b): `kits/<slug>/config/<profile>.yaml`, registered by the kit's crate (`composition::KitConfig`) and laid under the profile as it loads (`sb/src/kit_config.rs`). Left: the types-registry's static entities of kit types, which are lists (an overlay replaces a list) | M-L |
+| ~~`sb/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml`~~ | kit config blocks | B | **done** (wave 5b): `kits/<slug>/config/<profile>.yaml`, registered by the kit's crate (`composition::KitConfig`) and laid under the profile as it loads (`sb/src/kit_config.rs`). The types-registry's static entities of kit types, a list a kit's section could only replace, went in wave 10: a kit's `types:` | M-L |
 | ~~`sb/Cargo.toml:66-78`~~ | `graph` turns on kit features; `theia-bridge` / `theia-event-broker` forward to the ide kit's (wave 2b) | B | **done** (wave 5a): the assembly crate (`sb/assembly/Cargo.toml`) owns `theia-bridge`, `theia-event-broker`, `github-mirror` and the kits' part of `graph`; the same flags reach it | S |
 | `deploy/helm/studio-web/values.yaml`, ~~`templates/backend/deployment.yaml`~~, `templates/{research-emulator,spec-graph}/` | kit env and values | B | the Deployment's kit env **done** (wave 5b): a partial per kit, `templates/kits/_<slug>.tpl`, rendered where the Deployment asks for its place (`studio-web.kitEnv`). Left: the values (Helm reads one values file unless every call passes more), `GITHUB_TOKEN` (two kits read it), the clone and gearbox volumes and claims, and the research-emulator and spec-graph templates (moving a manifest changes its `# Source:`) | L |
 | `deploy/helm/{gears-matcher,spec-graph}`, `deploy/glasshouse/gitea`, `deploy/k8s/studio-environments` | kit charts outside `kits/` | B | move under the kit | M |
@@ -803,6 +803,107 @@ Taken on 2026-12-21; each D item above shows what it became.
    as search's `comment` or the people types' `check` and `comment`); the
    imports' one line is the session test reading the ide kit's frame
    protocol.
+9. **Wave 9 — the last B lines** (2026-12-23):
+
+   - The requires check (ADR-0071 §5) is the core's logic,
+     `kit_registry/requires_reads.rs`, which the core's tests run on fake
+     kits. Its run over the kits Studio links, and its allowlist of
+     reviewed exceptions, are the assembly's
+     (`sb/assembly/src/core_over_kits/kit_registry.rs` and
+     `requires_allowlist.txt` beside it). Since wave 5c the core's tests
+     linked no kit, so the check there passed every listed pair over; in
+     the assembly it judges them again.
+   - `ontology.core.json`'s `activity` is class C: the model's own type,
+     which a kit's tab shares the name of.
+   - The editor session test no longer imports `@constructor-studio/ide-shell`:
+     a fake kit fills the `editor.connect` port over the port's own shape,
+     and the test checks what the shell decides (greetings, opens, theme,
+     tokens), not the frame's protocol. The protocol (both versions, holding
+     messages until the answer, only the latest open) stays tested in
+     `kits/ide/shell/src/frameBridge.test.ts`.
+   - The frontend proof (§1.3) blocks `test-frontend`, as the boot proof
+     blocks `test-backend`.
+
+   The tests' allowlist goes from 41 lines (138 hits) to 31 (112), all
+   class C; the production allowlist stays at 31 lines, all class C; the
+   frontend's names list keeps 14 lines, all class C, and its imports list
+   is empty: no allowlist holds a class A or B line.
+10. **Wave 10 — the kits' types leave the core's profiles** (2026-12-23):
+
+   - A kit's file (`kits/<slug>/config/<profile>.yaml`) may list `types:`,
+     the tenant types its gears read. `kit_config.rs` adds them after the
+     profile's own in types-registry's `config.entities`, in the kits' slug
+     order, instead of a kit's section replacing the list. A `$id` seeded
+     twice, by the profile and a kit or by two kits, stops the load, and
+     so does a profile with no `types-registry` section when a linked kit
+     lists `types:`: such a profile must carry the section.
+   - Nine documents moved, unchanged, from `dev`, `docker`, `k8s`, `oidc`
+     and `postgres` (`stand-product` had none of them): the Delivery kit's
+     `environment.list`, `.bindings` and `.deployments`; the Product kit's
+     `product.gear_explanations`; the Costs kit's `usage.prices` and
+     `.budgets`; the Vendor code kit's `vendor_code.project_shares`,
+     `.share_artifacts` and `.workspace_origin`. The Costs and Vendor code
+     kits register a config folder for the first time. The core's code names
+     none of the nine; `environment.list` appears in the core only in a
+     comment (`url_guard.rs`).
+   - The checks (`kit_config_tests.rs`, `gts_inventory.rs`): no core
+     profile seeds a tenant type that a kit's code reads and the core's does
+     not; a kit seeds only types its own code reads; every profile, with its
+     kits' files, still seeds every one of them; the profiles' type sets are
+     compared with their kits' files laid. A build that links no kit seeds
+     the core's types only.
+   - Found on a core-only stand (`STUDIO_KITS_ENABLED=none`): a new
+     organization still showed the kits' tabs (Components, Infrastructure,
+     Costs, Reports; on a project Releases, Issues, Activity, Product,
+     Components, Specs, Tests), empty, and the connection picker a
+     "Constructor Research, not set up" tile. The model reconcile
+     (`kit_registry/models.rs`) brought every installed base kit's overlay
+     and the built-in project types' models in without asking whether the
+     deployment runs the kit. It now syncs only the kits
+     `composition::kit_available` admits: a switched-off kit stays
+     installed and its layer leaves the model as an uninstall's does (a
+     type with objects stays dormant), and comes back when the kit is
+     switched on. admin-mfe's picker no longer draws a tile for a provider
+     the backend does not offer, and the Compute blurb names no platform.
+     The names ratchet did not catch the tile: it knows the kit's slug
+     (`constructor-research`), not its connector provider's id
+     (`research`). A boot-proof check that a new organization's model has
+     no kit-origin property is the next one to add.
+
+11. **Wave 11 — a connection only a kit reads is the kit's driver**
+    (2026-12-23):
+
+    - The connection picker on the core-only stand still offered Registries
+      and Assembly services, though only a kit reads either connection: a
+      registry the delivery kit's deploys (`deploy.rs`, `service.rs`), an
+      assembly strategy's service the product kit's studio-product
+      (`gear_match/services.rs`). Their drivers were the core's.
+    - `registry-connector-plugin` moved to the delivery kit's crate
+      (`kits/delivery/backend/src/plugins/registry`, the driver
+      `registry_driver.rs`), and `assembly-service-connector-plugin` to the
+      product kit's (`kits/project-product/backend/src/plugins/assembly_service`,
+      `assembly_service_driver.rs`), the way Kubernetes' went: each a
+      `ProviderDriver` through the connector-driver port, its instance id a
+      `DriverSlot`, its gear a `KitGear` that stands down with its kit. Gear
+      names and GTS instance ids are unchanged, so deployed profiles still
+      name them. The core's `KNOWN_DRIVERS` and its plugin-instance list name
+      neither; `gts-types.json` lists them among the kits' slots.
+    - The ports gained `ProviderDriver::holder_fixed` and
+      `assembly::builtin_strategy` (both provided), for what the drivers
+      asked of the core before.
+    - What stays the core's, by who reads the connection: source hosts (the
+      core's `GitHost` port and a project's Sources), chat platforms (the
+      core's studio-notify and tasks), gear repositories (the core builds
+      the list and reads the tokens, while Gears stays a promoted capability).
+    - The check: `core_over_kits::connectors` holds every kit's connector
+      plugin to standing down with its kit, and all of them with every kit
+      off. The frontend names ratchet now reads each kit's connector
+      providers from its crate (`ProviderDriver::provider`); two new lines,
+      both class C: `registry` in admin-mfe is a connection's category, and
+      `llm-gateway` keys connections-mfe's brand glyphs, open on purpose
+      (the driver saying its icon would retire the line). The backend
+      ratchet does not take the provider ids: `registry` is an ordinary word
+      of the core's Rust (`types_registry`, `HostRule::Registry`).
 
 ### 3.1 What is left before the allowlists go
 
@@ -812,11 +913,17 @@ The boot proof blocks since wave 7. What keeps the allowlists:
   tests run on the repository's files, on fake kits, or in the assembly);
   its normal dependencies, features, `registered_gears.rs`, the
   `include_str!` of kit.json and the CI crate lists went in wave 5a;
-- ~~kit config in the core profiles~~ (wave 5b), but the
-  types-registry's static entities of kit types;
+- ~~kit config in the core profiles~~ (wave 5b), and ~~the
+  types-registry's static entities of kit types~~ (wave 10: a kit's
+  `types:`);
+- ~~the requires check's allowlist in the core~~ (wave 9: the assembly's)
+  and ~~`ontology.core.json`'s `activity`~~ (wave 9: class C);
 - ~~the repository sync code in mfe-shared~~ (wave 8: project-git-shared),
-  and the core MFEs' imports of kit packages (`kitImports.allowlist.txt`,
-  one test line since wave 8).
+  and ~~the core MFEs' imports of kit packages~~ (wave 9:
+  `kitImports.allowlist.txt` is empty).
+
+Nothing is left that names a kit in the core's code or profiles. The
+allowlists stay as ratchets of class C lines: they shrink, never grow.
 
 ## 4. Traceability
 

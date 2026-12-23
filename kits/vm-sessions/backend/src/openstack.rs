@@ -121,7 +121,7 @@ impl Catalog<'_> {
             .request(method, format!("{base}/{path}"))
             .header("X-Auth-Token", self.token.clone());
         if kind == "compute" {
-            req = req.header("OpenStack-API-Version", "compute 2.61");
+            req = req.header("OpenStack-API-Version", compute_microversion(body.as_ref()));
         }
         if let Some(value) = body {
             req = req.json(&value);
@@ -138,7 +138,13 @@ impl Catalog<'_> {
             .await?
             .ok_or_else(|| anyhow!("missing {kind} resource"))
     }
-    async fn volume(&self, spec: &LaunchSpec, gib: u32, windows: bool) -> Result<(Uuid, bool)> {
+    async fn volume(
+        &self,
+        spec: &LaunchSpec,
+        gib: u32,
+        windows: bool,
+        volume_type: Option<&str>,
+    ) -> Result<(Uuid, bool)> {
         let name = format!(
             "studio-{}{}",
             if windows { "win-" } else { "" },
@@ -150,15 +156,30 @@ impl Catalog<'_> {
         let all = listed["volumes"]
             .as_array()
             .ok_or_else(|| anyhow!("invalid volume list"))?;
-        let id=match all.as_slice(){
-            []=>uuid(&self.post("volumev3","volumes",json!({"volume":{"name":name,"size":gib,"metadata":{
-                "workspace":spec.labels["cf.studio.workspace_id"],"owner":spec.labels["cf.studio.owner"]
-            }}})).await?["volume"]["id"])?,
-            [v]=>{
-                ensure!(v["name"]==name && v["metadata"]["workspace"]==spec.labels["cf.studio.workspace_id"] && v["metadata"]["owner"]==spec.labels["cf.studio.owner"],"unexpected volume owner");
+        let id = match all.as_slice() {
+            [] => {
+                let mut volume = json!({"name":name,"size":gib,"metadata":{
+                    "workspace":spec.labels["cf.studio.workspace_id"],"owner":spec.labels["cf.studio.owner"]
+                }});
+                if let Some(kind) = volume_type {
+                    volume["volume_type"] = json!(kind);
+                }
+                uuid(
+                    &self
+                        .post("volumev3", "volumes", json!({"volume":volume}))
+                        .await?["volume"]["id"],
+                )?
+            }
+            [v] => {
+                ensure!(
+                    v["name"] == name
+                        && v["metadata"]["workspace"] == spec.labels["cf.studio.workspace_id"]
+                        && v["metadata"]["owner"] == spec.labels["cf.studio.owner"],
+                    "unexpected volume owner"
+                );
                 uuid(&v["id"])?
             }
-            _=>anyhow::bail!("ambiguous workspace volume"),
+            _ => anyhow::bail!("ambiguous workspace volume"),
         };
         for _ in 0..30 {
             let v = self.get("volumev3", &format!("volumes/{id}")).await?;
@@ -169,6 +190,39 @@ impl Catalog<'_> {
             }
         }
         anyhow::bail!("workspace volume timed out")
+    }
+}
+
+/// The root disk: a volume Nova makes from the image and deletes with the
+/// server, since a flavor may have no local disk. Always boot index 0.
+/// The compute microversion a request asks for: 2.61, or 2.67 where a block
+/// device mapping names a volume type (`volume_type` in
+/// `block_device_mapping_v2` came with 2.67; 2.61 rejects it as an unknown
+/// property).
+fn compute_microversion(body: Option<&Value>) -> &'static str {
+    let typed = body
+        .and_then(|b| b["server"]["block_device_mapping_v2"].as_array())
+        .is_some_and(|mapping| mapping.iter().any(|m| m.get("volume_type").is_some()));
+    if typed {
+        "compute 2.67"
+    } else {
+        "compute 2.61"
+    }
+}
+
+fn root_volume(image: Uuid, gib: u32, volume_type: Option<&str>) -> Value {
+    let mut root = json!({"uuid":image,"source_type":"image","destination_type":"volume",
+        "boot_index":0,"volume_size":gib,"delete_on_termination":true});
+    if let Some(kind) = volume_type {
+        root["volume_type"] = json!(kind);
+    }
+    root
+}
+
+fn volume_type(provider: &Provider) -> Option<&str> {
+    match provider {
+        Provider::OpenStack { volume_type, .. } => volume_type.as_deref(),
+        Provider::KubeVirt { .. } => None,
     }
 }
 
@@ -228,6 +282,8 @@ impl Cloud for CloudApi {
             network,
             security_group,
             image,
+            boot_gib,
+            volume_type,
             ..
         } = &self.settings.provider
         else {
@@ -259,23 +315,20 @@ impl Cloud for CloudApi {
             spec.runtime.container_port,
         )?;
         let pooled = spec.labels.contains_key("cf.studio.pool");
-        let (mapping, data) = if pooled {
-            (
-                json!([]),
-                user_data(spec, &self.settings, "pending", false)?,
-            )
+        let mut mapping = vec![root_volume(image, *boot_gib, volume_type.as_deref())];
+        let data = if pooled {
+            user_data(spec, &self.settings, "pending", false)?
         } else {
             let (volume, new) = api
                 .volume(
                     spec,
                     self.settings.workspace_gib,
                     size.windows_image.is_some(),
+                    volume_type.as_deref(),
                 )
                 .await?;
-            (
-                json!([{"uuid":volume,"source_type":"volume","destination_type":"volume","boot_index":-1,"delete_on_termination":false}]),
-                user_data(spec, &self.settings, &volume.to_string()[..20], new)?,
-            )
+            mapping.push(json!({"uuid":volume,"source_type":"volume","destination_type":"volume","boot_index":-1,"delete_on_termination":false}));
+            user_data(spec, &self.settings, &volume.to_string()[..20], new)?
         };
         let name = format!("studio-{}", launch.simple());
         let port=api.post("network","ports",json!({"port":{"name":name,"network_id":network,"security_groups":[security_group],"port_security_enabled":true}})).await?;
@@ -284,7 +337,7 @@ impl Cloud for CloudApi {
             let fixed:std::net::Ipv4Addr=serde_json::from_value(port["port"]["fixed_ips"][0]["ip_address"].clone())?;
             ensure!(fixed.is_private(),"private session network required");
             let server=api.post("compute","servers",json!({"server":{
-                "name":name,"flavorRef":size.flavor,"imageRef":image,"networks":[{"port":port_id}],
+                "name":name,"flavorRef":size.flavor,"networks":[{"port":port_id}],
                 "config_drive":true,"user_data":STANDARD.encode(data),"tags":["cf-studio-session"],
                 "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,
                     "cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]},
@@ -301,7 +354,14 @@ impl Cloud for CloudApi {
     }
     async fn attach(&self, machine: &Machine, spec: &LaunchSpec) -> Result<(String, bool)> {
         let api = self.auth().await?;
-        let (volume, new) = api.volume(spec, self.settings.workspace_gib, false).await?;
+        let (volume, new) = api
+            .volume(
+                spec,
+                self.settings.workspace_gib,
+                false,
+                volume_type(&self.settings.provider),
+            )
+            .await?;
         let (server, _) = machine
             .handle
             .split_once(':')
@@ -415,7 +475,7 @@ fn metadata_and_broad_ingress_are_rejected() {
 
 #[tokio::test]
 async fn nova_uses_verified_image_and_releases_only_the_private_port() {
-    let (local, requests) = crate::fake::server().await;
+    let (local, requests, versions) = crate::fake::server_with_versions().await;
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
@@ -424,6 +484,8 @@ async fn nova_uses_verified_image_and_releases_only_the_private_port() {
         security_group: Uuid::from_u128(3),
         image: Uuid::from_u128(4),
         sha512: "a".repeat(128),
+        boot_gib: 40,
+        volume_type: Some("standard".into()),
     };
     let mut size = settings.sizes["standard"].clone();
     size.flavor = Some("standard".into());
@@ -442,10 +504,39 @@ async fn nova_uses_verified_image_and_releases_only_the_private_port() {
     let seen = requests.lock().unwrap();
     let server = &seen.iter().find(|r| r.1 == "/v2.1/servers").unwrap().2["server"];
     assert_eq!(server["networks"][0]["port"], json!(Uuid::from_u128(7)));
+    // The flavor has no local disk: no imageRef, the server boots from a volume
+    // Nova makes from the verified image and deletes with it.
+    assert!(server.get("imageRef").is_none());
     assert_eq!(
-        server["block_device_mapping_v2"][0]["delete_on_termination"],
-        false
+        server["block_device_mapping_v2"],
+        json!([
+            {"uuid":Uuid::from_u128(4),"source_type":"image","destination_type":"volume",
+             "boot_index":0,"volume_size":40,"volume_type":"standard","delete_on_termination":true},
+            {"uuid":Uuid::from_u128(5),"source_type":"volume","destination_type":"volume",
+             "boot_index":-1,"delete_on_termination":false}
+        ])
     );
+    let workspace = &seen
+        .iter()
+        .find(|r| r.0 == Method::POST && r.1 == "/volumes")
+        .unwrap()
+        .2;
+    assert_eq!(workspace["volume"]["volume_type"], "standard");
+    // A typed root volume needs compute 2.67; other compute calls keep 2.61.
+    let versions = versions.lock().unwrap();
+    let created = versions
+        .iter()
+        .find(|v| v.0 == Method::POST && v.1 == "/v2.1/servers")
+        .unwrap();
+    assert_eq!(created.2, "compute 2.67");
+    assert!(
+        versions
+            .iter()
+            .filter(|v| v.0 == Method::DELETE)
+            .all(|v| v.2 == "compute 2.61")
+    );
+    // Reached on the port's fixed address through the backend: no floating IP.
+    assert!(seen.iter().all(|r| !r.1.contains("floatingip")));
     let deleted: Vec<_> = seen
         .iter()
         .filter(|r| r.0 == Method::DELETE)
@@ -469,12 +560,17 @@ async fn cinder_creates_a_workspace_disk_and_waits_for_available() {
         services: json!([{"type":"volumev3","endpoints":[{"interface":"public","url":local}]}]),
         token: reqwest::header::HeaderValue::from_static(""),
     };
-    let (_, new) = api.volume(&crate::fake::launch(), 20, false).await.unwrap();
+    let (_, new) = api
+        .volume(&crate::fake::launch(), 20, false, None)
+        .await
+        .unwrap();
     assert!(new);
     let seen = requests.lock().unwrap();
     assert_eq!(seen.len(), 3);
     assert_eq!(seen[1].2["volume"]["size"], 20);
     assert_eq!(seen[1].2["volume"]["metadata"]["owner"], "owner");
+    // No type named: none is sent, and the cloud's default applies.
+    assert!(seen[1].2["volume"].get("volume_type").is_none());
     assert_eq!(seen[2].0, Method::GET);
 }
 
@@ -489,6 +585,8 @@ async fn mismatched_linux_or_windows_pin_stops_before_provisioning() {
         security_group: Uuid::from_u128(3),
         image: Uuid::from_u128(4),
         sha512: "b".repeat(128),
+        boot_gib: crate::settings::DEFAULT_BOOT_GIB,
+        volume_type: None,
     };
     let mut size = settings.sizes["standard"].clone();
     let mut api = CloudApi {
@@ -512,4 +610,87 @@ async fn mismatched_linux_or_windows_pin_stops_before_provisioning() {
             .all(|r| r.0 == Method::GET && r.1.starts_with("/v2/images/"))
     );
     assert!(seen[2].1.ends_with(&Uuid::from_u128(9).to_string()));
+}
+
+#[tokio::test]
+async fn a_pooled_server_boots_from_its_root_volume_alone() {
+    let (local, requests, versions) = crate::fake::server_with_versions().await;
+    let mut settings = crate::fake::settings();
+    settings.provider = Provider::OpenStack {
+        auth_url: "https://keystone.example.com".into(),
+        project: Uuid::from_u128(1),
+        network: Uuid::from_u128(2),
+        security_group: Uuid::from_u128(3),
+        image: Uuid::from_u128(4),
+        sha512: "a".repeat(128),
+        boot_gib: 60,
+        volume_type: None,
+    };
+    let mut size = settings.sizes["standard"].clone();
+    size.flavor = Some("standard".into());
+    let api = CloudApi {
+        settings,
+        http: client().build().unwrap(),
+        credential: Default::default(),
+        local: Some(local),
+    };
+    let mut spec = crate::fake::launch();
+    spec.labels
+        .insert("cf.studio.pool".into(), "standard".into());
+    api.create(&spec, &size, Uuid::from_u128(6)).await.unwrap();
+    let seen = requests.lock().unwrap();
+    let server = &seen.iter().find(|r| r.1 == "/v2.1/servers").unwrap().2["server"];
+    assert_eq!(
+        server["block_device_mapping_v2"],
+        json!([{"uuid":Uuid::from_u128(4),"source_type":"image","destination_type":"volume",
+            "boot_index":0,"volume_size":60,"delete_on_termination":true}])
+    );
+    // No volume type named: the server is created at compute 2.61.
+    assert!(
+        versions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|v| v.0 == Method::POST && v.1 == "/v2.1/servers" && v.2 == "compute 2.61")
+    );
+    assert!(
+        seen.iter()
+            .all(|r| r.1 != "/volumes" && !r.1.contains("floatingip"))
+    );
+}
+
+/// A pooled server with a named volume type asks for compute 2.67 too.
+#[tokio::test]
+async fn a_typed_pooled_server_asks_for_the_microversion_that_takes_the_type() {
+    let (local, _, versions) = crate::fake::server_with_versions().await;
+    let mut settings = crate::fake::settings();
+    settings.provider = Provider::OpenStack {
+        auth_url: "https://keystone.example.com".into(),
+        project: Uuid::from_u128(1),
+        network: Uuid::from_u128(2),
+        security_group: Uuid::from_u128(3),
+        image: Uuid::from_u128(4),
+        sha512: "a".repeat(128),
+        boot_gib: 60,
+        volume_type: Some("lowlatency".into()),
+    };
+    let mut size = settings.sizes["standard"].clone();
+    size.flavor = Some("standard".into());
+    let api = CloudApi {
+        settings,
+        http: client().build().unwrap(),
+        credential: Default::default(),
+        local: Some(local),
+    };
+    let mut spec = crate::fake::launch();
+    spec.labels
+        .insert("cf.studio.pool".into(), "standard".into());
+    api.create(&spec, &size, Uuid::from_u128(6)).await.unwrap();
+    assert!(
+        versions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|v| v.0 == Method::POST && v.1 == "/v2.1/servers" && v.2 == "compute 2.67")
+    );
 }

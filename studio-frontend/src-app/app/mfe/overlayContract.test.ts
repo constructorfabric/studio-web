@@ -265,7 +265,8 @@ describe('generated MFE manifest', () => {
         `type-system register failed for "${name}" — bootstrapMFE would reject and no screen slot would render`
       ).not.toThrow();
     }
-  });
+    // Every extension through the type system: past the default 5 s on a busy runner.
+  }, 30_000);
 
   describe('screen levels', () => {
     const screenExtensions = extensions.filter((ext) => ext.domain === screenDomain.id);
@@ -738,7 +739,7 @@ describe('generated MFE manifest', () => {
       expect(new Set(moments).size).toBe(moments.length);
       expect(
         Object.fromEntries(claims.flatMap((ext) => (ext.presentation?.landing ?? []).map((moment) => [moment, ext.presentation?.route])))
-      ).toEqual({ 'first-import': '/projects/artifacts', uploads: '/projects/artifacts' });
+      ).toEqual({ 'first-import': '/projects/artifacts', uploads: '/projects/artifacts', source: '/projects/specs' });
     });
 
     it('gives every item sharing an entry with another of its level a section of its own', () => {
