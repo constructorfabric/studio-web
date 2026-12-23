@@ -457,13 +457,19 @@ Without `external`, such an installation cannot run a platform kit's gear at all
   know which, and its `kit.json` is the same for both.
 - **Studio decides what runs, and the installation's operator runs it.** On install, the run
   `kit_gear.deploy` records the desired state (the gear, its version and its image digest)
-  and waits. `kit_gears` and Platform › Kits show it. The operator puts that digest in Git,
-  and the controller deploys it. Studio writes to neither the Git repository nor the cluster.
+  in the gear's installation record and ends. `kit_gears` and Platform › Kits show it. The
+  operator puts that digest in Git, and the controller deploys it. Studio writes to neither
+  the Git repository nor the cluster.
+- **The record waits, not the run.** A person's time has no bound, and a run's attempts have
+  one (`cpt-studio-constraint-tasks-hand-over`): a run left waiting would be dead-lettered
+  before the operator acts. The record stays `waiting for the operator`, which is not a
+  failure, and a schedule compares it with the directory's registrations until they agree. A
+  pass only reads both and applies what changed, so a failed or missed one is made up by the
+  next, and no run has to be resumed.
 - **The kit's contributions follow the running gear.** They go live when the gear is
-  registered, `ready`, and reports the desired digest. Until then the run says it waits for
-  the operator; waiting is not a failure. During an upgrade the digest being replaced keeps
-  serving, and the contributions stay on. An instance that reports any other digest switches
-  nothing on, and `kit_gears` shows both digests.
+  registered, `ready`, and reports the desired digest. During an upgrade the digest being
+  replaced keeps serving, and the contributions stay on. An instance that reports any other
+  digest switches nothing on, and `kit_gears` shows both digests.
 - **A wrong digest is shown, not cut off.** The gateway picks an instance by its state, not by
   its digest, so the REST routes of a ready instance answer whatever digest it reports, until
   the operator corrects Git. Refusing it traffic would take a filter in the gateway or the

@@ -1994,22 +1994,29 @@ Dev; 8 needs 5; 9 needs 8. Step 10 is proposed (Amendment 5) and needs 8.
    Closes the trust half of #1159 and #1009.
 10. *The `external` deployer* (proposed, ADR-0077 Amendment 5). The deployer
     port's second driver, chosen by the deployment's configuration: the run
-    `kit_gear.deploy` records the desired digest and waits; the gear's
-    registration carries the digest its chart gave it; an instance with
-    another digest switches no contribution on, though the gateway still
-    routes to it. The deployment may name another registry and repository
-    for the image, with either driver. The gear chart is published with a
-    Studio release.
+    `kit_gear.deploy` records the desired digest in the gear's installation
+    record and ends, since no run can wait for a person
+    (`cpt-studio-constraint-tasks-hand-over`). The record waits: a schedule
+    compares it with the directory's registrations, and switches the
+    contributions once they agree. The gear's registration carries the
+    digest its chart gave it; an instance with another digest switches no
+    contribution on, though the gateway still routes to it. The deployment
+    may name another registry and repository for the image, with either
+    driver. The gear chart is published with a Studio release.
     Acceptance: with `external`, Studio's service account has no right to
     create a release; install, upgrade and rollback each complete once the
-    chart is applied by hand at the desired digest; uninstall switches the
+    chart is applied by hand and the gear is registered, `ready`, at the
+    desired digest, a day after the request as well as a minute after it,
+    with no run left open or dead-lettered; uninstall switches the
     contributions off at once and completes once the release is removed by
-    hand; on a first install a wrong digest leaves the contributions off, and
-    on an upgrade the replaced instance keeps serving with them on; in both
-    cases `kit_gears` shows both digests; an image copied by digest to
-    another registry is accepted. Touches the deployer port in `kits/delivery/backend/src/`, `kit_registry/`, `deploy/` (the
-    chart's publishing and values). MCP: `kit_gears` answers the desired and
-    the reported digest; the waiting run in `task_*`.
+    hand and the gear's registration is gone; on a first install a wrong
+    digest leaves the contributions off, and on an upgrade the replaced
+    instance keeps serving with them on; in both cases `kit_gears` shows
+    both digests; an image copied by digest to another registry is accepted.
+    Touches the deployer port in `kits/delivery/backend/src/`,
+    `kit_registry/` (the record, the schedule), `deploy/` (the chart's
+    publishing and values). MCP: `kit_gears` answers the desired and the
+    reported digest, and what waits for the operator; the run in `task_*`.
 
 Platform › Kits shows each gear's state, digest and log after steps 5 and 8,
 through the same routes the tools call; no step has a screen without a tool.
