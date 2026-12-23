@@ -42,8 +42,7 @@ pub async fn stored_findings<S: Storage>(
     let mut cites = cites(storage, &rows).await?;
     let shown = rows.len();
     let found = rows.iter().map(|r| {
-        let mut cites = cites.remove(&r.key).unwrap_or_default();
-        cites.sort_by(|a, b| text(&a.says, "role").cmp(text(&b.says, "role")));
+        let cites = cites.remove(&r.key).unwrap_or_default();
         shaped(r, &cites)
     });
     Ok(StoredFindings {
@@ -85,7 +84,8 @@ struct Cite {
     says: Payload,
 }
 
-/// The places findings rest on, by the finding's key.
+/// The places findings rest on, by the finding's key, by side, then as they
+/// stand in the documents: the storage gives them in any order.
 async fn cites<S: Storage>(storage: &S, findings: &[Row]) -> Answer<HashMap<String, Vec<Cite>>> {
     let keys: Vec<String> = findings.iter().map(|r| r.key.clone()).collect();
     let mut out: HashMap<String, Vec<Cite>> = HashMap::new();
@@ -94,6 +94,12 @@ async fn cites<S: Storage>(storage: &S, findings: &[Row]) -> Answer<HashMap<Stri
         out.entry(link.src).or_default().push(Cite {
             section: link.dst,
             says,
+        });
+    }
+    for places in out.values_mut() {
+        places.sort_by_cached_key(|c| {
+            let of = |field| text(&c.says, field).to_owned();
+            (of("role"), of("path"), anchor(c).line_start)
         });
     }
     Ok(out)

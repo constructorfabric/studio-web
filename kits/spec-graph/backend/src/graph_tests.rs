@@ -1,11 +1,20 @@
 //! The engine over the real graph-storage service, in process: it answers what
 //! it does over the memory the engine's own tests hold to the Python engine.
+//!
+//! The ignored ones run over Postgres 16 or later with pgvector, each over an
+//! empty database:
+//!
+//! ```text
+//! GRAPH_PG=postgres://user:pass@127.0.0.1:5432/graph \
+//!   cargo test -p spec-graph-kit over_postgres -- --ignored
+//! ```
 
 #[allow(unused_imports)]
 #[path = "../../engine/tests/common/mod.rs"]
 mod common;
 
 use std::sync::Mutex;
+use std::time::Instant;
 
 use async_trait::async_trait;
 use authz_resolver_sdk::api::AuthZResolverApi;
@@ -20,13 +29,20 @@ use graph_storage::domain::embedding::{EmbeddingCoordinator, SpaceState};
 use graph_storage::domain::local_client::GraphStorageLocalClient;
 use graph_storage::domain::service::GraphServices;
 use graph_storage::infra::embedding::fake::FakeEmbeddingProvider;
+use graph_storage::infra::engine::PgGraphEngine;
 use graph_storage::infra::fake_store::{FakeGraphEngine, FakeGraphStore};
+use graph_storage::infra::storage::migrations::Migrator;
+use graph_storage::infra::store::PgGraphStore;
+use graph_storage_sdk::plugin_api::{GraphEngineV1, GraphStoreV1};
+use sea_orm_migration::MigratorTrait;
 use serde_json::{Value as Json, json};
 use spec_graph_engine::explore::{
     neighbors, node, ontology_with_counts, overview, search, subgraph,
 };
 use spec_graph_engine::rules::{Decided, Scope};
 use spec_graph_engine::stored::{metrics, stored_findings};
+use toolkit_db::migration_runner::run_migrations_for_testing;
+use toolkit_db::{ConnectOpts, connect_db};
 use toolkit_security::{PlatformSecurityContext, pep_properties};
 
 use self::common::memory::Memory;
@@ -82,15 +98,42 @@ impl AuthZResolverApi for OnlyTheProject {
     }
 }
 
-/// The service as Studio's deployments configure it.
-fn hub() -> (ClientHub, Arc<OnlyTheProject>) {
-    let config = GraphStorageConfig {
+/// As Studio's deployments configure it.
+fn config() -> GraphStorageConfig {
+    GraphStorageConfig {
         traversal_max_nodes: 10_000,
         ontology_max_chain_depth: 4,
         ..GraphStorageConfig::default()
-    };
+    }
+}
+
+fn hub() -> (ClientHub, Arc<OnlyTheProject>) {
     let store = Arc::new(FakeGraphStore::new().with_max_chain_depth(4));
     let engine = Arc::new(FakeGraphEngine::new(Arc::clone(&store)));
+    hub_over(store, engine)
+}
+
+/// The service over the empty database `$GRAPH_PG` names.
+async fn postgres() -> (ClientHub, Arc<OnlyTheProject>) {
+    let dsn = std::env::var("GRAPH_PG").expect("$GRAPH_PG");
+    let opts = ConnectOpts {
+        max_conns: Some(8),
+        ..ConnectOpts::default()
+    };
+    let db = Arc::new(connect_db(&dsn, opts).await.unwrap());
+    run_migrations_for_testing(&db, Migrator::migrations())
+        .await
+        .unwrap();
+    let config = config().validated().unwrap();
+    let store = Arc::new(PgGraphStore::new(db, config));
+    let engine = Arc::new(PgGraphEngine::new(Arc::clone(&store)));
+    hub_over(store, engine)
+}
+
+fn hub_over(
+    store: Arc<dyn GraphStoreV1>,
+    engine: Arc<dyn GraphEngineV1>,
+) -> (ClientHub, Arc<OnlyTheProject>) {
     let embedding = EmbeddingCoordinator::new(
         Arc::new(FakeEmbeddingProvider::new(384)),
         SpaceState::Active { epoch: 1 },
@@ -98,7 +141,7 @@ fn hub() -> (ClientHub, Arc<OnlyTheProject>) {
     );
     let pdp = Arc::new(OnlyTheProject::default());
     let services = GraphServices::new(
-        ValidatedConfig::unchecked(config),
+        ValidatedConfig::unchecked(config()),
         store,
         engine,
         PolicyEnforcer::new(Arc::clone(&pdp) as Arc<dyn AuthZResolverApi>),
@@ -184,8 +227,14 @@ async fn answers<S: Storage>(storage: &S, keys: &[String]) -> Vec<(String, Json)
     out.into_iter().map(|(k, v)| (k, unordered(v))).collect()
 }
 
+/// Which nodes a cut answer has is up to the storage's order, and so is how many
+/// of them are of the types asked for: only that it was cut is compared.
 fn same(real: &[(String, Json)], memory: &[(String, Json)]) {
     for ((what, got), (_, expected)) in real.iter().zip(memory) {
+        if expected["truncated"] == true {
+            assert_eq!(got["truncated"], true, "{what}");
+            continue;
+        }
         for (field, expected) in expected.as_object().unwrap() {
             assert_eq!(&got[field], expected, "{what}: {field}");
         }
@@ -194,6 +243,16 @@ fn same(real: &[(String, Json)], memory: &[(String, Json)]) {
 
 #[tokio::test]
 async fn graph_storage_answers_as_the_memory_the_engine_is_tested_on() {
+    answers_as_the_memory(hub()).await;
+}
+
+#[tokio::test]
+#[ignore = "needs an empty Postgres with pgvector in $GRAPH_PG"]
+async fn graph_storage_over_postgres_answers_as_the_memory() {
+    answers_as_the_memory(postgres().await).await;
+}
+
+async fn answers_as_the_memory((hub, pdp): (ClientHub, Arc<OnlyTheProject>)) {
     let read = |text: &str| serde_json::from_str::<Json>(text).unwrap();
     let golden = read(include_str!("../../engine/tests/golden/stored.json"));
     let case = read(include_str!("../../engine/golden/stored.json"));
@@ -206,7 +265,6 @@ async fn graph_storage_answers_as_the_memory_the_engine_is_tested_on() {
         files: serde_json::from_value(change["files"].clone()).unwrap(),
     };
 
-    let (hub, pdp) = hub();
     let (real, memory) = (graph(&hub, PROJECT), Memory::default());
     real.register_types().await.unwrap();
     // again, as at each index
@@ -230,6 +288,44 @@ async fn graph_storage_answers_as_the_memory_the_engine_is_tested_on() {
 
     // every one of those calls was about the project, none about the caller's own tenant
     assert!(pdp.0.lock().unwrap().iter().all(|t| *t == Some(PROJECT)));
+}
+
+/// The recording and the files are those of the engine's own whole-repository
+/// test (`engine/tests/stored.rs`).
+#[tokio::test]
+#[ignore = "needs $GRAPH_PG, and recorded answers in $STORED and the repository's files in $UNPACKED"]
+async fn a_repositorys_graph_in_postgres_answers_as_the_memory() {
+    let at = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("${name}"));
+    let golden: Json =
+        serde_json::from_str(&std::fs::read_to_string(at("STORED")).unwrap()).unwrap();
+    let repository = unpacked(at("UNPACKED").as_ref(), &golden);
+    let scope = common::scope(&golden["scope"]);
+    let (hub, _) = postgres().await;
+    let (real, memory) = (graph(&hub, PROJECT), Memory::default());
+    real.register_types().await.unwrap();
+    let now = "2026-12-23T09:00:00Z";
+    let start = Instant::now();
+    indexed(&real, &repository, &scope, now, 1).await;
+    println!("indexed in {:?}", start.elapsed());
+    indexed(&memory, &repository, &scope, now, 1).await;
+
+    let start = Instant::now();
+    let whole = overview(&real, &[], 4000).await.unwrap();
+    let drawn = (whole.picture.nodes.len(), whole.picture.edges.len());
+    println!("overview {drawn:?} in {:?}", start.elapsed());
+    let start = Instant::now();
+    ontology_with_counts(&real).await.unwrap();
+    println!("ontology in {:?}", start.elapsed());
+    let sections = ["section".to_owned()];
+    let start = Instant::now();
+    search(&real, "tenant", &sections, 20).await.unwrap();
+    println!("search in {:?}", start.elapsed());
+
+    let keys = common::texts(&golden["ask"]["keys"]);
+    let start = Instant::now();
+    let got = answers(&real, &keys).await;
+    println!("{} answers in {:?}", got.len(), start.elapsed());
+    same(&got, &answers(&memory, &keys).await);
 }
 
 /// The service's in-memory store gives one page whatever there is, so the

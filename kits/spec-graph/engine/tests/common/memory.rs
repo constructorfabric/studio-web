@@ -215,7 +215,12 @@ impl Storage for Memory {
             };
             brought.insert(link.key.clone());
             if let Some(scope) = &scope {
-                tables.owners.insert(link.key.clone(), scope.clone());
+                let had = tables.links.contains_key(&link.key);
+                let owner = tables.owners.insert(link.key.clone(), scope.clone());
+                if let Some(owner) = owner.filter(|o| had && o != scope) {
+                    let refusal = format!("{} is {owner}'s, not {scope}'s", link.key);
+                    return Err(StorageError::Other(refusal.into()));
+                }
             }
             tables.links.insert(link.key.clone(), (link, e.payload));
         }

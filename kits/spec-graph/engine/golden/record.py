@@ -358,7 +358,14 @@ class Memory:
         if node_type_patterns:  # of what the walk came to, whatever is between
             found = [k for k in found if k in seeds or self.rows[k]["type_id"] in node_type_patterns]
             edges = {k: e for k, e in edges.items() if e["src"] in found and e["dst"] in found}
-        return {"nodes": [self.rows[k] for k in found], "edges": [edges[k] for k in sorted(edges)], "truncated": cut}
+        by = str
+        if edge_type_patterns and all("finding_cites" in t for t in edge_type_patterns):
+            # the engine showed a finding's places, and took a conflict's two sides, as they came
+            def by(key):
+                says = self.links[key]["payload"]
+                return says.get("role", ""), says.get("path", ""), int(says.get("lines", "0").split("-")[0] or 0)
+        return {"nodes": [self.rows[k] for k in found], "edges": [edges[k] for k in sorted(edges, key=by)],
+                "truncated": cut}
 
 
 PHANTOM = "gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~"
@@ -370,7 +377,8 @@ def index(client: Memory, repo: str, rev: str, scope: dict, at: str, generation:
     from specq import check, store
 
     corpus, docs, name = Corpus(repo, rev), scope.get("documents"), scope.get("project")
-    folders = scope.get("gears", ["."])
+    # of two gears one inside the other, the inner one writes last and names what both have
+    folders = sorted(scope.get("gears", ["."]), key=lambda f: f.count("/"))
     known = {}
     if not docs:
         for folder in folders:

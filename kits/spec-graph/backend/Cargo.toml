@@ -48,6 +48,8 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
 
 [dev-dependencies]
 # The real graph-storage in process, over its in-memory store, as the core's
-# own tests run it (`studio-backend/src/test_graph.rs`).
+# own tests run it (`studio-backend/src/test_graph.rs`), or over Postgres.
 authz_resolver_sdk = { package = "cf-gears-authz-resolver-sdk", version = "=0.8.0" }
 graph_storage = { package = "cf-gears-graph-storage", version = "=0.4.2", features = ["test-support"] }
+sea-orm-migration = { version = "2.0", default-features = false }
+toolkit-db = { package = "cf-gears-toolkit-db", version = "=0.19.1", features = ["pg"] }

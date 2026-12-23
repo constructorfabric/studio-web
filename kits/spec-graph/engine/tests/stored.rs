@@ -26,7 +26,7 @@ use spec_graph_engine::index::index;
 use spec_graph_engine::ontology::{name, ontology};
 use spec_graph_engine::project::Repository;
 use spec_graph_engine::rules::{Decided, Dismissal, Origin, Scope, Settings, graphs};
-use spec_graph_engine::storage::{Direction, Storage, StorageError};
+use spec_graph_engine::storage::{Batch, Direction, NewEdge, Row, Storage, StorageError};
 use spec_graph_engine::stored::{metrics, stored_findings};
 
 fn decided(ask: &Json) -> Decided {
@@ -270,6 +270,101 @@ fn two_places_in_one_section_are_both_kept() {
     let section = twice.anchor.section.as_deref();
     assert_eq!((section, twice.anchor.line_start), (Some("pay"), Some(3)));
     assert_eq!(twice.related[0].anchor.line_start, Some(5));
+}
+
+/// A conflict is between its first two sides, whatever comes first in the storage.
+#[test]
+fn a_conflicts_two_sides_are_the_first_by_name() {
+    let storage = Memory::default();
+    let fields = |v: Json| v.as_object().unwrap().clone();
+    let finding = Row {
+        key: "finding:x:1".into(),
+        type_id: ontology().nodes["finding"].id.clone(),
+        name: None,
+        payload: fields(json!({"scope": "findings:p/rules", "rule": "stale.superseded"})),
+    };
+    let sides = [
+        ("sec:b.md#z", "b.md", "a"),
+        ("sec:c.md#y", "c.md", "b"),
+        ("sec:b.md#a", "b.md", "c"),
+    ];
+    let edges = sides.map(|(section, path, side)| NewEdge {
+        type_id: ontology().edges["finding_cites"].id.clone(),
+        src: finding.key.clone(),
+        dst: section.to_owned(),
+        discriminator: Some(side.to_owned()),
+        payload: fields(json!({"role": format!("side_{side}"), "path": path})),
+    });
+    let batch = Batch {
+        nodes: vec![finding.clone()],
+        edges: edges.to_vec(),
+        replace: None,
+    };
+    now(storage.write(batch)).unwrap();
+    let pairs = now(metrics(&storage, "p")).unwrap().conflicting_pairs;
+    assert_eq!((pairs.pairs, pairs.same_document), (1, 0));
+}
+
+/// Findings of one text have one fingerprint and are kept as one.
+#[test]
+fn a_finding_in_several_places_is_shown_at_the_first() {
+    let page = "# Guide\n\n## Zeta\n\nSee [it](#none).\n\n## Alpha\n\nSee [it](#none).\n";
+    let repository = files(&[("docs/README.md", page)]);
+    let storage = Memory::default();
+    now(indexed(
+        &storage,
+        &repository,
+        &docs(),
+        "2026-12-23T09:00:00Z",
+        1,
+    ));
+    let found = now(stored_findings(&storage, &Decided::default(), 200)).unwrap();
+    let broken = found.documents.iter().flat_map(|d| &d.findings);
+    let broken: Vec<_> = broken.filter(|f| f.rule == "anchor.resolves").collect();
+    let lines = |f: &spec_graph_engine::rules::SpecFinding| {
+        let related = f.related.iter().map(|r| r.anchor.line_start);
+        (f.anchor.line_start, related.collect::<Vec<_>>())
+    };
+    assert_eq!(broken.len(), 1);
+    assert_eq!(lines(broken[0]), (Some(5), vec![Some(9)]));
+}
+
+/// The storage refuses an edge that another place has brought. The Python engine
+/// was refused so.
+#[test]
+fn code_of_a_gear_inside_another_is_the_inner_ones() {
+    let page = "# Pay\n\n- [ ] `p1` - **ID**: `cpt-cf-pay-algo-a`\n";
+    let repository = files(&[
+        ("gears/pay/docs/PRD.md", page),
+        ("gears/pay/sdk/docs/PRD.md", "# SDK\n"),
+        (
+            "gears/pay/sdk/src/lib.rs",
+            "// @cpt-algo:cpt-cf-pay-algo-a:p1\n",
+        ),
+    ]);
+    let scope = |gears: &[&str]| Scope::Gears(gears.iter().map(ToString::to_string).collect());
+    let storage = Memory::default();
+    let (alone, both) = (
+        scope(&["gears/pay"]),
+        scope(&["gears/pay/sdk", "gears/pay"]),
+    );
+    let links = || {
+        let tables = storage.tables();
+        let ends = tables.links.values().map(|(l, _)| (&l.src, &l.dst));
+        ends.filter(|(a, b)| a.starts_with("code:") || b.starts_with("code:"))
+            .count()
+    };
+    let at = "2026-12-23T09:00:00Z";
+    now(indexed(&storage, &repository, &alone, at, 1));
+    let before = links();
+    assert!(before > 0);
+    // the outer one lets go of what it brought alone
+    now(indexed(&storage, &repository, &both, at, 2));
+    now(indexed(&storage, &repository, &both, at, 3));
+    assert_eq!(links(), before);
+    let places = graphs(&repository, &both, Settings::default()).unwrap();
+    let names: Vec<&str> = places.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["pay", "pay/sdk"]);
 }
 
 /// A reference to something undefined ends at a node of the storage's own.

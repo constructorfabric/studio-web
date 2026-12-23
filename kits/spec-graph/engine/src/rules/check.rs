@@ -1,5 +1,7 @@
 //! A check of a repository at a commit.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 use super::registry::CONFIG;
@@ -8,7 +10,7 @@ use super::{
     layers, links, structure, traceability,
 };
 use crate::datalog::Budget;
-use crate::graph::GraphView;
+use crate::graph::{Edge, GraphView};
 use crate::profile::Profile;
 use crate::project::{Place, ProjectError, Projection, Repository, project_all};
 use crate::text::first_chars;
@@ -119,8 +121,12 @@ fn in_force(
     ))
 }
 
-/// The graph of each place of a scope, to be indexed: a check's graph is all of
-/// them in one.
+/// The graph of each place of a scope, to be indexed in this order: a check's
+/// graph is all of them in one.
+///
+/// A gear inside another shares its code with it, and the storage lets one
+/// place alone bring an edge. What both have is the inner one's. The outer one
+/// goes first and so lets go of what it brought when it was indexed alone.
 ///
 /// # Errors
 /// A file cannot be read.
@@ -130,12 +136,28 @@ pub fn graphs(
     settings: Settings<'_>,
 ) -> Result<Vec<(String, GraphView)>, ProjectError> {
     let parts = Parts::of(repository, scope, settings)?;
-    let names = parts.places.into_iter().map(|p| p.name);
     let views = parts
         .projections
         .into_iter()
         .map(|p| Projection::view(vec![p]));
-    Ok(names.zip(views).collect())
+    let mut out: Vec<(Place, GraphView)> = parts.places.into_iter().zip(views).collect();
+    out.sort_by_key(|(place, _)| place.folder.split('/').count());
+    for i in 0..out.len() {
+        let (outer, inner) = out.split_at_mut(i + 1);
+        let (place, view) = &mut outer[i];
+        let within = format!("{}/", place.folder);
+        let inner = inner.iter().filter(|(p, _)| p.folder.starts_with(&within));
+        let theirs: HashSet<EdgeId> = inner.flat_map(|(_, v)| &v.edges).map(edge_id).collect();
+        view.edges.retain(|e| !theirs.contains(&edge_id(e)));
+    }
+    let named = out.into_iter().map(|(place, view)| (place.name, view));
+    Ok(named.collect())
+}
+
+type EdgeId<'e> = (&'e str, &'e str, &'e str, Option<&'e str>);
+
+fn edge_id(e: &Edge) -> EdgeId<'_> {
+    (&e.edge_type, &e.src, &e.dst, e.discriminator.as_deref())
 }
 
 /// A scope's places as they are projected.
