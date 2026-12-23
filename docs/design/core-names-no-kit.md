@@ -803,6 +803,21 @@ Taken on 2026-12-21; each D item above shows what it became.
    as search's `comment` or the people types' `check` and `comment`); the
    imports' one line is the session test reading the ide kit's frame
    protocol.
+9. **Wave 9 — the last B lines** (2026-12-23), backend:
+
+   - The requires check (ADR-0071 §5) is the core's logic,
+     `kit_registry/requires_reads.rs`, which the core's tests run on fake
+     kits. Its run over the kits Studio links, and its allowlist of
+     reviewed exceptions, are the assembly's
+     (`sb/assembly/src/core_over_kits/kit_registry.rs` and
+     `requires_allowlist.txt` beside it). Since wave 5c the core's tests
+     linked no kit, so the check there passed every listed pair over; in
+     the assembly it judges them again.
+   - `ontology.core.json`'s `activity` is class C: the model's own type,
+     which a kit's tab shares the name of.
+
+   The tests' allowlist goes from 41 lines (138 hits) to 31 (112), all
+   class C; the production allowlist stays at 31 lines, all class C.
 
 ### 3.1 What is left before the allowlists go
 
@@ -814,6 +829,8 @@ The boot proof blocks since wave 7. What keeps the allowlists:
   `include_str!` of kit.json and the CI crate lists went in wave 5a;
 - ~~kit config in the core profiles~~ (wave 5b), but the
   types-registry's static entities of kit types;
+- ~~the requires check's allowlist in the core~~ (wave 9: the assembly's)
+  and ~~`ontology.core.json`'s `activity`~~ (wave 9: class C);
 - ~~the repository sync code in mfe-shared~~ (wave 8: project-git-shared),
   and the core MFEs' imports of kit packages (`kitImports.allowlist.txt`,
   one test line since wave 8).

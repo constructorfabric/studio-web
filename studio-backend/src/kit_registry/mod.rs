@@ -28,6 +28,11 @@ mod platform_sources;
 pub mod port;
 mod project_types;
 mod requires;
+// Whether each kit requires the kits whose gears it reads (ADR-0071 §5): the
+// check's logic, which the core's tests run on fake kits and the assembly's
+// (`assembly-tests`) on the kits it links, with their allowlist.
+#[cfg(any(test, feature = "assembly-tests"))]
+pub(crate) mod requires_reads;
 mod rest;
 pub(crate) mod runtime; // the kit-runtime port: a kit's function joins studio-kits without being named (ADR-0079)
 pub(crate) mod service;
@@ -45,7 +50,7 @@ pub use manifest::LibraryOrder;
 pub(crate) use manifest::{STUDIO_VERSION, builtin_outside_studio_range};
 // What an edition's file checks its kits against, and the built-in kits
 // whose `kit.json` still says `editions` or `opt_in` (#1222).
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 pub(crate) use manifest::namesake_gears;
 pub(crate) use manifest::{builtin_manifest, builtin_manifests_ref};
 // The built-in kits' claims (ADR-0071 §3), for the assembly's tests

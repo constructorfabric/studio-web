@@ -1,7 +1,8 @@
 //! A kit's `requires` (ADR-0071 §5) and an edition's required kits (#1222),
 //! on fixture kits in place of the built-in ones ([`REQUIRES_KITS`], and
 //! the standard fake kits for what the library declares). What the real
-//! kits require is held against what they read in `requires_reads_tests.rs`.
+//! kits require is held against what they read by the assembly's tests, over
+//! `requires_reads.rs`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock, Mutex};

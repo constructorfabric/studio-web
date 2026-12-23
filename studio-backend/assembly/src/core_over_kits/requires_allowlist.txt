@@ -1,11 +1,14 @@
 # Kits that read or claim another kit's gear without requiring that kit
 # (ADR-0071 §5, ADR-0079 §5).
 #
-# One `kit -> other-kit  # reason` per line. `requires_reads_tests.rs` fails
-# on an undeclared pair that is not listed here, and on a listed pair that is
-# declared or no longer read, so this list only shrinks. A pair this build
-# cannot judge (its kit is not built in, or the other kit places no gear
-# here: it is not linked) is passed over.
+# One `kit -> other-kit  # reason` per line. The assembly's tests
+# (`core_over_kits/kit_registry.rs`, over the core's check in
+# `src/kit_registry/requires_reads.rs`) fail on an undeclared pair that is
+# not listed here, and on a listed pair that is declared or no longer read,
+# so this list only shrinks. A pair this build cannot judge (its kit is not
+# built in, or the other kit places no gear here: it is not linked) is
+# passed over. It sits in the assembly because it names the kits: the core
+# names none (ADR-0079).
 #
 # Do not add a line for a real dependency: add the kit to `requires`. A line
 # stays where a `requires` would be wrong today (a cycle, a kit an

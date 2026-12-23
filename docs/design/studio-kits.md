@@ -2833,7 +2833,7 @@ kit's `mfe/` (§3.24).
   catalogue's answer and the specification texts come through contracts
   (`gears`, `spec_texts`) and are empty without their kit; the reads its
   screens make of those gears are listed in
-  `kit_registry/requires_allowlist.txt`.
+  `sb/assembly/src/core_over_kits/requires_allowlist.txt`.
 - **What moved with it.** Its own copies of `org_scope` (`OrgCtx`,
   `OrgAccess` over the ClientHub, `PARAM`), `plural`, `test_pg` and
   `test_env`; the core keeps its copies for its gears.

@@ -1590,7 +1590,7 @@ pub(crate) fn builtin_manifests_ref() -> &'static [KitManifest] {
 
 /// A kit can declare its own namesake gear without a second copy of
 /// the pair in the core's composition and dependency tests.
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 pub(crate) fn namesake_gears() -> impl Iterator<Item = (&'static str, &'static str)> {
     builtin_manifests_ref().iter().flat_map(|kit| {
         kit.gears.iter().filter_map(move |claim| {
