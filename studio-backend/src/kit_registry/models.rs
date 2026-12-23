@@ -193,7 +193,9 @@ impl KitInstaller {
 
     /// Apply `kit`'s overlay at `version` to `org`'s model before the
     /// installation is recorded: a conflict refuses the install and nothing
-    /// is recorded.
+    /// is recorded. A kit this deployment does not run is installed without
+    /// its model ([`running_here`]): the reconcile brings it once the kit is
+    /// switched on.
     pub(super) async fn apply_model(
         &self,
         org: Uuid,
@@ -203,6 +205,9 @@ impl KitInstaller {
         let Some(port) = self.models() else {
             return Ok(());
         };
+        if !crate::composition::kit_available(&kit.slug) {
+            return Ok(());
+        }
         if let KitModel::Overlay(overlay) = self.model_of(org, kit, version).await? {
             port.sync_kit_model(&service_context(org)?, &kit.slug, version, Some(&overlay))
                 .await
@@ -227,6 +232,11 @@ impl KitInstaller {
         let port = self
             .models()
             .ok_or_else(|| Refusal::Internal(anyhow::anyhow!("the domain model is not running")))?;
+        // A switched-off kit's gear does not start, so it should not get
+        // here; if it does, its layer stays out of the model as in `reconcile`.
+        if !crate::composition::kit_available(kit) {
+            return Err(Refusal::KitNotInstalled(kit.to_owned()));
+        }
         let ctx = service_context(org)?;
         let installed = self.installed(&ctx, org).await?;
         let Some(at) = installed.effective.iter().find(|k| k.kit_slug == kit) else {

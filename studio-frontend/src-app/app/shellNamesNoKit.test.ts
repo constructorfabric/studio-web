@@ -22,7 +22,11 @@
  *   shell's own words (a level or a placement);
  * - a kit MFE's GTS namespace (`constructor_studio.releases.`) by its prefix;
  * - a connector provider a kit's driver registers (`registry`, `research`,
- *   read from its crate's `ProviderDriver::provider`): as a model type is.
+ *   `assembly-service`, read from its crate's `ProviderDriver::provider`, a
+ *   literal or a constant followed through `use … as` and `const = path` to
+ *   its literal): as a model type is. A driver whose id is data
+ *   (`self.provider`, the assistant kit's configured gateways) has no id to
+ *   read; one that names an id the test cannot resolve fails the test.
  *
  * Each `file token count` is held to `shellNamesNoKit.allowlist.txt`: a count
  * above the list's fails (a new reference), and so does one below it (a
@@ -233,33 +237,66 @@ function rustSources(dir: string): string[] {
 /** A Rust file without its test module. */
 const withoutTests = (text: string): string => text.split(/#\[cfg\(test\)\]\s*mod /)[0];
 
+/** A Rust file read: its path, and its text without its test module. */
+interface RustFile {
+  file: string;
+  text: string;
+}
+
+const readRust = (dir: string): RustFile[] =>
+  rustSources(dir).map((file) => ({ file, text: withoutTests(fs.readFileSync(file, "utf8")) }));
+
 /**
  * The connector providers kit `kitDir`'s drivers register: what each
- * `ProviderDriver::provider` answers, a literal or a `const NAME: &str` of
- * the kit's crate or the ports'.
+ * `ProviderDriver::provider` answers, a literal or a constant resolved from
+ * the driver's own file: a `const NAME: &str = "…"` there, or a
+ * `const NAME: &str = path::OTHER` / `use path::OTHER as NAME` followed to the
+ * module the path names, in the kit's crate or the ports'. A body that is a
+ * field (`self.provider`) is data and is skipped; one that names a constant
+ * this cannot resolve throws, so a driver never drops out unseen.
  */
 function kitProviders(kitDir: string): string[] {
-  const own = rustSources(path.join(kitDir, "backend", "src")).map((f) => withoutTests(fs.readFileSync(f, "utf8")));
-  const ports = rustSources(path.resolve(FRONTEND, "..", "studio-backend", "crates", "studio-kit-ports", "src")).map((f) =>
-    withoutTests(fs.readFileSync(f, "utf8")),
-  );
-  const constant = (name: string): string | undefined => {
-    const re = new RegExp(`const ${name}: &str = "([a-z0-9_-]+)"`);
-    for (const text of [...own, ...ports]) {
-      const m = re.exec(text);
-      if (m) return m[1];
-    }
-    return undefined;
+  const kitSrc = path.join(kitDir, "backend", "src");
+  const portsSrc = path.resolve(FRONTEND, "..", "studio-backend", "crates", "studio-kit-ports", "src");
+  const own = readRust(kitSrc);
+  const ports = readRust(portsSrc);
+  // The file a module path names: `studio_kit_ports::assembly` or `crate::a::b`.
+  const moduleFile = (path_: string[]): RustFile | undefined => {
+    // `super::` and `self::` from a module at the crate's root, or a bare
+    // module name, are the crate's own modules.
+    const segments = ["super", "self"].includes(path_[0]) || !["studio_kit_ports", "crate"].includes(path_[0]) ? ["crate", ...path_.filter((s) => s !== "super" && s !== "self")] : path_;
+    const [root, ...rest] = segments;
+    const base = root === "studio_kit_ports" ? portsSrc : root === "crate" ? kitSrc : undefined;
+    if (!base) return undefined;
+    const rel = rest.length ? path.join(...rest) : "lib";
+    const files = root === "studio_kit_ports" ? ports : own;
+    return files.find((f) => f.file === `${path.join(base, rel)}.rs` || f.file === path.join(base, rel, "mod.rs"));
+  };
+  const resolve = (name: string, where: RustFile, depth = 0): string | undefined => {
+    if (depth > 4) return undefined;
+    const literal = new RegExp(`const ${name}: &str = "([a-z0-9_-]+)"`).exec(where.text)?.[1];
+    if (literal) return literal;
+    const pathed = new RegExp(`const ${name}: &str = ((?:[a-z_]+::)+)([A-Z][A-Z0-9_]*);`).exec(where.text);
+    const used =
+      new RegExp(`use ((?:[a-z_]+::)+)([A-Z][A-Z0-9_]*) as ${name};`).exec(where.text) ??
+      new RegExp(`use ((?:[a-z_]+::)+)(${name});`).exec(where.text);
+    const via = pathed ?? used;
+    if (!via) return undefined;
+    const target = moduleFile(via[1].split("::").filter(Boolean));
+    return target ? resolve(via[2], target, depth + 1) : undefined;
   };
   const out: string[] = [];
-  for (const text of own) {
-    if (!/ProviderDriver for /.test(text)) continue;
-    for (const m of text.matchAll(/fn provider\(&self\) -> &'static str \{\s*([^}]+?)\s*\}/g)) {
+  for (const file of own) {
+    if (!/ProviderDriver for /.test(file.text)) continue;
+    for (const m of file.text.matchAll(/fn provider\(&self\) -> &'static str \{\s*([^}]+?)\s*\}/g)) {
       const body = m[1];
+      if (/^self\.[a-z_]+$/.test(body)) continue;
       const literal = /^"([a-z0-9_-]+)"$/.exec(body)?.[1];
-      const named = /^(?:[a-z_]+::)*([A-Z][A-Z0-9_]*)$/.exec(body)?.[1];
-      const id = literal ?? (named ? constant(named) : undefined);
-      if (id) out.push(id);
+      const named = /^((?:[a-z_]+::)*)([A-Z][A-Z0-9_]*)$/.exec(body);
+      const module = named?.[1] ? moduleFile(named[1].split("::").filter(Boolean)) : file;
+      const id = literal ?? (named && module ? resolve(named[2], module) : undefined);
+      if (!id) throw new Error(`${path.relative(FRONTEND, file.file)}: a driver's provider \`${body}\` does not resolve to a literal`);
+      out.push(id);
     }
   }
   return out;
@@ -404,6 +441,12 @@ describe("the core's frontend names no kit (ADR-0079)", () => {
     expect(names.get("/space")?.form).toBe("route");
     expect(names.get("constructor_studio.releases.")?.form).toBe("prefix");
     expect(names.get("studio-llm")?.form).toBe("token");
+    // Every kit's connector provider is read, through its constants too.
+    expect(names.get("registry")?.why).toBe("connector provider of kit delivery");
+    expect(names.get("kubernetes")?.why).toBe("connector provider of kit delivery");
+    expect(names.get("research")?.why).toBe("connector provider of kit constructor-research");
+    expect(names.get("assembly-service")?.why).toBe("connector provider of kit project-product");
+    expect(names.get("llm-gateway")?.why).toBe("connector provider of kit assistant");
     // The core's own domains a kit's routes name are not a kit's.
     expect(names.has("studio-tasks")).toBe(false);
     // Literals are read, a kit's token in code but not in a comment, and a

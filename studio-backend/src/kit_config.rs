@@ -27,7 +27,8 @@
 //! entities, in the kits' slug order: the profile seeds the core's types
 //! only. A `$id` seeded twice, by the profile and a kit or by two kits, stops
 //! the load, as types-registry would refuse the second copy. A profile with
-//! no `types-registry` section takes no kit's types.
+//! no `types-registry` section fails to load when a linked kit lists
+//! `types:`: such a profile must carry the section.
 //!
 //! A kit's file is expanded as the profile is (`${VAR}` must be set,
 //! `${VAR:-default}` need not be) and read by the YAML reader the toolkit

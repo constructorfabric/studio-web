@@ -1508,7 +1508,8 @@ describe('createEditorSession', () => {
       h.launch.mockResolvedValue(session('running'));
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
-      expect(told(h.frames[0])).toEqual([]);
+      // No kit talks to the frame: the shell itself posts nothing to it.
+      expect(h.frames[0]?.content.postMessage).not.toHaveBeenCalled();
     });
 
     it('keeps the IDE the launch named, and its capabilities', async () => {

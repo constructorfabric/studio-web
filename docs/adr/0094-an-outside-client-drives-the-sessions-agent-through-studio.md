@@ -185,6 +185,15 @@ local adapter later. The control channel gains the capability
    for longer than the token lives fails its next model call and stops. A later
    wave exchanges it for a credential only `studio-llm-proxy` accepts.
 
+   An outside agent's short-lived token (point 1) never reaches the relay:
+   the model proxy does not accept it, and it stays valid only for the agent
+   routes and the MCP gateway. For an outside agent's turn the backend
+   exchanges it, on the server, for a model credential of the same person
+   that only `studio-llm-proxy` accepts, as short-lived and revocable, and
+   registers that with the relay. Until that exchange exists, a session
+   takes no turn from an outside agent: it is refused, not run on another
+   credential.
+
 ### D5. Who may drive which agent
 
 In order: the project's live session the caller may have (`get`, `is_for`,
@@ -278,13 +287,19 @@ OpenCode's Glasshouse boundary, guard, model filter and egress, and returns
 its answer and steps unfiltered. In a session with the boundary the tool runs
 only when both hold:
 
-1. the turn goes to the OpenCode agent through the host of D3, or to Codex
-   forced to `read-only`;
+1. the turn runs under the Glasshouse boundary and its model filter: through
+   the OpenCode agent and the host of D3, or through Codex only when Codex
+   itself runs under the same boundary, guard and model filter (its model
+   input filtered as OpenCode's is). `read-only` alone does not qualify: it
+   limits writes to the workspace, not what reaches the model;
 2. the answer leaves through the `answers` filter of D6: exact workspace code
-   withheld, each step one line, no diffs and no command output.
+   withheld, each step one line, no diffs and no command output. This filter
+   protects what the client receives; it does not stand in for point 1.
 
-Until both hold, the tool is refused there, not degraded. Studio without the
-boundary keeps ADR-0082's behaviour.
+Until both hold, the turn is refused there, not degraded, and the refusal
+covers both doors: the `ide_agent_ask` tool and the agent-runs REST route it
+calls (`/studio-theia/v1/agent-runs`), which a caller can reach directly.
+Studio without the boundary keeps ADR-0082's behaviour.
 
 ### D10. What Construct Browser changes
 
@@ -340,6 +355,8 @@ Not Studio's to make, listed so the two sides agree (design §8):
   demonstrations.
 - Bad: the turn's model credential is the person's full Studio token inside a
   shared session, as for ADR-0082 and the IDE's chat, until the exchange wave.
+  An outside agent's turn waits for that exchange (D4 point 3): its token is
+  never registered with the relay.
 
 ### Confirmation
 
@@ -406,12 +423,14 @@ process (ADR-0077) later without changing the contract.
 2. The door, server-side: host, ACP driver for OpenCode, routes, stream,
    checks, audit, policy (Construct's class off), MCP tools at `answers`, the
    short-lived token for outside agents and `session.agent`; `ide_agent_ask`
-   refused under the boundary until it runs through the host and the filter.
+   and the agent-runs REST route it calls refused under the boundary until
+   the turn runs under the boundary and its model filter (D9).
 3. Construct's chat at `full` behind the check of today.
 4. Device trust on the agent routes for Construct Browser; Glasshouse's policy
    to `device: required` for Construct's class. MCP and A2A clients are not
    part of it (D4).
-5. The model credential exchanged; presence and limits tuned.
+5. The model credential exchanged; outside agents' turns enabled on it (D4);
+   presence and limits tuned.
 6. Codex and Claude Code through ACP adapters; a local ACP adapter for editors;
    the A2A adapter of D9.
 

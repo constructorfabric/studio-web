@@ -121,7 +121,7 @@ impl Catalog<'_> {
             .request(method, format!("{base}/{path}"))
             .header("X-Auth-Token", self.token.clone());
         if kind == "compute" {
-            req = req.header("OpenStack-API-Version", "compute 2.61");
+            req = req.header("OpenStack-API-Version", compute_microversion(body.as_ref()));
         }
         if let Some(value) = body {
             req = req.json(&value);
@@ -195,6 +195,21 @@ impl Catalog<'_> {
 
 /// The root disk: a volume Nova makes from the image and deletes with the
 /// server, since a flavor may have no local disk. Always boot index 0.
+/// The compute microversion a request asks for: 2.61, or 2.67 where a block
+/// device mapping names a volume type (`volume_type` in
+/// `block_device_mapping_v2` came with 2.67; 2.61 rejects it as an unknown
+/// property).
+fn compute_microversion(body: Option<&Value>) -> &'static str {
+    let typed = body
+        .and_then(|b| b["server"]["block_device_mapping_v2"].as_array())
+        .is_some_and(|mapping| mapping.iter().any(|m| m.get("volume_type").is_some()));
+    if typed {
+        "compute 2.67"
+    } else {
+        "compute 2.61"
+    }
+}
+
 fn root_volume(image: Uuid, gib: u32, volume_type: Option<&str>) -> Value {
     let mut root = json!({"uuid":image,"source_type":"image","destination_type":"volume",
         "boot_index":0,"volume_size":gib,"delete_on_termination":true});
@@ -460,7 +475,7 @@ fn metadata_and_broad_ingress_are_rejected() {
 
 #[tokio::test]
 async fn nova_uses_verified_image_and_releases_only_the_private_port() {
-    let (local, requests) = crate::fake::server().await;
+    let (local, requests, versions) = crate::fake::server_with_versions().await;
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
@@ -507,6 +522,19 @@ async fn nova_uses_verified_image_and_releases_only_the_private_port() {
         .unwrap()
         .2;
     assert_eq!(workspace["volume"]["volume_type"], "standard");
+    // A typed root volume needs compute 2.67; other compute calls keep 2.61.
+    let versions = versions.lock().unwrap();
+    let created = versions
+        .iter()
+        .find(|v| v.0 == Method::POST && v.1 == "/v2.1/servers")
+        .unwrap();
+    assert_eq!(created.2, "compute 2.67");
+    assert!(
+        versions
+            .iter()
+            .filter(|v| v.0 == Method::DELETE)
+            .all(|v| v.2 == "compute 2.61")
+    );
     // Reached on the port's fixed address through the backend: no floating IP.
     assert!(seen.iter().all(|r| !r.1.contains("floatingip")));
     let deleted: Vec<_> = seen
@@ -586,7 +614,7 @@ async fn mismatched_linux_or_windows_pin_stops_before_provisioning() {
 
 #[tokio::test]
 async fn a_pooled_server_boots_from_its_root_volume_alone() {
-    let (local, requests) = crate::fake::server().await;
+    let (local, requests, versions) = crate::fake::server_with_versions().await;
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
@@ -617,8 +645,52 @@ async fn a_pooled_server_boots_from_its_root_volume_alone() {
         json!([{"uuid":Uuid::from_u128(4),"source_type":"image","destination_type":"volume",
             "boot_index":0,"volume_size":60,"delete_on_termination":true}])
     );
+    // No volume type named: the server is created at compute 2.61.
+    assert!(
+        versions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|v| v.0 == Method::POST && v.1 == "/v2.1/servers" && v.2 == "compute 2.61")
+    );
     assert!(
         seen.iter()
             .all(|r| r.1 != "/volumes" && !r.1.contains("floatingip"))
+    );
+}
+
+/// A pooled server with a named volume type asks for compute 2.67 too.
+#[tokio::test]
+async fn a_typed_pooled_server_asks_for_the_microversion_that_takes_the_type() {
+    let (local, _, versions) = crate::fake::server_with_versions().await;
+    let mut settings = crate::fake::settings();
+    settings.provider = Provider::OpenStack {
+        auth_url: "https://keystone.example.com".into(),
+        project: Uuid::from_u128(1),
+        network: Uuid::from_u128(2),
+        security_group: Uuid::from_u128(3),
+        image: Uuid::from_u128(4),
+        sha512: "a".repeat(128),
+        boot_gib: 60,
+        volume_type: Some("lowlatency".into()),
+    };
+    let mut size = settings.sizes["standard"].clone();
+    size.flavor = Some("standard".into());
+    let api = CloudApi {
+        settings,
+        http: client().build().unwrap(),
+        credential: Default::default(),
+        local: Some(local),
+    };
+    let mut spec = crate::fake::launch();
+    spec.labels
+        .insert("cf.studio.pool".into(), "standard".into());
+    api.create(&spec, &size, Uuid::from_u128(6)).await.unwrap();
+    assert!(
+        versions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|v| v.0 == Method::POST && v.1 == "/v2.1/servers" && v.2 == "compute 2.67")
     );
 }

@@ -834,8 +834,9 @@ Taken on 2026-12-21; each D item above shows what it became.
      the tenant types its gears read. `kit_config.rs` adds them after the
      profile's own in types-registry's `config.entities`, in the kits' slug
      order, instead of a kit's section replacing the list. A `$id` seeded
-     twice, by the profile and a kit or by two kits, stops the load; a
-     profile with no `types-registry` section takes no kit's types.
+     twice, by the profile and a kit or by two kits, stops the load, and
+     so does a profile with no `types-registry` section when a linked kit
+     lists `types:`: such a profile must carry the section.
    - Nine documents moved, unchanged, from `dev`, `docker`, `k8s`, `oidc`
      and `postgres` (`stand-product` had none of them): the Delivery kit's
      `environment.list`, `.bindings` and `.deployments`; the Product kit's

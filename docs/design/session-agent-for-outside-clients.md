@@ -510,7 +510,10 @@ Three hops, three credentials; none reused across hops.
      26.4+). The chat's calls are not a browser's, so they carry the same proof
      the page's requests do. Until it lands, the agent routes ask the check the
      IDE proxy asks today (`check_device`, the `Construct/<version>` token).
-   - **MCP**: the token the MCP server already holds for its caller.
+   - **MCP and A2A** (an outside agent on the person's computer): the
+     short-lived token of ADR-0094 D4, valid only for the agent routes and the
+     MCP gateway, about 15 minutes, revocable, with no refresh token on the
+     computer. Never the person's full Studio token, and no device proof.
 2. **Studio → session: the session's control token** (ADR-0022, ADR-0080 §4),
    which the backend already holds. Never the person's token as a door key.
 3. **Session → model: the person's credential, per call.** As ADR-0082 and the
@@ -677,6 +680,16 @@ it claims ADR-0082's.
 | `ide_agent_stop` | stops a run | yes |
 
 MCP clients get the `answers` level unless the organization says otherwise.
+
+Under the Glasshouse boundary, `ide_agent_ask` and the agent-runs REST route
+it calls are refused until the turn runs under the boundary and its model
+filter: through the OpenCode agent and the host, or through Codex only when
+Codex runs under the same boundary, guard and model filter (ADR-0094 D9).
+Codex's `read-only` limits writes, not what reaches the model, and the
+`answers` filter protects what the client receives, not the model's input:
+neither qualifies on its own. An outside agent's turn also waits for the
+model credential exchange (ADR-0094 D4): its short-lived token never reaches
+the relay.
 The tools keep their own shapes, so a change of driver or of OpenCode changes
 the IDE node's code, not the tools.
 
@@ -764,8 +777,11 @@ Listed apart, for Construct's own repository.
    and is answered before wave 3.
 2. **The door, server-side.** The agent host with the ACP driver for OpenCode;
    the routes, the stream, the checks, the audit, the policy with Construct's
-   class off; the MCP tools at `answers`. Proven with MCP and `curl`, no client
-   change.
+   class off; the MCP tools at `answers`; the short-lived token for outside
+   agents (ADR-0094 D4: agent routes and the MCP gateway only, about 15
+   minutes, revocable, no refresh token); `ide_agent_ask` and the agent-runs
+   route refused under the boundary until the turn runs under it and its
+   model filter. Proven with MCP and `curl`, no client change.
 3. **Construct's chat.** The harness of [§8](#8-changes-in-construct-browser),
    the `construct-browser` client, content level `full` behind the check of
    today.

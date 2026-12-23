@@ -16,10 +16,11 @@
 #
 #   UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
 
-src-app/mfe_packages/admin-mfe/src/model/connections.ts registry                 2  # C: a connection's category (studio_kit_ports::connectors::ConnectorCategory::Registry), not the delivery kit's provider
-src-app/mfe_packages/connections-mfe/src/model/connection.ts llm-gateway         1  # C: a brand glyph keyed by provider id, open on purpose (an unknown provider draws the plug); the next step is the driver saying its icon
+src-app/mfe_packages/admin-mfe/src/model/connections.ts registry                   2  # C: a connection's category (studio_kit_ports::connectors::ConnectorCategory::Registry), not the delivery kit's provider
+src-app/mfe_packages/connections-mfe/src/model/connection.ts llm-gateway           1  # B: a brand glyph keyed by provider id (an unknown provider draws the plug); goes when the driver declares its own icon
 src-app/mfe_packages/kits-mfe/src/api/KitsApiService.ts model                      1  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts delivery                  1  # C: the kit library's section `delivery`, a value of kit.json's `category`, not the delivery kit
+src-app/mfe_packages/kits-mfe/src/model/kitCategories.ts research                1  # C: the kit library's section `research`, a value of kit.json's `category`, not the Constructor Research provider
 src-app/mfe_packages/kits-mfe/src/model/kitPage.ts model                           4  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/kits-mfe/src/screens/home/KitDetailView.tsx model             2  # C: a kit manifest's own section, not the assistant's type
 src-app/mfe_packages/organization-mfe/src/overview/model.ts repositories           1  # C: the plural in a sentence ("3 repositories cannot sync"), not the kit's screen
