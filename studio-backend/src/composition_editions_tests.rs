@@ -102,7 +102,13 @@ fn the_guarantees_are_read_and_absent_is_none() {
     assert_eq!(m.guarantees, ["audit"]);
     let m = read(json!({ "edition": "glasshouse", "kits": {} })).unwrap();
     assert!(m.guarantees.is_empty());
-    assert_eq!(GUARANTEES, [studio_kit_ports::audit::GUARANTEE]);
+    assert_eq!(
+        GUARANTEES,
+        [
+            studio_kit_ports::audit::GUARANTEE,
+            studio_kit_ports::model_guard::GUARANTEE
+        ]
+    );
 }
 
 /// Studio guarantees nothing; the deployment's answer follows its edition's

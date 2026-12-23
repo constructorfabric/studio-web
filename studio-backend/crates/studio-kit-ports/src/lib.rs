@@ -301,6 +301,7 @@ pub mod merge_policy;
 pub mod metering;
 pub mod metrics;
 pub mod model;
+pub mod model_guard;
 pub mod models;
 pub mod oauth;
 pub mod objects;

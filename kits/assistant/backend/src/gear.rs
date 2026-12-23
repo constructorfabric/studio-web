@@ -155,6 +155,9 @@ impl Gear for LlmProxyGear {
             // What every call cost goes to studio-usage, resolved per call:
             // an assembly without it simply records nothing.
             usage: Usage::new(ctx.client_hub()),
+            // The model request hook (#1223): the guard a kit registers,
+            // asked per request; none where the edition does not require one.
+            guard: crate::guard::Guard::new(ctx.client_hub()),
         });
         // Studio's one way out to a provider (ADR-0039): other gears reach one
         // through this client, with a key they hand it.

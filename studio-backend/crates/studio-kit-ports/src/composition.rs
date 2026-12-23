@@ -142,7 +142,7 @@ pub struct Composition {
     /// deployment.
     pub kit_on: fn(&str) -> bool,
     /// Whether the deployment's edition guarantees `word` (its file's
-    /// `guarantees`, ADR-0092 D2): `audit` so far.
+    /// `guarantees`, ADR-0092 D2): `audit`, and `model-guard` (#1223).
     pub guaranteed: fn(&str) -> bool,
 }
 
