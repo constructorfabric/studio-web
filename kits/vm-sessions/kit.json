@@ -10,6 +10,14 @@
   "levels": [
     "project"
   ],
+  "permissions": {
+    "reads": [
+      "GET /studio-kits/v1/session-settings"
+    ],
+    "writes": [
+      "PUT /studio-kits/v1/session-settings"
+    ]
+  },
   "gears": [
     {
       "gear": "studio-session",
@@ -27,6 +35,9 @@
         "ide_session_settings_set",
         "ide_session_pools",
         "ide_session_pool_set"
+      ],
+      "routes": [
+        "PUT /studio-kits/v1/session-settings"
       ]
     }
   ],
