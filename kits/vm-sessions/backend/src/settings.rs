@@ -40,12 +40,28 @@ pub enum Provider {
         security_group: Uuid,
         image: Uuid,
         sha512: String,
+        /// The root volume Nova creates from the image for each server, in GiB:
+        /// a flavor may have no local disk, so a server always boots from a
+        /// volume, deleted with the server.
+        #[serde(default = "default_boot_gib")]
+        boot_gib: u32,
+        /// The Cinder volume type of the root and workspace volumes. Unset, the
+        /// cloud's default type is used, which a project may have no quota for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        volume_type: Option<String>,
     },
     KubeVirt {
         namespace: String,
         storage_class: String,
         image: String,
     },
+}
+
+/// The root volume's size when the settings name none.
+pub const DEFAULT_BOOT_GIB: u32 = 40;
+
+fn default_boot_gib() -> u32 {
+    DEFAULT_BOOT_GIB
 }
 
 fn dns(s: &str) -> bool {
@@ -82,6 +98,8 @@ impl Settings {
                 security_group,
                 image,
                 sha512,
+                boot_gib,
+                volume_type,
             } => {
                 let url = reqwest::Url::parse(auth_url)?;
                 ensure!(
@@ -100,6 +118,16 @@ impl Settings {
                     "missing cloud identifier"
                 );
                 ensure!(digest(sha512, 128), "Glance requires a SHA-512 checksum");
+                ensure!(
+                    (10..=2048).contains(boot_gib),
+                    "root volume size must be 10 to 2048 GiB"
+                );
+                ensure!(
+                    volume_type
+                        .as_deref()
+                        .is_none_or(|t| !t.trim().is_empty() && t.len() <= 255 && t.trim() == t),
+                    "invalid volume type"
+                );
             }
             Provider::KubeVirt {
                 namespace,
@@ -228,5 +256,57 @@ fn container_disk_pins_are_required_for_both_guest_systems() {
         settings.sizes.get_mut("standard").unwrap().windows_image = Some(invalid);
         assert!(settings.validate().is_err());
         settings.sizes.get_mut("standard").unwrap().windows_image = None;
+    }
+}
+
+#[test]
+fn a_cloud_root_volume_has_a_size_and_an_optional_type() {
+    let cloud = |extra: serde_json::Value| -> Settings {
+        let mut provider = serde_json::json!({"driver": "openstack",
+            "auth_url": "https://keystone.example.com/v3",
+            "project": Uuid::from_u128(1), "network": Uuid::from_u128(2),
+            "security_group": Uuid::from_u128(3), "image": Uuid::from_u128(4),
+            "sha512": "a".repeat(128)});
+        provider
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(serde_json::json!({
+            "backend_ip": "10.0.0.1", "default_size": "standard", "workspace_gib": 20,
+            "gpu_organizations": [],
+            "sizes": {"standard": {"vcpus": 4, "memory_gib": 8, "gpus": 0, "warm": 0, "flavor": "m1"}},
+            "provider": provider
+        }))
+        .unwrap()
+    };
+    let plain = cloud(serde_json::json!({}));
+    plain.validate().unwrap();
+    let Provider::OpenStack {
+        boot_gib,
+        volume_type,
+        ..
+    } = &plain.provider
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (*boot_gib, volume_type.as_deref()),
+        (DEFAULT_BOOT_GIB, None)
+    );
+    assert!(
+        serde_json::to_value(&plain).unwrap()["provider"]
+            .get("volume_type")
+            .is_none()
+    );
+    cloud(serde_json::json!({"boot_gib": 60, "volume_type": "standard"}))
+        .validate()
+        .unwrap();
+    for bad in [
+        serde_json::json!({"boot_gib": 0}),
+        serde_json::json!({"boot_gib": 4096}),
+        serde_json::json!({"volume_type": ""}),
+        serde_json::json!({"volume_type": " standard"}),
+    ] {
+        assert!(cloud(bad).validate().is_err());
     }
 }

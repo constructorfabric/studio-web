@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:file-code",
   "name": "IDE",
-  "description": "A project's IDE in the browser (space-mfe), and a file handed to the desktop app where the project is open there.",
+  "description": "Open a project in an IDE in the browser, or hand a file to the desktop app where the project is open there; agents can ask the coding agent in the project's live session. An IDE tab in each project. Needs no other kit.",
   "publisher": "Constructor Fabric",
   "category": "studio",
   "levels": [

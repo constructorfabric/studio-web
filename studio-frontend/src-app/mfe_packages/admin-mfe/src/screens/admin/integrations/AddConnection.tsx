@@ -158,9 +158,9 @@ export function AddConnection({
           const group = offered.filter(
             (p) => p.category === key && (!q || `${p.display_name} ${p.provider} ${title}`.toLowerCase().includes(q))
           );
-          // Research's tile stays in sight while this Studio cannot offer it yet (ADR-0049 §1).
-          const researchPending = key === 'compute' && !providers.some((p) => p.provider === 'research') && !q;
-          if (group.length === 0 && !researchPending) return null;
+          // A section shows the providers this deployment offers: a kit's
+          // provider comes with its kit (ADR-0079), and an empty section goes.
+          if (group.length === 0) return null;
           return (
             <section key={key} className={own.group} data-provider-group={key}>
               <h4>{title}</h4>
@@ -184,19 +184,7 @@ export function AddConnection({
                     <span>{p.display_name}</span>
                   </button>
                 ))}
-                {researchPending && (
-                  <button type="button" className={own.tile} disabled title={t('int_research_pending_title')} data-research-pending>
-                    <LogoSlot>
-                      <ConnectorLogo provider="research" label="Constructor Research" />
-                    </LogoSlot>
-                    <span className={own.stack}>
-                      <span>Constructor Research</span>
-                      <span className={styles.sub}>{t('int_research_pending')}</span>
-                    </span>
-                  </button>
-                )}
               </div>
-              {researchPending && <p className={own.hint}>{t('int_research_pending_why')}</p>}
             </section>
           );
         })}

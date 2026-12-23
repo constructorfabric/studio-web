@@ -1,4 +1,4 @@
-# The delivery (Builds, releases & environments) kit's gears in Studio's `dev` profile
+# The delivery (Delivery) kit's gears in Studio's `dev` profile
 # (studio-backend/config/dev.yaml), which names no kit. The kit's crate
 # registers this file (studio_kit_ports::kit_config!), and the backend lays
 # the profile, its APP__ variables and any --overlay over it, in that order
@@ -18,3 +18,40 @@ gears:
         min_conns: 0
         acquire_timeout: "10s"
         idle_timeout: "5m"
+
+# The tenant types the kit's gears read, seeded in types-registry after the
+# profile's own (`types:`, wave 10 of docs/design/core-names-no-kit.md): the
+# profile seeds the core's types only.
+types:
+  - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.list.v1~"
+    # An organization's deployment environments (ADR-0043): cluster
+    # connection, registry, namespace pattern, protection. Written only by
+    # studio-environments (the PDP refuses anybody else's write), on the
+    # organization; not inherited, the gear reads the organization's own row.
+    "$schema": "http://json-schema.org/draft-07/schema#"
+    description: "Studio deployment environments of an organization (free-form until gears issue #4)"
+    type: "object"
+    allOf:
+      - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+    x-gts-traits:
+      inheritance_policy: "override_only"
+  - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.bindings.v1~"
+    # A project's product profiles bound to its organization's environments.
+    "$schema": "http://json-schema.org/draft-07/schema#"
+    description: "Studio profile-to-environment bindings of a project (free-form until gears issue #4)"
+    type: "object"
+    allOf:
+      - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+    x-gts-traits:
+      inheritance_policy: "override_only"
+  - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.deployments.v1~"
+    # What runs where: an organization's deployment records. Written only by
+    # studio-environments, so a record cannot be forged through the generic
+    # metadata route.
+    "$schema": "http://json-schema.org/draft-07/schema#"
+    description: "Studio deployment records of an organization (free-form until gears issue #4)"
+    type: "object"
+    allOf:
+      - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+    x-gts-traits:
+      inheritance_policy: "override_only"

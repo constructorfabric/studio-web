@@ -140,7 +140,10 @@ boundary's model filter (`log`, `replace`, `off`) and writes
 The installation's policy reaches the session as `STUDIO_IDE_BOUNDARY`
 (`deploy/helm/editions/glasshouse.yaml`, `backend.sessions.boundary`: on and
 locked, so a member cannot turn it off, no terminal, `shellAllow`, `protectedPaths` that include
-`opencode.json`, `.opencode/*` and `.claude/*`). When it is on, the relay adds
+`opencode.json`, `.opencode/*`, `.claude/*`, the IDE's workspace settings
+(`.theia/*`, `.vscode/*`, `*.theia-workspace`, `*.code-workspace`) and the
+agents' instruction files (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`,
+`CLAUDE.local.md`, `.cf-studio/*`, `.prompts/*`)). When it is on, the relay adds
 `boundaryOpenCodeConfig` (`theia/studio/src/common/glasshouse-boundary.ts`) to
 the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
 
@@ -212,7 +215,7 @@ ADR-0082 (proposed, a proof of concept) is the path this design extends:
   caller's token and subject id.
 - Rights: `session.open` to ask, `document.edit` as well for
   `workspace-write`, through studio-user's `OrgAuthority::may_use`; 30 asks an
-  hour per person (`gears.studio-mcp.config.ide_agent_asks_per_hour`).
+  hour per person (`gears.studio-mcp.config.tool_calls_per_hour.ide_agent_ask`).
 - Audit: `ide_agent.asked`, noted, with the sandbox, the thread and the
   prompt's length, never the prompt (`rest.rs`).
 - ADR-0082 rejected "a port on the session" as a second door past the
@@ -507,7 +510,10 @@ Three hops, three credentials; none reused across hops.
      26.4+). The chat's calls are not a browser's, so they carry the same proof
      the page's requests do. Until it lands, the agent routes ask the check the
      IDE proxy asks today (`check_device`, the `Construct/<version>` token).
-   - **MCP**: the token the MCP server already holds for its caller.
+   - **MCP and A2A** (an outside agent on the person's computer): the
+     short-lived token of ADR-0094 D4, valid only for the agent routes and the
+     MCP gateway, about 15 minutes, revocable, with no refresh token on the
+     computer. Never the person's full Studio token, and no device proof.
 2. **Studio → session: the session's control token** (ADR-0022, ADR-0080 §4),
    which the backend already holds. Never the person's token as a door key.
 3. **Session → model: the person's credential, per call.** As ADR-0082 and the
@@ -547,7 +553,7 @@ Checked by the backend on every call, in this order:
    off, whether a trusted device is needed, the content level.
 6. **The device** ([§6.3](#63-credentials)).
 7. **Limits**: ADR-0082's per-person rate for MCP asks
-   (`ide_agent_asks_per_hour`), at most `agent_runs_per_session` running turns
+   (`tool_calls_per_hour.ide_agent_ask`), at most `agent_runs_per_session` running turns
    (4 by default; ADR-0082 had 2 for Codex), one running turn per conversation
    (OpenCode's own rule), at most `agent_streams_per_person` open event
    streams (4).
@@ -584,8 +590,10 @@ client class:
 
 Glasshouse's defaults: `full` for Construct Browser on a trusted device (its
 chat is held to the Glasshouse page's restrictions, [§8](#8-changes-in-construct-browser));
-`answers` for MCP and other clients; `off` for any client while the device
-check fails. The level is applied in the host, next to the data, so what is
+`off` for Construct while its device check fails. The device check is
+Construct's only: MCP, A2A and other clients are checked by their short-lived
+token and the person's rights (ADR-0094 D4) and get `answers` at most, a
+ceiling in the host's code that no policy raises. The level is applied in the host, next to the data, so what is
 withheld never leaves the Pod. The guard adds one sentence to the system
 context of a remote conversation: that it is shown outside the session and
 long quotations of the workspace's code are withheld. Replacement is best
@@ -672,6 +680,16 @@ it claims ADR-0082's.
 | `ide_agent_stop` | stops a run | yes |
 
 MCP clients get the `answers` level unless the organization says otherwise.
+
+Under the Glasshouse boundary, `ide_agent_ask` and the agent-runs REST route
+it calls are refused until the turn runs under the boundary and its model
+filter: through the OpenCode agent and the host, or through Codex only when
+Codex runs under the same boundary, guard and model filter (ADR-0094 D9).
+Codex's `read-only` limits writes, not what reaches the model, and the
+`answers` filter protects what the client receives, not the model's input:
+neither qualifies on its own. An outside agent's turn also waits for the
+model credential exchange (ADR-0094 D4): its short-lived token never reaches
+the relay.
 The tools keep their own shapes, so a change of driver or of OpenCode changes
 the IDE node's code, not the tools.
 
@@ -759,13 +777,18 @@ Listed apart, for Construct's own repository.
    and is answered before wave 3.
 2. **The door, server-side.** The agent host with the ACP driver for OpenCode;
    the routes, the stream, the checks, the audit, the policy with Construct's
-   class off; the MCP tools at `answers`. Proven with MCP and `curl`, no client
-   change.
+   class off; the MCP tools at `answers`; the short-lived token for outside
+   agents (ADR-0094 D4: agent routes and the MCP gateway only, about 15
+   minutes, revocable, no refresh token); `ide_agent_ask` and the agent-runs
+   route refused under the boundary until the turn runs under it and its
+   model filter. Proven with MCP and `curl`, no client change.
 3. **Construct's chat.** The harness of [§8](#8-changes-in-construct-browser),
    the `construct-browser` client, content level `full` behind the check of
    today.
 4. **Device trust.** The proof on the agent routes once the companion decision
-   lands; Glasshouse's policy switches to `device: required`.
+   lands, for Construct Browser; Glasshouse's policy switches to
+   `device: required` for Construct's class. MCP and A2A clients are not part
+   of it (ADR-0094 D4).
 5. **The model credential exchanged** for one only `studio-llm-proxy`
    accepts; presence and limits tuned from what waves 2 and 3 measured.
 6. **More agents and clients.** Codex and Claude Code through their ACP
@@ -803,10 +826,11 @@ Listed apart, for Construct's own repository.
    without activity (30 min proposed)?
 5. **Does a turn go on after its client leaves** (proposed: yes, until its
    credential lapses or 60 min)?
-6. **MCP in Glasshouse:** on with `answers`, or off until device trust covers
-   MCP clients too?
-7. **The new privilege `session.agent`:** worth having, or is `session.open`
-   enough?
+6. ~~**MCP in Glasshouse:** on with `answers`, or off until device trust covers
+   MCP clients too?~~ Decided 2026-12-23: on, `answers` at most, short-lived
+   token and the person's rights; the device check is Construct's only.
+7. ~~**The new privilege `session.agent`:** worth having, or is `session.open`
+   enough?~~ Decided 2026-12-23: added.
 8. **Where Construct runs the turn** (main process proposed, [§8](#8-changes-in-construct-browser)
    item 3): Construct's owner decides.
 9. **ADR-0082's Codex path:** fold it into the host as one more driver (proposed),

@@ -53,6 +53,26 @@ pub struct Instruction {
 
 inventory::collect!(Instruction);
 
+/// How many calls of one tool one person may make in an hour, registered by
+/// the gear that serves the tool, beside its [`ToolSet`]: a guard against an
+/// agent calling in a loop (ADR-0079 §4). The tool counts a call with
+/// [`Api::take`]; studio-mcp builds its [`Limits`] from every registration,
+/// and the deployment may set another number per tool. studio-mcp names no
+/// tool.
+pub struct ToolLimit {
+    /// The tool's name, as its [`Tool::name`] and its [`Api::take`] say it.
+    pub tool: &'static str,
+    /// Calls one person may make in an hour; `0` for no limit.
+    pub per_hour: u32,
+}
+
+inventory::collect!(ToolLimit);
+
+/// Every tool's limit the linked gears register.
+pub fn tool_limits() -> impl Iterator<Item = &'static ToolLimit> {
+    inventory::iter::<ToolLimit>.into_iter()
+}
+
 /// One tool an agent can call. The gear that owns the routes it uses declares
 /// it, next to them (`<gear>/mcp.rs`), and registers it as part of its
 /// [`ToolSet`]; `studio-mcp` only collects them.

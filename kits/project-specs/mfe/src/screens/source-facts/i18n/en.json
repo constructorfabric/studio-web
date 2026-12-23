@@ -1,0 +1,16 @@
+{
+  "menu_open_specs": "Open specs from this source",
+  "col_specs": "Specs",
+  "footer_specs_one": "{count} spec from sources",
+  "footer_specs_many": "{count} specs from sources",
+  "uploads_name": "Uploaded files",
+  "uploads_note": "Files added to this project",
+  "menu_open_uploads": "Open uploaded documents",
+  "cell_specs_one": "{count} spec",
+  "cell_specs_many": "{count} specs",
+  "cell_doc_files_one": "{count} doc file",
+  "cell_doc_files_many": "{count} doc files",
+  "cell_history_one": "{count} history",
+  "cell_history_many": "{count} history",
+  "footer_specs_unknown": "— specs from sources"
+}

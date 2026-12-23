@@ -224,6 +224,9 @@
 //!   and the rule of what path could hold a document
 //!   ([`documents::is_prose_path`]); the type a document type is
 //!   ([`documents::DOCUMENT_TYPE`]);
+//! - [`previews`]: the screen-previews port -- the pictures a kit's gear
+//!   keeps of micro-frontend screens ([`previews::ScreenPreviews`]), read by
+//!   the core's kit library;
 //! - [`references`]: the one resolver of references (ADR-0047 §3)
 //!   ([`references::find`]);
 //! - [`repository_events`]: the repository-event port -- the run a kit
@@ -240,10 +243,12 @@
 //!   its own places;
 //! - [`signals`]: the work-signals port -- where people work on a project,
 //!   as a kit's gear knows it ([`signals::WorkSignals`]): the open pull
-//!   requests and what happened, read by the core's People;
+//!   requests and what happened, read by the core's People, and what it
+//!   counts of the members' work ([`signals::PeopleFigures`]);
 //! - [`sources`]: a project's repositories as its configuration lists them
 //!   ([`sources::ProjectSource`], [`sources::parse`]) and what resolves their
-//!   connections ([`sources::SourceConnections`]);
+//!   connections ([`sources::SourceConnections`]), and what a kit's gear
+//!   does when a person changed them ([`sources::SourcesChanged`]);
 //! - [`synced`]: who is told that a repository's sync has finished
 //!   ([`synced::RepositorySynced`], [`synced::notify`]);
 //! - [`status`]: the project status port -- a kit's facts about a project's
@@ -305,6 +310,7 @@ pub mod org;
 pub mod overview;
 pub mod pagination;
 pub mod path;
+pub mod previews;
 pub mod product;
 pub mod project;
 pub mod pull;

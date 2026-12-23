@@ -8,7 +8,7 @@ package keeps its name, remote and GTS ids (`docs/design/studio-kits.md`
 shell SDK's helpers.
 
 Project › Releases (ADR-0056 §4), carried over from the prototype's
-`releases-tab.tsx` (ADR-0069 §5). The built-in kit `delivery` (Builds, releases & environments, ADR-0071 step 5)
+`releases-tab.tsx` (ADR-0069 §5). The built-in kit `delivery` (Delivery, ADR-0071 step 5)
 (ADR-0068 §7) and, until a platform administrator removes it, a base kit
 (ADR-0069 §4).
 
@@ -26,6 +26,10 @@ Project › Releases (ADR-0056 §4), carried over from the prototype's
 - `src/screens/releases/` — the screen: `ReleasesScreen.tsx` (header, the
   Build / Deploy / History steps), `Ladder.tsx`, `DeployActions.tsx`,
   `Builds.tsx`, `Bindings.tsx`, `History.tsx`.
+
+- `src/settingsBuild.tsx` — Project › Settings' build section (the shell's
+  `project.settings.build` slot): where the project builds, the organization's
+  default or its own choice, the plan's part count and the way to Build.
 
 What the prototype had here and this kit does not yet is listed in
 `docs/parity.md` (row "Releases").

@@ -4,11 +4,20 @@
   "version": "0.1.0",
   "icon": "lucide:monitor",
   "name": "Virtual machines",
-  "description": "Open, inspect and stop an individual project's IDE session.",
+  "description": "IDE sessions that run in a virtual machine, on OpenStack or KubeVirt, instead of a container: Docker inside the session, stronger isolation for untrusted code, more resources, and GPUs where the platform has them. Agents open, inspect and stop a project's session and see the sizes it may use; a platform administrator sets the provider, sizes, GPU access and standby machines on the platform's Virtual machines screen. Needs an OpenStack project or a cluster with KubeVirt.",
+  "category": "platform",
   "publisher": "Constructor Fabric",
   "levels": [
     "project"
   ],
+  "permissions": {
+    "reads": [
+      "GET /studio-kits/v1/session-settings"
+    ],
+    "writes": [
+      "PUT /studio-kits/v1/session-settings"
+    ]
+  },
   "gears": [
     {
       "gear": "studio-session",
@@ -26,6 +35,9 @@
         "ide_session_settings_set",
         "ide_session_pools",
         "ide_session_pool_set"
+      ],
+      "routes": [
+        "PUT /studio-kits/v1/session-settings"
       ]
     }
   ],

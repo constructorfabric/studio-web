@@ -1,14 +1,12 @@
 //! The form each driver says a connection is made with: what `GET /providers`
 //! hands a client so it draws the form with no code per provider.
 
-use super::assembly_service::AssemblyServiceDriver;
 use std::sync::Arc;
 
 use super::driver::{ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverIdentity};
 use super::driver::{FieldKind, FormField, Holder};
 use super::github::GitHubDriver;
 use super::plugin::KitDriver;
-use super::registry::RegistryDriver;
 use super::rest::FormFieldDto;
 use super::slack::SlackWebhookDriver;
 
@@ -135,34 +133,6 @@ fn a_kit_s_pasted_driver_keeps_the_core_s_defaults() {
         .sign_in_url("s", &super::oauth::Pkce::new(), None)
         .unwrap_err();
     assert!(err.to_string().contains("is not signed in to"), "{err}");
-}
-
-/// Only the organization holds a registry (a cluster's form is the delivery
-/// kit's driver's: `environments::cluster_driver`).
-#[test]
-fn a_registry_is_the_organizations() {
-    assert_eq!(RegistryDriver::new(http()).holder(), Holder::Organization);
-}
-
-/// An assembly service: the strategy, a required address (there is no
-/// default) and the secret; only the organization, with no choice.
-#[test]
-fn an_assembly_service_names_its_strategy_and_has_one_holder() {
-    let driver = AssemblyServiceDriver::new(http());
-    let fields = driver.form_fields();
-    assert_eq!(
-        names(&driver),
-        ["strategy", FormField::BASE_URL, FormField::TOKEN]
-    );
-    let strategy = &fields[0];
-    assert_eq!(strategy.kind, FieldKind::Text);
-    assert!(strategy.required);
-    assert_eq!(strategy.max_length, Some(40));
-    let pattern = strategy.pattern.expect("a strategy id has a shape");
-    assert_eq!(pattern, "^[a-z][a-z0-9_]{0,39}$");
-    assert!(fields[1].required, "no default address, so one is typed");
-    assert_eq!(driver.holder(), Holder::Organization);
-    assert!(driver.holder_fixed());
 }
 
 /// The wire form keeps every word of the driver's.

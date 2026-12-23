@@ -74,7 +74,7 @@ export const EDITOR_TAB = 'editor';
  * leveled screen's schema lists the same (`screenLevels.test.ts` holds them
  * in step).
  */
-export const SCREEN_LANDINGS = ['first-import', 'uploads'] as const;
+export const SCREEN_LANDINGS = ['first-import', 'uploads', 'source'] as const;
 
 /** One of `SCREEN_LANDINGS`. */
 export type LandingMoment = (typeof SCREEN_LANDINGS)[number];
@@ -99,7 +99,9 @@ export interface ShellTab {
   /**
    * The moments a project frame brings the person to this tab, as its kit
    * claims them (`presentation.landing`): `first-import`, where a project's
-   * first import lands; `uploads`, where its uploaded documents are listed.
+   * first import lands; `uploads`, where its uploaded documents are listed;
+   * `source`, where what came out of one of its sources is shown, the source
+   * handed over with `handOffSource`.
    * Absent when it claims none, and from a shell that predates it.
    */
   landing?: LandingMoment[];

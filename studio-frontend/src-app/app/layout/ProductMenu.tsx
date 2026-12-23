@@ -1,7 +1,7 @@
 /**
  * The product family hangs off the wordmark, as in the prototype: "Constructor
  * Studio ▾" opens Studio itself, then whatever kits put in this menu
- * (`presentation.placement: "product"` — Docs & API, Architecture, ADR-0069),
+ * (`presentation.placement: "product"` — API reference, Architecture, ADR-0069),
  * then Admin once some screen lives on that level. A kit's entry shows only
  * where its kit is installed, like its tabs.
  */

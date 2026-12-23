@@ -452,13 +452,16 @@ export class AdminApiService extends BaseApiService {
     { provider: string; label: string; scope: string; owner_tenant_id: string; redirect_uri: string }
   >('POST', '/studio-connector/v1/oauth/start');
 
-  /* ── studio-components-catalog: what Integrations' repository browser asks ── */
+  /* ── studio-user: what Integrations' repository browser tells the kits ── */
 
-  /** Read a tenant's repositories into its own catalogue now. */
-  syncProjectCatalogue(projectId: string) {
-    return this.rest.mutation<unknown, void>(
+  /**
+   * A tenant's sources changed: every kit that reads them is asked to read them again now, through the core's
+   * sources port (`POST /studio-user/v1/me/sources-changed`), which names no kit.
+   */
+  sourcesChanged(organizationId: string, tenantId: string) {
+    return this.rest.mutation<{ providers: string[]; unread: string[] }, void>(
       'POST',
-      `/studio-components-catalog/v1/project-catalogue/sync?${q({ project_id: projectId })}`
+      `/studio-user/v1/me/sources-changed?${q({ organization_id: organizationId, tenant_id: tenantId })}`
     );
   }
 

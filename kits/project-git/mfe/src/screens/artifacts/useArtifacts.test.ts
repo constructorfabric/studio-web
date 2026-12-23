@@ -1,8 +1,8 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NodesParams } from '@constructor-studio/mfe-shared/artifacts';
-import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/types';
-import type { DocumentDto } from '@constructor-studio/project-specs-shared/documents/types';
+import type { NodesParams } from '@constructor-studio/project-git-shared/artifacts';
+import { ARTIFACT_NODE_TYPES } from '@constructor-studio/project-git-shared/artifacts/types';
+import { shareProjectDocuments, withdrawProjectDocuments, type SharedDocument } from '@constructor-studio/mfe-shared';
 
 /**
  * The header's repository total is its own read: the grid's page carries the
@@ -41,13 +41,10 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
     descriptor.params === null ? { data: null, isLoading: false, isError: false } : answer(descriptor.params),
   useQueryCache: () => ({ invalidate }),
 }));
-vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
-vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
+vi.mock('@constructor-studio/project-git-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
+vi.mock('@constructor-studio/project-git-shared/artifacts/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/project-git-shared/artifacts/sync')>()),
   useProjectImport: () => imported(),
-}));
-vi.mock('@constructor-studio/project-specs-shared/documents/read', () => ({
-  useProjectDocuments: () => ({ documents: [], own: [], loading: false, failed: false }),
 }));
 
 import { readArtifactsPage, useArtifacts } from './useArtifacts';
@@ -72,13 +69,13 @@ beforeEach(() => {
 
 describe('the repository total in the header', () => {
   it('is the repository read', () => {
-    const { result } = renderHook(() => useArtifacts('p1', 'w1', 'r-1', noop));
+    const { result } = renderHook(() => useArtifacts('p1', 'r-1', noop));
     expect(result.current.repositoryTotal).toBe(96);
     expect(answer).toHaveBeenCalledWith({ scope: 'p1', repo: 'r-1', limit: 1 });
   });
 
   it('is absent with no repository chosen, and its read is the project count', () => {
-    const { result } = renderHook(() => useArtifacts('p1', 'w1', null, noop));
+    const { result } = renderHook(() => useArtifacts('p1', null, noop));
     expect(result.current.repositoryTotal).toBeNull();
     expect(result.current.projectTotal).toBe(1286);
     expect(answer.mock.calls.some(([params]) => isRepositoryTotal(params))).toBe(false);
@@ -88,7 +85,7 @@ describe('the repository total in the header', () => {
     answer.mockImplementation((params) =>
       isRepositoryTotal(params) ? { isLoading: false, isError: true } : ok(96)
     );
-    const { result } = renderHook(() => useArtifacts('p1', 'w1', 'r-1', noop));
+    const { result } = renderHook(() => useArtifacts('p1', 'r-1', noop));
     expect(result.current.repositoryTotal).toBeNull();
     expect(result.current.repositoryTotalFailed).toBe(true);
     expect(result.current.failed).toBe(false);
@@ -96,16 +93,46 @@ describe('the repository total in the header', () => {
 
   it('is asked again by refetch, and so is the list', () => {
     const onRefresh = vi.fn();
-    const { result } = renderHook(() => useArtifacts('p1', 'w1', 'r-1', onRefresh));
+    const { result } = renderHook(() => useArtifacts('p1', 'r-1', onRefresh));
     result.current.refetch();
     expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ params: { scope: 'p1', repo: 'r-1', limit: 1 } }));
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 });
 
+describe("the project's own documents", () => {
+  afterEach(() => withdrawProjectDocuments('p1', SHARE));
+  const SHARE = {
+    documents: [{ id: 'd1', title: 'Plan', updatedAt: '2026-01-01T00:00:00Z' }],
+    loading: false,
+    open: vi.fn(),
+  };
+
+  it('are none, and open nothing, where no kit shares them', () => {
+    const { result } = renderHook(() => useArtifacts('p1', null, noop));
+    expect(result.current.own).toEqual([]);
+    expect(result.current.openDocument).toBeNull();
+    expect(result.current.projectTotal).toBe(1286);
+  });
+
+  it('are the ones a kit shares, counted in the total and opened its way', () => {
+    shareProjectDocuments('p1', SHARE);
+    const { result } = renderHook(() => useArtifacts('p1', null, noop));
+    expect(result.current.own).toBe(SHARE.documents);
+    expect(result.current.openDocument).toBe(SHARE.open);
+    expect(result.current.projectTotal).toBe(1287);
+  });
+
+  it('keep the tab loading while the kit reads them', () => {
+    shareProjectDocuments('p1', { ...SHARE, loading: true });
+    const { result } = renderHook(() => useArtifacts('p1', null, noop));
+    expect(result.current.loading).toBe(true);
+  });
+});
+
 describe("the grid's page", () => {
   const NAMES = new Map<string, string>();
-  const doc = (id: string, title: string) => ({ id, title, updated_at: '2026-01-01T00:00:00Z' }) as DocumentDto;
+  const doc = (id: string, title: string): SharedDocument => ({ id, title, updatedAt: '2026-01-01T00:00:00Z' });
 
   it('sends the chosen kind as its full GTS id, the repository and the search', async () => {
     await readArtifactsPage('p1', [], NAMES, { repo: 'r-1', kind: 'issue', search: ' broken ' }, 0, 25);
@@ -157,7 +184,7 @@ describe('the re-read while an import runs', () => {
   it('happens at once when a sync starts or settles, and not again for the same statuses', () => {
     const onRefresh = vi.fn();
     imported.mockReturnValue(importing(['queued', 0], ['queued', 0]));
-    const { rerender } = renderHook(() => useArtifacts('p1', 'w1', null, onRefresh));
+    const { rerender } = renderHook(() => useArtifacts('p1', null, onRefresh));
     invalidate.mockClear();
     onRefresh.mockClear();
 
@@ -172,7 +199,7 @@ describe('the re-read while an import runs', () => {
 
   it('happens once in two seconds however often the stored count grows', () => {
     imported.mockReturnValue(importing(['running', 0]));
-    const { rerender } = renderHook(() => useArtifacts('p1', 'w1', null, noop));
+    const { rerender } = renderHook(() => useArtifacts('p1', null, noop));
     invalidate.mockClear();
 
     for (const stored of [1_000, 2_000, 3_000]) {
@@ -187,7 +214,7 @@ describe('the re-read while an import runs', () => {
 
   it('keeps happening every two seconds while the stored count keeps growing', () => {
     imported.mockReturnValue(importing(['running', 0]));
-    const { rerender } = renderHook(() => useArtifacts('p1', 'w1', null, noop));
+    const { rerender } = renderHook(() => useArtifacts('p1', null, noop));
     invalidate.mockClear();
 
     for (let second = 1; second <= 5; second += 1) {
@@ -202,7 +229,7 @@ describe('the re-read while an import runs', () => {
 
   it('drops the pending one when a status change re-reads at once', () => {
     imported.mockReturnValue(importing(['running', 0], ['queued', 0]));
-    const { rerender } = renderHook(() => useArtifacts('p1', 'w1', null, noop));
+    const { rerender } = renderHook(() => useArtifacts('p1', null, noop));
     invalidate.mockClear();
 
     imported.mockReturnValue(importing(['running', 1_000], ['queued', 0]));
@@ -216,7 +243,7 @@ describe('the re-read while an import runs', () => {
 
   it('does not happen once the hook is gone', () => {
     imported.mockReturnValue(importing(['running', 0]));
-    const { rerender, unmount } = renderHook(() => useArtifacts('p1', 'w1', null, noop));
+    const { rerender, unmount } = renderHook(() => useArtifacts('p1', null, noop));
     invalidate.mockClear();
 
     imported.mockReturnValue(importing(['running', 1_000]));

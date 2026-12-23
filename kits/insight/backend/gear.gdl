@@ -1,7 +1,7 @@
 # Studio Insight: what Gearbox needs to place it in a product.
 #
 # Projected from #[toolkit::gear] in src/lib.rs, so not written here: the id,
-# the capabilities, the co-located dependencies. The gear is the Insight kit's
+# the capabilities, the co-located dependencies. The gear is the Constructor Insight kit's
 # own crate, insight-kit, beside this file (#1201); `attr` names the file the
 # attribute is in, from the crate's root.
 

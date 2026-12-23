@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:wallet",
   "name": "Costs",
-  "description": "What an organization's model calls and IDE sessions cost, its price list and monthly budgets.",
+  "description": "See what an organization's model calls and IDE sessions cost, and set its price list and monthly budgets. A Costs tab in the organization. Needs no other kit.",
   "publisher": "Constructor Fabric",
   "category": "reporting",
   "levels": [

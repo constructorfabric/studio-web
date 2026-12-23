@@ -34,6 +34,23 @@ inventory::submit! {
     }
 }
 
+// The tenant types its gears read, seeded in types-registry by the deployment
+// profiles Studio ships, which name no kit (`kits/<slug>/config/<profile>.yaml`,
+// `types:`), added after the profile's own types when the backend loads it
+// (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "org-costs",
+        profiles: &[
+            ("dev", include_str!("../../config/dev.yaml")),
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+            ("oidc", include_str!("../../config/oidc.yaml")),
+            ("postgres", include_str!("../../config/postgres.yaml")),
+        ],
+    }
+}
+
 mod budgets;
 mod costs;
 mod metering; // its meter behind the cost metering port (ADR-0079)

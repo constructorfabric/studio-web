@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "icon": "lucide:handshake",
   "name": "M&A due diligence",
-  "description": "Technical due diligence of an acquisition target: the deal as a project, the target's repositories as its sources, findings, risks and open questions, the evidence Studio already holds, and a recommendation the deal lead signs off.",
+  "description": "Technical due diligence of an acquisition target: the deal as a project, the target's repositories as its sources, findings, risks and open questions, the evidence Studio already holds, and a recommendation the deal lead signs off. A Deal tab in each project. Needs no other kit.",
   "publisher": "Constructor Fabric",
-  "category": "research",
+  "category": "solutions",
   "levels": [
     "project"
   ],

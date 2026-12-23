@@ -58,7 +58,7 @@ Chosen option 1.
    and subject id; the session's membership check is the one every studio-theia route uses.
 4. **Two MCP tools.** `ide_agent_ask` starts a turn and waits for it up to 25 seconds (under the gateway's 30);
    `ide_agent_wait` waits on one still running. The `ide` kit claims them. `ide_agent_ask` counts against a
-   per-person limit, 30 an hour by default (`gears.studio-mcp.config.ide_agent_asks_per_hour`).
+   per-person limit, 30 an hour by default (`gears.studio-mcp.config.tool_calls_per_hour.ide_agent_ask`).
 5. **Who may ask.** Asking needs the member privilege `session.open`, and `workspace-write` also needs
    `document.edit`, answered by studio-user's `OrgAuthority::may_use` for the caller's organization: on the roles
    model the privilege (a grant, or the owner), on the `tenant` model every active member, as every member opens

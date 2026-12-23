@@ -240,13 +240,13 @@ describe("the Overview's placements", () => {
 });
 
 /**
- * The admin screens draw no kit's section themselves: each section is the
- * contribution a kit's manifest makes to the screen's anchor. The domain id
- * in that manifest is the only link, so a typo in it, or a contribution
- * dropped from it, would take the section away with the screens' tests
- * still green.
+ * The admin screens and Project › Settings draw no kit's section themselves:
+ * each section is the contribution a kit's manifest makes to the screen's
+ * anchor. The domain id in that manifest is the only link, so a typo in it,
+ * or a contribution dropped from it, would take the section away with the
+ * screens' tests still green.
  */
-describe("the admin screens' anchors", () => {
+describe("the screens' anchors", () => {
   /** Each anchor's contributions: the kit whose package makes it, the kit it shows for, and whether its entry is the package's. */
   const contributed = (domainId: string) =>
     manifests.flatMap((m) =>
@@ -264,8 +264,56 @@ describe("the admin screens' anchors", () => {
     { slot: SHELL_SLOTS.adminObjectsContent, kit: 'components' },
     { slot: SHELL_SLOTS.adminConnectionsContent, kit: 'delivery' },
     { slot: SHELL_SLOTS.adminGitSpacesContent, kit: 'gitea' },
+    { slot: SHELL_SLOTS.projectSettingsBuild, kit: 'delivery' },
   ])('$slot.name has the contribution of the $kit kit', ({ slot, kit }) => {
     expect(contributed(slot.domainId), slot.name).toEqual([{ package: kit, kit, entry: true }]);
+  });
+});
+
+/**
+ * Project › Sources draws no kit's part of the sources itself: the documents'
+ * upload is the project-specs kit's contribution to the anchor above its list,
+ * linked by the domain id in the kit's manifest alone.
+ */
+/**
+ * The project frame's anchors that name no kit: what is known of a source and
+ * syncing it is the Git kit's, documents are the specs kit's. The domain ids in
+ * the kits' manifests are the only link, so a typo there would take the part
+ * away with the screens' tests still green.
+ */
+describe("the project frame's anchors", () => {
+  const contributedTo = (domainId: string) =>
+    manifests.flatMap((m) =>
+      (m.extensions ?? [])
+        .filter((e) => e.domain === domainId)
+        .map((e) => ({
+          package: m.kit,
+          kit: e.presentation.kit,
+          entry: (m.entries ?? []).some((entry) => entry.id === e.entry),
+        }))
+    );
+
+  it.each([
+    [SHELL_SLOTS.projectSourcesContent, 'project-specs'],
+    [SHELL_SLOTS.projectFilesContent, 'project-specs'],
+    [SHELL_SLOTS.projectSourcesList, 'project-git'],
+    [SHELL_SLOTS.projectSettingsRepositories, 'project-git'],
+    [SHELL_SLOTS.projectOverviewRepositories, 'project-git'],
+    [SHELL_SLOTS.projectFrame, 'project-git'],
+  ])('$name has the part of one kit, %s', (slot, kit) => {
+    expect(contributedTo(slot.domainId)).toEqual([{ package: kit, kit, entry: true }]);
+  });
+
+  it('are each a domain of their own', () => {
+    const anchors = [
+      SHELL_SLOTS.projectSourcesContent,
+      SHELL_SLOTS.projectFilesContent,
+      SHELL_SLOTS.projectSourcesList,
+      SHELL_SLOTS.projectSettingsRepositories,
+      SHELL_SLOTS.projectOverviewRepositories,
+      SHELL_SLOTS.projectFrame,
+    ];
+    expect(new Set(anchors.map((slot) => slot.domainId)).size).toBe(anchors.length);
   });
 });
 

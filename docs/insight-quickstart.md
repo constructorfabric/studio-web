@@ -478,7 +478,7 @@ kubectl -n <ns> rollout restart deploy -l app.kubernetes.io/component=backend
 The reference is `optional: true`, deliberately: a namespace without the key
 still starts the pod, and the gear reports itself unconfigured instead. That is
 also why the key alone is not enough — the k8s profile must carry the
-`studio-insight` gear section (the Insight kit's, `kits/insight/config/k8s.yaml`),
+`studio-insight` gear section (the Constructor Insight kit's, `kits/insight/config/k8s.yaml`),
 or the gear stands down and every route under it answers 503 whatever the
 Secret holds.
 

@@ -33,8 +33,6 @@ class SilentService {
 
 vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOriginal));
 
-vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: SilentService }));
-vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: SilentService }));
 vi.mock('./api/ProjectStatusApiService', () => ({
   ProjectStatusApiService: SilentService,
 }));
@@ -45,10 +43,6 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ConnectorsApiService: SilentService,
   // The package's own modules read the real client, which this realm never registers.
   useProjectConfig: () => ({ config: null, loading: true, unset: false, failed: false }),
-}));
-vi.mock('@constructor-studio/mfe-shared/artifacts/read', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/read')>()),
-  useArtifactCount: () => ({ total: 0, sources: [], loading: true, failed: false }),
 }));
 
 describe('ProjectsRoot', () => {

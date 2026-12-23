@@ -1,4 +1,4 @@
-/* Docs & API: the viewer's frame fills the screen under the shell's bar. */
+/* API reference: the viewer's frame fills the screen under the shell's bar. */
 
 .screen {
   display: flex;

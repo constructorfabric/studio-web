@@ -30,6 +30,18 @@
       "domainActions": [],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.releases.mfe.manifest.v1",
       "exposedModule": "./overviewDeployments"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.releases.mfe.settings_build.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.releases.mfe.manifest.v1",
+      "exposedModule": "./settingsBuild"
     }
   ],
   "extensions": [
@@ -58,6 +70,18 @@
         "kit": "delivery",
         "level": "project",
         "order": 30
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.releases.slots.settings_build.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_settings_build.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.releases.mfe.settings_build.v1",
+      "presentation": {
+        "label": "Build",
+        "labels": { "ru": "Сборка", "ar": "البناء" },
+        "kit": "delivery",
+        "level": "project",
+        "order": 10
       }
     }
   ]

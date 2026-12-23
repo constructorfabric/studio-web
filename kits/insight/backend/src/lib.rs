@@ -19,7 +19,7 @@
 //! question Insight's own dimensions cannot answer: delivery per *component*
 //! (a gear), which lives below the repository its metrics are keyed by.
 //!
-//! The Insight kit's crate (`kits/insight/`, #1201): it names the core only
+//! The Constructor Insight kit's crate (`kits/insight/`, #1201): it names the core only
 //! through `studio_kit_ports` -- its kit and API domain, whether it starts,
 //! the installation's API gate, the component delivery port it answers
 //! ([`port::ComponentDelivery`]) and the metrics board's repository half
@@ -57,6 +57,7 @@ mod config;
 mod delivery;
 mod metrics_board; // its half of the metrics board (ADR-0079)
 mod people; // the People page's figures, asked for an organization's members
+mod people_port; // the same figures, through the core's work-signals port
 pub mod port;
 mod rest;
 #[cfg(test)]

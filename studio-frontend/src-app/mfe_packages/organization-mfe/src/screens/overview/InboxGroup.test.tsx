@@ -132,9 +132,9 @@ describe('InboxGroup', () => {
     expect(screen.queryByText('Billing spec')).toBeNull();
     expect(screen.queryByText('Atlas waits in its discovery phase')).toBeNull();
     expect(onSources).toHaveBeenLastCalledWith([
-      { source: 'review-requests', kit: null, count: 1 },
-      { source: 'pull-requests', kit: null, count: 1 },
-      { source: 'kit:project-lifecycle/phase-waiting', kit: phaseWaiting.kit, count: 1 },
+      { source: 'review-requests', kind: 'review', kit: null, count: 1 },
+      { source: 'pull-requests', kind: 'pull', kit: null, count: 1 },
+      { source: 'kit:project-lifecycle/phase-waiting', kind: 'other', kit: phaseWaiting.kit, count: 1 },
     ]);
   });
 
@@ -191,7 +191,7 @@ describe('InboxGroup', () => {
   });
 
   it('offers no way into a pull request whose kit is not installed here, and keeps Done and Snooze', async () => {
-    const kit = { slug: 'project-git', name: 'Git collaboration', version: '0.1.0' };
+    const kit = { slug: 'project-git', name: 'Git', version: '0.1.0' };
     shared.value = {
       [STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE]: { routes: ['/organization/overview'], kits: ['project-lifecycle'] },
     };
@@ -319,10 +319,10 @@ describe('InboxGroup: a kit’s endpoint sources beside the shell’s own (const
     ]);
     expect(onCount).toHaveBeenLastCalledWith(4);
     expect(onSources).toHaveBeenLastCalledWith([
-      { source: 'review-requests', kit: null, count: 1 },
-      { source: 'kit:constructor-research/deploy-failed', kit: research, count: 1 },
-      { source: 'pull-requests', kit: null, count: 1 },
-      { source: 'kit:constructor-research/sign-in-expires', kit: research, count: 1 },
+      { source: 'review-requests', kind: 'review', kit: null, count: 1 },
+      { source: 'kit:constructor-research/deploy-failed', kind: 'other', kit: research, count: 1 },
+      { source: 'pull-requests', kind: 'pull', kit: null, count: 1 },
+      { source: 'kit:constructor-research/sign-in-expires', kind: 'other', kit: research, count: 1 },
     ]);
   });
 

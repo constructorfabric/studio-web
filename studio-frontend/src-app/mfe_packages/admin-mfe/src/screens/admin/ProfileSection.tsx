@@ -540,10 +540,6 @@ function SignInDetails() {
                   <code className={styles.mono}>{me.subject_tenant_id}</code>
                 </li>
               )}
-              <li>
-                <span className={styles.sub}>API</span>
-                <a href="/api-docs/">/api-docs/</a>
-              </li>
             </ul>
           )}
         </details>

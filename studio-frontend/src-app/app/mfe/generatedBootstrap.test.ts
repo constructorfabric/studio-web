@@ -53,7 +53,9 @@ describe.skipIf(!existsSync(AGGREGATE)).sequential('the generated manifests on a
     registry = app.mfeRegistry!;
     kits = new RuntimeKits(registry);
     builtIn = screens();
-  });
+    // The whole generated aggregate through a real registry: seconds on a
+    // busy runner, not the default 5.
+  }, 30_000);
 
   it('keeps the shell whole when a kit bundle is refused, and says why', async () => {
     const tests = builtIn.find((ext) => ext.presentation.route === '/tests')!;

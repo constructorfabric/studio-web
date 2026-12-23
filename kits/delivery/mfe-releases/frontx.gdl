@@ -3,11 +3,12 @@
 # one file. It restates what package.json and mfe.json say, and those tools
 # check that they agree, so keep them in step when either changes.
 #
-# The Releases kit, `delivery` (Builds, releases & environments, ADR-0071 step 5): a built-in kit (ADR-0068 §7), a base
+# The Releases kit, `delivery` (Delivery, ADR-0071 step 5): a built-in kit (ADR-0068 §7), a base
 # kit by default (ADR-0069 §4). Its one screen is Project › Releases
 # (ADR-0056 §4): the environments ladder the product climbs with what runs in
 # each, its builds (ADR-0045) and its deploys (ADR-0043), carried over from
-# the prototype (ADR-0069 §5).
+# the prototype (ADR-0069 §5). It also fills Project › Settings' build section
+# (the shell's `project.settings.build` slot).
 gdl_version = "1.5"
 
 mfe(
@@ -15,7 +16,7 @@ mfe(
     version = "0.2.0-alpha.0",
 
     # The backend gears its screen calls, by gear id.
-    requires = ["studio-environments", "studio-artifact-ingest", "studio-product", "studio-connector", "studio-tasks", "account-management"],
+    requires = ["studio-environments", "studio-artifact-ingest", "studio-product", "studio-connector", "studio-tasks", "account-management", "studio-organizations"],
 
     screens = ["Releases"],
     mounts = ["/releases"],

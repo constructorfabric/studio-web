@@ -292,3 +292,73 @@ async fn settings_get_and_registered_mcp_tools_only_disclose_credential_presence
         assert_eq!(run(api.clone(), args).await.unwrap(), expected);
     }
 }
+
+/// Every route the kit's function serves is one its `kit.json` claims: a read
+/// `permissions.reads` names, or a write its claim on studio-kits lists. The
+/// claimed-route gate refuses the whole REST registration otherwise, and the
+/// backend does not start (2026-12-23 on Dev and Test).
+#[test]
+fn every_route_the_function_serves_is_claimed_in_the_kit_json() {
+    struct Unread;
+    #[async_trait::async_trait]
+    impl SettingsStore for Unread {
+        async fn current(&self, _: &SecurityContext) -> anyhow::Result<Option<PlatformSettings>> {
+            unreachable!("no route is called here")
+        }
+        async fn save(
+            &self,
+            _: &SecurityContext,
+            _: Value,
+            _: CredentialChange,
+        ) -> anyhow::Result<PlatformSettings> {
+            unreachable!("no route is called here")
+        }
+    }
+    fn unanswered(r: Refusal) -> CanonicalError {
+        unreachable!("no route is called here: {r:?}")
+    }
+    let admin = Admin {
+        hub: Arc::new(ClientHub::new()),
+        storage: Arc::new(Unread),
+        refused: unanswered,
+    };
+    let openapi = toolkit::api::OpenApiRegistryImpl::new();
+    let _router = admin.register_rest(Router::new(), &openapi);
+
+    let kit: Value = serde_json::from_str(include_str!("../../kit.json")).unwrap();
+    let listed = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str().map(str::to_owned))
+            .collect()
+    };
+    let reads = listed(&kit["permissions"]["reads"]);
+    let writes: Vec<String> = kit["gears"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["gear"] == GEAR)
+        .flat_map(|c| listed(&c["routes"]))
+        .collect();
+    let served: Vec<String> = openapi
+        .operation_specs
+        .iter()
+        .map(|e| format!("{} {}", e.value().method.as_str(), e.value().path))
+        .collect();
+    assert!(!served.is_empty(), "the function serves routes");
+    let unclaimed: Vec<&String> = served
+        .iter()
+        .filter(|r| {
+            if r.starts_with("GET ") {
+                !reads.contains(r)
+            } else {
+                !writes.contains(r)
+            }
+        })
+        .collect();
+    assert!(
+        unclaimed.is_empty(),
+        "routes the kit.json does not claim: {unclaimed:?}"
+    );
+}

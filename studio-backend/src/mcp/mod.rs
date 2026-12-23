@@ -29,6 +29,7 @@ mod protocol;
 mod rest;
 pub mod sdk;
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -90,11 +91,11 @@ pub struct McpConfig {
     /// host and scheme.
     pub public_url: String,
     pub public_url_env: String,
-    /// `spec_check` calls one person may make in an hour; 0 for no limit.
-    pub spec_checks_per_hour: u32,
-    /// Questions one person may ask an IDE session's agent in an hour
-    /// (`ide_agent_ask`, ADR-0082); 0 for no limit.
-    pub ide_agent_asks_per_hour: u32,
+    /// Calls of a tool one person may make in an hour, by the tool's name
+    /// (`0` for no limit), in place of the number the gear that serves the
+    /// tool registered (`sdk::ToolLimit`). Only a tool with a registered
+    /// limit counts its calls; a name no gear registers is logged and left.
+    pub tool_calls_per_hour: BTreeMap<String, u32>,
 }
 
 impl Default for McpConfig {
@@ -107,8 +108,7 @@ impl Default for McpConfig {
             authorization_server_env: "STUDIO_OIDC_ISSUER".to_owned(),
             public_url: String::new(),
             public_url_env: "STUDIO_MCP_PUBLIC_URL".to_owned(),
-            spec_checks_per_hour: 60,
-            ide_agent_asks_per_hour: 30,
+            tool_calls_per_hour: BTreeMap::new(),
         }
     }
 }
@@ -128,6 +128,27 @@ fn resolve(value: &str, env: &str) -> String {
 impl McpConfig {
     fn resolve_api_url(&self) -> String {
         resolve(&self.api_url, &self.api_url_env)
+    }
+
+    /// Each tool's limit as the linked gears register it (`sdk::ToolLimit`),
+    /// with this deployment's number where it sets one.
+    fn tool_limits(&self) -> Vec<(&'static str, u32)> {
+        let registered: Vec<&sdk::ToolLimit> = sdk::tool_limits().collect();
+        for name in self.tool_calls_per_hour.keys() {
+            if !registered.iter().any(|l| l.tool == name) {
+                tracing::warn!(
+                    tool = %name,
+                    "studio-mcp: no linked gear limits this tool; its tool_calls_per_hour is not used"
+                );
+            }
+        }
+        registered
+            .into_iter()
+            .map(|l| {
+                let per_hour = self.tool_calls_per_hour.get(l.tool).copied();
+                (l.tool, per_hour.unwrap_or(l.per_hour))
+            })
+            .collect()
     }
 }
 
@@ -177,10 +198,7 @@ impl Gear for McpGear {
             authorization_server: resolve(&cfg.authorization_server, &cfg.authorization_server_env),
             public_url: resolve(&cfg.public_url, &cfg.public_url_env),
             authn,
-            limits: Arc::new(sdk::Limits::new([
-                ("spec_check", cfg.spec_checks_per_hour),
-                ("ide_agent_ask", cfg.ide_agent_asks_per_hour),
-            ])),
+            limits: Arc::new(sdk::Limits::new(cfg.tool_limits())),
             hub: ctx.client_hub(),
         });
         studio_kit_ports::mcp::set_self_api(state.client.clone(), state.api_url.clone());
@@ -377,14 +395,33 @@ mod tests {
         }
     }
 
+    inventory::submit! {
+        sdk::ToolLimit { tool: "fx_limited", per_hour: 7 }
+    }
+
+    #[test]
+    fn a_tools_limit_is_its_gears_unless_the_deployment_sets_another() {
+        let registered = McpConfig::default().tool_limits();
+        assert!(registered.contains(&("fx_limited", 7)), "{registered:?}");
+        let cfg = McpConfig {
+            tool_calls_per_hour: BTreeMap::from([
+                ("fx_limited".to_owned(), 2),
+                ("fx_nobody_limits".to_owned(), 1),
+            ]),
+            ..McpConfig::default()
+        };
+        let set = cfg.tool_limits();
+        assert!(set.contains(&("fx_limited", 2)), "{set:?}");
+        assert!(!set.iter().any(|(tool, _)| *tool == "fx_nobody_limits"));
+    }
+
     #[test]
     fn the_api_url_comes_from_the_variable_when_it_is_set() {
         let cfg = McpConfig {
             api_url_env: "STUDIO_MCP_API_URL_TEST".to_owned(),
             ..McpConfig::default()
         };
-        assert_eq!(cfg.spec_checks_per_hour, 60);
-        assert_eq!(cfg.ide_agent_asks_per_hour, 30);
+        assert!(cfg.tool_calls_per_hour.is_empty());
         assert_eq!(cfg.authorization_server_env, "STUDIO_OIDC_ISSUER");
         assert_eq!(cfg.resolve_api_url(), "http://127.0.0.1:8090/cf");
         let from_env =

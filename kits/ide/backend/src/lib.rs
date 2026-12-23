@@ -75,6 +75,17 @@ inventory::submit! {
     }
 }
 
+// Questions one person may ask an IDE session's agent in an hour (ADR-0082);
+// the deployment may set another number (`gears.studio-mcp.config.
+// tool_calls_per_hour`).
+#[cfg(feature = "theia-bridge")]
+inventory::submit! {
+    studio_kit_ports::mcp::ToolLimit {
+        tool: mcp::ASK,
+        per_hour: 30,
+    }
+}
+
 // studio-theia registers the core's IDE bridge when it is wired, and the core
 // asks whether a gear that does is linked before it looks on the hub.
 #[cfg(feature = "theia-bridge")]

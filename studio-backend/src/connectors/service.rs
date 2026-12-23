@@ -278,6 +278,8 @@ pub struct ProviderInfo {
     pub holder: &'static str,
     /// Whether that holder is the only one the form offers.
     pub holder_fixed: bool,
+    /// Whether a repository's files can be read through it.
+    pub reads_files: bool,
 }
 
 pub struct ConnectorService {
@@ -662,6 +664,7 @@ impl ConnectorService {
                 fields: d.form_fields(),
                 holder: d.holder().as_str(),
                 holder_fixed: d.holder_fixed(),
+                reads_files: d.reads_files(),
             })
             .collect()
     }

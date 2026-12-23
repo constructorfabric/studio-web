@@ -27,14 +27,13 @@ type Text = ReturnType<typeof useOverviewTranslations>['t'];
 export const INBOX_PAGE_REREAD_MS = 120_000;
 
 /**
- * A source's chip word: Studio's own two (review requests, pull requests) in
- * the person's language — they name their kit (project-specs, project-git,
- * ADR-0070 §7) but say what they hold, not where they come from — else its
- * kit's name.
+ * A source's chip word: a source of reviews or of pull requests (by how its
+ * rows are drawn, `rowKind`) in the person's language — it says what it
+ * holds, not where it comes from — else its kit's name.
  */
 export function sourceLabel(source: InboxSourceCount, t: Text): string {
-  if (source.source === 'review-requests') return t('inbox_source_reviews');
-  if (source.source === 'pull-requests') return t('inbox_source_pulls');
+  if (source.kind === 'review') return t('inbox_source_reviews');
+  if (source.kind === 'pull') return t('inbox_source_pulls');
   if (source.kit?.name) return source.kit.name;
   return source.source;
 }

@@ -22,8 +22,8 @@
 ///
 /// A gear more than one kit brings is registered once per kit, and starts
 /// while any of them is on: studio-spec-mapping serves the Spec mapping kit's
-/// plan and the Project model kit's capabilities and requirements, so it runs
-/// in an edition with Project model and without Spec mapping. What a kit
+/// plan and the Application model kit's capabilities and requirements, so it runs
+/// in an edition with Application model and without Spec mapping. What a kit
 /// claims of it (its tools, its write routes) still answers only while that
 /// kit is on.
 pub struct KitGear {
@@ -110,8 +110,11 @@ pub fn linked_kits() -> impl Iterator<Item = &'static str> {
 /// is, and a gear's section comes from one kit. A file may also say which of
 /// the kit's gears that profile leaves without a database, and why
 /// (`without_database:`, gear to reason), which the core's check of the
-/// profiles reads and the backend does not. A kit this build does not link
-/// configures nothing.
+/// profiles reads and the backend does not. A file may also list `types:`,
+/// the tenant types the kit's gears read: the core adds them after the
+/// profile's own in types-registry's `config.entities` (a list a section could
+/// only replace), and a `$id` seeded twice stops the load. A kit this build
+/// does not link configures nothing.
 pub struct KitConfig {
     /// The kit, by slug.
     pub kit: &'static str,

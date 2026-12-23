@@ -1228,6 +1228,9 @@ request	POST /studio-user/v1/me/aliases/revoke	external_id	String	required
 request	POST /studio-user/v1/me/aliases/revoke	kind	String	required
 request	POST /studio-user/v1/me/invitations/accept	invitation_id	String	optional
 request	POST /studio-user/v1/me/invitations/accept	token	String	optional
+request	POST /studio-user/v1/me/people-figures	days	u32	optional
+request	POST /studio-user/v1/me/people-figures	logins	Vec<String>	required
+request	POST /studio-user/v1/me/people-figures	organization_id	Uuid	required
 request	POST /studio-user/v1/me/terms/acceptances	audience	String	required
 request	POST /studio-user/v1/me/terms/acceptances	organization_id	String	required
 request	POST /studio-user/v1/me/terms/acceptances	version	i32	required
@@ -2777,6 +2780,7 @@ response	GET /studio-connector/v1/providers	items.holder_fixed	bool	always
 response	GET /studio-connector/v1/providers	items.instance_id	String	always
 response	GET /studio-connector/v1/providers	items.pasted_key	bool	always
 response	GET /studio-connector/v1/providers	items.provider	String	always
+response	GET /studio-connector/v1/providers	items.reads_files	bool	always
 response	GET /studio-connector/v1/providers	items.sign_in	bool	always
 response	GET /studio-connector/v1/providers	items.token_optional	bool	always
 response	GET /studio-connector/v1/pull-requests/diff	agents_may_merge	bool	always
@@ -3919,6 +3923,7 @@ response	GET /studio-documents/v1/specs-per-source	items	Vec<{}>	always
 response	GET /studio-documents/v1/specs-per-source	items.doc_files	u32	always
 response	GET /studio-documents/v1/specs-per-source	items.history	u32	always
 response	GET /studio-documents/v1/specs-per-source	items.repo	String	always
+response	GET /studio-documents/v1/specs-per-source	items.repo_full_path	String	always
 response	GET /studio-documents/v1/specs-per-source	items.specs	u32	always
 response	GET /studio-documents/v1/specs-per-source	total	u32	always
 response	GET /studio-documents/v1/workspaces/{}/capabilities	items	Vec<{}>	always
@@ -7720,6 +7725,10 @@ response	GET /studio-user/v1/me/memberships	items.updated_at_epoch_ms	i64	always
 response	GET /studio-user/v1/me/memberships	items.user_id	String	always
 response	GET /studio-user/v1/me/platform-roles	administrator	bool	always
 response	GET /studio-user/v1/me/platform-roles	roles	Vec<String>	always
+response	GET /studio-user/v1/me/screen-previews	items	Vec<Value>	always
+response	GET /studio-user/v1/me/screen-previews	providers	Vec<String>	always
+response	GET /studio-user/v1/me/screen-previews	total	u32	always
+response	GET /studio-user/v1/me/screen-previews	unread	Vec<String>	always
 response	GET /studio-user/v1/me/search	items	Vec<{}>	always
 response	GET /studio-user/v1/me/search	items.detail	String	always
 response	GET /studio-user/v1/me/search	items.id	String	always
@@ -11028,6 +11037,13 @@ response	POST /studio-user/v1/me/invitations/accept	source	String	always
 response	POST /studio-user/v1/me/invitations/accept	status	String	always
 response	POST /studio-user/v1/me/invitations/accept	updated_at_epoch_ms	i64	always
 response	POST /studio-user/v1/me/invitations/accept	user_id	String	always
+response	POST /studio-user/v1/me/people-figures	figures	Vec<{}>	always
+response	POST /studio-user/v1/me/people-figures	figures.figures	Value	always
+response	POST /studio-user/v1/me/people-figures	figures.provider	String	always
+response	POST /studio-user/v1/me/people-figures	providers	Vec<String>	always
+response	POST /studio-user/v1/me/people-figures	unread	Vec<String>	always
+response	POST /studio-user/v1/me/sources-changed	providers	Vec<String>	always
+response	POST /studio-user/v1/me/sources-changed	unread	Vec<String>	always
 response	POST /studio-user/v1/merge	aliases_moved	u32	always
 response	POST /studio-user/v1/merge	grants_moved	u32	always
 response	POST /studio-user/v1/merge	logins_moved	u32	always
@@ -12827,6 +12843,7 @@ route	GET /studio-user/v1/me/invitations
 route	GET /studio-user/v1/me/logins
 route	GET /studio-user/v1/me/memberships
 route	GET /studio-user/v1/me/platform-roles
+route	GET /studio-user/v1/me/screen-previews
 route	GET /studio-user/v1/me/search
 route	GET /studio-user/v1/me/terms
 route	GET /studio-user/v1/me/ui-preferences
@@ -13057,6 +13074,8 @@ route	POST /studio-user/v1/me/aliases
 route	POST /studio-user/v1/me/aliases/confirm
 route	POST /studio-user/v1/me/aliases/revoke
 route	POST /studio-user/v1/me/invitations/accept
+route	POST /studio-user/v1/me/people-figures
+route	POST /studio-user/v1/me/sources-changed
 route	POST /studio-user/v1/me/terms/acceptances
 route	POST /studio-user/v1/merge
 route	POST /studio-user/v1/organizations/{}/invitations

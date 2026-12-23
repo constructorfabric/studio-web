@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:scan-search",
   "name": "Gears matcher",
-  "description": "Which gears of the catalogue cover a project's specifications, as the gears-matcher service reads them requirement by requirement, and a product assembled from what it proposes. For the whole organization, or for one project.",
+  "description": "Extends a project's Product with gear matching: the Gears matcher service reads the project's specifications requirement by requirement, finds the catalogue's gears that cover them, and a product can be assembled from what it proposes. A Gear match tab in each project and a Gears matcher tab in the organization. Needs Product and the Gears matcher service.",
   "publisher": "Constructor Fabric",
   "category": "product",
   "levels": [

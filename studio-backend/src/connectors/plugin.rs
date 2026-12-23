@@ -155,6 +155,10 @@ impl ConnectorDriver for KitDriver {
         self.0.holder()
     }
 
+    fn holder_fixed(&self) -> bool {
+        self.0.holder_fixed()
+    }
+
     fn signs_in(&self) -> bool {
         self.0.signs_in()
     }
@@ -253,6 +257,10 @@ impl ConnectorDriver for KitGitHost {
 
     fn supports_pull_requests(&self) -> bool {
         self.0.supports_pull_requests()
+    }
+
+    fn reads_files(&self) -> bool {
+        self.0.reads_files()
     }
     async fn open_pull_request(
         &self,
@@ -779,11 +787,8 @@ mod discord_webhook_plugin;
 #[path = "plugins/gear_repository/mod.rs"]
 mod gear_repository_plugin;
 
-#[path = "plugins/registry/mod.rs"]
-mod registry_plugin;
 // Constructor Research's driver (ADR-0049), signed in to, is its kit's,
-// through the connector-driver port (`studio_kit_ports::connectors`).
-
-/// An assembly strategy's service (ADR-0074, amendment).
-#[path = "plugins/assembly_service/mod.rs"]
-mod assembly_service_plugin;
+// through the connector-driver port (`studio_kit_ports::connectors`). So are
+// a container registry's (ADR-0048), the delivery kit's, and an assembly
+// strategy's service's (ADR-0074, amendment), the product kit's: no core
+// gear reads either connection (ADR-0079, wave 11).

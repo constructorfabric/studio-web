@@ -77,6 +77,10 @@ export const BOUNDARY_PROTECTED_PATHS = [
     'Makefile', '*/Makefile', 'build.rs', '*/build.rs',
     'jest.config.*', '*/jest.config.*', 'vitest.config.*', '*/vitest.config.*',
     'eslint.config.*', '*/eslint.config.*', '.eslintrc*', '*/.eslintrc*', '.prettierrc*', '*/.prettierrc*',
+    '.theia/*', '*/.theia/*', '.vscode/*', '*/.vscode/*',
+    'AGENTS.md', '*/AGENTS.md', 'CLAUDE.md', '*/CLAUDE.md', '.cf-studio/*', '*/.cf-studio/*',
+    'AGENTS.override.md', '*/AGENTS.override.md', 'CLAUDE.local.md', '*/CLAUDE.local.md', '.prompts/*', '*/.prompts/*',
+    '*.theia-workspace', '*.code-workspace',
 ];
 
 /** Fallback only: the Glasshouse boundary as it was hardcoded before #1146. */

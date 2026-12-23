@@ -2498,7 +2498,7 @@ impl From<super::spec_model::finding::Finding> for SpecModelFindingDto {
     }
 }
 
-/// One field of an entity, as a person wrote it on the Project domain model tab.
+/// One field of an entity, as a person wrote it on the Application model tab.
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
 pub struct SpecModelFieldInput {
@@ -2532,7 +2532,7 @@ pub struct SpecModelEntityRequest {
     pub relations: Vec<SpecModelRelationInput>,
 }
 
-/// A sentence the Project domain model tab proposes for a document, after the passage
+/// A sentence the Application model tab proposes for a document, after the passage
 /// the model read a fact from: the relation an entity has no document stating.
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
@@ -6941,7 +6941,7 @@ async fn create_spec_model_file_proposal(
             &studio_kit_ports::product::PullRequestText {
                 message: format!("docs: {title}"),
                 title: format!("Docs: {title}"),
-                body: format!("{title}\n\nWritten to `{path}` from the Project domain model tab, as a proposal to review."),
+                body: format!("{title}\n\nWritten to `{path}` from the Application model tab, as a proposal to review."),
             },
             true,
         )
@@ -7684,9 +7684,9 @@ async fn upsert_spec_model_entity(
             &[studio_kit_ports::product::DeclarationFile { path: path.to_owned(), content }],
             &studio_kit_ports::product::PullRequestText {
                 message: format!("docs(domain-model): {name}"),
-                title: format!("Project domain model: {name}"),
+                title: format!("Application model: {name}"),
                 body: format!(
-                    "What `{name}` is, what it holds and how it relates, as edited on the Project domain model tab. \
+                    "What `{name}` is, what it holds and how it relates, as edited on the Application model tab. \
                      Studio keeps `{path}` one section per entity; the model reads it on its next build."
                 ),
             },
@@ -7906,7 +7906,7 @@ async fn create_spec_model_finding_proposal(
                 message: format!("docs: {title}"),
                 title: format!("Fix: {title}"),
                 body: format!(
-                    "{}\n\nIn `{}`:\n\n```diff\n- {}\n+ {}\n```\n\nProposed from the Project domain model tab.",
+                    "{}\n\nIn `{}`:\n\n```diff\n- {}\n+ {}\n```\n\nProposed from the Application model tab.",
                     finding.message, edit.path, edit.replace, edit.with
                 ),
             },
@@ -7927,7 +7927,7 @@ async fn create_spec_model_finding_proposal(
 
 /// Propose a sentence for one of the project's documents as a pull request:
 /// a paragraph of its own after the passage the model read, on the revision
-/// it read. What the Project domain model tab offers for an entity no document
+/// it read. What the Application model tab offers for an entity no document
 /// relates to anything.
 async fn create_spec_model_sentence_proposal(
     Extension(ctx): Extension<SecurityContext>,
@@ -8000,7 +8000,7 @@ async fn create_spec_model_sentence_proposal(
                 message: format!("docs: {title}"),
                 title: format!("Docs: {title}"),
                 body: format!(
-                    "{title}\n\nAdded to `{}` after line {line}:\n\n> {sentence}\n\nProposed from the Project domain model tab.",
+                    "{title}\n\nAdded to `{}` after line {line}:\n\n> {sentence}\n\nProposed from the Application model tab.",
                     req.path
                 ),
             },
@@ -9583,8 +9583,12 @@ pub struct SpecsPerSourceQuery {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct SpecsPerSourceDto {
-    /// Instance id of the repo node — how a caller joins this to its row.
+    /// Instance id of the repo node.
     pub repo: String,
+    /// That repository's `full_path` (`ProjectSource.full_path`), which is how
+    /// a caller that knows the project's sources and not the artifact graph
+    /// joins this to its row. Empty when the path is unknown.
+    pub repo_full_path: String,
     /// Files in it that somebody DECIDED are documents. A scanner's guess is
     /// not a spec, and `not_a_document` is a decision that it never was.
     /// History is not among them: see `history`.
@@ -9662,12 +9666,27 @@ async fn specs_per_source(
     // zero, because "no specs here" and "nobody could tell me" are different
     // sentences.
     let ids = counting.files();
-    let (repo_of, files_known) = match quality.files() {
-        Some(files) => match files.repos_of_files(&ctx, scope, &ids).await {
-            Ok(found) => (found, true),
-            Err(_) => (std::collections::HashMap::new(), false),
-        },
-        None => (std::collections::HashMap::new(), false),
+    let (repo_of, files_known, repo_paths) = match quality.files() {
+        Some(files) => {
+            let (found, paths) = tokio::join!(
+                files.repos_of_files(&ctx, scope, &ids),
+                files.repo_paths(&ctx, scope)
+            );
+            // A path that cannot be read leaves the counts by node id as they were.
+            let paths = paths.unwrap_or_else(|e| {
+                tracing::warn!(error = %e, project = %scope, "specs-per-source: repository paths unreadable");
+                std::collections::HashMap::new()
+            });
+            match found {
+                Ok(found) => (found, true, paths),
+                Err(_) => (std::collections::HashMap::new(), false, paths),
+            }
+        }
+        None => (
+            std::collections::HashMap::new(),
+            false,
+            std::collections::HashMap::new(),
+        ),
     };
 
     // Specs, history and doc files per repository.
@@ -9676,6 +9695,7 @@ async fn specs_per_source(
     let items: Vec<SpecsPerSourceDto> = counts
         .into_iter()
         .map(|(repo, c)| SpecsPerSourceDto {
+            repo_full_path: repo_paths.get(&repo).cloned().unwrap_or_default(),
             repo,
             specs: c.specs,
             history: c.history,

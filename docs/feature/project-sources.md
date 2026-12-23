@@ -80,6 +80,21 @@ documents (#693) adds Markdown and text files to the project as Studio
 documents; the section lists them as one more row, Uploaded files, after the
 sources.
 
+**Who draws what (core-names-no-kit wave 8).** The project frame keeps the
+sources (the config), Connect source and Manage connections, and draws
+anchors where the rest shows: the list (`project.sources.list`), above it
+(`project.sources.content`), Settings › Repositories
+(`project.settings.repositories`), Overview's Repositories
+(`project.overview.repositories`) and an invisible watch on every section
+(`project.frame`). The Git kit (`project-git`) fills the list,
+Settings and Overview with the table, the row menu, the syncs and the first
+import, below; where it is off, the frame lists the config's sources plainly.
+The Specs kit (`project-specs`) fills the anchor above the list with Upload
+documents and publishes the Specs column and the Uploaded files row
+(mfe-shared `usePublishSourceFacts`), keyed by the source's path
+(`repo_full_path` of `specs-per-source`); where it is off, the table has no
+such column or row. Neither kit imports the other.
+
 ### 1.2 Purpose
 
 Until now a project's repositories were fixed at creation. The design's Sources
@@ -408,9 +423,9 @@ so it is found the next time the project screen reads the project.
 
 - [x] `p2` - **ID**: `cpt-studiofrontend-algo-project-sources-rows`
 
-**Input**: the project's sources; its repository nodes; the organization's connections, the activity, the specs per repository and the project's own Studio documents, each read or not; the import's lines for the project; whether the sync is here
+**Input**: the project's sources; its repository nodes; the organization's connections and the activity, each read or not; the import's lines for the project; whether the sync is here; the fact columns other kits publish
 
-**Output**: one row per source, in the config's order, and the Uploaded files row after them
+**Output**: one row per source, in the config's order, and after them the rows the fact columns add (the Specs kit's Uploaded files)
 
 **Steps**:
 1. [x] - `p1` - **FOR EACH** source in the config, in its order - `inst-1`
@@ -418,26 +433,24 @@ so it is found the next time the project screen reads the project.
    2. [x] - `p1` - Find its connection by id - `inst-3`
    3. [x] - `p1` - Take the provider from the node, else from the connection, else none - `inst-4`
    4. [x] - `p1` - Name it by the last segment of its path; keep the path and the clone URL, and the config's `branch` when it has one - `inst-5`
-   5. [x] - `p1` - **IF** the specs could not be read, the documents gear does not know the files (`files_known` false), or the source has no node, its specs are missing; **ELSE** they are the count listed for its node, 0 when the node is not listed - `inst-6`
    6. [x] - `p1` - **IF** the activity could not be read or the source has no node, its pull requests and commits are missing; **ELSE** they are its node's, none on every day of the window when the node is not listed - `inst-7`
    7. [x] - `p1` - Take its last sync: Not connected **IF** the connections were read and its connection is not among them; **ELSE** none **IF** the sync is not here; **ELSE** unavailable **IF** its provider cannot sync (`cpt-studiofrontend-dod-project-artifacts-syncable-providers`); **ELSE** the node's `synced_at` **IF** it has one; **ELSE** Not synced - `inst-8`
    8. [x] - `p1` - Take the sync this tab follows, from the import's line of the same path: in flight **IF** it is queued or running, with whether a cancel is pending and whether it can be cancelled; stopped **IF** it failed, was cancelled or was lost, with its reason and whether its run can be retried; none otherwise, and none **IF** the sync is not here - `inst-9`
-2. [x] - `p1` - **RETURN** the rows, and after them the Uploaded files row **IF** the project's own Studio documents were read and there is one: their number as its specs, the newest `created_at` as its last sync - `inst-10`
+2. [x] - `p1` - **RETURN** the rows, and after them each fact column's own rows (the Specs kit's Uploaded files **IF** the project's own Studio documents were read and there is one: their number in its column, the newest `created_at` as its last sync). A source's specs are the Specs column's cell for its path: missing **IF** the specs could not be read or `files_known` is false, **ELSE** the count listed for its path, 0 when the path is not listed - `inst-10`
 
 ### Count the Sources footer
 
 - [x] `p2` - **ID**: `cpt-studiofrontend-algo-project-sources-footer`
 
-**Input**: every row, before the search, the Uploaded files row included; the project's own Studio documents, read or not
+**Input**: every row, before the search, the fact columns' rows included; the fact columns
 
 **Output**: three counts, each a number or missing
 
 **Steps**:
 1. [x] - `p1` - Sources: the number of rows - `inst-1`
-2. [x] - `p1` - Specs from sources: the sum of the rows' specs that are not missing; missing **IF** the specs could not be read or `files_known` is false - `inst-2`
-3. [x] - `p1` - The Uploaded files row's documents are among them: the specs are missing **IF** the Studio documents could not be read - `inst-3`
+2. [x] - `p1` - Each fact column's own sum, in its order: the Specs kit's specs from sources, the sum of the sources' specs and the uploaded documents, missing **IF** the specs could not be read, `files_known` is false or the Studio documents could not be read - `inst-2`
 4. [x] - `p1` - Open pull requests: the sum of the rows' open pull requests that are not missing; missing **IF** the activity could not be read - `inst-4`
-5. [x] - `p1` - **RETURN** the three counts - `inst-5`
+5. [x] - `p1` - **RETURN** the counts - `inst-5`
 
 ### Say what a row's menu offers
 
@@ -1017,9 +1030,10 @@ Specs section.
 By the path, not the name, as `project-specs.md` decides. It is on every row, a
 source with no specs included: the list then shows there are none. Specs is the
 Specs kit's tab, another realm (#1201): the path goes through the shared query
-cache (project-specs-shared `documents/specs-handoff`), which the tab reads on mount, and
-the frame opens the tab with the shell's `screen.open`, as it opens the tab a
-kit claims the first import for.
+cache (mfe-shared `handOffSource`), which the tab reads on mount, and
+the frame opens the tab that claims the `source` moment (`presentation.landing`)
+with the shell's `screen.open`, as it opens the tab a kit claims the first
+import for; with no tab claiming it, the row offers no Open specs.
 Nothing shows the filter until the Specs list does (#692).
 
 **Implements**:
@@ -1027,7 +1041,7 @@ Nothing shows the filter until the Specs list does (#692).
 - `cpt-studiofrontend-flow-project-specs-from-source`
 
 **Touches**:
-- Entities: `useSourceRowActions`, `handOffSourceSpecs` (project-specs-shared `documents/specs-handoff`), `openScreen`
+- Entities: `useSourceRowActions`, `handOffSource` (mfe-shared `project/sourceHandoff`), `openScreen`
 
 ### The repository's page opens from its clone URL
 
@@ -1151,6 +1165,6 @@ The table (#688):
 Uploaded files (#693):
 
 - [ ] Once the project has a Studio document of its own, the table ends with an Uploaded files row: an upload tile, "Files added to this project", Role `—`, the number of documents as its Specs, Pull requests "Not applicable", Commits `—`, and the newest document's creation as its Last sync.
-- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled. With Git collaboration off, the menu has no Open uploaded documents and the number opens nothing.
+- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled. With Git off, the menu has no Open uploaded documents and the number opens nothing.
 - [ ] Searching "upload" keeps the row; a search for a repository's path leaves it out.
 - [ ] A document of the workspace, which the project also lists, is not counted in the row.

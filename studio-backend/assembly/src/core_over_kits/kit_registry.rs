@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use cf_studio_backend::assembly_tests::declared::CORE_API_DOMAINS;
+use cf_studio_backend::assembly_tests::requires_reads;
 use studio_kit_ports::composition::{KitGear, linked_kits};
 
 /// The linked kits' `kit.json`, read.
@@ -61,4 +62,43 @@ fn every_kit_gear_is_a_built_in_kit_s_and_none_is_the_core_s() {
             g.kit
         );
     }
+}
+
+/// The reviewed exceptions to "a kit requires every kit whose gear it reads
+/// or claims" (ADR-0071 §5) over the kits of this repository.
+const REQUIRES_ALLOWLIST: &str = include_str!("requires_allowlist.txt");
+
+#[test]
+fn a_kit_requires_every_kit_whose_gear_it_reads_or_claims() {
+    let new = requires_reads::unlisted(REQUIRES_ALLOWLIST);
+    assert!(
+        new.is_empty(),
+        "kits read or claim another kit's gear without requiring that kit: {new:#?}. \
+         Add the kit to `requires` (ADR-0071 §5), or read it through the model's `/query`."
+    );
+}
+
+#[test]
+fn the_requires_allowlist_only_lists_pairs_still_undeclared() {
+    let gone = requires_reads::stale(REQUIRES_ALLOWLIST);
+    assert!(
+        gone.is_empty(),
+        "requires_allowlist.txt lists pairs that are declared or no longer read: {gone:?}. \
+         Remove those lines."
+    );
+}
+
+/// Guard against a scan that sees no linked kit passing both checks above.
+#[test]
+fn the_requires_check_judges_the_linked_kits() {
+    assert!(
+        requires_reads::judged_count(REQUIRES_ALLOWLIST) > 0,
+        "the assembly links the kits the allowlist names, so it judges their pairs"
+    );
+}
+
+#[test]
+fn the_linked_kits_requires_have_no_cycle() {
+    let cycles = requires_reads::cycles();
+    assert!(cycles.is_empty(), "requires closes a cycle: {cycles:?}");
 }

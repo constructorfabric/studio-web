@@ -265,7 +265,8 @@ describe('generated MFE manifest', () => {
         `type-system register failed for "${name}" — bootstrapMFE would reject and no screen slot would render`
       ).not.toThrow();
     }
-  });
+    // Every extension through the type system: past the default 5 s on a busy runner.
+  }, 30_000);
 
   describe('screen levels', () => {
     const screenExtensions = extensions.filter((ext) => ext.domain === screenDomain.id);
@@ -392,7 +393,7 @@ describe('generated MFE manifest', () => {
       }
     });
 
-    it("names Git collaboration for Artifacts: it shows what artifact-ingest synced (ADR-0071 amended)", () => {
+    it("names Git for Artifacts: it shows what artifact-ingest synced (ADR-0071 amended)", () => {
       const ext = extensions.find((e) => e.presentation?.route === '/projects/artifacts');
       expect(ext).toBeDefined();
       expect(ext?.presentation?.kit).toBe('project-git');
@@ -610,7 +611,7 @@ describe('generated MFE manifest', () => {
         // Deal. The shell shows it only in a vendor organization's project
         // (`presentation.vendorOnly`); the level menu here lists it.
         'Shared with',
-        // The Project model's open questions (issues-mfe, order 15; the
+        // The Application model's open questions (issues-mfe, order 15; the
         // prototype's Issues, renamed with its move to project-domain-model,
         // ADR-0071 step 4): right after Overview, where the prototype put it —
         // what to decide comes before the work.
@@ -624,12 +625,12 @@ describe('generated MFE manifest', () => {
         // artifacts it opens (#1074).
         'IDE',
         'Specs',
-        // The Project domain model kit's screen (domain-model-mfe, order 31):
+        // The Application model kit's screen (domain-model-mfe, order 31):
         // right after Specs, as in the prototype — it is made of the specs.
         // Not the Studio domain model (Admin › Domain model, ADR-0066).
-        'Project domain model',
+        'Application model',
         // The Spec graph kit's screen (spec-graph-mfe, order 32): right after
-        // the Project domain model it extends; shown only where that opt-in kit
+        // the Application model it extends; shown only where that opt-in kit
         // is installed.
         'Spec graph',
         // The Tests kit's own screen (ADR-0069), between the shell's sections.
@@ -738,7 +739,7 @@ describe('generated MFE manifest', () => {
       expect(new Set(moments).size).toBe(moments.length);
       expect(
         Object.fromEntries(claims.flatMap((ext) => (ext.presentation?.landing ?? []).map((moment) => [moment, ext.presentation?.route])))
-      ).toEqual({ 'first-import': '/projects/artifacts', uploads: '/projects/artifacts' });
+      ).toEqual({ 'first-import': '/projects/artifacts', uploads: '/projects/artifacts', source: '/projects/specs' });
     });
 
     it('gives every item sharing an entry with another of its level a section of its own', () => {

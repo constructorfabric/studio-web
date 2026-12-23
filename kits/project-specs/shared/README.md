@@ -53,12 +53,12 @@ mounted only when it opens. The hand-off goes through the one thing every
 realm shares, the host's query cache, under a key of its own that no
 endpoint uses; the tab reads it once on mount and removes it.
 
-- **A source's specs**, `@constructor-studio/project-specs-shared/documents/specs-handoff`:
-  the frame's Sources' "Open specs" calls `handOffSourceSpecs(cache,
-  projectId, fullPath)` and opens Specs, the Specs kit's tab, with
-  `openScreen` (the shell's `screen.open`); the Specs list seeds its search and filter from
-  `useSpecsHandoff(projectId)` (`{ source }`) over what its realm kept. The
-  key is `['studio-documents', 'specs-handoff', projectId]`
-  (`specsHandoffKey`); `takeSpecsHandoff` reads it outside React. An entry
+- **A source's specs** is the core's hand-off now (mfe-shared
+  `handOffSource`, `useSourceHandoff`): the frame's Sources' "Open specs"
+  leaves the source and opens the tab that claims the `source` moment
+  (`presentation.landing`), Specs; the Specs list seeds its search and filter
+  from `useSourceHandoff(projectId)` (`{ source }`) over what its realm kept.
+  The key is `['project', 'source-handoff', projectId]`
+  (`sourceHandoffKey`); `takeSourceHandoff` reads it outside React. An entry
   nobody takes is dropped by the cache's garbage collection, as any entry
   without an observer.

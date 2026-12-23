@@ -51,6 +51,39 @@ describe('the boundary policy the session is launched with', () => {
     });
 });
 
+describe('the built-in protected paths', () => {
+
+    // The guard's own matching (theia/studio/opencode/glasshouse-guard/index.js): "*" stands for anything, "/" included.
+    const matches = (name: string) => GLASSHOUSE_FALLBACK_POLICY.protectedPaths.some(pattern =>
+        new RegExp('^' + pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(name));
+
+    it("cover the IDE's workspace settings and the agents' instruction files", () => {
+        for (const name of ['.theia/settings.json', 'web/.theia/settings.json', '.vscode/settings.json', 'AGENTS.md', 'sub/CLAUDE.md', '.cf-studio/config/AGENTS.md',
+            'AGENTS.override.md', 'sub/CLAUDE.local.md', '.prompts/project-info.prompttemplate', 'project.theia-workspace', 'web/app.code-workspace']) {
+            expect([name, matches(name)]).toEqual([name, true]);
+        }
+    });
+
+    it('leave ordinary source files to the agent', () => {
+        for (const name of ['src/main.ts', 'docs/agents.md', 'README.md', 'theia/settings.ts']) {
+            expect([name, matches(name)]).toEqual([name, false]);
+        }
+    });
+
+    it("reach the agent as edit rules and as the guard's list", () => {
+        const config = boundaryOpenCodeConfig(GLASSHOUSE_FALLBACK_POLICY, { guard: '/guard', workspace: '/w', audit: '/a' }) as {
+            permissions: Array<{ action: string; resource: string; effect: string }>;
+            plugins: Array<{ options: { protectedPaths: string[] } }>;
+        };
+        const rules = config.permissions.map(rule => `${rule.effect} ${rule.action} ${rule.resource}`);
+        for (const path of ['.theia/*', '*/.vscode/*', 'AGENTS.md', '*/CLAUDE.md', '.cf-studio/*', 'AGENTS.override.md',
+            '*/CLAUDE.local.md', '.prompts/*', '*.theia-workspace', '*.code-workspace']) {
+            expect(rules).toContain(`deny edit ${path}`);
+        }
+        expect(config.plugins[0].options.protectedPaths).toEqual(GLASSHOUSE_FALLBACK_POLICY.protectedPaths);
+    });
+});
+
 describe('"text files only"', () => {
 
     it('shows only the listed file kinds', () => {

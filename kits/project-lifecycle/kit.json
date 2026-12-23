@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:route",
   "name": "Planning",
-  "description": "Project phases and templates, milestones, risks and delivery scope, and the project's Timeline.",
+  "description": "Plan a project: its phases and templates, milestones, risks and delivery scope. A Timeline tab in each project and Project templates in each workspace. Needs no other kit.",
   "publisher": "Constructor Fabric",
   "category": "planning",
   "levels": [

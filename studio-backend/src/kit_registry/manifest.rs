@@ -47,12 +47,14 @@ pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 /// The sections of the kit library a kit may file itself under
 /// ([`KitManifest::category`]), in the order the library shows them. A kit
 /// that names none is shown under `other`.
-pub const KIT_CATEGORIES: [&str; 6] = [
+pub const KIT_CATEGORIES: [&str; 8] = [
     "planning",
     "product",
     "delivery",
     "research",
     "reporting",
+    "solutions",
+    "platform",
     "studio",
 ];
 
@@ -1588,7 +1590,7 @@ pub(crate) fn builtin_manifests_ref() -> &'static [KitManifest] {
 
 /// A kit can declare its own namesake gear without a second copy of
 /// the pair in the core's composition and dependency tests.
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 pub(crate) fn namesake_gears() -> impl Iterator<Item = (&'static str, &'static str)> {
     builtin_manifests_ref().iter().flat_map(|kit| {
         kit.gears.iter().filter_map(move |claim| {

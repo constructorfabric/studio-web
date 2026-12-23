@@ -42,9 +42,10 @@ pub const BITBUCKET_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.stu
 // A kit's driver names its own instance id, beside its driver, and submits it
 // as a `sdk::drivers::DriverSlot` (ADR-0079), marked when it is a source
 // host's (`source_driver_ids`): the model providers' are in the assistant
-// kit's crate (`kits/assistant/backend`), a cluster's (Kubernetes) in
-// `environments::cluster_driver`, Constructor Research's (ADR-0049) in its
-// kit's crate.
+// kit's crate (`kits/assistant/backend`), a cluster's (Kubernetes) and a
+// container registry's (ADR-0048) in the delivery kit's, Constructor
+// Research's (ADR-0049) in its kit's crate, an assembly strategy's service's
+// (ADR-0074, amendment) in the product kit's.
 // Chat platforms. Two ids per platform, because a bot token and an incoming
 // webhook are different credentials with different reach — see
 // `super::slack`'s module note — and a driver is addressed by exactly one id.
@@ -56,12 +57,6 @@ pub const ZULIP_INSTANCE_ID: &str =
 pub const ZULIP_WEBHOOK_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.zulip_webhook_connector.v1";
 pub const DISCORD_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.discord_connector.v1";
 pub const DISCORD_WEBHOOK_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.discord_webhook_connector.v1";
-
-/// An OCI registry an organization's products ship through (ADR-0048).
-pub const REGISTRY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.registry_connector.v1";
-/// An assembly strategy's service, bound by an organization (ADR-0074,
-/// amendment).
-pub const ASSEMBLY_SERVICE_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.assembly_service_connector.v1";
 
 /// A repository of gears a tier's corpus is read from (ADR-0046).
 pub const GEAR_REPOSITORY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gear_repository_connector.v1";

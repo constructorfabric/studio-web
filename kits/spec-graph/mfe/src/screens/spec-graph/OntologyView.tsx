@@ -3,7 +3,7 @@
  * type with what it stands for and how many the project's graph holds, each
  * edge type with what it connects and whether the documents state it or a
  * judge concluded it, and how keys are formed. This is the kit's own model of
- * a project's documents; Studio's Project domain model is another thing.
+ * a project's documents; Studio's Application model is another thing.
  */
 
 import React, { useMemo, useState } from 'react';

@@ -6,7 +6,7 @@
  * - **Now**: the deterministic rules at the project's branch (a check, seconds);
  * - **Stored**: what the project's runs stored in its graph (contradictions the
  *   judges confirmed, with both passages; the other judges' findings).
- * Each finding is confirmed or dismissed: Project model's decision table keeps
+ * Each finding is confirmed or dismissed: Application model's decision table keeps
  * the decision, and a dismissed finding leaves checks and reviews. A project
  * that is not set up gets a form for the documents to read.
  */
