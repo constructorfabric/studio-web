@@ -1,0 +1,180 @@
+//! A check of a repository at a commit.
+
+use serde_json::Value;
+
+use super::registry::CONFIG;
+use super::{
+    Evidence, Finding, Ground, Label, Outcome, Registry, Trace, Verdict, data, decisions, layers,
+    links, structure, traceability,
+};
+use crate::datalog::Budget;
+use crate::graph::GraphView;
+use crate::profile::Profile;
+use crate::project::{Place, ProjectError, Projection, Repository, project_all};
+use crate::text::first_chars;
+
+/// Rules that hold a project to tracing every requirement by id. Where it
+/// traces them partly so, they advise.
+const TRACING: [&str; 4] = [
+    "coverage.requirement-realized",
+    "status.done-consistency",
+    "coverage.step-implemented",
+    "stale.superseded",
+];
+
+/// The part of a repository to check.
+#[derive(Debug, Clone)]
+pub enum Scope {
+    /// The folders of gears, each with its `docs/`.
+    Gears(Vec<String>),
+    /// A project's documents in one folder, its code anywhere.
+    Documents { project: String, folder: String },
+}
+
+/// What a project keeps in Studio on top of what its repository says.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Settings<'a> {
+    pub profile: Option<&'a Value>,
+    /// Changes to rules: `{"rule", "gate"}` or `{"rule", "enabled"}`.
+    pub rules: &'a [Value],
+    pub labels: &'a [Label],
+    /// How requirements are traced, over what the profile says.
+    pub trace: Option<&'a str>,
+    /// What each rule written as a program may use.
+    pub budget: Budget,
+}
+
+#[derive(Debug)]
+pub struct Check {
+    /// By rule, then by subject.
+    pub findings: Vec<Finding>,
+    /// Every answer of the built-in rules, the passes too.
+    pub verdicts: Vec<Verdict>,
+    pub trace: Trace,
+    pub profile: Profile,
+    pub registry: Registry,
+    pub graph: GraphView,
+    /// What is wrong in the profile's or the rules' changes, and the rules
+    /// that did not finish.
+    pub problems: Vec<String>,
+}
+
+/// Checks a repository with the rules that need no model.
+///
+/// # Errors
+/// A file cannot be read.
+pub fn check(
+    repository: &dyn Repository,
+    scope: &Scope,
+    settings: Settings<'_>,
+) -> Result<Check, ProjectError> {
+    let (places, root, project) = match scope {
+        Scope::Gears(folders) => (folders.iter().map(|f| Place::gear(f)).collect(), None, ""),
+        Scope::Documents { project, folder } => {
+            let place = Place {
+                name: project.clone(),
+                folder: String::new(),
+                documents: folder.clone(),
+            };
+            (vec![place], Some(folder.as_str()), project.as_str())
+        }
+    };
+    let config = config(repository)?;
+    let (profile, mut problems) = Profile::resolve(config.as_deref(), root, settings.profile);
+    let registry = Registry::new(config.as_deref(), settings.rules, settings.labels);
+    problems.extend(registry.errors.iter().cloned());
+
+    let asked = settings
+        .trace
+        .filter(|t| *t != "auto")
+        .unwrap_or(&profile.trace);
+    let graph = Projection::view(project_all(repository, &places, &profile, asked != "none")?);
+    let names = places.into_iter().map(|p| p.name).collect();
+    let ground = Ground::new(&graph, &profile, repository, names)?;
+    let (verdicts, trace) = verdicts(&ground, asked, project)?;
+
+    let mut findings: Vec<Finding> = verdicts.iter().cloned().filter_map(Finding::of).collect();
+    let mut facts = None;
+    for rule in registry.data() {
+        match data::run(&ground, rule, project, &mut facts, settings.budget) {
+            Ok(found) => findings.extend(found),
+            Err(e) => {
+                let name = rule.get("rule").and_then(Value::as_str).unwrap_or("");
+                problems.push(format!("{name}: {e}"));
+            }
+        }
+    }
+    findings.retain(|f| registry.enabled(&f.rule));
+    for f in &mut findings {
+        f.gate = registry.gate(&f.rule, f.gate);
+    }
+    findings.sort_by(|a, b| (&a.rule, &a.subject).cmp(&(&b.rule, &b.subject)));
+    Ok(Check {
+        findings,
+        verdicts,
+        trace,
+        profile,
+        registry,
+        graph,
+        problems,
+    })
+}
+
+fn config(repository: &dyn Repository) -> Result<Option<String>, ProjectError> {
+    match repository.read(CONFIG) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(ProjectError::Read {
+            path: CONFIG.to_owned(),
+            error,
+        }),
+    }
+}
+
+fn verdicts(
+    g: &Ground<'_>,
+    asked: &str,
+    project: &str,
+) -> Result<(Vec<Verdict>, Trace), ProjectError> {
+    let layers = layers::Layers::of(g);
+    let trace = layers.trace(asked, g.profile.thresholds.strict_share);
+    let mut out = traceability::verdicts(g)?;
+    out.extend(links::verdicts(g));
+    out.extend(structure::verdicts(g, layers.typed));
+    out.extend(decisions::verdicts(g)?);
+    layers.apply(trace.mode == "none", project, &mut out);
+    for v in &mut out {
+        if v.outcome == Outcome::Fail {
+            if trace.mode == "mixed" && TRACING.contains(&v.rule) && v.advice.is_none() {
+                let why = "the project traces requirements partly by id (trace mode mixed)";
+                v.advice = Some(why.to_owned());
+            }
+            for e in &mut v.evidence {
+                quote(g, &v.subject, e);
+            }
+        } else if v.outcome == Outcome::Pass && v.evidence.is_empty() {
+            // a check that looked at nothing has not passed
+            v.outcome = Outcome::Unknown;
+            v.reason = format!("PASS without evidence downgraded ({})", v.reason);
+        }
+    }
+    out.sort_by(|a, b| (a.rule, &a.subject).cmp(&(b.rule, &b.subject)));
+    Ok((out, trace))
+}
+
+/// Gives evidence that names only a line what stands there. A finding about a
+/// whole document points at its first line and quotes nothing.
+fn quote(g: &Ground<'_>, subject: &str, e: &mut Evidence) {
+    let Some((line, _)) = e
+        .lines
+        .filter(|_| e.quote.as_ref().is_none_or(String::is_empty))
+    else {
+        return;
+    };
+    if line == 1 && subject == e.path {
+        return;
+    }
+    let text = g.line(&e.path, line);
+    let text = text.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    e.quote = text.map(|t| first_chars(t, 300).to_owned());
+}

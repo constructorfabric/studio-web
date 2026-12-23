@@ -17,7 +17,7 @@ use crate::profile::Records;
 use crate::text::{all, beside, captures, first_chars, folder, front_matter, is_fence, lines};
 
 #[derive(Debug)]
-pub(super) struct Grammar {
+pub(crate) struct Grammar {
     folders: Vec<String>,
     file: Regex,
     name: Regex,
@@ -27,12 +27,15 @@ pub(super) struct Grammar {
     supersedes: Regex,
     banner: Regex,
     is_superseded: Regex,
+    /// What marks a decision built, and one that stays open on purpose.
+    pub built: Regex,
+    pub stays_open: Regex,
     /// A line without one of these states nothing.
     verbs: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct Supersession {
+pub(crate) struct Supersession {
     pub old: String,
     /// `None`: it is not said which record replaces it.
     pub new: Option<String>,
@@ -83,12 +86,14 @@ impl Grammar {
                 r"{name}\s+(?:is|was|has been|are)\s+(?:now\s+)?superseded\b(?!\s+by\s+nothing)"
             ))?,
             name: compile(&name)?,
+            built: compile(&format!("(?m:{})", any_of(&r.built)))?,
+            stays_open: compile(&any_of(&r.stays_open))?,
             verbs: said,
         })
     }
 
     /// The number of the record at `path`; `None` if no record is there.
-    fn number(&self, path: &str) -> Option<u32> {
+    pub fn number(&self, path: &str) -> Option<u32> {
         let in_folder = folder(path)
             .split('/')
             .any(|f| self.folders.contains(&f.to_lowercase()));

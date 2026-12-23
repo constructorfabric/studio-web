@@ -1,0 +1,2208 @@
+{
+ "changes": {
+  "a broken new rule": {
+   "calibration": {},
+   "errors": [
+    ".spec-quality.json rules[0]: an entry needs `rule`",
+    ".spec-quality.json rules[1] (a.b): a coverage selector needs `node` (a node type); a coverage selector needs `require` (a relation every selected node must have) or `forbid` (one it must not have)"
+   ],
+   "labels": [],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "a built-in redefined": {
+   "calibration": {},
+   "errors": [
+    ".spec-quality.json rules[0]: `link.resolves` is built in; change it with an override"
+   ],
+   "labels": [],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "a list": {
+   "calibration": {},
+   "errors": [
+    ".spec-quality.json: not valid JSON ('list' object has no attribute 'get')"
+   ],
+   "labels": [],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "a new rule": {
+   "calibration": {},
+   "errors": [],
+   "labels": [],
+   "rules": {
+    "a.b": [
+     "advise",
+     false
+    ],
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "bad changes": {
+   "calibration": {},
+   "errors": [
+    ".spec-quality.json rules[0]: an entry needs `rule`",
+    ".spec-quality.json rules[1]: an entry needs `rule`",
+    ".spec-quality.json rules[2]: no rule `no.such` to override",
+    ".spec-quality.json rules[3]: cannot override kindly, title"
+   ],
+   "labels": [],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "better as advice": {
+   "calibration": {
+    "id.unique": [
+     9,
+     0.19,
+     0.73,
+     false,
+     null
+    ],
+    "link.resolves": [
+     15,
+     0.01,
+     0.3,
+     false,
+     "advise"
+    ]
+   },
+   "errors": [],
+   "labels": [
+    {
+     "fingerprint": "link.resolvesreal0",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesnot0",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot1",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot2",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot3",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot4",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot5",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot6",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot7",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot8",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot9",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot10",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot11",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot12",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "link.resolvesnot13",
+     "rule": "link.resolves",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "id.uniquereal0",
+     "rule": "id.unique",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "id.uniquereal1",
+     "rule": "id.unique",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "id.uniquereal2",
+     "rule": "id.unique",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "id.uniquereal3",
+     "rule": "id.unique",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "id.uniquenot0",
+     "rule": "id.unique",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "id.uniquenot1",
+     "rule": "id.unique",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "id.uniquenot2",
+     "rule": "id.unique",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "id.uniquenot3",
+     "rule": "id.unique",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "id.uniquenot4",
+     "rule": "id.unique",
+     "verdict": "not"
+    }
+   ],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "lowered and raised": {
+   "calibration": {},
+   "errors": [],
+   "labels": [],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "may block again": {
+   "calibration": {
+    "link.resolves": [
+     20,
+     0.76,
+     0.99,
+     true,
+     "block"
+    ]
+   },
+   "errors": [],
+   "labels": [
+    {
+     "fingerprint": "link.resolvesreal0",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal1",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal2",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal3",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal4",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal5",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal6",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal7",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal8",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal9",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal10",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal11",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal12",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal13",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal14",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal15",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal16",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal17",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesreal18",
+     "rule": "link.resolves",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "link.resolvesnot0",
+     "rule": "link.resolves",
+     "verdict": "not"
+    }
+   ],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "advise",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "none": {
+   "calibration": {},
+   "errors": [],
+   "labels": [],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "not JSON": {
+   "calibration": {},
+   "errors": [
+    ".spec-quality.json: not valid JSON (Expecting property name enclosed in double quotes: line 1 column 2 (char 1))"
+   ],
+   "labels": [],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "raised with enough": {
+   "calibration": {
+    "contradiction.value": [
+     20,
+     0.84,
+     1.0,
+     true,
+     null
+    ]
+   },
+   "errors": [],
+   "labels": [
+    {
+     "fingerprint": "contradiction.valuereal0",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal1",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal2",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal3",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal4",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal5",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal6",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal7",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal8",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal9",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal10",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal11",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal12",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal13",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal14",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal15",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal16",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal17",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal18",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal19",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    }
+   ],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "block",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "raised with few": {
+   "calibration": {
+    "contradiction.value": [
+     6,
+     0.44,
+     0.97,
+     false,
+     null
+    ]
+   },
+   "errors": [
+    "service rules[0]: `contradiction.value` rests on a model; it may block after calibration (>= 10 labels, lower bound >= 0.7); now: 6 decided labels, precision lower bound 0.44"
+   ],
+   "labels": [
+    {
+     "fingerprint": "contradiction.valuereal0",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal1",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal2",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal3",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuereal4",
+     "rule": "contradiction.value",
+     "verdict": "real"
+    },
+    {
+     "fingerprint": "contradiction.valuenot0",
+     "rule": "contradiction.value",
+     "verdict": "not"
+    },
+    {
+     "fingerprint": "contradiction.valueunsure0",
+     "rule": "contradiction.value",
+     "verdict": "unsure"
+    },
+    {
+     "fingerprint": "contradiction.valueunsure1",
+     "rule": "contradiction.value",
+     "verdict": "unsure"
+    }
+   ],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  },
+  "raised without labels": {
+   "calibration": {},
+   "errors": [
+    "service rules[0]: `contradiction.value` rests on a model; it may block after calibration (>= 10 labels, lower bound >= 0.7); now: no labels"
+   ],
+   "labels": [],
+   "rules": {
+    "anchor.resolves": [
+     "block",
+     true
+    ],
+    "bloat.near-duplicate": [
+     "advise",
+     true
+    ],
+    "contradiction.access": [
+     "advise",
+     true
+    ],
+    "contradiction.cardinality": [
+     "advise",
+     true
+    ],
+    "contradiction.decision": [
+     "advise",
+     true
+    ],
+    "contradiction.lifecycle": [
+     "advise",
+     true
+    ],
+    "contradiction.value": [
+     "advise",
+     true
+    ],
+    "coverage.prd-has-design": [
+     "advise",
+     true
+    ],
+    "coverage.requirement-realized": [
+     "block",
+     true
+    ],
+    "coverage.step-implemented": [
+     "block",
+     true
+    ],
+    "cycle.depends-on": [
+     "block",
+     true
+    ],
+    "decision.status-proposed-built": [
+     "block",
+     true
+    ],
+    "decision.status-superseded": [
+     "block",
+     true
+    ],
+    "document.reachable": [
+     "block",
+     true
+    ],
+    "encoding.utf8": [
+     "block",
+     true
+    ],
+    "gap.undefined-concept": [
+     "advise",
+     false
+    ],
+    "id.unique": [
+     "block",
+     true
+    ],
+    "link.resolves": [
+     "block",
+     true
+    ],
+    "marker.balanced": [
+     "block",
+     true
+    ],
+    "marker.malformed": [
+     "block",
+     true
+    ],
+    "orphan.code-marker": [
+     "block",
+     true
+    ],
+    "reference.defined": [
+     "block",
+     true
+    ],
+    "reference.misattributed": [
+     "advise",
+     true
+    ],
+    "stale.decision-record": [
+     "advise",
+     true
+    ],
+    "stale.superseded": [
+     "advise",
+     true
+    ],
+    "stale.superseded-link": [
+     "block",
+     true
+    ],
+    "stale.supersession-chain": [
+     "advise",
+     true
+    ],
+    "status.done-consistency": [
+     "block",
+     true
+    ],
+    "status.frontmatter-vs-text": [
+     "block",
+     true
+    ],
+    "template.unfilled": [
+     "block",
+     true
+    ],
+    "type.matches-dir": [
+     "block",
+     true
+    ]
+   }
+  }
+ },
+ "problems": {
+  "a bad program": [
+   "program: line 1: `nodes` is used but never defined; did you mean `node`?"
+  ],
+  "a count": [
+   "require.count: use {\">=\": n} (also <=, ==, >, <) and optionally \"distinct\": field"
+  ],
+  "a count of distinct": [],
+  "a judge that blocks": [
+   "a rule that rests on a model's answer advises; it cannot block before calibration",
+   "selector keys not known for pair-judge: node"
+  ],
+  "a judge's question": [
+   "a node-judge rule needs a `question`"
+  ],
+  "a query": [
+   "a graph-query rule needs built-in code (`impl`); a user rule uses coverage or a judge kind"
+  ],
+  "a unit": [
+   "require: in_unit applies to documents, not `requirement`"
+  ],
+  "a unit of a document": [
+   "require.in_unit: an object, e.g. {where: {doc_kind: DESIGN}}"
+  ],
+  "a wrong dir": [
+   "require: dir must be one of ('in', 'out', 'either')"
+  ],
+  "a wrong direction": [
+   "require: `realizes` edges do not start at ['requirement'] (they go ['design_element'] -> ['requirement']); try dir in or another edge"
+  ],
+  "a wrong direction in": [
+   "require.path[1]: `realizes` edges do not end at ['design_element'] (they go ['design_element'] -> ['requirement']); try dir out or another edge"
+  ],
+  "an unknown edge": [
+   "require: `realises` is not an edge type; known: about, addresses, covers, defined_in, defines, depends_on, finding_cites, has_section, has_step, implemented_by, involves, judged_built, judged_realizes, links_to, materialized_by, mentions, names, names_document, realizes, references, relates_to, specifies, stated_in, supersedes"
+  ],
+  "an unknown node": [
+   "node `requirment` is not a node type; known: actor, behavior, code_file, concept, decision, design_element, document, fact, finding, repo_path, requirement, section, step, work_item"
+  ],
+  "bad fields": [
+   "unknown field `colour`",
+   "`id` does not match ^gts\\.cf\\.ns\\.spec\\.rule\\.v1~[a-z0-9_]+\\.[a-z0-9_]+\\.[a-z0-9_]+\\.[a-z0-9_]+\\.v\\d+$",
+   "`rule` does not match ^[a-z][a-z0-9-]*\\.[a-z0-9.-]+$",
+   "`kind` must be one of graph-query, pair-judge, node-judge, coverage, datalog",
+   "`gate` must be a string",
+   "`severity` must be one of error, warning, note",
+   "`selector` must be an object",
+   "`enabled` must be true or false"
+  ],
+  "conditions": [
+   "when[0]: a condition is an object",
+   "when[1]: needs `edge`, `path`, or one of any/all/none",
+   "require.any must be a non-empty list of conditions",
+   "forbid.all[0].none[0]: `x` is not an edge type; known: about, addresses, covers, defined_in, defines, depends_on, finding_cites, has_section, has_step, implemented_by, involves, judged_built, judged_realizes, links_to, materialized_by, mentions, names, names_document, realizes, references, relates_to, specifies, stated_in, supersedes"
+  ],
+  "no program": [
+   "a datalog rule needs `program`"
+  ],
+  "no selector": [
+   "a coverage selector needs `node` (a node type)",
+   "a coverage selector needs `require` (a relation every selected node must have) or `forbid` (one it must not have)"
+  ],
+  "nothing": [
+   "missing `id`",
+   "missing `rule`",
+   "missing `title`",
+   "missing `kind`",
+   "missing `gate`"
+  ],
+  "operators": [
+   "selector.where.p: unknown operator(s) ['like', '~']; use ['!=', '<', '<=', '==', '>', '>=', 'exists', 'in', 'matches', 'not_in', 'not_matches']",
+   "selector.exclude.where must be an object of field: value or field: {operator: value}",
+   "require.where.r: unknown operator(s) ['approx']; use ['!=', '<', '<=', '==', '>', '>=', 'exists', 'in', 'matches', 'not_in', 'not_matches']"
+  ],
+  "whole": []
+ }
+}

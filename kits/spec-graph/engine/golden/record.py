@@ -3,14 +3,16 @@
     python golden/record.py <checkout of the Python engine>
     python golden/record.py <checkout of the Python engine> text <repository> <commit> <file.json>
     python golden/record.py <checkout of the Python engine> graph <repository> <commit> <file.json> [<documents>]
+    python golden/record.py <checkout of the Python engine> rules <repository> <commit> <file.json> [<documents>]
 
 The first rewrites `tests/golden/*.json`. The others record a whole repository:
-what is read from every document and code file, or its graph, over the folder
-of its documents or, without one, over its gears. `tests/text.rs` and
-`tests/project.rs` say how to compare with them. Run this only while the Python
+what is read from every document and code file, its graph, or what the rules
+answer, over the folder of its documents or, without one, over its gears.
+`tests/text.rs`, `tests/project.rs` and `tests/rules.rs` say how to compare with them. Run this only while the Python
 engine is the reference.
 """
 
+import contextlib
 import json
 import os
 import pathlib
@@ -142,16 +144,88 @@ def gears_of(repo: str, rev: str) -> dict:
             for d in found if d.endswith("/docs")}
 
 
-def project() -> dict:
+def rules(repo: str, rev: str, scope: dict, **settings) -> dict:
+    """`scope`: {"gears": [folder, ...]} or {"documents": folder, "project": name}."""
+    import re
+
+    import verify.engine
+    from ingest.project import Corpus
+    from specq import check
+
+    answered, run_all = [], verify.engine.run_all
+
+    def kept(*args, **kwargs):
+        verdicts, seen = run_all(*args, **kwargs)
+        answered.extend(verdicts)
+        return verdicts, seen
+
+    verify.engine.run_all = kept
+    corpus, docs, name = Corpus(repo, rev), scope.get("documents"), scope.get("project")
+    reg = check.registry(repo, rev, None, settings.get("labels"), settings.get("rules"))
+    found, view = check.deterministic(repo, rev, scope.get("gears", ["."]), docs, name, None, reg,
+                                      settings.get("trace", "auto"))
+    verify.engine.run_all = run_all
+    return {
+        "revision": corpus.rev,
+        "files": corpus.files("."),
+        "scope": scope,
+        "settings": settings,
+        "trace": view.trace,
+        "verdicts": [{"rule": v.rule, "subject": v.subject, "verdict": v.verdict, "place": v.gear,
+                      "reason": re.sub(r" \(profile: .*", "", v.reason), "judge": v.judge} for v in answered],
+        "findings": [{k: v for k, v in asdict(f).items() if k != "source"} for f in found],
+    }
+
+
+@contextlib.contextmanager
+def committed(folder: str):
+    """The files of `golden/<folder>` as a git repository."""
     at = "2026-12-23T09:00:00Z"
     env = {**os.environ, "GIT_AUTHOR_DATE": at, "GIT_COMMITTER_DATE": at, "GIT_CONFIG_GLOBAL": os.devnull}
     with tempfile.TemporaryDirectory() as tmp:
-        shutil.copytree(HERE / "repository", tmp, dirs_exist_ok=True)
+        shutil.copytree(HERE / folder, tmp, dirs_exist_ok=True)
         for args in (["init", "-q"], ["add", "-f", "."],
                      ["-c", "user.name=golden", "-c", "user.email=golden@example.com", "commit", "-qm", "golden"]):
             subprocess.run(["git", "-C", tmp, *args], check=True, env=env)
-        return {"gears": graph(tmp, "HEAD", gears_of(tmp, "HEAD")),
-                "documents": graph(tmp, "HEAD", {"shop": (".", "docs")})}
+        yield tmp
+
+
+def project() -> dict:
+    with committed("repository") as repo:
+        return {"gears": graph(repo, "HEAD", gears_of(repo, "HEAD")),
+                "documents": graph(repo, "HEAD", {"shop": (".", "docs")})}
+
+
+def rules_of_faults() -> dict:
+    gears = {"gears": ["gears/pay", "gears/plain"]}
+    documents = {"documents": "docs", "project": "shop"}
+    advice = [{"rule": "link.resolves", "gate": "advise"}, {"rule": "id.unique", "enabled": False}]
+    with committed("faults") as repo:
+        return {"gears": rules(repo, "HEAD", gears),
+                "gears, strictly": rules(repo, "HEAD", gears, trace="strict", rules=advice),
+                "gears, untraced": rules(repo, "HEAD", gears, trace="none"),
+                "documents": rules(repo, "HEAD", documents)}
+
+
+def registry() -> dict:
+    from ontology.rule import validate
+    from specq.registry import calibration, load
+
+    cases = json.loads((HERE / "rule_cases.json").read_text())
+    changes = {}
+    for name, c in cases["changes"].items():
+        labels = [{"fingerprint": f"{rule}{verdict}{i}", "rule": rule, "verdict": verdict}
+                  for rule, counts in c.get("labels", {}).items() for verdict, n in counts.items() for i in range(n)]
+        reg = load(c.get("repository"), labels=labels, service=c.get("project"))
+        changes[name] = {
+            "errors": reg.errors,
+            "rules": {k: [r["gate"], r.get("enabled", True)] for k, r in reg.rules.items()},
+            "labels": labels,
+            "calibration": {k: [v["decided"], v["precision_lower_95"], v["precision_upper_95"], v["may_block"],
+                                (v.get("suggest") or {}).get("gate")]
+                            for k, v in calibration(labels, None, reg.rules).items()},
+        }
+    return {"problems": {name: validate(rule) for name, rule in cases["rules"].items()}, "changes": changes}
 
 
 def profile() -> dict:
@@ -167,8 +241,16 @@ def profile() -> dict:
 if len(sys.argv) > 2:
     what, repo, rev, to, *docs = sys.argv[2:]
     places = {pathlib.Path(repo).name: (".", docs[0])} if docs else None
-    answers = text_of_repository(repo, rev) if what == "text" else graph(repo, rev, places or gears_of(repo, rev))
+    if what == "text":
+        answers = text_of_repository(repo, rev)
+    elif what == "rules":
+        gears = [folder for folder, _ in gears_of(repo, rev).values()]
+        answers = rules(repo, rev, {"documents": docs[0], "project": "p"} if docs else {"gears": gears})
+    else:
+        answers = graph(repo, rev, places or gears_of(repo, rev))
     write(pathlib.Path(to), answers, None)
 else:
-    for part in (datalog, text, profile, project):
-        write(HERE.parent / "tests" / "golden" / f"{part.__name__}.json", part())
+    parts = {"datalog": datalog, "text": text, "profile": profile, "project": project,
+             "rules": rules_of_faults, "registry": registry}
+    for name, part in parts.items():
+        write(HERE.parent / "tests" / "golden" / f"{name}.json", part())

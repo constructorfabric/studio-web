@@ -9,42 +9,15 @@
 //! GRAPH=/tmp/graph.json UNPACKED=/tmp/unpacked cargo test --release --test project -- --ignored
 //! ```
 
+mod common;
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
+use common::{Unpacked, files};
 use serde_json::{Value as Json, json};
 use spec_graph_engine::profile::Profile;
-use spec_graph_engine::project::{Place, Projection, Repository, project, project_all};
-
-/// Files on disk, with the commit the recorded answers name.
-struct Unpacked {
-    root: PathBuf,
-    revision: String,
-    files: Vec<String>,
-}
-
-impl Repository for Unpacked {
-    fn revision(&self) -> &str {
-        &self.revision
-    }
-    fn time(&self) -> &'static str {
-        "2026-12-23T09:00:00Z"
-    }
-    fn files(&self) -> Vec<String> {
-        self.files.clone()
-    }
-    fn read(&self, path: &str) -> std::io::Result<String> {
-        let path = self.root.join(path);
-        // git keeps a link as the path it leads to, and a submodule as no file
-        if path.is_symlink() {
-            return Ok(std::fs::read_link(path)?.to_string_lossy().into_owned());
-        }
-        if path.is_dir() {
-            return Ok(String::new());
-        }
-        Ok(String::from_utf8_lossy(&std::fs::read(path)?).replace("\r\n", "\n"))
-    }
-}
+use spec_graph_engine::project::{Place, Projection, project, project_all};
 
 /// What differs from the recorded graph, a line for each node or edge.
 fn differences(root: PathBuf, golden: &Json) -> Vec<String> {
@@ -169,25 +142,6 @@ fn a_repositorys_graph_is_the_one_the_python_engine_made() {
     );
 }
 
-/// Files kept in memory.
-struct Files(BTreeMap<&'static str, &'static str>);
-
-impl Repository for Files {
-    fn revision(&self) -> &'static str {
-        "abc"
-    }
-    fn time(&self) -> &'static str {
-        "2026-12-23T09:00:00Z"
-    }
-    fn files(&self) -> Vec<String> {
-        self.0.keys().map(|p| (*p).to_owned()).collect()
-    }
-    fn read(&self, path: &str) -> std::io::Result<String> {
-        let text = self.0.get(path).ok_or(std::io::ErrorKind::NotFound)?;
-        Ok((*text).to_owned())
-    }
-}
-
 fn shop() -> Place {
     Place {
         name: "shop".into(),
@@ -198,7 +152,7 @@ fn shop() -> Place {
 
 #[test]
 fn a_node_says_where_it_comes_from() {
-    let files = Files([("docs/a.md", "# A\n")].into());
+    let files = files(&[("docs/a.md", "# A\n")]);
     let p = project(
         &files,
         &shop(),
@@ -215,13 +169,10 @@ fn a_node_says_where_it_comes_from() {
 #[test]
 fn without_the_markup_documents_and_links_remain() {
     let text = "# P\n\n**ID**: `cpt-shop-fr-pay`\n\n[a](a.md)\n";
-    let files = Files(
-        [
-            ("docs/PRD.md", text),
-            ("src/a.rs", "// `cpt-shop-fr-pay`\n"),
-        ]
-        .into(),
-    );
+    let files = files(&[
+        ("docs/PRD.md", text),
+        ("src/a.rs", "// `cpt-shop-fr-pay`\n"),
+    ]);
     let p = project(
         &files,
         &shop(),
@@ -246,13 +197,10 @@ fn without_the_markup_documents_and_links_remain() {
 #[test]
 fn a_supersession_quotes_only_what_the_record_says() {
     let old = "---\nsuperseded_by: ADR-0002\n---\n# One\n";
-    let files = Files(
-        [
-            ("docs/adr/0001-a.md", old),
-            ("docs/adr/0002-b.md", "# Two\n"),
-        ]
-        .into(),
-    );
+    let files = files(&[
+        ("docs/adr/0001-a.md", old),
+        ("docs/adr/0002-b.md", "# Two\n"),
+    ]);
     let p = project(
         &files,
         &shop(),

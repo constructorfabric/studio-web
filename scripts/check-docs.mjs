@@ -77,6 +77,7 @@ const NOT_DOCS_PATHS = [
   'theia/plugins',
   'theia/product-ext/test/fixtures',
   'gears-matcher/tests/fixtures',
+  'kits/spec-graph/engine/golden',
 ].map((path) => join(path));
 
 function walk(dir) {

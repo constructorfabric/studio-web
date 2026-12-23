@@ -4,7 +4,7 @@
 //!
 //! The same commit and profile give the same graph.
 
-mod records;
+pub(crate) mod records;
 mod units;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -37,11 +37,11 @@ pub trait Repository {
     fn time(&self) -> &str;
     /// Every file, as a path from the root.
     fn files(&self) -> Vec<String>;
-    /// A file's text; what is not UTF-8 in it replaced.
+    /// A file's bytes.
     ///
     /// # Errors
     /// It cannot be read.
-    fn read(&self, path: &str) -> std::io::Result<String>;
+    fn read(&self, path: &str) -> std::io::Result<Vec<u8>>;
 }
 
 /// The part of a repository one graph is of.
@@ -302,11 +302,15 @@ pub fn project(
     projector.run(&files, &texts)
 }
 
+/// A file's text; what is not UTF-8 in it is replaced.
 fn read(repository: &dyn Repository, path: &str) -> Result<String, ProjectError> {
-    repository.read(path).map_err(|error| ProjectError::Read {
-        path: path.to_owned(),
-        error,
-    })
+    match repository.read(path) {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(error) => Err(ProjectError::Read {
+            path: path.to_owned(),
+            error,
+        }),
+    }
 }
 
 fn is_markdown(path: &str) -> bool {

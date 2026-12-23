@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use super::value::Value;
 use super::{DatalogError, GRAPH_FACTS, MATCH, is_graph_fact};
 use crate::similar::closest;
+use crate::text::listed;
 
 /// What stands for a value: a constant, a variable by its place in the rule's
 /// bindings, or `_`.
@@ -535,8 +536,7 @@ fn problems(rules: &[Rule]) -> Vec<String> {
 fn unsafe_vars(r: &Rule, found: &mut Vec<String>) {
     let named = |vars: &BTreeSet<usize>| {
         let names: BTreeSet<&str> = vars.iter().map(|v| r.vars[*v].as_str()).collect();
-        let quoted: Vec<String> = names.iter().map(|n| format!("'{n}'")).collect();
-        format!("[{}]", quoted.join(", "))
+        listed(names)
     };
     let mut bound = BTreeSet::new();
     for l in &r.body {
