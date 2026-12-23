@@ -15,6 +15,15 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: {
     getService: () => ({
+      providers: {
+        fetch: () =>
+          Promise.resolve({
+            items: [
+              { provider: 'github', reads_files: true },
+              { provider: 'anthropic', reads_files: false },
+            ],
+          }),
+      },
       connections: () => ({
         fetch: () =>
           Promise.resolve({
@@ -36,7 +45,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 }));
 
 import { AddFromRepository } from './AddFromRepository';
-import { shelfConnections } from '../../api/KitsApiService';
+import { fileReaders, shelfConnections } from '../../api/KitsApiService';
 
 const KIT = {
   kit: { slug: 'ops', name: 'Ops runbooks', description: 'Runbooks', default_version: 'abc' },
@@ -63,8 +72,14 @@ describe('AddFromRepository', () => {
       { id: 'a', owner_tenant_id: ORG, provider: 'gitlab', label: 'a', scope: 'workspace' },
       { id: 'b', owner_tenant_id: ORG, provider: 'github', label: 'b', scope: 'personal' },
       { id: 'c', owner_tenant_id: 'other', provider: 'github', label: 'c', scope: 'organization' },
+      { id: 'd', owner_tenant_id: ORG, provider: 'bitbucket', label: 'd', scope: 'organization' },
     ];
-    expect(shelfConnections(all, ORG).map((c) => c.id)).toEqual(['a']);
+    const readers = fileReaders([
+      { provider: 'gitlab', reads_files: true },
+      { provider: 'github', reads_files: true },
+      { provider: 'bitbucket', reads_files: false },
+    ]);
+    expect(shelfConnections(all, ORG, readers).map((c) => c.id)).toEqual(['a']);
   });
 
   it('reads the kit first, shows what it brings and its pin, then adds it', async () => {

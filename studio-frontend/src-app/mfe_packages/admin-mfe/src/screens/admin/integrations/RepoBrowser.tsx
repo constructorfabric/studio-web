@@ -102,9 +102,9 @@ export function RepoBrowser({
       const { sources, added } = withPicked(current.sources, connection, picks, effectiveShareMode);
       if (added > 0) {
         await accounts.putTenantMetadata<ProjectConfig>(org.id, PROJECT_CONFIG_TYPE).fetch({ ...current, sources });
-        // The catalogue reads them now; a sync that cannot be queued must not undo the save.
+        // The kits that read them do so now; a kit that cannot must not undo the save.
         void api
-          .syncProjectCatalogue(org.id)
+          .sourcesChanged(org.id, org.id)
           .fetch(undefined)
           .catch(() => undefined);
       }

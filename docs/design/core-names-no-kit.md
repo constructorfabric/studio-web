@@ -743,7 +743,16 @@ Taken on 2026-12-21; each D item above shows what it became.
      (84 hits) to 31 (81), its `kit_registry/manifest.rs delivery` a
      class C line (a library section); the tests' from 49 (281) to 41
      (138). Left as §2.2 says: `requires_allowlist.txt` and
-     `ontology.core.json`'s `activity`.
+     `ontology.core.json`'s `activity`. The frontend's last server-bound
+     lines went too: studio-user asks the kits through three ports, the
+     kit library's screen pictures (`studio_kit_ports::previews`,
+     `GET /studio-user/v1/me/screen-previews`), People's figures
+     (`signals::PeopleFigures`, `POST /studio-user/v1/me/people-figures`)
+     and a re-read of a tenant's sources after Integrations saved them
+     (`sources::SourcesChanged`, `POST /studio-user/v1/me/sources-changed`),
+     filled by the components and insight kits; the provider list says
+     which hosts read a repository's files (`reads_files`), so the shelf
+     picker names no host. The names allowlist lost 5 lines.
 
 ### 3.1 What is left before the allowlists go
 
