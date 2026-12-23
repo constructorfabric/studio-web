@@ -270,6 +270,26 @@ describe("the admin screens' anchors", () => {
 });
 
 /**
+ * Project › Sources draws no kit's part of the sources itself: the documents'
+ * upload is the project-specs kit's contribution to the anchor above its list,
+ * linked by the domain id in the kit's manifest alone.
+ */
+describe("Project › Sources' anchor", () => {
+  it('has the upload of the project-specs kit', () => {
+    const contributed = manifests.flatMap((m) =>
+      (m.extensions ?? [])
+        .filter((e) => e.domain === SHELL_SLOTS.projectSourcesContent.domainId)
+        .map((e) => ({
+          package: m.kit,
+          kit: e.presentation.kit,
+          entry: (m.entries ?? []).some((entry) => entry.id === e.entry),
+        }))
+    );
+    expect(contributed).toEqual([{ package: 'project-specs', kit: 'project-specs', entry: true }]);
+  });
+});
+
+/**
  * A vendor's invitation is answered where the company's owner can reach it
  * with no workspace yet (ADR-0086 Amendment 4): the Inbox, where the header's
  * button and the item lead, and Organization › Workspaces, where Projects

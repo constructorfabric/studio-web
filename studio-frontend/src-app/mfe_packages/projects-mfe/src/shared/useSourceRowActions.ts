@@ -7,6 +7,7 @@ import { apiRegistry, eventBus, useMfeBridge, useQueryCache } from '@gears-front
 import {
   AccountsApiService,
   PROJECT_CONFIG_TYPE,
+  handOffSource,
   openScreen,
   useSourceConnections,
   type ProjectConfig,
@@ -15,7 +16,6 @@ import { useLandingRoute } from './useLandingRoute';
 import { withBranch, type ShareMode } from '../model/projectSources';
 import type { SourceRow } from '../model/sourceRows';
 import { syncRunView } from '../model/sourceSyncRun';
-import { handOffSourceSpecs } from '@constructor-studio/project-specs-shared/documents/specs-handoff';
 import { cancelRepoSync, retryRepoSync, syncPlan } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourceDetach } from './useSourceDetach';
 import { projectConfigQuery } from '@constructor-studio/mfe-shared';
@@ -26,7 +26,12 @@ export interface SourceRowActions {
   providerName: (provider: string) => string;
   syncNow: (row: SourceRow, retry: boolean) => void;
   cancelSync: (row: SourceRow) => void;
-  openSpecs: (row: SourceRow) => void;
+  /**
+   * Open the tab that shows what came out of the row's source: the one whose
+   * kit claims the `source` moment (`presentation.landing`), handed the
+   * source through the shared query cache. Null when none shows here.
+   */
+  openSpecs: ((row: SourceRow) => void) | null;
   /**
    * Open the tab where the project's uploaded documents are listed: the one
    * whose kit claims them (`presentation.landing`). Null when none shows here.
@@ -46,9 +51,6 @@ export interface SourceRowActions {
 
 /** Organization › Background work, the screen that lists `studio-tasks` runs (`organization-mfe/mfe.json`). */
 export const BACKGROUND_WORK_ROUTE = '/organization/tasks';
-
-/** Project › Specs, the project-specs kit's tab (`kits/project-specs/mfe/mfe.json`). */
-export const SPECS_ROUTE = '/projects/specs';
 
 export function useSourceRowActions(
   projectId: string,
@@ -85,14 +87,18 @@ export function useSourceRowActions(
     [projectId]
   );
 
-  // Specs is the project-specs kit's tab, another realm: the source goes through the shared
+  // The tab that claims a source is a kit's, another realm: the source goes through the shared
   // query cache, which the tab reads on mount, and the tab is opened by the shell.
-  const openSpecs = useCallback(
-    (row: SourceRow) => {
-      handOffSourceSpecs(cache, projectId, row.fullPath);
-      openScreen(bridge, SPECS_ROUTE);
-    },
-    [cache, projectId, bridge]
+  const sourceRoute = useLandingRoute('source');
+  const openSpecs = useMemo(
+    () =>
+      sourceRoute
+        ? (row: SourceRow) => {
+            handOffSource(cache, projectId, row.fullPath);
+            openScreen(bridge, sourceRoute);
+          }
+        : null,
+    [cache, projectId, bridge, sourceRoute]
   );
 
   const uploadsRoute = useLandingRoute('uploads');

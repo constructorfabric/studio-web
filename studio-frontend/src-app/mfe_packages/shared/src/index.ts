@@ -254,6 +254,13 @@ export {
 export { checkoutDirectory, sessionSources, type SessionSource } from './project/sessionSources';
 export { projectConfigQuery, useProjectConfig, type ProjectConfigState } from './project/useProjectConfig';
 export {
+  handOffSource,
+  sourceHandoffKey,
+  takeSourceHandoff,
+  useSourceHandoff,
+  type SourceHandoff,
+} from './project/sourceHandoff';
+export {
   NO_PROJECT_SCOPE,
   createProjectScope,
   scopeSubscription,

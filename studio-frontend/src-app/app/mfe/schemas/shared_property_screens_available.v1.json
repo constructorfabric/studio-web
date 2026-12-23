@@ -35,7 +35,7 @@
               "landing": {
                 "type": "array",
                 "items": { "type": "string" },
-                "$comment": "The moments a project frame brings the person to this tab, as its kit claims them (presentation.landing): first-import, uploads. Absent when it claims none."
+                "$comment": "The moments a project frame brings the person to this tab, as its kit claims them (presentation.landing): first-import, uploads, source. Absent when it claims none."
               },
               "holds": {
                 "type": "array",

@@ -17,39 +17,39 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 
 import type { QueryCache } from '@gears-frontx/react';
 import {
-  handOffSourceSpecs,
-  specsHandoffKey,
-  takeSpecsHandoff,
-  useSpecsHandoff,
-  type SpecsHandoff,
-} from './specsHandoff';
+  handOffSource,
+  sourceHandoffKey,
+  takeSourceHandoff,
+  useSourceHandoff,
+  type SourceHandoff,
+} from './sourceHandoff';
 
 const shared = cache as unknown as QueryCache;
 
-describe("the hand-off of a source's specs", () => {
+describe("the hand-off of a source to the tab that claims it", () => {
   it('is read once by the project it was left for, then gone', () => {
-    handOffSourceSpecs(shared, 'p-1', 'acme/web');
+    handOffSource(shared, 'p-1', 'acme/web');
 
-    expect(renderHook(() => useSpecsHandoff('p-2')).result.current).toBeNull();
-    const first = renderHook(() => useSpecsHandoff('p-1'));
+    expect(renderHook(() => useSourceHandoff('p-2')).result.current).toBeNull();
+    const first = renderHook(() => useSourceHandoff('p-1'));
     expect(first.result.current).toEqual({ source: 'acme/web' });
     first.rerender();
     expect(first.result.current).toEqual({ source: 'acme/web' });
 
-    expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(false);
-    expect(renderHook(() => useSpecsHandoff('p-1')).result.current).toBeNull();
+    expect(entries.has(JSON.stringify(sourceHandoffKey('p-1')))).toBe(false);
+    expect(renderHook(() => useSourceHandoff('p-1')).result.current).toBeNull();
   });
 
   it('is read in a render twice over (StrictMode), and gone after it', () => {
-    handOffSourceSpecs(shared, 'p-1', 'acme/web');
+    handOffSource(shared, 'p-1', 'acme/web');
 
-    const { result } = renderHook(() => useSpecsHandoff('p-1'), { wrapper: StrictMode });
+    const { result } = renderHook(() => useSourceHandoff('p-1'), { wrapper: StrictMode });
     expect(result.current).toEqual({ source: 'acme/web' });
-    expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(false);
+    expect(entries.has(JSON.stringify(sourceHandoffKey('p-1')))).toBe(false);
   });
 
   it('is still there for a mount React threw away, and taken by the one it keeps', async () => {
-    handOffSourceSpecs(shared, 'p-1', 'acme/web');
+    handOffSource(shared, 'p-1', 'acme/web');
     let ready = false;
     let resume = () => {};
     const later = new Promise<void>((resolve) => {
@@ -58,9 +58,9 @@ describe("the hand-off of a source's specs", () => {
         resolve();
       };
     });
-    const seen: (SpecsHandoff | null)[] = [];
+    const seen: (SourceHandoff | null)[] = [];
     function Tab() {
-      const handoff = useSpecsHandoff('p-1');
+      const handoff = useSourceHandoff('p-1');
       // The first mount suspends: React drops it, and mounts the tab again once the promise settles.
       if (!ready) throw later;
       seen.push(handoff);
@@ -68,29 +68,29 @@ describe("the hand-off of a source's specs", () => {
     }
 
     render(createElement(Suspense, { fallback: null }, createElement(Tab)));
-    expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(true);
+    expect(entries.has(JSON.stringify(sourceHandoffKey('p-1')))).toBe(true);
     await act(async () => {
       resume();
       await later;
     });
 
     expect(seen[seen.length - 1]).toEqual({ source: 'acme/web' });
-    expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(false);
+    expect(entries.has(JSON.stringify(sourceHandoffKey('p-1')))).toBe(false);
   });
 
   it('is gone once read, even in a shape it does not take', () => {
-    shared.set(specsHandoffKey('p-1'), { source: 7 });
+    shared.set(sourceHandoffKey('p-1'), { source: 7 });
 
-    expect(renderHook(() => useSpecsHandoff('p-1')).result.current).toBeNull();
-    expect(entries.has(JSON.stringify(specsHandoffKey('p-1')))).toBe(false);
+    expect(renderHook(() => useSourceHandoff('p-1')).result.current).toBeNull();
+    expect(entries.has(JSON.stringify(sourceHandoffKey('p-1')))).toBe(false);
   });
 
   it('is taken outside React too, and only in its shape', () => {
-    handOffSourceSpecs(shared, 'p-1', 'acme/api');
-    expect(takeSpecsHandoff(shared, 'p-1')).toEqual({ source: 'acme/api' });
-    expect(takeSpecsHandoff(shared, 'p-1')).toBeNull();
+    handOffSource(shared, 'p-1', 'acme/api');
+    expect(takeSourceHandoff(shared, 'p-1')).toEqual({ source: 'acme/api' });
+    expect(takeSourceHandoff(shared, 'p-1')).toBeNull();
 
-    shared.set(specsHandoffKey('p-1'), { source: 7 });
-    expect(takeSpecsHandoff(shared, 'p-1')).toBeNull();
+    shared.set(sourceHandoffKey('p-1'), { source: 7 });
+    expect(takeSourceHandoff(shared, 'p-1')).toBeNull();
   });
 });

@@ -100,12 +100,6 @@ vi.mock('../../../../shared/useSourceRowActions', () => ({
   }),
 }));
 vi.mock('../../../../shared/useSyncRefusals', () => ({ useSyncRefusals: () => undefined }));
-vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
-  UploadPanel: () => null,
-  UploadDocumentsButton: ({ projectId }: { projectId: string }) => (
-    <button type="button">Upload documents to {projectId}</button>
-  ),
-}));
 vi.mock('../../../../actions/sourcesConnectActions', () => ({ openSourcesConnect }));
 
 import { SourcesSection } from './SourcesSection';
@@ -115,7 +109,7 @@ const rows = (count: number, name = (index: number) => `acme/repo-${index}`) =>
     sourceRow({ id: `c:${name(index)}`, name: name(index).split('/')[1], fullPath: name(index) })
   );
 
-const section = () => render(<SourcesSection projectId="p-1" projectName="Billing" />);
+const section = () => render(<SourcesSection projectId="p-1" />);
 
 const shownRows = () => screen.queryAllByRole('button', { name: /^Actions for / }).length;
 const search = () => screen.getByPlaceholderText('Search sources');
@@ -200,11 +194,18 @@ describe('SourcesSection', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('with no sources, offers Upload documents and Connect source, and still counts', async () => {
+  it("draws the anchor a kit adds to the sources at, above the list, and no kit's part itself", async () => {
+    const { container } = section();
+
+    expect(await screen.findByText('No sources connected')).toBeTruthy();
+    expect(container.querySelector('[data-kit-content-anchor="project.sources.content"]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /upload/i })).toBeNull();
+  });
+
+  it('with no sources, offers Connect source, and still counts', async () => {
     section();
 
     expect(await screen.findByText('No sources connected')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Upload documents to p-1' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Connect source' }));
     expect(openSourcesConnect).toHaveBeenCalledWith(bridge);
     expect(screen.getByText(FOOTER).textContent).toMatch(/^0 sources/);

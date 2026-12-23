@@ -9,7 +9,7 @@ const { connections, emit, dispatch, bridge, landing, openScreen, detachView } =
   emit: vi.fn(),
   dispatch: vi.fn(),
   bridge: { id: 'bridge' },
-  landing: { uploads: null as string | null },
+  landing: { uploads: null as string | null, source: '/projects/specs-tab' as string | null },
   openScreen: vi.fn(),
   detachView: { detach: () => undefined, detaching: new Set<string>() },
 }));
@@ -39,14 +39,15 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   openScreen,
 }));
 vi.mock('./useLandingRoute', () => ({
-  useLandingRoute: (moment: string) => (moment === 'uploads' ? landing.uploads : null),
+  useLandingRoute: (moment: string) =>
+    moment === 'uploads' ? landing.uploads : moment === 'source' ? landing.source : null,
 }));
 vi.mock('./useSourceDetach', () => ({
   useSourceDetach: () => detachView,
 }));
 
 import { sourceRow } from '../model/sourceRows.fixture';
-import { specsHandoffKey } from '@constructor-studio/project-specs-shared/documents/specs-handoff';
+import { sourceHandoffKey } from '@constructor-studio/mfe-shared';
 import { useSourceRowActions } from './useSourceRowActions';
 
 const connection = (id: string, provider: string): ConnectionDto =>
@@ -102,11 +103,19 @@ it('Cancel sync asks the import to stop the run', () => {
   });
 });
 
-it("Open specs leaves Specs the path, which the kit's tab reads in its realm, and asks the shell for the tab", () => {
-  render().openSpecs(ROW);
-  expect(queryCache.set).toHaveBeenCalledWith(specsHandoffKey('p-1'), { source: 'acme/api' });
-  expect(dispatch).not.toHaveBeenCalled();
-  expect(openScreen).toHaveBeenCalledWith(bridge, '/projects/specs');
+describe('Open specs', () => {
+  it("leaves the path for the tab that claims a source, which reads it in its realm, and asks the shell for the tab", () => {
+    landing.source = '/projects/specs-tab';
+    render().openSpecs?.(ROW);
+    expect(queryCache.set).toHaveBeenCalledWith(sourceHandoffKey('p-1'), { source: 'acme/api' });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(openScreen).toHaveBeenCalledWith(bridge, '/projects/specs-tab');
+  });
+
+  it('is not offered where no tab claims a source, as with its kit off', () => {
+    landing.source = null;
+    expect(render().openSpecs).toBeNull();
+  });
 });
 
 describe('Open uploaded documents', () => {

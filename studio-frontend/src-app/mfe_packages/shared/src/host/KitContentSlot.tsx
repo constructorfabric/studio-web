@@ -5,6 +5,7 @@ export type KitContentSlotName =
   | 'project.overview.lead'
   | 'project.overview.content'
   | 'project.overview.side'
+  | 'project.sources.content'
   | 'organization.overview.content'
   | 'organization.inbox.content'
   | 'organization.workspaces.content'

@@ -158,7 +158,7 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
           />
         );
       case 'sources':
-        return <SourcesSection projectId={projectId} projectName={project.name} />;
+        return <SourcesSection projectId={projectId} />;
       case 'settings':
         return (
           <SettingsSection

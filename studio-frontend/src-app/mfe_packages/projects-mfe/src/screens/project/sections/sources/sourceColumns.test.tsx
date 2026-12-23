@@ -86,7 +86,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.mocked(actions.openSpecs).mockReset();
+  vi.mocked(actions.openSpecs!).mockReset();
 });
 
 describe('the headers', () => {
@@ -321,6 +321,15 @@ describe('the Specs cell', () => {
     expect(link.getAttribute('title')).toBe('Open specs from this source');
     fireEvent.click(link);
     expect(actions.openSpecs).toHaveBeenCalledWith(row);
+  });
+
+  it('shows the count as text where no tab claims a source, as with its kit off', () => {
+    const specs = sourceColumns({ t: dictionaryText(en), windowDays: 7, actions: { ...actions, openSpecs: null }, scale: 3 }).find(
+      (entry) => entry.id === 'specs'
+    ) as DataGridTableColumn<SourcesTableRow>;
+    render(<>{typeof specs.render === 'function' ? specs.render(sourceRow({ specs: 12 })) : null}</>);
+    expect(screen.getByText('12')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('shows 0 and a missing count as text, with nothing to open', () => {

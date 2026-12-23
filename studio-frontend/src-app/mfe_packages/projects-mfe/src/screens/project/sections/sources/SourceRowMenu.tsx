@@ -89,8 +89,9 @@ export const SourceRowMenu: React.FC<SourceRowMenuProps> = ({ row, actions, cont
         );
       case 'open_specs':
         return (
-          row.kind === 'repository' && (
-            <DropdownMenuItem key="specs" onClick={() => actions.openSpecs(row)}>
+          row.kind === 'repository' &&
+          actions.openSpecs && (
+            <DropdownMenuItem key="source-tab" onClick={() => actions.openSpecs?.(row)}>
               {t('menu_open_specs')}
             </DropdownMenuItem>
           )

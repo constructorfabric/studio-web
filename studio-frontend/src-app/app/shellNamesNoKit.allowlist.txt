@@ -43,10 +43,8 @@ src-app/mfe_packages/projects-mfe/src/screens/project-list/components/ProjectsGr
 src-app/mfe_packages/projects-mfe/src/screens/project-list/components/ProjectsGrid.tsx phase          2  # B: the phase rollup column, contributed by the kit (wave 3b)
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx /releases    1
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/settings/CiSettings.tsx delivery     1
-src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/SourceRowMenu.tsx specs      1
 src-app/mfe_packages/projects-mfe/src/screens/project/sections/sources/sourceColumns.tsx specs      1
 src-app/mfe_packages/projects-mfe/src/screens/sources-connect/SourcesConnectDialog.tsx repositories 1
-src-app/mfe_packages/projects-mfe/src/shared/useSourceRowActions.ts /projects/specs                 1
 src-app/mfe_packages/search-mfe/src/screens/search/i18n/en.json comment                             1
 src-app/mfe_packages/shared/src/artifacts/ArtifactIngestApiService.ts studio-artifact-ingest        1
 src-app/mfe_packages/shared/src/artifacts/projectArtifacts.ts studio-artifact-ingest                  1  # A: the repository sync's read of a project's artifacts, moved from builds/ beside the sync code (owner's decision 2, wave 3e)

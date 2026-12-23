@@ -972,6 +972,7 @@ is tried again only when its registration changes.
 | `project.overview.lead` | `…shell.slots.project_overview_lead.v1` | Project › Overview, top of the main column (the path) |
 | `project.overview.content` | `…shell.slots.project_overview_content.v1` | Project › Overview, main column after What to do now (cards) |
 | `project.overview.side` | `…shell.slots.project_overview_side.v1` | Project › Overview, the sidebar after About and Repositories (compact sections drawn with `OverviewSideSection`) |
+| `project.sources.content` | `…shell.slots.project_sources_content.v1` | Project › Sources, above the list (the Specs kit's Upload documents) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
 | `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox, above its list (Vendor code's "Invitations from vendors") |
 | `organization.workspaces.content` | `…shell.slots.organization_workspaces_content.v1` | Organization › Workspaces, above the list, drawn with no workspace too (Vendor code's "Invitations from vendors") |

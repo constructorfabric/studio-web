@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plug } from 'lucide-react';
 import { useAppSelector, useMfeBridge } from '@gears-frontx/react';
+import { KitContentSlot } from '@constructor-studio/mfe-shared';
 import {
   Button,
   DataGrid,
@@ -24,8 +25,6 @@ import { SOURCE_SHARE_SLICE_KEY } from '../../../../slices/sourceShareSlice';
 import { useSourcesLoad } from '../../../../shared/useSourcesLoad';
 import { useSourceRowActions } from '../../../../shared/useSourceRowActions';
 import { useThemedRoot } from '@constructor-studio/mfe-shared/grid';
-import { NAV_SLICE_KEY } from '../../../../slices/navSlice';
-import { UploadDocumentsButton, UploadPanel } from '@constructor-studio/project-specs-shared/documents/upload';
 import { sourceColumns } from './sourceColumns';
 import { SourcesFooter } from './SourcesFooter';
 import styles from './SourcesSection.module.css';
@@ -38,7 +37,6 @@ const SourcesEmpty: React.FC = () => {
   const bridge = useMfeBridge();
   const grid = useDataGrid<SourcesTableRow>();
   const filtered = grid.useStore((state) => state.hasActiveFilters);
-  const projectId = useAppSelector((state) => state[NAV_SLICE_KEY].projectId);
 
   if (filtered) {
     return (
@@ -66,7 +64,6 @@ const SourcesEmpty: React.FC = () => {
         <EmptyTitle className={empty.title}>{t('empty_title')}</EmptyTitle>
       </EmptyHeader>
       <EmptyActions>
-        {projectId && <UploadDocumentsButton projectId={projectId} section="sources" />}
         <Button size="sm" icon={<Plug />} onClick={() => openSourcesConnect(bridge)}>
           {t('connect_source')}
         </Button>
@@ -79,14 +76,12 @@ SourcesEmpty.displayName = 'SourcesEmpty';
 
 interface SourcesTableProps {
   projectId: string;
-  projectName: string;
   orgId: string;
   workspaceId: string | null;
 }
 
 export const SourcesTable: React.FC<SourcesTableProps> = ({
   projectId,
-  projectName,
   orgId,
   workspaceId,
 }) => {
@@ -122,7 +117,10 @@ export const SourcesTable: React.FC<SourcesTableProps> = ({
 
   return (
     <div ref={findThemedRoot} className={styles.section}>
-      <UploadPanel projectId={projectId} projectName={projectName} section="sources" className={styles.upload} />
+      {/* What a kit adds to the project's sources above the list, such as its documents' upload. */}
+      <div className={styles.upload}>
+        <KitContentSlot name="project.sources.content" />
+      </div>
       <div className={styles.grid}>
         <DataGrid<SourcesTableRow>
           key={projectId}

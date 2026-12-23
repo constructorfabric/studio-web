@@ -12,7 +12,9 @@ import { isAvailableScreens, routeAvailable, shellTabsOf, type LandingMoment } f
 /**
  * `first-import`: a project's first import has started, and its rows arrive
  * on the tab that claims it. `uploads`: the project's uploaded documents, as
- * Sources counts them, are listed on the tab that claims it. The list is
+ * Sources counts them, are listed on the tab that claims it. `source`: what
+ * came out of one source, handed over with `handOffSource`, is shown on the
+ * tab that claims it. The list is
  * mfe-shared's (`SCREEN_LANDINGS`).
  */
 export type { LandingMoment };

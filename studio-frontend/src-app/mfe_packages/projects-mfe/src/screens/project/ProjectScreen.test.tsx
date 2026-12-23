@@ -79,8 +79,6 @@ vi.mock('./sections/settings/SettingsSection', () => ({
 }));
 vi.mock('./sections/PlaceholderSection', () => ({ PlaceholderSection: () => null }));
 vi.mock('./sections/overview/OverviewSection', () => ({ OverviewSection: () => null }));
-// Sources' header has Upload documents beside Connect source.
-vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({ UploadDocumentsButton: () => null }));
 
 import { ProjectScreen } from './ProjectScreen';
 

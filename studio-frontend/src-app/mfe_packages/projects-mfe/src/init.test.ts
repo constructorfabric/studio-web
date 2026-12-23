@@ -76,11 +76,6 @@ vi.mock('./slices/sourcesConnectSlice', () => ({
   sourcesConnectSlice: { name: 'projects/sources-connect' },
 }));
 
-vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
-  documentUploadSlice: { name: 'documents/upload' },
-  initDocumentUploadEffects: vi.fn(),
-}));
-
 vi.mock('./effects/wizardEffects', () => ({
   initWizardEffects: vi.fn(),
 }));
@@ -181,11 +176,8 @@ describe('projects-mfe init', () => {
     expect(names).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/^projects\/(specsFilter|specsCheck|typeDecision)$/)])
     );
-    // Upload documents; the effect invalidates the documents read on the app.
-    expect(registerSlice).toHaveBeenCalledWith(
-      { name: 'documents/upload' },
-      expect.any(Function)
-    );
+    // Upload documents is the project-specs kit's contribution to Sources, in its own realm.
+    expect(names).not.toContain('documents/upload');
     expect(module.mfeApp).toBe(expectedApp);
   });
 });

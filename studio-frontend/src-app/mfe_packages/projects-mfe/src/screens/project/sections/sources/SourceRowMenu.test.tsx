@@ -145,6 +145,11 @@ describe('the row menu', () => {
     expect(given.openSpecs).toHaveBeenCalledWith(expect.objectContaining({ fullPath: 'acme/api' }));
   });
 
+  it('offers no Open specs where no tab claims a source, as with its kit off', async () => {
+    const menu = await openMenu(ROW, { ...actions(), openSpecs: null });
+    expect(within(menu).queryByText('menu_open_specs')).toBeNull();
+  });
+
   it("Open in opens the repository's page in a new tab, without the opener", async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const menu = await openMenu(ROW, actions());

@@ -6,10 +6,7 @@ import { SectionSkeleton } from '../../../../components/SectionStates';
 import { PlaceholderSection } from '../PlaceholderSection';
 import { SourcesTable } from './SourcesTable';
 
-export const SourcesSection: React.FC<{ projectId: string; projectName: string }> = ({
-  projectId,
-  projectName,
-}) => {
+export const SourcesSection: React.FC<{ projectId: string }> = ({ projectId }) => {
   const { isLoaded, error } = useSourcesSectionTranslations();
   const everLoaded = useEverLoaded(isLoaded);
   const { org, loading: orgLoading } = useOrganization();
@@ -24,7 +21,6 @@ export const SourcesSection: React.FC<{ projectId: string; projectName: string }
   return (
     <SourcesTable
       projectId={projectId}
-      projectName={projectName}
       orgId={org.id}
       workspaceId={workspace?.id ?? null}
     />

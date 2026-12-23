@@ -66,6 +66,14 @@
  * | `project.overview.content` | the main column, after "What to do now" (cards) |
  * | `project.overview.side` | the sidebar, after About and Repositories (compact sections) |
  *
+ * Project › Sources draws the project's sources itself, and an anchor above
+ * the list where a kit adds what it brings to them, so the section names no
+ * kit:
+ *
+ * | Slot | Where |
+ * |---|---|
+ * | `project.sources.content` | Project › Sources, above the list (a kit's part of the sources, such as its documents' upload) |
+ *
  * The admin MFE's screens expose anchors at the places a kit's section used
  * to be drawn by the screen itself, so the screen names no kit:
  *
@@ -108,6 +116,7 @@ export const SHELL_SLOTS = {
   projectOverviewLead: { name: 'project.overview.lead', domainId: slotDomain('project_overview_lead') },
   projectOverviewContent: { name: 'project.overview.content', domainId: slotDomain('project_overview_content') },
   projectOverviewSide: { name: 'project.overview.side', domainId: slotDomain('project_overview_side') },
+  projectSourcesContent: { name: 'project.sources.content', domainId: slotDomain('project_sources_content') },
   organizationOverviewContent: { name: 'organization.overview.content', domainId: slotDomain('organization_overview_content') },
   organizationInboxContent: { name: 'organization.inbox.content', domainId: slotDomain('organization_inbox_content') },
   organizationWorkspacesContent: { name: 'organization.workspaces.content', domainId: slotDomain('organization_workspaces_content') },

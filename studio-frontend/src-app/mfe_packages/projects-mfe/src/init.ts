@@ -26,7 +26,6 @@ import { sourceShareSlice } from './slices/sourceShareSlice';
 import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import { artifactSyncSlice, initArtifactSyncEffects } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { DocumentsApiService } from '@constructor-studio/project-specs-shared/documents';
-import { documentUploadSlice, initDocumentUploadEffects } from '@constructor-studio/project-specs-shared/documents/upload';
 import { ProjectSettingsApiService } from './api/ProjectSettingsApiService';
 import { ProjectStatusApiService } from './api/ProjectStatusApiService';
 import {
@@ -45,8 +44,9 @@ import {
 // project's repositories contain, studio-tasks the run each repository's sync
 // is, studio-events the stream those runs are announced on, and studio-documents
 // the journey-stage catalogue a new project is seeded from, the specs counted
-// per source and the documents an upload adds. Specs itself is the
-// project-specs kit's MFE (kits/project-specs/mfe).
+// per source and the uploaded documents Sources counts. Specs itself, and
+// Sources' Upload documents, are the project-specs kit's MFE's
+// (kits/project-specs/mfe).
 apiRegistry.register(AccountsApiService);
 apiRegistry.register(ConnectorsApiService);
 apiRegistry.register(ArtifactIngestApiService);
@@ -94,10 +94,5 @@ registerSlice(artifactSyncSlice, (dispatch) => initArtifactSyncEffects(dispatch,
 registerSlice(sourcesConnectSlice, (dispatch) => initSourcesConnectEffects(dispatch, mfeApp));
 // A source's "Changes" writes the config and drops its cached read, on the app-bound QueryClient.
 registerSlice(sourceShareSlice, (dispatch) => initSourceShareEffects(dispatch, mfeApp));
-// Upload documents (mfe-shared's, which a kit's tab that offers it registers
-// in its own realm too): the panel's rows are sent here, the documents read
-// invalidated on the app-bound QueryClient, and the panel emptied when this
-// realm opens another project.
-registerSlice(documentUploadSlice, (dispatch) => initDocumentUploadEffects(dispatch, mfeApp, navScope));
 
 export { mfeApp };
