@@ -392,6 +392,128 @@ fn agent_asked(
         }))
 }
 
+/// The Glasshouse guard refused one of the session agent's tool calls: noted
+/// with the person whose IDE the agent works in (#1294). Never the command,
+/// the path or a file: a rule, the tool and the kind of target only.
+const IDE_AGENT_REFUSED: &str = "ide_agent.refused";
+
+inventory::submit! {
+    studio_kit_ports::audit::AuditAction {
+        gear: "studio-theia",
+        action: IDE_AGENT_REFUSED,
+        gate: studio_kit_ports::audit::Gate::Noted,
+        routes: &["POST /studio-theia/v1/workspaces/{workspace_id}/agent-refusals"],
+        detail: &["rule", "tool", "target", "count"],
+        summary: "The Glasshouse guard refused a tool call of the session's agent; \
+                  never the command, the path or the file.",
+    }
+}
+
+/// The guard's reasons, as codes (`theia/studio/opencode/glasshouse-guard`).
+const REFUSAL_RULES: &[&str] = &[
+    "internet",
+    "outside_workspace",
+    "secret_file",
+    "git_folder",
+    "protected_path",
+    "shell_not_allowed",
+    "package_scripts",
+];
+/// What kind of thing the refused call aimed at: never the thing itself.
+const REFUSAL_TARGETS: &[&str] = &["path", "command", "url", "none"];
+/// The most refusals one event stands for (the relay folds a burst into one).
+const MAX_REFUSAL_COUNT: u32 = 10_000;
+
+/// A refusal of the session agent's tool call, as the guard reports it.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct AgentRefusalRequest {
+    /// Why: `internet`, `outside_workspace`, `secret_file`, `git_folder`,
+    /// `protected_path`, `shell_not_allowed` or `package_scripts`.
+    pub rule: String,
+    /// The agent's action or tool (`shell`, `edit`, `webfetch`).
+    pub tool: String,
+    /// What kind of thing it aimed at: `path`, `command`, `url` or `none`.
+    pub target: String,
+    /// How many refusals this event stands for; 1 when absent.
+    #[serde(default)]
+    pub count: Option<u32>,
+}
+
+/// The audit's event for a refusal, after its fields are checked: only the
+/// fixed codes, so nothing the agent wrote reaches the audit.
+fn agent_refused(
+    ctx: &SecurityContext,
+    tenant: Uuid,
+    body: &AgentRefusalRequest,
+) -> ApiResult<studio_kit_ports::audit::AuditEvent> {
+    let bad = |what: String| {
+        AgentRunError::invalid_argument()
+            .with_constraint(what)
+            .create()
+    };
+    let rule = body.rule.trim();
+    if !REFUSAL_RULES.contains(&rule) {
+        return Err(bad(format!("rule is one of {}", REFUSAL_RULES.join(", "))));
+    }
+    let tool = body.tool.trim();
+    if tool.is_empty()
+        || tool.len() > 32
+        || !tool
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+    {
+        return Err(bad(
+            "tool is the agent's tool name: 1 to 32 of a-z, 0-9, `_` and `.`".to_owned(),
+        ));
+    }
+    let target = body.target.trim();
+    if !REFUSAL_TARGETS.contains(&target) {
+        return Err(bad(format!(
+            "target is one of {}",
+            REFUSAL_TARGETS.join(", ")
+        )));
+    }
+    let count = body.count.unwrap_or(1);
+    if count == 0 || count > MAX_REFUSAL_COUNT {
+        return Err(bad(format!("count is 1 to {MAX_REFUSAL_COUNT}")));
+    }
+    Ok(
+        studio_kit_ports::audit::AuditEvent::new(ctx, tenant, "studio-theia", IDE_AGENT_REFUSED)
+            .with(serde_json::json!({
+                "rule": rule,
+                "tool": tool,
+                "target": target,
+                "count": count,
+            })),
+    )
+}
+
+/// Record that the guard refused a tool call of the agent in this workspace's
+/// session, as the person whose IDE it is: the relay forwards the guard's
+/// report with that connection's bearer (#1294).
+async fn record_agent_refusal(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(guard): Extension<AgentGuard>,
+    Path(workspace_id): Path<Uuid>,
+    Json(body): Json<AgentRefusalRequest>,
+) -> ApiResult<StatusCode> {
+    // Noted where the core proves the caller reaches: a workspace it does not
+    // reach is refused, as an agent run is.
+    let reached = studio_kit_ports::reach::reach(&guard.hub, &ctx, workspace_id)
+        .await
+        .map_err(|_| {
+            AgentRunError::not_found("Workspace not found")
+                .with_resource(workspace_id.to_string())
+                .create()
+        })?;
+    let event = agent_refused(&ctx, reached.tenant(), &body)?;
+    if let Some(audit) = &guard.audit {
+        audit.note(&ctx, event).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Where an agent run stands, for the person who started it.
 async fn get_agent_run(
     Extension(ctx): Extension<SecurityContext>,
@@ -887,6 +1009,29 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
+    router = OperationBuilder::post("/studio-theia/v1/workspaces/{workspace_id}/agent-refusals")
+        .operation_id("studio_theia.record_agent_refusal")
+        .summary("Record that the Glasshouse guard refused a tool call of the session's agent")
+        .description(
+            "Notes, in the organization's audit, that the Glasshouse guard refused \
+             one of the agent's tool calls in this workspace's IDE session, as the \
+             caller: the session's relay sends it with the person's own token. \
+             Only codes are taken (the rule, the tool, the kind of target), never \
+             the command, the path or a file (#1294).",
+        )
+        .tag("StudioTheia")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("workspace_id", "Workspace id")
+        .json_request::<AgentRefusalRequest>(openapi, "The refusal")
+        .handler(record_agent_refusal)
+        .no_content_response(StatusCode::NO_CONTENT, "Noted")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
     router = OperationBuilder::post("/studio-theia/v1/workspaces/{workspace_id}/open")
         .operation_id("studio_theia.open_in_editor")
         .summary("Reveal/open a file in the running IDE")
@@ -1047,6 +1192,54 @@ mod tests {
             kept[0].detail,
             json!({ "sandbox": "read-only", "thread_id": "t-1", "prompt_chars": 42 })
         );
+    }
+
+    fn refusal(rule: &str, tool: &str, target: &str, count: Option<u32>) -> AgentRefusalRequest {
+        AgentRefusalRequest {
+            rule: rule.into(),
+            tool: tool.into(),
+            target: target.into(),
+            count,
+        }
+    }
+
+    /// A refusal is noted as its action declares, with codes only: whatever
+    /// else the guard (or an agent posing as it) sends is refused, so no
+    /// command, path or file text reaches the audit (#1294).
+    #[test]
+    fn a_refusal_is_noted_with_codes_only() {
+        use studio_kit_ports::audit::{Gate, misuse};
+        let tenant = Uuid::from_u128(0x77);
+        let event = agent_refused(
+            &caller(1),
+            tenant,
+            &refusal("shell_not_allowed", "shell", "command", None),
+        )
+        .unwrap();
+        assert_eq!(misuse(&event, Gate::Noted), None);
+        assert_eq!(event.action, "ide_agent.refused");
+        assert_eq!(event.tenant, tenant);
+        assert_eq!(event.actor, Uuid::from_u128(1));
+        assert_eq!(
+            event.detail,
+            json!({ "rule": "shell_not_allowed", "tool": "shell", "target": "command", "count": 1 })
+        );
+        for bad in [
+            refusal("rm -rf /", "shell", "command", None),
+            refusal("internet", "curl https://example.com", "url", None),
+            refusal("secret_file", "read", "/workspace/.env", None),
+            refusal("internet", "webfetch", "url", Some(0)),
+            refusal("internet", "webfetch", "url", Some(MAX_REFUSAL_COUNT + 1)),
+        ] {
+            assert!(agent_refused(&caller(1), tenant, &bad).is_err(), "{bad:?}");
+        }
+        let folded = agent_refused(
+            &caller(1),
+            tenant,
+            &refusal("internet", "webfetch", "url", Some(12)),
+        )
+        .unwrap();
+        assert_eq!(folded.detail["count"], 12);
     }
 
     fn guard(authority: Option<Arc<dyn studio_kit_ports::org::OrgAuthority>>) -> AgentGuard {

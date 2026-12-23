@@ -359,10 +359,45 @@ async fn a_run_acts_as_the_service_for_the_person_who_asked() {
 fn an_event_reads_as_the_trail_keeps_it() {
     let e = noted().parties([Uuid::from_u128(0x0b)]);
     let v = serde_json::to_value(&e).unwrap();
-    assert_eq!(v["schema"], 2);
+    assert_eq!(v["schema"], 3);
     assert_eq!(v["outcome"], "done");
     assert_eq!(v["channel"], "unknown");
     assert_eq!(v["gear"], "studio-test");
     assert!(v["at"].as_str().unwrap().ends_with('Z'));
     assert_eq!(v["parties"][0], json!(Uuid::from_u128(0x0b)));
+}
+
+/// The session and the client's label come from their headers, in a plain
+/// shape only: anything else a header says is dropped (#1308, ADR-0094 D8).
+#[tokio::test]
+async fn the_session_and_the_clients_label_are_taken_plain_or_not_at_all() {
+    let kept = Arc::new(Kept::default());
+    let audit = Audit::fixed(kept.clone());
+    let facts = RequestFacts::from_request(
+        &headers(&[
+            (SESSION_HEADER, "6f1c2a7e-0000-4000-8000-000000000001"),
+            (CLIENT_HEADER, "opencode"),
+        ]),
+        None,
+    );
+    facts.scope(audit.note(&ctx(), noted())).await;
+    let e = kept.all().pop().unwrap();
+    assert_eq!(
+        e.session.as_deref(),
+        Some("6f1c2a7e-0000-4000-8000-000000000001")
+    );
+    assert_eq!(e.client_label.as_deref(), Some("opencode"));
+    let v = serde_json::to_value(&e).unwrap();
+    assert_eq!(v["session"], "6f1c2a7e-0000-4000-8000-000000000001");
+    assert_eq!(v["client_label"], "opencode");
+
+    let odd = RequestFacts::from_request(
+        &headers(&[
+            (SESSION_HEADER, "s; drop table"),
+            (CLIENT_HEADER, "Construct Browser <script>"),
+        ]),
+        None,
+    );
+    assert_eq!(odd.session, None);
+    assert_eq!(odd.client_label, None);
 }
