@@ -154,22 +154,29 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   `webfetch`, `websearch`, `browser`, `external_directory`, MCP and plugins
   denied; `.env` files unreadable; `protectedPaths` not editable;
 - the guard plugin (`theia/studio/opencode/glasshouse-guard/index.js`), which
-  re-checks every tool call in code, refuses chained shell commands, keeps
+  re-checks every tool call in code, refuses chained shell commands and
+  commands that name a protected path (read as bash reads the words, quotes
+  taken off; a file pattern is matched against the protected entries), keeps
   `package.json` scripts, strips secret-looking variables from the shell, and
   tells the model in the system context what is blocked;
 - around each allowed command, which still runs the project's own scripts,
   the policy's `commandMode` decides what guards the protected paths:
   `restore` (the default, and Glasshouse's), `lock`, or `off`;
 - `restore`: the guard copies the protected paths before a command and puts
-  them back after it, keeping the changed version in the quarantine, and
-  tells the agent. Where Landlock is usable, the command also runs in the
+  them back after it, with their permissions, keeping the changed version in
+  the quarantine, and tells the agent. A new protected file or folder, even an
+  empty one or one too large to copy, is moved to the quarantine. When a
+  restore fails, the guard keeps its copy and refuses every tool call until a
+  retry puts the files back. Where Landlock is usable, the command also runs in the
   launcher below with an outer lock only: the whole workspace is writable, so
   builds work, but outside it the command writes only in its scratch folder
   and `/dev`, and the launcher ends what it leaves running (a detached writer
   cannot change a protected file after the check; `/tmp`, where OpenCode and
   the IDE load code from, stays read-only). `.git` is writable to commands in
   this mode, so the guard also puts back each repository's `.git/config`,
-  `.git/config.worktree` and `.git/hooks/`, which decide what git runs later,
+  `.git/config.worktree`, each linked worktree's
+  `.git/worktrees/<name>/config.worktree` and `.git/hooks/`, which decide what
+  git runs later,
   outside any lock. The agent cannot edit a protected file through a hard link
   a command made to it;
 - `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has

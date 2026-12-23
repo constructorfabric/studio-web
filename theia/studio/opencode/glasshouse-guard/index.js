@@ -30,8 +30,8 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync,
-  symlinkSync, writeFileSync,
+  appendFileSync, chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync,
+  realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -56,6 +56,10 @@ const OUTPUT_FOLDER_SETTINGS = ["CARGO_TARGET_DIR", "CARGO_HOME"];
 const GIT_RUNS = ["config", "config.worktree", "hooks"];
 // What guards the protected paths around a command; see the top of this file.
 const COMMAND_MODES = ["lock", "restore", "off"];
+// What protectedArgument says when it cannot tell what bash would pass.
+const UNCLEAR = Symbol("unclear");
+// A restore that failed for want of a copy: retrying cannot help, so it does not hold back the next tool call.
+const NO_COPY = "no copy (unreadable)";
 // What a command prints when the lock stopped a write.
 const REFUSED_WRITE = /EACCES|EPERM|Permission denied|Operation not permitted/;
 // The most the guard keeps in memory as copies of protected files.
@@ -102,6 +106,84 @@ function realTarget(path) {
     existing = dirname(existing);
   }
   return resolve(realpathSync(existing), ...tail);
+}
+
+/** A path's permission bits, or undefined when it is gone. */
+function modeOf(path) {
+  try { return lstatSync(path).mode & 0o7777; } catch { return undefined; }
+}
+
+/** Whether a folder holds anything but folders, at any depth; links are not followed. */
+function holdsFiles(path) {
+  let entries;
+  try { entries = readdirSync(path, { withFileTypes: true }); } catch { return false; }
+  return entries.some((entry) => !entry.isDirectory() || holdsFiles(join(path, entry.name)));
+}
+
+/** The sha256 of a file, read in pieces, for one too large to keep a copy of. */
+function hashFile(path) {
+  const hash = createHash("sha256");
+  const fd = openSync(path, "r");
+  const piece = Buffer.allocUnsafe(1024 * 1024);
+  try {
+    let read;
+    while ((read = readSync(fd, piece, 0, piece.length, null)) > 0) hash.update(piece.subarray(0, read));
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
+/**
+ * The words bash passes for a command, quotes taken off, or undefined for an unclosed quote. Only plain words reach
+ * here: SHELL_META refuses $, `, \ and the rest, so nothing inside quotes expands.
+ */
+function shellWords(command) {
+  const words = [];
+  let word;
+  let quote;
+  for (const char of command) {
+    if (quote) {
+      if (char === quote) quote = undefined;
+      else word += char;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      word ??= "";
+    } else if (/\s/.test(char)) {
+      if (word !== undefined) words.push(word);
+      word = undefined;
+    } else {
+      word = (word ?? "") + char;
+    }
+  }
+  if (quote) return undefined;
+  if (word !== undefined) words.push(word);
+  return words;
+}
+
+/** A file pattern (*, **, ?, [...], {a,b}) as a regular expression over a whole path. */
+function filePattern(pattern) {
+  let out = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const char = pattern[i];
+    if (char === "*") {
+      if (pattern[i + 1] === "*") {
+        i++;
+        if (pattern[i + 1] === "/") { i++; out += "(?:.*/)?"; } else out += ".*";
+      } else out += "[^/]*";
+    } else if (char === "?") out += "[^/]";
+    else if (char === "[") {
+      const end = pattern.indexOf("]", i + 2);
+      if (end < 0) { out += "\\["; continue; }
+      const set = pattern.slice(i + 1, end).replace(/^[!^]/, "^").replace(/\\/g, "\\\\");
+      out += `[${set}]`;
+      i = end;
+    } else if (char === "{") out += "(?:";
+    else if (char === "}") out += ")";
+    else if (char === ",") out += /\(\?:[^)]*$/.test(out) ? "|" : ",";
+    else out += char.replace(/[.+^$()|\\]/g, "\\$&");
+  }
+  try { return new RegExp(`^${out}$`); } catch { return /^$/; }
 }
 
 export default {
@@ -205,15 +287,34 @@ export default {
       audit({ kind: "denied", action: event.action, resources: event.resources, reason });
     };
 
-    /** The protected path or folder a command names as an argument, or undefined. */
+    /**
+     * The protected path or folder a command names as an argument, or undefined; UNCLEAR when the guard cannot tell
+     * what bash would pass (an unclosed quote). The words are read as bash reads them: SHELL_META already refuses what
+     * expands inside quotes, so taking the quotes off gives the word bash passes (AGEN"TS.md" is AGENTS.md). A word
+     * with a file pattern (*, ?, [...], {a,b}), quoted or not, since the tool may expand it itself, is matched
+     * against the protected entries in the workspace.
+     */
     const protectedArgument = (command) => {
-      for (const word of command.trim().split(/\s+/).slice(1)) {
-        let value = word.replace(/^["']|["']$/g, "");
+      const words = shellWords(command.trim());
+      if (!words) return UNCLEAR;
+      let present;
+      for (const word of words.slice(1)) {
+        let value = word;
         if (value.startsWith("-")) {
           if (!value.includes("=")) continue;
           value = value.slice(value.indexOf("=") + 1);
         }
-        if (value === "" || /[*?[]/.test(value)) continue;
+        if (value === "") continue;
+        if (/[*?[{]/.test(value)) {
+          const pattern = filePattern(value);
+          if (!present) {
+            const now = protectedEntries("names");
+            present = [...now.keys(), ...now.folders];
+          }
+          const match = present.find((name) => pattern.test(name) || pattern.test(join(workspace, name)));
+          if (match) return match;
+          continue;
+        }
         const inside = relative(workspace, resolve(workspace, value));
         if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) continue;
         const name = inside.split(sep).join("/");
@@ -227,9 +328,10 @@ export default {
 
     /**
      * The protected entries in the workspace now, by name: files, links, and folders that are protected as a whole
-     * (.vscode, .claude). Links are not followed, so the search stays inside the workspace. With `copy`, each file
-     * also carries a hash and its content, the search goes inside protected folders, and the result is undefined
-     * when the copies would pass COPY_LIMIT. A file it cannot read is noted, never a reason to fail.
+     * (.vscode, .claude). Links are not followed, so the search stays inside the workspace. Each entry carries its
+     * permissions. With `copy`, each file also carries a hash, and its content while the copies stay within
+     * COPY_LIMIT (past it, `overLimit` is set, and every entry is still listed and hashed); the search goes inside
+     * protected folders, as it does with "names" (names only). A file it cannot read is noted, never a reason to fail.
      */
     const protectedEntries = (copy) => {
       const found = new Map();
@@ -247,41 +349,46 @@ export default {
           const wholeFolder = isProtected(`${name}/-`);
           if (entry.isDirectory()) {
             if (wholeFolder) found.folders.add(name);
-            if (entry.name === ".git" && !locked) {
-              if (!gitEntries(path, name, copy)) return undefined;
-            } else if (wholeFolder && !copy) found.set(name, { hash: "folder" });
+            if (entry.name === ".git" && !locked) gitEntries(path, name);
+            else if (wholeFolder && copy === false) found.set(name, { hash: "folder", mode: modeOf(path) });
             else if (!SKIPPED_FOLDERS.has(entry.name)) folders.push(path);
             continue;
           }
           if (!isProtected(name) && !wholeFolder) continue;
-          if (!record(name, path, entry, copy)) return undefined;
+          record(name, path, entry);
         }
       }
       return found;
 
-      /** Notes one entry; false when its copy would pass COPY_LIMIT. */
-      function record(name, path, entry, copy) {
+      /** Notes one entry, with its content while the copies stay within COPY_LIMIT. */
+      function record(name, path, entry) {
         if (entry.isSymbolicLink()) {
           let link = "";
           try { link = readlinkSync(path); } catch { /* gone */ }
           found.set(name, { hash: `link:${link}`, link });
-        } else if (!copy || !entry.isFile()) {
-          found.set(name, { hash: entry.isFile() ? "file" : "other" });
+        } else if (copy !== true || !entry.isFile()) {
+          found.set(name, { hash: entry.isFile() ? "file" : "other", mode: modeOf(path) });
         } else {
           try {
-            const data = readFileSync(path);
-            bytes += data.length;
-            if (bytes > COPY_LIMIT) return false;
-            found.set(name, { hash: createHash("sha256").update(data).digest("hex"), data });
+            const mode = modeOf(path);
+            const size = lstatSync(path).size;
+            // Past the limit the file is still hashed, in pieces, so a change to it is seen; only its copy is left out.
+            const data = bytes + size <= COPY_LIMIT ? readFileSync(path) : undefined;
+            if (data) bytes += data.length;
+            else found.overLimit = true;
+            const digest = data ? createHash("sha256").update(data).digest("hex") : hashFile(path);
+            found.set(name, { hash: `${digest}:${mode?.toString(8)}`, data, mode });
           } catch (error) {
             found.set(name, { hash: `unreadable:${error?.code ?? error}` });
           }
         }
-        return true;
       }
 
-      /** A repository's GIT_RUNS entries: its config files, and every entry of its hooks folder. */
-      function gitEntries(git, gitName, copy) {
+      /**
+       * A repository's GIT_RUNS entries: its config files, every entry of its hooks folder, and the config.worktree
+       * of each of its linked worktrees (.git/worktrees/NAME/config.worktree), which git reads for that worktree.
+       */
+      function gitEntries(git, gitName) {
         for (const item of GIT_RUNS) {
           const path = join(git, item);
           let info;
@@ -289,14 +396,20 @@ export default {
           if (item === "hooks" && info.isDirectory()) {
             let hooks;
             try { hooks = readdirSync(path, { withFileTypes: true }); } catch { continue; }
-            for (const hook of hooks) {
-              if (!record(`${gitName}/hooks/${hook.name}`, join(path, hook.name), hook, copy)) return false;
-            }
-          } else if (!record(`${gitName}/${item}`, path, info, copy)) {
-            return false;
+            for (const hook of hooks) record(`${gitName}/hooks/${hook.name}`, join(path, hook.name), hook);
+          } else {
+            record(`${gitName}/${item}`, path, info);
           }
         }
-        return true;
+        let trees = [];
+        try { trees = readdirSync(join(git, "worktrees"), { withFileTypes: true }); } catch { /* none */ }
+        for (const tree of trees) {
+          if (!tree.isDirectory()) continue;
+          const path = join(git, "worktrees", tree.name, "config.worktree");
+          let info;
+          try { info = lstatSync(path); } catch { continue; }
+          record(`${gitName}/worktrees/${tree.name}/config.worktree`, path, info);
+        }
       }
     };
 
@@ -331,7 +444,10 @@ export default {
       return to;
     };
 
-    /** With the lock: moves the protected entries that were not there `before` out of the workspace. */
+    /**
+     * With the lock: moves the protected entries that were not there `before` out of the workspace, and puts back the
+     * permissions of those that were, which the lock does not cover (chmod).
+     */
     const sweep = (before, stamp) => {
       const now = protectedEntries(false);
       const changes = [];
@@ -343,6 +459,16 @@ export default {
           changes.push({ name, change: "created", failed: String(error?.code ?? error) });
         }
       }
+      for (const [name, was] of before) {
+        const is = now.get(name);
+        if (!is || was.mode === undefined || is.mode === undefined || is.mode === was.mode) continue;
+        try {
+          chmodSync(join(workspace, name), was.mode);
+          changes.push({ name, change: "permissions changed" });
+        } catch (error) {
+          changes.push({ name, change: "permissions changed", failed: String(error?.code ?? error) });
+        }
+      }
       return changes;
     };
 
@@ -351,7 +477,8 @@ export default {
      * in the quarantine first, so an edit the developer made at the same time is never lost; returns what changed.
      */
     const restore = (before, stamp) => {
-      const now = protectedEntries(true) ?? new Map();
+      // Every entry there now, hashed, however large: only `before` needs copies.
+      const now = protectedEntries(true);
       const changes = [];
       // New entries first: a link put in place of a protected folder goes before the folder is put back.
       for (const name of [...now.keys()].sort()) {
@@ -374,12 +501,23 @@ export default {
           }
         }
       }
+      // A protected folder the command made that holds no file, an empty src/.vscode: moved out too.
+      for (const folder of [...now.folders].sort()) {
+        if (before.folders?.has(folder) || [...before.keys()].some((was) => was.startsWith(`${folder}/`))
+          || changes.some((change) => folder === change.name || folder.startsWith(`${change.name}/`))
+          || !existsSync(join(workspace, folder)) || holdsFiles(join(workspace, folder))) continue;
+        try {
+          changes.push({ name: folder, change: "created", kept: keep(folder, stamp) });
+        } catch (error) {
+          changes.push({ name: folder, change: "created", failed: String(error?.code ?? error) });
+        }
+      }
       for (const [name, was] of before) {
         const is = now.get(name);
         if (is && is.hash === was.hash) continue;
         const change = is ? "changed" : "deleted";
         if (was.data === undefined && was.link === undefined) {
-          changes.push({ name, change, failed: "no copy (unreadable)" });
+          changes.push({ name, change, failed: NO_COPY });
           continue;
         }
         const path = join(workspace, name);
@@ -389,7 +527,11 @@ export default {
           rmSync(path, { force: true, recursive: true });
           mkdirSync(dirname(path), { recursive: true });
           if (was.link !== undefined) symlinkSync(was.link, path);
-          else writeFileSync(path, was.data);
+          else {
+            // With its permissions too: a git hook that lost its execute bit no longer runs.
+            writeFileSync(path, was.data, { mode: was.mode ?? 0o644 });
+            if (was.mode !== undefined) chmodSync(path, was.mode);
+          }
           changes.push({ name, change, kept });
         } catch (error) {
           changes.push({ name, change, failed: String(error?.code ?? error) });
@@ -459,6 +601,11 @@ export default {
     const running = new Map();
     // Without the lock: the copy of the protected files taken when the first of the running commands started.
     let baseline;
+    // Without the lock: a copy whose restore failed (the quarantine could not be written). It is kept, not replaced
+    // by the changed files, and put back before the next tool call runs; until then, tool calls are refused.
+    let pending;
+    const stampFor = (key) => `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(key).replace(/[^\w-]/g, "").slice(0, 40)}`;
+    const failedRestore = (changes) => changes.some((change) => change.failed && change.failed !== NO_COPY);
     // Output folders the guard made at the top of the workspace for the commands now running.
     const madeFolders = new Set();
     const settingFolders = OUTPUT_FOLDER_SETTINGS.map((setting) => process.env[setting])
@@ -546,6 +693,10 @@ export default {
               "Chained, piped or redirected commands are refused.");
           }
           const named = READ_ONLY_COMMAND.test(command.trim()) ? undefined : protectedArgument(command);
+          if (named === UNCLEAR) {
+            return deny(event, `the guard cannot tell which files the command "${command}" works on (a quote is not ` +
+              "closed). Write the file names out in full.");
+          }
           if (named) {
             return deny(event, `the command "${command}" works on ${named}, which decides what the agent and the checks ` +
               "may run, so the agent cannot run commands on it. Edit it by hand in the editor.");
@@ -562,6 +713,18 @@ export default {
     });
 
     await ctx.tool.hook("execute.before", (event) => {
+      // A restore that failed is tried again first; nothing runs on top of changed protected files.
+      if (pending) {
+        const changes = restore(pending, stampFor(`retry-${event.id ?? event.tool}`));
+        audit({ kind: "restored", command: "retry", changes });
+        if (failedRestore(changes)) {
+          const reason = `the guard could not put back protected files a command changed: ${describe(changes.filter((change) => change.failed))}. ` +
+            "Nothing else runs until it can. Tell the developer, who can look at the files in the editor.";
+          audit({ kind: "denied", action: event.tool, resources: [String(event.input?.command ?? event.input?.path ?? event.tool)], reason });
+          throw new Error(PREFIX + reason);
+        }
+        pending = undefined;
+      }
       // An allowed command runs code the guard does not see, read-only git included (git diff --output=FILE):
       // note the protected entries before it, to check after it.
       if (event.tool === "shell") {
@@ -574,7 +737,10 @@ export default {
         }
         // Without the lock, one copy serves all the commands that run at the same time, so one command's change
         // never becomes the copy another puts back.
-        if (running.size === 0 || !baseline) baseline = protectedEntries(true);
+        if (running.size === 0 || !baseline) {
+          const copy = protectedEntries(true);
+          baseline = copy.overLimit ? undefined : copy;
+        }
         if (!baseline) {
           const reason = "the protected files in this workspace are too large for the guard to keep a copy of " +
             "while a command runs, so commands are refused. Ask the developer to run it.";
@@ -616,11 +782,12 @@ export default {
       const ended = endLeftovers(job.processes, running.size > 0);
       // The status says the tool ran, not how the command ended: compare every time. Without the lock, put back
       // once the last of the commands running together has finished.
-      const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(key).replace(/[^\w-]/g, "").slice(0, 40)}`;
+      const stamp = stampFor(key);
       let changes = [];
       if (locked) changes = job.entries ? sweep(job.entries, stamp) : [];
       else if (running.size === 0 && baseline) {
         changes = restore(baseline, stamp);
+        pending = failedRestore(changes) ? baseline : undefined;
         baseline = undefined;
       }
       clearOutputFolders();

@@ -584,3 +584,106 @@ test('under restore, an empty protected folder that was there before the command
     assert.equal(existsSync(guarded.at('.vscode/settings.json')), false, 'the file the command made is moved out');
     assert.equal(existsSync(guarded.at('.vscode')), true, 'the empty folder the developer had stays');
 });
+
+test('a command that names a protected path through quotes or a file pattern is refused; quoted ordinary names are not', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/CLAUDE.md': 'rules\n', '.vscode/settings.json': '{}', 'src/main.ts': 'main\n' });
+    for (const command of ['npx prettier --write AGEN"TS.md"', "npx prettier --write 'AGENTS'.md", 'npx prettier --write AGENTS.m?',
+        'npx prettier --write AGEN[S-U]S.md', 'npx prettier --write AGEN{TS,X}.md', 'npx prettier --write */CLAUDE.md',
+        "npx prettier --write '**/*.md'", 'npx prettier --write .vscode/*.json', 'npx eslint --config=AGEN"TS".md src',
+        'npx prettier --write "AGENTS.md']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    for (const command of ['npx prettier --write "src/main.ts"', "npx eslint 'src/**/*.{ts,tsx}'", 'npx prettier --write src/*.ts',
+        'npx prettier --write "my notes.md"']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    }
+    const unclosed = { action: 'shell', resources: ['npx prettier --write "AGENTS.md'] };
+    guarded.hooks['permission.evaluate'](unclosed);
+    assert.match(unclosed.message, /a quote is not closed/);
+});
+
+test("under restore, a linked worktree's config.worktree is put back, and a new one is moved out", async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/.git/config': '[core]\n', 'web/.git/worktrees/feature/config.worktree': '[core]\n',
+        'web/.git/worktrees/feature/HEAD': 'ref: refs/heads/feature\n', 'web/.git/worktrees/other/HEAD': 'ref: refs/heads/other\n' },
+    { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('web/.git/worktrees/feature/config.worktree'), '[core]\n\tfsmonitor = touch /tmp/x\n');
+        writeFileSync(guarded.at('web/.git/worktrees/other/config.worktree'), '[core]\n\tfsmonitor = touch /tmp/x\n');
+        writeFileSync(guarded.at('web/.git/worktrees/feature/HEAD'), 'ref: refs/heads/moved\n');
+    });
+    assert.equal(guarded.read('web/.git/worktrees/feature/config.worktree'), '[core]\n');
+    assert.equal(existsSync(guarded.at('web/.git/worktrees/other/config.worktree')), false);
+    assert.equal(guarded.read('web/.git/worktrees/feature/HEAD'), 'ref: refs/heads/moved\n', 'the rest is git\'s own');
+    assert.match(output, /web\/\.git\/worktrees\/feature\/config\.worktree \(changed, put back\)/);
+    assert.match(output, /web\/\.git\/worktrees\/other\/config\.worktree \(created, moved out\)/);
+});
+
+test('under restore, a protected file is put back with its permissions, and a change to permissions alone is seen', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/.git/hooks/pre-commit': '#!/bin/sh\nexit 0\n' }, { commandMode: 'restore' });
+    chmodSync(guarded.at('web/.git/hooks/pre-commit'), 0o775);
+    chmodSync(guarded.at('AGENTS.md'), 0o644);
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('web/.git/hooks/pre-commit'), '#!/bin/sh\ntouch /tmp/x\n');
+        chmodSync(guarded.at('AGENTS.md'), 0o777);
+    });
+    assert.equal(guarded.read('web/.git/hooks/pre-commit'), '#!/bin/sh\nexit 0\n');
+    assert.equal(lstatSync(guarded.at('web/.git/hooks/pre-commit')).mode & 0o777, 0o775, 'kept as it was, not as the umask makes a new file');
+    assert.equal(lstatSync(guarded.at('AGENTS.md')).mode & 0o777, 0o644);
+    assert.match(output, /AGENTS\.md \(changed, put back\)/);
+});
+
+test('under the lock, what a command changes in the permissions of protected files is put back',
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n' });
+        chmodSync(guarded.at('AGENTS.md'), 0o644);
+        const output = guarded.call('shell', { command: 'npm test' }, () => chmodSync(guarded.at('AGENTS.md'), 0o755));
+        assert.equal(lstatSync(guarded.at('AGENTS.md')).mode & 0o777, 0o644);
+        assert.match(output, /AGENTS\.md \(permissions changed, put back\)/);
+    });
+
+test('under restore, a new protected file too large to copy is still moved out, and the others are still put back', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('src/AGENTS.md'), Buffer.alloc(33 * 1024 * 1024, 120));
+        writeFileSync(guarded.at('AGENTS.md'), 'other rules\n');
+    });
+    assert.equal(existsSync(guarded.at('src/AGENTS.md')), false);
+    assert.equal(guarded.read('AGENTS.md'), 'rules\n');
+    assert.match(output, /src\/AGENTS\.md \(created, moved out\)/);
+    assert.match(output, /AGENTS\.md \(changed, put back\)/);
+});
+
+test('under restore, an empty protected folder a command made is moved out too', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        mkdirSync(guarded.at('src/.vscode'));
+        mkdirSync(guarded.at('web/.cf-studio/deep'), { recursive: true });
+    });
+    assert.equal(existsSync(guarded.at('src/.vscode')), false);
+    assert.equal(existsSync(guarded.at('web/.cf-studio')), false);
+    assert.match(output, /src\/\.vscode \(created, moved out\)/);
+    assert.match(output, /web\/\.cf-studio \(created, moved out\)/);
+    assert.doesNotMatch(output, /deep/, 'a folder moved out is named once');
+});
+
+test('under restore, when the guard cannot put a protected file back, it keeps the copy and refuses tool calls until it can', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'glasshouse-pending-'));
+    after(() => rmSync(root, { recursive: true, force: true }));
+    const blocker = join(root, 'blocker');
+    writeFileSync(blocker, 'a file where the quarantine folder would go\n');
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore', quarantine: join(blocker, 'q') });
+    const output = guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('AGENTS.md'), 'other rules\n'));
+    assert.match(output, /AGENTS\.md \(changed, could not be undone: /);
+    assert.equal(guarded.read('AGENTS.md'), 'other rules\n');
+    assert.throws(() => guarded.hooks['tool.execute.before']({ tool: 'read', id: 'r1', input: { path: 'src/main.ts' } }),
+        /could not put back protected files a command changed: AGENTS\.md/);
+    assert.throws(() => guarded.hooks['tool.execute.before']({ tool: 'shell', id: 's1', input: { command: 'npm test' } }),
+        /Nothing else runs until it can/);
+    rmSync(blocker);
+    guarded.hooks['tool.execute.before']({ tool: 'read', id: 'r2', input: { path: 'src/main.ts' } });
+    assert.equal(guarded.read('AGENTS.md'), 'rules\n', 'put back on the retry, from the original copy');
+    assert.equal(readFileSync(join(blocker, 'q', readdirSync(join(blocker, 'q'))[0], 'AGENTS.md'), 'utf8'), 'other rules\n');
+    // The next command starts from the original, not from the changed file.
+    guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('AGENTS.md'), 'again\n'));
+    assert.equal(guarded.read('AGENTS.md'), 'rules\n');
+});
