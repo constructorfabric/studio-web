@@ -82,7 +82,7 @@ data transition is where it gets tested:
 (`studio-backend/src/domain_model/ontology.studio.json` and the types the
 built-in kits bring, what `GET /types` serves an organization on the base
 kits) and the types gears declare as they start
-(`studio-backend/src/domain_model/gear-declared-types.json`). It writes
+(`studio-backend/assembly/gear-declared-types.json`). It writes
 `studio-frontend/src-app/mfe_packages/shared/src/domain/model.gen.ts`,
 which holds:
 - one interface per entity, with its own and inherited fields;
