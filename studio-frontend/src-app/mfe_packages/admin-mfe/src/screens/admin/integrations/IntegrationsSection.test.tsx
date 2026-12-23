@@ -235,6 +235,16 @@ describe('Integrations: the list', () => {
     expect(picker.querySelector('[data-provider="github"]')).toBeNull();
   });
 
+  it('offers only the providers this deployment has: no section, and no kit named, where none is', async () => {
+    serve({ connectorProviders: read('connectorProviders', { items: PROVIDERS.filter((p) => p.category !== 'compute') }) });
+    render(<IntegrationsSection />);
+    await row('Acme GitHub');
+    click(document, '[data-connection-add]');
+    const picker = document.querySelector('[data-connection-picker]') as HTMLElement;
+    expect(picker.querySelector('[data-provider-group="compute"]')).toBeNull();
+    expect(picker.textContent).not.toContain('Research');
+  });
+
   it('filters by kind, and says when nothing matches with a way back', async () => {
     render(<IntegrationsSection />);
     await row('Acme GitHub');

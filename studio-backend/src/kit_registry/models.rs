@@ -146,6 +146,18 @@ impl InStep {
 }
 
 /// Turn a model refusal into the installer's.
+/// The installed kits whose model an organization carries: those this
+/// deployment runs (ADR-0079 §5). A switched-off kit stays installed, so
+/// switching it on again brings its model back; meanwhile its layer leaves the
+/// model as an uninstall's does (a type with objects stays dormant), and its
+/// tabs with it: no port carries a switched-off kit's contributions.
+pub(super) fn running_here(effective: Vec<InstalledKit>) -> Vec<InstalledKit> {
+    effective
+        .into_iter()
+        .filter(|k| crate::composition::kit_available(&k.kit_slug))
+        .collect()
+}
+
 fn refusal(e: anyhow::Error) -> Refusal {
     match e.downcast_ref::<KitModelError>() {
         Some(KitModelError::Conflict(m)) => Refusal::ModelConflict(m.clone()),
@@ -275,7 +287,8 @@ impl KitInstaller {
         }
         let ctx = service_context(org)?;
         let installed = self.installed(&ctx, org).await?;
-        let applied = InStep::key(&installed.effective);
+        let effective = running_here(installed.effective);
+        let applied = InStep::key(&effective);
         if unless_in_step && self.in_step().holds(org, &applied) {
             return Ok(Vec::new());
         }
@@ -288,7 +301,7 @@ impl KitInstaller {
             return Ok(Vec::new());
         }
         let problems = self
-            .reconcile_with(port.as_ref(), &ctx, org, &installed.effective)
+            .reconcile_with(port.as_ref(), &ctx, org, &effective)
             .await?;
         self.in_step().record(org, applied, problems.is_empty());
         Ok(problems)
@@ -336,7 +349,7 @@ impl KitInstaller {
         // project's object is in the model, so it stays while the kit is
         // installed for no more than a project.
         for kit in super::manifest::every_project_type_kit() {
-            if keep.contains(&kit.slug) {
+            if keep.contains(&kit.slug) || !crate::composition::kit_available(&kit.slug) {
                 continue;
             }
             let Ok(descriptor) = self.kit_for(org, &kit.slug).await else {
@@ -396,3 +409,7 @@ impl KitInstaller {
         self.with_models(Arc::new(FixedModels(port)))
     }
 }
+
+#[cfg(test)]
+#[path = "models_tests.rs"]
+mod tests;

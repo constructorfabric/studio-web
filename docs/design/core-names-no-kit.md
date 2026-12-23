@@ -851,6 +851,23 @@ Taken on 2026-12-21; each D item above shows what it became.
      kits' files, still seeds every one of them; the profiles' type sets are
      compared with their kits' files laid. A build that links no kit seeds
      the core's types only.
+   - Found on a core-only stand (`STUDIO_KITS_ENABLED=none`): a new
+     organization still showed the kits' tabs (Components, Infrastructure,
+     Costs, Reports; on a project Releases, Issues, Activity, Product,
+     Components, Specs, Tests), empty, and the connection picker a
+     "Constructor Research, not set up" tile. The model reconcile
+     (`kit_registry/models.rs`) brought every installed base kit's overlay
+     and the built-in project types' models in without asking whether the
+     deployment runs the kit. It now syncs only the kits
+     `composition::kit_available` admits: a switched-off kit stays
+     installed and its layer leaves the model as an uninstall's does (a
+     type with objects stays dormant), and comes back when the kit is
+     switched on. admin-mfe's picker no longer draws a tile for a provider
+     the backend does not offer, and the Compute blurb names no platform.
+     The names ratchet did not catch the tile: it knows the kit's slug
+     (`constructor-research`), not its connector provider's id
+     (`research`). A boot-proof check that a new organization's model has
+     no kit-origin property is the next one to add.
 
 ### 3.1 What is left before the allowlists go
 
