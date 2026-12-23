@@ -150,7 +150,10 @@ async fn at_the_limit_the_port_refuses_with_the_limit_and_the_use() {
     };
     assert_eq!((refusal.limit, refusal.used), (Some(3), Some(3)));
     let state = port.state(&within()).await.unwrap();
-    assert_eq!(state.len(), 2);
+    assert_eq!(state.len(), 5);
+    assert_eq!(state[2].resource, resources::SESSION_VCPUS);
+    assert_eq!(state[3].resource, resources::SESSION_MEMORY_GIB);
+    assert_eq!(state[4].resource, resources::SESSION_GPUS);
     assert_eq!(state[1].resource, resources::PREVIEWS_RUNNING);
     assert_eq!((state[0].limit, state[0].used), (Some(3), 3));
 }

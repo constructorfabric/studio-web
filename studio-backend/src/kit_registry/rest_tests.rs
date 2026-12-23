@@ -440,6 +440,7 @@ async fn only_a_platform_administrator_changes_the_platform_shelf() {
 
 #[tokio::test]
 async fn every_organizations_catalogue_lists_the_platform_shelf() {
+    let _kits = fake_kits();
     let stand = Stand::new();
     let http = reqwest::Client::new();
     stand

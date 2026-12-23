@@ -307,7 +307,8 @@ async fn a_resource_the_kit_does_not_limit_is_admitted() {
 async fn the_state_lists_each_limited_resource() {
     let port = port(Some(FakeResolver::capped(3, 1)), true);
     let state = port.state(&within()).await.unwrap();
-    assert_eq!(state.len(), 2);
+    assert_eq!(state.len(), 5);
+    assert_eq!(state[4].resource, resources::SESSION_GPUS);
     assert_eq!(state[1].resource, resources::PREVIEWS_RUNNING);
     assert_eq!(state[0].resource, resources::SESSIONS_RUNNING);
     assert_eq!((state[0].limit, state[0].used), (Some(3), 1));

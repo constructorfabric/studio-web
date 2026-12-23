@@ -4,16 +4,14 @@
 # installation's OpenAI-compatible gateways).
 #
 # A crate of its own, as the other kits' are: it depends on the kits' ports
-# (`studio-kit-ports`) and on external crates only, never on
-# cf-studio-backend. It fills the model-provider port
-# (`studio_kit_ports::models`) the other gears ask, brings its drivers through
-# the connector-driver port (`studio_kit_ports::connectors`), and records what
-# a call used through the cost-metering port (`studio_kit_ports::metering`).
-# Until the kit has its own repository the Studio backend links it by path
-# (studio-backend/Cargo.toml, src/registered_gears.rs) and its Cargo.lock
-# records every version this crate resolves to. A path dependency that is not
-# a workspace member gets no dev-dependencies resolved, so what its tests use
-# is a dependency here.
+# (`studio-kit-ports`) and on external crates only, never on cf-studio-backend.
+# It fills the model-provider port (`studio_kit_ports::models`) the other gears
+# ask, brings its drivers through the connector-driver port
+# (`studio_kit_ports::connectors`), and records what a call used through the
+# cost-metering port (`studio_kit_ports::metering`). Until the kit has its own
+# repository the Studio backend links it by path
+# (studio-backend/assembly/Cargo.toml) and its Cargo.lock records every version
+# this crate resolves to.
 [package]
 name = "assistant-kit"
 description = "Constructor Studio assistant kit: studio-llm-proxy, Studio's one way out to a model provider, and the model providers' connector drivers"
@@ -21,6 +19,8 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "assistant_kit"

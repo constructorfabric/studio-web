@@ -182,3 +182,51 @@ describe('WorkspacesScreen', () => {
     expect(queryResult.current.refetch).toHaveBeenCalled();
   });
 });
+
+describe("the kits' place on the workspaces list", () => {
+  const anchor = () => document.querySelector('[data-kit-content-anchor="organization.workspaces.content"]');
+
+  beforeEach(() => {
+    org.current = { id: 'org-1', name: 'Fabric' };
+    queryResult.current = { data: { items: rows(2) }, isLoading: false, isError: false, refetch: vi.fn() };
+    overviewResult.current = {};
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('offers the organization.workspaces.content slot above the list', () => {
+    render(<WorkspacesScreen />);
+
+    const list = screen.getByTestId('table');
+    expect(anchor()).not.toBeNull();
+    expect(anchor()!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the slot when the organization has no workspace yet: where Projects leads before the first one', () => {
+    queryResult.current = { ...queryResult.current, data: { items: [] } };
+    render(<WorkspacesScreen />);
+
+    expect(tableProps.current?.workspaces).toEqual([]);
+    expect(anchor()).not.toBeNull();
+  });
+
+  it('keeps the slot while the workspaces are read or the read failed', () => {
+    queryResult.current = { ...queryResult.current, data: undefined, isLoading: true };
+    const { unmount } = render(<WorkspacesScreen />);
+    expect(anchor()).not.toBeNull();
+    unmount();
+
+    queryResult.current = { ...queryResult.current, data: undefined, isLoading: false, isError: true };
+    render(<WorkspacesScreen />);
+    expect(anchor()).not.toBeNull();
+  });
+
+  it('draws no slot without an organization: there is nobody to answer for', () => {
+    org.current = null;
+    render(<WorkspacesScreen />);
+    expect(anchor()).toBeNull();
+  });
+});

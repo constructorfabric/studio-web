@@ -207,6 +207,9 @@ without the portal; each step is the REST route the portal calls for it.
 | | `ci_runner_status` | Read the organization runner registration and readiness. |
 | | `ci_runner_provision` | Provision the organization CI runner and mirrored actions as a platform administrator. |
 | | `ci_runner_remove` | Remove the organization CI runner and revoke its registrations as a platform administrator. |
+| | `ci_runner_settings` | The cluster and images every organization's runner is provisioned with (platform administrators): `source` (`stored`, `environment` or `none`), the cluster URL and CA, both images, and `token_set`, never the token. |
+| | `ci_runner_settings_set` | Store them (platform administrators): an https cluster URL, a PEM CA, the bootstrap deployer's token (write-only, omitted keeps the kept one) and both images pinned by digest. Stored settings win over the deployment's `STUDIO_RUNNER_*` variables. |
+| | `ci_runner_settings_clear` | Clear the stored settings and the token (platform administrators): the deployment's variables count again. |
 | | `pull_request_policy` | Read the project merge policy and whether the caller may change it. |
 | | `pull_request_policy_set` | Replace scoped merge rules (principal, effect, conditions) or change a legacy preset. |
 | | `project_connections` | the connections the project can read through |

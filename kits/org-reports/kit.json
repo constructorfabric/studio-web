@@ -6,6 +6,7 @@
   "name": "Reports",
   "description": "Every report Studio draws, configured once for the organization.",
   "publisher": "Constructor Fabric",
+  "category": "reporting",
   "levels": [
     "organization"
   ],

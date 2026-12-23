@@ -36,20 +36,21 @@ run() {
     end "$name" "$rc" $(( $(date +%s) - t0 ))
 }
 
+# Every crate of the Cargo workspace (studio-backend/Cargo.toml): the core,
+# the assembly that links the kits, the kits' ports, the vendored plugin and
+# every kit's crate, each with its own tests and the test features its own
+# manifest turns on. No crate list to keep: a kit's crate added under kits/ is
+# a member, and `--workspace` tests it. `$GATE_FEATURES` reaches every member
+# that has the feature (the assembly's `theia-bridge` and `github-mirror`, and
+# the kits' own of the same names).
+#
 # clippy has a target dir of its own, inside the same volume. Its artifacts
 # (metadata-only checks) share nothing with the test build's anyway, and a
 # separate dir lets the two run at the same time instead of queueing on
 # cargo's build-directory lock.
-clippy=(env CARGO_TARGET_DIR=target/clippy cargo clippy --locked --all-targets --features "$GATE_FEATURES" -- -D warnings)
-# Then the kits' ports and a kit's own crate (#1158): path dependencies whose
-# tests `cargo test` alone does not run. delivery-kit, audit-kit,
-# project-git-kit, project-specs-kit, project-product-kit, the ports,
-# project-lifecycle-kit and quotas-kit are tested beside this crate: their `test-support`,
-# `remote` and `remote-tests` come from this crate's dev-dependencies, which
-# only that invocation unifies. constructor-research-e2e (the delivery kit's
-# Research client against the emulator) too, so both kits build once.
-test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" -p cf-studio-backend -p ide-kit -p delivery-kit -p constructor-research-e2e -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit -p studio-kit-ports -p project-lifecycle-kit -p quotas-kit "$@" && cargo test --locked -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit -p catalog-graph' gate-test "$@")
-build=(cargo test --locked --features "$GATE_FEATURES" --no-run "$@")
+clippy=(env CARGO_TARGET_DIR=target/clippy cargo clippy --locked --workspace --all-targets --features "$GATE_FEATURES" -- -D warnings)
+test=(cargo test --locked --workspace --features "$GATE_FEATURES" "$@")
+build=(cargo test --locked --workspace --features "$GATE_FEATURES" --no-run "$@")
 
 if [ -n "${GATE_RAW:-}" ]; then
     run raw bash -c "$GATE_RAW"

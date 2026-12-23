@@ -77,6 +77,31 @@ it("mounts the workspace Projects list's slot into its anchor", async () => {
   await act(() => screenRoot.unmount());
 });
 
+it("mounts the organization's Workspaces list's slot into its anchor, apart from the Inbox's", async () => {
+  const { shadow, screenRoot } = mountScreen();
+
+  await act(() =>
+    screenRoot.render(
+      <>
+        <section data-workspaces>
+          <KitContentSlot name="organization.workspaces.content" />
+        </section>
+        <section data-inbox>
+          <KitContentSlot name="organization.inbox.content" />
+        </section>
+      </>
+    )
+  );
+  expect(shadow.querySelector('[data-workspaces] [data-kit-content-anchor]')?.textContent).toBe(
+    'organization.workspaces.content contribution'
+  );
+  expect(shadow.querySelector('[data-inbox] [data-kit-content-anchor]')?.textContent).toBe(
+    'organization.inbox.content contribution'
+  );
+
+  await act(() => screenRoot.unmount());
+});
+
 it("mounts the admin screens' slots into their anchors, where a kit draws its section", async () => {
   const { shadow, screenRoot } = mountScreen();
 

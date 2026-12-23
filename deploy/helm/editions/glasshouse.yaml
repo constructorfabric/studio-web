@@ -12,6 +12,18 @@ backend:
   # default or optional kit off (backend.kits.disabled).
   kits:
     edition: glasshouse
+  # The installation Git (ADR-0087), which the vendor-code kit works in: the
+  # Gitea beside Studio in its namespace, which "3. Deploy Infrastructure"
+  # installs for this edition with the Secret gitea-admin
+  # (scripts/glasshouse/test-gitea.sh: url, token, username, password, org;
+  # no admin_token, so Studio makes its own studio-provisioner token from the
+  # administrator's name and password). Connected at every start. Every key
+  # is optional in the chart, so the backend starts before Gitea is there,
+  # without an installation Git (no organization can ask for a Git space),
+  # and the infrastructure deploy restarts it once it made the Secret.
+  installationGit:
+    enabled: true
+    existingSecret: gitea-admin
   # The IDE runs the glasshouse session image (theia/Dockerfile target
   # `glasshouse`: Node 24, the glasshouse scripts), and only in Construct
   # Browser (docs/glasshouse/construct-browser.md). The deploy workflow sets

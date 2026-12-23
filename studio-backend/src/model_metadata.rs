@@ -230,7 +230,7 @@ fn header_need() -> TypeNeed {
 /// The types `kinds` become, and the `tenant-document` every gear's
 /// document keeps its settings on: for the kits' claims test (their fields
 /// come from the records, so none are named here).
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 pub(crate) fn declared_types(kinds: &[Kind]) -> Vec<TypeNeed> {
     let mut out = vec![header_need()];
     for k in kinds {
@@ -1233,8 +1233,8 @@ inventory::submit! {
 }
 
 /// The documents kits' gears keep in the model (`records::ModelKinds`), for
-/// the claims and snapshot tests.
-#[cfg(test)]
+/// the claims and snapshot tests (`domain_model::gear_declared_types`).
+#[cfg(feature = "assembly-tests")]
 pub(crate) fn kit_kinds() -> Vec<&'static [Kind]> {
     studio_kit_ports::records::model_kinds()
         .map(|k| k.kinds)

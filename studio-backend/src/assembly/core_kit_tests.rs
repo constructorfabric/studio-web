@@ -51,14 +51,17 @@ const REGISTRY: &str = "kit_registry";
 /// What the kit registry may still name a built-in kit by, file by file: the
 /// retired slugs' alias table names the kits they resolve to until step 7
 /// of ADR-0071 removes it (#1089). Everything else the registry knows of a
-/// built-in kit it reads from that kit's `kit.json`
-/// (`kit_registry::manifest::BUILTIN_MANIFESTS`, compiled in by path).
+/// built-in kit it reads from that kit's `kit.json`, which the kit's crate
+/// registers (`studio_kit_ports::composition::LinkedKit`).
 const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
     ("aliases.rs", "delivery"),
     ("aliases.rs", "project-domain-model"),
     ("aliases.rs", "project-git"),
     ("aliases.rs", "project-lifecycle"),
     ("aliases.rs", "project-product"),
+    // Not the kit: `delivery` is also one of the library's sections a kit
+    // files itself under (`KIT_CATEGORIES`, wave 6d).
+    ("manifest.rs", "delivery"),
 ];
 
 /// The folders under `src/` that are kits' gears (ADR-0079 §7). The built-in
@@ -197,9 +200,13 @@ fn a_crate_the_kits_share_names_only_the_ports_and_the_core_names_none() {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let core = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
     assert!(
-        !without_comments(&core).contains("kits/shared/"),
+        !manifest_dependencies(
+            root,
+            &["dependencies", "dev-dependencies", "build-dependencies"]
+        )
+        .iter()
+        .any(|(_, path)| path.contains("kits/shared/")),
         "the core depends on no crate the kits share"
     );
     let shared = root.join("../kits/shared");
@@ -224,6 +231,82 @@ fn a_crate_the_kits_share_names_only_the_ports_and_the_core_names_none() {
             "{}: a crate the kits share depends on studio-kit-ports, never on \
              cf-studio-backend nor a kit's crate",
             krate.display()
+        );
+    }
+}
+
+/// The dependencies the `Cargo.toml` in `dir` names in the tables `kinds`
+/// (`dependencies`, `dev-dependencies`, `build-dependencies`), the same under
+/// each `[target.<cfg>]` after them: each with its package name and its
+/// `path`, in the file's order.
+fn manifest_dependencies(dir: &std::path::Path, kinds: &[&str]) -> Vec<(String, String)> {
+    let manifest: toml_edit::DocumentMut = std::fs::read_to_string(dir.join("Cargo.toml"))
+        .unwrap()
+        .parse()
+        .expect("a Cargo.toml reads");
+    let mut tables: Vec<&toml_edit::Table> = kinds
+        .iter()
+        .filter_map(|k| manifest.get(k).and_then(|t| t.as_table()))
+        .collect();
+    if let Some(targets) = manifest.get("target").and_then(|t| t.as_table()) {
+        for (_, target) in targets.iter() {
+            tables.extend(
+                kinds
+                    .iter()
+                    .filter_map(|k| target.get(k).and_then(|t| t.as_table())),
+            );
+        }
+    }
+    let mut out = Vec::new();
+    for table in tables {
+        for (name, dep) in table.iter() {
+            let package = dep.get("package").and_then(|p| p.as_str()).unwrap_or(name);
+            let path = dep.get("path").and_then(|p| p.as_str()).unwrap_or("");
+            out.push((package.to_owned(), path.to_owned()));
+        }
+    }
+    out
+}
+
+/// The core depends on no kit's crate (ADR-0079): the kits are the
+/// assembly's dependencies (`assembly/Cargo.toml`), so no build of the core
+/// links a kit. A test of a kit's code against the core's is the assembly's
+/// (`assembly/tests/`).
+#[test]
+fn the_core_depends_on_no_kit_crate() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let deps = manifest_dependencies(root, &["dependencies", "build-dependencies"]);
+    assert!(
+        deps.iter().any(|(name, _)| name == "studio-kit-ports"),
+        "the core's dependencies are read: {deps:?}"
+    );
+    for (name, path) in &deps {
+        assert!(
+            !name.ends_with("-kit") && !path.contains("kits/"),
+            "the core depends on `{name}` ({path}): a kit's crate, or a crate under \
+             kits/, is the assembly's dependency (assembly/Cargo.toml)"
+        );
+    }
+}
+
+/// The core's own tests link no kit either (`docs/design/core-names-no-kit.md`
+/// §3.1): they run on fake kits (`kit_registry::testing`) or read the kits'
+/// files from disk, so `cargo test -p cf-studio-backend` passes with no kit
+/// linked. A test of the core over the kits the binary links is the
+/// assembly's (`assembly/src/core_over_kits/`, `assembly/tests/`).
+#[test]
+fn the_core_tests_link_no_kit() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let deps = manifest_dependencies(root, &["dev-dependencies"]);
+    assert!(
+        deps.iter().any(|(name, _)| name == "studio-kit-ports"),
+        "the core's dev-dependencies are read: {deps:?}"
+    );
+    for (name, path) in &deps {
+        assert!(
+            !name.ends_with("-kit") && !path.contains("kits/"),
+            "the core's tests link `{name}` ({path}): a kit's crate, or a crate under kits/; \
+             a test that needs the kits the binary links is the assembly's"
         );
     }
 }
@@ -253,12 +336,12 @@ fn a_kit_folder_holds_only_kit_gears() {
 }
 
 /// The core does not reach into a kit's folder (`kits/`): only the crate
-/// root declares a kit's gear folders (`#[path]`), the registry compiles a
-/// kit's `kit.json` in, and `kits_layout` says where they are. Test files may
-/// read a kit's files, as they read the frontend's.
+/// root declares a kit's gear folders (`#[path]`) and `kits_layout` says
+/// where they are. A kit's `kit.json` is its crate's to register. Test files
+/// may read a kit's files, as they read the frontend's.
 #[test]
 fn the_core_reaches_into_no_kit_folder() {
-    const MAY: &[&str] = &["lib.rs", "kit_registry/manifest.rs", "kits_layout.rs"];
+    const MAY: &[&str] = &["lib.rs", "kits_layout.rs"];
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let path = entry.path();

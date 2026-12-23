@@ -65,6 +65,7 @@ import {
   STUDIO_SHARED_PROPERTY_LIVE_EVENT,
   STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
   STUDIO_SHARED_PROPERTY_UI_PREFERENCES,
+  EDITOR_TAB,
   prewarmShadowStyles,
 } from '@constructor-studio/mfe-shared';
 import { createPreferenceSetHandler, publishMfePreferences } from '@/app/mfe/preferenceActions';
@@ -520,11 +521,14 @@ function hostOwnsDomain(registry: MfeRegistry, domainId: string): boolean {
  * property had its neutral id (2026-12-22). Such a bundle's frame entry
  * names the property by its old id, which was the IDE kit's own, and its
  * project tab claims nothing; the Overview's Open IDE then found the tab by
- * that kit's slug, which is what the kit's manifest claims now. So a project
- * screen of such an entry is read as holding its kit's slug, and an older
- * IDE bundle keeps Open IDE without the shell naming the kit. A screen that
- * claims names keeps its own. Nothing else is inferred: a bundle of that age
- * that held a step or signal (`findings`) claims it only once rebuilt.
+ * that kit's slug. So a project screen of such an entry is read as holding
+ * its kit's slug and the editor's neutral name (`EDITOR_TAB`, what the
+ * Overview finds it by now), and as asking for Construct Browser
+ * (`requiresBrowser`, by which the shell refused its route then), so an
+ * older IDE bundle keeps Open IDE without the shell naming the kit. A screen
+ * that claims names keeps its own. Nothing else is inferred: a bundle of
+ * that age that held a step or signal (`findings`) claims it only once
+ * rebuilt.
  */
 export function withLegacyEditorClaims(config: MfeManifestConfig): MfeManifestConfig {
   const legacy = new Set(
@@ -545,7 +549,14 @@ export function withLegacyEditorClaims(config: MfeManifestConfig): MfeManifestCo
         presentation.holds === undefined &&
         typeof kit === 'string' &&
         kit !== '';
-      return claims ? ({ ...extension, presentation: { ...presentation, holds: [kit] } } as Extension) : extension;
+      if (!claims) return extension;
+      // The editor's tab: its kit's slug, as Open IDE found it then, and the neutral name it finds it by
+      // now; and the browser an editor session may ask for, by which the shell refused its route then.
+      const inferred = {
+        holds: [kit, EDITOR_TAB],
+        ...(presentation.requiresBrowser === undefined ? { requiresBrowser: 'construct' } : {}),
+      };
+      return { ...extension, presentation: { ...presentation, ...inferred } } as Extension;
     }),
   };
 }

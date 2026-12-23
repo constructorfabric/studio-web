@@ -24,6 +24,32 @@
 //! The Limits kit's crate (`kits/quotas/backend`): it names the core only
 //! through `studio_kit_ports`.
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
+// Its gears' sections in the deployment profiles Studio ships, which name no
+// kit (`kits/<slug>/config/<profile>.yaml`), laid under the profile when the
+// backend loads it (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "quotas",
+        profiles: &[
+            ("dev", include_str!("../../config/dev.yaml")),
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+            ("oidc", include_str!("../../config/oidc.yaml")),
+            ("postgres", include_str!("../../config/postgres.yaml")),
+            ("stand-product", include_str!("../../config/stand-product.yaml")),
+        ],
+    }
+}
+
 #[cfg(all(test, feature = "test-support"))]
 pub(crate) mod fake_resolver;
 mod mcp;

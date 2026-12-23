@@ -270,7 +270,8 @@ None.
 In-process in the one `studio-backend` binary, with the `theia-bridge` feature:
 gear `studio-theia`, capabilities `[rest]`, config section `gears.studio-theia`
 (`enabled`, `event_ingress_path`, `request_timeout_secs`, and the unused
-`control_port` and `s2s_token_env`). `docker.yaml` and `k8s.yaml` enable it.
+`control_port` and `s2s_token_env`). The IDE kit's sections of the docker and
+k8s profiles (`kits/ide/config/`) enable it.
 
 ## 4. Additional context
 

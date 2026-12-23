@@ -1,0 +1,150 @@
+# The Studio backend as it ships: the core (`cf-studio-backend`, the crate
+# above) and the kits it links (ADR-0079). The core names no kit and depends
+# on no kit's crate; this crate is where the kits are named. It builds the one
+# binary, `studio-backend`, at `studio-backend/target/<profile>/studio-backend`
+# as before, and it is one of the workspace's default members, with the core,
+# so `cargo build` and `cargo run` in `studio-backend/` build and run it.
+[package]
+name = "studio-backend"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+description = "Constructor Studio backend: the core and the kits it links"
+
+[[bin]]
+name = "studio-backend"
+path = "src/main.rs"
+
+[features]
+# The core's own: `llm` (mini-chat and oagw) and `graph` (the graph-storage
+# gear and its consumers), described in the core's Cargo.toml; `graph` also
+# turns on the kits' parts that keep records in the graph.
+default = ["llm", "graph"]
+llm = ["cf-studio-backend/llm"]
+graph = [
+    "cf-studio-backend/graph",
+    # The Reports kit's legacy store of report sources, moved into the model
+    # on first read.
+    "org-reports-kit/graph",
+    # The Project Git kit's sync keeps its artifact graph there.
+    "project-git-kit/graph",
+]
+# The kits' features, under the names CI, the gate, the Dockerfiles and
+# docker-compose pass (`--features theia-bridge,github-mirror`). The core
+# compiles nothing on them: it asks the ports whether a bridge is linked
+# (`studio_kit_ports::ide::IdeBridgeGear`) and which kit features the build
+# has (`studio_kit_ports::composition::LinkedFeature`).
+#
+# `theia-bridge` links the IDE kit's studio-theia gear (ADR-0022): the
+# backend-to-backend bridge to the per-session IDE. Off by default.
+theia-bridge = ["ide-kit/theia-bridge"]
+# `theia-event-broker` republishes forwarded Theia events onto the
+# event-broker gear instead of studio-events. Implies `theia-bridge`; it cannot
+# publish until the broker is linked and its topic and event-type schema are
+# registered.
+theia-event-broker = ["ide-kit/theia-event-broker"]
+# The github-mirror gear is the Project Git kit's: the kit links it with its
+# own `github-mirror` feature, and tells the PDP whose its resources are.
+github-mirror = ["project-git-kit/github-mirror"]
+
+[dependencies]
+# Its own features follow this crate's (above), so `--no-default-features`
+# here reaches the core.
+cf-studio-backend = { path = "..", default-features = false }
+anyhow = "1"
+inventory = "0.3"
+mimalloc = "0.1"
+tokio = { version = "1", features = ["full"] }
+
+# ── The kits (ADR-0079, #1158, #1201) ──
+# Every dependency named `*-kit` is linked by build.rs (build/kit_crates.rs):
+# its crate registers its kit.json (`studio_kit_ports::composition::LinkedKit`)
+# and its gears, and `vendor.studio.kits` switches it on or off at start. The
+# kit library lists the kits in the order they are named here; the project
+# types among them in the order the New project wizard offers them. A kit
+# whose backend is no more than its manifest has a crate that registers it.
+#
+# A kit in its own repository is a git dependency pinned to a tag (#1200):
+#   partner-kit = { git = "https://github.com/<owner>/<repo>", tag = "partner-kit-v1.2.0" }
+# It names studio-kit-ports by this repository's tag; the patch kept
+# commented out in the workspace's manifest (studio-backend/Cargo.toml),
+# uncommented with the first such kit, makes that the workspace's own copy,
+# so both register into the same `inventory` tables. The library lists it
+# after the kits here, by slug.
+# Then `cargo update -p partner-kit` records it in Cargo.lock.
+#
+# Phases, milestones, risks and the project's Timeline.
+project-lifecycle-kit = { path = "../../kits/project-lifecycle/backend" }
+# The Tests tab (ADR-0091): its claims are on studio-artifact-ingest.
+project-tests-kit = { path = "../../kits/project-tests/backend" }
+# What an organization's model calls and IDE sessions cost (studio-usage).
+org-costs-kit = { path = "../../kits/org-costs/backend" }
+# `report` and the organization's Reports tab (studio-reports).
+org-reports-kit = { path = "../../kits/org-reports/backend" }
+# studio-spec-quality and studio-documents.
+project-specs-kit = { path = "../../kits/project-specs/backend" }
+# The API reference: a screen and the gateway's route it reads.
+studio-api-docs-kit = { path = "../../kits/studio-api-docs/backend" }
+# A project's IDE: its runtimes always, studio-theia behind `theia-bridge`.
+ide-kit = { path = "../../kits/ide/backend" }
+# The catalogue of our gears and the component registry.
+components-kit = { path = "../../kits/components/backend" }
+# From a build to a running environment (studio-environments).
+delivery-kit = { path = "../../kits/delivery/backend" }
+# A project's dependency map (#1220).
+dependency-map-kit = { path = "../../kits/dependency-map/backend" }
+# What the product is made of (studio-product).
+project-product-kit = { path = "../../kits/project-product/backend" }
+# What a project's documents say (ADR-0071 §6): claims on other kits' gears.
+project-domain-model-kit = { path = "../../kits/project-domain-model/backend" }
+# The project types, in the wizard's order: Gears, Constructor Research,
+# M&A due diligence, Vendor code (the kits between them are not types).
+gears-project-kit = { path = "../../kits/gears-project/backend" }
+constructor-research-kit = { path = "../../kits/constructor-research/backend" }
+# An organization within the platform's limits (ADR-0085, studio-quotas).
+quotas-kit = { path = "../../kits/quotas/backend" }
+# What the gears-matcher service reads in a project's specifications (ADR-0072).
+gears-matcher-kit = { path = "../../kits/gears-matcher/backend" }
+# studio-spec-mapping and the `spec_mapping` assembly strategy (ADR-0074).
+spec-mapping-kit = { path = "../../kits/spec-mapping/backend" }
+# A project's spec graph through the external spec-graph service.
+spec-graph-kit = { path = "../../kits/spec-graph/backend" }
+mna-kit = { path = "../../kits/mna/backend" }
+# The installation's own Git (ADR-0090 §1): the Gitea driver and Git spaces.
+gitea-kit = { path = "../../kits/gitea/backend" }
+vendor-code-kit = { path = "../../kits/vendor-code/backend" }
+vm-sessions-kit = { path = "../../kits/vm-sessions/backend" }
+# studio-llm-proxy and the model providers' drivers.
+assistant-kit = { path = "../../kits/assistant/backend" }
+# What moved in an organization's repositories (studio-insight).
+insight-kit = { path = "../../kits/insight/backend" }
+# The studio-git gear and the repository sync.
+project-git-kit = { path = "../../kits/project-git/backend" }
+# The audit trail (ADR-0092): studio-audit, the recorder the core's
+# guarantee needs.
+audit-kit = { path = "../../kits/audit/backend" }
+
+[dev-dependencies]
+# The assembly's tests (tests/): a kit's code against the core's, which
+# belongs to neither crate's own tests, since the core depends on no kit. The
+# core's read model over a throwaway PostgreSQL (its `assembly-tests`) under
+# the Project Git kit's reads (its `test-support`). And the core over the
+# kits this binary links (src/core_over_kits/): the core's reads, through
+# its `assembly-tests`, and the fakes they read from.
+cf-studio-backend = { path = "..", default-features = false, features = ["assembly-tests"] }
+project-git-kit = { path = "../../kits/project-git/backend", features = ["test-support"] }
+studio-kit-ports = { path = "../crates/studio-kit-ports" }
+account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures-util = "0.3"
+graph_storage_sdk = { package = "cf-gears-graph-storage-sdk", version = "=0.4.2" }
+gts = "0.17.3"
+serde_json = "1"
+time = "0.3"
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0" }
+toolkit-odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+uuid = { version = "1", features = ["v4"] }

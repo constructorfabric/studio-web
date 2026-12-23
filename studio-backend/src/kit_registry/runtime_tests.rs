@@ -42,6 +42,11 @@ const PROBE: &str = "fx-probe";
 /// ([`studio_sources`]); the first brings a model.
 const PULLS: &str = "fx-pulls";
 const REVIEWS: &str = "fx-reviews";
+/// A kit only an organization takes, with two `endpoint` Inbox sources: one
+/// its `every_organization` names (an invitation from another
+/// organization), which reaches organizations without the kit, and one
+/// that does not.
+const SHARE: &str = "fx-share";
 
 /// Two of the sources Studio reads itself, as this build registers them
 /// (`studio_kit_ports::inbox::sources`), sorted: [`PULLS`] turns the first
@@ -147,6 +152,26 @@ static RUNTIME_KITS: LazyLock<FakeKitSet> = LazyLock::new(|| {
             }
         }),
     );
+    let share = fixture_kit(
+        SHARE,
+        "Share",
+        &["organization"],
+        json!({
+            "inbox": [
+                { "id": "fx-share-invites", "label": "Another organization invites yours",
+                  "kind": "endpoint", "path": "/studio-fx-share/v1/inbox/invites" },
+                { "id": "fx-share-given", "label": "A share you gave changed",
+                  "kind": "endpoint", "path": "/studio-fx-share/v1/inbox/given" }
+            ],
+            "permissions": {
+                "reads": [
+                    "GET /studio-fx-share/v1/inbox/invites",
+                    "GET /studio-fx-share/v1/inbox/given"
+                ]
+            },
+            "every_organization": { "inbox": ["fx-share-invites"] }
+        }),
+    );
     let studio_source = |which: usize| -> serde_json::Value {
         match studio_sources() {
             Some(ids) => json!([{ "id": ids[which], "label": "Waiting on you", "kind": "studio" }]),
@@ -182,7 +207,7 @@ static RUNTIME_KITS: LazyLock<FakeKitSet> = LazyLock::new(|| {
         "kits": {
             "required": [],
             "default": [PLAN, PULLS, REVIEWS],
-            "optional": [PROBE, DEAL]
+            "optional": [PROBE, DEAL, SHARE]
         }
     }));
     let glasshouse = leak(json!({
@@ -195,6 +220,7 @@ static RUNTIME_KITS: LazyLock<FakeKitSet> = LazyLock::new(|| {
             probe,
             pulls,
             reviews,
+            share,
             FakeKitSet::standard().body(DEAL),
         ],
         &[],
@@ -265,6 +291,34 @@ async fn an_installed_kit_s_inbox_sources_apply_to_the_organization() {
         .unwrap();
     let after = installer.inbox_sources(&member, ORG).await.unwrap();
     assert_eq!(probe(&after), ["fx-probe-deploys", "fx-probe-sign-in"]);
+}
+
+/// ADR-0086 Amendment 4: what another organization sent this one reaches it
+/// whether it installed the kit or not, where the kit's `every_organization`
+/// names the source; the kit's other sources wait for an install.
+#[tokio::test]
+async fn a_source_that_reaches_every_organization_is_listed_without_its_kit() {
+    let _kits = use_kit_set(&RUNTIME_KITS);
+    let (installer, _) = setup();
+    let member = caller(Uuid::from_u128(0x3e), ORG);
+    let share = |sources: &[crate::kit_registry::inbox::KitInboxSource]| {
+        let mut ids: Vec<String> = sources
+            .iter()
+            .filter(|s| s.kit_slug == SHARE)
+            .map(|s| s.source.id.clone())
+            .collect();
+        ids.sort();
+        ids
+    };
+    let before = installer.inbox_sources(&member, ORG).await.unwrap();
+    assert_eq!(share(&before), ["fx-share-invites"]);
+    let platform = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
+    installer
+        .install_for_organization(&platform, ORG, SHARE, None)
+        .await
+        .unwrap();
+    let after = installer.inbox_sources(&member, ORG).await.unwrap();
+    assert_eq!(share(&after), ["fx-share-given", "fx-share-invites"]);
 }
 
 /// A platform administrator's home is the platform's tenant, where no kit's

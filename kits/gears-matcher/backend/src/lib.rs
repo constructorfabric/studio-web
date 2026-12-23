@@ -7,6 +7,15 @@
 //! `studio_kit_ports`, and so far needs nothing of it. The gear-match routes, tools and Inbox
 //! source the Gears matcher kit (`kits/gears-matcher/kit.json`) claims are studio-product's.
 
+// Its `kit.json`, which Studio reads as a built-in kit's once it links this
+// crate (`studio_kit_ports::composition::LinkedKit`): the core compiles no
+// kit's manifest in, and a kit at a git tag registers its own the same way.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 pub mod mapping;
 
 #[cfg(test)]

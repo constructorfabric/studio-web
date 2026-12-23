@@ -44,6 +44,7 @@ pub struct ModelPrice {
 pub struct SessionPrice {
     pub cpu_core_hour: f64,
     pub memory_gib_hour: f64,
+    pub gpu_hour: Option<f64>,
 }
 
 /// Why a price list was refused.
@@ -96,9 +97,13 @@ impl PriceList {
             }
         }
         if let Some(s) = self.session
-            && [s.cpu_core_hour, s.memory_gib_hour]
-                .iter()
-                .any(|v| !v.is_finite() || *v < 0.0)
+            && [
+                s.cpu_core_hour,
+                s.memory_gib_hour,
+                s.gpu_hour.unwrap_or(0.0),
+            ]
+            .iter()
+            .any(|v| !v.is_finite() || *v < 0.0)
         {
             return Err(Invalid("a session price is not a price".into()));
         }
@@ -134,11 +139,21 @@ impl PriceList {
 
     /// What a session's requested CPU and memory over time cost, given as
     /// millicore-seconds and MiB-seconds; `None` without a session price.
-    pub fn session_cost(&self, cpu_millicore_seconds: u64, memory_mib_seconds: u64) -> Option<f64> {
+    pub fn session_cost(
+        &self,
+        cpu_millicore_seconds: u64,
+        memory_mib_seconds: u64,
+        gpu_seconds: u64,
+    ) -> Option<f64> {
         let p = self.session?;
         let core_hours = cpu_millicore_seconds as f64 / 1000.0 / 3600.0;
         let gib_hours = memory_mib_seconds as f64 / 1024.0 / 3600.0;
-        Some(core_hours * p.cpu_core_hour + gib_hours * p.memory_gib_hour)
+        let gpu = if gpu_seconds == 0 {
+            0.0
+        } else {
+            gpu_seconds as f64 / 3600.0 * p.gpu_hour?
+        };
+        Some(core_hours * p.cpu_core_hour + gib_hours * p.memory_gib_hour + gpu)
     }
 }
 
@@ -166,6 +181,7 @@ mod tests {
                 },
             ],
             session: Some(SessionPrice {
+                gpu_hour: None,
                 cpu_core_hour: 0.04,
                 memory_gib_hour: 0.005,
             }),
@@ -217,9 +233,9 @@ mod tests {
     /// An hour of a 250m / 512Mi pod.
     #[test]
     fn a_session_costs_what_it_requested_over_time() {
-        let cost = list().session_cost(250 * 3600, 512 * 3600).unwrap();
+        let cost = list().session_cost(250 * 3600, 512 * 3600, 0).unwrap();
         assert!((cost - (0.25 * 0.04 + 0.5 * 0.005)).abs() < 1e-12);
-        assert_eq!(PriceList::default().session_cost(1, 1), None);
+        assert_eq!(PriceList::default().session_cost(1, 1, 0), None);
     }
 
     #[test]
@@ -237,6 +253,7 @@ mod tests {
         assert!(l.validate().is_err());
         let mut l = list();
         l.session = Some(SessionPrice {
+            gpu_hour: None,
             cpu_core_hour: f64::NAN,
             memory_gib_hour: 0.0,
         });

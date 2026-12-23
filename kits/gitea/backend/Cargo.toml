@@ -3,16 +3,15 @@
 # organizations' Git spaces on the installation's Gitea.
 #
 # A crate of its own, as the other kits' are: it depends on the kits' ports
-# (`studio-kit-ports`) and on external crates only, never on
-# cf-studio-backend. Its driver is a source host through the Git-host driver
-# port (`studio_kit_ports::git_host`); its Git spaces fill the core's port
+# (`studio-kit-ports`) and on external crates only, never on cf-studio-backend.
+# Its driver is a source host through the Git-host driver port
+# (`studio_kit_ports::git_host`); its Git spaces fill the core's port
 # (`studio_kit_ports::git_space::GitSpaceProvider`) and write through the
 # core's connection catalogue (`git_space::SpaceCatalogue`), which stays the
-# core's. Until the kit has its own repository the Studio backend links it
-# by path (studio-backend/Cargo.toml, src/registered_gears.rs) and its
-# Cargo.lock records every version this crate resolves to. A path dependency
-# that is not a workspace member gets no dev-dependencies resolved, so what
-# its tests use (axum, for a fake Gitea) is a dependency here.
+# core's. Until the kit has its own repository the Studio backend links it by
+# path (studio-backend/assembly/Cargo.toml) and its Cargo.lock records every
+# version this crate resolves to. What its tests use (axum, for a fake Gitea)
+# is a dependency here.
 [package]
 name = "gitea-kit"
 description = "Constructor Studio Gitea kit: the installation's own Git, its connector driver with Gitea Actions, and organizations' Git spaces"
@@ -20,6 +19,8 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "gitea_kit"
@@ -46,8 +47,9 @@ uuid = { version = "1", features = ["serde", "v4"] }
 
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
-# The gear its plugin gear depends on (`#[toolkit::gear(deps = [types_registry])]`
-# names it as a crate), at the version the Studio backend links.
+# The gear its plugin gear depends on (`#[toolkit::gear(deps =
+# [types_registry])]` names it as a crate), at the version the Studio backend
+# links.
 types_registry = { package = "cf-gears-types-registry", version = "=0.9.0" }
 
 utoipa = "5"

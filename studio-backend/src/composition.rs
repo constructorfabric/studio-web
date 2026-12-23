@@ -39,9 +39,10 @@
 //! fails the start (add it to the edition's file instead). `disabled` takes a
 //! `default` or `optional` kit out; a `required` one fails the start.
 //!
-//! Which kits are linked is the build's: each kit crate studio-backend's
-//! `Cargo.toml` depends on (a path under `kits/`, or a git dependency pinned
-//! to a tag, #1200), registered by `build.rs`. A linked kit whose `kit.json`
+//! Which kits are linked is the build's: each kit crate the assembly's
+//! `Cargo.toml` (`studio-backend/assembly/`) depends on (a path under
+//! `kits/`, or a git dependency pinned to a tag, #1200), linked by its
+//! `build.rs`. A linked kit whose `kit.json`
 //! `studio` range does not admit this Studio does not run, whatever the
 //! setting says.
 
@@ -341,13 +342,15 @@ pub fn configure(config: &toolkit::bootstrap::AppConfig) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+// The switch a test sets for its thread: the core's tests', and the
+// assembly's (`assembly-tests`), which run the core over the linked kits.
+#[cfg(any(test, feature = "assembly-tests"))]
 thread_local! {
     static OVERRIDE: std::cell::RefCell<Option<Composition>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Run `f` with `composition` in place of the process's, on this thread.
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 pub fn with<T>(composition: Composition, f: impl FnOnce() -> T) -> T {
     struct Reset;
     impl Drop for Reset {
@@ -361,7 +364,7 @@ pub fn with<T>(composition: Composition, f: impl FnOnce() -> T) -> T {
 }
 
 fn current_kit_on(slug: &str) -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "assembly-tests"))]
     if let Some(on) = OVERRIDE.with(|o| o.borrow().as_ref().map(|c| c.kit_on(slug))) {
         return on;
     }

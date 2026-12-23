@@ -115,7 +115,9 @@ export interface LeveledPresentation {
    * Names a project's status gives what this tab holds beyond the tab's own
    * (`modelTab`, else its route's last segment): a tab the status names by
    * another word, or a step or signal whose evidence is here rather than on
-   * the tab the status names. The kit that brings the tab claims them in its
+   * the tab the status names; or, on any level, what a record a core screen
+   * shows names that this tab shows (a run's `environment`). The kit that
+   * brings the tab claims them in its
    * manifest, so the project frame and the path strip name no kit's tab; the
    * shell publishes them in the screens-available property (`tabs[].holds`).
    */
@@ -127,6 +129,15 @@ export interface LeveledPresentation {
    * so the shell names neither its screen nor the kinds (ADR-0079).
    */
   opens?: Readonly<Record<string, string>>;
+  /**
+   * The browser the screen asks for: `construct`, a screen that opens an
+   * editor session, which the deployment may open only in Construct Browser
+   * (the backend's `DEVICE_NOT_TRUSTED`). Where it does and this is another
+   * browser, the shell publishes the screen's route as refused
+   * (`refused[route]`, `construct_browser`); the kit says so in its
+   * manifest, so the shell names no kit's route.
+   */
+  requiresBrowser?: 'construct';
 }
 
 /**

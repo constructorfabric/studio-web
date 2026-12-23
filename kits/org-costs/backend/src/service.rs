@@ -505,17 +505,22 @@ fn payer(s: &str) -> Option<Payer> {
 }
 
 /// The session usage the Costs report shows: wall-clock seconds as well.
-pub(super) const SESSIONS_SHOWN: [&str; 3] = [
+pub(super) const SESSIONS_SHOWN: [&str; 4] = [
     types::SESSION_SECONDS,
     types::SESSION_CPU,
     types::SESSION_MEMORY,
+    types::SESSION_GPU,
 ];
 
 /// The session usage a price rests on (`PriceList::session_cost`), which is
 /// all a reader that only prices the facts reads: a session's seconds are
 /// recorded with its CPU and memory, so it has the same facts, at the same
 /// cost, with no seconds.
-pub(super) const SESSIONS_PRICED: [&str; 2] = [types::SESSION_CPU, types::SESSION_MEMORY];
+pub(super) const SESSIONS_PRICED: [&str; 3] = [
+    types::SESSION_CPU,
+    types::SESSION_MEMORY,
+    types::SESSION_GPU,
+];
 
 /// Everything recorded in `tenant` over the period, as facts; of a session,
 /// the `session_types` usage types.
@@ -579,6 +584,7 @@ pub(super) async fn facts_of(
             match name {
                 types::SESSION_SECONDS => fact.session_seconds += value,
                 types::SESSION_CPU => fact.cpu_millicore_seconds += value,
+                types::SESSION_GPU => fact.gpu_seconds += value,
                 _ => fact.memory_mib_seconds += value,
             }
         }
@@ -786,6 +792,7 @@ mod tests {
                 ..ModelPrice::default()
             }],
             session: Some(SessionPrice {
+                gpu_hour: None,
                 cpu_core_hour: 0.04,
                 memory_gib_hour: 0.01,
             }),
@@ -829,7 +836,7 @@ mod tests {
         let (shown, shown_calls) = read(&SESSIONS_SHOWN).await;
         let (priced_facts, priced_calls) = read(&SESSIONS_PRICED).await;
         // Four token types, the sessions' types and the CI seconds.
-        assert_eq!((shown_calls, priced_calls), (8, 7));
+        assert_eq!((shown_calls, priced_calls), (9, 8));
         let without_seconds: Vec<Fact> = shown
             .iter()
             .cloned()
@@ -919,6 +926,7 @@ mod tests {
                 ..ModelPrice::default()
             }],
             session: Some(SessionPrice {
+                gpu_hour: None,
                 cpu_core_hour: 0.04,
                 memory_gib_hour: 0.01,
             }),

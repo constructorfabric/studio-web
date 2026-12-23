@@ -1,6 +1,6 @@
 ---
 type: design
-status: proposed
+status: accepted
 owner: studio-team
 ---
 
@@ -998,6 +998,69 @@ soon as its infrastructure exists.
 | 3 | The GPU image, the GPU allowance, GPU-seconds | GPU flavors | the GPU pool, `permittedHostDevices`, the vendor's operator | a GPU session sees its device in a container; no host or node free reads "no room" |
 | 4 | The pool keeper, claims, enrolment for every launch, the pool tools | Nova volume attach | `addvolume` with `HotplugVolumes` | two backends racing for one pooled VM; a replayed enrolment refused; a pooled VM never metered before its claim |
 | 5 | Windows, in the shape the owner picks | a Windows image in Glance | the image imported by CDI and cloned per session | per the shape |
+
+### Landed
+
+The following is the implementation record. It supersedes the deployment
+examples and suggested phases above. No live infrastructure is required for
+the repository tests.
+
+| Phase | Implementation | Operator verification still needed |
+|---|---|---|
+| 1 | The session factory, per-person ownership, boot stage, HTTP probe, private adoption record, both provider clients and MCP open, inspect and stop. The image scripts are in [the kit](../../kits/vm-sessions/image/build.sh). | Build the guest, check both network boundaries and test stop, reopen and restart on Dev. |
+| 2 | The size picker reads the workspace catalogue. The service reserves session, vCPU and memory quantities and meters the selected compute footprint. | Configure organization limits and verify the mapping of each Nova flavor. Per-size prices are outside this implementation. |
+| 3 | GPU grants, quantity reservation, Nova flavor selection and KubeVirt device requests. | Supply device drivers, allowed devices and GPU-enabled images. Set a GPU-hour price in Costs. A GPU session with no GPU price remains unpriced. |
+| 4 | The process-local keeper claims an idle guest once, attaches the disk and replenishes by size. Configuration changes drain idle guests. | Test hotplug and a backend restart. A process crash can leave unclaimed guests for the operator to remove. |
+| 5 | A Windows size selects an operator image. Cloudbase-Init runs [the Windows bootstrap](../../kits/vm-sessions/image/windows.ps1) and starts the operator's browser IDE gate. | Verify licensing, the native launcher, disk drivers and browser access through the Studio proxy. |
+
+**Configuration.** Use Admin → Virtual machines, or
+`GET` and `PUT /studio-kits/v1/session-settings` as a platform administrator.
+The corresponding tools are `ide_session_settings` and
+`ide_session_settings_set`. The write body has a `settings` object. On
+OpenStack, supply the application credential ID and secret as the separate
+write-only fields `application_credential_id` and `application_credential_secret`.
+Omitting both retains the existing credential for the same project and URL.
+The read response contains `credential_set`. Restart the backend after saving.
+The following example shows just the settings object.
+
+```json
+{
+  "backend_ip": "10.0.0.8",
+  "workspace_gib": 40,
+  "default_size": "standard",
+  "sizes": {
+    "standard": { "vcpus": 4, "memory_gib": 8, "gpus": 0, "warm": 0 }
+  },
+  "gpu_organizations": [],
+  "provider": {
+    "driver": "kubevirt",
+    "namespace": "sessions",
+    "storage_class": "fast",
+    "image": "registry.example.com/guest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}
+```
+
+For OpenStack set `driver` to `openstack`, `auth_url` to the Keystone URL
+(for example `https://keystone.example.com/v3`), and supply `project`, `network`,
+`security_group` and `image` UUIDs, `sha512` and a `flavor` ID per size.
+Provide a routed private network and restrict ingress to the backend address.
+Close metadata access, including from the default egress rules. For KubeVirt
+install the operator on KVM nodes, enable hotplug for pools and bind the
+[namespace role](../../kits/vm-sessions/session-role.yaml) to the backend
+service account. Configure egress policy and a storage class supporting
+ReadWriteOnce. A KubeVirt GPU size names `gpu_resource`. For Windows supply
+`windows_image` per size and `windows_sha512` on OpenStack. The image must
+install `C:\Program Files\Studio\session-gate.exe`, accepting `--workspace`
+and `--port` and implementing the session gate and readiness contract.
+Windows and Linux allocate separate workspace disks for NTFS and ext4.
+Switching operating systems does not transfer unsynchronized files.
+
+Run `packer init .` and `packer build .` under `kits/vm-sessions/image` on
+a Linux builder with libguestfs, QEMU and Docker Buildx. Provide the local
+Ubuntu cloud disk path in `BASE_DISK`, its verified `BASE_SHA256` and the
+local digest-pinned `SESSION_IMAGE`. Inspect and scan the qcow2 and OCI
+archive before distribution. The build publishes nothing.
 
 ## 19. Open questions for the owner
 

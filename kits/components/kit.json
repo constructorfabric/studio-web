@@ -6,6 +6,7 @@
   "name": "Catalogue",
   "description": "The platform's and the organization's component catalogue and registry, their gear repositories and publication requests.",
   "publisher": "Constructor Fabric",
+  "category": "product",
   "levels": [
     "organization",
     "project"

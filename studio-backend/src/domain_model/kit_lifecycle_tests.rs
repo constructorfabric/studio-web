@@ -7,6 +7,8 @@
 //! `moved_to_kits` in `ontology.studio.json`, and which kit a type comes with
 //! from there and from the built-in catalogue. A type moved out of the core
 //! that no kit brings back, or a kit that lost a type it was given, fails here.
+//! The kits are this repository's, read from disk (`repository_kits`): the
+//! core's tests link none.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -33,6 +35,7 @@ use crate::kit_registry::installed::{
 use crate::kit_registry::service::{
     KitDescriptor, SHELF_BUILTIN, builtin_catalogue, is_opt_in_builtin, official_catalogue,
 };
+use crate::kit_registry::testing::repository_kits;
 use crate::org_scope::OrgCtx;
 use studio_kit_ports::model::TypeAbsence;
 
@@ -487,6 +490,7 @@ async fn legacy_org() -> (Org, BTreeMap<String, BTreeSet<String>>) {
 
 #[tokio::test]
 async fn a_new_organization_has_a_moved_type_only_while_its_kit_is_installed() {
+    let _kits = repository_kits();
     let moved = moved_types();
     assert!(!moved.is_empty(), "nothing has moved to a kit");
 
@@ -541,6 +545,7 @@ async fn a_new_organization_has_a_moved_type_only_while_its_kit_is_installed() {
 
 #[tokio::test]
 async fn a_legacy_organization_keeps_its_moved_objects_dormant_until_the_kit_adopts_them() {
+    let _kits = repository_kits();
     let moved = moved_types();
     let (org, objects) = legacy_org().await;
 
@@ -618,6 +623,7 @@ async fn a_legacy_organization_keeps_its_moved_objects_dormant_until_the_kit_ado
 
 #[tokio::test]
 async fn an_uninstalled_kit_leaves_its_inhabited_types_dormant_and_a_reinstall_adopts_them() {
+    let _kits = repository_kits();
     let moved = moved_types();
     for kit in type_owners().into_iter().filter(|k| is_base(k)) {
         let org = Org::with_base_kits().await;
@@ -692,6 +698,7 @@ impl Org {
 
 #[tokio::test]
 async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_model() {
+    let _kits = repository_kits();
     let project_kits: Vec<String> = owners()
         .into_iter()
         .filter(|k| is_base(k) && descriptor(k).levels.iter().any(|l| l == LEVEL_PROJECT))
@@ -755,6 +762,7 @@ async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_
 
 #[tokio::test]
 async fn an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_once() {
+    let _kits = repository_kits();
     let opt_in: Vec<String> = builtin_catalogue()
         .into_iter()
         .map(|k| k.slug)
@@ -884,6 +892,7 @@ async fn starting_again_writes_no_version() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_cold_starts_write_one_version() {
+    let _kits = repository_kits();
     // One start, for comparison.
     let alone = Org::with_base_kits().await.versions().await.len();
 
@@ -931,6 +940,7 @@ async fn concurrent_cold_starts_write_one_version() {
 
 #[tokio::test]
 async fn an_organization_s_change_to_a_core_field_survives_the_next_core() {
+    let _kits = repository_kits();
     let org = Org::with_base_kits().await;
     let admin = person(ADMIN);
     let moved = Ontology::running_moves();
@@ -1056,6 +1066,7 @@ async fn every_node_the_model_writes_fits_graph_storage() {
 /// be reverted past.
 #[tokio::test]
 async fn removing_every_base_kit_writes_only_nodes_that_fit_graph_storage() {
+    let _kits = repository_kits();
     use crate::domain_model::store::DomainStore;
     const PAYLOAD_MAX_BYTES: usize = 65_536;
     let org = Org::with_base_kits().await;

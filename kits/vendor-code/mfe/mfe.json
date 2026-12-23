@@ -42,6 +42,32 @@
       "domainActions": [],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.vendor_code.mfe.manifest.v1",
       "exposedModule": "./invitationsLifecycle"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.vendor_code.mfe.share_invitations_inbox.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.live.studio_events.last_event.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.vendor_code.mfe.manifest.v1",
+      "exposedModule": "./invitationsInboxLifecycle"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.vendor_code.mfe.share_invitations_workspaces.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.live.studio_events.last_event.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.vendor_code.mfe.manifest.v1",
+      "exposedModule": "./invitationsWorkspacesLifecycle"
     }
   ],
   "extensions": [
@@ -82,7 +108,32 @@
         "label": "Invitations from vendors",
         "labels": { "ru": "Приглашения от вендоров", "ar": "دعوات من المورّدين" },
         "kit": "vendor-code",
+        "everyOrganization": true,
         "level": "workspace",
+        "order": 10
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.vendor_code.slots.share_invitations_inbox.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.organization_inbox_content.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.vendor_code.mfe.share_invitations_inbox.v1",
+      "presentation": {
+        "label": "Invitations from vendors",
+        "labels": { "ru": "Приглашения от вендоров", "ar": "دعوات من المورّدين" },
+        "kit": "vendor-code",
+        "everyOrganization": true,
+        "order": 10
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.vendor_code.slots.share_invitations_workspaces.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.organization_workspaces_content.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.vendor_code.mfe.share_invitations_workspaces.v1",
+      "presentation": {
+        "label": "Invitations from vendors",
+        "labels": { "ru": "Приглашения от вендоров", "ar": "دعوات من المورّدين" },
+        "kit": "vendor-code",
+        "everyOrganization": true,
         "order": 10
       }
     }

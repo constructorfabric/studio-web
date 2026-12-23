@@ -106,8 +106,9 @@ mod status_view; // a project's status kept, computed again in the background
 /// Deleting a project, a workspace, and what an organization holds.
 mod tenant_delete;
 
-/// The types the kept project status needs in the model, for the kits' claims test.
-#[cfg(test)]
+/// The types the kept project status needs in the model, for the kits' claims
+/// test (`domain_model::gear_declared_types`).
+#[cfg(feature = "assembly-tests")]
 pub(crate) fn declared_view_types() -> Vec<crate::domain_model::port::TypeNeed> {
     status_view::VIEW.needs()
 }

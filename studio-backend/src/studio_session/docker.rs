@@ -257,6 +257,7 @@ impl SessionDriver for DockerDriver {
                 .get(super::service::LIMIT_ORG_LABEL)
                 .and_then(|v| v.parse::<Uuid>().ok());
             out.push(AdoptedSession {
+                size: None,
                 workspace_id: ws,
                 tenant_id: tenant,
                 handle: container_id,

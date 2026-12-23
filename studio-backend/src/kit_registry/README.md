@@ -14,7 +14,7 @@ This README is what you need to work in the directory.
   JSON array of kits (`slug`, `name`, `repository_url`, `default_version`
   required; `description`, `publisher`, `visibility` = `public`, `source` =
   `github`, `manifest_path` = `.cf-studio-kit.toml`, `shelf` = `official`,
-  `levels`, `icon` optional). Unset, it is the official shelf Studio ships:
+  `levels`, `icon`, `category` optional). Unset, it is the official shelf Studio ships:
   [`studio-backend/shelves/official.json`](../../shelves/official.json), in
   the same form, compiled in and read once (`official_catalogue()` in
   `service.rs`; a file that does not read stops the gear at start). Moving a
@@ -72,7 +72,9 @@ This README is what you need to work in the directory.
   holds every one to `docs/api-contract.json`.
 - What a kit claims of the gears (ADR-0071 §1–§3, step 1), `claims.rs`: the
   `gears` section of a `kit.json`, per gear `{gear, types, mcp_tools,
-  routes, sync_only_with_kit}`. The built-in kits claim (`ci-run`/`ci-job` →
+  routes, sync_only_with_kit}`. A claimed tool a built-in kit names in its
+  `every_organization` answers in every organization while the deployment
+  runs the kit (`gate::tool_refusal`, ADR-0086 Amendment 4). The built-in kits claim (`ci-run`/`ci-job` →
   `project-tests`, the environments types, `deployment` and the builds →
   `delivery`, the product types → `project-product`, `work-item`/`comment`/
   `pull-request` → `project-git`, `finding` → `project-domain-model`,
@@ -350,8 +352,10 @@ This README is what you need to work in the directory.
   overdue?}]}` for the caller. `GET /inbox-sources` (`?organization_id=`,
   members) lists those of the kits installed for the whole organization at
   their installed version, plus the `endpoint` sources of a built-in kit a
-  project may install alone; studio-user's `GET /me/inbox` runs them as the
-  person (a query, or a call of the route). MCP `kits_inbox_sources`.
+  project may install alone, and those a built-in kit's `every_organization`
+  names (ADR-0086 Amendment 4: an invitation from another organization
+  reaches one that did not install the kit); studio-user's `GET /me/inbox`
+  runs them as the person (a query, or a call of the route). MCP `kits_inbox_sources`.
   Project lifecycle brings `phase-waiting`; Constructor Research
   `deploy-failed` and `sign-in-expires`.
 

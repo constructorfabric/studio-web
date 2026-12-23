@@ -6,6 +6,7 @@
   "name": "M&A due diligence",
   "description": "Technical due diligence of an acquisition target: the deal as a project, the target's repositories as its sources, findings, risks and open questions, the evidence Studio already holds, and a recommendation the deal lead signs off.",
   "publisher": "Constructor Fabric",
+  "category": "research",
   "levels": [
     "project"
   ],
@@ -219,6 +220,8 @@
         "id": "connect-target-repositories",
         "label": "Connect the target's repositories",
         "description": "Attach the target's repositories, read-only, through a connection that reaches them. Studio reads its evidence from them.",
+        "labels": {"ru": "Подключите репозитории цели", "ar": "اربط مستودعات الجهة المستهدفة"},
+        "descriptions": {"ru": "Подключите репозитории цели только для чтения через подключение, у которого есть к ним доступ. Studio берёт из них свидетельства.", "ar": "أرفق مستودعات الجهة المستهدفة للقراءة فقط، عبر اتصال يصل إليها. يقرأ Studio منها الأدلة."},
         "route": "/projects/sources",
         "done_when": "repos"
       },
@@ -226,6 +229,8 @@
         "id": "fill-in-thesis",
         "label": "Fill in the thesis",
         "description": "Say why the acquisition, and what the target's technology has to hold up.",
+        "labels": {"ru": "Заполните тезис", "ar": "املأ الأطروحة"},
+        "descriptions": {"ru": "Объясните, зачем нужна сделка и что должна выдержать технология цели.", "ar": "بيّن سبب الاستحواذ، وما الذي يجب أن تصمد له تقنية الجهة المستهدفة."},
         "route": "/deal",
         "done_when": "field:thesis"
       },
@@ -233,6 +238,8 @@
         "id": "review-evidence",
         "label": "Review the evidence",
         "description": "See what Studio already knows of the target: repositories, contributors and truck factor, CI and specs. Record findings and risks from it.",
+        "labels": {"ru": "Изучите свидетельства", "ar": "راجع الأدلة"},
+        "descriptions": {"ru": "Посмотрите, что Studio уже знает о цели: репозитории, участники и bus factor, CI и спецификации. Запишите по ним находки и риски.", "ar": "اطّلع على ما يعرفه Studio عن الجهة المستهدفة: المستودعات والمساهمون وعامل الحافلة والتكامل المستمر والمواصفات. سجّل منها النتائج والمخاطر."},
         "route": "/deal"
       }
     ]

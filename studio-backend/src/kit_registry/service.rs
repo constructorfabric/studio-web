@@ -63,6 +63,11 @@ pub struct KitDescriptor {
     /// ([`super::manifest::kit_icon`]). `None` for a kit that names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The section of the kit library it is shown under, from its manifest's
+    /// `category` ([`super::manifest::KIT_CATEGORIES`]); `None` for a kit
+    /// that names none, shown under `other`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
 }
 
 /// Shipped in Studio's image and versioned with it (ADR-0068 §4). Installed
@@ -832,10 +837,10 @@ pub(crate) fn official_catalogue() -> Vec<KitDescriptor> {
 /// is compiled into its image and changes only with a Studio release.
 pub const BUILTIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The kits shipped in Studio's image (ADR-0068 §7), each read from its
-/// compiled-in `kit.json` (`manifest::BUILTIN_MANIFESTS`): its name,
-/// description, publisher, icon and levels, the platform first where one
-/// of its screens is there. No repository: `cfs` never installs them and
+/// The kits shipped in Studio's image (ADR-0068 §7), each read from the
+/// `kit.json` its linked crate registers (`manifest::builtin_manifests_ref`):
+/// its name, description, publisher, icon and levels, the platform first
+/// where one of its screens is there. No repository: `cfs` never installs them and
 /// `repository_url` is empty.
 pub fn builtin_catalogue() -> Vec<KitDescriptor> {
     super::manifest::builtin_manifests_ref()
@@ -861,6 +866,7 @@ pub fn builtin_catalogue() -> Vec<KitDescriptor> {
                 shelf: SHELF_BUILTIN.to_owned(),
                 levels,
                 icon: m.icon.clone(),
+                category: m.category.clone(),
             }
         })
         .collect()

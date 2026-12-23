@@ -1161,6 +1161,7 @@ request	POST /studio-session/v1/sessions	root_branch	String	optional
 request	POST /studio-session/v1/sessions	root_path	String	optional
 request	POST /studio-session/v1/sessions	root_repo_url	String	optional
 request	POST /studio-session/v1/sessions	root_token_ref	String	optional
+request	POST /studio-session/v1/sessions	size	String	optional
 request	POST /studio-session/v1/sessions	workspace_id	Uuid	required
 request	POST /studio-spec-graph/v1/checks	branch	String	optional
 request	POST /studio-spec-graph/v1/findings/{}/decision	decision	String	required
@@ -1525,6 +1526,11 @@ request	PUT /studio-environments/v1/project-environments/{}	registry_pull_connec
 request	PUT /studio-environments/v1/project-environments/{}	research_hardware	String	optional
 request	PUT /studio-environments/v1/project-environments/{}	research_project	String	optional
 request	PUT /studio-environments/v1/project-environments/{}	strictness	String	optional
+request	PUT /studio-gitea/v1/runner-settings	cluster_ca	String	required
+request	PUT /studio-gitea/v1/runner-settings	cluster_token	String	optional
+request	PUT /studio-gitea/v1/runner-settings	cluster_url	String	required
+request	PUT /studio-gitea/v1/runner-settings	job_image	String	required
+request	PUT /studio-gitea/v1/runner-settings	runner_image	String	required
 request	PUT /studio-kits/v1/base-kits/{}	version	String	optional
 request	PUT /studio-kits/v1/kit-runtime/objects	payload	Value	required
 request	PUT /studio-kits/v1/kit-runtime/project-object	payload	Value	required
@@ -1549,6 +1555,9 @@ request	PUT /studio-kits/v1/organization-kits/{}	version	String	optional
 request	PUT /studio-kits/v1/project-kits/{}	version	String	optional
 request	PUT /studio-kits/v1/project-phase	owner	String	optional
 request	PUT /studio-kits/v1/project-phase	phase	String	required
+request	PUT /studio-kits/v1/session-settings	application_credential_id	String	optional
+request	PUT /studio-kits/v1/session-settings	application_credential_secret	String	optional
+request	PUT /studio-kits/v1/session-settings	settings	Value	required
 request	PUT /studio-organizations/v1/access-config	document	Value	required
 request	PUT /studio-organizations/v1/access-config	expected_version	i64	required
 request	PUT /studio-organizations/v1/access-grants	role_key	String	required
@@ -1666,6 +1675,7 @@ request	PUT /studio-usage/v1/prices	models.output_per_mtok	f64	required
 request	PUT /studio-usage/v1/prices	models.provider	String	required
 request	PUT /studio-usage/v1/prices	session	{}	optional
 request	PUT /studio-usage/v1/prices	session.cpu_core_hour	f64	optional
+request	PUT /studio-usage/v1/prices	session.gpu_hour	f64	optional
 request	PUT /studio-usage/v1/prices	session.memory_gib_hour	f64	optional
 request	PUT /studio-user/v1/capacity/allocations	hours	f64	optional
 request	PUT /studio-user/v1/capacity/allocations	organization_id	String	required
@@ -5465,6 +5475,15 @@ response	GET /studio-git/v1/sources	items.clone_path	String	always
 response	GET /studio-git/v1/sources	items.name	String	always
 response	GET /studio-git/v1/sources	items.target	String	optional
 response	GET /studio-git/v1/sources	total	u32	always
+response	GET /studio-gitea/v1/runner-settings	cluster_ca	String	optional
+response	GET /studio-gitea/v1/runner-settings	cluster_url	String	optional
+response	GET /studio-gitea/v1/runner-settings	environment	bool	always
+response	GET /studio-gitea/v1/runner-settings	job_image	String	optional
+response	GET /studio-gitea/v1/runner-settings	runner_image	String	optional
+response	GET /studio-gitea/v1/runner-settings	source	String	always
+response	GET /studio-gitea/v1/runner-settings	token_set	bool	always
+response	GET /studio-gitea/v1/runner-settings	updated_at	String	optional
+response	GET /studio-gitea/v1/runner-settings	updated_by	String	optional
 response	GET /studio-gitea/v1/runners	namespace	String	always
 response	GET /studio-gitea/v1/runners	ready	bool	always
 response	GET /studio-gitea/v1/runners	registered	u64	always
@@ -5588,6 +5607,7 @@ response	GET /studio-kits/v1/catalog	details.gdl_rendered_from	String	optional
 response	GET /studio-kits/v1/catalog	details.kit	{}	optional
 response	GET /studio-kits/v1/catalog	details.kit.available_in_deployment	bool	optional
 response	GET /studio-kits/v1/catalog	details.kit.brings	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.kit.category	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.default_version	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.description	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.icon	String	optional
@@ -5619,6 +5639,7 @@ response	GET /studio-kits/v1/catalog	details.source_manifest	String	optional
 response	GET /studio-kits/v1/catalog	items	Vec<{}>	always
 response	GET /studio-kits/v1/catalog	items.available_in_deployment	bool	always
 response	GET /studio-kits/v1/catalog	items.brings	Vec<String>	always
+response	GET /studio-kits/v1/catalog	items.category	String	optional
 response	GET /studio-kits/v1/catalog	items.default_version	String	always
 response	GET /studio-kits/v1/catalog	items.description	String	always
 response	GET /studio-kits/v1/catalog	items.icon	String	optional
@@ -5731,6 +5752,7 @@ response	GET /studio-kits/v1/catalog/{}	gdl_rendered_from	String	optional
 response	GET /studio-kits/v1/catalog/{}	kit	{}	always
 response	GET /studio-kits/v1/catalog/{}	kit.available_in_deployment	bool	always
 response	GET /studio-kits/v1/catalog/{}	kit.brings	Vec<String>	always
+response	GET /studio-kits/v1/catalog/{}	kit.category	String	optional
 response	GET /studio-kits/v1/catalog/{}	kit.default_version	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.description	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.icon	String	optional
@@ -5781,6 +5803,7 @@ response	GET /studio-kits/v1/inbox-sources	items.kit_name	String	always
 response	GET /studio-kits/v1/inbox-sources	items.kit_slug	String	always
 response	GET /studio-kits/v1/inbox-sources	items.kit_version	String	always
 response	GET /studio-kits/v1/inbox-sources	items.label	String	always
+response	GET /studio-kits/v1/inbox-sources	items.moves_on	Vec<String>	always
 response	GET /studio-kits/v1/inbox-sources	items.path	String	optional
 response	GET /studio-kits/v1/inbox-sources	items.query	Value	always
 response	GET /studio-kits/v1/inbox-sources	items.title	String	optional
@@ -6043,6 +6066,7 @@ response	GET /studio-kits/v1/organization-shelf	items.gdl_rendered_from	String	o
 response	GET /studio-kits/v1/organization-shelf	items.kit	{}	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.available_in_deployment	bool	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.brings	Vec<String>	always
+response	GET /studio-kits/v1/organization-shelf	items.kit.category	String	optional
 response	GET /studio-kits/v1/organization-shelf	items.kit.default_version	String	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.description	String	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.icon	String	optional
@@ -6169,6 +6193,7 @@ response	GET /studio-kits/v1/platform-shelf	items.gdl_rendered_from	String	optio
 response	GET /studio-kits/v1/platform-shelf	items.kit	{}	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.available_in_deployment	bool	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.brings	Vec<String>	always
+response	GET /studio-kits/v1/platform-shelf	items.kit.category	String	optional
 response	GET /studio-kits/v1/platform-shelf	items.kit.default_version	String	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.description	String	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.icon	String	optional
@@ -6241,6 +6266,8 @@ response	GET /studio-kits/v1/projects/{}/repositories	items.kind	String	always
 response	GET /studio-kits/v1/projects/{}/repositories	items.label	String	always
 response	GET /studio-kits/v1/projects/{}/repositories	items.repository_id	String	always
 response	GET /studio-kits/v1/projects/{}/repositories	total	u32	always
+response	GET /studio-kits/v1/session-settings	credential_set	bool	always
+response	GET /studio-kits/v1/session-settings	settings	Value	optional
 response	GET /studio-llm/v1/client-config	developer_message_settings	String	always
 response	GET /studio-llm/v1/client-config	model	String	optional
 response	GET /studio-llm/v1/client-config	provider	String	optional
@@ -6433,9 +6460,11 @@ response	GET /studio-organizations/v1/project-creation-types	items.mode	String	a
 response	GET /studio-organizations/v1/project-creation-types	items.name	String	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps	Vec<{}>	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.description	String	always
+response	GET /studio-organizations/v1/project-creation-types	items.next_steps.descriptions	BTreeMap<String,String>	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.done_when	String	optional
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.id	String	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.label	String	always
+response	GET /studio-organizations/v1/project-creation-types	items.next_steps.labels	BTreeMap<String,String>	always
 response	GET /studio-organizations/v1/project-creation-types	items.next_steps.route	String	always
 response	GET /studio-organizations/v1/project-creation-types	items.shelf	String	always
 response	GET /studio-organizations/v1/project-creation-types	items.slug	String	always
@@ -7285,27 +7314,36 @@ response	GET /studio-session/v1/desktop-sessions	items.workspace_id	Uuid	always
 response	GET /studio-session/v1/desktop-sessions	total	u32	always
 response	GET /studio-session/v1/sessions	items	Vec<{}>	always
 response	GET /studio-session/v1/sessions	items.created_at_epoch_secs	u64	always
+response	GET /studio-session/v1/sessions	items.driver	String	always
 response	GET /studio-session/v1/sessions	items.id	Uuid	always
 response	GET /studio-session/v1/sessions	items.ide	{}	optional
 response	GET /studio-session/v1/sessions	items.ide.capabilities	Vec<String>	optional
 response	GET /studio-session/v1/sessions	items.ide.id	String	optional
 response	GET /studio-session/v1/sessions	items.ide.label	String	optional
+response	GET /studio-session/v1/sessions	items.last_seen_epoch_secs	u64	optional
 response	GET /studio-session/v1/sessions	items.ready_run_id	String	optional
+response	GET /studio-session/v1/sessions	items.size	String	optional
 response	GET /studio-session/v1/sessions	items.sources	Vec<String>	always
+response	GET /studio-session/v1/sessions	items.stage	String	optional
 response	GET /studio-session/v1/sessions	items.state	String	always
 response	GET /studio-session/v1/sessions	items.url	String	always
 response	GET /studio-session/v1/sessions	items.workspace_id	Uuid	always
 response	GET /studio-session/v1/sessions/{}	created_at_epoch_secs	u64	always
+response	GET /studio-session/v1/sessions/{}	driver	String	always
 response	GET /studio-session/v1/sessions/{}	id	Uuid	always
 response	GET /studio-session/v1/sessions/{}	ide	{}	optional
 response	GET /studio-session/v1/sessions/{}	ide.capabilities	Vec<String>	optional
 response	GET /studio-session/v1/sessions/{}	ide.id	String	optional
 response	GET /studio-session/v1/sessions/{}	ide.label	String	optional
+response	GET /studio-session/v1/sessions/{}	last_seen_epoch_secs	u64	optional
 response	GET /studio-session/v1/sessions/{}	ready_run_id	String	optional
+response	GET /studio-session/v1/sessions/{}	size	String	optional
 response	GET /studio-session/v1/sessions/{}	sources	Vec<String>	always
+response	GET /studio-session/v1/sessions/{}	stage	String	optional
 response	GET /studio-session/v1/sessions/{}	state	String	always
 response	GET /studio-session/v1/sessions/{}	url	String	always
 response	GET /studio-session/v1/sessions/{}	workspace_id	Uuid	always
+response	GET /studio-session/v1/workspaces/{}/sizes	items	Vec<Value>	always
 response	GET /studio-spec-graph/v1/calibration	answer	Value	always
 response	GET /studio-spec-graph/v1/findings	dismissed	u32	always
 response	GET /studio-spec-graph/v1/findings	items	Vec<Value>	always
@@ -7578,6 +7616,7 @@ response	GET /studio-usage/v1/prices	models.output_per_mtok	f64	always
 response	GET /studio-usage/v1/prices	models.provider	String	always
 response	GET /studio-usage/v1/prices	session	{}	optional
 response	GET /studio-usage/v1/prices	session.cpu_core_hour	f64	optional
+response	GET /studio-usage/v1/prices	session.gpu_hour	f64	optional
 response	GET /studio-usage/v1/prices	session.memory_gib_hour	f64	optional
 response	GET /studio-user/v1/capacity	items	Vec<{}>	always
 response	GET /studio-user/v1/capacity	items.allocated_hours	f64	always
@@ -9748,6 +9787,7 @@ response	POST /studio-kits/v1/organization-shelf	gdl_rendered_from	String	option
 response	POST /studio-kits/v1/organization-shelf	kit	{}	always
 response	POST /studio-kits/v1/organization-shelf	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/organization-shelf	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/organization-shelf	kit.category	String	optional
 response	POST /studio-kits/v1/organization-shelf	kit.default_version	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.description	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.icon	String	optional
@@ -9872,6 +9912,7 @@ response	POST /studio-kits/v1/organization-shelf/preview	gdl_rendered_from	Strin
 response	POST /studio-kits/v1/organization-shelf/preview	kit	{}	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/organization-shelf/preview	kit.category	String	optional
 response	POST /studio-kits/v1/organization-shelf/preview	kit.default_version	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.description	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.icon	String	optional
@@ -9996,6 +10037,7 @@ response	POST /studio-kits/v1/organization-shelf/{}/refresh	gdl_rendered_from	St
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit	{}	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.category	String	optional
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.default_version	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.description	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.icon	String	optional
@@ -10120,6 +10162,7 @@ response	POST /studio-kits/v1/platform-shelf	gdl_rendered_from	String	optional
 response	POST /studio-kits/v1/platform-shelf	kit	{}	always
 response	POST /studio-kits/v1/platform-shelf	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/platform-shelf	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/platform-shelf	kit.category	String	optional
 response	POST /studio-kits/v1/platform-shelf	kit.default_version	String	always
 response	POST /studio-kits/v1/platform-shelf	kit.description	String	always
 response	POST /studio-kits/v1/platform-shelf	kit.icon	String	optional
@@ -10244,6 +10287,7 @@ response	POST /studio-kits/v1/platform-shelf/preview	gdl_rendered_from	String	op
 response	POST /studio-kits/v1/platform-shelf/preview	kit	{}	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/platform-shelf/preview	kit.category	String	optional
 response	POST /studio-kits/v1/platform-shelf/preview	kit.default_version	String	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.description	String	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.icon	String	optional
@@ -10368,6 +10412,7 @@ response	POST /studio-kits/v1/platform-shelf/{}/refresh	gdl_rendered_from	String
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit	{}	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.brings	Vec<String>	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.category	String	optional
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.default_version	String	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.description	String	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.icon	String	optional
@@ -10772,13 +10817,17 @@ response	POST /studio-session/v1/desktop-sessions	member_id	String	always
 response	POST /studio-session/v1/desktop-sessions	started_at_epoch_secs	u64	always
 response	POST /studio-session/v1/desktop-sessions	workspace_id	Uuid	always
 response	POST /studio-session/v1/sessions	created_at_epoch_secs	u64	always
+response	POST /studio-session/v1/sessions	driver	String	always
 response	POST /studio-session/v1/sessions	id	Uuid	always
 response	POST /studio-session/v1/sessions	ide	{}	optional
 response	POST /studio-session/v1/sessions	ide.capabilities	Vec<String>	optional
 response	POST /studio-session/v1/sessions	ide.id	String	optional
 response	POST /studio-session/v1/sessions	ide.label	String	optional
+response	POST /studio-session/v1/sessions	last_seen_epoch_secs	u64	optional
 response	POST /studio-session/v1/sessions	ready_run_id	String	optional
+response	POST /studio-session/v1/sessions	size	String	optional
 response	POST /studio-session/v1/sessions	sources	Vec<String>	always
+response	POST /studio-session/v1/sessions	stage	String	optional
 response	POST /studio-session/v1/sessions	state	String	always
 response	POST /studio-session/v1/sessions	url	String	always
 response	POST /studio-session/v1/sessions	workspace_id	Uuid	always
@@ -11818,6 +11867,15 @@ response	PUT /studio-environments/v1/project-environments/{}	updated_at	String	a
 response	PUT /studio-environments/v1/project-environments/{}	updated_by	String	always
 response	PUT /studio-environments/v1/project-environments/{}	warning_codes	Vec<String>	always
 response	PUT /studio-environments/v1/project-environments/{}	warnings	Vec<String>	always
+response	PUT /studio-gitea/v1/runner-settings	cluster_ca	String	optional
+response	PUT /studio-gitea/v1/runner-settings	cluster_url	String	optional
+response	PUT /studio-gitea/v1/runner-settings	environment	bool	always
+response	PUT /studio-gitea/v1/runner-settings	job_image	String	optional
+response	PUT /studio-gitea/v1/runner-settings	runner_image	String	optional
+response	PUT /studio-gitea/v1/runner-settings	source	String	always
+response	PUT /studio-gitea/v1/runner-settings	token_set	bool	always
+response	PUT /studio-gitea/v1/runner-settings	updated_at	String	optional
+response	PUT /studio-gitea/v1/runner-settings	updated_by	String	optional
 response	PUT /studio-kits/v1/base-kits/{}	available_in_deployment	bool	always
 response	PUT /studio-kits/v1/base-kits/{}	by_default	bool	always
 response	PUT /studio-kits/v1/base-kits/{}	icon	String	optional
@@ -11895,6 +11953,8 @@ response	PUT /studio-kits/v1/project-phase	phase_owner	String	optional
 response	PUT /studio-kits/v1/project-phase	phase_since	String	optional
 response	PUT /studio-kits/v1/project-phase	project_id	String	always
 response	PUT /studio-kits/v1/project-phase	states	Vec<String>	always
+response	PUT /studio-kits/v1/session-settings	credential_set	bool	always
+response	PUT /studio-kits/v1/session-settings	settings	Value	optional
 response	PUT /studio-organizations/v1/access-config	document	Value	always
 response	PUT /studio-organizations/v1/access-config	version	i64	always
 response	PUT /studio-organizations/v1/access-grants	id	String	always
@@ -12315,6 +12375,7 @@ response	PUT /studio-usage/v1/prices	models.output_per_mtok	f64	always
 response	PUT /studio-usage/v1/prices	models.provider	String	always
 response	PUT /studio-usage/v1/prices	session	{}	optional
 response	PUT /studio-usage/v1/prices	session.cpu_core_hour	f64	optional
+response	PUT /studio-usage/v1/prices	session.gpu_hour	f64	optional
 response	PUT /studio-usage/v1/prices	session.memory_gib_hour	f64	optional
 response	PUT /studio-user/v1/me/avatar	avatar_url	String	optional
 response	PUT /studio-user/v1/me/avatar	created_at_epoch_ms	i64	always
@@ -12422,6 +12483,7 @@ route	DELETE /studio-environments/v1/images/{}/pin
 route	DELETE /studio-environments/v1/previews/{}
 route	DELETE /studio-environments/v1/project-environments/{}
 route	DELETE /studio-environments/v1/registries/{}/repositories/{}/versions/{}
+route	DELETE /studio-gitea/v1/runner-settings
 route	DELETE /studio-gitea/v1/runners
 route	DELETE /studio-kits/v1/base-kits/{}
 route	DELETE /studio-kits/v1/kit-runtime/objects
@@ -12621,6 +12683,7 @@ route	GET /studio-events/v1/events
 route	GET /studio-events/v1/stream
 route	GET /studio-git/v1/sources
 route	GET /studio-git/v1/workspaces/{}/sources/{}/info/refs
+route	GET /studio-gitea/v1/runner-settings
 route	GET /studio-gitea/v1/runners
 route	GET /studio-identity/v1/users
 route	GET /studio-insight/v1/health
@@ -12651,6 +12714,7 @@ route	GET /studio-kits/v1/project-phase
 route	GET /studio-kits/v1/project-phases
 route	GET /studio-kits/v1/projects/{}/installations
 route	GET /studio-kits/v1/projects/{}/repositories
+route	GET /studio-kits/v1/session-settings
 route	GET /studio-llm/v1/client-config
 route	GET /studio-llm/v1/keys
 route	GET /studio-llm/v1/models
@@ -12715,6 +12779,7 @@ route	GET /studio-scheduler/v1/schedules/{}
 route	GET /studio-session/v1/desktop-sessions
 route	GET /studio-session/v1/sessions
 route	GET /studio-session/v1/sessions/{}
+route	GET /studio-session/v1/workspaces/{}/sizes
 route	GET /studio-spec-graph/v1/calibration
 route	GET /studio-spec-graph/v1/findings
 route	GET /studio-spec-graph/v1/graph/neighbors
@@ -13034,6 +13099,7 @@ route	PUT /studio-environments/v1/namespace-assignments
 route	PUT /studio-environments/v1/open-clusters
 route	PUT /studio-environments/v1/project-build
 route	PUT /studio-environments/v1/project-environments/{}
+route	PUT /studio-gitea/v1/runner-settings
 route	PUT /studio-kits/v1/base-kits/{}
 route	PUT /studio-kits/v1/kit-runtime/objects
 route	PUT /studio-kits/v1/kit-runtime/project-object
@@ -13043,6 +13109,7 @@ route	PUT /studio-kits/v1/mna/risks/{}
 route	PUT /studio-kits/v1/organization-kits/{}
 route	PUT /studio-kits/v1/project-kits/{}
 route	PUT /studio-kits/v1/project-phase
+route	PUT /studio-kits/v1/session-settings
 route	PUT /studio-organizations/v1/access-config
 route	PUT /studio-organizations/v1/access-grants
 route	PUT /studio-organizations/v1/ci

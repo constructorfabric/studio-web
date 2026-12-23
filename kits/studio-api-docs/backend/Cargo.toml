@@ -1,0 +1,25 @@
+# The Docs & API kit's backend: its `kit.json`, and nothing else.
+# The API reference: a screen and the gateway's route it reads.
+#
+# Studio links it as it links every kit's crate
+# (studio-backend/assembly/Cargo.toml): the crate registers the manifest
+# (`studio_kit_ports::composition::LinkedKit`), so the kit is a built-in kit
+# and the core compiles no kit's manifest in. It depends on the kits' ports
+# only, never on cf-studio-backend.
+[package]
+name = "studio-api-docs-kit"
+description = "Constructor Studio: Docs & API kit's manifest"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
+
+[lib]
+name = "studio_api_docs_kit"
+doctest = false
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+inventory = "0.3"

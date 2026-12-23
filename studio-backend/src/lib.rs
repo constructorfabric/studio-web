@@ -6,7 +6,9 @@
 //! `gears-rust/apps/cf-gears-example-server`: all gear logic lives in the gear
 //! modules and the linked gear crates (see `registered_gears.rs`); [`run_cli`]
 //! only loads layered config and hands control to `toolkit::bootstrap`. The
-//! `studio-backend` binary is `main.rs`, which calls it.
+//! core links no kit (ADR-0079): the `studio-backend` binary is the
+//! assembly's (`assembly/src/main.rs`), which links the kits' crates and
+//! calls it.
 
 mod access_config; // the Studio access-config document: one shape, one reader, one writer
 mod admission; // organization limits: the admission port a creating gear asks, filled by a kit (ADR-0085)
@@ -32,6 +34,7 @@ mod ide_bridge; // a workspace's IDE as the core reaches it: a port the IDE kit'
 mod ide_runtime; // the IDE a session runs: image, port, control endpoint, capabilities; a port IDE kits fill (ADR-0080)
 mod idempotency; // the Idempotency-Key request header every 202 operation takes, parsed once
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
+mod kit_config; // the kits' sections of the deployment profiles, laid under a profile as it loads (wave 5b)
 mod kit_gears_host; // whether the directory takes kit gears over TCP, and the start-time check (studio-kits §3.23)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
 mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
@@ -41,6 +44,7 @@ mod model_sweep; // moves every tenant's records into (or back out of) the domai
 // keycloak-idp-plugin is the official cf-gears-keycloak-idp-plugin (linked in
 // registered_gears.rs). The former in-crate implementation was removed once the
 // official plugin went green — see docs/keycloak-idp-migration.md.
+mod kit_storage;
 mod mcp; // studio-mcp: Studio's functions as MCP tools for a developer's own agent (docs/mcp.md)
 mod notify; // studio-notify: durable delivery queue for notifications (toolkit-db outbox)
 mod org_scope; // `?organization_id=`: a request acts in the organization it names, once the caller reaches it
@@ -65,10 +69,70 @@ mod tasks; // studio-tasks: durable background runs (queue + history + cancel)
 mod test_env; // one lock for the process environment, shared by every test that sets a variable
 #[cfg(all(test, feature = "graph"))]
 mod test_graph; // the graph-storage gear in process, over its in-memory store
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
+#[cfg_attr(not(test), allow(dead_code))]
 mod test_pg; // one PostgreSQL for the whole test process, shared by the suites that keep tables
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
+#[cfg_attr(not(test), allow(dead_code))]
 mod test_sql; // a test pool that counts the statements a read runs and the rows they return
+/// What the assembly's tests need of the core to test a kit's code against
+/// the core's (`studio-backend/assembly/tests/`), and the core over the kits
+/// the assembly links (`studio-backend/assembly/src/core_over_kits/`), which
+/// belong to neither crate's own tests: the core depends on no kit, its tests
+/// included. Behind the `assembly-tests` feature, which only the assembly's
+/// dev-dependencies turn on.
+#[cfg(feature = "assembly-tests")]
+pub mod assembly_tests {
+    pub use crate::domain_model::ReadModel;
+    pub use crate::kit_config::configured_gears;
+    pub use crate::test_sql::Tally;
+
+    /// Which kits run: the switch for one thread, and every kit known.
+    pub mod composition {
+        pub use crate::composition::{Composition, known_kits, with};
+    }
+    /// A project's status: the core's assembly of the kits' words.
+    pub mod status {
+        pub use crate::organizations::status::*;
+        /// Which kit owns which part of a project's status and path.
+        pub mod kit_parts {
+            pub use crate::organizations::kit_parts::*;
+        }
+    }
+    /// A project's one path, sources to running product.
+    pub mod project_path {
+        pub use crate::project_path::*;
+    }
+    /// The rows of a table of projects, and what they ask their sources.
+    pub mod rollups {
+        pub use crate::flight_cache::FlightCache;
+        pub use crate::organizations::rollups::*;
+    }
+    /// What the binary declares, as the files committed for it say it.
+    pub mod declared {
+        /// `docs/api-contract.json`, the rules' ratchet, and the core's
+        /// API domains.
+        pub use crate::api_contract::{
+            DOMAINS as CORE_API_DOMAINS, ratchet as api_rules, to_pretty_json as api_contract,
+        };
+        /// The linked gears, as `studio-backend gears` prints them.
+        pub use crate::assembly::gears_json;
+        /// Every type the linked gears declare (`gear-declared-types.json`).
+        pub use crate::domain_model::gear_declared_types;
+        /// `docs/gts-types.json`.
+        pub use crate::gts_inventory::to_pretty_json as gts_types;
+        /// The built-in kits' claims (ADR-0071 §3).
+        pub use crate::kit_registry::{CORE_GEAR_TYPES, Claims};
+        /// studio-mcp's `instructions`.
+        pub use crate::mcp::sdk::instructions as mcp_instructions;
+        /// The kinds of item the `inbox` tool lists, in their order.
+        pub use crate::user_profile::port::tool_sources as inbox_tool_sources;
+    }
+}
+/// The order the kit library lists the built-in kits in, by slug, which the
+/// binary that links them registers: Studio's assembly writes it from the
+/// order its `Cargo.toml` names the kits in. The core names no kit.
+pub use kit_registry::LibraryOrder;
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
 
@@ -251,8 +315,9 @@ pub async fn run_cli() -> Result<()> {
     // provider the rest of the stack already uses; a no-op if one is set.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
-    // Layered config: defaults -> YAML (env-expanded, #65) -> env (APP__*)
-    // -> CLI overrides.
+    // Layered config: defaults -> the linked kits' sections for the profile
+    // (kit_config) -> YAML (env-expanded, #65) -> env (APP__*) -> overlays ->
+    // CLI overrides.
     let mut config = load_config(cli.config.as_ref(), &cli.overlays)?;
     config.apply_cli_overrides(cli.verbose);
     // Which kits start is the deployment's choice (ADR-0079 §5), fixed
@@ -311,16 +376,19 @@ pub async fn run_cli() -> Result<()> {
 /// `${VAR}`-shaped example in a comment is expanded (or rejected) like
 /// everything else, so config comments must spell placeholders differently.
 ///
-/// Each `--overlay` is then laid over the gear sections ([`config_overlay`]),
-/// in the order given.
+/// The profile names no kit: what it loaded (with its `APP__` variables) is
+/// laid over the linked kits' sections for it ([`kit_config`]). Each
+/// `--overlay` is then laid over the gear sections ([`config_overlay`]), in
+/// the order given.
 fn load_config(config_path: Option<&PathBuf>, overlays: &[String]) -> Result<AppConfig> {
     let mut config = load_profile(config_path)?;
-    if overlays.is_empty() {
-        return Ok(config);
-    }
     let Some(profile) = config_path else {
+        if overlays.is_empty() {
+            return Ok(config);
+        }
         anyhow::bail!("--overlay needs --config: an overlay is laid over a profile");
     };
+    kit_config::lay_under(profile, &mut config.gears)?;
     for name in overlays {
         config_overlay::read(profile, name)?.apply(&mut config.gears);
     }
@@ -469,9 +537,55 @@ mod config_expansion_tests {
             std::fs::write(&tmp, expanded).expect("write the expanded profile");
             let loaded = super::AppConfig::load_or_default(Some(&tmp));
             let _ = std::fs::remove_file(&tmp);
-            if let Err(e) = loaded {
-                panic!("{name} must load: {e:#}");
+            let mut loaded = loaded.unwrap_or_else(|e| panic!("{name} must load: {e:#}"));
+            // And with the kits' sections for it, as `load_config` lays a
+            // linked kit's (this crate's tests link none, so every kit in
+            // the tree).
+            let profile = name.trim_end_matches(".yaml");
+            let kits = crate::kit_config::kits_on_disk();
+            if let Err(e) = crate::kit_config::lay_under_from(profile, &kits, &mut loaded.gears) {
+                panic!("{name} must load with its kits' sections: {e:#}");
             }
+        }
+    }
+
+    /// mini-chat resolves its thread-summary model in the static policy
+    /// plugin's catalogue as it starts. A model the catalogue does not list,
+    /// or lists disabled, is an ERROR in the log and every summary task is
+    /// rejected (`model_unavailable`); left empty, the gear asks for a model
+    /// of its own choice, which no profile lists. So a profile that runs the
+    /// summaries names their model, and its catalogue lists it enabled. The
+    /// core boot proof reads the log of `postgres.yaml`; this holds them all.
+    #[test]
+    fn every_profiles_thread_summary_model_is_in_its_catalogue() {
+        for (name, text) in PROFILES {
+            let profile: serde_yaml::Value =
+                serde_yaml::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let gears = &profile["gears"];
+            let summaries = &gears["mini-chat"]["config"]["thread_summary_worker"];
+            if gears.get("mini-chat").is_none() || summaries["enabled"].as_bool() == Some(false) {
+                continue;
+            }
+            let model = summaries["summary_model_id"]
+                .as_str()
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| {
+                    panic!("{name}: mini-chat's thread_summary_worker.summary_model_id is not set")
+                });
+            let catalogue =
+                gears["static-mini-chat-model-policy-plugin"]["config"]["model_catalog"]
+                    .as_sequence()
+                    .unwrap_or_else(|| {
+                        panic!("{name}: the static model policy lists no catalogue")
+                    });
+            assert!(
+                catalogue
+                    .iter()
+                    .any(|entry| entry["id"].as_str() == Some(model)
+                        && entry["enabled"].as_bool() == Some(true)),
+                "{name}: the thread-summary model `{model}` is not an enabled entry of the \
+                 static model policy's catalogue"
+            );
         }
     }
 

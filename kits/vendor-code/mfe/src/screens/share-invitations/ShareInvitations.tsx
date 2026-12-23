@@ -1,10 +1,16 @@
 /**
  * "Invitations from vendors": the company's side of a project share (ADR-0086
- * §5), above a workspace's project list (the shell's
- * `workspace.projects.content` slot; the shell names no kit). A vendor
- * organization shares a project with this organization; an owner of it
- * accepts or declines here, and Studio makes the company's "Work on vendor
- * code" project on accept.
+ * §5). The shell names no kit; the block is a slot contribution drawn in three
+ * places (`shareInvitationsLifecycle.tsx`): the Inbox, above its list
+ * (`organization.inbox.content`); Organization › Workspaces, above the list
+ * (`organization.workspaces.content`), where Projects leads while the
+ * organization has no workspace; and above a workspace's project list
+ * (`workspace.projects.content`). A vendor organization shares a project with
+ * this organization; an owner of it accepts or declines here, and Studio makes
+ * the company's "Work on vendor code" project on accept. Nothing here needs a
+ * workspace (Amendment 4): outside one the block is told none, and the
+ * project goes to the vendor's workspace, made on accept when the company has
+ * none.
  *
  * Each invitation names the vendor, the project, the kinds of parts offered
  * and the day it was sent. The project goes to the vendor's workspace in the
@@ -13,9 +19,10 @@
  * proposing a new workspace named after the vendor (in the person's language,
  * editable) or one the company has. Decline asks first, since a declined
  * share stays declined. What an answer came to stays on the block while it is
- * on screen: the share's state, the workspace the project went to, the
- * company's project with a way to open it once made, why it was not made, or
- * the gear's refusal in the person's language.
+ * on screen: the share's state, the workspace the project went to with a way
+ * to open it (unless it is the one on screen), the company's project with a
+ * way to open it once made, why it was not made, or the gear's refusal in the
+ * person's language.
  *
  * Read from the gear only (`GET /studio-vendor-code/v1/share-invitations`,
  * and `GET …/shares/{id}/workspace` for where each would go), answered with
@@ -23,11 +30,14 @@
  * `project_share_invitations`, `project_share_workspace`,
  * `project_share_accept` and `project_share_decline` MCP tools. Only the organization's owners may read
  * the invitations: for anybody else the block draws nothing. On accept the
- * project lists of the workspace on screen and of the one the project goes to
- * are read again, and again when a run ends while the company's project is
- * being made, so the project shows up in its list. A workspace the accept made
- * is published to the shell (`workspaces.publish`, `created`), which adds it
- * to its workspace menu and makes it the current one.
+ * project lists of the workspace on screen (when there is one) and of the one
+ * the project goes to are read again, and again when a run ends while the
+ * company's project is being made, so the project shows up in its list. The
+ * organization's workspaces are read again when the accept made one and when
+ * such a run ends, so Organization › Workspaces shows the new workspace and
+ * its project. A workspace the accept made is published to the shell
+ * (`workspaces.publish`, `created`), which adds it to its workspace menu; in a
+ * workspace it also moves there, outside one it stays on the screen.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -145,7 +155,10 @@ function Invitations({
   container,
 }: {
   org: { id: string; name: string };
-  /** The workspace whose project list the block sits on, to read again after an accept. */
+  /**
+   * The workspace whose project list the block sits on, to read again after an
+   * accept; null outside a workspace (the Inbox, Organization › Workspaces).
+   */
   workspaceId: string | null;
   t: Text;
   container: React.RefObject<HTMLDivElement | null>;
@@ -233,30 +246,37 @@ function Invitations({
     [accounts, cache, workspaceId]
   );
 
+  /** The organization's workspaces, read again through the shared cache: Organization › Workspaces lists them. */
+  const refreshWorkspaces = useCallback(() => {
+    void cache.invalidate(accounts().getWorkspaces({ organizationId: org.id }));
+  }, [accounts, cache, org.id]);
+
   /**
    * An accept made `workspace`: the organization's workspaces are read again,
    * and the shell is told, whose workspace menu reads its own catalog rather
-   * than the cache. The shell makes a created workspace the current one.
+   * than the cache.
    */
   const publishWorkspace = useCallback(
     (workspace: { id: string; name: string }) => {
-      void cache.invalidate(accounts().getWorkspaces({ organizationId: org.id }));
+      refreshWorkspaces();
       sendToHost(bridge, {
         type: STUDIO_ACTION_WORKSPACES_PUBLISH,
         target: FRONTX_SCREEN_DOMAIN,
         payload: { kind: 'created', workspace: { id: workspace.id, name: workspace.name }, organizationId: org.id },
       });
     },
-    [accounts, bridge, cache, org.id]
+    [bridge, org.id, refreshWorkspaces]
   );
 
-  // While a project accepted here is being made, a run's ending may be its creation.
+  // While a project accepted here is being made, a run's ending may be its
+  // creation: the workspace it went to counts one project more.
   const waiting = read !== null && awaitingProject(read, answers);
   useStudioEventRefresh(
     (event) => waiting && isWorkRunEnding(event),
     () => {
       reload();
       refreshProjects(acceptedInto(answers));
+      refreshWorkspaces();
     }
   );
 
@@ -312,6 +332,9 @@ function Invitations({
     openPlace(bridge, { organizationId: org.id, workspaceId: workspace, projectId });
   };
 
+  /** The workspace an accept sent the project to: its project list, where the company's project shows once made. */
+  const openWorkspace = (workspaceId: string) => openPlace(bridge, { organizationId: org.id, workspaceId });
+
   if (quiet || (read === null && error === null)) return null;
   const shown = read ? shownInvitations(read, answers) : [];
   if (shown.length === 0 && error === null) return null;
@@ -344,10 +367,12 @@ function Invitations({
                     missed={missed[share.id] ?? null}
                     language={language}
                     org={org}
+                    workspaceId={workspaceId}
                     t={t}
                     onAccept={() => accept(share, step)}
                     onDecline={() => setDeclining(share)}
                     onOpen={() => void openProject(share)}
+                    onOpenWorkspace={openWorkspace}
                   />
                 );
               })}
@@ -494,10 +519,12 @@ function InvitationRow({
   missed,
   language,
   org,
+  workspaceId,
   t,
   onAccept,
   onDecline,
   onOpen,
+  onOpenWorkspace,
 }: {
   share: ProjectShare;
   answer: Answer | undefined;
@@ -508,10 +535,13 @@ function InvitationRow({
   missed: OpenMiss | null;
   language: string;
   org: { id: string; name: string };
+  /** The workspace on screen, if any: the entry offers no way to the workspace it is in. */
+  workspaceId: string | null;
   t: Text;
   onAccept: () => void;
   onDecline: () => void;
   onOpen: () => void;
+  onOpenWorkspace: (workspaceId: string) => void;
 }) {
   const { vendor, project } = names(share, t);
   const parts = partsSummary(share.parts);
@@ -593,6 +623,11 @@ function InvitationRow({
               {busy === 'decline' ? t('invitation_declining') : t('invitation_decline')}
             </Button>
           </>
+        )}
+        {placed && placed.id !== workspaceId && (
+          <Button size="sm" variant="outline" onClick={() => onOpenWorkspace(placed.id)} data-invitation-open-workspace={placed.id}>
+            {t('invitation_open_workspace')}
+          </Button>
         )}
         {note === 'made' && (
           <Button size="sm" variant="outline" onClick={onOpen} data-invitation-open>

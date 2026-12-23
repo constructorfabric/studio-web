@@ -5,11 +5,10 @@
 # A crate of its own, as the other kits' are: it depends on the kits' ports
 # (`studio-kit-ports`) and on external crates only, never on
 # cf-studio-backend. Until the kit has its own repository the Studio backend
-# links it by path (studio-backend/Cargo.toml, src/registered_gears.rs) and
-# its Cargo.lock records every version this crate resolves to. A path
-# dependency that is not a workspace member gets no dev-dependencies resolved,
-# so what its tests use is a dependency here (the PostgreSQL ones behind
-# `test-support`, which the Studio backend turns on in its dev-dependencies).
+# links it by path (studio-backend/assembly/Cargo.toml) and
+# its Cargo.lock records every version this crate resolves to. What its
+# tests use on PostgreSQL is behind `test-support`, which its own
+# dev-dependencies turn on.
 [package]
 name = "delivery-kit"
 description = "Constructor Studio delivery kit: builds, images, environments and deploys of an organization's products"
@@ -17,15 +16,16 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "delivery_kit"
 doctest = false
 
 [features]
-# The records tests' throwaway PostgreSQL (`src/test_pg.rs`). Cargo takes no
-# `--features` for a package outside the workspace, so the Studio backend
-# turns it on from its dev-dependencies.
+# The records tests' throwaway PostgreSQL (`src/test_pg.rs`), turned on for
+# the crate's own tests by its dev-dependencies.
 test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
 
 [dependencies]
@@ -84,3 +84,12 @@ testcontainers = { version = "0.23", optional = true }
 testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
 libc = { version = "0.2", optional = true }
 tokio-postgres = { version = "0.7", optional = true }
+
+[dev-dependencies]
+# The crate's own tests take its `test-support`: a member of the workspace
+# tests itself (`cargo test -p delivery-kit`, or with the rest, `--workspace`).
+delivery-kit = { path = ".", features = ["test-support"] }
+# The ports' test constructors its tests use: the MCP tools' requests
+# (`mcp::request_of`), so `cargo test -p delivery-kit` builds alone, not only
+# beside crates that turn them on.
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports", features = ["test-support"] }

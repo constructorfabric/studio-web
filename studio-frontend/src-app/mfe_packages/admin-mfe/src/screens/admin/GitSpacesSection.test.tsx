@@ -243,6 +243,29 @@ describe('Admin › Git spaces', () => {
     expect(await screen.findByText('No installation Git')).toBeTruthy();
   });
 
+  it("leaves a kit's section to the kit: an anchor below the settings, told again once the list is read again", async () => {
+    render(<GitSpacesSection />);
+    const anchor = await shown('[data-kit-content-anchor]');
+    expect(anchor.dataset.kitContentAnchor).toBe('admin.git-spaces.content');
+    expect(anchor.childElementCount).toBe(0);
+    const settings = document.querySelector('[data-git-spaces]') as HTMLElement;
+    const table = document.querySelector('[data-git-space-table]') as HTMLElement;
+    expect(settings.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(anchor.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const told: unknown[] = [];
+    const hear = (e: Event) => told.push((e as CustomEvent<{ name: string }>).detail.name);
+    window.addEventListener('studio:kit-content-changed', hear);
+    try {
+      await shown('[data-git-space-row="o6"]');
+      expect(told).toEqual([]);
+      fireEvent.click(await shown('[data-git-space-create="o6"]'));
+      await waitFor(() => expect(told).toEqual(['admin.git-spaces.content']));
+    } finally {
+      window.removeEventListener('studio:kit-content-changed', hear);
+    }
+  });
+
   it('shows the refusal of the reads to anybody else', async () => {
     serve({
       gitSpaceSettings: read(
@@ -255,6 +278,8 @@ describe('Admin › Git spaces', () => {
     render(<GitSpacesSection />);
     await shown('[data-git-spaces-refused]');
     expect(screen.getByText('Only a platform administrator may')).toBeTruthy();
+    // Nothing of a kit's either.
+    expect(document.querySelector('[data-kit-content-anchor]')).toBeNull();
   });
 });
 

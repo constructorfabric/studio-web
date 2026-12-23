@@ -5,10 +5,8 @@
 # (`studio-kit-ports`) and on external crates only, never on
 # cf-studio-backend, so it can move to the kit's own repository and depend on
 # the ports by a git tag. Until then the Studio backend links it by path
-# (studio-backend/Cargo.toml, src/registered_gears.rs) and its Cargo.lock
-# records every version this crate resolves to. A path dependency that is not
-# a workspace member gets no dev-dependencies resolved, so what its tests use
-# is a dependency here.
+# (studio-backend/assembly/Cargo.toml) and its Cargo.lock
+# records every version this crate resolves to.
 #
 # Not a gear: the kit's function joins studio-kits through the kit-runtime
 # port (`studio_kit_ports::runtime::KitFunction`), which mounts its routes on
@@ -20,6 +18,8 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+# A member of the backend's Cargo workspace (studio-backend/Cargo.toml).
+workspace = "../../../studio-backend"
 
 [lib]
 name = "project_lifecycle_kit"
@@ -29,9 +29,8 @@ doctest = false
 # The function's tests over the kit-runtime port out of process too
 # (studio-kits §3.23 step 3): the ports crate's remote implementations
 # against Studio's routes, served in the test over the same memory. Tests
-# only: studio-backend's dev-dependencies turn it on, so the crate's tests
-# run with it beside cf-studio-backend's (`cargo test -p cf-studio-backend
-# -p project-lifecycle-kit`); its production build never does.
+# only: the crate's own dev-dependencies turn it on; its production build
+# never does.
 remote-tests = ["studio-kit-ports/remote", "studio-kit-ports/test-support"]
 
 [dependencies]
@@ -53,3 +52,9 @@ toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
 toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+
+[dev-dependencies]
+# The crate's own tests take its `remote-tests`: a member of the workspace
+# tests itself (`cargo test -p project-lifecycle-kit`, or with the rest,
+# `--workspace`).
+project-lifecycle-kit = { path = ".", features = ["remote-tests"] }

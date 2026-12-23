@@ -51,10 +51,6 @@ pub use super::kit_parts::{path_on, steps as path_steps};
 pub use super::status::{BuildFacts, Pull};
 pub use super::status_port::{StatusContributor, StatusPart, StatusSource};
 pub use super::status_read::{build_facts, deploys};
-/// The rollup counts port (ADR-0079 §4): what a kit's gear publishes on the
-/// ClientHub to fill a project's row in the portfolio and the projects table.
-#[cfg(test)]
-pub use studio_kit_ports::rollups::{
-    ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowSignalSource, RowSignals,
-    SpecSummary,
-};
+// The rollup counts port (ADR-0079 §4), what a kit's gear publishes on the
+// ClientHub to fill a project's row in the portfolio and the projects table,
+// is `studio_kit_ports::rollups`, which the kits' crates name.

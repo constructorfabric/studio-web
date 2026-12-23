@@ -584,8 +584,10 @@ How the description travels (ADR-0053):
 
 In-process in the one `studio-backend` binary: gear `studio-product`,
 capabilities `[db, rest]`, deps `types_registry`, `account_management`. Its
-`database:` section (`studio_product`, `pool.max_conns: 2`) is in every
-profile but `dev.yaml`; otherwise the gear is configured by environment.
+`database:` section (`studio_product`, `pool.max_conns: 2`) is the Product
+kit's (`kits/project-product/config/<profile>.yaml`), in every profile but
+`dev`, where the kit records why not; otherwise the gear is configured by
+environment.
 
 | Variable | Default | Meaning |
 |---|---|---|

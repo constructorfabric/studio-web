@@ -51,7 +51,7 @@ pub use studio_kit_ports::status::{
     Unread,
 };
 #[cfg(test)]
-pub use studio_kit_ports::status::{FindingFacts, ModelFacts, ProductFacts, SpecQueues};
+pub use studio_kit_ports::status::{ProductFacts, SpecQueues};
 
 /// The kits that apply to a project: `All` where they cannot be told (an
 /// assembly without studio-kits, or its answer could not be read), so
@@ -187,14 +187,9 @@ fn place(stage: &str) -> u32 {
 
 /// The steps in order. The current one is the first that is known and not
 /// done; an unknown step is skipped rather than made current, because a
-/// failed read is not where the project stands. Every kit is installed:
-/// the server asks [`project_path_for`]; the tests read the whole path.
-#[cfg(test)]
-pub fn project_path(f: &Facts) -> Vec<Step> {
-    project_path_for(f, &Kits::All)
-}
-
-/// [`project_path`] of a project with `kits`: the shell's step and the steps
+/// failed read is not where the project stands.
+///
+/// A project's path with `kits`: the shell's step and the steps
 /// of every kit that applies, in their stages' order; a step whose kit does
 /// not apply is not on its path, and is never current. A deployment without
 /// the kit that draws the path ([`kit_parts::path_on`]) has none: no step.
@@ -282,14 +277,7 @@ fn refused(f: &Facts) -> Option<StatusSignal> {
 
 /// Everything that waits on the project manager or the team, worst first:
 /// the shell's own and every kit's that applies, by level, then by where
-/// each kit places its signal. Every kit is installed: the server asks
-/// [`project_signals_for`].
-#[cfg(test)]
-pub fn project_signals(f: &Facts) -> Vec<Signal> {
-    project_signals_for(f, &Kits::All)
-}
-
-/// [`project_signals`] of a project with `kits`: a kit that does not apply is
+/// each kit places its signal. A kit that does not apply (not in `kits`) is
 /// not asked, so the verdict is the remaining signals'.
 pub fn project_signals_for(f: &Facts, kits: &Kits) -> Vec<Signal> {
     let mut said: Vec<(Option<&'static str>, StatusSignal)> =
@@ -410,6 +398,6 @@ pub fn project_verdict(signals: &[Signal], steps: Option<&[Step]>) -> Verdict {
     }
 }
 
-#[cfg(test)]
-#[path = "status_tests.rs"]
-mod status_tests;
+// The tests of the status over the kits' words are the assembly's, which
+// links the kits (`assembly/src/core_over_kits/status.rs`): the core's tests
+// link none.

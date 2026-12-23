@@ -30,6 +30,10 @@
           "pattern": "^[a-z0-9-]+$",
           "$comment": "The kit that brings it: shown only where that kit is installed. The shell sets it for a kit's package loaded at run time, whatever the bundle says."
         },
+        "everyOrganization": {
+          "type": "boolean",
+          "$comment": "A built-in kit's contribution shown wherever the deployment runs its kit, installed in the organization or not: the answer to what another organization sent it, such as a vendor's invitation (ADR-0086 Amendment 4). The shell drops it from a kit's package loaded at run time."
+        },
         "level": {
           "type": "string",
           "enum": ["platform", "organization", "workspace", "project", "admin"],

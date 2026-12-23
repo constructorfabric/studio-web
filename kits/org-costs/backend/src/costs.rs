@@ -27,6 +27,7 @@ pub struct Fact {
     pub ci_seconds: u64,
     pub cpu_millicore_seconds: u64,
     pub memory_mib_seconds: u64,
+    pub gpu_seconds: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,7 +103,9 @@ pub fn report(
         let cost = match f.kind {
             FactKind::Llm => prices.tokens_cost(&f.provider, &f.item, f.tokens),
             FactKind::Ci => None,
-            FactKind::Session => prices.session_cost(f.cpu_millicore_seconds, f.memory_mib_seconds),
+            FactKind::Session => {
+                prices.session_cost(f.cpu_millicore_seconds, f.memory_mib_seconds, f.gpu_seconds)
+            }
         };
         if cost.is_none() {
             unpriced.insert(match f.kind {
@@ -167,6 +170,7 @@ mod tests {
                 ..ModelPrice::default()
             }],
             session: Some(SessionPrice {
+                gpu_hour: None,
                 cpu_core_hour: 3600.0,
                 memory_gib_hour: 0.0,
             }),
