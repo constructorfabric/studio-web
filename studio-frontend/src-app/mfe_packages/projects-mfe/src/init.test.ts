@@ -25,14 +25,6 @@ vi.mock('@gears-frontx/react', () => ({
   queryCacheShared,
 }));
 
-vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({
-  ArtifactIngestApiService: class ArtifactIngestApiService {},
-}));
-
-vi.mock('@constructor-studio/project-specs-shared/documents', () => ({
-  DocumentsApiService: class DocumentsApiService {},
-}));
-
 vi.mock('./api/ProjectStatusApiService', () => ({
   ProjectStatusApiService: class ProjectStatusApiService {},
 }));
@@ -67,11 +59,6 @@ vi.mock('./slices/workspaceSlice', () => ({
   workspaceCreateSlice: { name: 'projects/workspace-create' },
 }));
 
-vi.mock('@constructor-studio/mfe-shared/artifacts/sync', () => ({
-  artifactSyncSlice: { name: 'artifacts/sync' },
-  initArtifactSyncEffects: vi.fn(),
-}));
-
 vi.mock('./slices/sourcesConnectSlice', () => ({
   sourcesConnectSlice: { name: 'projects/sources-connect' },
 }));
@@ -89,15 +76,6 @@ vi.mock('./effects/sourcesConnectEffects', () => ({
   initSourcesConnectEffects: vi.fn(),
 }));
 
-vi.mock('./slices/sourceShareSlice', () => ({
-  sourceShareSlice: { name: 'projects/sourceShare' },
-}));
-
-vi.mock('./effects/sourceShareEffects', () => ({
-  initSourceShareEffects: vi.fn(),
-}));
-
-
 describe('projects-mfe init', () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -114,15 +92,13 @@ describe('projects-mfe init', () => {
     const { initWorkspaceEffects } = await import('./effects/workspaceEffects');
     const module = await import('./init');
 
-    // Seven gears: account-management, studio-connector, studio-artifact-ingest,
-    // studio-tasks (the run each repository's sync is), studio-events (the
-    // stream those runs are announced on), studio-documents (the journey-stage
-    // catalogue the create wizard reads, the specs per source, uploads) and
-    // studio-organizations (the project status Overview draws) and
-    // studio-domain-model (a next step waiting on a project field), and
-    // studio-organizations again for deleting the project, and Project ›
-    // Settings' own reads and writes.
-    expect(register).toHaveBeenCalledTimes(10);
+    // account-management, studio-connector, studio-tasks and studio-events
+    // (the runs mfe-shared's readers follow), studio-organizations (the
+    // project status Overview draws), studio-domain-model (a next step waiting
+    // on a project field), studio-organizations again for deleting the
+    // project, and Project › Settings' own reads and writes. Nothing of a
+    // kit's: the sources' sync and the documents are the kits' contributions.
+    expect(register).toHaveBeenCalledTimes(8);
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(createFrontX).toHaveBeenCalledTimes(1);
     expect(effects).toHaveBeenCalledTimes(1);
@@ -155,22 +131,12 @@ describe('projects-mfe init', () => {
       { name: 'projects/workspace-create' },
       initWorkspaceEffects
     );
-    // The import's effect is wrapped, because it takes the app as well as the
-    // dispatch — so this asserts the slice and the arity, not the identity.
-    expect(registerSlice).toHaveBeenCalledWith(
-      { name: 'artifacts/sync' },
-      expect.any(Function)
-    );
     // Connect source's slice, for the fourth entry; its effect writes the config.
     expect(registerSlice).toHaveBeenCalledWith(
       { name: 'projects/sources-connect' },
       expect.any(Function)
     );
-    // A source's Changes; its effect writes the config on the app.
-    expect(registerSlice).toHaveBeenCalledWith(
-      { name: 'projects/sourceShare' },
-      expect.any(Function)
-    );
+    // The repository sync and a source's Changes are the Git kit's, in its own realm.
     // Specs' slices are the project-specs kit's MFE's (kits/project-specs/mfe).
     const names = registerSlice.mock.calls.map(([slice]) => (slice as { name: string }).name);
     expect(names).not.toEqual(
@@ -178,6 +144,8 @@ describe('projects-mfe init', () => {
     );
     // Upload documents is the project-specs kit's contribution to Sources, in its own realm.
     expect(names).not.toContain('documents/upload');
+    expect(names).not.toContain('artifacts/sync');
+    expect(names).not.toContain('projects/sourceShare');
     expect(module.mfeApp).toBe(expectedApp);
   });
 });

@@ -8,24 +8,18 @@ import { AccountsApiService, authShared } from '@constructor-studio/mfe-shared';
 import {
   createFrontX,
   registerSlice,
-  type RootState,
   apiRegistry,
   effects,
   i18n,
   queryCacheShared,
 } from '@gears-frontx/react';
-import { NAV_SLICE_KEY, navSlice } from './slices/navSlice';
+import { navSlice } from './slices/navSlice';
 import { createWizardSlice } from './slices/createSlice';
 import { workspaceCreateSlice } from './slices/workspaceSlice';
 import { sourcesConnectSlice } from './slices/sourcesConnectSlice';
 import { initWizardEffects } from './effects/wizardEffects';
 import { initWorkspaceEffects } from './effects/workspaceEffects';
 import { initSourcesConnectEffects } from './effects/sourcesConnectEffects';
-import { initSourceShareEffects } from './effects/sourceShareEffects';
-import { sourceShareSlice } from './slices/sourceShareSlice';
-import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
-import { artifactSyncSlice, initArtifactSyncEffects } from '@constructor-studio/mfe-shared/artifacts/sync';
-import { DocumentsApiService } from '@constructor-studio/project-specs-shared/documents';
 import { ProjectSettingsApiService } from './api/ProjectSettingsApiService';
 import { ProjectStatusApiService } from './api/ProjectStatusApiService';
 import {
@@ -34,23 +28,17 @@ import {
   StudioEventsApiService,
   StudioTasksApiService,
   TenantRemovalApiService,
-  type ProjectScopeSource,
 } from '@constructor-studio/mfe-shared';
 
 // Register API services BEFORE build so plugin sync finds them.
-// Six gears: account-management holds the projects themselves (tenants, since
-// the studio-project gear was retired), studio-connector the source hosts the
-// New project wizard imports from, studio-artifact-ingest the graph of what a
-// project's repositories contain, studio-tasks the run each repository's sync
-// is, studio-events the stream those runs are announced on, and studio-documents
-// the journey-stage catalogue a new project is seeded from, the specs counted
-// per source and the uploaded documents Sources counts. Specs itself, and
-// Sources' Upload documents, are the project-specs kit's MFE's
-// (kits/project-specs/mfe).
+// account-management holds the projects themselves (tenants, since the
+// studio-project gear was retired) and their config, studio-connector the
+// source hosts the New project wizard and Connect source pick from, and
+// studio-tasks and studio-events the runs mfe-shared's readers follow. What is known of
+// a project's sources and their sync is the kits' that fill the frame's
+// anchors (Sources, Settings › Repositories, Overview, `project.frame`).
 apiRegistry.register(AccountsApiService);
 apiRegistry.register(ConnectorsApiService);
-apiRegistry.register(ArtifactIngestApiService);
-apiRegistry.register(DocumentsApiService);
 apiRegistry.register(ProjectSettingsApiService);
 apiRegistry.register(ProjectStatusApiService);
 apiRegistry.register(StudioTasksApiService);
@@ -78,21 +66,6 @@ registerSlice(navSlice);
 // page, and both live on the app-bound QueryClient.
 registerSlice(createWizardSlice, (dispatch) => initWizardEffects(dispatch, mfeApp));
 registerSlice(workspaceCreateSlice, initWorkspaceEffects);
-// The project this realm has open, and its organization, as the shared engines
-// read them: the nav slice the shell's properties write.
-const navScope: ProjectScopeSource = {
-  get: () => {
-    const nav = (mfeApp.store.getState() as RootState)[NAV_SLICE_KEY];
-    return { projectId: nav.projectId, organizationId: nav.organizationId ?? null };
-  },
-};
-
-// The import (mfe-shared's, which a kit's tab that shows it registers in its
-// own realm too): its effect needs the app as well as the dispatch, for the
-// realm's store and this realm's scope.
-registerSlice(artifactSyncSlice, (dispatch) => initArtifactSyncEffects(dispatch, mfeApp, navScope));
 registerSlice(sourcesConnectSlice, (dispatch) => initSourcesConnectEffects(dispatch, mfeApp));
-// A source's "Changes" writes the config and drops its cached read, on the app-bound QueryClient.
-registerSlice(sourceShareSlice, (dispatch) => initSourceShareEffects(dispatch, mfeApp));
 
 export { mfeApp };

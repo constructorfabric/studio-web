@@ -3919,6 +3919,7 @@ response	GET /studio-documents/v1/specs-per-source	items	Vec<{}>	always
 response	GET /studio-documents/v1/specs-per-source	items.doc_files	u32	always
 response	GET /studio-documents/v1/specs-per-source	items.history	u32	always
 response	GET /studio-documents/v1/specs-per-source	items.repo	String	always
+response	GET /studio-documents/v1/specs-per-source	items.repo_full_path	String	always
 response	GET /studio-documents/v1/specs-per-source	items.specs	u32	always
 response	GET /studio-documents/v1/specs-per-source	total	u32	always
 response	GET /studio-documents/v1/workspaces/{}/capabilities	items	Vec<{}>	always

@@ -731,31 +731,24 @@ Taken on 2026-12-21; each D item above shows what it became.
    build setup, the rest wave 6d lists), and the frontend proof is not
    built yet.
 
-- **Wave 8 — Sources slot** (2026-12-23, the project-specs half):
-  Sources draws an anchor above its list (`project.sources.content`), and
-  the project-specs kit fills it from its MFE's `./sourcesUploads` entry:
-  the Upload documents button, the panel of the files picked and their
-  toasts, on its realm's project scope; the frame lost the upload slice,
-  the header's and the empty list's button and the root's toasts. "Open
-  specs" leaves the source through the core's hand-off (mfe-shared
-  `handOffSource`, `useSourceHandoff`) and opens the tab that claims the new
-  `source` landing moment, Specs; with none, the row offers no link and its
-  count is plain text. The import rule lost 7 of projects-mfe's 14 lines,
-  the names list `useSourceRowActions.ts /projects/specs` and
-  `SourceRowMenu.tsx specs`. Left, for one product decision: the Specs
-  column and its footer total are a join of two kits' data per row (the
-  documents gear counts specs by the artifact graph's repository node,
-  project-git's), so `sourceRows`, `useSourcesLoad`, `init` and their tests
-  still import project-specs-shared and `sourceColumns.tsx` names `specs`;
-  they go when the list takes contributed columns (the projects list's
-  columns want the same) or the count is keyed by the source's path. The
-  repository sync (mfe-shared `artifacts/**`, the connector's
-  `repositories`, `projectSources.ts gitea`, `sourceRows.ts activity`)
-  moves into project-git with the rest of the list in that step: alone,
-  every frame import of it would be a new line of the import rule. The
-  project-git kit's 10 lines (its Artifacts tab lists, opens and uploads
-  the documents) stay: a `requires` on project-specs would be wrong, Git
-  collaboration works without Specs.
+- **Wave 8 — Sources slot** (2026-12-23): the project frame keeps the
+  sources (its config, mfe-shared `projectSources`, `writeProjectSources`),
+  Connect source and anchors; project-git fills them. `project.sources.list`
+  takes its Sources table, row menu and footer, `project.settings.repositories`
+  and `project.overview.repositories` its lists with each source's sync,
+  `project.frame` (drawn on every section, not when archived) its first
+  import and sync watch; each anchor's `empty` is the frame's plain list.
+  mfe-shared's `artifacts/**` and `projectArtifacts` moved to
+  project-git-shared (delivery, project-product and project-tests import them
+  there, each requiring project-git). The Specs column is project-specs':
+  from `project.sources.content` it publishes a column and the Uploaded files
+  row (mfe-shared `usePublishSourceFacts`), its counts keyed by the source's
+  path (`repo_full_path`, new in `specs-per-source`); above project-git's
+  Artifacts list, `project.files.content`, it shares the project's documents
+  (`useShareProjectDocuments`). Neither kit imports the other; with
+  project-specs off there is no column, with project-git off Sources is the
+  plain list. "Open specs" goes through the core's hand-off and the `source`
+  landing moment, as before. Both allowlists lost every Sources line.
 
 ### 3.1 What is left before the allowlists go
 

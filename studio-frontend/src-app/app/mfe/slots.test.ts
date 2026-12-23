@@ -274,18 +274,45 @@ describe("the admin screens' anchors", () => {
  * upload is the project-specs kit's contribution to the anchor above its list,
  * linked by the domain id in the kit's manifest alone.
  */
-describe("Project › Sources' anchor", () => {
-  it('has the upload of the project-specs kit', () => {
-    const contributed = manifests.flatMap((m) =>
+/**
+ * The project frame's anchors that name no kit: what is known of a source and
+ * syncing it is the Git kit's, documents are the specs kit's. The domain ids in
+ * the kits' manifests are the only link, so a typo there would take the part
+ * away with the screens' tests still green.
+ */
+describe("the project frame's anchors", () => {
+  const contributedTo = (domainId: string) =>
+    manifests.flatMap((m) =>
       (m.extensions ?? [])
-        .filter((e) => e.domain === SHELL_SLOTS.projectSourcesContent.domainId)
+        .filter((e) => e.domain === domainId)
         .map((e) => ({
           package: m.kit,
           kit: e.presentation.kit,
           entry: (m.entries ?? []).some((entry) => entry.id === e.entry),
         }))
     );
-    expect(contributed).toEqual([{ package: 'project-specs', kit: 'project-specs', entry: true }]);
+
+  it.each([
+    [SHELL_SLOTS.projectSourcesContent, 'project-specs'],
+    [SHELL_SLOTS.projectFilesContent, 'project-specs'],
+    [SHELL_SLOTS.projectSourcesList, 'project-git'],
+    [SHELL_SLOTS.projectSettingsRepositories, 'project-git'],
+    [SHELL_SLOTS.projectOverviewRepositories, 'project-git'],
+    [SHELL_SLOTS.projectFrame, 'project-git'],
+  ])('$name has the part of one kit, %s', (slot, kit) => {
+    expect(contributedTo(slot.domainId)).toEqual([{ package: kit, kit, entry: true }]);
+  });
+
+  it('are each a domain of their own', () => {
+    const anchors = [
+      SHELL_SLOTS.projectSourcesContent,
+      SHELL_SLOTS.projectFilesContent,
+      SHELL_SLOTS.projectSourcesList,
+      SHELL_SLOTS.projectSettingsRepositories,
+      SHELL_SLOTS.projectOverviewRepositories,
+      SHELL_SLOTS.projectFrame,
+    ];
+    expect(new Set(anchors.map((slot) => slot.domainId)).size).toBe(anchors.length);
   });
 });
 

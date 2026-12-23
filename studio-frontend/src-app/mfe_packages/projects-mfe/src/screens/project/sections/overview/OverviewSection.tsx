@@ -209,12 +209,15 @@ export const OverviewSection: React.FC<{
         </div>
         <aside className={styles.side} aria-label={t('sidebar_label')} data-overview-sidebar>
           <ProjectAbout t={t} type={type} brief={config?.brief} ownerId={config?.owner_id} createdAt={createdAt} />
-          <ProjectRepositories
-            t={t}
-            projectId={projectId}
-            orgId={orgId}
-            sources={config?.sources ?? []}
-            onOpenSources={availability.route(SOURCES_ROUTE) ? () => open(SOURCES_ROUTE) : null}
+          <KitContentSlot
+            name="project.overview.repositories"
+            empty={
+              <ProjectRepositories
+                t={t}
+                sources={config?.sources ?? []}
+                onOpenSources={availability.route(SOURCES_ROUTE) ? () => open(SOURCES_ROUTE) : null}
+              />
+            }
           />
           <KitContentSlot name="project.overview.side" />
         </aside>

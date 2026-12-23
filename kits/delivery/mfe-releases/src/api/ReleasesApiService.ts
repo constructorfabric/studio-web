@@ -10,7 +10,7 @@
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
-import { fetchProjectArtifacts, type ArtifactKind } from '@constructor-studio/mfe-shared';
+import { fetchProjectArtifacts, type ArtifactKind } from '@constructor-studio/project-git-shared/artifacts/model';
 import type {
   ArtifactNodePage,
   BuildConfiguration,
