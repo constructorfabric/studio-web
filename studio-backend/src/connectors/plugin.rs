@@ -254,6 +254,10 @@ impl ConnectorDriver for KitGitHost {
     fn supports_pull_requests(&self) -> bool {
         self.0.supports_pull_requests()
     }
+
+    fn reads_files(&self) -> bool {
+        self.0.reads_files()
+    }
     async fn open_pull_request(
         &self,
         auth: &ConnectionAuth,

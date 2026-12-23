@@ -37,7 +37,7 @@ use studio_kit_ports::signals::WorkSignals;
 use super::service::IdentityService;
 use crate::mcp::sdk::Api;
 
-struct License;
+pub(super) struct License;
 impl AsRef<str> for License {
     fn as_ref(&self) -> &'static str {
         CORE_GLOBAL_BASE_LICENSE_FEATURE
@@ -161,7 +161,7 @@ pub struct WorkSignalsParams {
 
 // ── What applies ────────────────────────────────────────────────────────────
 
-fn configured(service: Option<Arc<IdentityService>>) -> ApiResult<Arc<IdentityService>> {
+pub(super) fn configured(service: Option<Arc<IdentityService>>) -> ApiResult<Arc<IdentityService>> {
     service.ok_or_else(|| {
         CanonicalError::service_unavailable()
             .with_detail("studio-user has no database configured")
@@ -170,7 +170,7 @@ fn configured(service: Option<Arc<IdentityService>>) -> ApiResult<Arc<IdentitySe
 }
 
 /// The caller's API, to read the providers' routes as the caller.
-fn api_for(headers: &axum::http::HeaderMap) -> ApiResult<Api> {
+pub(super) fn api_for(headers: &axum::http::HeaderMap) -> ApiResult<Api> {
     crate::mcp::api_as(headers.get(axum::http::header::AUTHORIZATION).cloned()).ok_or_else(|| {
         CanonicalError::service_unavailable()
             .with_detail("studio-mcp is not running here, so the kits' parts cannot be read")
@@ -234,7 +234,7 @@ pub(crate) fn applying<R: Registered>(
 
 /// The kits that apply in the organization the caller asks about, read as
 /// the caller (who must reach it); `None` when it could not be told.
-async fn effective_kits(
+pub(super) async fn effective_kits(
     service: &IdentityService,
     ctx: &SecurityContext,
     organization_id: Option<Uuid>,

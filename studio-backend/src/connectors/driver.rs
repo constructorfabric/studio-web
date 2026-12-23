@@ -829,6 +829,14 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         false
     }
 
+    /// Whether [`Self::read_file`] and [`Self::read_file_bytes`] do anything
+    /// but refuse: a repository's files can be read through the driver (a
+    /// kit's shelf, a passport). The provider list says it, so a client
+    /// offers only these for such a read.
+    fn reads_files(&self) -> bool {
+        false
+    }
+
     /// The pull request open from `head` into `base`, when there is one.
     /// `None` is also the answer of a driver that cannot open requests: there
     /// is then nothing open through it to find.

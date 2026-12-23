@@ -802,6 +802,10 @@ impl GitHostDriver for GiteaDriver {
     fn supports_pull_requests(&self) -> bool {
         true
     }
+
+    fn reads_files(&self) -> bool {
+        true
+    }
     async fn open_pull_request(
         &self,
         auth: &ConnectionAuth,
