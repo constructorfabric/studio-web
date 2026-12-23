@@ -1151,6 +1151,6 @@ The table (#688):
 Uploaded files (#693):
 
 - [ ] Once the project has a Studio document of its own, the table ends with an Uploaded files row: an upload tile, "Files added to this project", Role `—`, the number of documents as its Specs, Pull requests "Not applicable", Commits `—`, and the newest document's creation as its Last sync.
-- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled. With Git collaboration off, the menu has no Open uploaded documents and the number opens nothing.
+- [ ] Its Specs number, and Open uploaded documents in its menu, move to Artifacts, where the uploaded documents are on the first page; its Disconnect is disabled. With Repositories off, the menu has no Open uploaded documents and the number opens nothing.
 - [ ] Searching "upload" keeps the row; a search for a repository's path leaves it out.
 - [ ] A document of the workspace, which the project also lists, is not counted in the row.

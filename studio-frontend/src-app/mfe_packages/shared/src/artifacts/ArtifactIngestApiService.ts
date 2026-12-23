@@ -1,6 +1,6 @@
 /**
  * studio-artifact-ingest — the graph of what a project's repositories contain,
- * the Git collaboration kit's (`project-git`) gear.
+ * the Repositories kit's (`project-git`) gear.
  *
  * Server state, here so that no package imports another's: the project frame
  * (Sources, the Overview's Repositories, the import) and the kit's Artifacts

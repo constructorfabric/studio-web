@@ -2,7 +2,7 @@
 
 Organization › Infrastructure (ADR-0056 §2), carried over from the prototype's
 `OrgInfrastructure` (`src/environments-screen.tsx` at `00828880`, ADR-0069 §5).
-The built-in kit `delivery` (Builds, releases & environments, ADR-0071 step 5) (ADR-0068 §7) and, until a platform
+The built-in kit `delivery` (Delivery, ADR-0071 step 5) (ADR-0068 §7) and, until a platform
 administrator removes it, a base kit (ADR-0069 §4).
 
 Its second entry, `./researchLifecycle` (`src/researchLifecycle.tsx`,

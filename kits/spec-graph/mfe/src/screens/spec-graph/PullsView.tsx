@@ -68,7 +68,7 @@ export const PullsView: React.FC<{
   const [pending, setPending] = useState<Pending | null>(null);
   const [review, setReview] = useState<{ pull: OpenPullRequest; review: Review; cost?: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The open pull requests are Git collaboration's (studio-artifact-ingest): without it there are none to review.
+  // The open pull requests are the Repositories kit's (studio-artifact-ingest): without it there are none to review.
   const [absent, setAbsent] = useState<KitAbsence | null>(null);
   const [records, setRecords] = useState<ReviewRecord[]>([]);
   const [prepared, setPrepared] = useState<boolean | null>(null);

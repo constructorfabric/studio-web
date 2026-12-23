@@ -1,7 +1,7 @@
 /**
  * One finding, as Now, Stored and the findings graph's panel show it: its rule and gate, the
  * message (a judge's explanation for a model's finding), every place it cites with the quote, a
- * suggested replacement, and what a person does with it: Real or Dismiss (a decision Project model
+ * suggested replacement, and what a person does with it: Real or Dismiss (a decision Application model
  * keeps; a dismissal also leaves checks and reviews), or a label (real / not / unsure, a note) that
  * only calibrates the rule.
  */

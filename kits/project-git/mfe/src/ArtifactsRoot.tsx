@@ -1,5 +1,5 @@
 /**
- * Project › Artifacts, the Git collaboration kit's (`project-git`) project
+ * Project › Artifacts, the Repositories kit's (`project-git`) project
  * tab: what the project's repositories hold, as the artifact graph has it
  * (studio-artifact-ingest), with the project's own uploaded documents first.
  * It was a section of the project frame (projects-mfe); it is an entry of its

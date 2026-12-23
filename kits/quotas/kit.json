@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "icon": "lucide:gauge",
   "name": "Limits",
-  "description": "Run an organization within limits the platform sets: how many IDE sessions run at once, counted by the platform's quota-enforcement; at the limit a new one is refused with \"ask your administrator\".",
+  "description": "Limits the platform sets on an organization: how many IDE sessions run at once, and at the limit a new one is refused with \"ask your administrator\". It works at organization level and has no screen; an agent can read the limits and their use, which are set in the platform's quota service. Needs Costs, the kit that meters what is used.",
+  "category": "platform",
   "publisher": "Constructor Fabric",
   "levels": [
     "organization"

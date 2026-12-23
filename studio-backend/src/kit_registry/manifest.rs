@@ -47,12 +47,14 @@ pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 /// The sections of the kit library a kit may file itself under
 /// ([`KitManifest::category`]), in the order the library shows them. A kit
 /// that names none is shown under `other`.
-pub const KIT_CATEGORIES: [&str; 6] = [
+pub const KIT_CATEGORIES: [&str; 8] = [
     "planning",
     "product",
     "delivery",
     "research",
     "reporting",
+    "solutions",
+    "platform",
     "studio",
 ];
 

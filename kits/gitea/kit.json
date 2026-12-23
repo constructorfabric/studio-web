@@ -4,8 +4,9 @@
   "version": "0.1.0",
   "icon": "lucide:coffee",
   "organization_removable": true,
-  "name": "Installation Git: Gitea",
-  "description": "The installation's own Git, a Gitea beside Studio: the Gitea connector, with its CI half (Gitea Actions' runs, jobs, logs and artifacts), and each organization's Git space in it, a private Gitea organization with a service user and the organization's connection, asked for by its owner and approved by a platform administrator. With it an organization may choose Gitea Actions as its CI. An organization administrator may remove it for the organization alone: the organization then has no Git space and builds on Studio's own CI.",
+  "name": "Gitea",
+  "description": "Git hosting inside the installation: a Gitea beside Studio, a private Git space for each organization, and Gitea Actions as a CI the organization may choose, with its runs, jobs, logs and runners. It works at organization level: the owner asks for the space and a platform administrator approves it; an organization administrator may remove the kit for that organization alone. Needs a Gitea deployed with the installation.",
+  "category": "delivery",
   "publisher": "Constructor Fabric",
   "levels": [
     "organization"

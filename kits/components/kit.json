@@ -3,8 +3,8 @@
   "slug": "components",
   "version": "0.1.0",
   "icon": "lucide:package",
-  "name": "Catalogue",
-  "description": "The platform's and the organization's component catalogue and registry, their gear repositories and publication requests.",
+  "name": "Component catalogue",
+  "description": "Browse the platform's and your organization's components, their repositories and the requests to publish them. A Components tab in the organization; Components, Repositories and Publication requests on the platform. Needs no other kit.",
   "publisher": "Constructor Fabric",
   "category": "product",
   "levels": [

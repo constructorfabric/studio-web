@@ -2,7 +2,7 @@
 //! checks, reviews, runs and findings, through the spec-graph service.
 //!
 //! Every route takes `?project_id=` and first shows that the caller reaches the
-//! project (`ProjectReach::project_workspace`, Project model's). The reads stay
+//! project (`ProjectReach::project_workspace`, Application model's). The reads stay
 //! open to whoever reaches it; the writes are refused by the kit registry's
 //! shared check where the Spec graph kit does not apply (ADR-0071 §4). The service is
 //! called with its own key; a call that reads the project's repository passes
@@ -402,7 +402,7 @@ pub struct SpecGraphDecisionRequest {
     pub note: Option<String>,
 }
 
-/// The decision as Project model recorded it, and the label the service keeps.
+/// The decision as Application model recorded it, and the label the service keeps.
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct SpecGraphDecisionDto {
@@ -871,7 +871,7 @@ async fn decide_finding(
         "dismissed" => "not",
         _ => return Err(invalid("decision", "confirmed or dismissed")),
     };
-    // The decision is Project model's (the kit requires it): one decision table
+    // The decision is Application model's (the kit requires it): one decision table
     // for every finding a project's people decide.
     let api = api_as(caller(&headers)).ok_or_else(|| {
         unavailable("studio-mcp is not running here, or the request has no token")
@@ -1393,7 +1393,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .operation_id("studio_spec_graph.decide_finding")
         .summary("Confirm or dismiss a spec-graph finding of a project")
         .description(
-            "Records the decision in Project model's decision table (one table for every finding a \
+            "Records the decision in Application model's decision table (one table for every finding a \
          project's people decide), and with the spec-graph service: a label for the rule's \
          calibration (confirmed: real; dismissed: not), and for a dismissal, the finding left \
          out of checks and reviews while its fingerprint keeps appearing.",

@@ -4,7 +4,7 @@
  * brings its own words for the other languages beside it
  * (`presentation.labels`: `{ "ru": …, "ar": … }`), so the shell's dictionary
  * names no kit's screen; the shell's own screens are looked up in its
- * dictionary as `screen_label_<slug>` (`Docs & API` → `screen_label_docs_api`).
+ * dictionary as `screen_label_<slug>` (`API reference` → `screen_label_api_reference`).
  * Where neither has the language, the label is shown as declared, so a new
  * screen is never blank.
  */

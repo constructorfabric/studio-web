@@ -19,7 +19,7 @@ README is what you need to work in the directory.
 - Not configured in every profile — a deployment without an Insight to talk to
   simply omits the section, and every call then answers 503 with the variables
   to set. `GET /studio-insight/v1/health` says whether the wiring answers.
-- The Insight kit's crate (`insight-kit`, `kits/insight/`): it names the core
+- The Constructor Insight kit's crate (`insight-kit`, `kits/insight/`): it names the core
   only through `studio_kit_ports` (#1201).
 - Another gear reaches Insight in process, not through the gateway:
   `InsightClient` under the ClientHub scope `INSIGHT_INSTANCE_ID`, or the typed

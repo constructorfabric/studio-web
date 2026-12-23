@@ -358,8 +358,8 @@ catalogue reads gear repositories through), a directory in it and a ref.
 **`kit.json`** is Studio's interim manifest until `kit.gdl` (ADR-0068 §3)
 exists. It declares the kit (`slug`, `name`, `description`, `publisher`,
 `version`, `levels`, and `category`, the kit library's section it is shown
-under: `planning`, `product`, `delivery`, `research`, `reporting` or
-`studio`; absent, `other`) and the sections a kit brings, under the names
+under: `planning`, `product`, `delivery`, `research`, `reporting`,
+`solutions`, `platform` or `studio`; absent, `other`) and the sections a kit brings, under the names
 `kit.gdl` will take: `screens` (`{kind: tab|section, level, label, route?,
 slot?}`), `model` (the overlay, §3.10), `rules` and `services` and
 `mcp_tools` (`{name, description?}`), `functions` (`{name, runtime:
@@ -1588,7 +1588,7 @@ with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
 
 ### 3.20 The delivery kit's folder
 
-Builds, releases and environments (slug `delivery`, #1201) lives in
+Delivery (slug `delivery`, #1201) lives in
 `kits/delivery/`: its `kit.json` (compiled in by path), its gear
 studio-environments with the Kubernetes connector plugin
 (`backend/`, the crate `delivery-kit`) and the Infrastructure screen, `infrastructure-mfe`
@@ -2661,7 +2661,7 @@ Issue #1201. `kits/spec-mapping/`: `kit.json` (moved from the registry's
 `builtin/`) and the studio-spec-mapping gear (`backend/`, the crate
 `spec-mapping-kit`). The design of the gear itself is
 [`studio-spec-mapping.md`](studio-spec-mapping.md). The gear still belongs to
-Project model too (its capabilities and requirements tools), so it starts
+Application model too (its capabilities and requirements tools), so it starts
 wherever either kit runs; the plan and the findings ask for Spec mapping.
 
 - **What the kit uses of the core**, all through `studio-kit-ports` (the

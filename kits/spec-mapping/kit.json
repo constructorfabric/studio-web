@@ -5,7 +5,7 @@
   "icon": "lucide:git-compare-arrows",
   "organization_removable": true,
   "name": "Spec mapping",
-  "description": "The gears that could provide each capability a project's specifications name, matched by words and contracts: the plan on Components, the product map and the gear match, and a product assembled from it. Instant, free and deterministic. For the whole organization, or for one project.",
+  "description": "Extends a project's Specs and Product with Gears: for each capability the specifications name, the gears that could provide it, matched by words and contracts, and a product assembled from that plan; instant, free and deterministic. It has no tab of its own: the plan shows on the project's Components, in the product map and the gear match, for the organization or one project. Needs no other kit.",
   "publisher": "Constructor Fabric",
   "category": "product",
   "levels": [

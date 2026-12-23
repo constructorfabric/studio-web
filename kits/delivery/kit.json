@@ -3,8 +3,8 @@
   "slug": "delivery",
   "version": "0.1.0",
   "icon": "lucide:rocket",
-  "name": "Builds, releases & environments",
-  "description": "From a build to a running environment: the places an organization holds and the environments on them, a project's builds, images, its own environments and deploys up the ladder.",
+  "name": "Delivery",
+  "description": "Build a project, keep its images and deploy them to its environments, one step up the ladder at a time. An Infrastructure tab in the organization for the places and environments it holds, and a Releases tab in each project. Needs Repositories.",
   "publisher": "Constructor Fabric",
   "category": "delivery",
   "levels": [

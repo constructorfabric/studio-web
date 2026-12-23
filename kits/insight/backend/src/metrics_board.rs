@@ -1,4 +1,4 @@
-//! The Insight kit's half of an organization's metrics board (the core's
+//! The Constructor Insight kit's half of an organization's metrics board (the core's
 //! repository metrics port, ADR-0079 §4): git, CI and task figures for the
 //! repositories the scope's projects are made of, through studio-insight's
 //! [`RepositoryAnalytics`].

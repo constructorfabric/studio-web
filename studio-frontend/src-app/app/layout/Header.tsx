@@ -80,7 +80,7 @@ export const Header: React.FC<HeaderProps> = ({ children }) => {
         className="ml-2 size-8 shrink-0"
       />
 
-      {/* The product family: Studio, what kits add (Docs & API, ...), Admin. */}
+      {/* The product family: Studio, what kits add (API reference, ...), Admin. */}
       <ProductMenu />
 
       <div className="ml-2 flex min-w-0 items-center min-[900px]:ml-8">

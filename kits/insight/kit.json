@@ -3,8 +3,8 @@
   "slug": "insight",
   "version": "0.1.0",
   "icon": "lucide:activity",
-  "name": "Insight",
-  "description": "What moved in the repositories an organization's projects are made of, from Constructor Insight: git, CI and task figures for the metrics board, and delivery per component for the components catalogue.",
+  "name": "Constructor Insight",
+  "description": "Figures from Constructor Insight about the repositories an organization's projects are made of: git, CI and task figures on the metrics board, and delivery per component in the component catalogue. It works at organization level and has no screen of its own. Needs access to Constructor Insight.",
   "publisher": "Constructor Fabric",
   "category": "reporting",
   "levels": [

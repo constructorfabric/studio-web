@@ -392,7 +392,7 @@ describe('generated MFE manifest', () => {
       }
     });
 
-    it("names Git collaboration for Artifacts: it shows what artifact-ingest synced (ADR-0071 amended)", () => {
+    it("names Repositories for Artifacts: it shows what artifact-ingest synced (ADR-0071 amended)", () => {
       const ext = extensions.find((e) => e.presentation?.route === '/projects/artifacts');
       expect(ext).toBeDefined();
       expect(ext?.presentation?.kit).toBe('project-git');
@@ -610,7 +610,7 @@ describe('generated MFE manifest', () => {
         // Deal. The shell shows it only in a vendor organization's project
         // (`presentation.vendorOnly`); the level menu here lists it.
         'Shared with',
-        // The Project model's open questions (issues-mfe, order 15; the
+        // The Application model's open questions (issues-mfe, order 15; the
         // prototype's Issues, renamed with its move to project-domain-model,
         // ADR-0071 step 4): right after Overview, where the prototype put it —
         // what to decide comes before the work.

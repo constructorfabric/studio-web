@@ -10,6 +10,8 @@ export const KIT_CATEGORIES = [
   'delivery',
   'research',
   'reporting',
+  'solutions',
+  'platform',
   'studio',
   'other',
 ] as const;
