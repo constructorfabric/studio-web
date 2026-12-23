@@ -20,44 +20,44 @@
 #
 #   UPDATE_KIT_ALLOWLIST=1 cargo test --lib assembly::core_kit
 
-composition_editions_tests.rs assistant                          13  # C: an edition's kit set
-composition_editions_tests.rs audit                              15  # C: an edition's kit set
-composition_editions_tests.rs ide                                 8  # C: an edition's kit set
-composition_editions_tests.rs mna                                 2  # C: an edition's kit set
-composition_editions_tests.rs org-costs                           2  # C: an edition's kit set
-composition_editions_tests.rs org-reports                         5  # C: an edition's kit set
-composition_editions_tests.rs quotas                              1  # C: an edition's kit set
-composition_editions_tests.rs vendor-code                         7  # C: an edition's kit set
-connectors/github.rs artifacts                                    1  # C: a Git host API's own field (`artifacts`), not the kit's word
-connectors/gitlab/outputs.rs artifacts                            2  # C: a Git host API's own field (`artifacts`), not the kit's word
-connectors/gitlab/tests.rs artifacts                              2  # C: a Git host API's own field (`artifacts`), not the kit's word
-domain_model/ontology.core.json activity                          4  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
-kit_registry/aliases_tests.rs assistant                           1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs audit                               1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs components                          1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs delivery                           11  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs dependency-map                      1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs gitea                               1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs ide                                 1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs insight                             1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs org-costs                           1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs org-reports                         1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs project-domain-model                4  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs project-git                        11  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs project-lifecycle                   3  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs project-product                     7  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs project-specs                       1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs project-tests                       1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs spec-mapping                        1  # C: retired slugs kept readable
-kit_registry/aliases_tests.rs studio-api-docs                     1  # C: retired slugs kept readable
-kit_registry/requires_allowlist.txt components                    4  # B: the kits' reads of other gears, checked in the core (wave 4)
-kit_registry/requires_allowlist.txt delivery                      1  # B: the kits' reads of other gears, checked in the core (wave 4)
-kit_registry/requires_allowlist.txt gears-matcher                 1  # B: the kits' reads of other gears, checked in the core (wave 4)
-kit_registry/requires_allowlist.txt project-domain-model          2  # B: the kits' reads of other gears, checked in the core (wave 4)
-kit_registry/requires_allowlist.txt project-git                   2  # B: the kits' reads of other gears, checked in the core (wave 4)
-kit_registry/requires_allowlist.txt project-lifecycle             1  # B: the kits' reads of other gears, checked in the core (wave 4)
-kit_registry/requires_allowlist.txt project-product               5  # B: the kits' reads of other gears, checked in the core (wave 4)
-kit_registry/requires_allowlist.txt project-specs                 3  # B: the kits' reads of other gears, checked in the core (wave 4)
-kit_registry/requires_allowlist.txt project-tests                 1  # B: the kits' reads of other gears, checked in the core (wave 4)
-kit_registry/requires_allowlist.txt spec-mapping                  6  # B: the kits' reads of other gears, checked in the core (wave 4)
-organizations/metrics_tests.rs insight                            1  # C: the old field name, emitted beside repository_metrics for one release
+composition_editions_tests.rs assistant                   13  # C: an edition's kit set
+composition_editions_tests.rs audit                       15  # C: an edition's kit set
+composition_editions_tests.rs ide                          8  # C: an edition's kit set
+composition_editions_tests.rs mna                          2  # C: an edition's kit set
+composition_editions_tests.rs org-costs                    2  # C: an edition's kit set
+composition_editions_tests.rs org-reports                  5  # C: an edition's kit set
+composition_editions_tests.rs quotas                       1  # C: an edition's kit set
+composition_editions_tests.rs vendor-code                  7  # C: an edition's kit set
+connectors/github.rs artifacts                             1  # C: a Git host API's own field (`artifacts`), not the kit's word
+connectors/gitlab/outputs.rs artifacts                     2  # C: a Git host API's own field (`artifacts`), not the kit's word
+connectors/gitlab/tests.rs artifacts                       2  # C: a Git host API's own field (`artifacts`), not the kit's word
+domain_model/ontology.core.json activity                   4  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
+kit_registry/aliases_tests.rs assistant                    1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs audit                        1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs components                   1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs delivery                    11  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs dependency-map               1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs gitea                        1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs ide                          1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs insight                      1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs org-costs                    1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs org-reports                  1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs project-domain-model         4  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs project-git                 11  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs project-lifecycle            3  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs project-product              7  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs project-specs                1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs project-tests                1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs spec-mapping                 1  # C: retired slugs kept readable
+kit_registry/aliases_tests.rs studio-api-docs              1  # C: retired slugs kept readable
+kit_registry/requires_allowlist.txt components             4  # B: the kits' reads of other gears, checked in the core (wave 4)
+kit_registry/requires_allowlist.txt delivery               1  # B: the kits' reads of other gears, checked in the core (wave 4)
+kit_registry/requires_allowlist.txt gears-matcher          1  # B: the kits' reads of other gears, checked in the core (wave 4)
+kit_registry/requires_allowlist.txt project-domain-model   2  # B: the kits' reads of other gears, checked in the core (wave 4)
+kit_registry/requires_allowlist.txt project-git            2  # B: the kits' reads of other gears, checked in the core (wave 4)
+kit_registry/requires_allowlist.txt project-lifecycle      1  # B: the kits' reads of other gears, checked in the core (wave 4)
+kit_registry/requires_allowlist.txt project-product        5  # B: the kits' reads of other gears, checked in the core (wave 4)
+kit_registry/requires_allowlist.txt project-specs          3  # B: the kits' reads of other gears, checked in the core (wave 4)
+kit_registry/requires_allowlist.txt project-tests          1  # B: the kits' reads of other gears, checked in the core (wave 4)
+kit_registry/requires_allowlist.txt spec-mapping           6  # B: the kits' reads of other gears, checked in the core (wave 4)
+organizations/metrics_tests.rs insight                     1  # C: the old field name, emitted beside repository_metrics for one release

@@ -730,72 +730,76 @@ Taken on 2026-12-21; each D item above shows what it became.
    larger reworks (the Sources slot, the projects list's columns, Settings'
    build setup, the rest wave 6d lists), and the frontend proof is not
    built yet.
-8. **Wave 8 — small leftovers and the frontend proof** (2026-12-23):
-   project-product draws its own type glyph, the session test fills clone
-   status from a fake kit, and Profile no longer links `/api-docs`; the
-   catalogue sync, the shelf's providers, the previews read and Insight's
-   figures keep class B lines, each waiting on a server change.
-   `scripts/core-frontend-proof.mjs` builds the frontend from a copy
-   without `kits/*/{mfe,mfe-*,shell}` (`kits/*/shared` stays while core
-   MFEs import it) and checks the manifests name no kit MFE; it passed
-   locally and runs in `test-frontend`, advisory until it passes on CI.
+8. **Wave 8 — the core's last kit names** (2026-12-23), five parts:
 
-   - Wave 8 — backend leftovers (2026-12-23): a tool's per-person hourly
-     limit is its kit's registration (`studio_kit_ports::mcp::ToolLimit`:
-     `spec_check` 60, `ide_agent_ask` 30, as before), and a deployment
-     sets another number by the tool's name
-     (`gears.studio-mcp.config.tool_calls_per_hour`, in place of
-     `spec_checks_per_hour` and `ide_agent_asks_per_hour`); the domain
-     model tool's description names no kit's tool; `gear-declared-types.json`,
-     the real kit set's snapshot, moved to the assembly
-     (`sb/assembly/`). The production allowlist went from 34 lines
-     (84 hits) to 31 (81), its `kit_registry/manifest.rs delivery` a
-     class C line (a library section); the tests' from 49 (281) to 41
-     (138). Left as §2.2 says: `requires_allowlist.txt` and
-     `ontology.core.json`'s `activity`. The frontend's last server-bound
-     lines went too: studio-user asks the kits through three ports, the
-     kit library's screen pictures (`studio_kit_ports::previews`,
+   - Sources slot: the project frame keeps the sources (its config,
+     mfe-shared `projectSources`, `writeProjectSources`), Connect source and
+     anchors; project-git fills them. `project.sources.list` takes its
+     Sources table, row menu and footer, `project.settings.repositories`
+     and `project.overview.repositories` its lists with each source's sync,
+     `project.frame` (drawn on every section, not when archived) its first
+     import and sync watch; each anchor's `empty` is the frame's plain list.
+     mfe-shared's `artifacts/**` and `projectArtifacts` moved to
+     project-git-shared (delivery, project-product and project-tests import
+     them there, each requiring project-git). The Specs column is
+     project-specs': from `project.sources.content` it publishes a column and
+     the Uploaded files row (mfe-shared `usePublishSourceFacts`), its counts
+     keyed by the source's path (`repo_full_path`, new in
+     `specs-per-source`); above project-git's Artifacts list,
+     `project.files.content`, it shares the project's documents
+     (`useShareProjectDocuments`). Neither kit imports the other; with
+     project-specs off there is no column, with project-git off Sources is
+     the plain list. "Open specs" goes through the core's hand-off and the
+     `source` landing moment, as before.
+   - Settings build setup: Project › Settings › CI and build keeps the
+     organization's CI and draws an anchor below it, `project.settings.build`,
+     which the delivery kit's releases MFE fills (where the project builds,
+     the plan's part count, Open Build) with its own `studio-environments`
+     calls. Without the kit the card shows the organization's CI alone.
+   - Columns and Inbox: the projects list draws the rollup's kit columns
+     (phase, open findings, pull requests) only while some row carries one,
+     so a switched-off kit's column is not there; an Inbox row and its chip
+     are drawn by the item's record (a review request, a pull request
+     waiting on somebody, else a kit's title and name), not by its source's
+     id; the Overview's unused `workspaceStatus` went.
+   - Backend leftovers: a tool's per-person hourly limit is its kit's
+     registration (`studio_kit_ports::mcp::ToolLimit`: `spec_check` 60,
+     `ide_agent_ask` 30, as before), and a deployment sets another number by
+     the tool's name (`gears.studio-mcp.config.tool_calls_per_hour`, in
+     place of `spec_checks_per_hour` and `ide_agent_asks_per_hour`); the
+     domain model tool's description names no kit's tool;
+     `gear-declared-types.json`, the real kit set's snapshot, moved to the
+     assembly (`sb/assembly/`); `kit_registry/manifest.rs delivery` is a
+     class C line (a library section). Left as §2.2 says:
+     `requires_allowlist.txt` and `ontology.core.json`'s `activity`.
+     studio-user asks the kits through three ports: the kit library's
+     screen pictures (`studio_kit_ports::previews`,
      `GET /studio-user/v1/me/screen-previews`), People's figures
      (`signals::PeopleFigures`, `POST /studio-user/v1/me/people-figures`)
      and a re-read of a tenant's sources after Integrations saved them
      (`sources::SourcesChanged`, `POST /studio-user/v1/me/sources-changed`),
      filled by the components and insight kits; the provider list says
      which hosts read a repository's files (`reads_files`), so the shelf
-     picker names no host. The names allowlist lost 5 lines.
+     picker names no host.
+   - Small leftovers and the frontend proof: project-product draws its own
+     type glyph, the session test fills clone status from a fake kit, and
+     Profile no longer links `/api-docs`. `scripts/core-frontend-proof.mjs`
+     builds the frontend from a copy without `kits/*/{mfe,mfe-*,shell}`
+     (`kits/*/shared` stays while core MFEs import it) and checks the
+     manifests name no kit MFE; it runs in `test-frontend`, advisory until
+     it passes on CI.
 
-- **Wave 8 — columns and Inbox** (2026-12-23): the projects list draws the
-  rollup's kit columns (phase, open findings, pull requests) only while
-  some row carries one, so a switched-off kit's column is not there; an
-  Inbox row and its chip are drawn by the item's record (a review request,
-  a pull request waiting on somebody, else a kit's title and name), not
-  by its source's id; the Overview's unused `workspaceStatus` went. The
-  names allowlist lost 9 lines (11 hits).
+   | Allowlist | Before (main) | After |
+   |---|---|---|
+   | Frontend names (`shellNamesNoKit`) | 44 lines (54 hits) | 14 lines (19 hits) |
+   | Frontend imports (`kitImports`) | 27 lines | 1 line |
+   | Backend production (`core_kit_allowlist.txt`) | 34 lines (84 hits) | 31 lines (81 hits) |
+   | Backend tests (`core_kit_allowlist_tests.txt`) | 49 lines (281 hits) | 41 lines (138 hits) |
 
-- **Wave 8 — Settings build setup** (2026-12-23): Project › Settings › CI
-  and build keeps the organization's CI and draws an anchor below it,
-  `project.settings.build`, which the delivery kit's releases MFE fills
-  (where the project builds, the plan's part count, Open Build) with its own
-  `studio-environments` calls. Without the kit the card shows the
-  organization's CI alone. The names allowlist lost its 3 Settings lines.
-
-- **Wave 8 — Sources slot** (2026-12-23): the project frame keeps the
-  sources (its config, mfe-shared `projectSources`, `writeProjectSources`),
-  Connect source and anchors; project-git fills them. `project.sources.list`
-  takes its Sources table, row menu and footer, `project.settings.repositories`
-  and `project.overview.repositories` its lists with each source's sync,
-  `project.frame` (drawn on every section, not when archived) its first
-  import and sync watch; each anchor's `empty` is the frame's plain list.
-  mfe-shared's `artifacts/**` and `projectArtifacts` moved to
-  project-git-shared (delivery, project-product and project-tests import them
-  there, each requiring project-git). The Specs column is project-specs':
-  from `project.sources.content` it publishes a column and the Uploaded files
-  row (mfe-shared `usePublishSourceFacts`), its counts keyed by the source's
-  path (`repo_full_path`, new in `specs-per-source`); above project-git's
-  Artifacts list, `project.files.content`, it shares the project's documents
-  (`useShareProjectDocuments`). Neither kit imports the other; with
-  project-specs off there is no column, with project-git off Sources is the
-  plain list. "Open specs" goes through the core's hand-off and the `source`
-  landing moment, as before. Both allowlists lost every Sources line.
+   Every names line left is class C (a word that is not a kit's name, such
+   as search's `comment` or the people types' `check` and `comment`); the
+   imports' one line is the session test reading the ide kit's frame
+   protocol.
 
 ### 3.1 What is left before the allowlists go
 
@@ -807,8 +811,9 @@ The boot proof blocks since wave 7. What keeps the allowlists:
   `include_str!` of kit.json and the CI crate lists went in wave 5a;
 - ~~kit config in the core profiles~~ (wave 5b), but the
   types-registry's static entities of kit types;
-- the repository sync code in mfe-shared, and the core MFEs' imports of
-  kit packages (`kitImports.allowlist.txt`).
+- ~~the repository sync code in mfe-shared~~ (wave 8: project-git-shared),
+  and the core MFEs' imports of kit packages (`kitImports.allowlist.txt`,
+  one test line since wave 8).
 
 ## 4. Traceability
 
