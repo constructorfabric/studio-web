@@ -27,8 +27,9 @@
 //! runs, in words of the core's ([`GUARANTEES`]), never a kit's slug: `audit`,
 //! a gated action whose audit event is not kept is refused, and the start
 //! fails with no audit recorder; `model-guard` (#1223), a model request with
-//! no guard registered to check it is refused. Absent, the edition guarantees
-//! nothing.
+//! no guard registered to check it is refused; `opencode-only`, no agent
+//! harness but OpenCode is driven from Studio (ADR-0094 amendment). Absent,
+//! the edition guarantees nothing.
 //!
 //! A built-in kit no level of the deployment's edition lists is not part of
 //! it: it does not run. The slugs are data: the core names no kit. A kit's own
@@ -53,10 +54,12 @@ const EDITION_MANIFESTS: [(&str, &str); 2] = [
 ];
 
 /// The words an edition's `guarantees` may say: what the core guarantees
-/// (ADR-0092 D2: the audit; #1223: that no model request leaves unchecked).
-pub const GUARANTEES: [&str; 2] = [
+/// (ADR-0092 D2: the audit; #1223: that no model request leaves unchecked;
+/// ADR-0094 amendment: OpenCode only).
+pub const GUARANTEES: [&str; 3] = [
     studio_kit_ports::audit::GUARANTEE,
     studio_kit_ports::model_guard::GUARANTEE,
+    studio_kit_ports::composition::OPENCODE_ONLY,
 ];
 
 /// `editions/<edition>.json`, as written.

@@ -9,6 +9,11 @@ Not checked end to end yet: the pieces below were written and linted, but the
 `rust` image has not been built and no gear has been deployed with them.
 The first rehearsal is that check.
 
+> **2026-12-23:** only OpenCode runs inside Glasshouse, and outside agents get
+> answers without the vendor's code ([opencode-only.md](opencode-only.md),
+> ADR-0094 D11). Where this page has Claude Code or Codex in a session, read
+> it as history: the Glasshouse image no longer carries them.
+
 | Piece | Where |
 | --- | --- |
 | IDE image with Rust (and Node 24 for Learn) | `theia/Dockerfile`, target `glasshouse` (= `rust` + Node 24) → `cf-studio-theia-rust:local` |

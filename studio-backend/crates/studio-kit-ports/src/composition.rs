@@ -179,3 +179,9 @@ pub fn kit_on(slug: &str) -> bool {
 pub fn guaranteed(word: &str) -> bool {
     core().is_some_and(|c| (c.guaranteed)(word))
 }
+
+/// The word an edition's file says, in `guarantees`, when only OpenCode runs
+/// as the session's agent there (ADR-0094 amendment, 2026-12-23): no other
+/// harness is driven from Studio, and a door that would start one (the IDE
+/// kit's agent runs, which run Codex) is refused.
+pub const OPENCODE_ONLY: &str = "opencode-only";

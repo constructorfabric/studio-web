@@ -61,7 +61,10 @@ fn glasshouse_requires_the_kit_its_protection_goes_through() {
     );
     assert_eq!(
         edition_manifest(EDITION_GLASSHOUSE).unwrap().guarantees,
-        [studio_kit_ports::audit::GUARANTEE]
+        [
+            studio_kit_ports::audit::GUARANTEE,
+            studio_kit_ports::composition::OPENCODE_ONLY
+        ]
     );
 }
 
@@ -106,7 +109,8 @@ fn the_guarantees_are_read_and_absent_is_none() {
         GUARANTEES,
         [
             studio_kit_ports::audit::GUARANTEE,
-            studio_kit_ports::model_guard::GUARANTEE
+            studio_kit_ports::model_guard::GUARANTEE,
+            studio_kit_ports::composition::OPENCODE_ONLY
         ]
     );
 }

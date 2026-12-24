@@ -659,7 +659,8 @@ fi
 # session authenticates as themselves. Non-fatal: a failure must not block the
 # IDE (the user can still use Claude Code / fix the key). Runs the REAL codex
 # binary; THEIA_CODEX_PATH points at the studio wrapper, not this path.
-if [ -n "${OPENAI_API_KEY:-}" ]; then
+# The Glasshouse image has no codex at all (only OpenCode runs there): nothing to set up.
+if [ -n "${OPENAI_API_KEY:-}" ] && [ -x /usr/local/bin/codex ]; then
   if printf '%s' "$OPENAI_API_KEY" | /usr/local/bin/codex login --with-api-key >/dev/null 2>&1; then
     echo "[entrypoint] codex: api-key auth configured for this session"
   else
@@ -672,7 +673,7 @@ fi
 # model gateway's allow-list when the session's OpenAI calls go
 # out on one, with or without a key in this container. Only sets it when
 # config.toml doesn't already specify a model, so a user override wins.
-if [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${STUDIO_CODEX_MODEL:-}" ]; then
+if [ -x /usr/local/bin/codex ] && { [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${STUDIO_CODEX_MODEL:-}" ]; }; then
   CODEX_CFG="${HOME:-/root}/.codex/config.toml"
   mkdir -p "$(dirname "$CODEX_CFG")"
   if ! grep -qE '^[[:space:]]*model[[:space:]]*=' "$CODEX_CFG" 2>/dev/null; then

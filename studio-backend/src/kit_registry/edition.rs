@@ -49,7 +49,10 @@ pub struct KitEditionDto {
     pub total: u32,
     /// What the core guarantees where this edition runs, as its file says
     /// (ADR-0092 D2): `audit`, a gated action whose audit event is not kept
-    /// is refused with `AUDIT_UNAVAILABLE`. Empty: nothing guaranteed.
+    /// is refused with `AUDIT_UNAVAILABLE`; `opencode-only`, no agent harness
+    /// but OpenCode is driven from Studio, and an IDE agent run is refused
+    /// with `AGENT_NOT_ALLOWED_IN_GLASSHOUSE` (ADR-0094 D11). Empty: nothing
+    /// guaranteed.
     pub guarantees: Vec<String>,
 }
 
@@ -111,7 +114,9 @@ pub(super) fn register_edition_route(router: Router, openapi: &dyn OpenApiRegist
              `optional` (installed only where somebody asks for it). `runs` says whether this \
              deployment runs the kit. A built-in kit the edition does not list is not part of \
              it. `guarantees` is what the core guarantees there (ADR-0092): `audit`, a gated \
-             action whose audit event is not kept is refused with `AUDIT_UNAVAILABLE`.",
+             action whose audit event is not kept is refused with `AUDIT_UNAVAILABLE`; \
+             `opencode-only`, an IDE agent run is refused with `AGENT_NOT_ALLOWED_IN_GLASSHOUSE` \
+             (ADR-0094 D11).",
         )
         .tag("StudioKits")
         .authenticated()
