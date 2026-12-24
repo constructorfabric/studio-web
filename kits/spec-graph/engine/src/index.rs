@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::graph::{GraphView, Payload, number, text};
 use crate::ontology::{ANY_NODE, ontology};
@@ -26,6 +26,16 @@ pub(crate) const SEEDS: usize = 50;
 pub async fn index<S: Storage>(
     storage: &S,
     place: &str,
+    graph: GraphView,
+    generation: i64,
+) -> Result<(), StorageError> {
+    replace(storage, format!("gear:{place}"), graph, generation).await
+}
+
+/// Replaces what the storage holds of a scope.
+pub(crate) async fn replace<S: Storage>(
+    storage: &S,
+    scope: String,
     graph: GraphView,
     generation: i64,
 ) -> Result<(), StorageError> {
@@ -53,10 +63,7 @@ pub async fn index<S: Storage>(
         .collect();
     // The nodes go in first, by parts: the whole batch then has nothing to embed.
     in_chunks(storage, &nodes, |_| Vec::new()).await?;
-    let replace = Some(Replace {
-        scope: format!("gear:{place}"),
-        generation,
-    });
+    let replace = Some(Replace { scope, generation });
     storage
         .write(Batch {
             nodes,
@@ -172,19 +179,36 @@ pub async fn keep_findings<S: Storage>(
     Ok(())
 }
 
+/// Who concluded something, when and how, as the storage asks of a conclusion.
+pub(crate) fn provenance(at: &str, method: &str, model: Option<&str>) -> Value {
+    let mut out = json!({
+        "produced_by": {"subject_id": EXTRACTOR, "subject_type": "automation"},
+        "produced_at": at,
+        "method": method,
+    });
+    if let Some(model) = model {
+        out["model"] = json!(model);
+    }
+    out
+}
+
+/// A run's name in the keys it writes: a deleted key cannot be written again.
+pub(crate) fn run_of(at: &str) -> String {
+    at.replace(['-', ':'], "")
+}
+
 type Edges = HashMap<String, Vec<NewEdge>>;
 
 fn rows(found: Found, scope: &str, sections: &Sections, registry: &Registry) -> (Vec<Row>, Edges) {
-    // A deleted key cannot be written again: each run makes keys of its own.
-    let run = found.at.replace(['-', ':'], "");
-    let provenance = json!({
-        "produced_by": {"subject_id": EXTRACTOR, "subject_type": "automation"},
-        "produced_at": found.at,
-        "method": "deterministic",
-    });
+    let run = run_of(found.at);
     let (mut nodes, mut edges) = (Vec::new(), Edges::new());
     for f in found.findings {
         let key = format!("finding:{}:{run}", f.fingerprint);
+        let method = match f.model {
+            Some(_) => format!("llm-judge:{}", f.rule),
+            None => "deterministic".to_owned(),
+        };
+        let provenance = provenance(found.at, &method, f.model.as_deref());
         let payload = fields(json!({
             "scope": scope,
             "gear": f.place.as_deref().filter(|p| !p.is_empty()).unwrap_or(found.label),
@@ -232,10 +256,10 @@ fn rows(found: Found, scope: &str, sections: &Sections, registry: &Registry) -> 
 }
 
 /// Each document's sections by their first line.
-struct Sections<'v>(HashMap<&'v str, BTreeMap<usize, &'v str>>);
+pub(crate) struct Sections<'v>(HashMap<&'v str, BTreeMap<usize, &'v str>>);
 
 impl<'v> Sections<'v> {
-    fn of(view: &'v GraphView) -> Self {
+    pub fn of(view: &'v GraphView) -> Self {
         let mut out: HashMap<_, BTreeMap<_, _>> = HashMap::new();
         for (key, node) in view.nodes.iter().filter(|(_, n)| n.node_type == "section") {
             let p: &Payload = &node.payload;
@@ -248,7 +272,7 @@ impl<'v> Sections<'v> {
     }
 
     /// The section a line stands in, or the document.
-    fn at(&self, path: &str, line: usize) -> String {
+    pub fn at(&self, path: &str, line: usize) -> String {
         let sections = self.0.get(path);
         let held = sections.and_then(|s| s.range(..=line).next_back());
         held.map_or_else(|| format!("doc:{path}"), |(_, key)| (*key).to_owned())

@@ -92,6 +92,13 @@ impl Registry {
             .filter(|r| field(r, "impl").is_empty() && on(r) && !needs_model(r))
     }
 
+    /// The rules run from their data with a model.
+    pub(crate) fn asking(&self) -> impl Iterator<Item = &Rule> {
+        self.rules
+            .values()
+            .filter(|r| field(r, "impl").is_empty() && on(r) && needs_model(r))
+    }
+
     /// An entry of the repository's: a new rule, or a change to one.
     fn entry(&mut self, entry: &Value, at: &str, labels: &Decided) {
         let whole = entry

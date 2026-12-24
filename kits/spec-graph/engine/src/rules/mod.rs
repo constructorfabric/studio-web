@@ -6,7 +6,7 @@
 
 mod answers;
 mod check;
-mod data;
+pub(crate) mod data;
 mod decided;
 mod decisions;
 mod findings;
@@ -28,10 +28,13 @@ pub use answers::{
     Anchor, DocumentFindings, Outside, Related, SpecFinding, Thread, Threads, by_document,
     shown_lines, threads,
 };
+pub(crate) use check::read as read_file;
 pub use check::{Check, Comparison, Scope, Settings, check, compare, graphs};
 pub use decided::{Answer, Decided, Dismissal, Label, Origin};
+pub(crate) use findings::fingerprint_by_text;
 pub use findings::{Finding, Gate, Location, Replacement, delta};
 pub use judged::Judgment;
+pub(crate) use judged::PROMPT as REALIZATION;
 pub use layers::Trace;
 pub use registry::{Calibration, Registry, Rule, calibration};
 pub use rule::problems;
@@ -118,7 +121,7 @@ type ByEnd<'a> = HashMap<&'a str, HashMap<&'a str, Vec<&'a Edge>>>;
 
 /// What the rules stand on: the graph with its edges by their ends, the
 /// project's conventions, and the files.
-struct Ground<'a> {
+pub(crate) struct Ground<'a> {
     view: &'a GraphView,
     profile: &'a Profile,
     repository: &'a dyn Repository,
@@ -175,7 +178,7 @@ fn status(p: &Payload) -> String {
 }
 
 impl<'a> Ground<'a> {
-    fn new(
+    pub(crate) fn new(
         view: &'a GraphView,
         profile: &'a Profile,
         repository: &'a dyn Repository,
@@ -224,14 +227,14 @@ impl<'a> Ground<'a> {
         })
     }
 
-    fn out(&self, key: &str, edge_type: &str) -> &[&'a Edge] {
+    pub(crate) fn out(&self, key: &str, edge_type: &str) -> &[&'a Edge] {
         self.out
             .get(key)
             .and_then(|t| t.get(edge_type))
             .map_or(&[], Vec::as_slice)
     }
 
-    fn into(&self, key: &str, edge_type: &str) -> &[&'a Edge] {
+    pub(crate) fn into(&self, key: &str, edge_type: &str) -> &[&'a Edge] {
         self.into
             .get(key)
             .and_then(|t| t.get(edge_type))
@@ -245,7 +248,7 @@ impl<'a> Ground<'a> {
             .filter(move |e| e.edge_type == edge_type)
     }
 
-    fn nodes(&self, node_type: &str) -> impl Iterator<Item = (&'a str, &'a Node)> {
+    pub(crate) fn nodes(&self, node_type: &str) -> impl Iterator<Item = (&'a str, &'a Node)> {
         self.view
             .nodes
             .iter()
@@ -253,11 +256,11 @@ impl<'a> Ground<'a> {
             .map(|(k, n)| (k.as_str(), n))
     }
 
-    fn documents(&self) -> impl Iterator<Item = (&'a str, &'a Payload)> {
+    pub(crate) fn documents(&self) -> impl Iterator<Item = (&'a str, &'a Payload)> {
         self.nodes("document").map(|(k, n)| (k, &n.payload))
     }
 
-    fn payload(&self, key: &str) -> Option<&'a Payload> {
+    pub(crate) fn payload(&self, key: &str) -> Option<&'a Payload> {
         self.view.nodes.get(key).map(|n| &n.payload)
     }
 
@@ -266,8 +269,13 @@ impl<'a> Ground<'a> {
     }
 
     /// A field of a node; empty when there is no such node or field.
-    fn field(&self, key: &str, name: &str) -> &'a str {
+    pub(crate) fn field(&self, key: &str, name: &str) -> &'a str {
         self.payload(key).map_or("", |p| text(p, name))
+    }
+
+    /// Whether a section holds what the design answers to: its drivers.
+    pub(crate) fn is_drivers(&self, title: &str) -> bool {
+        says(&self.words.drivers, title)
     }
 
     /// The other documents of a document's specifications.

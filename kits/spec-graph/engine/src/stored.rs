@@ -108,7 +108,7 @@ async fn cites<S: Storage>(storage: &S, findings: &[Row]) -> Answer<HashMap<Stri
 }
 
 /// The edges of some types at some nodes.
-async fn links<S: Storage>(
+pub(crate) async fn links<S: Storage>(
     storage: &S,
     keys: &[String],
     types: &[&str],

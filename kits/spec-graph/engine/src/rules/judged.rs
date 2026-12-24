@@ -5,7 +5,7 @@
 use super::{Evidence, Outcome, Verdict};
 
 /// The question's version; an answer names it.
-const PROMPT: &str = "realization-judge/2";
+pub(crate) const PROMPT: &str = "realization-judge/2";
 
 /// An answer about one requirement.
 #[derive(Debug, Clone, PartialEq, Eq)]

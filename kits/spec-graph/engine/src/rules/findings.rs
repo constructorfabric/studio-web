@@ -100,7 +100,7 @@ impl Finding {
         Some(finding)
     }
 
-    pub(super) fn new(
+    pub(crate) fn new(
         rule: &str,
         gate: Gate,
         subject: &str,
@@ -125,8 +125,31 @@ impl Finding {
 }
 
 fn fingerprint(rule: &str, subject: &str) -> String {
-    let subject = LINE_NUMBER.replace_all(subject, "");
-    let hash = Sha1::digest(format!("{rule}|{subject}"));
+    short_hash(&format!("{rule}|{}", LINE_NUMBER.replace_all(subject, "")))
+}
+
+/// A model's finding by the lines it is about: the model may name one thing
+/// differently each time. Numbers are masked, so that a value changed to
+/// another wrong one keeps its finding.
+pub(crate) fn fingerprint_by_text(
+    rule: &str,
+    at: &[Location],
+    line: impl Fn(&str, usize) -> String,
+) -> String {
+    let mut places: Vec<String> = at
+        .iter()
+        .map(|l| {
+            let text = line(&l.path, l.first_line).to_lowercase();
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("{}|{}", l.path, DIGITS.replace_all(&text, "#"))
+        })
+        .collect();
+    places.sort_unstable();
+    short_hash(&format!("{rule}|{}", places.join("||")))
+}
+
+fn short_hash(text: &str) -> String {
+    let hash = Sha1::digest(text);
     hash.iter().take(8).fold(String::new(), |mut out, byte| {
         let _ = write!(out, "{byte:02x}");
         out

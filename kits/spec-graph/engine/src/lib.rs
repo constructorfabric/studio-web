@@ -9,6 +9,7 @@
 //! - [`rules`]: what is wrong in it, without a model;
 //! - [`infer`]: what the repository shows of its profile;
 //! - [`datalog`]: the rules people write as programs;
+//! - [`judge`]: what a model is asked, and what of its answers is taken;
 //! - [`index`]: the graph and its findings written to a storage;
 //! - [`storage`]: what the engine asks of that storage;
 //! - [`explore`], [`stored`]: what the screens read from it.
@@ -20,6 +21,7 @@ pub mod explore;
 pub mod graph;
 pub mod index;
 pub mod infer;
+pub mod judge;
 pub mod ontology;
 pub mod profile;
 pub mod project;

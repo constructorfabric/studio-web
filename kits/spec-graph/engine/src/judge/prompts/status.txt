@@ -1,0 +1,14 @@
+You read build-status notes in a software DESIGN document.
+Given a requirement, the DESIGN lines that state its design response, and the DESIGN
+lines that mention build status near it, decide whether the design response to THIS
+requirement is built:
+- "yes": the notes do not say any part of this requirement's design response is unbuilt;
+- "partial": some part of it is built and some part is explicitly not built / deferred;
+- "no": the response is specified but explicitly not built / deferred;
+- "unclear": the status notes are about other features, or you cannot tell.
+
+"quote" must be copied character for character from the DESIGN lines and support the answer.
+For "partial" and "no" the quote must be the status note that says what is not built.
+
+Answer with JSON alone, no other text, in this shape:
+{"built": "yes|partial|no|unclear", "quote": "…", "rationale": "…"}

@@ -8404,6 +8404,7 @@ name = "spec-graph-engine"
 version = "0.1.0"
 dependencies = [
  "fancy-regex 0.19.2",
+ "futures-util",
  "serde",
  "serde_json",
  "sha1 0.10.7",

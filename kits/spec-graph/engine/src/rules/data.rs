@@ -32,7 +32,7 @@ pub(super) fn run(
     }
 }
 
-fn finding(
+pub(crate) fn finding(
     rule: &Rule,
     project: &str,
     subject: &str,
@@ -114,7 +114,7 @@ fn program(
 /// The fields a `where` reads: a node's own, and over an edge that edge's too.
 type Seen = Payload;
 
-fn coverage(g: &Ground<'_>, rule: &Rule, project: &str) -> Vec<Finding> {
+pub(crate) fn coverage(g: &Ground<'_>, rule: &Rule, project: &str) -> Vec<Finding> {
     let nothing = json!({});
     let selector = rule.get("selector").unwrap_or(&nothing);
     let part = |name: &str| selector.get(name).filter(|v| !v.is_null());
@@ -203,7 +203,7 @@ fn shown_at(path: &str, s: &Seen) -> Location {
     }
 }
 
-fn seen(g: &Ground<'_>, key: &str, edge: Option<&Payload>) -> Seen {
+pub(crate) fn seen(g: &Ground<'_>, key: &str, edge: Option<&Payload>) -> Seen {
     let node = g.view.nodes.get(key);
     let mut out = node.map(|n| n.payload.clone()).unwrap_or_default();
     let name = node.map(|n| n.name.as_deref().unwrap_or(key));
@@ -331,7 +331,7 @@ fn compared(have: &Value, op: &str, than: &Value) -> bool {
     }
 }
 
-fn matches(p: &Seen, says: Option<&Value>) -> bool {
+pub(crate) fn matches(p: &Seen, says: Option<&Value>) -> bool {
     let says = says.and_then(Value::as_object);
     says.into_iter().flatten().all(|(field, wanted)| {
         let have = p.get(field).unwrap_or(&Value::Null);

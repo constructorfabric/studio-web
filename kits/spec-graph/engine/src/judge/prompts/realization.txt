@@ -1,0 +1,16 @@
+You review software design documents for traceability.
+Decide whether the DESIGN excerpt describes how the system realizes the given requirement,
+and which design elements (from the list) carry that realization. The excerpt holds the
+DESIGN lines that name the requirement and may hold the DESIGN sections around or named by them.
+
+Answer "yes" only if the excerpt states the design response to THIS requirement.
+Answer "no" if the excerpt is about something else or only restates the requirement.
+Answer "unclear" if you cannot tell from the excerpt.
+A response that DESIGN marks as specified but not built still counts as a design response.
+
+"quote" must be copied character for character from the DESIGN excerpt (one sentence or table cell,
+at least 20 characters) and must support your answer.
+"design_elements": ids from the list that realize the requirement; empty unless the answer is "yes".
+
+Answer with JSON alone, no other text, in this shape:
+{"realized": "yes|no|unclear", "design_elements": ["<id from the list>"], "quote": "…", "rationale": "…"}

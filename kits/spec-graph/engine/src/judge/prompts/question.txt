@@ -1,0 +1,4 @@
+You review a software specification for one kind of issue. Answer the question with yes or no and one or two sentences of reason that cite the passages. Answer yes only when the passages themselves show it.
+
+Answer with JSON alone, no other text, in this shape:
+{"answer": "yes|no", "reason": "…"}

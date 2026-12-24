@@ -33,6 +33,20 @@ pub enum Scope {
     Documents { project: String, folder: String },
 }
 
+impl Scope {
+    #[must_use]
+    pub fn places(&self) -> Vec<Place> {
+        match self {
+            Self::Gears(folders) => folders.iter().map(|f| Place::gear(f)).collect(),
+            Self::Documents { project, folder } => vec![Place {
+                name: project.clone(),
+                folder: String::new(),
+                documents: folder.clone(),
+            }],
+        }
+    }
+}
+
 /// What a project keeps in Studio on top of what its repository says.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Settings<'a> {
@@ -73,6 +87,8 @@ pub struct Comparison {
     pub new: Vec<Finding>,
     pub gone: Vec<Finding>,
     pub head: Check,
+    /// The graph before the change.
+    pub base: GraphView,
 }
 
 /// Checks a repository with the rules that need no model.
@@ -105,7 +121,12 @@ pub fn compare(
     let (new, gone) = delta(&before.findings, &head.findings);
     let own = |found: Vec<&Finding>| found.into_iter().cloned().collect();
     let (new, gone) = (own(new), own(gone));
-    Ok(Comparison { new, gone, head })
+    Ok(Comparison {
+        new,
+        gone,
+        head,
+        base: before.graph,
+    })
 }
 
 fn in_force(
@@ -178,16 +199,10 @@ impl Parts {
         scope: &Scope,
         settings: Settings<'_>,
     ) -> Result<Self, ProjectError> {
-        let (places, root): (Vec<Place>, _) = match scope {
-            Scope::Gears(folders) => (folders.iter().map(|f| Place::gear(f)).collect(), None),
-            Scope::Documents { project, folder } => {
-                let place = Place {
-                    name: project.clone(),
-                    folder: String::new(),
-                    documents: folder.clone(),
-                };
-                (vec![place], Some(folder.as_str()))
-            }
+        let places = scope.places();
+        let root = match scope {
+            Scope::Gears(_) => None,
+            Scope::Documents { folder, .. } => Some(folder.as_str()),
         };
         let config = read(repository, CONFIG)?;
         let (profile, problems) = Profile::resolve(config.as_deref(), root, settings.profile);
@@ -253,7 +268,7 @@ fn check_with(
 }
 
 /// A file's text; `None` when there is no such file.
-pub(super) fn read(
+pub(crate) fn read(
     repository: &dyn Repository,
     path: &str,
 ) -> Result<Option<String>, ProjectError> {
