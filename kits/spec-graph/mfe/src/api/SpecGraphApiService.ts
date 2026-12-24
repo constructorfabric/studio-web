@@ -1,6 +1,5 @@
 /**
- * What the Spec graph kit calls: studio-spec-graph, the gear in front of the
- * spec-graph service. Every route takes `?project_id=`.
+ * What the Spec graph kit calls: its gear, studio-spec-graph. Every route takes `?project_id=`.
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
@@ -79,7 +78,7 @@ export class SpecGraphApiService extends BaseApiService {
   review(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<
       { review: Review | null; run: Run | null },
-      { base: string; head: string; model: boolean }
+      { base: string; head: string; model: boolean; key?: string }
     >('POST', `${BASE}/reviews?${q({ project_id: projectId })}`);
   }
 
@@ -97,7 +96,7 @@ export class SpecGraphApiService extends BaseApiService {
   startRun(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<
       { run: Run },
-      { job: 'index' | 'prepare' | 'contradictions' | 'realization'; params?: Record<string, unknown> }
+      { job: 'index' | 'prepare' | 'contradictions' | 'realization'; params?: Record<string, unknown>; key?: string }
     >('POST', `${BASE}/runs?${q({ project_id: projectId })}`);
   }
 
@@ -171,7 +170,7 @@ export class SpecGraphApiService extends BaseApiService {
     ({ projectId }) => `${BASE}/calibration?${q({ project_id: projectId })}`
   );
 
-  /** Keep the project's rule overrides in the service (an empty list clears them). */
+  /** Keep the project's rule overrides (an empty list clears them). */
   setRules(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<{ answer: unknown }, { rules: RuleOverride[] }>(
       'PUT',
@@ -179,12 +178,12 @@ export class SpecGraphApiService extends BaseApiService {
     );
   }
 
-  /** The project's profile in force, where each key came from, and the overrides the service keeps. */
+  /** The project's profile in force, where each key came from, and the overrides kept. */
   readonly profile = this.protocol(RestEndpointProtocol).queryWith<{ answer: ProfileView }, { projectId: string }>(
     ({ projectId }) => `${BASE}/profile?${q({ project_id: projectId })}`
   );
 
-  /** Keep the project's profile overrides in the service (an empty object clears them). */
+  /** Keep the project's profile overrides (an empty object clears them). */
   setProfile(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<{ answer: unknown }, { overrides: Record<string, unknown> }>(
       'PUT',

@@ -104,7 +104,7 @@ pub struct Proposal {
 }
 
 impl Proposal {
-    /// The scope as the spec-graph service takes it.
+    /// The scope as the project's settings hold it.
     pub fn scope(&self) -> String {
         format!("--docs-root {} --name {} .", self.docs_root, self.name)
     }

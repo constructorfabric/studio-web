@@ -23,6 +23,18 @@ describe('runLine', () => {
 });
 
 describe('GraphStatus', () => {
+  it('says when contradictions were paired by names alone', async () => {
+    const done = { id: 'r8', job: 'contradictions', state: 'succeeded', error: null, revision: 'abcdef1234567890',
+                   result: { confirmed: 2, judged: 9, embeddings: false }, progress: null };
+    Object.assign(service, {
+      runs: ({ job }: { job: string }) => ({
+        fetch: () => Promise.resolve({ items: job === 'contradictions' ? [done] : [], total: 0 }),
+      }),
+    });
+    render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} t={t} />);
+    expect(await screen.findByText(/status_by_names/)).toBeTruthy();
+  });
+
   it('cancels a run going on', async () => {
     const cancel = vi.fn((..._a: unknown[]) => Promise.resolve({ run: { id: 'r1', state: 'cancelled' } }));
     const running = { id: 'r1', job: 'index', state: 'running', error: null, result: null, progress: { stage: 'facts', done: 3, total: 9 } };
@@ -45,14 +57,15 @@ describe('GraphStatus', () => {
       }),
       startRun: () => ({ fetch: start }),
     });
-    render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} t={t} />);
+    render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} modelKey="k1" t={t} />);
     expect(await screen.findByText('status_realized')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('build_realization'));
     fireEvent.click(screen.getByText('status_rebuild'));
     await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
     expect(start.mock.calls.map((c) => c[0])).toEqual([
-      { job: 'index', params: { facts: false, findings: true, then_model: true } },
-      { job: 'realization', params: {} },
+      // the structure asks no model, so it names no key
+      { job: 'index', params: { facts: false } },
+      { job: 'realization', params: {}, key: 'k1' },
     ]);
   });
 

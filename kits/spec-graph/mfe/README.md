@@ -2,7 +2,7 @@
 
 Project › Spec graph, the Spec graph kit's screen (`kits/spec-graph/kit.json`).
 
-The project's spec findings from the spec-graph service through `studio-spec-graph`:
+The project's spec findings, from the kit's gear `studio-spec-graph`:
 
 - **Now**: `POST /cf/studio-spec-graph/v1/checks`, every deterministic finding at the project's branch;
 - **Stored**: `GET /cf/studio-spec-graph/v1/findings`, what the project's runs stored in its graph (contradictions confirmed by the judges, with both passages).

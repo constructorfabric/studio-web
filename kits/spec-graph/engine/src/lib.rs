@@ -1,4 +1,4 @@
-//! The Spec graph kit's engine, ported from the Python service step by step.
+//! The Spec graph kit's engine.
 //!
 //! What is here:
 //! - [`profile`]: how one repository writes its specifications;
@@ -14,7 +14,7 @@
 //! - [`storage`]: what the engine asks of that storage;
 //! - [`explore`], [`stored`]: what the screens read from it.
 //!
-//! Each part is held to the Python service's recorded answers (`golden/`).
+//! Each part is held to recorded answers (`golden/`, made with the Python engine this one replaces).
 
 pub mod datalog;
 pub mod explore;

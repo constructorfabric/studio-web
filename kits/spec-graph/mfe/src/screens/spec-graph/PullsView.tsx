@@ -1,13 +1,13 @@
 /**
  * Project › Spec graph › Pull requests: review an open pull request as the
- * spec-graph service's CI does. The deterministic review answers in seconds;
- * with the model it is a run on the service (minutes, model cost) that this
+ * spec graph's CI does. The deterministic review answers in seconds;
+ * with the model it is a run on the person's key (minutes, model cost) that this
  * view follows to its end. Either way the answer is the findings the pull
  * request brings and the threads CI would post on its head, shown here: Studio
  * does not post them on the pull request yet.
  *
  * Each pull request's latest review (deterministic, or with the model) is read
- * back from the service, so a reload shows it again; a review with the model
+ * back from the gear, so a reload shows it again; a review with the model
  * still going is picked up and followed, its stage and count shown as it goes.
  *
  * Only the pull requests of the repository the graph reads are listed: a review
@@ -60,13 +60,15 @@ export const PullsView: React.FC<{
   /** The repository the graph reads (`owner/name`), as `GET …/project` names it. */
   repository: string | null;
   defaultBase: string;
+  /** The key a review with the model asks on; the person's first when absent. */
+  modelKey?: string;
   t: Text;
-}> = ({ projectId, repository, defaultBase, t }) => {
+}> = ({ projectId, repository, defaultBase, modelKey, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [pulls, setPulls] = useState<OpenPullRequest[] | null>(null);
   const [base, setBase] = useState(defaultBase);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [review, setReview] = useState<{ pull: OpenPullRequest; review: Review; cost?: number } | null>(null);
+  const [review, setReview] = useState<{ pull: OpenPullRequest; review: Review } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The open pull requests are the Git kit's (studio-artifact-ingest): without it there are none to review.
   const [absent, setAbsent] = useState<KitAbsence | null>(null);
@@ -116,7 +118,7 @@ export const PullsView: React.FC<{
     };
   }, [api, projectId]);
 
-  // Leaving the view stops following a run here; the review itself goes on in the service.
+  // Leaving the view stops following a run here; the review itself goes on.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -148,7 +150,7 @@ export const PullsView: React.FC<{
     if (run.state !== 'succeeded' || !run.result) {
       setError(run.error ?? t('review_failed', { state: run.state }));
     } else {
-      setReview({ pull, review: run.result as Review, cost: run.result.stats?.model_cost_usd });
+      setReview({ pull, review: run.result as Review });
     }
   };
 
@@ -194,7 +196,12 @@ export const PullsView: React.FC<{
     setReview(null);
     setError(null);
     try {
-      const answer = await api.review(projectId).fetch({ base: base.trim(), head: pull.source_branch, model });
+      const answer = await api.review(projectId).fetch({
+        base: base.trim(),
+        head: pull.source_branch,
+        model,
+        ...(model && modelKey ? { key: modelKey } : {}),
+      });
       if (answer.review) {
         setReview({ pull, review: answer.review });
         const head = pull.source_branch;
@@ -216,7 +223,7 @@ export const PullsView: React.FC<{
   const showLast = (pull: OpenPullRequest, r: ReviewRecord) => {
     if (r.kind === 'review' && r.result) setReview({ pull, review: r.result });
     else if (r.run?.state === 'succeeded' && r.run.result)
-      setReview({ pull, review: r.run.result as Review, cost: r.run.result.stats?.model_cost_usd });
+      setReview({ pull, review: r.run.result as Review });
     else if (r.run && !ended(r.run)) {
       // still going: follow it again, from an effect (one follower: not while one goes on)
       if (!pending && !again) setAgain({ pull, run: r.run });
@@ -312,17 +319,12 @@ export const PullsView: React.FC<{
           </div>
         ))}
       </div>
-      {review && <ReviewCard pull={review.pull} review={review.review} cost={review.cost} t={t} />}
+      {review && <ReviewCard pull={review.pull} review={review.review} t={t} />}
     </>
   );
 };
 
-const ReviewCard: React.FC<{ pull: OpenPullRequest; review: Review; cost?: number; t: Text }> = ({
-  pull,
-  review,
-  cost,
-  t,
-}) => (
+const ReviewCard: React.FC<{ pull: OpenPullRequest; review: Review; t: Text }> = ({ pull, review, t }) => (
   <Card className={styles.document}>
     <CardHeader>
       <CardTitle>
@@ -342,7 +344,6 @@ const ReviewCard: React.FC<{ pull: OpenPullRequest; review: Review; cost?: numbe
             {t(review.dismissed === 1 ? 'dismissed_one' : 'dismissed_many', { count: review.dismissed })}
           </Badge>
         )}
-        {cost != null && <Badge variant="outline">{t('cost', { usd: cost.toFixed(3) })}</Badge>}
       </div>
       <p className={styles.muted}>{t('review_hint')}</p>
       {review.count === 0 && <p className={styles.muted}>{t('review_clean')}</p>}

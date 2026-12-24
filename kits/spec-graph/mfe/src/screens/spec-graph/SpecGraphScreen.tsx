@@ -1,6 +1,6 @@
 /**
  * Project › Spec graph, the Spec graph kit's screen: the project's spec
- * findings from the spec-graph service (studio-spec-graph), by document.
+ * findings from the kit's gear (studio-spec-graph), by document.
  *
  * Two readings of one project:
  * - **Now**: the deterministic rules at the project's branch (a check, seconds);
@@ -19,6 +19,12 @@ import {
   FRONTX_SHARED_PROPERTY_THEME,
 } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
+import {
+  ModelKeyPicker,
+  keyToSend,
+  openProfileModelKeys,
+  useModelKeys,
+} from '@constructor-studio/assistant-shared';
 import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, refusalText, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { Decision, DocumentFindings, Finding, Ontology, SpecGraphCheck, SpecGraphProject, Verdict } from '../../api/types';
@@ -91,13 +97,20 @@ export const SpecGraphScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }
         <p className={styles.muted}>{t('no_project')}</p>
       ) : (
         // Keyed by the project: another project is another read, from nothing.
-        <ProjectSpecGraph key={projectId} projectId={projectId} t={t} />
+        <ProjectSpecGraph key={projectId} projectId={projectId} bridge={bridge} t={t} />
       )}
     </div>
   );
 };
 
-const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId, t }) => {
+const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t: Text }> = ({ projectId, bridge, t }) => {
+  // The key the runs with a model ask on: the person's first unless they choose another.
+  const keys = useModelKeys();
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const modelKey = keys ? keyToSend(keys, chosenKey) : undefined;
+  const keyPicker = (
+    <ModelKeyPicker keys={keys} value={chosenKey} onChange={setChosenKey} onAddKey={() => openProfileModelKeys(bridge)} />
+  );
   const api = apiRegistry.getService(SpecGraphApiService);
   const [setup, setSetup] = useState<SpecGraphProject | null>(null);
   const [chosen, choose] = useState<View>('now');
@@ -227,6 +240,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   if (!setup.registered) {
     return (
       <SetupForm
+        modelKey={modelKey}
+        keyPicker={keyPicker}
         projectId={projectId}
         t={t}
         proposed={setup.proposed_scope}
@@ -240,6 +255,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   if (editing) {
     return (
       <SetupForm
+        modelKey={modelKey}
+        keyPicker={keyPicker}
         projectId={projectId}
         scope={setup.project?.scope}
         t={t}
@@ -339,7 +356,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
         </div>
       </header>
       {buildError && <p className={styles.error}>{buildError}</p>}
-      <GraphStatus projectId={projectId} nodes={nodes} onChanged={graphChanged} t={t} />
+      <GraphStatus projectId={projectId} nodes={nodes} onChanged={graphChanged} modelKey={modelKey} t={t} />
+      {keyPicker}
       {/* the graph view says what each of its modes shows */}
       {view !== 'graph' && (
         <p className={styles.muted}>
@@ -361,6 +379,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           projectId={projectId}
           repository={setup.repository ?? null}
           defaultBase={setup.project?.repository?.ref ?? 'main'}
+          modelKey={modelKey}
           t={t}
         />
       )}
@@ -486,13 +505,16 @@ const SetupForm: React.FC<{
   projectId: string;
   /** A registered project's scope: the form edits it (Settings); absent: a first set-up. */
   scope?: string;
+  /** The key a build with a model asks on, and its choice. */
+  modelKey?: string;
+  keyPicker: React.ReactNode;
   t: Text;
   /** A first set-up: the scope the repository's CyPilot registry proposes, else the backend's default. */
   proposed?: string;
   /** The setup is saved; `buildError` when the build asked with it did not start. */
   onDone: (p: SpecGraphProject, buildError?: string) => void;
   onCancel?: () => void;
-}> = ({ projectId, scope, t, proposed, onDone, onCancel }) => {
+}> = ({ projectId, scope, modelKey, keyPicker, t, proposed, onDone, onCancel }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const editing = scope !== undefined;
   const offered = !editing && !!proposed?.trim() ? proposed.trim() : undefined;
@@ -531,7 +553,7 @@ const SetupForm: React.FC<{
       const done = await api.setup(projectId).fetch({ scope: scopeOf(docs) });
       // the setup holds whatever the build does: a build that did not start is said beside the bar
       let buildError: string | undefined;
-      if (buildNow) await startBuild(api, projectId, build).catch((err: unknown) => (buildError = message(err)));
+      if (buildNow) await startBuild(api, projectId, build, modelKey).catch((err: unknown) => (buildError = message(err)));
       onDone(done, buildError);
     } catch (err) {
       setError(message(err));
@@ -621,6 +643,7 @@ const SetupForm: React.FC<{
               {t('setup_build')}
             </label>
             {buildNow && <BuildChoice value={build} onChange={setBuild} t={t} />}
+            {buildNow && (build.facts || build.contradictions || build.realization) && keyPicker}
           </div>
           <div className={styles.rowActions}>
             <Button type="submit" disabled={busy || !!why}>

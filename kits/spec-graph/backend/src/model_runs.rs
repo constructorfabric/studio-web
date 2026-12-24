@@ -184,8 +184,7 @@ async fn work(
             graph,
             params: asked.params,
         };
-        let done = runtime.block_on(work.run(job, &asking));
-        done
+        runtime.block_on(work.run(job, &asking))
     });
     let result = done.await.map_err(anyhow::Error::from)??;
     st.keep_trace(asked.project, &result).await;

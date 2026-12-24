@@ -5,10 +5,10 @@
  * structure and every deterministic finding, no model; optionally the facts a
  * model extracts, and then a contradictions run over the whole corpus, whose
  * confirmed conflicts are stored as findings; optionally a realization run, where a model checks
- * the requirements DESIGN answers only in words or names without a design element, service 0.1.10+)
+ * the requirements DESIGN answers only in words or names without a design element)
  * and **Prepare model reviews** (the facts and
  * embeddings every review with the model reads, made once ahead of the first,
- * so a review then takes a minute rather than a quarter of an hour). A run
+ * so a review then asks only about what its change touched). A run
  * started elsewhere, or before a reload, is picked up and followed.
  */
 
@@ -36,23 +36,24 @@ export interface BuildOptions {
   realization?: boolean;
 }
 
-/** What one judged pair cost on insight (87 pairs, $0.64), and about how long. */
-export const PAIR_USD = 0.0075;
-export const PAIR_SECONDS = 2.6;
 export const DEFAULT_CAP = 60;
 
 /**
  * Start Build graph: an index run (the structure and the deterministic findings; with `facts`, the
  * model's facts too), then, with `contradictions`, a contradictions run, which reads those facts.
- * The jobs with a model run in a service of their own, one of a project at a time: `then_model` has
- * the index run there too, so that the next waits for it.
+ * A project's runs go one after another, in the order asked for. `key`: what the model is asked on.
  */
-export async function startBuild(api: SpecGraphApiService, projectId: string, o: BuildOptions): Promise<void> {
+export async function startBuild(
+  api: SpecGraphApiService,
+  projectId: string,
+  o: BuildOptions,
+  key?: string,
+): Promise<void> {
+  const on = key ? { key } : {};
   const facts = o.facts || o.contradictions;
-  const params = { facts, findings: true, ...(o.realization && !facts ? { then_model: true } : {}) };
-  await api.startRun(projectId).fetch({ job: 'index', params });
-  if (o.contradictions) await api.startRun(projectId).fetch({ job: 'contradictions', params: { cap: o.cap } });
-  if (o.realization) await api.startRun(projectId).fetch({ job: 'realization', params: {} });
+  await api.startRun(projectId).fetch({ job: 'index', params: { facts }, ...(facts ? on : {}) });
+  if (o.contradictions) await api.startRun(projectId).fetch({ job: 'contradictions', params: { cap: o.cap }, ...on });
+  if (o.realization) await api.startRun(projectId).fetch({ job: 'realization', params: {}, ...on });
 }
 
 const message = (e: unknown) => refusalText(e) ?? (e instanceof Error ? e.message : String(e));
@@ -73,8 +74,10 @@ export const GraphStatus: React.FC<{
   nodes: number | null;
   /** A run of this bar ended: read the graph again. */
   onChanged: () => void;
+  /** The key the runs with a model ask on; the person's first when absent. */
+  modelKey?: string;
   t: Text;
-}> = ({ projectId, nodes, onChanged, t }) => {
+}> = ({ projectId, nodes, onChanged, modelKey, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [runs, setRuns] = useState<Record<Job, Run[]>>({ index: [], prepare: [], contradictions: [], realization: [] });
   const [build, setBuild] = useState<BuildOptions>({ facts: false, contradictions: false, cap: DEFAULT_CAP });
@@ -152,8 +155,8 @@ export const GraphStatus: React.FC<{
   const start = async (job: 'index' | 'prepare') => {
     setError(null);
     try {
-      if (job === 'index') await startBuild(api, projectId, build);
-      else await api.startRun(projectId).fetch({ job });
+      if (job === 'index') await startBuild(api, projectId, build, modelKey);
+      else await api.startRun(projectId).fetch({ job, ...(modelKey ? { key: modelKey } : {}) });
     } catch (e) {
       setError(message(e));
     } finally {
@@ -206,6 +209,7 @@ export const GraphStatus: React.FC<{
       {!judging && judged && (
         <span className={styles.muted}>
           {t('status_judged', { count: judged.result?.confirmed ?? 0, revision: (judged.revision ?? '').slice(0, 12) })}
+          {judged.result?.embeddings === false && ` ${t('status_by_names')}`}
         </span>
       )}
       {judgeFailed && !judging && (
@@ -252,7 +256,7 @@ export const GraphStatus: React.FC<{
   );
 };
 
-/** The model's parts of Build graph: off by default, each with its cost said. */
+/** The model's parts of Build graph: off by default. */
 export const BuildChoice: React.FC<{ value: BuildOptions; onChange: (v: BuildOptions) => void; t: Text }> = ({
   value,
   onChange,
@@ -299,12 +303,7 @@ export const BuildChoice: React.FC<{ value: BuildOptions; onChange: (v: BuildOpt
             onChange({ ...value, cap: Math.max(5, Math.min(500, Number(e.target.value) || DEFAULT_CAP)) })
           }
         />
-        <span className={styles.muted}>
-          {t('build_cost', {
-            usd: (value.cap * PAIR_USD).toFixed(2),
-            minutes: Math.max(1, Math.round((value.cap * PAIR_SECONDS) / 60)),
-          })}
-        </span>
+        <span className={styles.muted}>{t('build_pairs')}</span>
       </label>
     )}
   </>

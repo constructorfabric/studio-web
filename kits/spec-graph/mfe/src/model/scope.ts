@@ -1,7 +1,7 @@
 /**
  * Which documents a project's graph reads, as the setup form asks for them, and
- * the service's scope string they become (issue: the form used to take the
- * service's command-line flags as they are).
+ * the scope string they become (issue: the form used to take the
+ * engine's flags as they are).
  *
  * Two layouts:
  * - **docs**: one documentation tree, every Markdown file under one directory,
@@ -9,8 +9,8 @@
  * - **gears**: a repository laid out by gears, each with its own `docs/`
  *   (`gears/a gears/b`); each gear's directory names its documents.
  *
- * And how the project traces requirements to design (`--trace`, service 0.1.9+): `auto` lets the
- * service read it from the repository; `strict` (by CPT id), `mixed` (ids, labels, prose: the
+ * And how the project traces requirements to design (`--trace`): `auto` lets the
+ * engine read it from the repository; `strict` (by CPT id), `mixed` (ids, labels, prose: the
  * trace rules are advice) or `none` (no CPT: the graph and the rules leave the CPT layer out).
  */
 
@@ -32,7 +32,7 @@ export interface Documents {
 
 const clean = (s: string) => s.trim().replace(/^\.?\/+|\/+$/g, '');
 
-/** A label the service accepts: letters, digits, `.`, `_`, `-`. */
+/** A label the gear accepts: letters, digits, `.`, `_`, `-`. */
 export const labelOf = (s: string) =>
   s
     .trim()
@@ -60,7 +60,7 @@ export function invalid(d: Documents): string | null {
   return null;
 }
 
-/** The scope string the service reads (`specq`'s arguments). */
+/** The scope string the gear reads. */
 export function scopeOf(d: Documents): string {
   const trace = d.trace && d.trace !== 'auto' ? `--trace ${d.trace} ` : '';
   if (d.layout === 'gears') return trace + gearList(d.gears).join(' ');

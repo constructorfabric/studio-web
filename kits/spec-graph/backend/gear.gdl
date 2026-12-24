@@ -8,7 +8,7 @@
 gear(
     maturity = "preview",
     name = "Studio Spec Graph",
-    description = "A project's documents as a typed graph, checked by deterministic rules in process and judged by models through the external spec-graph service.",
+    description = "A project's documents as a typed graph, checked by deterministic rules and judged by models on a person's key.",
     category = "core-functionality",
     visibility = "internal",
     package = cargo(

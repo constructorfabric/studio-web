@@ -35,7 +35,7 @@ export interface RuleRow {
   precision: number | null;
   lower: number | null;
   mayBlock: boolean;
-  /** The project lowered it (an override kept by the service). */
+  /** The project lowered it (an override kept for the project). */
   overridden: boolean;
   /** Where the labels say the gate is wrong. */
   suggest: { gate: 'block' | 'advise'; why: string } | null;
