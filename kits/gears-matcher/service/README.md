@@ -20,8 +20,8 @@ It is Python, unlike `studio-backend` beside it, and ships as its own image.
   (`schemas/service/matcher-service.openapi.yaml`).
 - `tests/` — the copied core's tests, and `test_run.py` for the library entry point, on a fake model.
 
-Decision: [ADR-0076](../docs/adr/0076-the-gears-matcher-runs-as-a-python-service-beside-the-backend.md);
-design: [studio-gears-matcher](../docs/design/studio-gears-matcher.md).
+Decision: [ADR-0076](../../../docs/adr/0076-the-gears-matcher-runs-as-a-python-service-beside-the-backend.md);
+design: [studio-gears-matcher](../../../docs/design/studio-gears-matcher.md).
 
 ## Run the service
 
@@ -129,7 +129,7 @@ docker run --rm -p 8080:8080 \
 ```
 
 The image needs a `gears-rust` checkout and a writable reply cache; `/readyz` says 503 until the cache can
-be written. In a cluster it is a Helm release of its own (`deploy/helm/gears-matcher/`), which clones the
+be written. In a cluster it is a Helm release of its own (`kits/gears-matcher/chart/`), which clones the
 catalogue onto its claim and mounts the config file from one Secret; see `deploy/README.md`. A mounted checkout owned by another user needs
 `-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*'` (git refuses it
 otherwise), which a checkout cloned by the Pod itself does not.

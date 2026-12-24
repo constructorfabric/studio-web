@@ -80,11 +80,10 @@ The full architecture — gears, storage, interfaces — is in the
 ```
 studio-web/
 ├── studio-backend/             Rust backend: the Gears host, its config and the core gears (`src/`)
-├── kits/                       Built-in kits: each a `kit.json`, its backend crate and, for most, portal screens (`mfe/`)
+├── kits/                       Built-in kits: each a `kit.json`, its backend crate and, for most, portal screens (`mfe/`); a kit's service and chart beside them (`service/`, `chart/`)
 ├── studio-frontend/            Portal: FrontX shell, kits and microfrontends, e2e tests
 ├── theia/                      IDE: browser session image, desktop app, Studio extensions
 ├── ide-bridge/                 The IDE bridge protocol (`protocol.json`) the backend, portal and IDEs test against
-├── gears-matcher/              Python service: which Gears cover a specification's requirements
 ├── keycloak/                   Keycloak image, "studio" realm, GitHub SSO
 ├── docker/keycloak/            Local TLS certificates for Compose
 ├── docker/session-base/        Base image every IDE session image builds on

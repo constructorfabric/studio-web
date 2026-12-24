@@ -842,7 +842,7 @@ researchEmulator:
 
 # The spec-graph service, the Spec graph kit's engine, run IN THIS RELEASE
 # (opt-in; templates/spec-graph). The same service as the standalone chart
-# deploy/helm/spec-graph, for an installation that wants one release (the
+# kits/spec-graph/chart, for an installation that wants one release (the
 # Glasshouse demo). On, it sets the backend's backend.specGraph.url, gitUrl
 # and serviceSubject to itself unless they are set, and reads the backend's key
 # from its own Secret. Called by the backend only (no ingress).

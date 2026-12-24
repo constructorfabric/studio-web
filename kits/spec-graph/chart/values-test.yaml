@@ -1,7 +1,7 @@
 # Test (namespace studio-test), beside Studio's release `studio`:
 #
-#   helm upgrade --install spec-graph deploy/helm/spec-graph -n studio-test \
-#     -f deploy/helm/spec-graph/values-test.yaml
+#   helm upgrade --install spec-graph kits/spec-graph/chart -n studio-test \
+#     -f kits/spec-graph/chart/values-test.yaml
 #
 # Before it: the Secret `studio-spec-graph` (values.yaml) and the Keycloak client `spec-graph`.
 image:

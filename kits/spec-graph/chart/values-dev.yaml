@@ -1,7 +1,7 @@
 # Dev (namespace studio-dev), beside Studio's release `studio`:
 #
-#   helm upgrade --install spec-graph deploy/helm/spec-graph -n studio-dev \
-#     -f deploy/helm/spec-graph/values-dev.yaml
+#   helm upgrade --install spec-graph kits/spec-graph/chart -n studio-dev \
+#     -f kits/spec-graph/chart/values-dev.yaml
 #
 # Before it: the Secret `studio-spec-graph` (values.yaml) and the Keycloak client `spec-graph`.
 image:

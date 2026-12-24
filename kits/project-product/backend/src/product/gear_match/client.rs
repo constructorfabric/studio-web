@@ -1,5 +1,5 @@
 //! The gears-matcher service's API, as this gear calls it
-//! (`gears-matcher/schemas/service/matcher-service.openapi.yaml`).
+//! (`kits/gears-matcher/service/schemas/service/matcher-service.openapi.yaml`).
 //!
 //! Seven calls: `GET /v1/info`, `POST /v1/runs` (with an `Idempotency-Key`),
 //! `GET /v1/runs/{id}`, `GET /v1/runs/{id}/report`,

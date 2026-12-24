@@ -152,7 +152,7 @@ done, **P2** can wait.
 
   After the stand check. By hand, as in deploy-without-GitHub: build the image
   from fork main, push to `ghcr.io/andrejk666/studio-web/gears-matcher`,
-  `helm upgrade gears-matcher deploy/helm/gears-matcher` with the `ghcr-pull`
+  `helm upgrade gears-matcher kits/gears-matcher/chart` with the `ghcr-pull`
   secret, and the LiteLLM key in the config Secret. Deploy backend and
   prototype from the same main together (the backend's settings proxy and the
   portal screen). `gears-matcher.yml` cannot publish to the fork's registry

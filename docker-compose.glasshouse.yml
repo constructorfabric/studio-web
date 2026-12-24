@@ -83,7 +83,7 @@ services:
       STUDIO_SPEC_GRAPH_GIT_URL: http://backend:8090/cf
       STUDIO_SPEC_GRAPH_SUBJECT: 00000000-0000-4000-8000-000005ec9a4f
 
-  # The Spec graph kit's engine (deploy/helm/spec-graph is the cluster's
+  # The Spec graph kit's engine (kits/spec-graph/chart is the cluster's
   # twin): a project's documents as a typed graph in graph-storage, which it
   # reaches through the backend's gateway as its own Keycloak client. Only the
   # backend calls it; no port on the host.

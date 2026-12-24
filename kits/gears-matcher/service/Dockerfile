@@ -1,6 +1,6 @@
 # The gears-matcher service (T9, ADR-0076): `gears-service` on port 8080.
 #
-# Build context is this folder:  docker build -t gears-matcher gears-matcher
+# Build context is this folder:  docker build -t gears-matcher kits/gears-matcher/service
 #
 # Two stages: the first installs the locked dependencies and the project into a virtualenv, the
 # second copies only that virtualenv. Python images are multi-arch, so this builds natively on

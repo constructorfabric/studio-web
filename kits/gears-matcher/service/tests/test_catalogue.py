@@ -544,7 +544,7 @@ def test_has_code_only_when_the_gear_gdl_declares_a_crate(tmp_path: Path) -> Non
 
 # --- full parse at the pinned SHAs (needs a gears-rust checkout; CI fetches one) ----------------
 
-REPO = Path(os.environ.get("GEARS_RUST_REPO", Path(__file__).parents[2] / "gears-rust"))
+REPO = Path(os.environ.get("GEARS_RUST_REPO", Path(__file__).parents[4] / "gears-rust"))
 STUDIO_BACKEND = [  # `registered_gears.rs` in studio-web: the 16 gears Studio's backend links
     "api_gateway",
     "authn_resolver",

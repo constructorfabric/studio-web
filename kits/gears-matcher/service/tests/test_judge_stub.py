@@ -10,7 +10,7 @@ from gears_matcher.retrieval import gear_text
 from gears_matcher.spec import load_spec
 
 FIXTURES = Path(__file__).parent / "fixtures"
-REPO = Path(os.environ.get("GEARS_RUST_REPO", Path(__file__).parents[2] / "gears-rust"))
+REPO = Path(os.environ.get("GEARS_RUST_REPO", Path(__file__).parents[4] / "gears-rust"))
 
 
 def req(text: str, title: str = "Tasks") -> Requirement:
