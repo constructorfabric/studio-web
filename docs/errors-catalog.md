@@ -173,6 +173,9 @@ project share started, published, revoked or accepted
 | Category | Code | Where | When |
 | --- | --- | --- | --- |
 | `service_unavailable` (503) | `AUDIT_UNAVAILABLE` | `detail` starts with the code, then why | The audit did not keep the action's event within two seconds: no audit recorder (the audit kit is not running), its store is down, or it timed out. Nothing was changed: the action fails closed. Without the guarantee the action goes on and the event is logged and counted as not kept. |
+| `failed_precondition` (400) | `NOT_A_SIEM_CONNECTION` | precondition violation `type` | `POST /studio-audit/v1/exports` names a connection that is not the organization's own `siem-webhook` or `siem-syslog` connection (ADR-0092 D13). |
+| `already_exists` (409) | `EXPORT_EXISTS` | `detail` starts with the code | The organization already exports its audit to that connection; switch the existing export on instead. |
+| `failed_precondition` (400) | `ALERT_NOT_OPEN` | precondition violation `type` | `POST /studio-audit/v1/alerts/{alert_id}/resolve` on an alert already marked reviewed (ADR-0092 D18). |
 
 ### Context fields A new field in a
 `context` shape that a screen is expected to read lands in this file in the same

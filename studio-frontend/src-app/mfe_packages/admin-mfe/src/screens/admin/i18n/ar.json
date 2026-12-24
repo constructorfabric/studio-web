@@ -662,6 +662,8 @@
   "int_cat_compute": "الحوسبة",
   "int_cat_service": "خدمات التجميع",
   "int_blurb_service": "اربط خدمة تشغّل استراتيجية تجميع يعلنها kit المؤسسة.",
+  "int_cat_siem": "مراقبة الأمان (SIEM)",
+  "int_blurb_siem": "أرسل سجل تدقيق المؤسسة إلى نظام SIEM الخاص بها: عبر webhook بـ HTTPS أو syslog عبر TLS.",
   "int_field_assembly_service_strategy": "معرّف الاستراتيجية",
   "int_field_assembly_service_strategy_hint": "أدخل المعرّف من بيان kit بصيغة snake_case.",
   "dm_title": "نموذج المجال في Studio",

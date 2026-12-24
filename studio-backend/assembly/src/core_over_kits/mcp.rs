@@ -25,5 +25,8 @@ as you send it: nothing is read from your disk or your repository."
 #[test]
 fn every_inbox_source_has_its_own_kind() {
     let kinds: Vec<&str> = inbox_tool_sources().iter().map(|s| s.kind).collect();
-    assert_eq!(kinds, vec!["deploy", "review", "pull", "git-space", "run"]);
+    assert_eq!(
+        kinds,
+        vec!["deploy", "review", "pull", "alert", "git-space", "run"]
+    );
 }

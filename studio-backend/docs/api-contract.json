@@ -4,6 +4,20 @@
   "operations": [
     {
       "method": "DELETE",
+      "path": "/studio-audit/v1/exports/{export_id}",
+      "operation_id": "studio_audit.delete_export",
+      "tag": "StudioAudit",
+      "summary": "Stop sending the audit to a SIEM connection",
+      "authenticated": true,
+      "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-components-catalog/v1/field-schemas/{describes}",
       "operation_id": "studio_components_catalog.delete_field_schema",
       "tag": "StudioComponentsCatalog",
@@ -895,6 +909,87 @@
       "authenticated": true,
       "responses": [
         "AssemblyVersionsDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-audit/v1/alert-rules",
+      "operation_id": "studio_audit.get_alert_rules",
+      "tag": "StudioAudit",
+      "summary": "The rules the organization's audit is watched by",
+      "authenticated": true,
+      "responses": [
+        "AuditAlertRulesDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-audit/v1/alerts",
+      "operation_id": "studio_audit.list_alerts",
+      "tag": "StudioAudit",
+      "summary": "The alerts the audit's rules raised in the organization",
+      "authenticated": true,
+      "responses": [
+        "AuditAlertListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-audit/v1/export",
+      "operation_id": "studio_audit.export_events",
+      "tag": "StudioAudit",
+      "summary": "Read the organization's audit from a position in its chain",
+      "authenticated": true,
+      "responses": [
+        "AuditChainEventListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-audit/v1/exports",
+      "operation_id": "studio_audit.list_exports",
+      "tag": "StudioAudit",
+      "summary": "The organization's exports of its audit to its SIEM",
+      "authenticated": true,
+      "responses": [
+        "AuditExportListDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-audit/v1/inbox/alerts",
+      "operation_id": "studio_audit.list_inbox_alerts",
+      "tag": "StudioAudit",
+      "summary": "The open alerts waiting for the caller's review, for the Inbox",
+      "authenticated": true,
+      "responses": [
+        "AuditInboxAlertListDto"
       ],
       "errors": [
         "401",
@@ -6180,6 +6275,25 @@
     },
     {
       "method": "PATCH",
+      "path": "/studio-audit/v1/exports/{export_id}",
+      "operation_id": "studio_audit.patch_export",
+      "tag": "StudioAudit",
+      "summary": "Switch an export of the audit on or off",
+      "authenticated": true,
+      "request": "AuditExportPatchRequest",
+      "responses": [
+        "AuditExportDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PATCH",
       "path": "/studio-connector/v1/connections/{id}",
       "operation_id": "studio_connector.patch_connection",
       "tag": "StudioConnectors",
@@ -6426,6 +6540,44 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-audit/v1/alerts/{alert_id}/resolve",
+      "operation_id": "studio_audit.resolve_alert",
+      "tag": "StudioAudit",
+      "summary": "Mark an alert as reviewed",
+      "authenticated": true,
+      "request": "AuditAlertResolveRequest",
+      "responses": [
+        "AuditAlertDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-audit/v1/exports",
+      "operation_id": "studio_audit.create_export",
+      "tag": "StudioAudit",
+      "summary": "Send the organization's audit to one of its SIEM connections",
+      "authenticated": true,
+      "request": "AuditExportCreateRequest",
+      "responses": [
+        "AuditExportDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -10142,6 +10294,24 @@
       "summary": "Reverse proxy to a Kubernetes IDE session",
       "authenticated": false,
       "errors": []
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-audit/v1/alert-rules",
+      "operation_id": "studio_audit.update_alert_rules",
+      "tag": "StudioAudit",
+      "summary": "Set the rules the organization's audit is watched by",
+      "authenticated": true,
+      "request": "AuditAlertRulesRequest",
+      "responses": [
+        "AuditAlertRulesDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
     },
     {
       "method": "PUT",

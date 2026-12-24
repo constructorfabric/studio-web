@@ -611,6 +611,8 @@
   "int_cat_compute": "Вычисления",
   "int_cat_service": "Сервисы сборки",
   "int_blurb_service": "Подключите сервис, который запускает стратегию сборки из кита организации.",
+  "int_cat_siem": "Мониторинг безопасности (SIEM)",
+  "int_blurb_siem": "Отправляйте аудит организации в её SIEM: через HTTPS-вебхук или syslog по TLS.",
   "int_field_assembly_service_strategy": "ID стратегии",
   "int_field_assembly_service_strategy_hint": "Введите ID из манифеста кита в формате snake_case.",
   "dm_title": "Доменная модель Studio",
