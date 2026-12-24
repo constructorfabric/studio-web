@@ -5231,7 +5231,7 @@
       "path": "/studio-spec-graph/v1/project",
       "operation_id": "studio_spec_graph.get_project",
       "tag": "StudioSpecGraph",
-      "summary": "Whether a project is set up for the spec graph, and the models' service",
+      "summary": "Whether a project is set up for the spec graph",
       "authenticated": true,
       "responses": [
         "SpecGraphProjectDto"

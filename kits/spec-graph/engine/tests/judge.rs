@@ -496,6 +496,49 @@ fn a_review_asks_about_what_the_change_brings() {
 }
 
 #[test]
+fn an_old_disagreement_on_a_line_does_not_hide_the_changes_own() {
+    let line = |size: u32, days: u32| {
+        format!("# D\n## S\nA page holds at most {size} items. Orders are kept {days} days.\n")
+    };
+    let prd = line(200, 30);
+    let (old, new) = (line(500, 30), line(500, 90));
+    let base = files(&[("docs/PRD.md", &prd), ("docs/DESIGN.md", &old)]);
+    let head = files(&[("docs/PRD.md", &prd), ("docs/DESIGN.md", &new)]);
+    let scope = documents();
+    let compared = compare(&base, &head, &scope, Settings::default()).unwrap();
+    let lines = BTreeMap::from([("docs/DESIGN.md".to_owned(), [3].into())]);
+    let m = Scripted::new(|q| {
+        (job(q) == Job::Extract).then(|| {
+            let shown = q
+                .prompt
+                .lines()
+                .find_map(|l| l.split_once("3| "))
+                .unwrap()
+                .1;
+            let (size, days) = shown.split_once(". ").unwrap();
+            let number = |s: &str| {
+                s.split(' ')
+                    .find(|w| w.parse::<u32>().is_ok())
+                    .unwrap()
+                    .to_owned()
+            };
+            let mut kept = fact(&number(days), 3, days);
+            kept["subject"] = json!("Order");
+            kept["aspect"] = json!("kept for");
+            json!({"facts": [fact(&number(size), 3, size), kept]})
+        })
+    });
+    let change = Change {
+        base: &base,
+        head: &head,
+        scope: &scope,
+        compared: &compared,
+        lines: &lines,
+    };
+    assert_eq!(now(review(&m, change)).unwrap().pairs, 1);
+}
+
+#[test]
 fn a_repositorys_own_question_is_asked_of_what_changed() {
     let rule = json!({"rules": [{
         "id": "gts.cf.ns.spec.rule.v1~acme.docs.rules.vague.v1", "rule": "prd.vague",

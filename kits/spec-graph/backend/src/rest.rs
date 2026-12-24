@@ -410,6 +410,8 @@ pub struct SpecGraphProjectDto {
     /// (`--docs-root documentation/architecture --name learn .`), else
     /// `--docs-root docs --name docs .`.
     pub proposed_scope: String,
+    /// Deprecated, always null: the kit runs the jobs with a model itself.
+    pub service: Value,
 }
 
 #[derive(Debug)]
@@ -598,6 +600,7 @@ async fn project_page(
         project: settings.map_or(Value::Null, |s| State::shown(project_id, s)),
         repository,
         proposed_scope: proposed_scope(st, ctx, project_id, source).await,
+        service: Value::Null,
     }
 }
 

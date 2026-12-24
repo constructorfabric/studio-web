@@ -114,6 +114,9 @@ impl Work {
             Job::Status => self.status(m).await?,
             Job::Review => self.review(m).await?,
         };
+        if let Some(why) = m.luck.none() {
+            return Err(Stopped::Other(anyhow::Error::msg(why)));
+        }
         out["job"] = json!(job.name());
         out["revision"] = json!(self.commit.revision());
         if job.needs_vectors() {

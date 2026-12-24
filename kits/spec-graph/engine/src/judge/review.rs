@@ -139,7 +139,6 @@ async fn contradicted<M: Model>(
     step(m, "embeddings", 0, 0).await?;
     let vectors = m.vectors(pairs::texts_of(facts)).await?;
     let one_of = |f: &facts::Fact| at.touched.lines(&f.path, f.first_line, f.last_line);
-    let alike = Alike::of(facts, vectors.as_ref(), m.near(), one_of);
     let mut before: BTreeMap<String, String> = BTreeMap::new();
     let mut read_so = |f: &facts::Fact| {
         if !before.contains_key(&f.path) {
@@ -147,6 +146,11 @@ async fn contradicted<M: Model>(
         }
         Ok::<_, ProjectError>(before[&f.path].contains(&plain(&f.quote)))
     };
+    let old = facts
+        .iter()
+        .map(&mut read_so)
+        .collect::<Result<Vec<_>, _>>()?;
+    let alike = Alike::of(facts, vectors.as_ref(), m.near(), one_of).without(&old);
     let mut others = alike.superseded();
     others.extend(alike.taken_as_made());
     let touched = |p: &Pair| at.touched.pair(p);

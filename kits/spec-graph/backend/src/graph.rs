@@ -28,6 +28,8 @@ use uuid::Uuid;
 const PAGE: u64 = 200;
 /// Candidates each arm of a search brings, at least.
 const CANDIDATES: u32 = 20;
+/// The most the graph storage lets each of its two searches (by words, by meaning) bring.
+const MOST_CANDIDATES: u32 = 50;
 /// Before a write that ran out of time is sent again.
 const AGAIN: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(20)];
 
@@ -182,7 +184,7 @@ impl Storage for ProjectGraph {
         let request = SearchRequest {
             mode: SearchMode::Hybrid,
             query: Some(query.to_owned()),
-            arm_limit: limit.max(CANDIDATES),
+            arm_limit: limit.clamp(CANDIDATES, MOST_CANDIDATES),
             limit,
             type_patterns: types.to_vec(),
         };

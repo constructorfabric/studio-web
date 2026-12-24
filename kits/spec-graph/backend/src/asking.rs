@@ -88,6 +88,13 @@ impl Luck {
         self.failures.set(0);
     }
 
+    /// Why nothing sent was answered, where nothing was.
+    pub fn none(&self) -> Option<String> {
+        let last = self.last.borrow();
+        let silent = !self.answered.get() && !last.is_empty();
+        silent.then(|| format!("the model does not answer: {last}"))
+    }
+
     /// `always`: the provider would say the same again.
     fn bad(&self, why: String, always: bool) -> NoReply {
         self.failures.set(self.failures.get() + 1);
@@ -246,6 +253,17 @@ impl Model for Asking {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_that_never_answered_is_said_to() {
+        let luck = Luck::default();
+        assert_eq!(luck.none(), None);
+        let _ = luck.bad("no answer in time".into(), false);
+        let why = "the model does not answer: no answer in time";
+        assert_eq!(luck.none().as_deref(), Some(why));
+        luck.good();
+        assert_eq!(luck.none(), None);
+    }
 
     #[test]
     fn a_provider_that_never_answered_is_given_up_at_once() {

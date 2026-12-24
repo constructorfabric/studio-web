@@ -303,6 +303,13 @@ impl<'f> Alike<'f> {
         Self { facts, pairs }
     }
 
+    /// Leaves the pairs whose both facts are `old` out, before one pair is
+    /// chosen for each two places.
+    pub fn without(mut self, old: &[bool]) -> Self {
+        self.pairs.retain(|(i, j, _)| !(old[*i] && old[*j]));
+        self
+    }
+
     fn iter(&self) -> impl Iterator<Item = (&'f Fact, &'f Fact, f32)> {
         let facts = self.facts;
         self.pairs
