@@ -436,6 +436,7 @@ async fn create_export(
                     "position": row.position,
                 }))
                 .await;
+            keep_schedule(&trail, &ctx, org).await;
             Ok((StatusCode::CREATED, Json(export_dto(&trail, row).await?)))
         }
         Err(ExportError::Exists) => {
@@ -452,6 +453,26 @@ async fn create_export(
             Err(internal(format!("{e:?}")))
         }
     }
+}
+
+/// The organization's export schedule, enabled while one of its exports is:
+/// kept on the caller's proof of the organization, the core's. Best effort.
+async fn keep_schedule(trail: &Trail, ctx: &SecurityContext, org: Uuid) {
+    let organization = match studio_kit_ports::reach::reach(&trail.hub, ctx, org).await {
+        Ok(organization) => organization,
+        Err(e) => {
+            tracing::warn!(%org, "studio-audit: the export schedule could not be kept: {e}");
+            return;
+        }
+    };
+    let enabled = match trail.exports.list(org).await {
+        Ok(rows) => rows.iter().any(|r| r.enabled),
+        Err(e) => {
+            tracing::warn!(%org, "studio-audit: the export schedule could not be kept: {e:#}");
+            return;
+        }
+    };
+    export::ensure_schedule(&trail.hub, &organization, enabled).await;
 }
 
 fn export_not_found(id: Uuid) -> CanonicalError {
@@ -490,6 +511,7 @@ async fn patch_export(
             attempt
                 .done(json!({ "export_id": export_id, "enabled": req.enabled }))
                 .await;
+            keep_schedule(&trail, &ctx, org).await;
             Ok(Json(export_dto(&trail, row).await?))
         }
         Err(ExportError::NotFound) => {
@@ -530,6 +552,7 @@ async fn delete_export(
     match trail.exports.delete(org, export_id).await {
         Ok(()) => {
             attempt.done(json!({ "export_id": export_id })).await;
+            keep_schedule(&trail, &ctx, org).await;
             Ok(StatusCode::NO_CONTENT)
         }
         Err(ExportError::NotFound) => {

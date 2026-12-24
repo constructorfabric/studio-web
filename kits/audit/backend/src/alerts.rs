@@ -28,16 +28,16 @@ use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ActiveValue, ColumnTrait, Condition, EntityTrait, Order};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use studio_kit_ports::audit::{Audit, AuditEvent};
+use studio_kit_ports::audit::AuditEvent;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 use toolkit_db::Db;
 use toolkit_db::secure::{SecureEntityExt, SecureInsertExt, SecureUpdateExt};
-use toolkit_security::{AccessScope, SecurityContext};
+use toolkit_security::AccessScope;
 use uuid::Uuid;
 
 use crate::entity::{alert_cursors, alert_rules, alerts, events, heads};
-use crate::store::Store;
+use crate::store::{Keep, Kept, Store};
 
 /// `audit_alert.*` and `audit_alert_rules.*`: what the audit records about
 /// its alerts.
@@ -701,7 +701,6 @@ impl Alerts {
 pub struct Watcher {
     pub store: Arc<Store>,
     pub alerts: Arc<Alerts>,
-    pub audit: Audit,
 }
 
 impl Watcher {
@@ -875,29 +874,29 @@ impl Watcher {
             .insert(organization, rule, key, tripped, at, summary)
             .await?;
         tracing::info!(%organization, rule = %rule.id, alert = %alert.id, "studio-audit: alert raised");
-        let ctx = SecurityContext::builder()
-            .subject_id(crate::buffer::GEAR_SUBJECT)
-            .subject_tenant_id(organization)
-            .build()?;
-        self.audit
-            .note(
-                &ctx,
-                AuditEvent::by_subject(
-                    crate::buffer::GEAR_SUBJECT,
-                    organization,
-                    crate::GEAR,
-                    RAISED,
-                )
-                .on(alert.id.to_string())
-                .with(json!({
-                    "alert_id": alert.id,
-                    "rule": rule.id,
-                    "count": tripped.len(),
-                    "first_seq": alert.first_seq,
-                    "last_seq": alert.last_seq,
-                })),
+        // The audit's own event, kept as the buffer keeps its own: straight
+        // into the chain, no caller behind it, so no identity is made for it.
+        let kept = Kept {
+            event: AuditEvent::by_subject(
+                crate::buffer::GEAR_SUBJECT,
+                organization,
+                crate::GEAR,
+                RAISED,
             )
-            .await;
+            .on(alert.id.to_string())
+            .with(json!({
+                "alert_id": alert.id,
+                "rule": rule.id,
+                "count": tripped.len(),
+                "first_seq": alert.first_seq,
+                "last_seq": alert.last_seq,
+            })),
+            organization,
+            person: None,
+        };
+        if let Err(e) = self.store.keep(vec![kept]).await {
+            tracing::warn!(%organization, alert = %alert.id, "studio-audit: the alert was not recorded in the trail: {e:#}");
+        }
         Ok(())
     }
 }

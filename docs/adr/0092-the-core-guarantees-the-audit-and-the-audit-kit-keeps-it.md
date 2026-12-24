@@ -519,8 +519,14 @@ batches); files in object storage (a third driver later).
   refused token or a server error is never set aside. Each event is sent as
   the chain keeps it, with its `seq` and chain hash (OCSF carries both in
   `metadata.sequence` and `unmapped.chain_hash`).
-- The task opens the connection as the person who set the export up, in the
-  organization: that person's privilege is checked when the export is made.
+- Delivery is a core task, `audit.siem_export`, on the organization's own
+  schedule (every minute, kept for the organization when an export is made
+  there, disabled when none is enabled). A run delivers the organization's due
+  exports and opens each connection on the run's proof, the core's (ADR-0079
+  Amendment 3): the kit makes no identity of its own, and the audit's own
+  events (`audit_export.dead_lettered`, `audit_alert.raised`) go straight into
+  the chain as the buffer's do. The caller's privilege is checked when the
+  export is made.
 - Routes and their privileges (D12): `GET`, `POST /exports`, `PATCH`, `DELETE
   /exports/{export_id}` and `GET /export` need `audit.export`. The
   organization is `?organization_id=`, the caller's home when absent, as the

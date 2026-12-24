@@ -23,6 +23,11 @@ here leaves the organization's own events.
    `failures`, `last_error` and `dead_letters` (events the receiver refused on
    their own and that were set aside, with the latest five).
 
+Delivery runs as a core task (`audit.siem_export`) on the organization's own
+schedule, every minute, kept when the export is made: a run delivers the
+organization's due exports on the core's proof of the organization, so the
+deployment needs the task scheduler (`studio-tasks`) running.
+
 Delivery is at least once and in the chain's order; deduplicate by the event's
 `id`. Every event carries its chain `seq` and hash, so a copy in the SIEM can
 be checked against Studio's chain. A SIEM that prefers to poll reads

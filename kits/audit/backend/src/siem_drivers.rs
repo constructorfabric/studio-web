@@ -20,6 +20,11 @@ use studio_kit_ports::url_guard::check_url;
 
 use crate::siem::{self, AUTH_OPTION, Entry, FORMAT_OPTION, Format, Sender, WebhookAuth};
 
+/// The provider ids a [`SiemDriver`] answers with (its `provider` is data):
+/// read by the frontend's names ratchet, so a core string naming one fails it.
+#[allow(dead_code)]
+const CONFIGURED_PROVIDERS: &[&str] = &[siem::WEBHOOK, siem::SYSLOG];
+
 /// The drivers' instance id under studio-connector's plugin contract.
 pub const SIEM_INSTANCE_ID: &str =
     "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.siem_connector.v1";

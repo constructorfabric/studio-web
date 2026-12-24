@@ -17,22 +17,26 @@
 //! At least once: a receiver deduplicates by the event's id. Transcripts are
 //! never exported (D13); the chain holds none.
 //!
-//! The task opens the connection as the person who set the export up, in the
-//! organization: the core's connection catalogue reads it as it would for
-//! them. An export whose author can no longer read the connection stops with
-//! that error until somebody who can sets it up again.
+//! The work is a core task (`audit.siem_export`) on the organization's own
+//! schedule, every minute, kept for the organization when an export is set up
+//! there. A run delivers the organization's due exports and opens each
+//! connection on the run's proof, the core's (ADR-0079 Amendment 3): the
+//! kit never makes an identity of its own. An export whose connection the
+//! run can no longer open stops with that error until it is set up again.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::anyhow;
+use async_trait::async_trait;
 use sea_orm::sea_query::{Expr, ExprTrait};
 use sea_orm::{ActiveValue, ColumnTrait, Condition, DbErr, EntityTrait, Order};
-use studio_kit_ports::audit::{Audit, AuditEvent};
+use studio_kit_ports::audit::AuditEvent;
 use studio_kit_ports::connectors::ConnectionCatalog;
+use studio_kit_ports::reach::Reached;
+use studio_kit_ports::tasks::{ScheduleSpec, Schedules, TaskContext, TaskHandler, TaskOutcome};
 use time::OffsetDateTime;
-use tokio_util::sync::CancellationToken;
 use toolkit::client_hub::ClientHub;
 use toolkit_db::Db;
 use toolkit_db::secure::{
@@ -43,12 +47,14 @@ use uuid::Uuid;
 
 use crate::entity::{dead_letters, exports};
 use crate::siem::{Entry, SendError, Sender};
-use crate::store::Store;
+use crate::store::{Keep, Kept, Store};
 
 /// Events a batch holds at most.
 pub const BATCH: u64 = 200;
-/// How often the task looks for due exports.
-const TICK: Duration = Duration::from_secs(5);
+/// The core task that delivers an organization's due exports.
+pub const TASK_TYPE: &str = "audit.siem_export";
+/// How often an organization's schedule fires it.
+const EVERY_MINUTE: &str = "* * * * *";
 /// The longest wait between two tries.
 const MAX_BACKOFF_SECS: i64 = 300;
 
@@ -220,14 +226,19 @@ impl Exports {
         Ok(())
     }
 
-    /// The exports due now, across organizations: the task's reading.
-    pub async fn due(&self, now: OffsetDateTime) -> anyhow::Result<Vec<exports::Model>> {
+    /// The organization's exports due now: a run's reading.
+    pub async fn due(
+        &self,
+        organization: Uuid,
+        now: OffsetDateTime,
+    ) -> anyhow::Result<Vec<exports::Model>> {
         let conn = self.db.conn()?;
         Ok(exports::Entity::find()
             .secure()
             .scope_with(&AccessScope::allow_all())
             .filter(
                 Condition::all()
+                    .add(exports::Column::Organization.eq(organization))
                     .add(exports::Column::Enabled.eq(true))
                     .add(exports::Column::NextAttemptAt.lte(now)),
             )
@@ -370,58 +381,104 @@ impl Exports {
     }
 }
 
-/// What the task needs to deliver.
+/// The schedule that runs an organization's exports: kept for it, every
+/// minute, enabled while it has an export.
+pub fn schedule_spec(organization: Uuid, enabled: bool) -> ScheduleSpec {
+    ScheduleSpec {
+        name: "Deliver the audit to the organization's SIEM".to_owned(),
+        task_type: TASK_TYPE,
+        payload: serde_json::json!({ "organization_id": organization }),
+        cron: EVERY_MINUTE.to_owned(),
+        enabled,
+    }
+}
+
+/// Keep the organization's schedule as `enabled`, on the caller's proof of the
+/// organization. Best effort: without a scheduler nothing is delivered, and the
+/// export's status says so by its lag.
+pub async fn ensure_schedule(hub: &ClientHub, organization: &Reached, enabled: bool) {
+    let Ok(schedules) = hub.get::<dyn Schedules>() else {
+        tracing::warn!("studio-audit: no scheduler; exports are not delivered");
+        return;
+    };
+    if let Err(e) = schedules
+        .ensure(organization, schedule_spec(organization.tenant(), enabled))
+        .await
+    {
+        tracing::warn!(organization = %organization.tenant(), "studio-audit: the export schedule could not be kept: {e:#}");
+    }
+}
+
+/// What a run needs to deliver.
 pub struct Deliverer {
     pub hub: Arc<ClientHub>,
     pub store: Arc<Store>,
     pub exports: Arc<Exports>,
     pub http: reqwest::Client,
-    pub audit: Audit,
+}
+
+/// `audit.siem_export`: one organization's due exports, a step each.
+pub struct ExportTask(pub Arc<Deliverer>);
+
+#[async_trait]
+impl TaskHandler for ExportTask {
+    fn task_type(&self) -> &'static str {
+        TASK_TYPE
+    }
+
+    async fn run(&self, ctx: &TaskContext) -> TaskOutcome {
+        // The run's proof of its tenant, the core's; a test's context carries
+        // only the worker's.
+        let acting = ctx
+            .reach
+            .as_ref()
+            .map_or_else(|| ctx.security.clone(), |r| r.home().acting().clone());
+        let due = match self
+            .0
+            .exports
+            .due(ctx.tenant, OffsetDateTime::now_utc())
+            .await
+        {
+            Ok(due) => due,
+            Err(e) => {
+                return TaskOutcome::Failed(format!(
+                    "studio-audit: cannot read the exports: {e:#}"
+                ));
+            }
+        };
+        let mut stepped = 0usize;
+        for export in due {
+            if ctx.cancelled() {
+                break;
+            }
+            if let Err(e) = self.0.once(&export, &acting).await {
+                tracing::warn!(export = %export.id, "studio-audit: export step failed: {e:#}");
+            }
+            stepped += 1;
+        }
+        TaskOutcome::done(format!("{stepped} export(s) stepped"))
+    }
+
+    /// A missed step is the next minute's: the queue does not retry it.
+    fn max_attempts(&self) -> i16 {
+        1
+    }
 }
 
 impl Deliverer {
-    /// Deliver due exports until `shutdown`.
-    pub async fn run(self: Arc<Self>, shutdown: CancellationToken) {
-        loop {
-            tokio::select! {
-                () = shutdown.cancelled() => return,
-                () = tokio::time::sleep(TICK) => {}
-            }
-            let due = match self.exports.due(OffsetDateTime::now_utc()).await {
-                Ok(due) => due,
-                Err(e) => {
-                    tracing::warn!("studio-audit: cannot read the exports: {e:#}");
-                    continue;
-                }
-            };
-            for export in due {
-                if shutdown.is_cancelled() {
-                    return;
-                }
-                if let Err(e) = self.once(&export).await {
-                    tracing::warn!(export = %export.id, "studio-audit: export step failed: {e:#}");
-                }
-            }
-        }
-    }
-
-    /// The context the task opens the export's connection with: its author,
-    /// in the organization.
-    fn acting(export: &exports::Model) -> anyhow::Result<SecurityContext> {
-        Ok(SecurityContext::builder()
-            .subject_id(export.created_by)
-            .subject_tenant_id(export.organization)
-            .build()?)
-    }
-
-    /// One step of one export: a batch sent, or why not.
-    pub async fn once(&self, export: &exports::Model) -> anyhow::Result<()> {
+    /// One step of one export: a batch sent, or why not. `acting` is the
+    /// run's proof of the organization.
+    pub async fn once(
+        &self,
+        export: &exports::Model,
+        acting: &SecurityContext,
+    ) -> anyhow::Result<()> {
         let links = self
             .store
             .chain(export.organization, export.position, BATCH)
             .await?;
         if links.is_empty() {
-            // Nothing new: look again on the next tick.
+            // Nothing new: look again on the next run.
             return Ok(());
         }
         let entries: Vec<Entry> = links
@@ -432,7 +489,7 @@ impl Deliverer {
                 record: l.record,
             })
             .collect();
-        let sender = match self.sender(export).await {
+        let sender = match self.sender(export, acting).await {
             Ok(sender) => sender,
             Err(e) => return self.exports.failed(export, &format!("{e:#}")).await,
         };
@@ -466,22 +523,26 @@ impl Deliverer {
                 Err(SendError::Rejected(e)) => {
                     self.exports.set_aside(&current, &entry, &e).await?;
                     current.dead_letters += 1;
-                    self.audit
-                        .note(
-                            &Self::acting(&current)?,
-                            AuditEvent::by_subject(
-                                crate::buffer::GEAR_SUBJECT,
-                                current.organization,
-                                crate::GEAR,
-                                DEAD_LETTERED,
-                            )
-                            .on(current.id.to_string())
-                            .with(serde_json::json!({
-                                "export_id": current.id,
-                                "seq": entry.seq,
-                            })),
+                    // The audit's own event, kept as the buffer keeps its own:
+                    // straight into the chain, no caller behind it.
+                    let kept = Kept {
+                        event: AuditEvent::by_subject(
+                            crate::buffer::GEAR_SUBJECT,
+                            current.organization,
+                            crate::GEAR,
+                            DEAD_LETTERED,
                         )
-                        .await;
+                        .on(current.id.to_string())
+                        .with(serde_json::json!({
+                            "export_id": current.id,
+                            "seq": entry.seq,
+                        })),
+                        organization: current.organization,
+                        person: None,
+                    };
+                    if let Err(e) = self.store.keep(vec![kept]).await {
+                        tracing::warn!(export = %current.id, "studio-audit: the dead letter was not recorded: {e:#}");
+                    }
                 }
             }
             current.position = entry.seq;
@@ -489,17 +550,20 @@ impl Deliverer {
         Ok(())
     }
 
-    async fn sender(&self, export: &exports::Model) -> anyhow::Result<Sender> {
+    async fn sender(
+        &self,
+        export: &exports::Model,
+        acting: &SecurityContext,
+    ) -> anyhow::Result<Sender> {
         let catalog = self
             .hub
             .get::<dyn ConnectionCatalog>()
             .map_err(|_| anyhow!("connections are not available in this deployment"))?;
-        let ctx = Self::acting(export)?;
         let (info, auth) = catalog
-            .open(&ctx, export.organization, export.connection_id)
+            .open(acting, export.organization, export.connection_id)
             .await?;
         let options: BTreeMap<String, String> = catalog
-            .list(&ctx, export.organization)
+            .list(acting, export.organization)
             .await
             .unwrap_or_default()
             .into_iter()

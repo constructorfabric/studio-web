@@ -179,20 +179,21 @@ impl Gear for StudioAuditGear {
             Arc::clone(&store) as Arc<dyn store::Keep>,
             shutdown.child_token(),
         ));
-        // The exports to SIEMs (D13) and the rules over the trail (#1310).
-        let audit = studio_kit_ports::audit::Audit::new(ctx.client_hub());
+        // The exports to SIEMs (D13): a core task on each organization's
+        // schedule, acting on the run's proof (ADR-0079 Amendment 3).
         let deliverer = Arc::new(export::Deliverer {
             hub: ctx.client_hub(),
             store: Arc::clone(&store),
             exports: Arc::clone(&exports),
             http: http_client()?,
-            audit: audit.clone(),
         });
-        tokio::spawn(deliverer.run(shutdown.child_token()));
+        if let Err(e) = studio_kit_ports::tasks::register(Arc::new(export::ExportTask(deliverer))) {
+            tracing::warn!("studio-audit: the export task is already registered: {e:#}");
+        }
+        // The rules over the trail (#1310).
         let watcher = Arc::new(alerts::Watcher {
             store: Arc::clone(&store),
             alerts: Arc::clone(&alerts),
-            audit,
         });
         tokio::spawn(watcher.run(shutdown.child_token()));
         let _ = self.shutdown.set(shutdown);
