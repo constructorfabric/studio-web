@@ -1,4 +1,10 @@
 {{- if and .Values.backend.sessions.enabled .Values.backend.sessions.networkPolicy.enabled }}
+{{- $np := .Values.backend.sessions.networkPolicy }}
+{{- $mode := $np.mode | default "open" }}
+{{- if not (has $mode (list "open" "closed")) }}
+{{- fail (printf "backend.sessions.networkPolicy.mode: %q is neither open nor closed" $mode) }}
+{{- end }}
+{{- if eq $mode "open" }}
 # Session Pods (label cf.studio.session=1) are created bare, so the cluster's
 # default-deny-egress leaves them with no network at all — not even DNS, let
 # alone the git clone the entrypoint does on start. This opens exactly what a
@@ -35,7 +41,7 @@ spec:
       ports:
         - port: {{ .Values.backend.port }}
           protocol: TCP
-    {{- with .Values.backend.sessions.networkPolicy.egressCidrs }}
+    {{- with $np.egressCidrs }}
     # Git source hosts (and any allowed clone targets).
     - to:
         {{- range . }}
@@ -48,6 +54,108 @@ spec:
         - port: 22
           protocol: TCP
     {{- end }}
+{{- else }}
+{{- /* Closed session egress (#1224, the Glasshouse edition). */}}
+{{- if $np.egressCidrs }}
+{{- fail "backend.sessions.networkPolicy.egressCidrs: not in mode closed; name each destination in backend.sessions.networkPolicy.closed.allow" }}
+{{- end }}
+{{- $closed := $np.closed | default dict }}
+{{- $dns := $closed.dns | default dict }}
+{{- $git := $closed.installationGit | default dict }}
+# Closed session egress (#1224): a session Pod reaches the cluster's DNS, the
+# backend's API port (the /studio-api bridge, and the models through
+# studio-llm-proxy), the installation Git's Pods in this namespace, and each
+# destination in `closed.allow`, nothing else; and only the backend reaches
+# a session, so sessions of different organizations cannot reach each other.
+# The backend checks this policy before every launch where the edition
+# guarantees session-egress-closed (the annotation says what it is), and
+# refuses the launch without it. A NetworkPolicy names no host: an outside
+# destination is a CIDR here, or a Cilium toFQDNs rule kept with the
+# cluster's own policies (docs/glasshouse/session-egress.md). Policies add up:
+# another one that selects session Pods and opens more opens it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "studio-web.fullname" . }}-session-egress
+  labels: {{- include "studio-web.labels" . | nindent 4 }}
+  annotations:
+    cf.studio/session-egress: closed
+spec:
+  podSelector:
+    matchLabels:
+      cf.studio.session: "1"
+  policyTypes: ["Egress", "Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: backend
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: {{ include "studio-web.name" . }}
+  egress:
+    # The cluster's DNS, not every Pod on port 53.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $dns.namespace | default "kube-system" | quote }}
+          podSelector:
+            matchLabels: {{- toYaml ($dns.podLabels | default (dict "k8s-app" "kube-dns")) | nindent 14 }}
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: backend
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: {{ include "studio-web.name" . }}
+      ports:
+        - port: {{ .Values.backend.port }}
+          protocol: TCP
+    {{- if and .Values.backend.installationGit.enabled (ne ($git.enabled | toString) "false") }}
+    # The installation Git (ADR-0087), in this namespace: what the session's
+    # clones of it are rewritten to (STUDIO_SESSION_GIT_URL_REWRITES).
+    - to:
+        - podSelector:
+            matchLabels: {{- toYaml ($git.podLabels | default (dict "app.kubernetes.io/name" "gitea")) | nindent 14 }}
+      ports:
+        - port: {{ $git.port | default 8080 }}
+          protocol: TCP
+    {{- end }}
+    {{- range $closed.allow }}
+    {{- if not .ports }}
+    {{- fail (printf "backend.sessions.networkPolicy.closed.allow %q: list its ports" (.name | default "?")) }}
+    {{- end }}
+    # {{ .name | default "allowed destination" }}
+    - to:
+        {{- range .cidrs }}
+        {{- if has . (list "0.0.0.0/0" "::/0") }}
+        {{- fail "backend.sessions.networkPolicy.closed.allow: 0.0.0.0/0 or ::/0 opens everything; that is mode open" }}
+        {{- end }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        {{- if .podLabels }}
+        - podSelector:
+            matchLabels: {{- toYaml .podLabels | nindent 14 }}
+          {{- with .namespace }}
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+          {{- end }}
+        {{- end }}
+        {{- if not (or .cidrs .podLabels) }}
+        {{- fail (printf "backend.sessions.networkPolicy.closed.allow %q: name cidrs or podLabels" (.name | default "?")) }}
+        {{- end }}
+      ports:
+        {{- range .ports }}
+        - port: {{ .port }}
+          protocol: {{ .protocol | default "TCP" }}
+        {{- end }}
+    {{- end }}
+{{- end }}
 {{- if .Values.backend.sessions.kubeApiEgress }}
 ---
 # The Kubernetes session driver talks to the API server to create/list/delete

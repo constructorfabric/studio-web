@@ -623,9 +623,42 @@ backend:
     kubeApiEgress: false
     networkPolicy:
       enabled: true
-      # Git hosts the session entrypoint may clone from (CIDRs, since a bare
-      # NetworkPolicy cannot name FQDNs). Empty = DNS only (no external clone).
+      # `open` (the Studio edition): DNS, the backend, and `egressCidrs` on
+      # 443/22. `closed` (the Glasshouse edition, #1224): DNS to the cluster's
+      # DNS only, the backend, the installation Git's Pods, and `closed.allow`;
+      # only the backend reaches a session. The backend refuses a launch where
+      # the edition guarantees session-egress-closed and this policy is not
+      # closed (docs/glasshouse/session-egress.md).
+      mode: open
+      # Mode open only: Git hosts the session entrypoint may clone from
+      # (CIDRs, since a bare NetworkPolicy cannot name FQDNs). Empty = DNS
+      # only (no external clone). Refused in mode closed.
       egressCidrs: []
+      closed:
+        # The cluster's DNS Pods.
+        dns:
+          namespace: kube-system
+          podLabels: { k8s-app: kube-dns }
+        # The installation Git (backend.installationGit) in this namespace,
+        # deploy/glasshouse/gitea: its Pods and the port their proxy serves,
+        # and its Service, which sessions clone from in place of its public
+        # address (https://<global.hostname and customDomains><path>, or
+        # `publicUrls`). `enabled: false` leaves it out.
+        installationGit:
+          podLabels: { app.kubernetes.io/name: gitea }
+          port: 8080
+          service: gitea
+          servicePort: 80
+          path: /gitea/
+          publicUrls: []
+        # More destinations, each with its ports: a package mirror in the
+        # cluster (podLabels, namespace) or outside it (cidrs; never
+        # 0.0.0.0/0). A host name needs a Cilium toFQDNs policy kept with the
+        # cluster's own policies.
+        #   - name: npm mirror
+        #     cidrs: ["192.0.2.10/32"]
+        #     ports: [{ port: 443 }]
+        allow: []
     # What one session Pod asks for and may burst to. Each key left empty
     # keeps the backend's default (config/k8s.yaml): 250m/2 CPU, 512Mi/2Gi.
     # A ResourceQuota counts the limits: size `capacity` from them, and keep

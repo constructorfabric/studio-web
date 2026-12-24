@@ -181,6 +181,12 @@ and `org`; [deploy/README.md](../../deploy/README.md)). A company's Git space
 is then asked for from its Connections and approved in Admin › Organizations
 ([ADR-0087](../adr/0087-an-organization-asks-for-a-git-space-and-studio-provisions-it.md)).
 
+Sessions run with closed egress: DNS, the backend, the installation Git and
+the mirrors the values add, nothing else; without the chart's policy no
+session starts ([session-egress.md](session-egress.md)). A session that needs
+a package registry needs a mirror in
+`backend.sessions.networkPolicy.closed.allow`.
+
 Then, in the portal or over the API, as the organization's administrator
 (the same calls `local-setup.sh` makes, with other values):
 

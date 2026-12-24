@@ -397,7 +397,9 @@ provider still reads what any agent sends it (see Consequences).
   terminal, a package script or a build. The session's network must reach
   only Studio and Glasshouse, the company's Git and a package mirror; that
   is tracked separately (#1224, #1103, #1101), and D11 does not stand in
-  for it.
+  for it. For Pod sessions #1224 closes it: the edition guarantees
+  `session-egress-closed`, and a launch without the chart's closed policy is
+  refused ([session-egress](../glasshouse/session-egress.md)).
 - Bad: the model provider still sees the code any agent sends it, OpenCode
   included. If Token Factory forwards a turn to a Claude or GPT model, the
   vendor's code in that turn reaches Anthropic or OpenAI. Which models a

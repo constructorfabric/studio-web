@@ -72,6 +72,7 @@ backend:
     # registry cache on the workspace claim (demo-b.md, "Egress").
     networkPolicy:
       enabled: true
+      mode: closed
       egressCidrs: []
     # A worker node is 8 CPU / ~15.5Gi allocatable: one compiling session
     # reserves half a node and may burst to all of it. Above the live

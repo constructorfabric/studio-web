@@ -21,6 +21,14 @@ rules:
     resources: ["persistentvolumeclaims"]
     verbs: ["create", "get", "list", "watch", "delete"]
   {{- end }}
+  {{- if and .Values.backend.sessions.networkPolicy.enabled (eq (.Values.backend.sessions.networkPolicy.mode | default "open") "closed") }}
+  # Closed session egress (#1224): the driver reads this one policy before a
+  # launch, to refuse it when the policy is gone or no longer closed.
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    resourceNames: ["{{ include "studio-web.fullname" . }}-session-egress"]
+    verbs: ["get"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
