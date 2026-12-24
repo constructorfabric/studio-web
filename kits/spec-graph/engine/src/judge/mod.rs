@@ -38,7 +38,7 @@ use crate::project::{ProjectError, Repository};
 use crate::storage::StorageError;
 
 /// Questions waiting for an answer at once.
-const AT_ONCE: usize = 4;
+const AT_ONCE: usize = 8;
 /// Times one question is asked while its answer cannot be used.
 const ATTEMPTS: u32 = 2;
 
