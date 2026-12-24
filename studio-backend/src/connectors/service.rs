@@ -253,6 +253,8 @@ pub struct DeliveryPreflight {
 pub struct ProviderInfo {
     pub provider: String,
     pub display_name: String,
+    /// The provider's mark as one SVG document, when its driver brings one.
+    pub icon: Option<String>,
     pub default_base_url: String,
     pub instance_id: String,
     /// `source_code` | `ai` | `notification` — decides which affordances the
@@ -652,6 +654,7 @@ impl ConnectorService {
             .map(|(instance_id, d)| ProviderInfo {
                 provider: d.provider().to_string(),
                 display_name: d.display_name().to_string(),
+                icon: d.icon().map(str::to_owned),
                 default_base_url: d.default_base_url().to_string(),
                 instance_id: instance_id.clone(),
                 category: d.category().as_str().to_string(),

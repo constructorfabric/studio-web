@@ -474,6 +474,15 @@ pub trait ProviderDriver: Send + Sync + 'static {
     /// Human label for the provider picker.
     fn display_name(&self) -> &'static str;
 
+    /// The provider's mark beside its name, as one SVG document
+    /// (`<svg xmlns=… viewBox=…>…</svg>`, drawn in `currentColor`): the kit
+    /// keeps its provider's brand art (ADR-0079), the core draws it as an
+    /// image, never as markup. `None`: a client's own glyph, or its generic
+    /// one.
+    fn icon(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Default installation root, offered as a placeholder in the UI. Empty
     /// when there is none: a connection then has to name its address.
     fn default_base_url(&self) -> &'static str;

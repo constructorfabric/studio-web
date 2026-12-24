@@ -8,7 +8,12 @@
 //   2. MCP `tools/list` holds only core tools;
 //   3. the core's routes answer (organizations, projects, connectors, the kit
 //      catalogue, events, sessions, the person);
-//   4. the log has no error.
+//   4. the log has no error;
+//   5. an organization made after boot has none of a kit's model (no type or
+//      field of origin `kit`, no `shows` tab onto a kit's type), and the
+//      connector provider list names no kit's provider (ADR-0079 wave 12).
+//      Where the installation does not let the token make an organization,
+//      the platform's own model is read instead, and the proof says so.
 //
 // The kit vocabulary is read from the kits themselves (kits/*/kit.json, the
 // kit crates' `#[toolkit::gear(name = …)]`), as the ratchets read it. Every
@@ -108,9 +113,63 @@ function kitVocabulary() {
       const text = withoutComments(fs.readFileSync(src, 'utf8')).split('#[cfg(test)]')[0];
       for (const m of text.matchAll(/#\[toolkit::gear\([^\]]*?name = "([^"]+)"/g)) gears.add(m[1]);
     }
-    kits.push({ slug: kit.slug, gears, tools, reads });
+    const types = new Set();
+    for (const t of kit.model?.types ?? []) {
+      const id = t.id ?? t.name;
+      // A project type derives the core's Project.
+      if (id && id !== 'project') types.add(id);
+    }
+    const { providers, instances } = kitProviders(backend);
+    kits.push({ slug: kit.slug, gears, tools, reads, types, providers, instances });
   }
   return kits;
+}
+
+/**
+ * The connector providers a kit's crate registers, as the frontend's names
+ * ratchet reads them (shellNamesNoKit.test.ts), lighter: a driver's
+ * `fn provider` literal, a constant of the crate it names, and the ids a
+ * driver whose id is data lists in `CONFIGURED_PROVIDERS`; and every
+ * connector plugin instance id the crate names.
+ */
+function kitProviders(backend) {
+  const sources = walk(backend)
+    .filter((p) => p.endsWith('.rs') && !/tests?\.rs$/.test(p))
+    .map((p) => withoutComments(fs.readFileSync(p, 'utf8')).split('#[cfg(test)]')[0]);
+  // A constant may come from the ports (`studio_kit_ports::…::PROVIDER`).
+  const ports = walk(path.join(BACKEND, 'crates', 'studio-kit-ports', 'src'))
+    .filter((p) => p.endsWith('.rs'))
+    .map((p) => withoutComments(fs.readFileSync(p, 'utf8')));
+  const all = [...sources, ...ports].join('\n');
+  const constant = (name) => {
+    const literal = new RegExp(`const ${name}: &str = "([a-z0-9_-]+)"`).exec(all)?.[1];
+    if (literal) return literal;
+    const via =
+      new RegExp(`const ${name}: &str = (?:[a-z_]+::)+([A-Z][A-Z0-9_]*);`).exec(all)?.[1] ??
+      new RegExp(`use (?:[a-z_]+::)+([A-Z][A-Z0-9_]*) as ${name};`).exec(all)?.[1];
+    return via && via !== name ? constant(via) : undefined;
+  };
+  const idOf = (body) => /^"([a-z0-9_-]+)"$/.exec(body)?.[1] ?? constant(body.split('::').pop());
+  const providers = new Set();
+  const instances = new Set();
+  for (const text of sources) {
+    for (const m of text.matchAll(/"(gts\.[^"]*~cf\.studio\.connector\.plugin\.v1~[^"]+)"/g)) instances.add(m[1]);
+    if (!/ProviderDriver for /.test(text)) continue;
+    for (const m of text.matchAll(/fn provider\(&self\) -> &'static str \{\s*([^}]+?)\s*\}/g)) {
+      const body = m[1];
+      if (/^self\.[a-z_]+$/.test(body)) {
+        const listed = /const CONFIGURED_PROVIDERS: &\[&str\] = &\[([^\]]*)\];/.exec(text)?.[1] ?? '';
+        for (const item of listed.split(',').map((x) => x.trim()).filter(Boolean)) {
+          const id = idOf(item);
+          if (id) providers.add(id);
+        }
+        continue;
+      }
+      const id = idOf(body);
+      if (id) providers.add(id);
+    }
+  }
+  return { providers, instances };
 }
 
 /** The core's gears and domains: `api_contract::DOMAINS` and its declared gears. */
@@ -327,6 +386,80 @@ async function checks(kits, kitGears) {
     if (res.status >= 200 && res.status < 500 && res.status !== 404) pass(`${what}: GET ${route} ${res.status}`);
     else fail('core routes', `${what}: GET ${route} answered ${res.status} ${res.text.slice(0, 200)}`);
   }
+
+  await kitsLeaveNoTrace(kits);
+}
+
+const parsed = (res) => {
+  try {
+    return JSON.parse(res.text);
+  } catch {
+    return null;
+  }
+};
+
+/** Check 5: a new organization's model and the provider list carry no kit. */
+async function kitsLeaveNoTrace(kits) {
+  section("5. A new organization has none of a kit's model; no kit's provider is listed");
+  const kitTypes = new Map();
+  const kitProviderIds = new Map();
+  const kitInstances = new Map();
+  for (const k of kits) {
+    for (const t of k.types) kitTypes.set(t, k.slug);
+    for (const p of k.providers) kitProviderIds.set(p, k.slug);
+    for (const i of k.instances) kitInstances.set(i, k.slug);
+  }
+  console.log(`  ${kitTypes.size} kit types, ${kitProviderIds.size} kit providers, read from the kits`);
+
+  const made = await http('POST', '/studio-organizations/v1/organizations', { name: 'core-boot-proof' });
+  const org = made.status === 201 ? parsed(made)?.id : null;
+  if (org) pass(`an organization is made after boot (${org})`);
+  else console.log(`  note the token cannot make an organization here (${made.status}): the platform's model is read instead`);
+  const query = org ? `?organization_id=${encodeURIComponent(org)}` : '';
+  const model = await http('GET', `/studio-domain-model/v1/types${query}`);
+  const doc = parsed(model)?.ontology;
+  if (model.status !== 200 || !doc) {
+    fail('kit model', `GET /studio-domain-model/v1/types${query} answered ${model.status} ${model.text.slice(0, 200)}`);
+  } else {
+    const where = org ? 'the new organization' : 'the platform';
+    const found = [];
+    // The model's types by name, whichever form the document keeps them in.
+    const raw = doc.entities && typeof doc.entities === 'object' ? doc.entities : {};
+    const entities = new Map(
+      Array.isArray(raw) ? raw.map((e) => [e?.name ?? e?.id, e]) : Object.entries(raw),
+    );
+    const norm = (t) => String(t ?? '').replace(/-/g, '_');
+    const kitOf = (t) => kitTypes.get(t) ?? [...kitTypes].find(([k]) => norm(k) === norm(t))?.[1];
+    const visit = (node, at) => {
+      if (Array.isArray(node)) return node.forEach((n, i) => visit(n, `${at}[${i}]`));
+      if (!node || typeof node !== 'object') return;
+      const name = node.name ?? node.id ?? '';
+      if (node.origin === 'kit' || node.meta?.origin === 'kit')
+        found.push(`${at} ${name}: origin kit (${node.kit ?? node.meta?.kit ?? '?'})`);
+      if (node.relationType === 'shows') {
+        const target = entities.get(node.relation);
+        // A tab onto a type a kit declares, where no gear of the core holds it.
+        if (kitOf(node.relation) && (!target || target.meta?.origin === 'kit'))
+          found.push(`${at} ${name}: a \`shows\` tab onto ${node.relation} (kit ${kitOf(node.relation)})`);
+      }
+      for (const [k, v] of Object.entries(node)) if (v && typeof v === 'object') visit(v, `${at}.${k}`);
+    };
+    visit(doc, 'ontology');
+    if (found.length === 0) pass(`${where}'s model has no field of origin kit and no kit's tab (${entities.size} types)`);
+    for (const f of found.slice(0, 30)) fail('kit model', `${where}: ${f}`);
+  }
+
+  const listed = await http('GET', '/studio-connector/v1/providers');
+  const items = parsed(listed)?.items;
+  if (listed.status !== 200 || !Array.isArray(items)) {
+    fail('kit providers', `GET /studio-connector/v1/providers answered ${listed.status} ${listed.text.slice(0, 200)}`);
+    return;
+  }
+  const leaked = items.filter((p) => kitProviderIds.has(p.provider) || kitInstances.has(p.instance_id));
+  console.log(`  ${items.length} providers listed: ${items.map((p) => p.provider).join(', ')}`);
+  if (leaked.length === 0) pass("no kit's connector provider is listed");
+  for (const p of leaked)
+    fail('kit providers', `kit provider listed: ${p.provider} (${kitProviderIds.get(p.provider) ?? kitInstances.get(p.instance_id)})`);
 }
 
 const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

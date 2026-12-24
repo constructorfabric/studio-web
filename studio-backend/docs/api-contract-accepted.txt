@@ -2784,6 +2784,7 @@ response	GET /studio-connector/v1/providers	items.fields.required	bool	always
 response	GET /studio-connector/v1/providers	items.fixed_target	bool	always
 response	GET /studio-connector/v1/providers	items.holder	String	always
 response	GET /studio-connector/v1/providers	items.holder_fixed	bool	always
+response	GET /studio-connector/v1/providers	items.icon	String	optional
 response	GET /studio-connector/v1/providers	items.instance_id	String	always
 response	GET /studio-connector/v1/providers	items.pasted_key	bool	always
 response	GET /studio-connector/v1/providers	items.provider	String	always

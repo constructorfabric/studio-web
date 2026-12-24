@@ -119,6 +119,10 @@ impl ConnectorDriver for KitDriver {
         self.0.display_name()
     }
 
+    fn icon(&self) -> Option<&'static str> {
+        self.0.icon()
+    }
+
     fn default_base_url(&self) -> &'static str {
         self.0.default_base_url()
     }
@@ -303,6 +307,10 @@ impl ConnectorDriver for KitGitHost {
 
     fn display_name(&self) -> &'static str {
         self.0.display_name()
+    }
+
+    fn icon(&self) -> Option<&'static str> {
+        self.0.icon()
     }
 
     fn default_base_url(&self) -> &'static str {

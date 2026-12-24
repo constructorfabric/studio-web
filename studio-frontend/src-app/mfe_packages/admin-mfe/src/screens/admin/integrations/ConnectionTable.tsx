@@ -178,6 +178,8 @@ interface ConnectionCells {
   editing: string | null;
   open: string | null;
   nameOf: (provider: string) => string;
+  /** The provider's own mark, when its driver brings one (a kit's provider). */
+  iconOf: (provider: string) => string | null | undefined;
   categoryTitle: (provider: string) => string;
   defaultUrl: (provider: string) => string;
   inheritedOf: (c: StoredConnection) => boolean;
@@ -192,13 +194,13 @@ interface ConnectionCells {
 const [ConnectionCellsProvider, useConnectionCells] = createGridCells<ConnectionCells>('Connections');
 
 const ConnectionCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
-  const { health, nameOf, defaultUrl } = useConnectionCells();
+  const { health, nameOf, iconOf, defaultUrl } = useConnectionCells();
   const h = useHealthOf(health, item.id);
   const address = nonDefaultAddress(item.base_url, defaultUrl(item.provider));
   return (
     <span className={own.lead} data-connection={item.id}>
       <LogoSlot>
-        <ConnectorLogo provider={item.provider} label={nameOf(item.provider)} />
+        <ConnectorLogo provider={item.provider} label={nameOf(item.provider)} icon={iconOf(item.provider)} />
       </LogoSlot>
       <span className={own.stack}>
         <span className={own.name} title={item.label}>
@@ -372,6 +374,7 @@ export function ConnectionTable({
 
   const providerOf = useCallback((p: string) => providers.find((x) => x.provider === p), [providers]);
   const nameOf = useCallback((p: string) => providerOf(p)?.display_name ?? p, [providerOf]);
+  const iconOf = useCallback((p: string) => providerOf(p)?.icon, [providerOf]);
   const categoryOf = useCallback((p: string) => providerOf(p)?.category, [providerOf]);
   const categoryTitle = useCallback(
     (p: string) => {
@@ -527,6 +530,7 @@ export function ConnectionTable({
       editing,
       open,
       nameOf,
+      iconOf,
       categoryTitle,
       defaultUrl,
       inheritedOf,
@@ -543,7 +547,7 @@ export function ConnectionTable({
       },
       onRemove: remove,
     }),
-    [t, org.name, health, editing, open, nameOf, categoryTitle, defaultUrl, inheritedOf, browsable, usedBy, retest, remove]
+    [t, org.name, health, editing, open, nameOf, iconOf, categoryTitle, defaultUrl, inheritedOf, browsable, usedBy, retest, remove]
   );
 
   const edited = editing ? connections.find((c) => c.id === editing) : undefined;

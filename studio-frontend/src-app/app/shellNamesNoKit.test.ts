@@ -25,8 +25,11 @@
  *   `assembly-service`, read from its crate's `ProviderDriver::provider`, a
  *   literal or a constant followed through `use … as` and `const = path` to
  *   its literal): as a model type is. A driver whose id is data
- *   (`self.provider`, the assistant kit's configured gateways) has no id to
- *   read; one that names an id the test cannot resolve fails the test.
+ *   (`self.provider`, the assistant kit's configured gateways) names the ids
+ *   the kit knows it is configured with in its file's
+ *   `const CONFIGURED_PROVIDERS: &[&str] = &[…]` (`token-factory`), read the
+ *   same way; one without that list, or that names an id the test cannot
+ *   resolve, fails the test.
  *
  * Each `file token count` is held to `shellNamesNoKit.allowlist.txt`: a count
  * above the list's fails (a new reference), and so does one below it (a
@@ -274,8 +277,10 @@ const readRust = (dir: string): RustFile[] =>
  * the driver's own file: a `const NAME: &str = "…"` there, or a
  * `const NAME: &str = path::OTHER` / `use path::OTHER as NAME` followed to the
  * module the path names, in the kit's crate or the ports'. A body that is a
- * field (`self.provider`) is data and is skipped; one that names a constant
- * this cannot resolve throws, so a driver never drops out unseen.
+ * field (`self.provider`) is data: the file's `CONFIGURED_PROVIDERS` list
+ * names the ids the kit knows it is given, each a literal or a constant read
+ * as above. One that names a constant this cannot resolve, or a data driver
+ * without that list, throws, so a driver never drops out unseen.
  */
 function kitProviders(kitDir: string): string[] {
   const kitSrc = path.join(kitDir, "backend", "src");
@@ -309,21 +314,34 @@ function kitProviders(kitDir: string): string[] {
     const target = moduleFile(via[1].split("::").filter(Boolean));
     return target ? resolve(via[2], target, depth + 1) : undefined;
   };
+  // One id a driver's file names: a literal, or a constant followed to one.
+  const idOf = (body: string, file: RustFile): string => {
+    const literal = /^"([a-z0-9_-]+)"$/.exec(body)?.[1];
+    const named = /^((?:[a-z_]+::)*)([A-Z][A-Z0-9_]*)$/.exec(body);
+    const module = named?.[1] ? moduleFile(named[1].split("::").filter(Boolean)) : file;
+    const id = literal ?? (named && module ? resolve(named[2], module) : undefined);
+    if (!id) throw new Error(`${path.relative(FRONTEND, file.file)}: a driver's provider \`${body}\` does not resolve to a literal`);
+    return id;
+  };
   const out: string[] = [];
   for (const file of own) {
     if (!/ProviderDriver for /.test(file.text)) continue;
     for (const m of file.text.matchAll(/fn provider\(&self\) -> &'static str \{\s*([^}]+?)\s*\}/g)) {
       const body = m[1];
-      if (/^self\.[a-z_]+$/.test(body)) continue;
-      const literal = /^"([a-z0-9_-]+)"$/.exec(body)?.[1];
-      const named = /^((?:[a-z_]+::)*)([A-Z][A-Z0-9_]*)$/.exec(body);
-      const module = named?.[1] ? moduleFile(named[1].split("::").filter(Boolean)) : file;
-      const id = literal ?? (named && module ? resolve(named[2], module) : undefined);
-      if (!id) throw new Error(`${path.relative(FRONTEND, file.file)}: a driver's provider \`${body}\` does not resolve to a literal`);
-      out.push(id);
+      if (!/^self\.[a-z_]+$/.test(body)) {
+        out.push(idOf(body, file));
+        continue;
+      }
+      // Its id is data: the ids the kit knows it is configured with.
+      const listed = /const CONFIGURED_PROVIDERS: &\[&str\] = &\[([^\]]*)\];/.exec(file.text);
+      if (!listed)
+        throw new Error(
+          `${path.relative(FRONTEND, file.file)}: a driver's provider is \`${body}\`, and its file names no \`CONFIGURED_PROVIDERS\``,
+        );
+      for (const item of listed[1].split(",").map((s) => s.trim()).filter(Boolean)) out.push(idOf(item, file));
     }
   }
-  return out;
+  return [...new Set(out)];
 }
 
 const isTest = (rel: string): boolean =>
@@ -471,6 +489,9 @@ describe("the core's frontend names no kit (ADR-0079)", () => {
     expect(names.get("research")?.why).toBe("connector provider of kit constructor-research");
     expect(names.get("assembly-service")?.why).toBe("connector provider of kit project-product");
     expect(names.get("llm-gateway")?.why).toBe("connector provider of kit assistant");
+    // A driver whose id is configuration names the ids the kit knows of.
+    expect(names.get("token-factory")?.why).toBe("connector provider of kit assistant");
+    expect(countIn("token-factory", "token-factory", "token")).toBe(1);
     // The core's own domains a kit's routes name are not a kit's.
     expect(names.has("studio-tasks")).toBe(false);
     // Literals are read, a kit's token in code but not in a comment, and a

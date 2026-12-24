@@ -36,6 +36,26 @@ use studio_kit_ports::connectors::{
     FormField, HostRule, ProviderDriver,
 };
 
+/// Anthropic's and OpenAI's marks beside their names: Simple Icons paths
+/// (simple-icons 16.31.0, CC0-1.0), monochrome in `currentColor`. The kit's
+/// own art, served with each provider ([`ProviderDriver::icon`]), so the core
+/// keys no glyph by a provider id of this kit (ADR-0079).
+pub const ANTHROPIC_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z"/></svg>"#;
+
+pub const OPENAI_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>"#;
+
+/// A model gateway's mark, the model gateway (`llm-gateway`) and the
+/// installation's own gateways alike: a sparkle, drawn in `currentColor`.
+pub const GATEWAY_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 3l1.6 4.9L16.5 9.5l-4.9 1.6L10 16l-1.6-4.9L3.5 9.5l4.9-1.6z"/><path d="M18 14l.8 2.2L21 17l-2.2.8L18 20l-.8-2.2L15 17l2.2-.8z"/></svg>"#;
+
+/// The provider ids [`OpenAiGatewayDriver`] is given by configuration that
+/// this kit knows of: the deprecated variables' gateway. Its id is data, so
+/// this names it for a reader that looks for this kit's providers (the
+/// core's names ratchet, ADR-0079: `shellNamesNoKit.test.ts`).
+// Read from the source by that test, not by this crate's code.
+#[allow(dead_code)]
+pub const CONFIGURED_PROVIDERS: &[&str] = &[super::gateways::LEGACY_ID];
+
 /// The drivers' instance ids under studio-connector's plugin contract.
 pub const ANTHROPIC_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.anthropic_connector.v1";
 pub const OPENAI_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.openai_connector.v1";
@@ -116,6 +136,10 @@ impl ProviderDriver for AnthropicDriver {
         "Anthropic"
     }
 
+    fn icon(&self) -> Option<&'static str> {
+        Some(ANTHROPIC_ICON)
+    }
+
     fn default_base_url(&self) -> &'static str {
         "https://api.anthropic.com"
     }
@@ -166,6 +190,10 @@ impl ProviderDriver for OpenAiDriver {
 
     fn display_name(&self) -> &'static str {
         "OpenAI"
+    }
+
+    fn icon(&self) -> Option<&'static str> {
+        Some(OPENAI_ICON)
     }
 
     fn default_base_url(&self) -> &'static str {
@@ -314,6 +342,10 @@ impl ProviderDriver for LlmGatewayDriver {
 
     fn display_name(&self) -> &'static str {
         self.display_name
+    }
+
+    fn icon(&self) -> Option<&'static str> {
+        Some(GATEWAY_ICON)
     }
 
     fn default_base_url(&self) -> &'static str {
@@ -500,6 +532,10 @@ impl ProviderDriver for OpenAiGatewayDriver {
         self.display_name
     }
 
+    fn icon(&self) -> Option<&'static str> {
+        Some(GATEWAY_ICON)
+    }
+
     fn default_base_url(&self) -> &'static str {
         self.default_base_url
     }
@@ -672,6 +708,25 @@ mod tests {
             hosts.iter().any(|h| openai.default_base_url().contains(h)),
             "{hosts:?}"
         );
+    }
+
+    /// Each provider brings its own mark (ADR-0079): one SVG document, so the
+    /// core keys no glyph by this kit's provider ids.
+    #[test]
+    fn a_model_provider_brings_its_mark() {
+        let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
+        let anthropic = AnthropicDriver::new(none.clone());
+        let openai = OpenAiDriver::new(none);
+        for icon in [anthropic.icon(), openai.icon()] {
+            let icon = icon.expect("a model provider without a mark");
+            assert!(
+                icon.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""),
+                "{icon}"
+            );
+            assert!(icon.ends_with("</svg>"), "{icon}");
+            assert!(!icon.contains("<script"), "{icon}");
+        }
+        assert_eq!(CONFIGURED_PROVIDERS, &[super::super::gateways::LEGACY_ID]);
     }
 
     /// The form a key is pasted into: the address, then the key, as every
