@@ -410,6 +410,10 @@ pub struct ProbeConnectionRequest {
     /// Credential to verify. Not stored.
     #[serde(default)]
     pub token: String,
+    /// The options the connection would be saved with, so the test runs as
+    /// the saved connection will. Omitted = none. Not stored.
+    #[serde(default)]
+    pub options: BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -965,7 +969,12 @@ async fn probe_connection(
 ) -> ApiResult<JsonBody<IdentityDto>> {
     let svc = connectors.get()?;
     let identity = svc
-        .probe(req.provider.trim(), req.base_url.as_deref(), &req.token)
+        .probe(
+            req.provider.trim(),
+            req.base_url.as_deref(),
+            &req.token,
+            &req.options,
+        )
         .await
         // The provider rejected the credential, or the provider key is
         // unknown to this deployment — either way the caller sent something

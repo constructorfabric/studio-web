@@ -233,6 +233,7 @@ function CredentialForm({
   const scope: Reach = holderFixed ? (provider.holder === 'personal' ? 'personal' : 'organization') : reach;
   const keyLabel = token ? fieldText(t, provider.provider, token, 'label') : '';
   const keyHint = token ? fieldText(t, provider.provider, token, 'hint') : '';
+  const addressHint = address ? fieldText(t, provider.provider, address, 'hint') : '';
   const tokenOk = !token?.required || !!pat.trim();
   const addressOk = !address || fieldValid(address, baseUrl);
   const optionsOk = options.every((f) => fieldValid(f, values[f.name] ?? ''));
@@ -245,9 +246,11 @@ function CredentialForm({
     const given = Object.fromEntries(
       options.map((f) => [f.name, (values[f.name] ?? '').trim()] as const).filter(([, v]) => v)
     );
+    const withOptions = Object.keys(given).length ? { options: given } : {};
     try {
       if (mode === 'probe') {
-        const id = await api.probeConnection.fetch(body);
+        // The test runs with the options the connection would be saved with.
+        const id = await api.probeConnection.fetch({ ...body, ...withOptions });
         setResult(
           id.display_name
             ? t('int_valid_named', { account: id.account, name: id.display_name })
@@ -261,7 +264,7 @@ function CredentialForm({
           label,
           scope,
           owner_tenant_id: org.id,
-          ...(Object.keys(given).length ? { options: given } : {}),
+          ...withOptions,
         });
         onAdded(r);
       }
@@ -272,12 +275,16 @@ function CredentialForm({
     }
   };
 
+  // As the dictionary writes it: lower-casing would break "AI" and "SIEM".
   const kind = (CATEGORY_KEYS as readonly string[]).includes(provider.category)
-    ? t(`int_cat_${provider.category}`).toLowerCase()
+    ? t(`int_cat_${provider.category}`)
     : provider.category;
   const defaultUrl = address?.placeholder || provider.default_base_url;
-  const urlPlaceholder =
-    address?.required || !defaultUrl
+  // A required address the driver gives an example of shows that example
+  // (a SIEM's receiver), not the source host's.
+  const urlPlaceholder = address?.required && address.placeholder
+    ? address.placeholder
+    : address?.required || !defaultUrl
       ? t('int_url_required')
       : provider.category === 'ai'
         ? t('int_url_ai', { url: defaultUrl })
@@ -291,6 +298,11 @@ function CredentialForm({
         <label key={f.name} className={styles.field}>
           {t('int_instance_url')}
           <Input placeholder={urlPlaceholder} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+          {addressHint && (
+            <p className={own.hint} data-field-hint={f.name}>
+              {addressHint}
+            </p>
+          )}
         </label>
       );
     }

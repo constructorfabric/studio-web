@@ -1202,6 +1202,7 @@ impl ConnectorService {
         provider: &str,
         base_url: Option<&str>,
         token: &str,
+        options: &BTreeMap<String, String>,
     ) -> anyhow::Result<DriverIdentity> {
         let driver = self.driver(provider)?;
         let token = token.trim();
@@ -1212,11 +1213,25 @@ impl ConnectorService {
             driver.check_pasted_key(token)?;
         }
         let base_url = resolve_base_url(driver.as_ref(), base_url)?;
+        if options.is_empty() {
+            return driver
+                .test(&ConnectionAuth {
+                    base_url,
+                    token: token.to_string(),
+                })
+                .await;
+        }
+        // The options the form would store, so the test runs as the saved
+        // connection will (a SIEM webhook's `auth` and `format`).
+        let options = driver.check_options(&base_url, options)?;
         driver
-            .test(&ConnectionAuth {
-                base_url,
-                token: token.to_string(),
-            })
+            .test_with_options(
+                &ConnectionAuth {
+                    base_url: direct_base_url(driver.as_ref(), &base_url, &options),
+                    token: token.to_string(),
+                },
+                &options,
+            )
             .await
     }
 
@@ -4167,3 +4182,7 @@ mod platform_auth_tests;
 #[cfg(test)]
 #[path = "secret_tenant_tests.rs"]
 mod secret_tenant_tests;
+
+#[cfg(test)]
+#[path = "address_only_tests.rs"]
+mod address_only_tests;

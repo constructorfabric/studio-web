@@ -13,7 +13,7 @@ here leaves the organization's own events.
      `bearer` or `splunk` (for a Splunk HTTP Event Collector), `format` `ocsf`
      (default) or `json`. Each batch is JSON lines, signed with
      `x-studio-signature: sha256=<HMAC-SHA256 of the body under the token>`.
-   - `siem-syslog`: `tls://host:port` (6514 by default), `format` `ocsf`,
+   - `siem-syslog`: `https://host:port`, the TLS receiver's host and port (6514 by default), with no credential, `format` `ocsf`,
      `json` or `cef`; RFC 5424 frames over TLS (RFC 5425).
    Testing the connection sends one synthetic `audit_export.tested` event.
 2. **Start the export**: `audit_export_create` (`POST

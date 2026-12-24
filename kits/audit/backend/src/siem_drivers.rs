@@ -120,6 +120,12 @@ impl ProviderDriver for SiemDriver {
         }
     }
 
+    /// A syslog receiver is reached by its address alone: its form has no
+    /// credential, so a connection of it is stored and tested without one.
+    fn token_optional(&self) -> bool {
+        self.provider != siem::WEBHOOK
+    }
+
     fn form_fields(&self) -> Vec<FormField> {
         let mut fields = vec![match self.provider {
             siem::WEBHOOK => FormField::base_url("")

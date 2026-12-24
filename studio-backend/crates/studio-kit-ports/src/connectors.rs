@@ -513,6 +513,15 @@ pub trait ProviderDriver: Send + Sync + 'static {
         ""
     }
 
+    /// Whether a connection may be stored and tested without a credential:
+    /// a receiver the driver reaches by its address alone (a syslog receiver
+    /// over TLS). Every other kind needs one. A driver that answers `true`
+    /// leaves the credential out of its [`form_fields`](Self::form_fields)
+    /// or marks it not required.
+    fn token_optional(&self) -> bool {
+        false
+    }
+
     /// The connection's options as they are stored, from what was given,
     /// or why they are refused. A driver that takes none refuses any.
     fn check_options(

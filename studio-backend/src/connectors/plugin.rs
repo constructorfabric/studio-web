@@ -143,6 +143,10 @@ impl ConnectorDriver for KitDriver {
         self.0.credential_hint()
     }
 
+    fn token_optional(&self) -> bool {
+        self.0.token_optional()
+    }
+
     fn check_options(
         &self,
         base_url: &str,
