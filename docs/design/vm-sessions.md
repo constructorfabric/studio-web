@@ -835,15 +835,43 @@ The boot agent's nftables rules are a second wall:
   way; ADR-0096's Confirmation checks both;
 - Docker's `DOCKER-USER` chain drops traffic from containers to the session
   network's other addresses (OpenStack) or the pod network's (KubeVirt),
-  except the gateway.
+  except the gateway;
+- with an `egress_allow` list in the settings (closed egress, #1224), the
+  driver writes it to the config drive (`/run/studio/egress`, one entry a
+  line: `tcp 192.0.2.0/24 443`) and the boot agent loads a postrouting chain
+  with a drop policy: loopback, the Docker bridge, established flows, DHCP,
+  the backend's address and the listed entries only, for the guest and every
+  container. Each line is checked before a rule is written from it; a line
+  that does not parse stops the boot. Without the list the guest's egress
+  stays as the runtime's rules leave it.
 
 ### 13.5 What isolates what
 
 Where the edition guarantees `session-egress-closed` (#1224), a launch is
 refused unless the driver answers `egress_closed`. The Pod driver reads the
-chart's closed policy; the `openstack` and `kubevirt` drivers do not answer
-yet, so their sessions are refused there until they answer from the group and
-the boot agent's rules above.
+chart's closed policy. The VM drivers answer from the runtime's own rules, read
+at most once a minute (a read that fails is "not closed" and is read again at
+the next launch):
+
+- **`openstack`**: only with an `egress_allow` list in the settings. The
+  session group's ingress must be the backend range alone, and every egress
+  rule must lie inside the list: an IPv4 network within the backend's address,
+  or within an entry, with that entry's protocol and only its ports. Neutron's
+  default "any" egress rules for IPv4 and IPv6 leave it open, so they are
+  removed from the group; a group with no egress rule lets nothing out, which
+  is closed. The same check runs again at each server's creation, so a group
+  changed since the last answer stops the launch.
+- **`kubevirt`**: only with `provider.egress_policy` naming a policy in the VMs'
+  namespace. It must say `cf.studio/session-egress: closed`, select
+  `cf.studio.session: "1"` (the chart's closed policy, when the VMs share its
+  namespace: KubeVirt copies the VM template's labels to the launcher Pod) or
+  `cf.studio.vm: "1"`, limit egress and ingress, and let no rule go
+  everywhere. The policy the driver writes for each VM limits ingress alone and
+  says nothing here.
+
+The guest's nftables (§13.4) apply the same list as the second layer; the
+driver never answers "closed" on their account, and a Windows guest has no such
+layer yet.
 
 | Between | In a Pod today | In an `openstack` VM | In a `kubevirt` VM |
 |---|---|---|---|

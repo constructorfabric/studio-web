@@ -29,6 +29,7 @@ impl Cluster {
             namespace,
             storage_class,
             image,
+            ..
         } = settings.provider.clone()
         else {
             anyhow::bail!("expected cluster settings")
@@ -147,6 +148,23 @@ fn phase(vmi: &Value) -> Result<Option<LaunchStage>> {
 impl Cloud for Cluster {
     async fn available(&self) -> Result<bool> {
         Ok(true)
+    }
+    /// The namespace's closed session policy, read now: it must exist and close
+    /// the launcher Pods' egress ([`crate::egress::policy_closes`]). The policy
+    /// each VM gets from the driver limits ingress alone, so it says nothing
+    /// here; no policy named, the answer is `false`.
+    async fn egress_closed(&self) -> Result<bool> {
+        let Provider::KubeVirt {
+            egress_policy: Some(name),
+            ..
+        } = &self.settings.provider
+        else {
+            return Ok(false);
+        };
+        Ok(self
+            .call(Method::GET, "networkpolicies", &format!("/{name}"), None)
+            .await?
+            .is_some_and(|policy| crate::egress::policy_closes(&policy)))
     }
     async fn create(&self, spec: &LaunchSpec, size: &Size, launch: Uuid) -> Result<Machine> {
         let name = format!("studio-{}", launch.simple());
@@ -345,4 +363,38 @@ async fn creates_a_private_guest_and_retains_its_claim() {
     assert!(!seen.iter().any(
         |(method, path, _)| method == Method::DELETE && path.contains("persistentvolumeclaims")
     ));
+}
+
+#[tokio::test]
+async fn only_a_named_closed_policy_closes_the_launchers_egress() {
+    let (local, requests) = crate::fake::server().await;
+    let cluster = |egress_policy: Option<&str>| {
+        let mut settings = crate::fake::settings();
+        if let Provider::KubeVirt {
+            egress_policy: p, ..
+        } = &mut settings.provider
+        {
+            *p = egress_policy.map(Into::into);
+        }
+        Cluster {
+            local: Some(local.clone()),
+            http: client().build().unwrap(),
+            ns: "sessions".into(),
+            storage: "fast".into(),
+            image: "local".into(),
+            settings,
+        }
+    };
+    assert!(!cluster(None).egress_closed().await.unwrap());
+    // The fake cluster answers `{}` for the policy: it says nothing of egress.
+    assert!(
+        !cluster(Some("studio-session-egress"))
+            .egress_closed()
+            .await
+            .unwrap()
+    );
+    assert!(requests.lock().unwrap().iter().any(|(m, p, _)| {
+        m == Method::GET
+            && p == "/apis/networking.k8s.io/v1/namespaces/sessions/networkpolicies/studio-session-egress"
+    }));
 }
