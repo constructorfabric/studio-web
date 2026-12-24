@@ -24,7 +24,7 @@ backend:
   installationGit:
     enabled: true
     existingSecret: gitea-admin
-  # The IDE runs the glasshouse session image (theia/Dockerfile target
+  # The IDE runs the glasshouse session image (kits/ide/theia/Dockerfile target
   # `glasshouse`: Node 24, the glasshouse scripts), and only in Construct
   # Browser (docs/glasshouse/construct-browser.md). The deploy workflow sets
   # the repository to its own registry prefix; this is the upstream name.

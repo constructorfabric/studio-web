@@ -3,7 +3,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.glasshouse.yml up -d --build
 #
 # On top of the normal stand:
-#   * sessions run cf-studio-theia-rust (theia/Dockerfile, target
+#   * sessions run cf-studio-theia-rust (kits/ide/theia/Dockerfile, target
 #     `glasshouse`): the IDE plus the Rust toolchain gears-rust builds with,
 #     Node 24 + pnpm in terminals and agents for Constructor Learn (Theia
 #     itself stays on Node 22), and gear-demo-deploy and learn-demo-local

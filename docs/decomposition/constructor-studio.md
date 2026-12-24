@@ -697,10 +697,10 @@ requirements are planned (`cpt-studio-fr-authz-row-roles`,
 - **Scope**:
   - `studio-session` with its Docker and Kubernetes drivers
   - `studio-git`, the Git remote a desktop session clones from and pushes to
-  - the session image and the `theia/studio`, `theia/product-ext` and `theia/drawio-editor` extensions
+  - the session image and the `kits/ide/theia/studio`, `kits/ide/theia/product-ext` and `kits/ide/theia/drawio-editor` extensions
 
 - **Out of scope**:
-  - `theia/electron-app` (not built into the image)
+  - `kits/ide/theia/electron-app` (not built into the image)
 
 - **Requirements Covered**:
 
@@ -750,7 +750,7 @@ requirements are planned (`cpt-studio-fr-authz-row-roles`,
 - **Depends On**: `cpt-studio-feature-ide-sessions`
 
 - **Scope**:
-  - `studio-theia`, the control API and event forwarder in `theia/studio`
+  - `studio-theia`, the control API and event forwarder in `kits/ide/theia/studio`
 
 - **Out of scope**:
   - the broker-backed sink beyond the `theia-event-broker` feature
@@ -946,12 +946,12 @@ requirements are planned (`cpt-studio-fr-authz-row-roles`,
 
 - [x] `p1` - **ID**: `cpt-studio-feature-gears-products`
 
-- **Purpose**: The gear catalogue from crates.io, gear scaffolding, Gearbox products in the portal and the IDE, and Constructor Insight metrics on a component's page. No feature spec is written for it; `theia/gearbox-studio/README.md` records its phases.
+- **Purpose**: The gear catalogue from crates.io, gear scaffolding, Gearbox products in the portal and the IDE, and Constructor Insight metrics on a component's page. No feature spec is written for it; `kits/ide/theia/gearbox-studio/README.md` records its phases.
 
 - **Depends On**: `cpt-studio-feature-knowledge-graph`, `cpt-studio-feature-ide-sessions`
 
 - **Scope**:
-  - `studio-components-catalog`, `studio-product`, `studio-insight`, `studio-reports`, `theia/gearbox-studio`, `theia/gdl-language`
+  - `studio-components-catalog`, `studio-product`, `studio-insight`, `studio-reports`, `kits/ide/theia/gearbox-studio`, `kits/ide/theia/gdl-language`
 
 - **Out of scope**:
   - Gearbox phases P4 and P6b
@@ -1006,7 +1006,7 @@ requirements are planned (`cpt-studio-fr-authz-row-roles`,
 - **Depends On**: `cpt-studio-feature-theia-bridge`
 
 - **Scope**:
-  - `studio-kits` and the kit installer in `theia/studio`
+  - `studio-kits` and the kit installer in `kits/ide/theia/studio`
 
 - **Out of scope**:
   - the FrontX Kits area, which is reserved (`cpt-studio-feature-reserved-areas`)

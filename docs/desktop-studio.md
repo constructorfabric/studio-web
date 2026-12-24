@@ -3,7 +3,7 @@
 The desktop Studio is the IDE running on a member's own machine, as an
 installed application, and connected to a Studio deployment — dev, test, a
 local stack, or any other. It is the same Theia application a session runs in
-a container (`theia/electron-app` has the extensions of `theia/browser-app`),
+a container (`kits/ide/theia/electron-app` has the extensions of `kits/ide/theia/browser-app`),
 with one difference that decides everything else: the backend did not start
 it, so nothing on the member's machine may hold a secret of the
 organization's. [ADR-0027](adr/0027-a-desktop-session-keeps-the-secrets-on-the-server.md)
@@ -28,7 +28,7 @@ What a member does:
 Or the member clicks **Desktop IDE** on a project in the portal. The portal
 opens `cfstudio://open?studio=…&issuer=…&project=…&name=…`, a link the
 installer registers and that carries no token
-(`theia/studio/src/common/desktop-link.ts`). The app, started or already
+(`kits/ide/theia/studio/src/common/desktop-link.ts`). The app, started or already
 running, does what the three steps above do: it connects to the Studio the
 link names (asking first when this build does not offer it), signs in if it
 has to, and clones and opens the project
@@ -41,7 +41,7 @@ backend's `STUDIO_WORKSPACE_ROOT`, reported as `startFolder` by
 `/studio-desktop/status`). While that folder, or no folder, is open, the main
 area shows a **Welcome** page instead of the product's start page, which would
 read the placeholder as a project
-(`theia/studio/src/browser/desktop-landing-widget.tsx`; what it decides is in
+(`kits/ide/theia/studio/src/browser/desktop-landing-widget.tsx`; what it decides is in
 `desktop-landing-state.ts`, with its tests). Top to bottom:
 
 - **Connect**: signed out, what signing in gives, the Studio picker and **Sign
@@ -77,7 +77,7 @@ The page is a widget in the main dock, so the start page — a layer of the
 *empty* dock — yields to it by its own rule and comes back once a real project
 or folder is open. The landing is the page for *no project*; the start pages
 are per mode, for the project that is open (Doc editing's is product-ext's
-own, the others are registered by `theia/studio` and `theia/gearbox-studio`
+own, the others are registered by `kits/ide/theia/studio` and `kits/ide/theia/gearbox-studio`
 into product-ext's page registry, `product-ext/src/browser/start-pages.js`). It cannot be
 closed in the placeholder. The **Workspace source suggestion** notification is
 not raised for the placeholder folder (a `WorkspaceSuggestionGate` the desktop
@@ -86,7 +86,7 @@ module, so a session never loads them.
 
 ### The Constructor Studio view
 
-Top to bottom (`theia/studio/src/browser/desktop-studio-widget.tsx`; what it
+Top to bottom (`kits/ide/theia/studio/src/browser/desktop-studio-widget.tsx`; what it
 decides is in `desktop-studio-tree.ts`, with its tests):
 
 - **Account**: which Studio (the environment's name and host), who is signed
@@ -122,7 +122,7 @@ about who is signed in where.
 
 ## One IDE, two hosts
 
-`theia/studio` and `theia/product-ext` are the **same code** in the portal's
+`kits/ide/theia/studio` and `kits/ide/theia/product-ext` are the **same code** in the portal's
 session (`browser-app`, in a container, the portal hands it a token) and on the
 desktop (`electron-app`, the member signs in here). Every desktop change has to
 leave the web session exactly as it was. What keeps them apart today:
@@ -141,7 +141,7 @@ leave the web session exactly as it was. What keeps them apart today:
 - What a session must not even load is bound only by the electron frontend
   module (`electron-browser/studio-electron-frontend-module.ts`: the landing
   page, the update channel), or is a dependency of `electron-app` alone
-  (`@theia/vsx-registry`, `theia/studio-kits-view`). `browser-app` never loads
+  (`@theia/vsx-registry`, `kits/ide/theia/studio-kits-view`). `browser-app` never loads
   either.
 
 So, when improving the desktop:
@@ -163,7 +163,7 @@ The full rules, and the checks before a PR, are in
 | Who the member is | OIDC authorization code with PKCE, public client `studio-desktop`, loopback redirect (RFC 8252) | the member's Studio token, in the IDE backend's memory |
 | Studio's APIs | the IDE backend proxies `studio-api/*` to `<studio>/cf/*` and attaches the token | nothing: the frontend never sees the token |
 | Source code | `git` against `<studio>/cf/studio-git/v1/workspaces/{id}/sources/{name}`, a proxy that attaches the source host's token from credstore | a credential helper path in `.git/config`, no token |
-| `git` credentials | `theia/studio/scripts/desktop-git-credentials.mjs` asks the IDE backend's token broker, over loopback, for a fresh Studio token | a per-run secret in the environment, worthless once the app exits |
+| `git` credentials | `kits/ide/theia/studio/scripts/desktop-git-credentials.mjs` asks the IDE backend's token broker, over loopback, for a fresh Studio token | a per-run secret in the environment, worthless once the app exits |
 | Where a project is open | each window beats every 30 s; the IDE backend renews a lease at `<studio>/cf/studio-session/v1/desktop-sessions` as this device, and ends it when the window closes (ADR-0027 §4) | a random device id in `settings.json` |
 
 What the desktop writes to disk is the member's choice of Studio
@@ -302,7 +302,7 @@ desktop yet".
 ## Which Studios a build offers
 
 A packaged build carries a list of Studios and starts on one of them. The list
-is `theia/electron-app/environments.json`:
+is `kits/ide/theia/electron-app/environments.json`:
 
 ```json
 [
@@ -326,7 +326,7 @@ signs out of the current Studio. The choice is kept in
 
 ### Settings the app reads
 
-A packaged app's entry point (`theia/electron-app/desktop-main.js`) sets these
+A packaged app's entry point (`kits/ide/theia/electron-app/desktop-main.js`) sets these
 from the build; a value already in the environment wins, which is how one
 installed build is pointed somewhere else for a test.
 
@@ -419,13 +419,13 @@ STUDIO_DESKTOP_URL=... npx theia start --plugins=local-dir:../plugins --remote-d
 
 ## Build an installer
 
-After `theia build` in `theia/electron-app`:
+After `theia build` in `kits/ide/theia/electron-app`:
 
 ```bash
-npm --prefix theia/electron-app run package -- --default dev --version 0.1.0
+npm --prefix kits/ide/theia/electron-app run package -- --default dev --version 0.1.0
 ```
 
-- The output is `theia/electron-app/dist/`, for the platform it runs on (the
+- The output is `kits/ide/theia/electron-app/dist/`, for the platform it runs on (the
   native modules are the ones `theia rebuild:electron` built there). On
   Windows: an NSIS installer (`Constructor-Studio-<version>-win-x64.exe`, a
   per-user install, no administrator rights) and a zip of the same app. On a
@@ -461,7 +461,7 @@ one release. Intel Macs are not built: that would be a second Mac build and a
 `darwin-x64` CLI and engine. The workflow no longer ships the `gearbox`
 engine; `gearbox-engine.yml` packs it from the engine's release, once per
 revision and platform (*The gearbox engine* below). It runs
-for PRs changing `theia/electron-app/**` or the workflow, for matching pushes to
+for PRs changing `kits/ide/theia/electron-app/**` or the workflow, for matching pushes to
 `main`, for `desktop-v*` release tags, and on demand (**Actions → Desktop build → Run workflow**).
 New commits cancel older PR/main builds; release tags and manual builds are not
 cancelled. Feature-branch pushes in forks do not trigger another installer build.
@@ -513,7 +513,7 @@ or the first start below, installed show under **Installed**.
 The left rail is one toolset, as VS Code's activity bar is: switching modes
 never adds, removes or reorders a rail item. What a mode changes is its ribbon
 and its start page. One list, `RAIL` in
-`theia/studio/src/browser/studio-mode-layout.ts`, says what it holds, in the
+`kits/ide/theia/studio/src/browser/studio-mode-layout.ts`, says what it holds, in the
 desktop and in a session alike. Top to bottom:
 
 | Rail item | Drawn by |
@@ -556,7 +556,7 @@ saved before the view existed.
 The right panel has no tab bar in the product. Whatever opens there gets a
 readable width: a panel narrower than 300px when a new view comes to the
 front is widened to the assistants' 360px (`settleRightPanelWidth`,
-`theia/product-ext/src/browser/ai-context.js`).
+`kits/ide/theia/product-ext/src/browser/ai-context.js`).
 
 ### The domain model in Doc editing
 
@@ -619,8 +619,8 @@ Both are shared with the portal session, which has the same modes.
 
 The `gearbox` executable behind the gear catalogue, products and `.gdl` is not
 in the installer either. It is the extension `constructorfabric.gearbox-engine`
-(`theia/gearbox-engine`): the executable at `extension/bin/gearbox.exe`, from
-the constructorfabric/gearbox release that `theia/Dockerfile`'s `gearbox` stage
+(`kits/ide/theia/gearbox-engine`): the executable at `extension/bin/gearbox.exe`, from
+the constructorfabric/gearbox release that `kits/ide/theia/Dockerfile`'s `gearbox` stage
 pins for the session image -- one pin for both. That stage also names the
 SHA-256 of the Windows and macOS archives (from the release's `SHA256SUMS`).
 
@@ -629,7 +629,7 @@ SHA-256 of the Windows and macOS archives (from the release's `SHA256SUMS`).
   compiled), and publishes each version
   once, into a release `gearbox-engine-v<version>` holding a VSIX per
   platform; a platform added later goes into the release that exists. The
-  version is `theia/gearbox-engine/package.json`'s (raised when the packaging
+  version is `kits/ide/theia/gearbox-engine/package.json`'s (raised when the packaging
   changes) and the revision: `0.1.0-55f7015` since #514. A new revision in the Dockerfile
   is a new release. Nothing is built for a platform the release already holds.
 - The VSIX records `gearbox` as executable, and the app keeps that mode when
@@ -651,7 +651,7 @@ compiles Rust.
 ### Studio kits in the Extensions view
 
 Kits are listed in the same view, as one more kind of entry beside the
-extensions (`theia/studio-kits-view`, an `ExtensionsSourceContribution` of
+extensions (`kits/ide/theia/studio-kits-view`, an `ExtensionsSourceContribution` of
 `@theia/vsx-registry`; the package is a dependency of `electron-app` only).
 For the project open in the window:
 
@@ -689,13 +689,13 @@ version open-vsx has, and from then on they are the member's, updated or
 removed in the Extensions view like any other.
 
 **The manifest.** The workflow's *Assistant extensions manifest* step runs
-`theia/electron-app/scripts/assistants-manifest.mjs`. Which extensions: the
-`fetch_vsix` lines of `theia/Dockerfile`, the ones the session image carries.
+`kits/ide/theia/electron-app/scripts/assistants-manifest.mjs`. Which extensions: the
+`fetch_vsix` lines of `kits/ide/theia/Dockerfile`, the ones the session image carries.
 Each becomes `{ id, label, source: 'open-vsx' }` (the label is open-vsx's
 name). `package.mjs --assistants <file>` ships it as `resources/assistants.json`.
 
 **On the member's machine**
-(`theia/studio/src/node/desktop-assistants.ts`, `desktop-open-vsx.ts`). The
+(`kits/ide/theia/studio/src/node/desktop-assistants.ts`, `desktop-open-vsx.ts`). The
 backend contribution mounts `/studio-desktop/assistants` only on a desktop
 connected to a Studio whose build carries a manifest. A browser session has no
 such route. Once the window is up, it asks the backend to install what is
@@ -748,12 +748,12 @@ beside `Constructor Studio.exe`, and is taken instead of the download.
 ### The Constructor Studio CLI
 
 `cfs` arrives through the same manifest, as its one pinned entry: the extension
-`constructorfabric.studio-cli` (`theia/studio-cli`). The session image has
+`constructorfabric.studio-cli` (`kits/ide/theia/studio-cli`). The session image has
 `cfs` in `/opt/cfs`; a member's machine may have no Python at all, or one with
 its own `cfs` at another version. So the extension brings everything:
 
 - `runtime/python`: a relocatable CPython (python-build-standalone), with
-  `constructor-studio` at `theia/cfs.json`'s `ref` in its site-packages;
+  `constructor-studio` at `kits/ide/theia/cfs.json`'s `ref` in its site-packages;
 - `runtime/home/.cf-studio/cache`: the skill engine at `cfs.json`'s `engine`;
 - `runtime/bin/cfs.cmd` (`cfs` elsewhere): the command for a shell.
 
@@ -767,9 +767,9 @@ built-in), and deletes other versions once the new one is in. On later starts
 `desktop-main.js` loads that folder like a built-in plugin. Once the CLI is on
 open-vsx it can become an `open-vsx` entry like the assistants.
 
-**The same versions as the session.** `theia/cfs.json` is the one pin:
-`theia/Dockerfile` installs those versions into the image, and
-`theia/studio-cli/build_vsix.py` into the extension. The extension's version
+**The same versions as the session.** `kits/ide/theia/cfs.json` is the one pin:
+`kits/ide/theia/Dockerfile` installs those versions into the image, and
+`kits/ide/theia/studio-cli/build_vsix.py` into the extension. The extension's version
 follows the pins (`<engine>-<ref>.<build>`, e.g. `1.6.2-ca55c66.2`), so a new
 pin is a new version; `extension.build` is raised for a change to the extension
 alone. `.github/workflows/studio-cli.yml` publishes each version once, into a
@@ -792,7 +792,7 @@ it, `init` first updates the cache to the latest engine on GitHub.
 
 **Who runs it.** `desktop-main.js` names the pinned version's folder in
 `STUDIO_CFS_RUNTIME`, even before the first fetch. The studio extension
-(`theia/studio/src/node/cfs-command.ts`) runs `python -m studio_proxy` from
+(`kits/ide/theia/studio/src/node/cfs-command.ts`) runs `python -m studio_proxy` from
 there once it exists, for the traceability map and the kit installer, and
 falls back to `cfs` on `PATH` until then. `desktop-main.js` also puts
 `runtime/bin` first on the `PATH` the terminals start with, where the member
@@ -808,7 +808,7 @@ engine).
 
 An installed app updates itself from the rolling `desktop-updates` release,
 which every `desktop-v*` release refreshes
-(`theia/electron-app/desktop-updater.js`). It checks on start and every six
+(`kits/ide/theia/electron-app/desktop-updater.js`). It checks on start and every six
 hours, downloads what it finds, and asks once it has: restart now, later (it
 installs on quit), or read what changed. Nothing is forced.
 
@@ -837,7 +837,7 @@ Settings for "update channel" or "beta" finds it):
 Its description links to *Check for Updates*. The preference lives in Theia's
 user settings and nowhere else: the frontend reports it to the updater in the
 main process at start and on every change
-(`theia/studio/src/electron-browser/desktop-update-channel.ts` →
+(`kits/ide/theia/studio/src/electron-browser/desktop-update-channel.ts` →
 `DesktopUpdates.setChannel` → `desktop-update-channel.js`), so a change takes
 effect on the next check without a restart. The first check on start waits for
 that report (up to a minute, then `auto`). A move from beta back to stable
@@ -852,7 +852,7 @@ place it lives.
 
 The menu item and the preference exist only in the desktop app: they are a
 `frontendElectron` module talking to an `electronMain` one over Theia's
-Electron IPC (`theia/studio/src/electron-browser`, `src/electron-main`), and a
+Electron IPC (`kits/ide/theia/studio/src/electron-browser`, `src/electron-main`), and a
 session's `browser-app` loads neither — a session's Settings has no Update
 Channel.
 
@@ -893,7 +893,7 @@ Push.
 
 ## Building (Gearbox) on the desktop
 
-Building mode is the Gearbox port (`theia/gearbox-studio`, whose README says
+Building mode is the Gearbox port (`kits/ide/theia/gearbox-studio`, whose README says
 what is ported and how). What is particular to a member's machine:
 
 - **The engine** is the extension above; until it arrives the catalogue says
@@ -1123,7 +1123,7 @@ secret. Deleting it only means Studio stops removing what it had added.
   first cause also hit browser sessions whose home had no `.codex` yet. The
   Codex output channel shows the CLI's error. Fixed by
   `ensureAssistantHomes` and a junction on Windows
-  (`theia/product-ext/src/node/viewer-credentials-env.js`). An installed
+  (`kits/ide/theia/product-ext/src/node/viewer-credentials-env.js`). An installed
   beta.3 has no workaround: every start draws a new anonymous home and removes
   it again. In a browser session, signing in to Codex from the product's
   assistant sign-in creates the directory, and reloading the page then works.

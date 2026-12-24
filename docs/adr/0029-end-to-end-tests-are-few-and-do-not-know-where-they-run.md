@@ -69,8 +69,8 @@ account nobody has created yet."*
 
 Three more facts shape what can be done about it.
 
-The `theia/` tree already depends on `@playwright/test` (1.63.0 resolved) and
-keeps two specs under `theia/tests/e2e/`.
+The `kits/ide/theia/` tree already depends on `@playwright/test` (1.63.0 resolved) and
+keeps two specs under `kits/ide/theia/tests/e2e/`.
 
 The environments are not symmetrical. The compose stack answers on
 `http://localhost:8080` with a realm imported from
@@ -93,7 +93,7 @@ assumed one would be a suite nobody runs.
 ### One runner, and it is the one already here
 
 The portal's end-to-end tests are written with Playwright, pinned to the exact
-version `theia/` resolves so the repository drives browsers with one tool.
+version `kits/ide/theia/` resolves so the repository drives browsers with one tool.
 Three properties of the runtime decide this, and each of them is a place where
 the obvious alternative would be fought rather than used.
 
@@ -263,7 +263,7 @@ deliberately apart from the Vitest configs: `vitest.shared.ts` governs unit and
 component tests, and this is neither. `npm run e2e` and `npm run e2e:ui` run
 the suite; `type-check:e2e` joins the `type-check` chain so a spec that no
 longer compiles fails where every other type error fails. `eslint .` already
-covers the directory. `theia/tests/e2e/` stays where it is — it proves the
+covers the directory. `kits/ide/theia/tests/e2e/` stays where it is — it proves the
 editor on its own, this proves the product around it.
 
 ### Considered and rejected
@@ -273,7 +273,7 @@ editor on its own, this proves the product around it.
   shadow roots need `includeShadowDom` per call or globally. Two of the three
   runtime facts above would be fought.
 - **WebdriverIO or Selenium.** Would work, add nothing over Playwright, and put
-  a second runner beside the one `theia/` already has.
+  a second runner beside the one `kits/ide/theia/` already has.
 - **Vitest browser mode.** Component-level; it neither brings a stack up nor
   renders frames. A different tier, not an alternative.
 - **The suite on every pull request.** Rejected for what a runner costs in this

@@ -139,11 +139,14 @@ module.exports = {
     // __tests__/kits-layout.test.ts. No nested quantifier (`mfe(-[^/]+)?`),
     // which dependency-cruiser refuses as too slow.
     doNotFollow: { path: ['(^|/)node_modules/', '^src-app/mfe_packages/[^/]+/dist', '^\\.\\./kits/[^/]+/(mfe|mfe-[^/]*)/dist'] },
-    // Nothing is path-excluded. `exclude` drops modules from the graph outright,
-    // so anything listed here becomes unusable as a rule's `to` — the routing
-    // rule above needs node_modules visible. Traversal is bounded by
-    // `doNotFollow` above instead, which keeps the nodes visible.
+    // Only the ide kit's IDE builds (kits/ide/theia, kits/ide/vscode,
+    // kits/ide/bridge) are path-excluded: products of their own, never a rule's
+    // `to`. `exclude` drops modules from the graph outright, so anything listed
+    // here becomes unusable as a rule's `to` — the routing rule above needs
+    // node_modules visible. Traversal is bounded by `doNotFollow` above
+    // instead, which keeps the nodes visible.
     exclude: {
+      path: '^\\.\\./kits/ide/(theia|vscode|bridge)/',
       dynamic: true,
     },
     // Type-only imports are erased before emit, so without this any boundary

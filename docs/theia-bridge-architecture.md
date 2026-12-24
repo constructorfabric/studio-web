@@ -5,7 +5,7 @@ Status: the bridge is live. CI lints, builds and tests the backend with
 the IDE kit's section of the k8s profile (`kits/ide/config/k8s.yaml`) turns on
 `studio-theia`, and `studio-backend/config/k8s.yaml` studio-session's
 `theia_control_enabled`. The Theia (node) side is built by the session image
-(`theia/Dockerfile`); a local build still needs the X11 dev libs (§9). Broker
+(`kits/ide/theia/Dockerfile`); a local build still needs the X11 dev libs (§9). Broker
 *publish* (`--features theia-event-broker`) is not live yet: it needs the broker
 linked and the topic/schema registered (§8).
 
@@ -70,8 +70,8 @@ flowchart LR
 | `StudioSessionResolver` | `kits/ide/backend/src/discovery.rs` | Bridges to studio-session via `ClientHub`. Implements both `TheiaEndpointResolver` (control) and `ControlTokenResolver` (events). |
 | `TheiaEventSink` | `kits/ide/backend/src/sink.rs` | Policy seam for forwarded events. `StudioEventsSink` (default) / `EventBrokerEventSink` (feature). |
 | `SessionService` | `studio-backend/src/studio_session/service.rs` | In-memory session registry; mints tokens; resolves endpoint + reverse-resolves token. |
-| `StudioRuntimeService` | `theia/studio/src/node/studio-backend-module.ts` | The node backend endpoint: owns the operation journal and the broadcast fan of `StudioRuntimeClient`s. |
-| `StudioEventForwarder` | `theia/studio/src/node/studio-event-forwarder.ts` | A non-browser `StudioRuntimeClient` added to the fan; POSTs every broadcast to the ingress. |
+| `StudioRuntimeService` | `kits/ide/theia/studio/src/node/studio-backend-module.ts` | The node backend endpoint: owns the operation journal and the broadcast fan of `StudioRuntimeClient`s. |
+| `StudioEventForwarder` | `kits/ide/theia/studio/src/node/studio-event-forwarder.ts` | A non-browser `StudioRuntimeClient` added to the fan; POSTs every broadcast to the ingress. |
 
 ---
 
@@ -286,7 +286,7 @@ Disabled → endpoints still mount and answer `503` with a reason.
 ### Read the interface surface
 
 - **Control (studio → IDE), v1:** `kits/ide/backend/src/sdk/client.rs` — the 7 methods in §3.
-- **Events (IDE → studio):** `theia/studio/src/common/studio-protocol.ts`,
+- **Events (IDE → studio):** `kits/ide/theia/studio/src/common/studio-protocol.ts`,
   `interface StudioRuntimeClient` — the 5 callbacks in §4.
 - **The full Theia node surface (expansion candidates):** in the same file,
   `interface StudioRuntimeService` exposes far more than the bridge surfaces today —

@@ -222,7 +222,7 @@ pub struct SessionIdeDto {
     pub id: String,
     /// What a person calls it.
     pub label: String,
-    /// What it can be asked to do (`ide-bridge/protocol.json`,
+    /// What it can be asked to do (`kits/ide/bridge/protocol.json`,
     /// `capabilities`): a portal does not offer what is not listed.
     pub capabilities: Vec<String>,
 }

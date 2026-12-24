@@ -1,14 +1,14 @@
 name: Gearbox engine extension
 
 # The gearbox engine (gear catalogue, products, `.gdl`) as an extension a
-# desktop fetches on first start (theia/gearbox-engine), instead of inside the
+# desktop fetches on first start (kits/ide/theia/gearbox-engine), instead of inside the
 # installer. The engine is the constructorfabric/gearbox release the session
 # image uses unless platform-release.toml gives the desktop its own
-# ([gearbox_desktop]): theia/Dockerfile's `gearbox` stage carries both as
+# ([gearbox_desktop]): kits/ide/theia/Dockerfile's `gearbox` stage carries both as
 # STUDIO_GEARBOX_DESKTOP_*, and names the SHA-256 of each platform's archive (from that release's SHA256SUMS), so this
 # only downloads, checks and packs; nothing is compiled.
 #
-# Each version -- theia/gearbox-engine/package.json's version plus the
+# Each version -- kits/ide/theia/gearbox-engine/package.json's version plus the
 # revision, e.g. 0.1.0-cf63925 -- is published once, into its own release
 # `gearbox-engine-v<version>`, with one VSIX per desktop platform (win32-x64,
 # darwin-arm64), and never replaced: installed apps pin its SHA-256. A new
@@ -28,13 +28,13 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - theia/Dockerfile
-      - theia/gearbox-engine/**
+      - kits/ide/theia/Dockerfile
+      - kits/ide/theia/gearbox-engine/**
       - .github/workflows/gearbox-engine.yml
   push:
     paths:
-      - theia/Dockerfile
-      - theia/gearbox-engine/**
+      - kits/ide/theia/Dockerfile
+      - kits/ide/theia/gearbox-engine/**
       - .github/workflows/gearbox-engine.yml
 
 concurrency:
@@ -51,7 +51,7 @@ jobs:
       matrix:
         include:
           # `archive` is the engine release's target; `sha256` the
-          # theia/Dockerfile argument that pins its archive.
+          # kits/ide/theia/Dockerfile argument that pins its archive.
           - target: win32-x64
             archive: x86_64-pc-windows-msvc.zip
             sha256: STUDIO_GEARBOX_SHA256_WIN32_X64
@@ -73,26 +73,26 @@ jobs:
           set -euo pipefail
           # A Windows checkout may carry CRLF; a stray CR would end up in the ref.
           # Read once, then search the text: no pipe for `grep -q` to close early.
-          dockerfile=$(tr -d '\r' < theia/Dockerfile)
+          dockerfile=$(tr -d '\r' < kits/ide/theia/Dockerfile)
           pin() { sed -n "s/^ARG $1=//p" <<< "$dockerfile"; }
           repo=$(pin STUDIO_GEARBOX_DESKTOP_REPO)
           release=$(pin STUDIO_GEARBOX_DESKTOP_RELEASE)
           engine_version=$(pin STUDIO_GEARBOX_DESKTOP_VERSION)
           ref=$(pin STUDIO_GEARBOX_DESKTOP_REF)
           if ! grep -q "^ARG ${{ matrix.sha256 }}=" <<< "$dockerfile"; then
-            echo "::error::theia/Dockerfile no longer pins ${{ matrix.sha256 }}"
+            echo "::error::kits/ide/theia/Dockerfile no longer pins ${{ matrix.sha256 }}"
             exit 1
           fi
           sha256=$(pin ${{ matrix.sha256 }})
           if [ -z "$repo" ] || [ -z "$release" ] || [ -z "$engine_version" ] || [ -z "$ref" ]; then
-            echo "::error::theia/Dockerfile no longer pins the gearbox engine the way this step reads it"
+            echo "::error::kits/ide/theia/Dockerfile no longer pins the gearbox engine the way this step reads it"
             exit 1
           fi
           if [ -z "$sha256" ]; then
             echo "::error::${{ matrix.sha256 }} is empty: $release would give the ${{ matrix.target }} desktop no engine. Pin a release that publishes it in platform-release.toml (node scripts/platform-release.mjs --fetch-sha256 --write)"
             exit 1
           fi
-          version="$(node -p "require('./theia/gearbox-engine/package.json').version")-${ref:0:7}"
+          version="$(node -p "require('./kits/ide/theia/gearbox-engine/package.json').version")-${ref:0:7}"
           {
             echo "GEARBOX_URL=$repo/releases/download/$release/gearbox-$engine_version-${{ matrix.archive }}"
             echo "GEARBOX_SHA256=$sha256"
@@ -133,7 +133,7 @@ jobs:
       - name: Pack
         if: env.SKIP != 'true' && steps.published.outputs.done != 'true'
         shell: bash
-        run: python3 theia/gearbox-engine/build_vsix.py --engine gearbox-bin/${{ matrix.engine }} --ref "$GEARBOX_REF" --target ${{ matrix.target }} --out dist
+        run: python3 kits/ide/theia/gearbox-engine/build_vsix.py --engine gearbox-bin/${{ matrix.engine }} --ref "$GEARBOX_REF" --target ${{ matrix.target }} --out dist
       - uses: actions/upload-artifact@v6
         if: env.SKIP != 'true' && steps.published.outputs.done != 'true'
         with:
@@ -155,15 +155,15 @@ jobs:
       - uses: actions/checkout@v6
         with:
           sparse-checkout: |
-            theia/Dockerfile
-            theia/gearbox-engine/package.json
+            kits/ide/theia/Dockerfile
+            kits/ide/theia/gearbox-engine/package.json
           sparse-checkout-cone-mode: false
       - name: Version
         shell: bash
         run: |
           set -euo pipefail
-          ref=$(sed -n 's/^ARG STUDIO_GEARBOX_DESKTOP_REF=//p' theia/Dockerfile | tr -d '\r')
-          version="$(node -p "require('./theia/gearbox-engine/package.json').version")-${ref:0:7}"
+          ref=$(sed -n 's/^ARG STUDIO_GEARBOX_DESKTOP_REF=//p' kits/ide/theia/Dockerfile | tr -d '\r')
+          version="$(node -p "require('./kits/ide/theia/gearbox-engine/package.json').version")-${ref:0:7}"
           echo "ENGINE_VERSION=$version" >> "$GITHUB_ENV"
           echo "ENGINE_TAG=gearbox-engine-v$version" >> "$GITHUB_ENV"
           echo "GEARBOX_REF=$ref" >> "$GITHUB_ENV"

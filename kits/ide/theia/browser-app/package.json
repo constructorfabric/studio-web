@@ -1,0 +1,99 @@
+{
+  "private": true,
+  "name": "browser-app",
+  "version": "0.0.0",
+  "dependencies": {
+    "@theia/ai-claude-code": "1.75.0",
+    "@theia/ai-codex": "1.75.0",
+    "@theia/core": "1.75.0",
+    "@theia/editor": "1.75.0",
+    "@theia/filesystem": "1.75.0",
+    "@theia/markers": "1.75.0",
+    "@theia/messages": "1.75.0",
+    "@theia/monaco": "1.75.0",
+    "@theia/navigator": "1.75.0",
+    "@theia/plugin-ext": "1.75.0",
+    "@theia/plugin-ext-vscode": "1.75.0",
+    "@theia/preferences": "1.75.0",
+    "@theia/scm": "1.75.0",
+    "@theia/workspace": "1.75.0",
+    "drawio-editor": "0.0.0",
+    "gearbox-studio": "0.1.0",
+    "studio": "0.0.0",
+    "studio-product-ext": "0.0.0"
+  },
+  "devDependencies": {
+    "@theia/cli": "1.75.0"
+  },
+  "scripts": {
+    "bundle": "npm run download:plugins && npm run rebuild && theia build --mode production",
+    "bundle:dev": "npm run download:plugins && npm run rebuild && theia build --mode development",
+    "download:plugins": "theia download:plugins",
+    "rebuild": "theia rebuild:browser --cacheRoot ..",
+    "start": "node ./scripts/start-browser.js",
+    "watch": "npm run rebuild && theia build --watch --mode development"
+  },
+  "theiaPluginsDir": "../plugins",
+  "theiaPlugins": {
+    "FedaykinDev.openchamber": "https://open-vsx.org/api/FedaykinDev/openchamber/2.8.2/file/FedaykinDev.openchamber-2.8.2.vsix",
+    "vscode.git": "https://open-vsx.org/api/vscode/git/1.95.3/file/vscode.git-1.95.3.vsix",
+    "vscode.git-base": "https://open-vsx.org/api/vscode/git-base/1.95.3/file/vscode.git-base-1.95.3.vsix",
+    "vscode.javascript": "https://open-vsx.org/api/vscode/javascript/1.95.3/file/vscode.javascript-1.95.3.vsix",
+    "vscode.markdown": "https://open-vsx.org/api/vscode/markdown/1.95.3/file/vscode.markdown-1.95.3.vsix",
+    "vscode.markdown-language-features": "https://open-vsx.org/api/vscode/markdown-language-features/1.95.3/file/vscode.markdown-language-features-1.95.3.vsix",
+    "vscode.rust": "https://open-vsx.org/api/vscode/rust/1.95.3/file/vscode.rust-1.95.3.vsix",
+    "vscode.typescript": "https://open-vsx.org/api/vscode/typescript/1.95.3/file/vscode.typescript-1.95.3.vsix"
+  },
+  "theia": {
+    "target": "browser",
+    "backend": {
+      "config": {
+        "//frontendConnectionTimeout": "How long (ms) the backend keeps a page's connection (its plugin host, terminals, RPC state) after the page's socket drops. Theia's default 0 disposes it at once: every blip on the proxied session socket restarted the plugin host, and the page, reconnecting in place, kept calling a plugin host that no longer knew it. Ten minutes lets a reconnect resume the same connection; FRONTEND_CONNECTION_TIMEOUT in the session's env still overrides it.",
+        "frontendConnectionTimeout": 600000
+      }
+    },
+    "frontend": {
+      "config": {
+        "applicationName": "Constructor Studio",
+        "//warnOnPotentiallyInsecureHostPattern": "Off: the image sets THEIA_WEBVIEW_EXTERNAL_ENDPOINT to {{hostname}} on purpose (see kits/ide/theia/Dockerfile), and a person using the IDE can do nothing about it, so a warning on every open is noise. The session's entrypoint logs it instead, where whoever deploys it reads.",
+        "warnOnPotentiallyInsecureHostPattern": false,
+        "defaultTheme": {
+          "light": "light",
+          "dark": "dark"
+        },
+        "preferences": {
+          "security.workspace.trust.enabled": false,
+          "security.workspace.trust.startupPrompt": "never",
+          "//files.watcherExclude": "From Gearbox Studio's app. A session opens the gear corpus beside the project, and `target/` in a Rust checkout is gigabytes Theia would walk. `.gearbox/` is Generate's output, rewritten wholesale; gearbox-studio's views read it on demand and rely on it not being watched.",
+          "files.watcherExclude": {
+            "**/.git/objects/**": true,
+            "**/.git/subtree-cache/**": true,
+            "**/node_modules/**": true,
+            "**/target/**": true,
+            "**/.gearbox/**": true
+          },
+          "//ai-features.chat.toolConfirmation": "From Gearbox Studio's app. The eight `@Gearbox` read tools return engine output and write nothing, so they run without a dialog; `gearbox_toggle_gear`, the one write, is absent and keeps the default `confirm`, on top of its own diff preview.",
+          "ai-features.chat.toolConfirmation": {
+            "gearbox_get_selection": "always_allow",
+            "gearbox_get_product": "always_allow",
+            "gearbox_list_gears": "always_allow",
+            "gearbox_get_gear": "always_allow",
+            "gearbox_get_diagnostics": "always_allow",
+            "gearbox_explain_diagnostic": "always_allow",
+            "gearbox_resolve_preview": "always_allow",
+            "gearbox_generate_preview": "always_allow"
+          },
+          "//files.exclude": "Theia's own defaults, plus `.gearbox`: generated and disposable, and reached through the Generate and Lock views rather than the Explorer.",
+          "files.exclude": {
+            "**/.git": true,
+            "**/.svn": true,
+            "**/.hg": true,
+            "**/CVS": true,
+            "**/.DS_Store": true,
+            "**/.gearbox": true
+          }
+        }
+      }
+    }
+  }
+}

@@ -66,7 +66,7 @@ function engineArgs(file, gearbox) {
   ];
 }
 
-/** The desktop's engine, which theia/Dockerfile carries for gearbox-engine.yml. */
+/** The desktop's engine, which kits/ide/theia/Dockerfile carries for gearbox-engine.yml. */
 function desktopArgs(file, desktop) {
   return [
     arg(file, "STUDIO_GEARBOX_DESKTOP_REPO", desktop.repo),
@@ -83,8 +83,8 @@ export function pins(release) {
   return [
     ...engineArgs("studio-backend/Dockerfile", gearbox),
     ...engineArgs("studio-backend/Dockerfile.src", gearbox),
-    ...engineArgs("theia/Dockerfile", gearbox),
-    ...desktopArgs("theia/Dockerfile", desktop),
+    ...engineArgs("kits/ide/theia/Dockerfile", gearbox),
+    ...desktopArgs("kits/ide/theia/Dockerfile", desktop),
     pin("product.gdl", "gears-rust source url",
       /(source\(id = "gears-rust", at = git\(url = ")([^"]*)/g, corpus.repo),
     pin("product.gdl", "gears-rust source rev",

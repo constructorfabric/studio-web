@@ -395,8 +395,7 @@ mod tests {
     /// reads the catalogue.
     #[test]
     fn the_v2_kinds_are_the_protocols() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../ide-bridge/protocol.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bridge/protocol.json");
         let protocol: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let kinds: Vec<&str> = protocol["events"]["kinds"]

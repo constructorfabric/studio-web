@@ -8,7 +8,7 @@ rejecting a hunk of an AI proposal — stays where it was, in the Documents
 editor's review queue.
 
 The idea is [Markdown Diff Visualiser](https://github.com/arjuntic/markdown-diff-visualiser)
-(MIT); the implementation is ours, in `theia/studio/src/browser/markdown-diff/`.
+(MIT); the implementation is ours, in `kits/ide/theia/studio/src/browser/markdown-diff/`.
 [What differs from the original](#what-differs-from-the-original) says why.
 
 ## Where it opens from
@@ -275,11 +275,11 @@ element that already has the id it renders under — another tab's diagram.
 
 ## Verifying
 
-`npm test` in `theia/studio` runs `markdown-diff-model`, `-render` and `-uri`
+`npm test` in `kits/ide/theia/studio` runs `markdown-diff-model`, `-render` and `-uri`
 and the editor suites. The end-to-end check that found the two bugs no unit
 test could — the browser-side `fsPath`, and a diff editor's resource uri being
 its modified side — is the hot-reload loop of the session image: copy
-`theia/studio/src` and `theia/product-ext/src` into a container of
+`kits/ide/theia/studio/src` and `kits/ide/theia/product-ext/src` into a container of
 `cf-studio-theia:local`, `npx tsc -p .` in `/app/studio`, `npx theia build
 --mode production` in `/app/browser-app` (about 12 s), reload, and drive the IDE
 over CDP. Measure the DOM rather than trusting a build: `.studio-md-diff-row`

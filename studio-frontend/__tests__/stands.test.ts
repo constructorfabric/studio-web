@@ -56,10 +56,10 @@ describe('resolveStand', () => {
   });
 
   it('names dev and test as the desktop does', () => {
-    // theia/electron-app/environments.json is the desktop's copy of the table;
+    // kits/ide/theia/electron-app/environments.json is the desktop's copy of the table;
     // `local` differs there on purpose (see the comment on STANDS).
     const desktop: { id: string; studioUrl: string; issuer: string }[] = JSON.parse(
-      readFileSync(path.resolve(HERE, '../../theia/electron-app/environments.json'), 'utf-8'),
+      readFileSync(path.resolve(HERE, '../../kits/ide/theia/electron-app/environments.json'), 'utf-8'),
     );
     for (const name of ['dev', 'test']) {
       const entry = desktop.find((e) => e.id === name);

@@ -28,12 +28,12 @@ decision, not a configuration change.
 
 | Where | What |
 |---|---|
-| `theia/Dockerfile`, stage `glasshouse` (the `rust` stage too) | Neither image has the Codex CLI, the Claude Code CLI, the Claude Agent SDK, the codex wrapper or the two assistant extensions (`anthropic.claude-code`, `openai.chatgpt`): only the default Studio target installs them. The vendored codex binary of `@openai/codex-sdk` is removed, and the build fails if any of them is there. |
-| `theia/docker/entrypoint.sh` | Sets Codex up only where the binary exists. |
+| `kits/ide/theia/Dockerfile`, stage `glasshouse` (the `rust` stage too) | Neither image has the Codex CLI, the Claude Code CLI, the Claude Agent SDK, the codex wrapper or the two assistant extensions (`anthropic.claude-code`, `openai.chatgpt`): only the default Studio target installs them. The vendored codex binary of `@openai/codex-sdk` is removed, and the build fails if any of them is there. |
+| `kits/ide/theia/docker/entrypoint.sh` | Sets Codex up only where the binary exists. |
 | `studio-backend/editions/glasshouse.json` | `guarantees` holds `opencode-only`. |
 | `kits/ide/backend/src/rest.rs` | `POST /studio-theia/v1/agent-runs`, the route behind `ide_agent_ask`, answers 403 with reason `AGENT_NOT_ALLOWED_IN_GLASSHOUSE` where the edition guarantees `opencode-only`. |
-| `theia/studio/src/node/agent-runs.ts` | The session refuses the run with the same code where its image says `STUDIO_SESSION_AGENTS=opencode` or its launch locks the boundary on: a second door, for a session reached without the backend's check. |
-| `theia/studio/src/node/glasshouse-answers.ts` | The answers filter for outside clients: one line of vendor code is withheld, and so is every code block holding one and every inline quote of one; the company's code added after the vendor's import passes. It is not wired to a route yet: the OpenCode host of ADR-0094 D3 is the route. |
+| `kits/ide/theia/studio/src/node/agent-runs.ts` | The session refuses the run with the same code where its image says `STUDIO_SESSION_AGENTS=opencode` or its launch locks the boundary on: a second door, for a session reached without the backend's check. |
+| `kits/ide/theia/studio/src/node/glasshouse-answers.ts` | The answers filter for outside clients: one line of vendor code is withheld, and so is every code block holding one and every inline quote of one; the company's code added after the vendor's import passes. It is not wired to a route yet: the OpenCode host of ADR-0094 D3 is the route. |
 
 ## What it does not settle
 

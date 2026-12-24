@@ -32,7 +32,7 @@ pub struct IdeControl {
 }
 
 /// The control protocol every IDE speaks from v2 on
-/// (`ide-bridge/protocol.json`, `control.v2`).
+/// (`kits/ide/bridge/protocol.json`, `control.v2`).
 pub const CONTROL_V2: IdeControl = IdeControl {
     path: "/internal/ide/v2",
     header: "X-CFS-Ide-Token",
@@ -84,7 +84,7 @@ impl Capability {
         Capability::Agent,
     ];
 
-    /// The wire name (`ide-bridge/protocol.json`, `capabilities`).
+    /// The wire name (`kits/ide/bridge/protocol.json`, `capabilities`).
     pub fn name(self) -> &'static str {
         match self {
             Self::OpenFile => "open_file",
@@ -119,7 +119,7 @@ impl Capability {
     }
 }
 
-/// The capability a control method needs (`ide-bridge/protocol.json`,
+/// The capability a control method needs (`kits/ide/bridge/protocol.json`,
 /// `control.methods`). `None`: every IDE answers it, or it is not a method.
 pub fn method_capability(method: &str) -> Option<Capability> {
     match method {
@@ -185,7 +185,7 @@ impl IdeRuntime {
     }
 }
 
-/// v1 (`ide-bridge/protocol.json`, `control.v1`).
+/// v1 (`kits/ide/bridge/protocol.json`, `control.v1`).
 pub const CONTROL_V1: IdeControl = IdeControl {
     path: "/internal/theia/v1",
     header: "X-CFS-Theia-Token",

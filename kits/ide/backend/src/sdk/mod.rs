@@ -8,7 +8,7 @@
 //! ```
 //!
 //! Shapes mirror the v1 slice in `docs/theia-bridge-contract-v1.md`, itself a
-//! subset of `theia/studio/src/common/studio-protocol.ts`.
+//! subset of `kits/ide/theia/studio/src/common/studio-protocol.ts`.
 
 pub mod client;
 pub mod models;

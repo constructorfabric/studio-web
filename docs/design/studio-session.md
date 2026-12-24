@@ -58,7 +58,7 @@ when the heartbeats stop.
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
 | `cpt-studio-nfr-session-bounds` | Twelve-hour cap, idle stop, bounded ports | `cpt-studio-component-session-reaper`, `SessionService::allocate_port` | `max_session_secs` (43200 by default) and `idle_session_secs` (900) are enforced by the `session.reap` run; the Docker driver allocates from `port_range_start`–`port_range_end` (41000–41099) | `studio_session` unit tests in the `test-backend` job |
-| `cpt-studio-nfr-credential-isolation` | No secret in a browser or an API response | `cpt-studio-component-session` | Repository tokens are resolved from credstore under the caller's identity and reach the container only as environment for its credential helper; provider keys are not injected (ADR-0030); no response carries a token except the session's own gate token in its URL | `test-theia-session-gate` job (`theia/docker/git-credentials.test.mjs`) |
+| `cpt-studio-nfr-credential-isolation` | No secret in a browser or an API response | `cpt-studio-component-session` | Repository tokens are resolved from credstore under the caller's identity and reach the container only as environment for its credential helper; provider keys are not injected (ADR-0030); no response carries a token except the session's own gate token in its URL | `test-theia-session-gate` job (`kits/ide/theia/docker/git-credentials.test.mjs`) |
 
 #### Key ADRs
 

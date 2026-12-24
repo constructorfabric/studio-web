@@ -1,6 +1,6 @@
 /**
  * The frame messages of the IDE bridge, both versions (ADR-0080 §4). The names
- * are `ide-bridge/protocol.json`'s, at the repository root; `protocol.test.ts`
+ * are `kits/ide/bridge/protocol.json`'s, at the repository root; `protocol.test.ts`
  * holds the two together, so a name changes there first.
  *
  * v1 is `studio.*` (Theia before ADR-0080), v2 is `ide.*`. A frame load speaks

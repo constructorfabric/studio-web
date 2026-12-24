@@ -112,7 +112,7 @@ Theia runs one and says nothing.
 (#505) and `constructorfabric.gearbox-engine` (#519). Their versions follow the
 pins the session image already uses:
 
-- **The CLI:** `theia/cfs.json`, which the Dockerfile also reads. The version is
+- **The CLI:** `kits/ide/theia/cfs.json`, which the Dockerfile also reads. The version is
   `<engine>-<ref>.<build>`.
 - **The engine:** the Dockerfile's `STUDIO_GEARBOX_REF`. The version is
   `<packaging>-<ref>`. (Since 2026-10-27 the engine is a constructorfabric/gearbox
@@ -140,7 +140,7 @@ the view does not update them.
 
 ### 4. Kits are entries of the same view
 
-`theia/studio-kits-view` is a Theia extension that `electron-app` alone depends
+`kits/ide/theia/studio-kits-view` is a Theia extension that `electron-app` alone depends
 on. It contributes kits to the view through Theia 1.75's
 `ExtensionsSourceContribution`, the point the view's MCP servers use, and renders
 them with the view's own `ExtensionCard`.

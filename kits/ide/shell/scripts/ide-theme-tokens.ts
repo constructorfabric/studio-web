@@ -8,7 +8,7 @@
  * kit's CSS at run time — the IDE is another document, another build, another
  * image — so this module extracts the values once and the generator writes
  * them where the IDE extension reads them:
- * `theia/studio/src/browser/theme/portal-tokens.json`.
+ * `kits/ide/theia/studio/src/browser/theme/portal-tokens.json`.
  *
  * One source, generated: the kit's `theme.css` and the shell themes'
  * `--font-sans` are the inputs, the JSON is the output, and
@@ -155,7 +155,7 @@ export function renderIdeThemeTokens(tokens: IdeThemeTokens): string {
 /** Where the IDE extension reads the tokens. */
 export const IDE_TOKENS_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../../../theia/studio/src/browser/theme/portal-tokens.json'
+  '../../theia/studio/src/browser/theme/portal-tokens.json'
 );
 
 /** The file's text as the installed kit and the shell themes make it now. */
