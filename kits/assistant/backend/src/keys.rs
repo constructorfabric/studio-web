@@ -22,7 +22,7 @@
 //! steps 2-4 are AI connections of provider `<id>`: their key goes to the
 //! configured gateway, with its certificate rule, exactly as a profile key
 //! does, and the model they name (option `model`) is what the chat and
-//! Studio's own completions ask for.
+//! Studio's own completions ask for. An OpenAI connection may name one too.
 //!
 //! At steps 2-4 a model gateway speaking `P`'s API counts as a connection of
 //! `P`; a call on its key goes to the gateway ([`gateway::Route`]) instead of

@@ -148,6 +148,15 @@ impl ProviderDriver for AnthropicDriver {
 
 /* ── OpenAI ── */
 
+/// The model asked for on a connection that names none.
+fn default_openai_model() -> String {
+    super::providers::default_providers()
+        .into_iter()
+        .find(|p| p.name == "openai")
+        .and_then(|p| p.chat_model)
+        .unwrap_or_default()
+}
+
 pub struct OpenAiDriver {
     providers: ProviderLink,
 }
@@ -186,15 +195,47 @@ impl ProviderDriver for OpenAiDriver {
         "sk-…"
     }
 
+    fn check_options(
+        &self,
+        _base_url: &str,
+        options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<BTreeMap<String, String>> {
+        model_options(self.display_name(), options)
+    }
+
+    /// The address and the key, then the model it runs on.
+    fn form_fields(&self) -> Vec<FormField> {
+        vec![
+            FormField::base_url(self.default_base_url()),
+            FormField::token(self.credential_label(), self.credential_hint(), true),
+            FormField::option(OPTION_MODEL, "Model", FieldKind::Text)
+                .placeholder(&default_openai_model())
+                .hint(
+                    "The model the assistant and Studio's own questions ask for on this key; \
+                     empty is the installation's.",
+                ),
+        ]
+    }
+
     async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity> {
-        test_key(
-            &self.providers,
-            self.provider(),
+        self.test_with_options(auth, &BTreeMap::new()).await
+    }
+
+    async fn test_with_options(
+        &self,
+        auth: &ConnectionAuth,
+        options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<DriverIdentity> {
+        let options = model_options(self.display_name(), options)?;
+        let base_url = proxy_base(auth.root(), true);
+        let listed = (self.providers)()?
+            .list_models(self.provider(), Some(&base_url), &auth.token)
+            .await?;
+        Ok(listed_identity(
             self.display_name(),
-            proxy_base(auth.root(), true),
-            &auth.token,
-        )
-        .await
+            listed,
+            options.get(OPTION_MODEL).map(String::as_str),
+        ))
     }
 }
 
@@ -450,7 +491,7 @@ impl OpenAiGatewayDriver {
     }
 }
 
-/// A gateway connection's options as they are stored: at most a model,
+/// An OpenAI or a gateway connection's options as they are stored: at most a model,
 /// trimmed; an empty one is no option at all.
 pub fn model_options(
     display: &str,
@@ -467,8 +508,8 @@ pub fn model_options(
         .unwrap_or_default())
 }
 
-/// What a gateway key test says: the models it lists, and whether the model
-/// the connection names is among them.
+/// What such a connection's key test says: the models listed, and whether the
+/// model the connection names is among them.
 fn listed_identity(display: &str, listed: Vec<ModelInfo>, model: Option<&str>) -> DriverIdentity {
     let checks: Vec<DriverCheck> = model
         .map(|model| {
@@ -817,6 +858,36 @@ mod tests {
                 .all(|(provider, base, _)| provider == "token-factory" && base.is_none()),
             "{asked:?}"
         );
+    }
+
+    /// An OpenAI connection may name its model, and the key test says whether
+    /// OpenAI lists it.
+    #[tokio::test]
+    async fn an_openai_connection_may_name_its_model() {
+        let driver = OpenAiDriver::new(link(Arc::new(Recorded::default())));
+        let base = driver.default_base_url();
+        let named = |m: &str| BTreeMap::from([(OPTION_MODEL.to_owned(), m.to_owned())]);
+        assert_eq!(
+            driver.check_options(base, &named(" m-1 ")).unwrap(),
+            named("m-1")
+        );
+        assert!(driver.check_options(base, &named(" ")).unwrap().is_empty());
+        let other = BTreeMap::from([("flavour".to_owned(), "openai".to_owned())]);
+        assert!(driver.check_options(base, &other).is_err());
+
+        let field = &driver.form_fields()[2];
+        assert!(!field.required);
+        assert_eq!(field.placeholder, "gpt-4.1-mini");
+
+        for (model, listed) in [("m-1", true), ("m-9", false)] {
+            let who = driver
+                .test_with_options(&auth(base, "sk-oai"), &named(model))
+                .await
+                .unwrap();
+            assert_eq!(who.account, "OpenAI key accepted");
+            assert_eq!(who.checks.len(), 1);
+            assert_eq!(who.checks[0].ok, listed, "{model}");
+        }
     }
 
     #[tokio::test]

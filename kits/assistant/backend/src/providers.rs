@@ -107,7 +107,7 @@ pub struct ProviderConfig {
     /// Whether an AI connection of this provider may name the chat model
     /// itself ([`OPTION_MODEL`]): the chat and Studio's own completions then
     /// go out on this provider even without a `chat_model`, on the model the
-    /// caller's connection names. An installation's gateway's
+    /// caller's connection names. OpenAI's, and an installation's gateway's
     /// ([`super::gateways`]).
     #[serde(default)]
     pub model_from_connection: bool,
@@ -202,7 +202,7 @@ pub fn default_providers() -> Vec<ProviderConfig> {
             chat_model: Some("gpt-4.1-mini".into()),
             chat_path: default_chat_path(),
             developer_message_settings: default_developer_message_settings(),
-            model_from_connection: false,
+            model_from_connection: true,
             gateway: false,
         },
     ]
@@ -299,8 +299,8 @@ pub struct ProviderKey {
     /// Where a key read from a model gateway's connection goes instead of the
     /// provider's own address ([`super::gateway`]); `None` for every other key.
     pub route: Option<Route>,
-    /// The model the key's connection names ([`OPTION_MODEL`], a gateway
-    /// connection's): what the chat and Studio's own completions ask for on it
+    /// The model the key's connection names ([`OPTION_MODEL`], an OpenAI or a
+    /// gateway connection's): what the chat and Studio's own completions ask for on it
     /// when the provider takes its model from a connection
     /// ([`ProviderConfig::model_from_connection`]). `None` for a profile key
     /// and for a connection that names none.
@@ -499,8 +499,8 @@ fn chat_model_on(key: &ProviderKey, model: &str) -> String {
 ///
 /// So the organization's connection to an installation's gateway runs the
 /// background pipeline on the gateway's model, never on an Anthropic or
-/// OpenAI name, and an Anthropic or OpenAI key keeps its provider's chat
-/// model.
+/// OpenAI name; an OpenAI connection that names no model, and every Anthropic
+/// key, keep their provider's chat model.
 pub fn chat_model_for(provider: &ProviderConfig, key: &ProviderKey) -> Option<String> {
     let named = key
         .model
@@ -1243,18 +1243,41 @@ impl Providers {
     }
 }
 
-/// An OpenAI chat-completions body for one question, not streamed.
+/// Whether `model` is one of OpenAI's reasoning models: `o3`, `gpt-5` and
+/// later, also as a gateway lists them (`openai/gpt-6-luna`).
+fn is_openai_reasoning(model: &str) -> bool {
+    let name = model.rsplit('/').next().unwrap_or(model);
+    let number = |rest: &str| -> Option<u32> {
+        let digits = rest.split(|c: char| !c.is_ascii_digit()).next()?;
+        digits.parse().ok()
+    };
+    match (name.strip_prefix("gpt-"), name.strip_prefix('o')) {
+        (Some(rest), _) => number(rest).is_some_and(|major| major >= 5),
+        (None, Some(rest)) => number(rest).is_some(),
+        (None, None) => false,
+    }
+}
+
+/// An OpenAI chat-completions body for one question, not streamed. OpenAI's
+/// reasoning models refuse `max_tokens` and any `temperature` but their own;
+/// what they do take, `max_completion_tokens`, other OpenAI-compatible servers
+/// may not know.
 pub fn completion_body(model: &str, request: &CompletionRequest) -> serde_json::Value {
-    serde_json::json!({
+    let mut body = serde_json::json!({
         "model": model,
-        "max_tokens": request.max_tokens,
-        "temperature": 0,
         "stream": false,
         "messages": [
             { "role": "system", "content": request.system },
             { "role": "user", "content": request.prompt },
         ],
-    })
+    });
+    if is_openai_reasoning(model) {
+        body["max_completion_tokens"] = request.max_tokens.into();
+    } else {
+        body["max_tokens"] = request.max_tokens.into();
+        body["temperature"] = 0.into();
+    }
+    body
 }
 
 /// The first choice's message content of an OpenAI chat-completions answer.
@@ -1512,11 +1535,11 @@ mod tests {
         }
     }
 
-    /// The model a call asks for: the connection's on a gateway, else the
-    /// gateway's configured one; Anthropic and OpenAI keep their own,
-    /// whatever a key carries.
+    /// The model a call asks for: the connection's on a gateway or OpenAI,
+    /// else the provider's configured one; Anthropic keeps its own, whatever
+    /// a key carries.
     #[test]
-    fn the_model_is_the_connections_on_a_gateway_only() {
+    fn the_model_is_the_connections_where_the_provider_takes_one() {
         let configured = token_factory(Some("deepseek-v4.1-flash-1017"));
         assert!(configured.model_from_connection);
         assert_eq!(
@@ -1540,6 +1563,54 @@ mod tests {
             chat_model_for(anthropic, &org_key(Some("tf-own"))).as_deref(),
             Some("claude-sonnet-5-5")
         );
+        let openai = &default_providers()[1];
+        assert_eq!(
+            chat_model_for(openai, &org_key(Some("gpt-6.1-terra"))).as_deref(),
+            Some("gpt-6.1-terra")
+        );
+        assert_eq!(
+            chat_model_for(openai, &org_key(None)).as_deref(),
+            Some("gpt-4.1-mini")
+        );
+    }
+
+    /// OpenAI's reasoning models answer 400 to `max_tokens` and to
+    /// `temperature: 0`; every other model is asked as before.
+    #[test]
+    fn a_reasoning_model_is_asked_in_the_parameters_it_takes() {
+        let request = CompletionRequest {
+            system: "s".into(),
+            prompt: "p".into(),
+            max_tokens: 1500,
+        };
+        for model in [
+            "gpt-5-mini",
+            "gpt-6-luna",
+            "gpt-6.1-terra",
+            "gpt-10",
+            "o3",
+            "o4-mini",
+            "openai/gpt-6.1-sol",
+        ] {
+            let body = completion_body(model, &request);
+            assert_eq!(body["max_completion_tokens"], 1500, "{model}");
+            assert!(body.get("max_tokens").is_none(), "{model}");
+            assert!(body.get("temperature").is_none(), "{model}");
+        }
+        for model in [
+            "gpt-4.1-mini",
+            "gpt-4o",
+            "gpt-oss-120b",
+            "claude-sonnet-5-5",
+            "olmo-3",
+            "deepseek-v4.1-flash-1017",
+            "",
+        ] {
+            let body = completion_body(model, &request);
+            assert_eq!(body["max_tokens"], 1500, "{model}");
+            assert_eq!(body["temperature"], 0, "{model}");
+            assert!(body.get("max_completion_tokens").is_none(), "{model}");
+        }
     }
 
     /// The organization's background pipeline (Studio's own completion, no
