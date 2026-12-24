@@ -26,6 +26,39 @@ impl std::fmt::Display for SizeUnavailable {
 
 impl std::error::Error for SizeUnavailable {}
 
+/// The edition guarantees closed session egress (#1224) and the runtime does
+/// not confine it: no session starts until it does.
+#[derive(Debug)]
+pub(crate) struct EgressNotClosed;
+
+impl std::fmt::Display for EgressNotClosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "this installation guarantees closed session egress and the session runtime \
+             does not confine it",
+        )
+    }
+}
+
+impl std::error::Error for EgressNotClosed {}
+
+/// `url` as the session should reach it: the first `<from> <to>` pair of
+/// `rules` (`;` or newline separated) whose `<from>` starts it puts `<to>` in
+/// its place; otherwise `url` itself (#1224).
+pub(crate) fn rewrite_git_url(url: &str, rules: &str) -> String {
+    rules
+        .split([';', '\n'])
+        .filter_map(|pair| {
+            let mut parts = pair.split_whitespace();
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(from), Some(to), None) => Some((from, to)),
+                _ => None,
+            }
+        })
+        .find_map(|(from, to)| url.strip_prefix(from).map(|rest| format!("{to}{rest}")))
+        .unwrap_or_else(|| url.to_owned())
+}
+
 const SESSION_LABEL: &str = "cf.studio.session";
 const WS_LABEL: &str = "cf.studio.workspace_id";
 const TENANT_LABEL: &str = "cf.studio.tenant_id";
@@ -1263,7 +1296,10 @@ impl SessionService {
         if let Some(root) = &root_repo {
             env.push(format!(
                 "STUDIO_ROOT_URL={}",
-                root.url.as_deref().unwrap_or("").trim()
+                rewrite_git_url(
+                    root.url.as_deref().unwrap_or("").trim(),
+                    &self.cfg.git_url_rewrites
+                )
             ));
             if let Some(b) = root
                 .branch
@@ -1286,7 +1322,7 @@ impl SessionService {
                 serde_json::json!({
                     "name": r.name,
                     "dir": r.target.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&r.name),
-                    "url": r.url.as_deref().unwrap_or("").trim(),
+                    "url": rewrite_git_url(r.url.as_deref().unwrap_or("").trim(), &self.cfg.git_url_rewrites),
                     "branch": r.branch.as_deref().map(str::trim).filter(|b| !b.is_empty()),
                     "token": r.token,
                 })
@@ -1358,6 +1394,15 @@ impl SessionService {
                 }
             })
             .collect();
+
+        // Closed session egress (#1224): where the edition guarantees it, no
+        // session starts on a runtime that does not confine it.
+        if studio_kit_ports::composition::guaranteed(
+            studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
+        ) && !self.driver.egress_closed().await
+        {
+            return Err(EgressNotClosed.into());
+        }
 
         let spec = LaunchSpec {
             size: size.clone(),
@@ -2247,6 +2292,28 @@ fn boundary_env(configured: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_git_address_is_rewritten_by_the_first_pair_that_starts_it() {
+        let rules = "https://portal.example/gitea/ http://gitea.ns.svc.cluster.local/gitea/;\n\
+                     https://other.example/ http://other.ns.svc/ ; broken";
+        assert_eq!(
+            super::rewrite_git_url("https://portal.example/gitea/acme/app.git", rules),
+            "http://gitea.ns.svc.cluster.local/gitea/acme/app.git"
+        );
+        assert_eq!(
+            super::rewrite_git_url("https://other.example/x.git", rules),
+            "http://other.ns.svc/x.git"
+        );
+        assert_eq!(
+            super::rewrite_git_url("https://github.com/acme/app.git", rules),
+            "https://github.com/acme/app.git"
+        );
+        assert_eq!(
+            super::rewrite_git_url("https://a/b.git", ""),
+            "https://a/b.git"
+        );
+    }
+
     use uuid::Uuid;
 
     use super::{boundary_env, git_author_name, session_id_for};

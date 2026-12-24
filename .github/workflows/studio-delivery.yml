@@ -649,6 +649,20 @@ jobs:
                   echo "$env/$edition: the Token Factory address did not reach the backend" >&2; exit 1; }
                 refuses_without STUDIO_TOKEN_FACTORY_URL
               fi
+              # Closed session egress (#1224): the glasshouse edition's policy
+              # says closed, opens no 0.0.0.0/0, and the backend is told to
+              # check it; the studio edition keeps the open one.
+              if [ "$edition" = glasshouse ]; then
+                grep -q 'cf.studio/session-egress: closed' <<<"$out" || {
+                  echo "$env/$edition: session egress is not closed" >&2; exit 1; }
+                if grep -qE 'cidr: "(0\.0\.0\.0|::)/0"' <<<"$out"; then
+                  echo "$env/$edition: a policy opens egress to everything" >&2; exit 1
+                fi
+                grep -q -- '- name: STUDIO_SESSION_EGRESS_POLICY$' <<<"$out" || {
+                  echo "$env/$edition: the backend is not told the session egress policy" >&2; exit 1; }
+              elif grep -q 'cf.studio/session-egress: closed' <<<"$out"; then
+                echo "$env/$edition: the studio edition renders closed session egress" >&2; exit 1
+              fi
               echo "ok  $env/$edition"
             done
           done
@@ -685,6 +699,28 @@ jobs:
       # parentRefs, no hostname) and Keycloak's inherited parentRefs.
       - name: Chart HTTPRoutes route what the Ingresses route
         run: bash scripts/check-chart-routes.sh
+
+      # Closed session egress (#1224) cannot be opened from values: the chart
+      # refuses egressCidrs in mode closed, an allow entry of 0.0.0.0/0 or
+      # without ports, and a mode it does not know.
+      - name: Chart refuses to open closed session egress
+        run: |
+          set -euo pipefail
+          mapfile -t args < <(bash deploy/helm/edition-values.sh test glasshouse)
+          args+=(--set-string backend.image.tag=t --set-string frontend.image.tag=t)
+          np=backend.sessions.networkPolicy
+          helm template guard deploy/helm/studio-web "${args[@]}" >/dev/null
+          refuses() {
+            if helm template guard deploy/helm/studio-web "${args[@]}" "$@" >/dev/null 2>&1; then
+              echo "closed session egress rendered with: $*" >&2; exit 1
+            fi
+          }
+          refuses --set "$np.egressCidrs[0]=10.0.0.0/8"
+          refuses --set "$np.closed.allow[0].name=x" --set "$np.closed.allow[0].cidrs[0]=0.0.0.0/0" \
+            --set "$np.closed.allow[0].ports[0].port=443"
+          refuses --set "$np.closed.allow[0].name=x" --set "$np.closed.allow[0].cidrs[0]=192.0.2.1/32"
+          refuses --set "$np.mode=shut"
+          echo ok
 
       # The session registry is process-local, so IDE sessions and a second
       # backend replica cannot both be asked for. The chart refuses to render

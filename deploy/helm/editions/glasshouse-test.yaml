@@ -28,11 +28,11 @@ backend:
     prepull:
       enabled: true
       replicas: 3
-    # npm and the installation's Gitea (public https) on 443; the models go
-    # through the backend, which the policy already allows.
-    networkPolicy:
-      enabled: true
-      egressCidrs: ["0.0.0.0/0"]
+    # Closed, as the edition says (#1224): the Gitea is reached in-cluster
+    # and the models through the backend. The public npm registry is no
+    # longer reachable from a session: `pnpm install` needs a mirror in
+    # `closed.allow`, or a toFQDNs rule kept with the cluster's own policies
+    # (docs/glasshouse/session-egress.md). No `egressCidrs` here.
     # A session lives in studio-test: within its LimitRange max (4 CPU / 8Gi).
     resources:
       requests: { cpu: "1", memory: 3Gi }

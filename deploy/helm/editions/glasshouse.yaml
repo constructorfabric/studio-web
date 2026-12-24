@@ -31,6 +31,15 @@ backend:
   sessions:
     enabled: true
     requireConstructBrowser: true
+    # Closed session egress (#1224): a session reaches DNS, the backend (the
+    # models go through it), the installation Git in-cluster, and what an
+    # environment adds to `closed.allow`; nothing else. The edition's file
+    # guarantees it (session-egress-closed): without this policy no session
+    # starts. docs/glasshouse/session-egress.md.
+    networkPolicy:
+      enabled: true
+      mode: closed
+      egressCidrs: []
     image:
       repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia-glasshouse
     # The IDE's boundary around the vendor's code (#1146; keys in

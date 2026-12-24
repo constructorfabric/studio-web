@@ -839,12 +839,18 @@ The boot agent's nftables rules are a second wall:
 
 ### 13.5 What isolates what
 
+Where the edition guarantees `session-egress-closed` (#1224), a launch is
+refused unless the driver answers `egress_closed`. The Pod driver reads the
+chart's closed policy; the `openstack` and `kubevirt` drivers do not answer
+yet, so their sessions are refused there until they answer from the group and
+the boot agent's rules above.
+
 | Between | In a Pod today | In an `openstack` VM | In a `kubevirt` VM |
 |---|---|---|---|
 | The person's code and the host | a shared kernel, an unprivileged container | a hypervisor | a hypervisor, inside a launcher Pod, on a tainted pool |
 | Two sessions | the namespace's defaults (they can reach each other) | the session group (no peer rule) | the recommended ingress policy |
 | A session and the backend | NetworkPolicy: the API port | the group: the gateway port | NetworkPolicy, unchanged |
-| A session and the internet | the default deny, plus Git hosts | the same list, in the group | the same policy |
+| A session and the internet | the default deny, plus Git hosts; in mode `closed` (Glasshouse) only DNS, the backend, the installation Git and named mirrors ([session-egress](../glasshouse/session-egress.md)) | the same list, in the group | the same policy |
 | A container the person runs | not possible | the group at the VM's port | the policy at the launcher Pod |
 | The browser and the session | the proxy, the gate | the same | the same |
 
