@@ -30,8 +30,9 @@
 //! no guard registered to check it is refused; `opencode-only`, no agent
 //! harness but OpenCode is driven from Studio (ADR-0094 amendment);
 //! `session-egress-closed` (#1224), a session launches only on a runtime that
-//! confines its egress to the installation's allow-list. Absent, the edition
-//! guarantees nothing.
+//! confines its egress to the installation's allow-list; `ide-boundary`
+//! (#1146), a session whose boundary policy is owed and cannot be read gets
+//! the strictest one, never none. Absent, the edition guarantees nothing.
 //!
 //! A built-in kit no level of the deployment's edition lists is not part of
 //! it: it does not run. The slugs are data: the core names no kit. A kit's own
@@ -57,12 +58,14 @@ const EDITION_MANIFESTS: [(&str, &str); 2] = [
 
 /// The words an edition's `guarantees` may say: what the core guarantees
 /// (ADR-0092 D2: the audit; #1223: that no model request leaves unchecked;
-/// ADR-0094 amendment: OpenCode only; #1224: closed session egress).
-pub const GUARANTEES: [&str; 4] = [
+/// ADR-0094 amendment: OpenCode only; #1224: closed session egress; #1146: a
+/// session never goes without a boundary policy).
+pub const GUARANTEES: [&str; 5] = [
     studio_kit_ports::audit::GUARANTEE,
     studio_kit_ports::model_guard::GUARANTEE,
     studio_kit_ports::composition::OPENCODE_ONLY,
     studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
+    studio_kit_ports::composition::IDE_BOUNDARY,
 ];
 
 /// `editions/<edition>.json`, as written.

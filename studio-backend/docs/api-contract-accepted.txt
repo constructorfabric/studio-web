@@ -1674,6 +1674,14 @@ request	PUT /studio-spec-graph/v1/project	branch	String	optional
 request	PUT /studio-spec-graph/v1/project	scope	String	optional
 request	PUT /studio-spec-graph/v1/project	source	String	optional
 request	PUT /studio-spec-graph/v1/rules	rules	Value	required
+request	PUT /studio-theia/v1/boundary-policy	narrowing	{}	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.enabled	bool	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.locked	bool	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.protected_paths	Vec<String>	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.shell_allow	Vec<String>	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
+request	PUT /studio-theia/v1/boundary-policy	organization_id	Uuid	optional
 request	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	required
 request	PUT /studio-usage/v1/budgets	budgets.monthly	f64	required
 request	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -7631,6 +7639,28 @@ response	GET /studio-theia/v1/agent-runs/{}	steps	Vec<{}>	always
 response	GET /studio-theia/v1/agent-runs/{}	steps.kind	String	always
 response	GET /studio-theia/v1/agent-runs/{}	steps.summary	String	always
 response	GET /studio-theia/v1/agent-runs/{}	thread_id	String	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling	{}	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.enabled	bool	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.locked	bool	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.protected_paths	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.shell_allow	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.terminal	bool	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.text_files	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	effective	{}	optional
+response	GET /studio-theia/v1/boundary-policy	effective.enabled	bool	optional
+response	GET /studio-theia/v1/boundary-policy	effective.locked	bool	optional
+response	GET /studio-theia/v1/boundary-policy	effective.protected_paths	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	effective.shell_allow	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	effective.terminal	bool	optional
+response	GET /studio-theia/v1/boundary-policy	effective.text_files	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing	{}	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.enabled	bool	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.locked	bool	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.protected_paths	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.shell_allow	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	organization_id	Uuid	always
 response	GET /studio-usage/v1/budget-status	currency	String	always
 response	GET /studio-usage/v1/budget-status	from	String	always
 response	GET /studio-usage/v1/budget-status	include_personal	bool	always
@@ -12506,6 +12536,28 @@ response	PUT /studio-spec-graph/v1/project	registered	bool	always
 response	PUT /studio-spec-graph/v1/project	repository	String	optional
 response	PUT /studio-spec-graph/v1/project	service	Value	always
 response	PUT /studio-spec-graph/v1/rules	answer	Value	always
+response	PUT /studio-theia/v1/boundary-policy	ceiling	{}	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.enabled	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.locked	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.protected_paths	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.shell_allow	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.terminal	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.text_files	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	effective	{}	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.enabled	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.locked	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.protected_paths	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.shell_allow	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.terminal	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.text_files	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing	{}	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.enabled	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.locked	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.protected_paths	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.shell_allow	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	organization_id	Uuid	always
 response	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	always
 response	PUT /studio-usage/v1/budgets	budgets.monthly	f64	always
 response	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -13080,6 +13132,7 @@ route	GET /studio-tasks/v1/runs
 route	GET /studio-tasks/v1/runs/{}
 route	GET /studio-tasks/v1/task-types
 route	GET /studio-theia/v1/agent-runs/{}
+route	GET /studio-theia/v1/boundary-policy
 route	GET /studio-theia/v1/workspaces/{}/operations
 route	GET /studio-theia/v1/workspaces/{}/repositories
 route	GET /studio-theia/v1/workspaces/{}/session
@@ -13420,6 +13473,7 @@ route	PUT /studio-spec-graph/v1/findings/{}/label
 route	PUT /studio-spec-graph/v1/profile
 route	PUT /studio-spec-graph/v1/project
 route	PUT /studio-spec-graph/v1/rules
+route	PUT /studio-theia/v1/boundary-policy
 route	PUT /studio-usage/v1/budgets
 route	PUT /studio-usage/v1/prices
 route	PUT /studio-user/v1/capacity/allocations

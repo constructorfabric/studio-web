@@ -32,12 +32,19 @@ inventory::submit! {
     studio_kit_ports::composition::KitConfig {
         kit: "ide",
         profiles: &[
+            ("dev", include_str!("../../config/dev.yaml")),
             ("docker", include_str!("../../config/docker.yaml")),
             ("k8s", include_str!("../../config/k8s.yaml")),
+            ("oidc", include_str!("../../config/oidc.yaml")),
+            ("postgres", include_str!("../../config/postgres.yaml")),
+            ("stand-product", include_str!("../../config/stand-product.yaml")),
         ],
     }
 }
 
+/// An organization's narrowing of the IDE boundary policy (#1146).
+#[cfg(feature = "theia-bridge")]
+pub mod boundary;
 #[cfg(feature = "theia-bridge")]
 pub mod commands;
 #[cfg(feature = "theia-bridge")]

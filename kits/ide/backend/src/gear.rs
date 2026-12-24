@@ -51,6 +51,12 @@ impl Gear for StudioTheiaGear {
         if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
+        // An organization's narrowing of the IDE boundary (#1146), read by
+        // the core at each session's launch: whether or not the bridge runs.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::ide_boundary::OrganizationBoundary>(Arc::new(
+                crate::boundary::KeptBoundary::new(ctx.client_hub()),
+            ));
         let cfg: StudioTheiaConfig = ctx.config_or_default()?;
         // Remember the path even when disabled, so REST still mounts the (503)
         // ingress at the configured location.
@@ -151,18 +157,19 @@ impl RestApiCapability for StudioTheiaGear {
                 );
             })
             .ok();
+        let boundary_routes = crate::boundary::BoundaryRoutes {
+            hub: ctx.client_hub(),
+            authority: authority.clone(),
+            audit: studio_kit_ports::audit::Audit::new(ctx.client_hub()),
+        };
         let agent_guard = rest::AgentGuard {
             authority,
             audit: Some(studio_kit_ports::audit::Audit::new(ctx.client_hub())),
             hub: ctx.client_hub(),
         };
-        Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
-            router,
-            openapi,
-            &path,
-            service,
-            client,
-            agent_guard,
-        )))
+        let router = rest::register_routes(router, openapi, &path, service, client, agent_guard);
+        Ok(studio_kit_ports::gate::gate_api(
+            crate::boundary::register_routes(router, openapi, boundary_routes),
+        ))
     }
 }

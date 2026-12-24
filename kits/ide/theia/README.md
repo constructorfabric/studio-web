@@ -65,13 +65,25 @@ browser remembers these choices.
 ### Glasshouse boundary
 
 The web IDE can keep a boundary around the workspace's code. Whether it has
-one, and what it allows, is the installation's policy, which the session
-receives at launch in `STUDIO_IDE_BOUNDARY` (#1146); the IDE only applies it.
-studio-backend sets the variable on every launch from
-`studio-session.config.ide_boundary`: Helm `backend.sessions.boundary`, compose
-`STUDIO_IDE_BOUNDARY` on the backend. The `studio` edition has none (`off`);
-the Glasshouse edition's values (`deploy/helm/editions/glasshouse.yaml`) carry
-its lists.
+one, and what it allows, is decided by the server and received by the session
+at launch in `STUDIO_IDE_BOUNDARY` (#1146); the IDE only applies it.
+studio-backend sets the variable on every launch from two layers:
+
+- the installation's policy, the ceiling: `studio-session.config.ide_boundary`
+  (Helm `backend.sessions.boundary`, compose `STUDIO_IDE_BOUNDARY` on the
+  backend). The `studio` edition has none (`off`); the Glasshouse edition's
+  values (`deploy/helm/editions/glasshouse.yaml`) carry its lists;
+- the organization's narrowing, set by an administrator (`access.manage`)
+  with `PUT /studio-theia/v1/boundary-policy`: it can take commands, file
+  kinds and the terminal away, add protected paths, switch the boundary on and
+  lock it, and never add what the installation does not give.
+  `GET /studio-theia/v1/boundary-policy` shows the ceiling, the narrowing and
+  what the organization's sessions get.
+
+Where the edition guarantees `ide-boundary` (Glasshouse), a session whose
+policy cannot be read (none configured, an unreadable one, a narrowing that
+cannot be read) gets the strictest policy: on, locked, no command, no visible
+file kind, no terminal.
 
 | Policy key | Left out | Effect |
 | --- | --- | --- |
@@ -111,9 +123,10 @@ plugin in `studio/opencode/glasshouse-guard`, which checks each tool call:
   are refused.
 - It has no web access, no MCP servers and no session sharing.
 
-Set `STUDIO_GLASSHOUSE_BOUNDARY` to `on` or `off` in the session environment to
-pin the boundary whatever the member chose (a policy's `locked` and `off` win
-over it). Boundary switches, model requests
+Only for a session launched without a policy (a backend from before #1146),
+`STUDIO_GLASSHOUSE_BOUNDARY` set to `on` or `off` in the session environment
+pins the boundary whatever the member chose. Under a policy from the server it
+has no effect: nothing of the session's own environment decides the boundary. Boundary switches, model requests
 and the guard's decisions are appended to `glasshouse-audit.jsonl` in
 `THEIA_CONFIG_DIR`.
 

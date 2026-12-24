@@ -33,6 +33,7 @@
   "guarantees": [
     "audit",
     "opencode-only",
-    "session-egress-closed"
+    "session-egress-closed",
+    "ide-boundary"
   ]
 }

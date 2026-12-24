@@ -205,6 +205,13 @@ impl Gear for StudioSessionGear {
                 crate::studio_session::sdk::StudioSessionDiscoveryLocalClient::new(service.clone()),
             ));
 
+        // The installation's IDE boundary policy (#1146), the ceiling the IDE
+        // kit shows an organization's administrator and lets them narrow.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::ide_boundary::BoundaryCeiling>(Arc::new(
+                BoundaryCeilingOf(service.clone()),
+            ));
+
         // Deleting a project ends its sessions first (studio-organizations).
         ctx.client_hub()
             .register::<dyn crate::studio_session::sdk::ProjectSessionsClientV1>(Arc::new(
@@ -279,5 +286,14 @@ impl toolkit::contracts::RunnableCapability for StudioSessionGear {
         // Sessions intentionally outlive the backend: adopt_existing()
         // re-attaches them on the next start.
         Ok(())
+    }
+}
+
+/// The installation's IDE boundary policy, as studio-session reads it.
+struct BoundaryCeilingOf(Arc<super::service::SessionService>);
+
+impl studio_kit_ports::ide_boundary::BoundaryCeiling for BoundaryCeilingOf {
+    fn ceiling(&self) -> Option<serde_json::Value> {
+        self.0.boundary_ceiling()
     }
 }

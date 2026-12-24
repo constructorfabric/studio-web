@@ -126,6 +126,11 @@ it('applies the boundary policy the session was launched with (STUDIO_IDE_BOUNDA
     await new OpenCodeConnection(relay, locked).setEnabled(false);
     expect(start(locked).OPENCODE_DISABLE_PROJECT_CONFIG).toBe('1');
 
+    // Under a policy from the server, the session's own environment decides nothing:
+    // a pin cannot turn the boundary off (#1146).
+    const pinnedOff = { ...fresh(), STUDIO_IDE_BOUNDARY: '{"enabled":true}', STUDIO_GLASSHOUSE_BOUNDARY: 'off' };
+    expect(start(pinnedOff).OPENCODE_CONFIG_CONTENT).toBeDefined();
+
     // An unreadable policy never opens the boundary: the built-in lists apply.
     const broken = { ...fresh(), STUDIO_IDE_BOUNDARY: '{oops' };
     const fallback = JSON.parse(start(broken).OPENCODE_CONFIG_CONTENT!);

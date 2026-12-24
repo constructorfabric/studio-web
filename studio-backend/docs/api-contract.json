@@ -5613,6 +5613,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-theia/v1/boundary-policy",
+      "operation_id": "studio_theia.get_boundary_policy",
+      "tag": "StudioTheia",
+      "summary": "Read an organization's IDE boundary policy",
+      "authenticated": true,
+      "responses": [
+        "BoundaryPolicyDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-theia/v1/workspaces/{workspace_id}/operations",
       "operation_id": "studio_theia.get_operation_deltas",
       "tag": "StudioTheia",
@@ -11504,6 +11521,25 @@
       "errors": [
         "400",
         "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-theia/v1/boundary-policy",
+      "operation_id": "studio_theia.update_boundary_policy",
+      "tag": "StudioTheia",
+      "summary": "Set or drop an organization's narrowing of the IDE boundary policy",
+      "authenticated": true,
+      "request": "UpdateBoundaryPolicyRequest",
+      "responses": [
+        "BoundaryPolicyDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "404",
         "500"
       ]
