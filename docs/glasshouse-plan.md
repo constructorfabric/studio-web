@@ -147,7 +147,7 @@ from gears), the dependency map among them since #1220.
 | `project-lifecycle` | studio | |
 | `project-product` | studio | Requires `dependency-map`; its Product page keeps the Gears composition overview (ADR-0088 §4) |
 | `project-specs` | studio, glasshouse | The PRD, DESIGN, decomposition and ADRs written with the agent (DV-7 to DV-9, DV-22; added after the user-stories walk) |
-| `spec-graph` | studio, glasshouse | Contradictions and review threads on the company's specs; opt-in, needs the spec-graph service |
+| `spec-graph` | studio, glasshouse | Contradictions and review threads on the company's specs; opt-in, the judges ask on a person's model key |
 | `spec-mapping` | studio | |
 | `studio-api-docs` | studio | Studio's own API reference; a partner does not need it |
 | `vendor-code` | glasshouse | See "The new kits": two project types, the company's "Work on vendor code" and "Existing product" (a project on the organization's existing repositories); a vendor organization (marked by a platform administrator) shares any of its projects from their "Shared with" tab (ADR-0073 Amendment 4) |
@@ -611,7 +611,7 @@ Estimates in person-days.
 | 0 | Access from the partner team: a read-only token on its frontend repository, a read-only token for the company's npm mirror, a login on the company's dev backend, how a fragment is overridden in the shell | waiting | Blocks everything |
 | 1 | The Glasshouse installation: namespace `studio-glasshouse`, `scripts/glasshouse/install.sh --apply`, Postgres, Keycloak, edition `glasshouse` | 1.5–2 | DNS `studio-glasshouse.cfabric.org` from the cluster administrator |
 | 2 | The repository through GitLab: the organization's connection to the company's Git host, the company's fork, the `vendor-code` project | 0.5–1 | Whether the cluster reaches the company's Git host; otherwise a GitHub mirror |
-| 3 | Specifications, domain model, spec graph on `documentation/architecture`: CyPilot documents recognised, the spec-graph service running | 1.5–2.5 | Detectors are nondeterministic: run them before the demo |
+| 3 | Specifications, domain model, spec graph on `documentation/architecture`: CyPilot documents recognised, a model key for the judges | 1.5–2.5 | Detectors are nondeterministic: run them before the demo |
 | 4 | The IDE session for Learn: Node and pnpm 10, npm mirror access, `pnpm install`, vitest, Claude Code with the repository's `.claude` skills | 1 | The mirror's token sits in the session for the demo: short-lived, read-only |
 | 5 | The build in Kubernetes: a Dockerfile and chart for Learn (`learner-app` → static nginx), the npm token as a BuildKit secret (own builds have no `--secret` yet), the first real run (PSA privileged, `flock`, pnpm cache) | 2–2.5 | BuildKit on a claim has never run |
 | 6 | Showing the result: the playground or the fragment in the shell against the company's dev backend, a spike with the partner team | 0.5–1 | The playground from our host may fail sign-in or CORS against dev; then `serve:cloud` or a fragment override, the partner team's call |

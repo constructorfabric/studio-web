@@ -4,7 +4,7 @@
 //! the core composes the catalogue and the seeded role ladder from them.
 //!
 //! A service beside Studio that works in projects' tenants on nobody's behalf
-//! (the spec-graph service indexing a project's documents) signs in with a
+//! (an indexer of projects' documents) signs in with a
 //! client-credentials token of its own. A [`ServiceRule`] narrows that subject
 //! to the resource types it lists, in a target tenant the request names, where
 //! the rule's kit applies. The gear registers it in its own module:
@@ -12,10 +12,10 @@
 //! ```ignore
 //! inventory::submit! {
 //!     studio_kit_ports::access::ServiceRule {
-//!         gear: "studio-spec-graph",
+//!         gear: "studio-acme",
 //!         subject: config::service_subject,
 //!         resource_types: &[...],
-//!         kit: "spec-graph",
+//!         kit: "acme",
 //!     }
 //! }
 //! ```

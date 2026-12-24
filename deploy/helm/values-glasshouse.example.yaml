@@ -125,21 +125,6 @@ ingress:
   enabled: true
   className: traefik
 
-# The Spec graph kit's service in this release (values.yaml `specGraph`):
-# the backend's backend.specGraph.* point at it by themselves. Before the
-# install, the Secret `studio-spec-graph` (NS_API_KEY = nsq_ + 40 random
-# characters; NS_GRAPH_CLIENT_SECRET = the realm client `spec-graph`'s secret;
-# NS_OPENAI_KEY optional), admin-request.md §6. After it, install the kit for
-# the demo organization: scripts/glasshouse/install-kits.sh.
-specGraph:
-  enabled: true
-  # cinder-postgres sets fsType, so fsGroup hands the claim to the service's
-  # user and no root chown is needed (#854).
-  persistence:
-    size: 5Gi
-    storageClass: cinder-postgres
-    claimOwner: never
-
 # The namespace is Glasshouse's own. One project session (people share it,
 # ADR-0030) plus the one on its way out, plus the platform (~4 CPU / ~6Gi of
 # limits, ~1 CPU / ~2Gi of requests):

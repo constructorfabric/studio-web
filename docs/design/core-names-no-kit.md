@@ -206,8 +206,8 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 |---|---|---|---|---|
 | ~~`sb/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml`~~ | kit config blocks | B | **done** (wave 5b): `kits/<slug>/config/<profile>.yaml`, registered by the kit's crate (`composition::KitConfig`) and laid under the profile as it loads (`sb/src/kit_config.rs`). The types-registry's static entities of kit types, a list a kit's section could only replace, went in wave 10: a kit's `types:` | M-L |
 | ~~`sb/Cargo.toml:66-78`~~ | `graph` turns on kit features; `theia-bridge` / `theia-event-broker` forward to the ide kit's (wave 2b) | B | **done** (wave 5a): the assembly crate (`sb/assembly/Cargo.toml`) owns `theia-bridge`, `theia-event-broker`, `github-mirror` and the kits' part of `graph`; the same flags reach it | S |
-| `deploy/helm/studio-web/values.yaml`, ~~`templates/backend/deployment.yaml`~~, `templates/{research-emulator,spec-graph}/` | kit env and values | B | the Deployment's kit env **done** (wave 5b): a partial per kit, `templates/kits/_<slug>.tpl`, rendered where the Deployment asks for its place (`studio-web.kitEnv`). Left: the values (Helm reads one values file unless every call passes more), `GITHUB_TOKEN` (two kits read it), the clone and gearbox volumes and claims, and the research-emulator and spec-graph templates (moving a manifest changes its `# Source:`) | L |
-| `deploy/helm/{gears-matcher,spec-graph}`, `deploy/glasshouse/gitea`, `deploy/k8s/studio-environments` | kit charts outside `kits/` | B | move under the kit | M |
+| `deploy/helm/studio-web/values.yaml`, ~~`templates/backend/deployment.yaml`~~, `templates/research-emulator/` | kit env and values | B | the Deployment's kit env **done** (wave 5b): a partial per kit, `templates/kits/_<slug>.tpl`, rendered where the Deployment asks for its place (`studio-web.kitEnv`). Left: the values (Helm reads one values file unless every call passes more), `GITHUB_TOKEN` (two kits read it), the clone and gearbox volumes and claims, and the research-emulator template (moving a manifest changes its `# Source:`) | L |
+| `deploy/helm/gears-matcher`, `deploy/glasshouse/gitea`, `deploy/k8s/studio-environments` | kit charts outside `kits/` | B | move under the kit | M |
 | ~~`.github/workflows/studio-delivery.yml:290-307,850`~~ | hand-written kit crate lists | B | **done** (wave 5a): one Cargo workspace; CI and the gate lint and test `--workspace`, the paths filter takes `kits/**`, and `Dockerfile.src`'s cargo-chef stages take the members from `cargo metadata` | S |
 | `.github/workflows/gears-matcher.yml`, root `gears-matcher/`, `theia/`, `ide-bridge/` | kit code outside `kits/` | C now | when kits get their own repositories | – |
 
@@ -583,7 +583,7 @@ Taken on 2026-12-21; each D item above shows what it became.
      (`gts_inventory.rs`'s three); the production allowlist is unchanged
      (33 lines, 83 hits).
    - Left: the chart's values, `GITHUB_TOKEN`, the volumes and claims,
-     and the research-emulator and spec-graph templates; the
+     and the research-emulator template; the
      types-registry's static entities of kit types in the profiles; kit
      charts outside `kits/`; and the 85 core tests above (5c, below).
 

@@ -33,19 +33,6 @@ keycloak:
   image:
     tag: infra-v0.1.5
 
-# The spec-graph service (Spec graph kit), on in the base values. Its image is
-# on Docker Hub, not under --image-prefix; point it at a mirror the cluster
-# pulls from if Docker Hub is not one. Its Secret `studio-spec-graph` is the
-# admin's (admin-request.md §6); `enabled: false` installs without it, and the
-# kit's routes then answer 503.
-specGraph:
-  enabled: true
-  image:
-    repository: vasylcf/spec-graph
-    tag: "0.1.1"
-  # Set after the Secret changed, to roll the Pod: any new value.
-  secretRevision: ""
-
 # Sessions are normal size, the build runs elsewhere: the chart's own
 # container ceiling is enough again.
 capacity:
