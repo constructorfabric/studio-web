@@ -108,7 +108,8 @@ pub struct ProviderConfig {
     /// itself ([`OPTION_MODEL`]): the chat and Studio's own completions then
     /// go out on this provider even without a `chat_model`, on the model the
     /// caller's connection names. An installation's gateway's
-    /// ([`super::gateways`]).
+    /// ([`super::gateways`]). OpenAI's connections name one for Studio's own
+    /// completions alone ([`completion_model_for`]).
     #[serde(default)]
     pub model_from_connection: bool,
     /// Whether this is one of the installation's OpenAI-compatible gateways
@@ -299,10 +300,10 @@ pub struct ProviderKey {
     /// Where a key read from a model gateway's connection goes instead of the
     /// provider's own address ([`super::gateway`]); `None` for every other key.
     pub route: Option<Route>,
-    /// The model the key's connection names ([`OPTION_MODEL`], a gateway
-    /// connection's): what the chat and Studio's own completions ask for on it
-    /// when the provider takes its model from a connection
-    /// ([`ProviderConfig::model_from_connection`]). `None` for a profile key
+    /// The model the key's connection names ([`OPTION_MODEL`]). A gateway
+    /// connection's is what the chat and Studio's own completions ask for on
+    /// it ([`ProviderConfig::model_from_connection`]), an OpenAI one's the
+    /// completions alone ([`completion_model_for`]). `None` for a profile key
     /// and for a connection that names none.
     pub model: Option<String>,
 }
@@ -491,7 +492,7 @@ fn chat_model_on(key: &ProviderKey, model: &str) -> String {
     }
 }
 
-/// The model a chat or a completion on `key` at `provider` asks for, or
+/// The model a chat on `key` at `provider` asks for, or
 /// `None` when there is none to ask for: the model the key's connection
 /// names, when the provider takes one from a connection
 /// ([`ProviderConfig::model_from_connection`]); else the provider's
@@ -513,6 +514,21 @@ pub fn chat_model_for(provider: &ProviderConfig, key: &ProviderKey) -> Option<St
         .map(str::trim)
         .filter(|m| !m.is_empty()))?;
     Some(chat_model_on(key, model))
+}
+
+/// The model one of Studio's own completions on `key` asks for: the one an
+/// OpenAI connection names, else the chat's ([`chat_model_for`]).
+///
+/// The chat does not take an OpenAI connection's model. Its clients write
+/// their own requests, with tools, and OpenAI's newer models refuse function
+/// tools in chat completions, some of them (`gpt-6.1-sol`) whatever the
+/// `reasoning_effort`: such a name would break the chat on that key.
+pub fn completion_model_for(provider: &ProviderConfig, key: &ProviderKey) -> Option<String> {
+    let named = key.model.as_deref().map(str::trim);
+    match named.filter(|m| provider.name == "openai" && !m.is_empty()) {
+        Some(model) => Some(chat_model_on(key, model)),
+        None => chat_model_for(provider, key),
+    }
 }
 
 /// A provider a member may keep a profile key for: a private credstore
@@ -871,7 +887,8 @@ impl Providers {
         None
     }
 
-    /// Every key the chat may go out on for this caller, in the order
+    /// Every key one of Studio's own completions may go out on for this
+    /// caller, each with the model it asks for there, in the order
     /// [`Self::chat_choice`] tries them -- providers in configuration order,
     /// each provider's keys in [`KeySource::keys_for`]'s -- with what a
     /// person sees of each. The first is `chat_choice`'s.
@@ -888,7 +905,7 @@ impl Providers {
             match self.keys.keys_for(ctx, provider, workspace).await {
                 Ok(keys) => {
                     for offered in keys {
-                        let Some(model) = chat_model_for(provider, &offered.key) else {
+                        let Some(model) = completion_model_for(provider, &offered.key) else {
                             continue;
                         };
                         out.push((
@@ -1148,9 +1165,15 @@ impl ModelProviders for Providers {
         key: Option<&str>,
     ) -> Result<Completion, CompletionError> {
         let choice = match key {
-            None => self.chat_choice(ctx, None).await.ok_or_else(|| {
-                CompletionError::NoKey(no_key_message(&self.chat_provider_names()))
-            })?,
+            None => {
+                let mut choice = self.chat_choice(ctx, None).await.ok_or_else(|| {
+                    CompletionError::NoKey(no_key_message(&self.chat_provider_names()))
+                })?;
+                if let Some(model) = completion_model_for(choice.provider, &choice.key) {
+                    choice.model = model;
+                }
+                choice
+            }
             // Only a key the caller may use: one of the very list they were
             // shown, resolved again as them now.
             Some(id) => self
@@ -1243,18 +1266,43 @@ impl Providers {
     }
 }
 
-/// An OpenAI chat-completions body for one question, not streamed.
+/// Whether `model` is one of OpenAI's reasoning models: `o3`, `gpt-5` and
+/// later, also as a gateway lists them (`openai/gpt-6-luna`). The deprecated
+/// `o1-mini` and `o1-preview` are among them and refuse a `system` message
+/// too, which [`completion_body`] sends: they do not work here.
+fn is_openai_reasoning(model: &str) -> bool {
+    let name = model.rsplit('/').next().unwrap_or(model);
+    let number = |rest: &str| -> Option<u32> {
+        let digits = rest.split(|c: char| !c.is_ascii_digit()).next()?;
+        digits.parse().ok()
+    };
+    match (name.strip_prefix("gpt-"), name.strip_prefix('o')) {
+        (Some(rest), _) => number(rest).is_some_and(|major| major >= 5),
+        (None, Some(rest)) => number(rest).is_some(),
+        (None, None) => false,
+    }
+}
+
+/// An OpenAI chat-completions body for one question, not streamed. OpenAI's
+/// reasoning models refuse `max_tokens` and any `temperature` but their own;
+/// what they do take, `max_completion_tokens`, other OpenAI-compatible servers
+/// may not know.
 pub fn completion_body(model: &str, request: &CompletionRequest) -> serde_json::Value {
-    serde_json::json!({
+    let mut body = serde_json::json!({
         "model": model,
-        "max_tokens": request.max_tokens,
-        "temperature": 0,
         "stream": false,
         "messages": [
             { "role": "system", "content": request.system },
             { "role": "user", "content": request.prompt },
         ],
-    })
+    });
+    if is_openai_reasoning(model) {
+        body["max_completion_tokens"] = request.max_tokens.into();
+    } else {
+        body["max_tokens"] = request.max_tokens.into();
+        body["temperature"] = 0.into();
+    }
+    body
 }
 
 /// The first choice's message content of an OpenAI chat-completions answer.
@@ -1540,6 +1588,78 @@ mod tests {
             chat_model_for(anthropic, &org_key(Some("tf-own"))).as_deref(),
             Some("claude-sonnet-5-5")
         );
+    }
+
+    /// Studio's own completions ask for the model an OpenAI connection names;
+    /// the chat on that key does not. So it is for an `openai` entry a
+    /// deployment wrote itself too.
+    #[test]
+    fn an_openai_connections_model_is_for_completions_alone() {
+        let named = org_key(Some(" gpt-6.1-terra "));
+        let mut openai = default_providers()[1].clone();
+        for own in ["gpt-4.1-mini", "gpt-4.1"] {
+            openai.chat_model = Some(own.into());
+            assert_eq!(
+                completion_model_for(&openai, &named).as_deref(),
+                Some("gpt-6.1-terra")
+            );
+            assert_eq!(chat_model_for(&openai, &named).as_deref(), Some(own));
+            for unnamed in [org_key(None), org_key(Some(" "))] {
+                assert_eq!(
+                    completion_model_for(&openai, &unnamed).as_deref(),
+                    Some(own)
+                );
+            }
+        }
+        let anthropic = &default_providers()[0];
+        assert_eq!(
+            completion_model_for(anthropic, &named).as_deref(),
+            Some("claude-sonnet-5-5")
+        );
+        let gateway = token_factory(Some("tf-default"));
+        assert_eq!(
+            completion_model_for(&gateway, &org_key(Some("tf-other"))).as_deref(),
+            Some("tf-other")
+        );
+    }
+
+    /// OpenAI's reasoning models answer 400 to `max_tokens` and to
+    /// `temperature: 0`; every other model is asked as before.
+    #[test]
+    fn a_reasoning_model_is_asked_in_the_parameters_it_takes() {
+        let request = CompletionRequest {
+            system: "s".into(),
+            prompt: "p".into(),
+            max_tokens: 1500,
+        };
+        for model in [
+            "gpt-5-mini",
+            "gpt-6-luna",
+            "gpt-6.1-terra",
+            "gpt-10",
+            "o3",
+            "o4-mini",
+            "openai/gpt-6.1-sol",
+        ] {
+            let body = completion_body(model, &request);
+            assert_eq!(body["max_completion_tokens"], 1500, "{model}");
+            assert!(body.get("max_tokens").is_none(), "{model}");
+            assert!(body.get("temperature").is_none(), "{model}");
+        }
+        for model in [
+            "gpt-4.1-mini",
+            "gpt-4o",
+            "gpt-oss-120b",
+            "claude-sonnet-5-5",
+            "olmo-3",
+            "deepseek-v4.1-flash-1017",
+            "",
+        ] {
+            let body = completion_body(model, &request);
+            assert_eq!(body["max_tokens"], 1500, "{model}");
+            assert_eq!(body["temperature"], 0, "{model}");
+            assert!(body.get("max_completion_tokens").is_none(), "{model}");
+        }
     }
 
     /// The organization's background pipeline (Studio's own completion, no
