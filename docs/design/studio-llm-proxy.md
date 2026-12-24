@@ -153,6 +153,19 @@ the provider the caller's keys decide, so its `model` is set to that
 provider's chat model. Policy is the `mini_chat` and `api_egress` chain's job
 (`cpt-studio-component-llm-chain`).
 
+The gear holds no rules of its own, but it is where rules are enforced: the
+model request hook (#1223, ADR-0039 Amendment 1). Before a request leaves, by
+any route, the proxy asks the guard a kit registered on the ClientHub
+(`studio_kit_ports::model_guard::ModelRequestGuard`), shown the route, the
+provider, the model, the workspace and the body, in `guard.rs`. It fails
+closed: a guard that errs or takes more than ten seconds refuses
+(`MODEL_GUARD_FAILED`, 503); a guard's refusal reaches the caller with its
+code (403, `MODEL_NOT_APPROVED` and the like, in the error's `code`); where
+the edition guarantees `model-guard`, a request with no guard is refused
+(`MODEL_GUARD_MISSING`, 503). A request with a body is read whole (at most
+64 MiB) while a guard is there or required. Every decision is noted in the
+audit (`model_request.checked`), never the content.
+
 ### 2.2 Constraints
 
 #### In every build

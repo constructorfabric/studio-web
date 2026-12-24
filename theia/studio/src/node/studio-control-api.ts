@@ -33,7 +33,7 @@ import {
     StudioRuntimeSession
 } from '../common/studio-protocol';
 import { IDE_CONTROL, IDE_PROTOCOL_VERSION, THEIA_CAPABILITIES } from '../common/ide-bridge-names';
-import { AgentRuns, AgentSandbox } from './agent-runs';
+import { AgentNotAllowedError, AgentRuns, AgentSandbox } from './agent-runs';
 
 export const STUDIO_CONTROL_BASE_PATH = IDE_CONTROL.v1.path;
 export const STUDIO_CONTROL_TOKEN_HEADER = IDE_CONTROL.v1.header;
@@ -250,7 +250,12 @@ function handle(
         body(req)
             .then(result => res.json(result))
             .catch(error => {
-                res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
+                const message = error instanceof Error ? error.message : String(error);
+                if (error instanceof AgentNotAllowedError) {
+                    res.status(403).json({ error: message, code: error.code });
+                    return;
+                }
+                res.status(502).json({ error: message });
             });
     });
 }

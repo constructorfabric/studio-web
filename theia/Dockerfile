@@ -86,37 +86,6 @@ ARG TARGETARCH
 RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-vendor.sh \
     sh /tmp/trim-vendor.sh "${TARGETARCH:-amd64}" /app/node_modules
 
-# The two assistant extensions, fetched here rather than through
-# `theiaPlugins`, because they are the only platform-specific entries we ship
-# and that map is a fixed list of URLs. product-ext drives Claude and Codex
-# through THESE extensions' commands — `claude-vscode.sidebar.open`,
-# `chatgpt.openSidebar`, `chatgpt.addFileToThread` — which nothing else
-# registers: @theia/ai-codex and @theia/ai-claude-code provide their own chat,
-# not those command ids, so without these the "Ask AI" actions fail with
-# "… is not available here".
-#
-# The prototype pinned darwin-arm64, which cannot run in this container.
-# TARGETARCH is set by BuildKit, so an arm64 image gets linux-arm64 and CI's
-# amd64 image gets linux-x64 from the same line; an unknown value fails the
-# build rather than silently producing an IDE whose assistants do nothing.
-ARG TARGETARCH
-RUN set -eu; \
-    case "${TARGETARCH:-amd64}" in \
-      amd64) vsx_target=linux-x64 ;; \
-      arm64) vsx_target=linux-arm64 ;; \
-      *) echo "unsupported TARGETARCH '${TARGETARCH}' for the assistant extensions" >&2; exit 1 ;; \
-    esac; \
-    fetch_vsix() { \
-      namespace="$1"; name="$2"; version="$3"; dir="$4"; \
-      url="https://open-vsx.org/api/${namespace}/${name}/${vsx_target}/${version}/file/${namespace}.${name}-${version}@${vsx_target}.vsix"; \
-      echo "fetching ${dir} (${vsx_target})"; \
-      curl -fsSL "$url" -o /tmp/plugin.vsix; \
-      mkdir -p "plugins/${dir}"; \
-      unzip -q /tmp/plugin.vsix -d "plugins/${dir}"; \
-      rm -f /tmp/plugin.vsix; \
-    }; \
-    fetch_vsix Anthropic claude-code 2.1.292 anthropic.claude-code; \
-    fetch_vsix openai chatgpt 26.5803.61601 openai.chatgpt
 
 # ── Build: the Glasshouse IDE (the `glasshouse` target below) ──
 # The same app without the Theia extensions the Glasshouse workbench never
@@ -274,7 +243,10 @@ COPY --from=cfs /opt/cfs/ /opt/cfs/
 # `cfs init` fails before it reaches the project checkout.
 COPY --from=cfs --chown=node:node /home/node/.cf-studio/cache/ /home/node/.cf-studio/cache/
 
-# Agent runtimes. Two audiences, and they are not interchangeable.
+# Agent runtimes. Two audiences, and they are not interchangeable. This stage
+# installs only OpenCode, which every image runs; Codex and Claude Code (CLI and
+# SDK) are installed in the default Studio target at the end of this file, so
+# the Glasshouse images built FROM this stage never carry them (ADR-0094 D11).
 #
 # Theia's own AI providers: neither @theia/ai-codex nor @theia/ai-claude-code
 # bundles an executable. The former dynamically imports @openai/codex-sdk
@@ -318,9 +290,6 @@ ARG STUDIO_OPENCHAMBER_OPENCODE_VERSION=2.4.4
 RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-vendor.sh \
     npm install -g npm@11.21.3 \
     && npm install -g \
-      @openai/codex@0.49.0 \
-      @anthropic-ai/claude-agent-sdk@0.3.292 \
-      @anthropic-ai/claude-code@2.1.292 \
       opencode-ai@1.18.30 \
     && case "${TARGETARCH:-amd64}" in \
       amd64) opencode_platform=linux-x64-baseline ;; \
@@ -335,7 +304,7 @@ RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-ven
     && rm -rf "$opencode_tmp" \
     && npm cache clean --force \
     && sh /tmp/trim-vendor.sh "${TARGETARCH:-amd64}" /usr/local/lib/node_modules \
-    && codex --version && claude --version && opencode --version \
+    && opencode --version \
     && /opt/openchamber/bin/opencode --version | grep -Fx "opencode v${STUDIO_OPENCHAMBER_OPENCODE_VERSION}"
 
 # OpenChamber requires OpenCode 2. Orca resolves its existing CLI through PATH.
@@ -435,18 +404,12 @@ COPY --from=gearbox /usr/local/share/gearbox/REVISION /usr/local/share/gearbox/R
 COPY --chown=node:node docker/entrypoint.sh /entrypoint.sh
 COPY --chown=node:node docker/materialize-workspace.mjs /usr/local/lib/studio-materialize-workspace.mjs
 COPY --chown=node:node docker/git-credentials.mjs /usr/local/lib/studio-git-credentials.mjs
-# Wrapper around the codex binary: @theia/ai-codex spawns codex without a
-# working directory, so it lands in /app/browser-app (not a git repo) and
-# refuses to run. The wrapper forces the session workspace as cwd and passes
-# --skip-git-repo-check. THEIA_CODEX_PATH points at it instead of the raw bin.
-COPY --chown=node:node docker/codex-studio.sh /usr/local/bin/codex-studio
 USER root
 # studio_proxy writes its update-check marker and telemetry logs under
 # $HOME/.cf-studio (Path.home(), NOT CFS_CACHE_DIR). That directory does not
 # exist in a fresh container, so every command opened with "unable to read
 # cached update check ... No such file or directory".
-RUN chmod +x /usr/local/bin/codex-studio \
-    && mkdir -p /home/node/.cf-studio \
+RUN mkdir -p /home/node/.cf-studio \
     && chown -R node:node /home/node/.cf-studio
 USER node
 
@@ -456,8 +419,6 @@ ENV STUDIO_GIT_MODE=disabled \
     CFS_CACHE_DIR=/home/node/.cf-studio/cache \
     STUDIO_CFS_PIN=/opt/cfs \
     SHELL=/bin/bash \
-    THEIA_CODEX_PATH=/usr/local/bin/codex-studio \
-    THEIA_CLAUDE_CODE_PATH=/usr/local/lib/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs \
     ORCA_CLI=/usr/bin/orca-ide
 
 # Webviews on the application's own origin, instead of Theia's default
@@ -670,12 +631,13 @@ ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
 # `.nvmrc` 24.22.2 with `engine-strict` and engines `>=24.22.2` (the image's
 # Node 22 is refused), `packageManager: pnpm@10.30.2` through corepack,
 # `@constructor/*` from the company's npm mirror (its .npmrc; anonymous from
-# the company network), `constructor-cli` and husky in `prepare`, vitest, and a Claude
-# Code hook (.claude/hooks/validate-architecture.sh) that pipes through jq.
+# the company network), `constructor-cli` and husky in `prepare`, vitest, and jq
+# (the repository's .claude hook pipes through it; Claude Code itself is not in
+# this image).
 #
 # Node 24 goes to /opt/node24 and first on PATH, so every terminal, git hook
-# and agent (Claude Code from the chat or a terminal, Codex, Orca's CLIs)
-# runs on it. Theia itself does NOT: STUDIO_THEIA_NODE makes entrypoint.sh
+# and agent (OpenCode, the only one in this image, and Orca's CLIs) runs on
+# it. Theia itself does NOT: STUDIO_THEIA_NODE makes entrypoint.sh
 # start the IDE with the image's own Node 22 (/usr/local/bin/node), and its
 # backend and plugin host follow that binary. Two Nodes, one PATH.
 #
@@ -735,13 +697,24 @@ USER node
 # every file of the same name replaced, nothing else there.
 COPY --from=build-glasshouse --chown=node:node /app/browser-app/package.json /app/browser-app/package.json
 COPY --from=build-glasshouse --chown=node:node /app/browser-app/lib /app/browser-app/lib
-# The assistants' own extensions (anthropic.claude-code, openai.chatgpt)
-# activate `onStartupFinished` in every session, and this workbench chats
-# through OpenChamber: left out of the IDE's start (start-browser.js). They
-# stay in the image; a session given an empty STUDIO_DISABLED_PLUGINS starts
-# them again. Claude Code and Codex themselves stay: the CLIs in the terminal
-# and Theia's own agents (@theia/ai-claude-code, @theia/ai-codex).
-ENV STUDIO_DISABLED_PLUGINS="anthropic.claude-code openai.chatgpt"
+# Only OpenCode runs inside Glasshouse (ADR-0094 amendment, decided
+# 2026-12-23): no Codex, no Claude Code, no other lab's harness. Their CLIs,
+# the Claude Agent SDK, the two assistant extensions and the codex wrapper are
+# installed only in the default (Studio) target below, so none of them is in
+# this image's layers. What the shared `session` stage still carries is the
+# codex binary @openai/codex-sdk vendors under /app/node_modules (Theia's
+# @theia/ai-codex, which the studio extension imports): removed here, and the
+# build fails if any of them is reachable. Removing it in this layer leaves its
+# bytes in the lower one; nothing in a session can run it.
+USER root
+RUN rm -rf /app/node_modules/@openai/codex-sdk/vendor \
+    && ! command -v codex && ! command -v claude && ! command -v codex-studio \
+    && test ! -e /usr/local/lib/node_modules/@anthropic-ai \
+    && test ! -e /app/plugins/anthropic.claude-code && test ! -e /app/plugins/openai.chatgpt
+USER node
+# Says it to the IDE: agent runs (ADR-0082's Codex path, behind ide_agent_ask)
+# are refused here with AGENT_NOT_ALLOWED_IN_GLASSHOUSE (agent-runs.ts).
+ENV STUDIO_SESSION_AGENTS=opencode
 # PATH first for everyone in the session; STUDIO_THEIA_NODE for the IDE only
 # (entrypoint.sh). GLASSHOUSE_PNPM_* are read by session-entrypoint.
 ENV PATH=/opt/node24/bin:$PATH \
@@ -749,7 +722,68 @@ ENV PATH=/opt/node24/bin:$PATH \
     GLASSHOUSE_PNPM_STORE_DIR=/workspace/.pnpm-store \
     GLASSHOUSE_PNPM_CACHE_DIR=/workspace/.pnpm-cache
 
+# ── The assistant extensions (Studio target only) ──
+FROM build AS assistant-plugins
+# The two assistant extensions, fetched in a stage of their own rather than through
+# `theiaPlugins`, because they are the only platform-specific entries we ship
+# and that map is a fixed list of URLs. product-ext drives Claude and Codex
+# through THESE extensions' commands — `claude-vscode.sidebar.open`,
+# `chatgpt.openSidebar`, `chatgpt.addFileToThread` — which nothing else
+# registers: @theia/ai-codex and @theia/ai-claude-code provide their own chat,
+# not those command ids, so without these the "Ask AI" actions fail with
+# "… is not available here".
+#
+# The prototype pinned darwin-arm64, which cannot run in this container.
+# TARGETARCH is set by BuildKit, so an arm64 image gets linux-arm64 and CI's
+# amd64 image gets linux-x64 from the same line; an unknown value fails the
+# build rather than silently producing an IDE whose assistants do nothing.
+ARG TARGETARCH
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) vsx_target=linux-x64 ;; \
+      arm64) vsx_target=linux-arm64 ;; \
+      *) echo "unsupported TARGETARCH '${TARGETARCH}' for the assistant extensions" >&2; exit 1 ;; \
+    esac; \
+    fetch_vsix() { \
+      namespace="$1"; name="$2"; version="$3"; dir="$4"; \
+      url="https://open-vsx.org/api/${namespace}/${name}/${vsx_target}/${version}/file/${namespace}.${name}-${version}@${vsx_target}.vsix"; \
+      echo "fetching ${dir} (${vsx_target})"; \
+      curl -fsSL "$url" -o /tmp/plugin.vsix; \
+      mkdir -p "/assistant-plugins/${dir}"; \
+      unzip -q /tmp/plugin.vsix -d "/assistant-plugins/${dir}"; \
+      rm -f /tmp/plugin.vsix; \
+    }; \
+    fetch_vsix Anthropic claude-code 2.1.292 anthropic.claude-code; \
+    fetch_vsix openai chatgpt 26.5803.61601 openai.chatgpt
+
 # ── Default target: the plain session image ──
 # Keep this the LAST stage: `docker build` without --target builds the last
 # stage, and the plain session image is what every other installation runs.
 FROM session
+
+# Codex and Claude Code: the plain Studio image only. Glasshouse runs OpenCode
+# alone (ADR-0094 amendment, 2026-12-23), so the `rust` and `glasshouse`
+# targets, built FROM session above, never get them. Codex CLI is pinned to the
+# SDK version resolved in package-lock.json: a mismatched pair breaks the wire
+# protocol. The vendor trim is chained to the install for the layer reason
+# given at the session stage's install.
+COPY --from=assistant-plugins --chown=node:node /assistant-plugins/ /app/plugins/
+USER root
+ARG TARGETARCH
+RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-vendor.sh \
+    npm install -g \
+      @openai/codex@0.49.0 \
+      @anthropic-ai/claude-agent-sdk@0.3.292 \
+      @anthropic-ai/claude-code@2.1.292 \
+    && npm cache clean --force \
+    && sh /tmp/trim-vendor.sh "${TARGETARCH:-amd64}" /usr/local/lib/node_modules \
+    && codex --version && claude --version
+# Wrapper around the codex binary: @theia/ai-codex spawns codex without a
+# working directory, so it lands in /app/browser-app (not a git repo) and
+# refuses to run. The wrapper forces the session workspace as cwd and passes
+# --skip-git-repo-check. THEIA_CODEX_PATH points at it instead of the raw bin.
+COPY --chown=node:node docker/codex-studio.sh /usr/local/bin/codex-studio
+RUN chmod +x /usr/local/bin/codex-studio
+USER node
+ENV THEIA_CODEX_PATH=/usr/local/bin/codex-studio \
+    THEIA_CLAUDE_CODE_PATH=/usr/local/lib/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs

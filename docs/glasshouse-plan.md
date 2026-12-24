@@ -5,6 +5,11 @@ deck (November 2026) and the ADRs current on `main` at `3cb52e424`. Nothing
 here was checked on a stand. Each section is to be taken apart in detail
 before any of it becomes an ADR.
 
+> **2026-12-23:** only OpenCode runs inside Glasshouse, and outside agents get
+> answers without the vendor's code ([glasshouse/opencode-only.md](glasshouse/opencode-only.md),
+> ADR-0094 D11). Where this page has Claude Code or Codex in a session, read
+> it as history: the Glasshouse image no longer carries them.
+
 ## What Glasshouse is
 
 A vendor opens its proprietary product to partner companies without the code

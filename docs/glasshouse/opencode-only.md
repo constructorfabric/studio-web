@@ -1,0 +1,59 @@
+# Only OpenCode inside Glasshouse; outside agents get answers, not vendor code
+
+A product decision, agreed on 2026-12-23 by the Glasshouse product owner with
+the two leads of the track it concerns. Recorded in
+[ADR-0094 D11](../adr/0094-an-outside-client-drives-the-sessions-agent-through-studio.md#d11-amendment-2026-12-23-only-opencode-inside-glasshouse-no-vendor-code-to-outside-agents),
+which amends D6 (the `answers` content level) and D9 (`ide_agent_ask`).
+Tracking issue: #1314. Holds for the nearest phases; widening it is a new
+decision, not a configuration change.
+
+## The decision
+
+1. **No vendor code or artifact leaves the Glasshouse boundary.** A local or
+   outside agent (a person's own Claude Code, Codex, Cursor, any MCP or A2A
+   client) is an orchestrator and planner. When it needs to know something
+   about the vendor's project, it asks the Glasshouse agent, which answers in
+   summaries and never cites the vendor's code: no "N lines" allowance, since a
+   determined agent rebuilds a file over many shots. The company's own code,
+   written on top of the vendor's, is available to the local agent.
+2. **Only OpenCode runs inside Glasshouse.** No Codex, no Claude Code, no
+   other lab's harness. Claude Code is closed; Codex is open source, but each
+   extra agent needs its own guard, filter and review of every release.
+   Commercial *models* stay allowed through Token Factory, and the vendor
+   chooses which.
+3. **`ide_agent_ask` goes through OpenCode under the boundary**, not Codex
+   read-only. Until it does, it is refused in Glasshouse.
+
+## What enforces it
+
+| Where | What |
+|---|---|
+| `theia/Dockerfile`, stage `glasshouse` (the `rust` stage too) | Neither image has the Codex CLI, the Claude Code CLI, the Claude Agent SDK, the codex wrapper or the two assistant extensions (`anthropic.claude-code`, `openai.chatgpt`): only the default Studio target installs them. The vendored codex binary of `@openai/codex-sdk` is removed, and the build fails if any of them is there. |
+| `theia/docker/entrypoint.sh` | Sets Codex up only where the binary exists. |
+| `studio-backend/editions/glasshouse.json` | `guarantees` holds `opencode-only`. |
+| `kits/ide/backend/src/rest.rs` | `POST /studio-theia/v1/agent-runs`, the route behind `ide_agent_ask`, answers 403 with reason `AGENT_NOT_ALLOWED_IN_GLASSHOUSE` where the edition guarantees `opencode-only`. |
+| `theia/studio/src/node/agent-runs.ts` | The session refuses the run with the same code where its image says `STUDIO_SESSION_AGENTS=opencode` or its launch locks the boundary on: a second door, for a session reached without the backend's check. |
+| `theia/studio/src/node/glasshouse-answers.ts` | The answers filter for outside clients: one line of vendor code is withheld, and so is every code block holding one and every inline quote of one; the company's code added after the vendor's import passes. It is not wired to a route yet: the OpenCode host of ADR-0094 D3 is the route. |
+
+## What it does not settle
+
+- **The network.** Limiting the agents does not keep the code in on its own: a
+  session that reaches the internet can send code anywhere through a terminal,
+  a package script or a build. The session must reach only Studio and
+  Glasshouse, the company's Git and a package mirror (#1224, #1103, #1101).
+- **The model provider.** A provider reads whatever an agent sends it,
+  OpenCode's turns included. If Token Factory forwards a turn to a Claude or GPT
+  model, the vendor's code in that turn reaches Anthropic or OpenAI. Which
+  models a share may use is the vendor's choice: the share's model list
+  (#1307).
+- **Paraphrase.** The filter withholds the vendor's lines, not a retelling of
+  them in other words. The guard tells the agent to answer in its own words and
+  not quote; the audit covers the rest.
+
+## Follow-ups
+
+Open as issues: `ide_agent_ask` through the OpenCode host with the filtered
+answer; the session told the revision of the vendor's import
+(`STUDIO_VENDOR_REVISION`), so the company's code passes the filter; Theia's
+own Codex and Claude Code chat agents (`@theia/ai-codex`, `@theia/ai-claude-code`)
+left out of the Glasshouse IDE build, and Orca's agent list kept to OpenCode.

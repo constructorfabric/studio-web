@@ -1,0 +1,169 @@
+# VM sessions on OpenStack: the operator's checklist
+
+How an installation runs its IDE sessions as OpenStack servers with the
+`vm-sessions` kit (ADR-0096, [`../design/vm-sessions.md`](../design/vm-sessions.md)).
+This applies **only to an installation inside an organization's own
+infrastructure**, where Studio's backend can reach the OpenStack project's
+network.
+
+**The dev and test stands do not use this.** They run sessions in Kubernetes
+(the Pod driver) and keep doing so:
+
+- the delivery workflow builds no guest image in a normal build or deploy:
+  the job is off unless a `Build and publish` dispatch asks for it
+  (`session_vm_images`);
+- the dev and test values and the default session driver do not change;
+- publishing into Glance is a step for this installation's operator, run by
+  hand (or from an explicit dispatch of the operator's own); it is not part
+  of any dev or test deploy.
+
+Every name below in angle brackets is a placeholder: the real values belong
+in the installation's own notes and secrets, never in this repository.
+
+## 1. An application credential for the service user
+
+Studio authenticates to OpenStack only with a Keystone **application
+credential**: never a password. It is bound to one user and one project, so
+the kit's settings need no user name, password or domains.
+
+1. Sign in as the installation's service user (`<service-user>` in
+   `<user-domain>`), scoped to the project (`<project>` in
+   `<project-domain>`).
+2. Create the credential, with no roles beyond the ones the service user
+   holds in the project and no expiry shorter than the rotation you plan:
+
+   ```bash
+   openstack application credential create studio-vm-sessions \
+     --description "Studio VM sessions" -f value -c id -c secret
+   ```
+
+3. The secret is shown once. Put the id and the secret straight into the
+   installation's secret store; do not paste them into a ticket, a chat or a
+   file in a checkout.
+4. Note the project's id (`openstack project show <project> -f value -c id`):
+   the kit's settings take it.
+
+The same credential serves the publish script below and the backend.
+
+## 2. Build the guest image
+
+The guest image is the edition's session image baked into an Ubuntu LTS cloud
+disk (§9 of the design), shipped as a `containerDisk` OCI image.
+
+1. Run the **Studio Delivery** workflow with `operation: Build and publish`,
+   the `source_ref` to release, and `session_vm_images` set to the edition the
+   installation runs (`studio`, `glasshouse` or both). Asking for
+   `glasshouse` builds the Glasshouse session image in the same run.
+2. When it finishes, the job **Build VM session guest image** prints in its
+   summary the containerDisk by digest,
+   `<registry>/<repo>/cf-studio-session-vm[-<edition>]@sha256:<digest>`, the
+   session image it holds and the disk's SHA-512, and scans it with the
+   session image's severity gate.
+
+The base disk is pinned in `kits/vm-sessions/image/base-image.env`; a newer
+Ubuntu release is a reviewed change of that file. The guest has no network
+to update from, so a security fix means a rebuild and a new publish.
+
+## 3. Publish it into Glance
+
+From a machine that reaches the project's identity endpoint and the
+registry, with Docker logged in to the registry:
+
+```bash
+export OS_AUTH_URL=<identity-endpoint>/v3
+export OS_REGION_NAME=<region>            # where the cloud has several
+export OS_APPLICATION_CREDENTIAL_ID=<from the secret store>
+read -rs OS_APPLICATION_CREDENTIAL_SECRET && export OS_APPLICATION_CREDENTIAL_SECRET
+
+scripts/openstack/publish-session-image.sh \
+  <registry>/<repo>/cf-studio-session-vm-<edition>@sha256:<digest>
+```
+
+The script (`scripts/openstack/publish-session-image.sh --help`):
+
+- pulls the containerDisk by digest and checks the disk against the SHA-512
+  the build recorded;
+- uploads it as a **private** image (`qcow2`, `bare`) with the properties
+  `cf_studio_artifact`, `cf_studio_session_image`, `cf_studio_revision`,
+  `hw_qemu_guest_agent=yes`, `hw_disk_bus=virtio`, `hw_vif_model=virtio`;
+- waits for it to be active and compares Glance's `os_hash_value` with the
+  SHA-512, and deletes the new image when it does not match;
+- on a rerun with the same reference, reuses the active image of that
+  containerDisk once its hash checks out, and uploads nothing;
+- prints the **image id** and the **SHA-512**: the kit's `image` and `sha512`.
+
+It reads the credential from the environment only and prints no secret. With
+no `openstack` CLI on the path it installs a pinned `python-openstackclient`
+into a temporary virtualenv.
+
+Old images: `--prune` lists this repository's images of releases older than
+the previous two that no server boots from, and deletes nothing; `--prune
+--apply` deletes them. `--prune-only` (with the repository, no upload) does
+the same and keeps the newest three releases. A server that booted from a volume holds its own copy,
+so it does not keep an image alive.
+
+## 4. The kit's settings
+
+A platform administrator sets them in **Platform → VM sessions** (or through
+the MCP tool `ide_session_settings_set`), together with the application
+credential's id and secret. Omitted on a later change, the credential is
+kept.
+
+| Setting | Value |
+|---|---|
+| `provider.driver` | `openstack` |
+| `provider.auth_url` | `<identity-endpoint>/v3` |
+| `provider.project` | the project's id from step 1 |
+| `provider.network` | the id of the network the sessions get their address on (`<session-network>`); it must route to and from the backend |
+| `provider.security_group` | a group that lets in the backend's address (`backend_ip`/32) on the session's port; the driver checks it before each launch |
+| `provider.image`, `provider.sha512` | the id and the SHA-512 the publish script printed |
+| `provider.boot_gib` | the root volume's size, 10–2048 GiB (default 40) |
+| `provider.volume_type` | a Cinder type the project **has quota for** |
+| `backend_ip` | the backend's private address, as the sessions reach it |
+| `sizes.<id>.flavor` | a flavor per size |
+| `workspace_gib` | each session's workspace volume |
+
+Points that catch an installation out:
+
+- **Flavors without a local disk.** Servers always boot from a volume Nova
+  creates from the image (`boot_gib`), deleted with the server, so a flavor
+  with a 0 GB disk is fine.
+- **The volume type.** Unset, the cloud's default type is used, and a
+  project often has no quota for it (0 GB). Set `volume_type` to a type the
+  project's quota covers; it is used for the root and the workspace volumes.
+- **No floating IPs.** The backend reaches each server at its fixed address
+  on the session network; nothing is exposed and the project needs no
+  floating IP quota.
+- **Domains.** None to configure: the application credential carries its
+  user and project.
+
+## 5. Verify
+
+1. `ide_session_settings` shows the settings and `credential_set: true`.
+2. Glance: `openstack image show <image-id> -f json` gives `status`
+   `active`, `visibility` `private`, and `os_hash_algo` `sha512` with
+   `os_hash_value` the printed SHA-512. python-openstackclient 7.x puts those
+   two hash fields under `properties`, beside `cf_studio_artifact`; asking
+   for them as columns (`-c os_hash_algo`) fails there.
+3. Start a session in a project of the installation. In the project a server
+   `cf-studio-…` and its root volume appear, of the configured type; the
+   session reaches **ready** (the backend gets `204` from the VM's
+   `/__studio_session_ready__`).
+4. Stop the session: the server and its root volume go; the workspace volume
+   stays for the next start.
+5. If a launch fails, the session's stage says which step: an image check
+   (wrong `sha512` or an inactive image), the security group check, or the
+   cloud's refusal (quota of the volume type, flavor, network).
+
+## When a new release comes
+
+Build (step 2) with the release's `source_ref`, publish (step 3), put the new
+`image` and `sha512` into the settings (step 4), then prune with `--prune`
+and, after reading the list, `--prune --apply`. Rerunning with the same
+reference uploads nothing: the active image of that containerDisk is reused
+once its hash checks out. To prune with no release at hand, give the
+repository and `--prune-only` (then `--prune-only --apply`): the newest
+three releases are kept. Retention counts releases (containerDisk digests),
+not images, and touches only images whose `cf_studio_artifact` is in the
+repository given; if Nova cannot say which servers boot from an image,
+pruning stops.

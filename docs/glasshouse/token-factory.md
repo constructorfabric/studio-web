@@ -5,6 +5,11 @@ Studio's own completions) reaches models through `studio-llm-proxy`
 (ADR-0039). For Glasshouse the provider is Constructor's Token Factory, an LLM
 gateway (OP-2 in [`../glasshouse-plan.md`](../glasshouse-plan.md), WP1).
 
+> **2026-12-23:** only OpenCode runs inside Glasshouse, and outside agents get
+> answers without the vendor's code ([opencode-only.md](opencode-only.md),
+> ADR-0094 D11). Where this page has Claude Code or Codex in a session, read
+> it as history: the Glasshouse image no longer carries them.
+
 Studio already has a provider that does not depend on Token Factory's details:
 a **model gateway** connection (`llm-gateway`). How it works is in
 [`kits/assistant/backend/README.md`](../../kits/assistant/backend/README.md#a-model-gateway-llm-gateway).

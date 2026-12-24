@@ -98,6 +98,7 @@ fn providers(keys: HashMap<&'static str, ProviderKey>) -> Arc<Providers> {
         keys: Arc::new(Keys(keys)),
         access: Arc::new(Everyone),
         usage: Usage::none(),
+        guard: crate::guard::Guard::none(),
     })
 }
 

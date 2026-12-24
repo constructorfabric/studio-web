@@ -2,7 +2,11 @@
 // through the configuration it writes for the agent. It checks every tool call
 // in code, after OpenCode's own rules, and says why a call was refused.
 //
-// Options (from the backend): workspace, audit, shellAllow, protectedPaths.
+// Options (from the backend): workspace, audit, relay, shellAllow, protectedPaths.
+// With `relay` and the connection's key in STUDIO_OPENCODE_RELAY_KEY, each
+// refusal is also reported to the organization's audit through the IDE's
+// relay (#1294): codes only, never the command, the path or a file. The
+// refusal never waits for it.
 // The two lists are the installation's boundary policy (STUDIO_IDE_BOUNDARY,
 // #1146), so nothing here names a language or a build tool.
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
@@ -46,44 +50,60 @@ export default {
       }
     };
 
-    /** Why a path is off limits for this action, or undefined when it is fine. */
+    /** Tells the organization's audit, through the relay, that a call was refused: codes only. */
+    const report = (rule, tool, target) => {
+      const key = process.env.STUDIO_OPENCODE_RELAY_KEY;
+      if (!options.relay || !key || typeof fetch !== "function") return;
+      try {
+        fetch(`${options.relay}/audit/refusal`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ rule, tool: String(tool).toLowerCase().slice(0, 32), target }),
+        }).catch(() => {});
+      } catch {
+        // The audit is told when it can be; the refusal stands either way.
+      }
+    };
+
+    /** Why a path is off limits for this action ({rule, text}), or undefined when it is fine. */
     const pathProblem = (path, writing) => {
       const target = realTarget(isAbsolute(path) ? path : resolve(workspace, path.replace(/\/\*$/, "")));
       const inside = relative(workspace, target);
       if (inside.startsWith("..") || isAbsolute(inside)) {
-        return `${path} is outside the workspace. The agent works only inside ${basename(workspace)}.`;
+        return { rule: "outside_workspace", text: `${path} is outside the workspace. The agent works only inside ${basename(workspace)}.` };
       }
       const name = inside.split(sep).join("/");
       if (/(^|\/)\.env(\.|$)/.test(name) && !name.endsWith(".env.example")) {
-        return `${name} may hold secrets and is closed to the agent.`;
+        return { rule: "secret_file", text: `${name} may hold secrets and is closed to the agent.` };
       }
       if (name === ".git" || name.startsWith(".git/")) {
-        return "the repository's .git folder is closed to the agent. Use Source Control in the IDE.";
+        return { rule: "git_folder", text: "the repository's .git folder is closed to the agent. Use Source Control in the IDE." };
       }
       if (writing && protectedPaths.some((pattern) => pattern.test(name))) {
-        return `${name} decides what the agent and the checks may run, so the agent cannot change it. Edit it by hand in the editor.`;
+        return { rule: "protected_path", text: `${name} decides what the agent and the checks may run, so the agent cannot change it. Edit it by hand in the editor.` };
       }
       return undefined;
     };
 
-    const deny = (event, reason) => {
+    const deny = (event, rule, target, reason) => {
       event.effect = "deny";
       event.message = PREFIX + reason;
       audit({ kind: "denied", action: event.action, resources: event.resources, reason });
+      report(rule, event.action, target);
     };
 
     await ctx.permission.hook("evaluate", (event) => {
       const { action, resources } = event;
       if (action === "webfetch" || action === "websearch" || action === "browser") {
-        return deny(event, "the agent has no access to the internet.");
+        return deny(event, "internet", "url", "the agent has no access to the internet.");
       }
       if (action === "external_directory") {
-        return deny(event, `${resources.join(", ")} is outside the workspace.`);
+        return deny(event, "outside_workspace", "path", `${resources.join(", ")} is outside the workspace.`);
       }
       if (action === "shell") {
         for (const command of resources) {
           if (SHELL_META.test(command) || !shellAllow.some((pattern) => pattern.test(command.trim()))) {
-            return deny(event, `the command "${command}" is not on the allowed list; ${allowedText}. ` +
+            return deny(event, "shell_not_allowed", "command", `the command "${command}" is not on the allowed list; ${allowedText}. ` +
               "Chained, piped or redirected commands are refused.");
           }
         }
@@ -92,7 +112,7 @@ export default {
       if (action === "read" || action === "edit") {
         for (const path of resources) {
           const problem = pathProblem(path, action === "edit");
-          if (problem) return deny(event, problem);
+          if (problem) return deny(event, problem.rule, "path", problem.text);
         }
       }
     });
@@ -112,6 +132,7 @@ export default {
         if (scripts(before) !== scripts(after)) {
           const reason = `the "scripts" section of ${path} decides what the allowed commands run, so the agent cannot change it. Edit it by hand in the editor.`;
           audit({ kind: "denied", action: event.tool, resources: [path], reason });
+          report("package_scripts", event.tool, "path");
           throw new Error(PREFIX + reason);
         }
       }

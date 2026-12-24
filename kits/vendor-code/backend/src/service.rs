@@ -30,6 +30,7 @@ use studio_kit_ports::reach::{NotReached, Reached, TenantReach};
 use studio_kit_ports::records::{KitRecords, RecordConflict};
 use studio_kit_ports::tasks::{NewRun, TaskQueue};
 
+use super::model_rules;
 use super::share::{
     CopiedPart, Ledger, PartKind, PartState, ProjectRepository, ProjectShare, ReceivedShare,
     Refused, RepositoryChoice, SharePart, ShareState, ShareVersion, VersionState,
@@ -1198,6 +1199,91 @@ impl Ports {
         Ok(answered)
     }
 
+    /// The vendor sets the models share `id`'s code may be sent to (#1307):
+    /// `None` takes the installation's default again. Gated, written ahead:
+    /// where the edition guarantees the audit and the attempt is not kept,
+    /// nothing changes.
+    pub async fn set_models(
+        &self,
+        ctx: &SecurityContext,
+        id: Uuid,
+        org: Option<Uuid>,
+        models: Option<Vec<String>>,
+    ) -> Result<ProjectShare, Denied> {
+        let models = models
+            .map(model_rules::checked)
+            .transpose()
+            .map_err(|e| invalid("models", e.0))?;
+        let (share, vendor_at) = self.vendors_share(ctx, id, org).await?;
+        let attempt = self
+            .attempt(
+                ctx,
+                &vendor_at,
+                "project_share.models_set",
+                detail(&share, None, json!({ "models": models })),
+            )
+            .await?;
+        let at = now();
+        let made: Result<ProjectShare, Denied> = store::update(
+            self.records.as_ref(),
+            &vendor_at,
+            share.vendor_organization_id,
+            |l| {
+                let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+                s.allowed_models = models.clone();
+                s.updated_at = at.clone();
+                Ok::<_, Refused>(s.clone())
+            },
+        )
+        .await
+        .map_err(Denied::from);
+        close(attempt, &made, |s| json!({ "models": s.allowed_models })).await;
+        made
+    }
+
+    /// An owner of the company narrows the models share `id`'s code may be
+    /// sent to (#1307): a model must then be on the vendor's list and on
+    /// this one, so the company can take a model away and never add one.
+    /// `None` drops the narrowing. Kept in the vendor's ledger, as the
+    /// company's answer to the share is; gated as [`Self::set_models`].
+    pub async fn narrow_models(
+        &self,
+        ctx: &SecurityContext,
+        id: Uuid,
+        org: Option<Uuid>,
+        models: Option<Vec<String>>,
+    ) -> Result<ProjectShare, Denied> {
+        let models = models
+            .map(model_rules::checked)
+            .transpose()
+            .map_err(|e| invalid("models", e.0))?;
+        let (share, company_at) = self.company_share(ctx, id, org).await?;
+        let attempt = self
+            .attempt(
+                ctx,
+                &company_at,
+                "project_share.models_narrowed",
+                detail(&share, None, json!({ "models": models })),
+            )
+            .await?;
+        let at = now();
+        let made: Result<ProjectShare, Denied> = store::update(
+            self.records.as_ref(),
+            &company_at,
+            share.vendor_organization_id,
+            |l| {
+                let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+                s.company_models = models.clone();
+                s.updated_at = at.clone();
+                Ok::<_, Refused>(s.clone())
+            },
+        )
+        .await
+        .map_err(Denied::from);
+        close(attempt, &made, |s| json!({ "models": s.company_models })).await;
+        made
+    }
+
     /// An owner of the company accepts share `id`, its project going to the
     /// workspace `choice` says (ADR-0086 Amendment 3): the vendor's, made
     /// under the default name when the company has none, by default. The
@@ -1823,6 +1909,7 @@ const SHARE_DETAIL: &[&str] = &[
     "state",
     "version",
     "parts",
+    "models",
 ];
 
 inventory::submit! {
@@ -1883,6 +1970,28 @@ inventory::submit! {
         routes: &["POST /studio-vendor-code/v1/shares/{share_id}/accept"],
         detail: SHARE_DETAIL,
         summary: "A company's owner accepted a project share.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.models_set",
+        gate: Gate::Gated,
+        routes: &["PUT /studio-vendor-code/v1/shares/{share_id}/models"],
+        detail: SHARE_DETAIL,
+        summary: "A vendor set the models a project share's code may be sent to.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.models_narrowed",
+        gate: Gate::Gated,
+        routes: &["PUT /studio-vendor-code/v1/shares/{share_id}/company-models"],
+        detail: SHARE_DETAIL,
+        summary: "A company's owner narrowed the models a project share's code may be sent to.",
     }
 }
 

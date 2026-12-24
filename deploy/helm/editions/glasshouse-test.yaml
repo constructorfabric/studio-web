@@ -7,8 +7,8 @@ backend:
   # (kits/assistant/backend/README.md). The id stays token-factory: existing
   # connections and the profile entry token-factory-key keep working. The
   # staging address has no trusted certificate yet: insecureTls accepts it
-  # there only. A member with a key for it gets OpenCode (and Codex without
-  # an OpenAI key) on it in the IDE, from the proxy.
+  # there only. A member with a key for it gets OpenCode on it in the IDE,
+  # from the proxy: the only agent in a Glasshouse session (ADR-0094 D11).
   #
   # The address is not kept in this repository: the deploy sets it from the
   # Test Environment's variable STUDIO_TOKEN_FACTORY_URL, as

@@ -8,7 +8,7 @@ date: 2026-12-18
 
 **ID**: `cpt-studio-adr-an-outside-client-drives-the-sessions-agent-through-studio`
 
-Status: **proposed** · Date: 2026-12-18 · Extends ADR-0082 (an agent outside Studio asks the IDE agent: its routes, rights, limits, audit and control methods are the base, and its rejection of a door of the session's own stands) · Builds on ADR-0030 (each person as themselves in a shared session), ADR-0039 (one way out to the model providers), ADR-0079 (kits reach the core through ports), ADR-0080 §4 (one control channel) and ADR-0092 (the audit) · Companion: the device-trust decision for Construct Browser (in progress) · Design: [`docs/design/session-agent-for-outside-clients.md`](../design/session-agent-for-outside-clients.md) · Accepted only once spikes S1 to S3 of the design pass
+Status: **proposed** · Date: 2026-12-18 · Amended 2026-12-23 ([D11](#d11-amendment-2026-12-23-only-opencode-inside-glasshouse-no-vendor-code-to-outside-agents): only OpenCode inside Glasshouse; outside agents get answers without vendor code) · Extends ADR-0082 (an agent outside Studio asks the IDE agent: its routes, rights, limits, audit and control methods are the base, and its rejection of a door of the session's own stands) · Builds on ADR-0030 (each person as themselves in a shared session), ADR-0039 (one way out to the model providers), ADR-0079 (kits reach the core through ports), ADR-0080 §4 (one control channel) and ADR-0092 (the audit) · Companion: the device-trust decision for Construct Browser (in progress) · Design: [`docs/design/session-agent-for-outside-clients.md`](../design/session-agent-for-outside-clients.md) · Accepted only once spikes S1 to S3 of the design pass
 
 ## Table of Contents
 
@@ -28,6 +28,7 @@ Status: **proposed** · Date: 2026-12-18 · Extends ADR-0082 (an agent outside S
   - [D8. Audit](#d8-audit)
   - [D9. MCP](#d9-mcp)
   - [D10. What Construct Browser changes](#d10-what-construct-browser-changes)
+  - [D11. Amendment 2026-12-23: only OpenCode inside Glasshouse, no vendor code to outside agents](#d11-amendment-2026-12-23-only-opencode-inside-glasshouse-no-vendor-code-to-outside-agents)
   - [Consequences](#consequences)
   - [Confirmation](#confirmation)
 - [Pros and Cons of the Options](#pros-and-cons-of-the-options)
@@ -149,7 +150,8 @@ local adapter later. The control channel gains the capability
   files; it fans updates out to the person's clients and keeps a bounded buffer
   per conversation for reconnects.
 - Codex and Claude Code have ACP adapters; ADR-0082's Codex SDK path becomes
-  one more driver behind the same methods.
+  one more driver behind the same methods, in Studio only. Inside Glasshouse
+  the host drives OpenCode alone (D11): no other harness runs there.
 - **Fallback**, if spike S3 finds `opencode acp` 2.4.4 cannot carry the
   Glasshouse configuration, or if the owner wants the IDE's chat and the remote
   chat live on one server: a per-person `opencode serve` on loopback with a
@@ -217,16 +219,24 @@ limits of D7.
   leave to `ask`.
 - **What the agent says** leaves at the organization's **content level** per
   client class, applied in the host so withheld content never leaves the Pod:
-  `full` (what the IDE's chat shows), `answers` (the agent's text with spans
-  matching workspace files replaced by `[vendor code: file#lines]` through the
-  IDE's `VendorCodeIndex`; tool calls as one line; approvals without diffs),
-  `off`. The device check is Construct Browser's only: `full` for Construct
+  `full` (what the IDE's chat shows), `answers` (the agent's own words about
+  the vendor's code, never the code: no citation and no verbatim of it at
+  all, not a long quotation, not a few lines, not one, since a determined
+  client rebuilds a file from many short quotes; every line of the vendor's
+  code in the text, and every code block holding one, is withheld by the
+  answers filter, `glasshouse-answers.ts`; the company's own code, written
+  on top of the vendor's, is not withheld; tool calls as one line; approvals
+  without diffs), `off`. The vendor's code is the workspace as of the
+  vendor's import; until the session knows that revision every tracked code
+  file counts as the vendor's, and the company's code is withheld with it
+  (D11). The device check is Construct Browser's only: `full` for Construct
   on a trusted device, `off` for Construct while its device check fails.
   MCP, A2A and every other client are checked by their short-lived token
   (D4) and the person's rights, and receive `answers` at most. That ceiling
   is in the host's code: no edition value or organization policy raises it. The
-  guard tells the agent in a remote conversation that long quotations of the
-  workspace's code are withheld.
+  guard tells the agent in a remote conversation to answer in its own words
+  and never quote the vendor's code: the filter is the backstop, not the
+  instruction.
 - **Policy** lives in the edition's values (`backend.sessions.agentClients`:
   `enabled`, `device` for Construct's class, a content level per client
   class up to the ceiling above), narrowed per organization; an organization
@@ -287,19 +297,22 @@ OpenCode's Glasshouse boundary, guard, model filter and egress, and returns
 its answer and steps unfiltered. In a session with the boundary the tool runs
 only when both hold:
 
-1. the turn runs under the Glasshouse boundary and its model filter: through
-   the OpenCode agent and the host of D3, or through Codex only when Codex
-   itself runs under the same boundary, guard and model filter (its model
-   input filtered as OpenCode's is). `read-only` alone does not qualify: it
-   limits writes to the workspace, not what reaches the model;
-2. the answer leaves through the `answers` filter of D6: exact workspace code
-   withheld, each step one line, no diffs and no command output. This filter
+1. the turn runs through the OpenCode agent and the host of D3, under the
+   Glasshouse boundary, guard and model filter. There is no Codex
+   alternative in Glasshouse (D11): Codex does not run there at all, under
+   the boundary or not. `read-only` does not qualify either: it limits writes
+   to the workspace, not what reaches the model;
+2. the answer leaves through the `answers` filter of D6: no vendor code at
+   all, each step one line, no diffs and no command output. This filter
    protects what the client receives; it does not stand in for point 1.
 
 Until both hold, the turn is refused there, not degraded, and the refusal
 covers both doors: the `ide_agent_ask` tool and the agent-runs REST route it
-calls (`/studio-theia/v1/agent-runs`), which a caller can reach directly.
-Studio without the boundary keeps ADR-0082's behaviour.
+calls (`/studio-theia/v1/agent-runs`), which a caller can reach directly. The
+refusal carries the stable reason `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`: the
+backend refuses where the edition guarantees `opencode-only`, and the session
+refuses where its image says `STUDIO_SESSION_AGENTS=opencode` or its launch
+locks the boundary on. Studio without the boundary keeps ADR-0082's behaviour.
 
 ### D10. What Construct Browser changes
 
@@ -326,6 +339,34 @@ Not Studio's to make, listed so the two sides agree (design §8):
   hidden from captures where possible, no copy out, no print or save, links
   opened in the Glasshouse page.
 
+### D11. Amendment 2026-12-23: only OpenCode inside Glasshouse, no vendor code to outside agents
+
+Agreed on 2026-12-23 by the Glasshouse product owner with the two leads of
+the track it concerns, and recorded here as the owner relayed it.
+
+1. **No vendor code or artifact leaves the Glasshouse boundary.** An agent
+   outside, a person's local agent or any MCP or A2A client, is an
+   orchestrator and planner only. When it needs to know something about the
+   vendor's project it asks the Glasshouse agent, which answers in summaries
+   and never cites the vendor's code. There is no allowance of a few lines:
+   a determined agent rebuilds the code over many shots. The company's own
+   code, written on top of the vendor's, is available to the local agent.
+   D6's `answers` level is amended to that.
+2. **Only OpenCode runs inside Glasshouse** for the nearest phases. No Codex,
+   no Claude Code, no other lab's harness: Claude Code is closed, and each
+   extra agent, open source or not, needs its own guard, filter and review of
+   every release. Commercial *models* stay allowed through Token Factory, and
+   the vendor chooses which. The Glasshouse session image carries no Codex
+   and no Claude Code (CLI, SDK or extension); the edition guarantees
+   `opencode-only`.
+3. **`ide_agent_ask` goes through OpenCode under the boundary**, not Codex
+   read-only. Until the host of D3 runs it with the filtered answer, it and
+   the agent-runs route are refused in Glasshouse (D9), not degraded.
+
+Not settled by this amendment, and named so nobody reads it as more than it
+is: restricting the agents does not by itself keep the code in, and a model
+provider still reads what any agent sends it (see Consequences).
+
 ### Consequences
 
 - Good: Construct's chat reaches the Glasshouse agent with nothing of
@@ -339,14 +380,29 @@ Not Studio's to make, listed so the two sides agree (design §8):
   with the ACP driver the IDE's OpenChamber sees them after a reload, not live
   (the fallback driver would, at the cost of OpenCode's API inside the Pod).
 - Bad: an agent process per person costs memory in the session (spike S7).
-- Bad: what the agent writes may still quote code at `full`, and `answers`
-  withholds only spans that match files: the content level and the audit make
-  it a decision of the organization, not a guarantee.
+- Bad: what the agent writes may still quote code at `full`; that level is
+  for Construct on a trusted device only, and the audit makes it a decision of
+  the organization, not a guarantee.
 - Bad: at `answers`, what the agent says still leaves the perimeter: to the
-  person's local agent and on to its model provider, code retold in other
-  words included, since the filter withholds only exact spans. Glasshouse
-  accepts this as a remaining risk, covered by the audit and the limits; an
-  organization that does not accept it turns MCP and A2A off.
+  person's local agent and on to its model provider. No line of the vendor's
+  code does (D11), but a description of it does, and so does code retold in
+  other words, which no filter of exact lines catches. Glasshouse accepts this
+  as a remaining risk, covered by the guard's instruction, the audit and the
+  limits; an organization that does not accept it turns MCP and A2A off.
+- Bad: until the session knows the revision of the vendor's import, the
+  answers filter counts every tracked code file as the vendor's and withholds
+  the company's own code too: safe, not yet what D11 allows.
+- Bad: restricting the agents to OpenCode is not enough by itself. A session
+  that can reach the internet can send the code anywhere through the
+  terminal, a package script or a build. The session's network must reach
+  only Studio and Glasshouse, the company's Git and a package mirror; that
+  is tracked separately (#1224, #1103, #1101), and D11 does not stand in
+  for it.
+- Bad: the model provider still sees the code any agent sends it, OpenCode
+  included. If Token Factory forwards a turn to a Claude or GPT model, the
+  vendor's code in that turn reaches Anthropic or OpenAI. Which models a
+  share may use is therefore the vendor's choice: the share's model list
+  (#1307), not Studio's default.
 - Bad: the stream is made from long polls of the session: one control call per
   20 s per open stream, and events arrive with the poll's latency (one round
   trip).
@@ -371,8 +427,17 @@ Not Studio's to make, listed so the two sides agree (design §8):
   session reaped only after the stream stopped counting.
 - Refusals: an outside agent's token on any route but the agent routes and
   the MCP gateway; `full` to an MCP or A2A client whatever the policy;
-  `ide_agent_ask` in a session with the boundary until it runs through the
-  host and the filter.
+  `ide_agent_ask` and the agent-runs route in Glasshouse, with
+  `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`, until it runs through the host and the
+  filter (`kits/ide/backend/src/rest.rs`, `theia/studio/src/node/agent-runs.ts`
+  and their tests).
+- The answers filter: one line of vendor code withheld, a code block holding
+  one withheld whole, an inline quote withheld, a file rebuilt line by line
+  gets nothing back, the company's code added after the import passes
+  (`glasshouse-answers.test.ts`).
+- The Glasshouse session image: its build fails if `codex`, `claude`, the
+  Claude Agent SDK or either assistant extension is present
+  (`theia/Dockerfile`, stage `glasshouse`).
 - A check that the session still publishes one port, and that no route of
   OpenCode's server answers through Studio.
 
@@ -431,7 +496,8 @@ process (ADR-0077) later without changing the contract.
    part of it (D4).
 5. The model credential exchanged; outside agents' turns enabled on it (D4);
    presence and limits tuned.
-6. Codex and Claude Code through ACP adapters; a local ACP adapter for editors;
+6. Codex and Claude Code through ACP adapters, in Studio only (never inside
+   Glasshouse, D11); a local ACP adapter for editors;
    the A2A adapter of D9.
 
 ### Open questions
@@ -455,7 +521,8 @@ process (ADR-0077) later without changing the contract.
 8. Where Construct runs the turn: main process (proposed) or the background
    agent — Construct's owner decides.
 9. ADR-0082's Codex path: one more driver behind the host (proposed), or
-   retired once OpenCode serves outside callers?
+   retired once OpenCode serves outside callers? Decided for Glasshouse
+   2026-12-23: not there at all (D11); open for Studio only.
 
 ## Traceability
 

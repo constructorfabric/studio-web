@@ -30,6 +30,9 @@ docker buildx build --network none --file Containerfile \
   --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
   --label "studio.session.image=$SESSION_IMAGE" \
   --label "studio.disk.sha512=$(cut -d' ' -f1 "$out/SHA512SUMS")" \
+  --annotation "manifest:org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+  --annotation "manifest:studio.session.image=$SESSION_IMAGE" \
+  --annotation "manifest:studio.disk.sha512=$(cut -d' ' -f1 "$out/SHA512SUMS")" \
   --output "type=oci,dest=$work/containerdisk.tar" "$out"
 mv "$work/containerdisk.tar" "$out/"
 printf 'Local artifacts in %s\n' "$out"
