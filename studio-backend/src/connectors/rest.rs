@@ -197,6 +197,11 @@ pub struct ProviderDto {
     /// Stable key used when creating a connection.
     pub provider: String,
     pub display_name: String,
+    /// The provider's mark, one SVG document drawn in `currentColor`, when
+    /// its driver brings one (a kit's provider). A client draws it as an
+    /// image, never as markup; absent: the client's own glyph.
+    #[serde(default)]
+    pub icon: Option<String>,
     /// Suggested installation root for the form.
     pub default_base_url: String,
     /// GTS instance id of the driver plugin serving this provider.
@@ -834,6 +839,7 @@ async fn list_providers(
             .map(|p| ProviderDto {
                 provider: p.provider,
                 display_name: p.display_name,
+                icon: p.icon,
                 default_base_url: p.default_base_url,
                 instance_id: p.instance_id,
                 category: p.category,

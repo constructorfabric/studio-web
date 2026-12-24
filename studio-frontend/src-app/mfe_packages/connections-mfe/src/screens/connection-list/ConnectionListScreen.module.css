@@ -55,6 +55,15 @@
   block-size: var(--icon-size-md);
 }
 
+/* A driver's own mark (ProviderDto.icon): a mask, so it takes the text's colour. */
+.ownGlyph {
+  display: inline-block;
+  inline-size: var(--icon-size-md);
+  block-size: var(--icon-size-md);
+  background-color: currentColor;
+  mask: var(--provider-icon) center / contain no-repeat;
+}
+
 .nameText {
   display: flex;
   flex-direction: column;

@@ -5,6 +5,13 @@
   color: var(--foreground);
 }
 
+/* A driver's own mark (ConnectorProvider.icon): a mask, so it takes the text's colour. */
+.ownLogo {
+  display: block;
+  background-color: var(--foreground);
+  mask: var(--provider-icon) center / contain no-repeat;
+}
+
 .logoFallback {
   display: inline-flex;
   align-items: center;

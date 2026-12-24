@@ -179,7 +179,7 @@ export function AddConnection({
                     data-provider={p.provider}
                   >
                     <LogoSlot>
-                      <ConnectorLogo provider={p.provider} label={p.display_name} />
+                      <ConnectorLogo provider={p.provider} label={p.display_name} icon={p.icon} />
                     </LogoSlot>
                     <span>{p.display_name}</span>
                   </button>
@@ -370,7 +370,7 @@ function CredentialForm({
       <h3 className={styles.subtitle}>{t('int_connect', { name: provider.display_name })}</h3>
       <div className={own.lead}>
         <LogoSlot>
-          <ConnectorLogo provider={provider.provider} label={provider.display_name} />
+          <ConnectorLogo provider={provider.provider} label={provider.display_name} icon={provider.icon} />
         </LogoSlot>
         <span className={own.stack}>
           <span>{provider.display_name}</span>

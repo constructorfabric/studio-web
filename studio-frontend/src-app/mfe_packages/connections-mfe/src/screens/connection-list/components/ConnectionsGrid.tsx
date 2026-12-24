@@ -48,10 +48,10 @@ interface ConnectionCells {
 const [ConnectionCellsProvider, useConnectionCells] = createGridCells<ConnectionCells>('Connections');
 
 const ConnectionCell: React.FC<{ item: ConnectionRow }> = ({ item }) => {
-  const { connection, providerName } = item;
+  const { connection, providerName, providerIcon } = item;
   return (
     <span className={styles.nameCell} data-connection-row={item.id}>
-      <ProviderGlyph code={connection.provider} label={providerName} />
+      <ProviderGlyph code={connection.provider} label={providerName} icon={providerIcon} />
       <span className={styles.nameText}>
         <span className={styles.name}>{connection.label}</span>
         <span className={styles.subtitle}>

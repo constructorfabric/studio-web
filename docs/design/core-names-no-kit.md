@@ -107,7 +107,12 @@ image, runs `bootstrap --apply` and boots `config/postgres.yaml` with
 2. MCP `tools/list` lists no tool a kit declares and no tool of a kit gear;
 3. the core's routes answer: organizations, projects, connectors, the kit
    catalogue, the edition, events, sessions, the person;
-4. the log has no `ERROR` line.
+4. the log has no `ERROR` line;
+5. an organization made after boot has none of a kit's model: no type or
+   field of origin `kit`, no `shows` tab onto a type a kit declares; and
+   `GET /studio-connector/v1/providers` lists no kit's provider (wave 12).
+   Where the token may not make an organization, the platform's model is
+   read, and the proof says so.
 
 Each failed check is printed with what came back, and the step summary
 lists them (or says the proof passed). `CORE_PROOF_PG_EXTERNAL=1` runs it
@@ -868,7 +873,7 @@ Taken on 2026-12-21; each D item above shows what it became.
      The names ratchet did not catch the tile: it knows the kit's slug
      (`constructor-research`), not its connector provider's id
      (`research`). A boot-proof check that a new organization's model has
-     no kit-origin property is the next one to add.
+     no kit-origin property came in wave 12.
 
 11. **Wave 11 — a connection only a kit reads is the kit's driver**
     (2026-12-23):
@@ -905,6 +910,30 @@ Taken on 2026-12-21; each D item above shows what it became.
       ratchet does not take the provider ids: `registry` is an ordinary word
       of the core's Rust (`types_registry`, `HostRule::Registry`).
 
+12. **Wave 12 — the tails** (2026-12-24):
+
+    - A provider's driver says its mark: `ProviderDriver::icon` (provided as
+      none), one SVG document in `currentColor`, which `GET
+      /studio-connector/v1/providers` answers as `icon`. The assistant kit
+      brings Anthropic's and OpenAI's (the Simple Icons paths admin-mfe kept,
+      CC0) and a sparkle for the model gateways, the Gitea kit a cup of tea.
+      connections-mfe and admin-mfe draw a provider's own mark as a CSS mask
+      (`providerIconUrl` in mfe-shared), never as markup, and else their own
+      marks for the core's providers or the generic one. connections-mfe's
+      glyph map and admin-mfe's `ConnectorLogo` name no kit's provider: the
+      `llm-gateway` line, the last class B line, is gone.
+    - The frontend names ratchet reads the ids a driver is given by
+      configuration: a driver whose `provider` is `self.provider` lists the
+      ids its kit knows of in its file's `CONFIGURED_PROVIDERS` (the
+      assistant kit's `token-factory`, the deprecated variables' gateway),
+      and one without that list fails the test. A core string
+      `token-factory` is now a kit's name.
+    - The boot proof's check 5 (§1.3): an organization made after boot has
+      no type or field of origin `kit` and no `shows` tab onto a kit's type,
+      and the provider list names no kit's provider (read from the kit
+      crates, as the ratchet reads them, and their connector plugin
+      instance ids).
+
 ### 3.1 What is left before the allowlists go
 
 The boot proof blocks since wave 7. What keeps the allowlists:
@@ -922,8 +951,10 @@ The boot proof blocks since wave 7. What keeps the allowlists:
   and ~~the core MFEs' imports of kit packages~~ (wave 9:
   `kitImports.allowlist.txt` is empty).
 
-Nothing is left that names a kit in the core's code or profiles. The
-allowlists stay as ratchets of class C lines: they shrink, never grow.
+Nothing is left that names a kit in the core's code or profiles, and since
+wave 12 no allowlist holds a class B line: the brand glyphs are the
+drivers'. The allowlists stay as ratchets of class C lines: they shrink,
+never grow.
 
 ## 4. Traceability
 
