@@ -38,8 +38,12 @@ reading the chart's policy (`STUDIO_SESSION_EGRESS_POLICY`): it must exist,
 say `cf.studio/session-egress: closed`, select session Pods, limit their
 egress and ingress, and let no rule go everywhere (no empty `to`, no
 `0.0.0.0/0`). A read error counts as not closed. The VM runtimes (the
-`vm-sessions` kit) do not answer yet, so a VM session is refused where the
-edition guarantees it (see "Known open").
+`vm-sessions` kit) answer from their own rules: on OpenStack the session
+security group against the kit's `egress_allow` list, on KubeVirt the
+namespace policy the kit's `provider.egress_policy` names
+([vm-sessions §13.5](../design/vm-sessions.md#135-what-isolates-what)).
+Without that setting a VM session is refused where the edition guarantees
+closed egress.
 
 ## Settings
 
@@ -97,11 +101,12 @@ Known open (tracked separately):
 - **Package registries.** Without a mirror in `closed.allow`, `pnpm install`
   and `cargo fetch` from the public registries fail in a session. Builds use
   what the image and the workspace already hold (`CARGO_NET_OFFLINE`).
-- **VM sessions** (`vm-sessions` kit): the runtime does not answer whether it
-  confines egress, so a VM session is refused where the edition guarantees
-  closed egress. Its own walls are the OpenStack security group and the boot
-  agent's nftables ([vm-sessions §13.4](../design/vm-sessions.md#134-inside-the-guest));
-  answering from them is a follow-up.
+- **VM sessions** (`vm-sessions` kit): the OpenStack driver answers from the
+  session security group, the KubeVirt driver from the namespace policy; the
+  guest's nftables are a second layer only
+  ([vm-sessions §13.4](../design/vm-sessions.md#134-inside-the-guest)). Nobody
+  has run either against a live cloud or cluster yet. A Windows guest has no
+  nftables layer.
 - **Other channels** out of a session: IDE download and upload (#1305), the
   clipboard and the browser ([Construct Browser](construct-browser.md)),
   terminal port forwarding. Not network egress, reviewed under #1305 and the

@@ -15,6 +15,13 @@ pub struct Settings {
     pub gpu_organizations: BTreeSet<Uuid>,
     pub workspace_gib: u32,
     pub provider: Provider,
+    /// Where a session may open connections, beside the backend (#1224). Unset,
+    /// the guest's egress stays open and the driver does not say it is closed;
+    /// set, even empty, the guest drops everything else and the driver says
+    /// egress is closed only when the runtime's own rules confine it to this
+    /// list ([`crate::egress`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub egress_allow: Option<Vec<crate::egress::EgressRule>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -54,6 +61,12 @@ pub enum Provider {
         namespace: String,
         storage_class: String,
         image: String,
+        /// The namespace's NetworkPolicy that closes the launcher Pods' egress:
+        /// the chart's closed session policy when the VMs share its namespace,
+        /// or one like it selecting `cf.studio.vm: "1"`. Unset, the driver does
+        /// not say egress is closed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        egress_policy: Option<String>,
     },
 }
 
@@ -133,7 +146,14 @@ impl Settings {
                 namespace,
                 storage_class,
                 image,
+                egress_policy,
             } => {
+                ensure!(
+                    egress_policy
+                        .as_deref()
+                        .is_none_or(|p| p.len() <= 253 && p.split('.').all(dns)),
+                    "invalid egress policy name"
+                );
                 ensure!(
                     dns(namespace)
                         && storage_class.len() <= 253
@@ -151,6 +171,9 @@ impl Settings {
                     "containerDisk must be pinned by SHA-256"
                 );
             }
+        }
+        if let Some(allow) = &self.egress_allow {
+            crate::egress::validate(allow)?;
         }
         for (id, size) in &self.sizes {
             ensure!(
@@ -309,4 +332,34 @@ fn a_cloud_root_volume_has_a_size_and_an_optional_type() {
     ] {
         assert!(cloud(bad).validate().is_err());
     }
+}
+
+#[test]
+fn the_egress_list_and_policy_name_are_checked_with_the_settings() {
+    let mut settings = crate::fake::settings();
+    settings.validate().unwrap();
+    assert!(
+        serde_json::to_value(&settings)
+            .unwrap()
+            .get("egress_allow")
+            .is_none()
+    );
+    settings.egress_allow = Some(
+        serde_json::from_value(serde_json::json!([{"cidr": "0.0.0.0/0", "ports": [443]}])).unwrap(),
+    );
+    assert!(settings.validate().is_err());
+    settings.egress_allow = Some(
+        serde_json::from_value(serde_json::json!([{"cidr": "192.0.2.0/24", "ports": []}])).unwrap(),
+    );
+    assert!(settings.validate().is_err());
+    settings.egress_allow = Some(vec![]);
+    settings.validate().unwrap();
+    if let Provider::KubeVirt { egress_policy, .. } = &mut settings.provider {
+        *egress_policy = Some("Not A Name".into());
+    }
+    assert!(settings.validate().is_err());
+    if let Provider::KubeVirt { egress_policy, .. } = &mut settings.provider {
+        *egress_policy = Some("studio-session-egress".into());
+    }
+    settings.validate().unwrap();
 }
