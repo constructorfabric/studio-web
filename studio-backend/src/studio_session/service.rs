@@ -1018,7 +1018,7 @@ impl SessionService {
                         "studio-session: image not available yet ({e}) — retrying in 30s. For the \
                          private ghcr image set STUDIO_REGISTRY_USER + STUDIO_REGISTRY_TOKEN \
                          (PAT with read:packages), or pull once manually (docker pull), or \
-                         build locally (kits/ide/theia/)"
+                         build the session image locally"
                     );
                     tokio::time::sleep(Duration::from_secs(30)).await;
                     continue;

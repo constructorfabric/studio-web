@@ -42,8 +42,10 @@ export interface OpenCodeTurnResult {
 
 /** A started process, as much of it as a turn reads. */
 export interface OpenCodeProcess {
-    readonly stdout: NodeJS.ReadableStream;
-    readonly stderr: NodeJS.ReadableStream;
+    // Only the 'data' events are read; a narrow shape keeps a child process's
+    // Readable assignable under every TypeScript the IDE builds with.
+    readonly stdout: { on(event: 'data', listener: (chunk: Buffer | string) => void): unknown };
+    readonly stderr: { on(event: 'data', listener: (chunk: Buffer | string) => void): unknown };
     on(event: 'close', listener: (code: number | null) => void): unknown;
     on(event: 'error', listener: (error: Error) => void): unknown;
     kill(signal?: NodeJS.Signals): unknown;
