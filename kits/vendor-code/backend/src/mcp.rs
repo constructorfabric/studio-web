@@ -87,6 +87,22 @@ fn select() -> Value {
     )
 }
 
+fn models() -> Value {
+    object(
+        json!({
+            "share_id": { "type": "string", "description": SHARE },
+            "organization_id": { "type": "string", "description": ORG },
+            "models": {
+                "type": ["array", "null"],
+                "items": { "type": "string" },
+                "description": "Models (`claude-sonnet-4-5`), prefixes (`claude-*`) or a provider's \
+                    models (`anthropic/claude-*`). null drops the list."
+            }
+        }),
+        &["share_id", "models"],
+    )
+}
+
 fn invitations() -> Value {
     object(
         json!({
@@ -219,6 +235,33 @@ pub fn tools() -> Vec<Tool> {
             experimental: true,
             run: Run::Put {
                 path: "/studio-vendor-code/v1/shares/{share_id}/parts",
+                query: Q,
+            },
+        },
+        Tool {
+            name: "project_share_models",
+            description: "Set, as the vendor, the models a share's code may be sent to. A model \
+                request from the company's workspace of the share is refused \
+                (MODEL_NOT_APPROVED) for any other model; null takes the installation's default \
+                again, an empty list allows none.",
+            input_schema: models,
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-vendor-code/v1/shares/{share_id}/models",
+                query: Q,
+            },
+        },
+        Tool {
+            name: "project_share_company_models",
+            description: "Narrow, as an owner of the company, the models a received share's code \
+                may be sent to: a model must be on the vendor's list and on this one, so this \
+                takes models away and never adds one. null drops the narrowing.",
+            input_schema: models,
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-vendor-code/v1/shares/{share_id}/company-models",
                 query: Q,
             },
         },
@@ -385,6 +428,15 @@ mod tests {
         assert_eq!(r.method, Method::Get);
         assert_eq!(r.path, "/studio-vendor-code/v1/shares/s1/workspace");
         assert_eq!(r.query, [("organization_id".to_owned(), "o1".to_owned())]);
+        let r = request_of(
+            &all,
+            "project_share_company_models",
+            json!({ "share_id": "s1", "models": ["claude-*"] }),
+        );
+        assert_eq!(r.method, Method::Put);
+        assert_eq!(r.path, "/studio-vendor-code/v1/shares/s1/company-models");
+        assert_eq!(r.body["models"][0], "claude-*");
+        assert!(!r.body.as_object().unwrap().contains_key("share_id"));
         for t in &all {
             assert!(t.name.starts_with("project_share_"), "{}", t.name);
             if t.effect != Effect::Read {

@@ -1198,6 +1198,10 @@ impl SessionService {
 
         let mut env = vec![
             format!("STUDIO_WORKSPACE_ID={workspace_id}"),
+            // Which session an event came from, for the organization's audit:
+            // the IDE's relay names it on what it sends (`X-Studio-Session`,
+            // #1308). An id, not a credential.
+            format!("STUDIO_SESSION_ID={session_id}"),
             // Not the launcher (ADR-0030): several people work in this
             // container, and each window knows its own. The container as a
             // whole is Studio's service identity — a subject the directory

@@ -9,8 +9,36 @@
 //
 // The token is used for the turn and dropped; it is never logged and never in
 // a snapshot.
+//
+// Not in Glasshouse (ADR-0094 amendment, 2026-12-23): only OpenCode runs
+// there, so a run is refused with AGENT_NOT_ALLOWED_IN_GLASSHOUSE, not started
+// read-only, until it goes through the OpenCode host under the boundary.
 
 import { randomUUID } from 'crypto';
+import { readBoundary, readBoundaryPolicy } from './glasshouse-boundary';
+
+/** The stable code of the refusal where only OpenCode runs. */
+export const AGENT_NOT_ALLOWED_IN_GLASSHOUSE = 'AGENT_NOT_ALLOWED_IN_GLASSHOUSE';
+
+/**
+ * Whether this session runs OpenCode alone: the Glasshouse image says so
+ * (STUDIO_SESSION_AGENTS=opencode), or the launch gave a boundary policy and
+ * the boundary is on. A session with no policy from the launch keeps
+ * ADR-0082's behaviour.
+ */
+export function opencodeOnly(env: NodeJS.ProcessEnv = process.env): boolean {
+    if (env.STUDIO_SESSION_AGENTS?.trim() === 'opencode') {
+        return true;
+    }
+    return readBoundaryPolicy(env).kind === 'policy' && readBoundary(env);
+}
+
+export class AgentNotAllowedError extends Error {
+    readonly code = AGENT_NOT_ALLOWED_IN_GLASSHOUSE;
+    constructor() {
+        super(`${AGENT_NOT_ALLOWED_IN_GLASSHOUSE}: only OpenCode runs in this session; the Codex agent run is refused`);
+    }
+}
 
 export type AgentRunStatus = 'running' | 'done' | 'failed';
 
@@ -132,6 +160,9 @@ export class AgentRuns {
 
     /** Start a turn and answer at once with its first snapshot. */
     ask(request: AgentAskRequest): AgentRunSnapshot {
+        if (opencodeOnly(this.env)) {
+            throw new AgentNotAllowedError();
+        }
         const prompt = request.prompt.trim();
         if (!prompt) {
             throw new Error('the question is empty');

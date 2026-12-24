@@ -78,6 +78,21 @@ on:
         options:
           - studio
           - studio,glasshouse
+      # The guest images VM sessions boot (docs/design/vm-sessions.md §9),
+      # for an installation that runs its sessions as virtual machines. Off
+      # by default and taken only by `Build and publish`: a dev or test build
+      # or deploy never builds them, because those stands run sessions as
+      # Pods. Asking for `glasshouse` builds the Glasshouse session image too.
+      session_vm_images:
+        description: VM session guest images to build (Build and publish only; none on dev/test)
+        required: false
+        type: choice
+        default: none
+        options:
+          - none
+          - studio
+          - glasshouse
+          - studio,glasshouse
 
 permissions:
   contents: write
@@ -1400,6 +1415,8 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       (
         contains(github.event.inputs.session_images, 'glasshouse') ||
+        (github.event.inputs.operation == 'Build and publish' &&
+         contains(github.event.inputs.session_vm_images, 'glasshouse')) ||
         (github.event.inputs.operation == 'Build, publish and deploy' &&
          github.event.inputs.deployment_type == 'Services' &&
          github.event.inputs.edition == 'glasshouse')
@@ -1464,6 +1481,173 @@ jobs:
             for tag in "${tags[@]}"; do
               echo "- \`$IMAGE_PREFIX/cf-studio-theia-glasshouse:$tag\` (also \`cf-studio-theia-rust:$tag\`)"
             done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The guest image a VM session boots (docs/design/vm-sessions.md §9.2): the
+  # edition's session image, already published by this run, baked into an
+  # Ubuntu LTS cloud disk by kits/vm-sessions/image/build.sh and pushed as a
+  # containerDisk -- `cf-studio-session-vm` for the studio edition,
+  # `cf-studio-session-vm-<edition>` for another -- tagged like the session
+  # image and labelled with its digest, the revision and the disk's SHA-512.
+  # Only on request (`session_vm_images`, `Build and publish` only): the dev
+  # and test stands run sessions as Pods, so no push, no deploy and no
+  # ordinary dispatch builds it. Publishing into an installation's Glance is
+  # its operator's step (scripts/openstack/publish-session-image.sh). On a
+  # GitHub-hosted runner, which exposes /dev/kvm to libguestfs; the self-hosted
+  # classes promise no nested virtualisation.
+  build-session-vm-images:
+    name: Build VM session guest image (${{ matrix.edition }})
+    needs: [build-require-ci, build-service-images, build-glasshouse-session-image]
+    if: >-
+      always() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.operation == 'Build and publish' &&
+      github.event.inputs.session_vm_images != '' &&
+      github.event.inputs.session_vm_images != 'none' &&
+      needs.build-require-ci.result == 'success' &&
+      needs.build-require-ci.outputs.scope == 'services' &&
+      (needs.build-service-images.result == 'success' || needs.build-service-images.result == 'skipped') &&
+      (needs.build-glasshouse-session-image.result == 'success' || needs.build-glasshouse-session-image.result == 'skipped')
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: ${{ fromJSON(github.event.inputs.session_vm_images == 'studio,glasshouse' && '["studio","glasshouse"]' || format('["{0}"]', github.event.inputs.session_vm_images)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ env.SOURCE_SHA }}
+      - name: Name the source commit, the image prefix and the images
+        env:
+          EDITION: ${{ matrix.edition }}
+        run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          lower=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE_PREFIX=ghcr.io/$lower" >> "$GITHUB_ENV"
+          case "$EDITION" in
+            studio) session=cf-studio-theia; vm=cf-studio-session-vm ;;
+            glasshouse) session=cf-studio-theia-glasshouse; vm=cf-studio-session-vm-glasshouse ;;
+            *) echo "::error::unknown edition '$EDITION'"; exit 1 ;;
+          esac
+          echo "SESSION_NAME=$session" >> "$GITHUB_ENV"
+          echo "VM_NAME=$vm" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      # The session image and the build's work files take more than a hosted
+      # runner leaves free; the preinstalled toolchains are not needed here.
+      - name: Free disk space, enable KVM, install libguestfs
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q
+          sudo apt-get install -yq libguestfs-tools qemu-utils
+          # libguestfs boots the host's kernel, which Ubuntu keeps root-only.
+          sudo chmod 0644 /boot/vmlinuz-*
+          df -h /
+      - name: Fetch the pinned base disk
+        working-directory: kits/vm-sessions/image
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          . ./base-image.env
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base.qcow2" "$BASE_URL"
+          echo "$BASE_SHA256  $RUNNER_TEMP/base.qcow2" | sha256sum -c -
+          echo "BASE_DISK=$RUNNER_TEMP/base.qcow2" >> "$GITHUB_ENV"
+          echo "BASE_SHA256=$BASE_SHA256" >> "$GITHUB_ENV"
+      # A run that rebuilt no service (a docs-only commit) skips
+      # build-service-images, and with it the copy of the unchanged images
+      # into the sha-<commit> snapshot. The studio session image is then what
+      # `edge` holds, the last known-good build: copied under the run's tag
+      # here, as that job's snapshot step would have. The Glasshouse image has
+      # its own job, which this one waits for.
+      - name: Snapshot the unchanged session image under the run's tag
+        if: matrix.edition == 'studio' && needs.build-service-images.result == 'skipped'
+        run: |
+          set -euo pipefail
+          ref="$IMAGE_PREFIX/$SESSION_NAME:sha-$SOURCE_SHA"
+          if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+            echo "$ref is published already"
+          else
+            docker buildx imagetools create --tag "$ref" "$IMAGE_PREFIX/$SESSION_NAME:edge"
+          fi
+      # By digest: the image this run published under sha-<commit>, so the
+      # guest boots exactly it and the first start pulls nothing.
+      - name: Pull the session image by digest
+        run: |
+          set -euo pipefail
+          ref="$IMAGE_PREFIX/$SESSION_NAME:sha-$SOURCE_SHA"
+          if ! docker pull -q "$ref"; then
+            echo "::error::$ref is not published: build it in the same run (session_images, or session_vm_images naming its edition)."
+            exit 1
+          fi
+          pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$ref")
+          [[ "$pinned" == *@sha256:* ]]
+          echo "SESSION_IMAGE=$pinned" >> "$GITHUB_ENV"
+      # The session image the guest carries, scanned as itself with the same
+      # gate as the guest's root filesystem below: no fixable CRITICAL. Its
+      # publishing step pushes it unscanned, so this is where a guest image
+      # holds it to the gate, before anything is built or pushed.
+      - name: Scan the session image
+        run: |
+          set -euo pipefail
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro aquasec/trivy:0.77.0 image \
+            --image-src docker --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+            "$SESSION_IMAGE"
+      - name: Build the guest disk and its containerDisk
+        working-directory: kits/vm-sessions/image
+        run: |
+          set -euo pipefail
+          bash build.sh
+          out=$(ls -d session-build.*)
+          echo "VM_OUT=$PWD/$out" >> "$GITHUB_ENV"
+      # The guest's root filesystem, read out of the disk and scanned with
+      # the gate the session image's findings are held to: no fixable
+      # CRITICAL. A finding fails the job before anything is pushed. The
+      # session image's tar inside is left out: that image is scanned as
+      # itself, in the step above.
+      - name: Scan the guest's root filesystem
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/guest-root"
+          mkdir -p "$root"
+          sudo virt-tar-out -a "$VM_OUT/session.qcow2" / - | sudo tar -x -C "$root" --exclude='./opt/studio/session.tar'
+          docker run --rm -v "$root:/scan:ro" aquasec/trivy:0.77.0 rootfs \
+            --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress /scan
+          sudo rm -rf "$root"
+      - name: Push the containerDisk by digest
+        run: |
+          set -euo pipefail
+          tags=("sha-$SOURCE_SHA")
+          if [ "$SOURCE_REF_TYPE" = tag ] && [[ "$SOURCE_REF_NAME" == v* ]]; then
+            tags+=("$SOURCE_REF_NAME")
+          fi
+          first="$IMAGE_PREFIX/$VM_NAME:${tags[0]}"
+          skopeo copy --quiet --digestfile "$RUNNER_TEMP/digest" \
+            "oci-archive:$VM_OUT/containerdisk.tar" "docker://$first"
+          digest=$(cat "$RUNNER_TEMP/digest")
+          for tag in "${tags[@]:1}"; do
+            docker buildx imagetools create --tag "$IMAGE_PREFIX/$VM_NAME:$tag" "$IMAGE_PREFIX/$VM_NAME@$digest"
+          done
+          {
+            echo "### VM session guest image (${{ matrix.edition }})"
+            echo "- \`$IMAGE_PREFIX/$VM_NAME@$digest\`"
+            for tag in "${tags[@]}"; do echo "  - tag \`$tag\`"; done
+            echo "- session image \`$SESSION_IMAGE\`"
+            echo "- disk SHA-512 \`$(cut -d' ' -f1 "$VM_OUT/SHA512SUMS")\`"
+            echo "- publish into an installation's Glance with \`scripts/openstack/publish-session-image.sh $IMAGE_PREFIX/$VM_NAME@$digest\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   build-infra-images:

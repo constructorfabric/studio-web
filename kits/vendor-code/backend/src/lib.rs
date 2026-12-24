@@ -74,6 +74,8 @@ inventory::submit! {
 
 mod artifacts;
 mod mcp;
+mod model_guard;
+mod model_rules;
 mod rest;
 mod service;
 #[cfg(test)]
@@ -117,6 +119,13 @@ impl Gear for VendorCodeGear {
             return Ok(());
         }
         tasks::register(Arc::new(task::SnapshotTask::new(ctx.client_hub())))?;
+        // Every model request from a workspace holding a share's code is
+        // checked against the share's models (#1307), in the assistant
+        // kit's proxy (`studio_kit_ports::model_guard`).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::model_guard::ModelRequestGuard>(Arc::new(
+                model_guard::ShareModelGuard::new(ctx.client_hub()),
+            ));
         Ok(())
     }
 }

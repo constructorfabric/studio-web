@@ -9611,6 +9611,21 @@
     },
     {
       "method": "POST",
+      "path": "/studio-theia/v1/agent-refusals",
+      "operation_id": "studio_theia.create_agent_refusal",
+      "tag": "StudioTheia",
+      "summary": "Record that the Glasshouse guard refused a tool call of the session's agent",
+      "authenticated": true,
+      "request": "AgentRefusalRequest",
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-theia/v1/agent-runs",
       "operation_id": "studio_theia.start_agent_run",
       "tag": "StudioTheia",
@@ -11493,6 +11508,44 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/company-models",
+      "operation_id": "studio_vendor_code.update_share_company_models",
+      "tag": "StudioVendorCode",
+      "summary": "Narrow the models a received share's code may be sent to",
+      "authenticated": true,
+      "request": "ProjectShareModelsRequest",
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/models",
+      "operation_id": "studio_vendor_code.update_share_models",
+      "tag": "StudioVendorCode",
+      "summary": "Set the models a share's code may be sent to",
+      "authenticated": true,
+      "request": "ProjectShareModelsRequest",
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

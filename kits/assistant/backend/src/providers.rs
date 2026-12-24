@@ -50,6 +50,7 @@ use super::port::{
 use super::usage_tap::{Reported, Tapped, UsageScan};
 use studio_kit_ports::metering::Usage;
 use studio_kit_ports::metering::{Payer, Runtime, Source, TokenCounts, UsageRecord};
+use studio_kit_ports::model_guard::{ModelRequest, ModelRoute};
 
 /// Whether the caller reaches a workspace, asked before a request that names
 /// one is served: the caller acting in it, as the core's proof carries it
@@ -364,6 +365,8 @@ pub struct Providers {
     pub access: Arc<dyn WorkspaceAccess>,
     /// Where what a call cost is recorded.
     pub usage: Usage,
+    /// What every request is checked by before it leaves (#1223).
+    pub guard: crate::guard::Guard,
 }
 
 /// One call to a provider, as it is recorded once its answer has gone by.
@@ -617,6 +620,19 @@ pub fn model_refused(model: &str, offered: &[String]) -> String {
     )
 }
 
+/// A guard's refusal, as the caller reads it: an OpenAI-shaped error with
+/// its stable `code`.
+fn refused_by_guard(refusal: crate::guard::Refusal) -> Response {
+    let status = StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::FORBIDDEN);
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "error": { "message": refusal.message, "code": refusal.code } })
+            .to_string(),
+    )
+        .into_response()
+}
+
 /// An OpenAI-shaped error, which every client of these routes reads.
 fn refuse(status: StatusCode, message: String) -> Response {
     (
@@ -745,13 +761,14 @@ impl Providers {
 
         let (parts, body) = request.into_parts();
         let posted = parts.method == axum::http::Method::POST;
-        // A key with a model allow-list (a gateway's) is held to it: the body
-        // is read first, and a call for another model never leaves.
+        // A key with a model allow-list (a gateway's) is held to it, and the
+        // guard sees every request that carries a body: the body is read
+        // first, and a call it refuses never leaves.
         let body = if parts.method == axum::http::Method::GET
             || parts.method == axum::http::Method::HEAD
         {
             None
-        } else if posted && !key.models().is_empty() {
+        } else if (posted && !key.models().is_empty()) || self.guard.reads_body() {
             let Ok(bytes) = axum::body::to_bytes(body, MAX_CHECKED_BODY).await else {
                 return refuse(
                     StatusCode::PAYLOAD_TOO_LARGE,
@@ -759,8 +776,22 @@ impl Providers {
                         .to_owned(),
                 );
             };
-            if let Some(model) = requested_model(&bytes).filter(|m| !key.allows(m)) {
-                return refuse(StatusCode::FORBIDDEN, model_refused(&model, key.models()));
+            let model = requested_model(&bytes);
+            if let Some(model) = model
+                .as_deref()
+                .filter(|m| !key.models().is_empty() && !key.allows(m))
+            {
+                return refuse(StatusCode::FORBIDDEN, model_refused(model, key.models()));
+            }
+            let asked = ModelRequest::new(
+                ModelRoute::Agent,
+                provider,
+                model.as_deref(),
+                workspace,
+                &bytes,
+            );
+            if let Err(refusal) = self.guard.check(ctx, &asked).await {
+                return refused_by_guard(refusal);
             }
             Some(reqwest::Body::from(bytes))
         } else {
@@ -979,6 +1010,16 @@ impl Providers {
             );
         };
         let provider = choice.provider.name.as_str();
+        let asked = ModelRequest::new(
+            ModelRoute::Chat,
+            provider,
+            Some(choice.model.as_str()),
+            workspace,
+            &body,
+        );
+        if let Err(refusal) = self.guard.check(ctx, &asked).await {
+            return refused_by_guard(refusal);
+        }
         let mut call = Call::new(ctx, &recorder, provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
         let url = upstream_url(
@@ -1140,7 +1181,21 @@ impl Providers {
             &choice.provider.chat_path,
             None,
         );
-        let body = completion_body(&choice.model, request);
+        let body = completion_body(&choice.model, request).to_string();
+        let asked = ModelRequest::new(
+            ModelRoute::Studio,
+            &provider,
+            Some(choice.model.as_str()),
+            None,
+            body.as_bytes(),
+        );
+        if let Err(refusal) = self.guard.check(ctx, &asked).await {
+            return Err(CompletionError::Failed(anyhow::anyhow!(
+                "{}: {}",
+                refusal.code,
+                refusal.message
+            )));
+        }
         let mut upstream = self.client_for(choice.provider, &url).post(url);
         for (name, value) in upstream_headers(
             &HeaderMap::new(),
@@ -1151,7 +1206,7 @@ impl Providers {
         }
         let answer = upstream
             .header(header::CONTENT_TYPE.as_str(), "application/json")
-            .body(body.to_string())
+            .body(body)
             .send()
             .await
             .map_err(|e| {
@@ -1325,6 +1380,7 @@ mod tests {
             keys,
             access: Arc::new(Reach(reach)),
             usage: Usage::none(),
+            guard: crate::guard::Guard::none(),
         }
     }
 
@@ -1501,6 +1557,7 @@ mod tests {
             keys: Arc::new(ConnectionKeysOf(keys)),
             access: Arc::new(Reach(true)),
             usage: Usage::none(),
+            guard: crate::guard::Guard::none(),
         };
 
         let only_tf = providers(vec![("token-factory", org_key(None))]);
@@ -2240,5 +2297,172 @@ mod tests {
         );
         assert_eq!(completion_text(r#"{"choices":[]}"#), None);
         assert_eq!(completion_text("nope"), None);
+    }
+
+    /// A guard that refuses every model but `allowed` (a stand-in for the
+    /// rules a kit registers, #1223 / #1307).
+    struct OnlyModel(&'static str);
+
+    #[async_trait]
+    impl studio_kit_ports::model_guard::ModelRequestGuard for OnlyModel {
+        async fn check(
+            &self,
+            _ctx: &SecurityContext,
+            request: &ModelRequest<'_>,
+        ) -> anyhow::Result<studio_kit_ports::model_guard::GuardDecision> {
+            Ok(if request.model == Some(self.0) {
+                studio_kit_ports::model_guard::GuardDecision::Allow
+            } else {
+                studio_kit_ports::model_guard::GuardDecision::refuse(
+                    studio_kit_ports::model_guard::MODEL_NOT_APPROVED,
+                    "not approved",
+                )
+            })
+        }
+    }
+
+    async fn error_code(answer: Response) -> (StatusCode, Option<String>) {
+        let status = answer.status();
+        let body = axum::body::to_bytes(answer.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        (status, v["error"]["code"].as_str().map(str::to_owned))
+    }
+
+    /// The model request hook on every route (#1223): a refused request
+    /// never reaches the provider, on the agents' passthrough and on the
+    /// chat; an allowed one does.
+    #[tokio::test]
+    async fn a_request_the_guard_refuses_never_leaves() {
+        let seen: Seen = Arc::new(Mutex::new(vec![]));
+        let router = stand_in(
+            seen.clone(),
+            "/v1/messages",
+            "event: message_stop\ndata: {}\n\n",
+        )
+        .merge(stand_in(
+            seen.clone(),
+            "/v1/chat/completions",
+            "data: [DONE]\n\n",
+        ));
+        let address = serve(router).await;
+        let mut providers = providers_with(
+            vec![stand_in_provider("anthropic", address)],
+            Keys::of(&[(0x7A5, "anthropic", None, "sk-ant-vasil")]),
+            true,
+        );
+        providers.guard = crate::guard::Guard::fixed(Some(Arc::new(OnlyModel("claude"))), true);
+        let post = |model: &str| {
+            Request::builder()
+                .method("POST")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(format!(r#"{{"model":"{model}"}}"#)))
+                .unwrap()
+        };
+        let refused = providers
+            .forward(
+                &person(0x7A5),
+                None,
+                "anthropic",
+                "v1/messages",
+                post("gpt-x"),
+            )
+            .await;
+        assert_eq!(
+            error_code(refused).await,
+            (StatusCode::FORBIDDEN, Some("MODEL_NOT_APPROVED".to_owned()))
+        );
+        assert!(seen.lock().unwrap().is_empty(), "a refused request left");
+        let allowed = providers
+            .forward(
+                &person(0x7A5),
+                None,
+                "anthropic",
+                "v1/messages",
+                post("claude"),
+            )
+            .await;
+        assert_eq!(allowed.status(), StatusCode::OK);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // The chat's model is the provider's chat model, which this guard
+        // does not approve: refused before it leaves.
+        let chat = providers
+            .chat(
+                &person(0x7A5),
+                None,
+                &HeaderMap::new(),
+                Bytes::from_static(b"{}"),
+            )
+            .await;
+        assert_eq!(
+            error_code(chat).await,
+            (StatusCode::FORBIDDEN, Some("MODEL_NOT_APPROVED".to_owned()))
+        );
+        assert_eq!(seen.lock().unwrap().len(), 1, "the refused chat left");
+    }
+
+    /// Where the edition guarantees the hook and no guard is there, nothing
+    /// leaves: the agents' passthrough, the chat and Studio's own
+    /// completions are refused (#1223).
+    #[tokio::test]
+    async fn with_the_hook_required_and_no_guard_nothing_leaves() {
+        let seen: Seen = Arc::new(Mutex::new(vec![]));
+        let router = stand_in(
+            seen.clone(),
+            "/v1/messages",
+            "event: message_stop\ndata: {}\n\n",
+        )
+        .merge(stand_in(
+            seen.clone(),
+            "/v1/chat/completions",
+            "data: [DONE]\n\n",
+        ));
+        let address = serve(router).await;
+        let mut providers = providers_with(
+            vec![stand_in_provider("anthropic", address)],
+            Keys::of(&[(0x7A5, "anthropic", None, "sk-ant-vasil")]),
+            true,
+        );
+        providers.guard = crate::guard::Guard::fixed(None, true);
+        let request = Request::builder()
+            .method("POST")
+            .body(Body::from(r#"{"model":"claude"}"#))
+            .unwrap();
+        let agent = providers
+            .forward(&person(0x7A5), None, "anthropic", "v1/messages", request)
+            .await;
+        assert_eq!(
+            error_code(agent).await,
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Some("MODEL_GUARD_MISSING".to_owned())
+            )
+        );
+        let chat = providers
+            .chat(
+                &person(0x7A5),
+                None,
+                &HeaderMap::new(),
+                Bytes::from_static(b"{}"),
+            )
+            .await;
+        assert_eq!(chat.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let studio = providers
+            .complete(
+                &person(0x7A5),
+                &CompletionRequest {
+                    system: String::new(),
+                    prompt: "hello".to_owned(),
+                    max_tokens: 16,
+                },
+            )
+            .await;
+        assert!(
+            matches!(&studio, Err(CompletionError::Failed(e)) if e.to_string().starts_with("MODEL_GUARD_MISSING")),
+            "{:?}",
+            studio.err().map(|e| e.to_string())
+        );
+        assert!(seen.lock().unwrap().is_empty(), "a request left");
     }
 }

@@ -153,6 +153,30 @@ route through it, and this decision does not change it.
   design. (Resolved with the follow-up above: mini-chat's upstream reads its own
   `studio-assistant-llm-key`, and `openai-key` is only a member's profile key.)
 
+## Amendment 1 (2026-12-23): every request passes a hook, which fails closed
+
+The one way out is also the one place a rule on model traffic can hold
+(#1223). Before a request leaves, by any route (an agent's provider
+passthrough, the IDE's chat, a completion another gear asked for), the proxy
+asks a guard: `studio_kit_ports::model_guard::ModelRequestGuard`, which a kit
+registers on the ClientHub with its rules (what counts as protected code,
+which models may receive it). The proxy owns the enforcement point; the
+rules are the kit's.
+
+The hook fails closed. A guard that errs or does not answer within ten
+seconds refuses the request (`MODEL_GUARD_FAILED`); a guard's own refusal
+reaches the caller with its code (`MODEL_NOT_APPROVED` for a model the
+organization did not approve, #1307). Where the edition guarantees the hook
+(`model-guard` in its file's `guarantees`), a request with no guard
+registered is refused (`MODEL_GUARD_MISSING`), so switching off the kit that
+brings the rules cannot open model traffic. Elsewhere, with no guard, a
+request goes as before. Every decision is noted in the audit
+(`model_request.checked`), never the request's content.
+
+The Glasshouse edition does not say `model-guard` yet: no kit registers a
+guard today, and saying it would refuse every model request. It says it in
+the release that ships the first guard.
+
 ## Traceability
 
 - **PRD**: [PRD](../prd/constructor-studio.md)

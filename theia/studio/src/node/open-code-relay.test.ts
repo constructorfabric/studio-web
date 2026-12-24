@@ -186,3 +186,70 @@ it('replaces workspace code in a request before it reaches the model, and record
         await new Promise(resolve => gateway.close(resolve));
     }
 });
+
+it('forwards the guard\'s refusals to the audit as the connection\'s person, codes only, at most 60 a minute (#1294)', async () => {
+    const received: Array<{ url?: string; bearer?: string; session?: string; client?: string; channel?: string; body: string }> = [];
+    const gateway = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', chunk => { body += chunk; });
+        req.on('end', () => {
+            received.push({
+                url: req.url, bearer: req.headers.authorization, session: req.headers['x-studio-session'] as string,
+                client: req.headers['x-studio-client'] as string, channel: req.headers['x-studio-channel'] as string, body,
+            });
+            res.writeHead(204).end();
+        });
+    });
+    await new Promise<void>(resolve => gateway.listen(0, '127.0.0.1', resolve));
+    const relay = new OpenCodeRelay({
+        STUDIO_LLM_AUTH: 'bearer',
+        OPENAI_BASE_URL: `http://127.0.0.1:${(gateway.address() as { port: number }).port}/cf/studio-llm/v1/workspaces/work-1/providers/openai`,
+        STUDIO_SESSION_ID: 'session-7',
+    });
+    await relay.initialize();
+    const settle = () => new Promise(resolve => setTimeout(resolve, 150));
+    try {
+        const connection = new OpenCodeConnection(relay, { STUDIO_GLASSHOUSE_BOUNDARY: 'on', STUDIO_DATA_DIR: require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'refusal-')) });
+        const agent: NodeJS.ProcessEnv = {};
+        connection.process(agent);
+        const config = JSON.parse(agent.OPENCODE_CONFIG_CONTENT!);
+        // The guard is told where to report.
+        expect(config.plugins[0].options.relay).toBe(relay.address());
+        const post = (body: unknown, key = agent.STUDIO_OPENCODE_RELAY_KEY) => fetch(`${relay.address()}/audit/refusal`, {
+            method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        }).then(answer => answer.status);
+        const refusal = { rule: 'shell_not_allowed', tool: 'shell', target: 'command' };
+
+        // No person behind the connection yet: nothing to record as.
+        expect(await post(refusal)).toBe(401);
+        await connection.setToken('member-one');
+        expect(await post(refusal, 'f'.repeat(64))).toBe(401);
+        // Only the codes: a command, a path or an unknown rule is refused.
+        expect(await post({ ...refusal, rule: 'rm -rf /' })).toBe(400);
+        expect(await post({ ...refusal, tool: 'cat .env' })).toBe(400);
+        expect(await post({ ...refusal, target: '/workspace/.env' })).toBe(400);
+        expect(await post(refusal)).toBe(202);
+        await settle();
+        expect(received).toEqual([{
+            url: '/cf/studio-theia/v1/agent-refusals', bearer: 'Bearer member-one',
+            session: 'session-7', client: 'opencode', channel: 'agent', body: JSON.stringify({ workspace_id: 'work-1', ...refusal, count: 1 }),
+        }]);
+
+        // A burst: 60 a minute one by one, the rest counted and sent as one event when the connection goes.
+        received.length = 0;
+        for (let i = 0; i < 61; i++) {
+            expect(await post({ rule: 'internet', tool: 'webfetch', target: 'url' })).toBe(202);
+        }
+        await settle();
+        // The window began with the first refusal above: 59 more one by one, 2 folded.
+        expect(received).toHaveLength(59);
+        connection.dispose();
+        await settle();
+        // Sent as the person, before the bearer is forgotten.
+        expect(received.map(r => JSON.parse(r.body).count)).toEqual([...Array(59).fill(1), 2]);
+        expect(received.every(r => r.bearer === 'Bearer member-one')).toBe(true);
+    } finally {
+        relay.onStop();
+        await new Promise(resolve => gateway.close(resolve));
+    }
+});

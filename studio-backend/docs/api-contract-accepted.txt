@@ -1209,6 +1209,11 @@ request	POST /studio-spec-mapping/v1/plan	decisions.gear_version	String	optional
 request	POST /studio-spec-mapping/v1/plan	nonfunctional	Vec<String>	optional
 request	POST /studio-spec-mapping/v1/plan	requirements	Vec<String>	optional
 request	POST /studio-spec-mapping/v1/plan	terms	BTreeMap<String,Vec<String>>	optional
+request	POST /studio-theia/v1/agent-refusals	count	u32	optional
+request	POST /studio-theia/v1/agent-refusals	rule	String	required
+request	POST /studio-theia/v1/agent-refusals	target	String	required
+request	POST /studio-theia/v1/agent-refusals	tool	String	required
+request	POST /studio-theia/v1/agent-refusals	workspace_id	Uuid	required
 request	POST /studio-theia/v1/agent-runs	prompt	String	required
 request	POST /studio-theia/v1/agent-runs	sandbox	String	optional
 request	POST /studio-theia/v1/agent-runs	thread_id	String	optional
@@ -1705,6 +1710,8 @@ request	PUT /studio-user/v1/users/{}/memberships/{}	directory.title	String	optio
 request	PUT /studio-user/v1/users/{}/memberships/{}	role	String	required
 request	PUT /studio-user/v1/users/{}/memberships/{}	source	String	optional
 request	PUT /studio-user/v1/users/{}/memberships/{}	status	String	optional
+request	PUT /studio-vendor-code/v1/shares/{}/company-models	models	Vec<String>	optional
+request	PUT /studio-vendor-code/v1/shares/{}/models	models	Vec<String>	optional
 request	PUT /studio-vendor-code/v1/shares/{}/parts	parts	Vec<{}>	required
 request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.kind	String	required
 request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository	{}	optional
@@ -7863,8 +7870,10 @@ response	GET /studio-vendor-code/v1/share-inbox	items.vendor_name	String	optiona
 response	GET /studio-vendor-code/v1/share-inbox	items.vendor_organization_id	String	always
 response	GET /studio-vendor-code/v1/share-inbox	total	u32	always
 response	GET /studio-vendor-code/v1/share-invitations	items	Vec<{}>	always
+response	GET /studio-vendor-code/v1/share-invitations	items.allowed_models	Vec<String>	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.answered_at	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.answered_by	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.company_models	Vec<String>	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.company_name	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.company_organization_id	String	always
 response	GET /studio-vendor-code/v1/share-invitations	items.company_workspace_id	String	optional
@@ -7935,8 +7944,10 @@ response	GET /studio-vendor-code/v1/share-plan	selected	Vec<String>	always
 response	GET /studio-vendor-code/v1/share-plan	share_id	String	optional
 response	GET /studio-vendor-code/v1/share-plan	share_state	String	optional
 response	GET /studio-vendor-code/v1/shares	items	Vec<{}>	always
+response	GET /studio-vendor-code/v1/shares	items.allowed_models	Vec<String>	optional
 response	GET /studio-vendor-code/v1/shares	items.answered_at	String	optional
 response	GET /studio-vendor-code/v1/shares	items.answered_by	String	optional
+response	GET /studio-vendor-code/v1/shares	items.company_models	Vec<String>	optional
 response	GET /studio-vendor-code/v1/shares	items.company_name	String	optional
 response	GET /studio-vendor-code/v1/shares	items.company_organization_id	String	always
 response	GET /studio-vendor-code/v1/shares	items.company_workspace_id	String	optional
@@ -7990,8 +8001,10 @@ response	GET /studio-vendor-code/v1/shares	items.workspace.found_by	String	optio
 response	GET /studio-vendor-code/v1/shares	items.workspace.id	String	optional
 response	GET /studio-vendor-code/v1/shares	items.workspace.name	String	optional
 response	GET /studio-vendor-code/v1/shares	total	u32	always
+response	GET /studio-vendor-code/v1/shares/{}	allowed_models	Vec<String>	optional
 response	GET /studio-vendor-code/v1/shares/{}	answered_at	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	answered_by	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	company_models	Vec<String>	optional
 response	GET /studio-vendor-code/v1/shares/{}	company_name	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	company_organization_id	String	always
 response	GET /studio-vendor-code/v1/shares/{}	company_workspace_id	String	optional
@@ -11078,8 +11091,10 @@ response	POST /studio-user/v1/users/{}/aliases	aliases.kind	String	always
 response	POST /studio-user/v1/users/{}/aliases	outcome	String	always
 response	POST /studio-user/v1/users/{}/aliases	reason	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share	{}	always
+response	POST /studio-vendor-code/v1/project-shares	share.allowed_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/project-shares	share.answered_at	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.answered_by	String	optional
+response	POST /studio-vendor-code/v1/project-shares	share.company_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/project-shares	share.company_name	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.company_organization_id	String	always
 response	POST /studio-vendor-code/v1/project-shares	share.company_workspace_id	String	optional
@@ -11152,8 +11167,10 @@ response	POST /studio-vendor-code/v1/project-shares	version.parts.source_reposit
 response	POST /studio-vendor-code/v1/project-shares	version.parts.state	String	always
 response	POST /studio-vendor-code/v1/project-shares	version.parts.target_repository	String	optional
 response	POST /studio-vendor-code/v1/project-shares	version.state	String	always
+response	POST /studio-vendor-code/v1/shares	allowed_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/shares	answered_at	String	optional
 response	POST /studio-vendor-code/v1/shares	answered_by	String	optional
+response	POST /studio-vendor-code/v1/shares	company_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/shares	company_name	String	optional
 response	POST /studio-vendor-code/v1/shares	company_organization_id	String	always
 response	POST /studio-vendor-code/v1/shares	company_workspace_id	String	optional
@@ -11206,8 +11223,10 @@ response	POST /studio-vendor-code/v1/shares	workspace.created	bool	optional
 response	POST /studio-vendor-code/v1/shares	workspace.found_by	String	optional
 response	POST /studio-vendor-code/v1/shares	workspace.id	String	optional
 response	POST /studio-vendor-code/v1/shares	workspace.name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	allowed_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	answered_at	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	answered_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	company_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	company_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	company_organization_id	String	always
 response	POST /studio-vendor-code/v1/shares/{}/accept	company_workspace_id	String	optional
@@ -11260,8 +11279,10 @@ response	POST /studio-vendor-code/v1/shares/{}/accept	workspace.created	bool	opt
 response	POST /studio-vendor-code/v1/shares/{}/accept	workspace.found_by	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	workspace.id	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	workspace.name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	allowed_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	answered_at	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	answered_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	company_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	company_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	company_organization_id	String	always
 response	POST /studio-vendor-code/v1/shares/{}/decline	company_workspace_id	String	optional
@@ -11314,8 +11335,10 @@ response	POST /studio-vendor-code/v1/shares/{}/decline	workspace.created	bool	op
 response	POST /studio-vendor-code/v1/shares/{}/decline	workspace.found_by	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	workspace.id	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	workspace.name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	allowed_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	answered_at	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	answered_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	company_models	Vec<String>	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	company_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	company_organization_id	String	always
 response	POST /studio-vendor-code/v1/shares/{}/revoke	company_workspace_id	String	optional
@@ -12424,8 +12447,122 @@ response	PUT /studio-user/v1/users/{}/memberships/{}	source	String	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	status	String	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	updated_at_epoch_ms	i64	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	user_id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	allowed_models	Vec<String>	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	answered_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	answered_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	company_models	Vec<String>	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	company_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	company_organization_id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	company_workspace_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	invited_at	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	invited_by	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	latest_version	u32	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	linked_project_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	linked_version	u32	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version	{}	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.created_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.error	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.finished_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.number	u32	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts	Vec<{}>	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.artifact_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.branch	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.commit	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.content_hash	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.error	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.files	u32	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.git_ref	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.kind	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.run_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.source_commit	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.source_repository	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.state	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.parts.target_repository	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	newest_version.state	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	parts	Vec<{}>	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	parts.git_ref	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	parts.kind	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	parts.name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	parts.repository	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	private	bool	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	product_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	project_error	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	project_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	project_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	revoked_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	revoked_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	side	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	state	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	updated_at	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	vendor_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	vendor_organization_id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	whole_project	bool	always
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	workspace	{}	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	workspace.created	bool	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	workspace.found_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	workspace.id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/company-models	workspace.name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	allowed_models	Vec<String>	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	answered_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	answered_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	company_models	Vec<String>	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	company_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	company_organization_id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	company_workspace_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	invited_at	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	invited_by	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	latest_version	u32	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	linked_project_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	linked_version	u32	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version	{}	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.created_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.error	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.finished_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.number	u32	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts	Vec<{}>	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.artifact_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.branch	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.commit	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.content_hash	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.error	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.files	u32	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.git_ref	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.kind	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.run_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.source_commit	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.source_repository	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.state	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.parts.target_repository	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	newest_version.state	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	parts	Vec<{}>	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	parts.git_ref	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	parts.kind	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	parts.name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	parts.repository	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	private	bool	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	product_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	project_error	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	project_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	project_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	revoked_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	revoked_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	side	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	state	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	updated_at	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	vendor_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	vendor_organization_id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	whole_project	bool	always
+response	PUT /studio-vendor-code/v1/shares/{}/models	workspace	{}	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	workspace.created	bool	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	workspace.found_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	workspace.id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/models	workspace.name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	allowed_models	Vec<String>	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	answered_at	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	answered_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	company_models	Vec<String>	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	company_name	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	company_organization_id	String	always
 response	PUT /studio-vendor-code/v1/shares/{}/parts	company_workspace_id	String	optional
@@ -13061,6 +13198,7 @@ route	POST /studio-spec-quality/v1/analyze/purpose
 route	POST /studio-spec-quality/v1/analyze/traceability
 route	POST /studio-tasks/v1/runs/{}/cancel
 route	POST /studio-tasks/v1/runs/{}/retry
+route	POST /studio-theia/v1/agent-refusals
 route	POST /studio-theia/v1/agent-runs
 route	POST /studio-theia/v1/desktop-sessions/{}/commands
 route	POST /studio-theia/v1/desktop-sessions/{}/events
@@ -13168,4 +13306,6 @@ route	PUT /studio-user/v1/me/inbox-marks
 route	PUT /studio-user/v1/me/ui-preferences
 route	PUT /studio-user/v1/platform/roles/{}
 route	PUT /studio-user/v1/users/{}/memberships/{}
+route	PUT /studio-vendor-code/v1/shares/{}/company-models
+route	PUT /studio-vendor-code/v1/shares/{}/models
 route	PUT /studio-vendor-code/v1/shares/{}/parts

@@ -206,7 +206,8 @@
       "project_share_invitations",
       "project_share_workspace",
       "project_share_accept",
-      "project_share_decline"
+      "project_share_decline",
+      "project_share_company_models"
     ]
   },
   "mcp_tools": [
@@ -233,6 +234,14 @@
     {
       "name": "project_share_select",
       "description": "Change what a share's next version copies"
+    },
+    {
+      "name": "project_share_models",
+      "description": "Set the models a share's code may be sent to"
+    },
+    {
+      "name": "project_share_company_models",
+      "description": "Narrow the models a received share's code may be sent to"
     },
     {
       "name": "project_share_publish",
@@ -284,6 +293,8 @@
       "POST /studio-vendor-code/v1/shares",
       "POST /studio-vendor-code/v1/project-shares",
       "PUT /studio-vendor-code/v1/shares/{share_id}/parts",
+      "PUT /studio-vendor-code/v1/shares/{share_id}/models",
+      "PUT /studio-vendor-code/v1/shares/{share_id}/company-models",
       "POST /studio-vendor-code/v1/shares/{share_id}/versions",
       "POST /studio-vendor-code/v1/shares/{share_id}/revoke",
       "POST /studio-vendor-code/v1/shares/{share_id}/accept",
@@ -300,6 +311,8 @@
         "project_share_list",
         "project_share_get",
         "project_share_select",
+        "project_share_models",
+        "project_share_company_models",
         "project_share_publish",
         "project_share_versions",
         "project_share_revoke",

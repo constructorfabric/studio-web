@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { AgentRuns, CodexClient, CodexClientOptions, CodexThreadOptions, stepOf } from './agent-runs';
+import { AGENT_NOT_ALLOWED_IN_GLASSHOUSE, AgentNotAllowedError, AgentRuns, CodexClient, CodexClientOptions, CodexThreadOptions, stepOf } from './agent-runs';
 
 /** A Codex that plays back `events` and records how it was made and asked. */
 function fakeCodex(events: object[], seen: { options?: CodexClientOptions; thread?: CodexThreadOptions; resumed?: string; prompt?: string }) {
@@ -109,5 +109,37 @@ describe('stepOf', () => {
         expect(stepOf({ type: 'agent_message', text: 'hi' })).toBeUndefined();
         expect(stepOf({ type: 'reasoning', text: 'thinking' })).toBeUndefined();
         expect(stepOf({ type: 'command_execution', command: 'false', exit_code: 1 })).toEqual({ kind: 'command', summary: 'false (exit 1)' });
+    });
+
+    describe('only OpenCode in Glasshouse (ADR-0094 amendment, 2026-12-23)', () => {
+        const ask = { prompt: 'where is the copyable section?', token: 'jwt-1', owner: 'alice' };
+        const neverCodex = async (): Promise<CodexClient> => { throw new Error('Codex must not start'); };
+
+        it('refuses the run in the Glasshouse image, with the stable code and no Codex started', () => {
+            const runs = new AgentRuns(neverCodex, { STUDIO_SESSION_AGENTS: 'opencode' });
+            expect(() => runs.ask(ask)).toThrow(AgentNotAllowedError);
+            try {
+                runs.ask(ask);
+            } catch (error) {
+                expect((error as AgentNotAllowedError).code).toBe(AGENT_NOT_ALLOWED_IN_GLASSHOUSE);
+                expect((error as Error).message).toContain(AGENT_NOT_ALLOWED_IN_GLASSHOUSE);
+            }
+        });
+
+        it('refuses it, not read-only, where the launch locked the boundary on', () => {
+            const policy = JSON.stringify({ enabled: true, locked: true });
+            const runs = new AgentRuns(neverCodex, { STUDIO_IDE_BOUNDARY: policy });
+            expect(() => runs.ask({ ...ask, sandbox: 'read-only' })).toThrow(AgentNotAllowedError);
+        });
+
+        it('keeps the run where the launch says there is no boundary', async () => {
+            const seen: Parameters<typeof fakeCodex>[1] = {};
+            const runs = new AgentRuns(fakeCodex([
+                { type: 'item.completed', item: { type: 'agent_message', text: 'In PRD.md.' } },
+                { type: 'turn.completed', usage: {} }
+            ], seen), { STUDIO_IDE_BOUNDARY: 'off' });
+            const done = await settle(runs, runs.ask(ask).runId);
+            expect(done.status).toBe('done');
+        });
     });
 });

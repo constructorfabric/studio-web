@@ -70,6 +70,7 @@ pub(crate) fn test_acting(
 /// (`STUDIO_LLM_GATEWAYS`).
 pub mod gateways;
 pub mod gear;
+pub mod guard;
 pub mod keys;
 pub mod port;
 pub mod providers;
