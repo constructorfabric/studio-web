@@ -36,6 +36,7 @@ After installing the Theia dependencies, build and run the browser app from
 mkdir -p .cf-studio/.core/schemas
 cp docker/cfs-map.schema.json .cf-studio/.core/schemas/map.schema.json
 npm --prefix drawio-editor run build
+npm --prefix agent-credentials run build
 GOMAXPROCS=2 npm run build:browser
 STUDIO_GIT_MODE=disabled THEIA_WEBVIEW_EXTERNAL_ENDPOINT='{{hostname}}' \
   npm run start:browser -- --hostname=localhost --port=3003 "$(git rev-parse --show-toplevel)"
@@ -724,6 +725,7 @@ build has, plus Theia's Extensions view (`@theia/vsx-registry`) and
 | `studio/` | the Studio extension: Studio views, the modes and ribbon, Orca, the desktop's backend and views | both |
 | `product-ext/` | the product surface: the Markdown editor, rails, comments, tracked changes; hand-written JavaScript | both |
 | `drawio-editor/` | the draw.io editor | both |
+| `agent-credentials/` | `studio-agent-credentials`: Theia's Claude Code and Codex chat agents on each window's person (ADR-0030); the Glasshouse IDE is built without it and the two agents (ADR-0094 D11) | both (Studio images only) |
 | `gearbox-studio/` | Building mode: the Gearbox port ([README](gearbox-studio/README.md)) | both |
 | `studio-kits-view/` | Studio kits in the Extensions view | `electron-app` only |
 | `studio-cli/` | the Constructor Studio CLI packed as a VSIX the desktop fetches; not an npm workspace | the desktop, at run time |

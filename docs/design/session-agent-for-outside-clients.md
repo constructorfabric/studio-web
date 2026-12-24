@@ -601,9 +601,12 @@ context of a remote conversation: that it is shown outside the session, that
 it answers in its own words, and that it never quotes the vendor's code. The
 filter is the backstop: it finds the vendor's lines, not paraphrases, and the
 audit ([§6.7](#67-audit)) is what makes the rest accountable. Which code is
-the vendor's: the workspace as of the vendor's import, a revision the session
-is given (`STUDIO_VENDOR_REVISION`); without it every tracked code file counts
-as the vendor's and the company's code is withheld too, failing closed.
+the vendor's: the workspace as of the vendor's import, the revisions the
+session is given (`STUDIO_VENDOR_REVISION`: the commits of the snapshots the
+vendor-code kit copied into the repository, from its own record, #1320);
+without them, or with one the clone does not hold, every tracked code file
+counts as the vendor's and the company's code is withheld too, failing
+closed.
 
 **The loopback server.** The server OpenChamber starts for the IDE listens on
 loopback, and so would the fallback driver's, in a Pod where an allowed script

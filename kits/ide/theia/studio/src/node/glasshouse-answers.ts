@@ -54,9 +54,22 @@ export class VendorAnswerIndex {
     protected readonly lines = new Map<string, number>();
     protected readonly names: string[] = [];
 
-    /** The vendor's files as of `revision` (the import of the vendor's code). */
-    static fromGitRevision(root: string, revision: string): VendorAnswerIndex {
+    /**
+     * The vendor's files as of `revision` (the import of the vendor's code), or
+     * of each of several: every snapshot of the vendor's code a share copied
+     * into the repository, so a line the vendor had in any of them is the
+     * vendor's.
+     */
+    static fromGitRevision(root: string, revision: string | readonly string[]): VendorAnswerIndex {
         const index = new VendorAnswerIndex();
+        for (const one of typeof revision === 'string' ? [revision] : revision) {
+            index.addRevision(root, one);
+        }
+        return index;
+    }
+
+    protected addRevision(root: string, revision: string): void {
+        const index = this;
         if (!/^[A-Za-z0-9._/-]+$/.test(revision) || revision.startsWith('-')) {
             throw new Error(`not a git revision: ${revision}`);
         }
@@ -72,7 +85,6 @@ export class VendorAnswerIndex {
         for (const { name, sha } of blobs.slice(0, MAX_FILES)) {
             index.add(name, execFileSync('git', ['cat-file', 'blob', sha], { cwd: root, maxBuffer: MAX_FILE * 2 }).toString('utf8'));
         }
-        return index;
     }
 
     /** Every tracked code file of the workspace: the fail-closed reading, when the import revision is unknown. */
@@ -98,12 +110,22 @@ export class VendorAnswerIndex {
     }
 
     /**
-     * The index for a session: the vendor's import revision when the launch
-     * names one (STUDIO_VENDOR_REVISION), otherwise every tracked code file.
+     * The index for a session: the vendor's import revisions when the launch
+     * names them (STUDIO_VENDOR_REVISION, comma-separated, from the vendor-code
+     * kit's record of what it copied: #1320), otherwise every tracked code
+     * file. A revision the clone does not hold, or one that is not a revision,
+     * falls back to every tracked code file too: the filter fails closed.
      */
     static forSession(root: string, env: NodeJS.ProcessEnv = process.env): VendorAnswerIndex {
-        const revision = env.STUDIO_VENDOR_REVISION?.trim();
-        return revision ? VendorAnswerIndex.fromGitRevision(root, revision) : VendorAnswerIndex.fromWorkspace(root);
+        const revisions = (env.STUDIO_VENDOR_REVISION ?? '').split(',').map(r => r.trim()).filter(Boolean);
+        if (revisions.length === 0) {
+            return VendorAnswerIndex.fromWorkspace(root);
+        }
+        try {
+            return VendorAnswerIndex.fromGitRevision(root, revisions);
+        } catch {
+            return VendorAnswerIndex.fromWorkspace(root);
+        }
     }
 
     get size(): number {

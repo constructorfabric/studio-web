@@ -29,7 +29,11 @@ decision, not a configuration change.
 | Where | What |
 |---|---|
 | `kits/ide/theia/Dockerfile`, stage `glasshouse` (the `rust` stage too) | Neither image has the Codex CLI, the Claude Code CLI, the Claude Agent SDK, the codex wrapper or the two assistant extensions (`anthropic.claude-code`, `openai.chatgpt`): only the default Studio target installs them. The vendored codex binary of `@openai/codex-sdk` is removed, and the build fails if any of them is there. |
+| `kits/ide/theia/Dockerfile`, stage `build-glasshouse` | The Glasshouse IDE is built without Theia's Claude Code and Codex chat agents (`@theia/ai-claude-code`, `@theia/ai-codex`) and without `studio-agent-credentials` (`kits/ide/theia/agent-credentials`), the extension that rebinds them; the studio extension no longer depends on either agent, so nothing brings them back. The `glasshouse` stage removes `@openai/codex-sdk` and fails if the IDE's app still names either agent (#1321). |
 | `kits/ide/theia/docker/entrypoint.sh` | Sets Codex up only where the binary exists. |
+| `studio-backend/src/studio_session/service.rs` | Where the edition guarantees `opencode-only`, a session is told no model name only Codex or Claude Code reads (`STUDIO_CODEX_*`, `ANTHROPIC_MODEL` and the like); OpenCode's stay (#1321). |
+| `kits/ide/theia/studio/src/node/orca-cli.ts` | The Agents panel offers only the agents the image names (`STUDIO_SESSION_AGENTS=opencode`), whatever else is on PATH (#1321). |
+| `kits/vendor-code/backend/src/session_origin.rs` | A session opening a share's copy is told the commits of the vendor's snapshots in it (`STUDIO_VENDOR_REVISION`), from the kit's own record of what it copied, never from the repository, which a session can write (#1320). |
 | `studio-backend/editions/glasshouse.json` | `guarantees` holds `opencode-only`. |
 | `kits/ide/backend/src/rest.rs` | `POST /studio-theia/v1/agent-runs`, the route behind `ide_agent_ask`, answers 403 with reason `AGENT_NOT_ALLOWED_IN_GLASSHOUSE` where the edition guarantees `opencode-only`. |
 | `kits/ide/theia/studio/src/node/agent-runs.ts` | The session refuses the run with the same code where its image says `STUDIO_SESSION_AGENTS=opencode` or its launch locks the boundary on: a second door, for a session reached without the backend's check. |
@@ -52,8 +56,9 @@ decision, not a configuration change.
 
 ## Follow-ups
 
-Open as issues: `ide_agent_ask` through the OpenCode host with the filtered
-answer; the session told the revision of the vendor's import
-(`STUDIO_VENDOR_REVISION`), so the company's code passes the filter; Theia's
-own Codex and Claude Code chat agents (`@theia/ai-codex`, `@theia/ai-claude-code`)
-left out of the Glasshouse IDE build, and Orca's agent list kept to OpenCode.
+Open as an issue: `ide_agent_ask` through the OpenCode host with the
+filtered answer (#1319). Done: the session is told the revisions of the
+vendor's snapshots (`STUDIO_VENDOR_REVISION`, #1320), so the company's code
+passes the filter; Theia's own Codex and Claude Code chat agents are left out
+of the Glasshouse IDE build, and Orca's agent list is kept to OpenCode
+(#1321).

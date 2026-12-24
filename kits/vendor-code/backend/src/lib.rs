@@ -80,6 +80,7 @@ mod rest;
 mod service;
 #[cfg(test)]
 mod service_tests;
+mod session_origin;
 pub mod share;
 mod share_rest;
 pub mod snapshot;
@@ -125,6 +126,12 @@ impl Gear for VendorCodeGear {
         ctx.client_hub()
             .register::<dyn studio_kit_ports::model_guard::ModelRequestGuard>(Arc::new(
                 model_guard::ShareModelGuard::new(ctx.client_hub()),
+            ));
+        // A session opening a share's copy is told the vendor's revisions,
+        // which the Glasshouse answers filter reads (#1320).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::session::SessionCodeOrigin>(Arc::new(
+                session_origin::ShareSessionOrigin::new(ctx.client_hub()),
             ));
         Ok(())
     }

@@ -13,10 +13,12 @@
 // and nothing here is written to the preferences, which every person in the
 // container shares.
 
-import { RemoteConnectionProvider, ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
-import { interfaces } from '@theia/core/shared/inversify';
-import { CLAUDE_CODE_SERVICE_PATH, ClaudeCodeClient, ClaudeCodeService } from '@theia/ai-claude-code/lib/common/claude-code-service';
-import { CODEX_SERVICE_PATH, CodexClient, CodexService } from '@theia/ai-codex/lib/common/codex-service';
+//
+// The binding to Theia's Claude Code and Codex services lives in its own
+// extension, `studio-agent-credentials` (kits/ide/theia/agent-credentials), so
+// the Glasshouse IDE, where only OpenCode runs (ADR-0094 D11), is built
+// without those agents at all; this file keeps what does not name them.
+
 import { StudioApi } from './studio-api';
 
 interface SendsWithKey {
@@ -43,18 +45,5 @@ export function withMemberToken<T extends object>(service: T, token: () => strin
     });
 }
 
-const memberToken = (): string | undefined => StudioApi.token || undefined;
-
-/** Rebind both agents' backend services to carry the window's person. */
-export function bindAgentCredentials(rebind: interfaces.Rebind): void {
-    rebind(ClaudeCodeService).toDynamicValue(ctx => {
-        const connection = ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider);
-        const client = ctx.container.get<ClaudeCodeClient>(ClaudeCodeClient);
-        return withMemberToken(connection.createProxy<ClaudeCodeService>(CLAUDE_CODE_SERVICE_PATH, client), memberToken);
-    }).inSingletonScope();
-    rebind(CodexService).toDynamicValue(ctx => {
-        const connection = ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider);
-        const client = ctx.container.get<CodexClient>(CodexClient);
-        return withMemberToken(connection.createProxy<CodexService>(CODEX_SERVICE_PATH, client), memberToken);
-    }).inSingletonScope();
-}
+/** The window's person's Studio token, when there is one. */
+export const memberToken = (): string | undefined => StudioApi.token || undefined;

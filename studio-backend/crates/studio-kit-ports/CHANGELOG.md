@@ -13,6 +13,7 @@ kit pins too.
 
 ## [Unreleased]
 
+- Added `session::SessionCodeOrigin`: what a session must be told of the code it opens that only a kit knows, asked by the core's studio-session at launch for the workspace and the repository it opens. The vendor-code kit answers the vendor's import revision (`STUDIO_VENDOR_REVISION`, #1320). An addition; no item changed.
 - Added `connectors::ProviderDriver::icon` (provided as none): the provider's mark beside its name, one SVG document drawn in `currentColor`. studio-connector's provider list answers it as `icon`, and the portal draws it as an image, so a kit's brand art stays in the kit and the core keys no glyph by a kit's provider id (ADR-0079 wave 12). An addition; no item changed.
 - Added `session::SessionDriver::egress_closed` (provided as `false`): whether the runtime confines a session's egress to the installation's allow-list and keeps sessions apart, asked before every launch where the edition guarantees `session::EGRESS_CLOSED_GUARANTEE` (`session-egress-closed`, #1224); a runtime that does not answer `true` is refused there. An addition.
 - Added `model_guard`, the model request hook (#1223): `ModelRequestGuard` (with `ModelRequest`, `ModelRoute`, `GuardDecision`), the rules a kit puts on every request before it leaves for a model provider, asked by the assistant kit's proxy, which fails closed; `GUARANTEE` (`model-guard`), the word an edition's `guarantees` says to refuse a request no guard checks; the reasons `MODEL_GUARD_FAILED`, `MODEL_GUARD_MISSING` and `MODEL_NOT_APPROVED`. An addition.

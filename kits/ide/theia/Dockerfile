@@ -35,6 +35,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY package.json package-lock.json lerna.json .nvmrc ./
 COPY studio/ studio/
+# Theia's Claude Code and Codex agents on each window's person (ADR-0030); the
+# Glasshouse IDE leaves it out (stage `build-glasshouse`).
+COPY agent-credentials/ agent-credentials/
 COPY drawio-editor/ drawio-editor/
 COPY product-ext/ product-ext/
 COPY gearbox-studio/ gearbox-studio/
@@ -64,6 +67,9 @@ RUN npm ci --ignore-scripts=false
 # drawio-editor has no `prepare` script (unlike studio), so `npm ci` doesn't
 # compile its lib/ — build it explicitly before bundling the browser app.
 RUN npm --prefix drawio-editor run build
+# Nor does studio-agent-credentials; it compiles against studio's lib/, which
+# studio's `prepare` built during `npm ci`.
+RUN npm --prefix agent-credentials run build
 # The frontend is minified. Measured on this app (esbuild, same inputs):
 # lib/frontend/bundle.js 10 487 027 B unminified vs 5 426 206 B minified
 # (1 864 535 B vs 1 431 277 B gzipped), and development mode also emits a
@@ -89,15 +95,19 @@ RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-ven
 
 # ── Build: the Glasshouse IDE (the `glasshouse` target below) ──
 # The same app without the Theia extensions the Glasshouse workbench never
-# shows: drawio-editor (diagrams) and gearbox-studio (Gearbox, whose engine a
+# shows: drawio-editor (diagrams), gearbox-studio (Gearbox, whose engine a
 # portal session never starts anyway: STUDIO_GEARBOX_ENABLED=0 in
-# entrypoint.sh). Taken off the app's dependencies and built again, so they
+# entrypoint.sh), and Theia's Claude Code and Codex chat agents with the
+# extension that rebinds them (only OpenCode runs in Glasshouse: ADR-0094
+# D11, #1321). Nothing else depends on the two agents, so leaving them off
+# the app's dependencies takes them, and Theia's AI chat they bring, out of
+# the build. Taken off the app's dependencies and built again, so they
 # are gone from bundle.js and from lib/backend alike; the Studio image keeps
 # the build above. Measured 2026-12-02 on Test's image: bundle.js 626 KB
 # smaller (167 KB gzipped) than the same build with them.
 FROM build AS build-glasshouse
 ARG STUDIO_BUNDLE_MODE=production
-ARG GLASSHOUSE_LEFT_OUT_EXTENSIONS="drawio-editor gearbox-studio"
+ARG GLASSHOUSE_LEFT_OUT_EXTENSIONS="drawio-editor gearbox-studio studio-agent-credentials @theia/ai-claude-code @theia/ai-codex"
 RUN --mount=type=bind,source=docker/edition-extensions.mjs,target=/tmp/edition-extensions.mjs \
     node /tmp/edition-extensions.mjs browser-app/package.json $GLASSHOUSE_LEFT_OUT_EXTENSIONS \
     && cd browser-app \
@@ -702,12 +712,14 @@ COPY --from=build-glasshouse --chown=node:node /app/browser-app/lib /app/browser
 # the Claude Agent SDK, the two assistant extensions and the codex wrapper are
 # installed only in the default (Studio) target below, so none of them is in
 # this image's layers. What the shared `session` stage still carries is the
-# codex binary @openai/codex-sdk vendors under /app/node_modules (Theia's
-# @theia/ai-codex, which the studio extension imports): removed here, and the
-# build fails if any of them is reachable. Removing it in this layer leaves its
-# bytes in the lower one; nothing in a session can run it.
+# @openai/codex-sdk under /app/node_modules (the Studio IDE's @theia/ai-codex
+# loads it; this IDE is built without that agent, see `build-glasshouse`):
+# removed here, and the build fails if any of them is reachable or if the
+# IDE's app still names either Theia agent. Removing it in this layer leaves
+# its bytes in the lower one; nothing in a session can run it.
 USER root
-RUN rm -rf /app/node_modules/@openai/codex-sdk/vendor \
+RUN rm -rf /app/node_modules/@openai/codex-sdk \
+    && node -e 'const d = require("/app/browser-app/package.json").dependencies; const left = ["@theia/ai-codex", "@theia/ai-claude-code", "studio-agent-credentials"].filter(n => n in d); if (left.length) { console.error("Glasshouse IDE still has: " + left.join(", ")); process.exit(1); }' \
     && ! command -v codex && ! command -v claude && ! command -v codex-studio \
     && test ! -e /usr/local/lib/node_modules/@anthropic-ai \
     && test ! -e /app/plugins/anthropic.claude-code && test ! -e /app/plugins/openai.chatgpt
