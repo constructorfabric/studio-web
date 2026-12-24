@@ -148,15 +148,6 @@ impl ProviderDriver for AnthropicDriver {
 
 /* ── OpenAI ── */
 
-/// The model asked for on a connection that names none.
-fn default_openai_model() -> String {
-    super::providers::default_providers()
-        .into_iter()
-        .find(|p| p.name == "openai")
-        .and_then(|p| p.chat_model)
-        .unwrap_or_default()
-}
-
 pub struct OpenAiDriver {
     providers: ProviderLink,
 }
@@ -209,10 +200,11 @@ impl ProviderDriver for OpenAiDriver {
             FormField::base_url(self.default_base_url()),
             FormField::token(self.credential_label(), self.credential_hint(), true),
             FormField::option(OPTION_MODEL, "Model", FieldKind::Text)
-                .placeholder(&default_openai_model())
+                .placeholder("the default model")
                 .hint(
-                    "The model the assistant and Studio's own questions ask for on this key; \
-                     empty is the installation's.",
+                    "The model Studio's own questions are asked on with this key. Empty uses the \
+                     default: gpt-4.1-mini, unless the installation set another. The chat always \
+                     uses the default.",
                 ),
         ]
     }
@@ -877,7 +869,6 @@ mod tests {
 
         let field = &driver.form_fields()[2];
         assert!(!field.required);
-        assert_eq!(field.placeholder, "gpt-4.1-mini");
 
         for (model, listed) in [("m-1", true), ("m-9", false)] {
             let who = driver

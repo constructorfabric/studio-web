@@ -140,8 +140,9 @@ then the platform root's organization connection,
 organization's background spec pipeline among them -- take a gateway after
 Anthropic and OpenAI, on the model the connection names, else the configured
 `model` (`providers::chat_model_for`); with neither, the gateway is not asked.
-An OpenAI connection may name its `model` the same way (default
-`gpt-4.1-mini`); Anthropic's keys keep their own chat model. A pipeline that
+Anthropic's and OpenAI's keys keep their own chat models; an OpenAI connection
+may name a `model` for Studio's own completions, not for the chat
+(`providers::completion_model_for`). A pipeline that
 finds no key says so in the organization's terms, naming the providers this
 installation offers (`documents::pipeline::stopped_reason`).
 
