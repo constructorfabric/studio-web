@@ -5,7 +5,7 @@
   "icon": "lucide:scroll-text",
   "organization_removable": false,
   "name": "Audit",
-  "description": "An audit trail of who did what, in which organization, when and how, kept in each organization's append-only chain where every event is linked to the one before it. It works at organization level and has no screen; an agent can read its status. It needs its own database; where the edition guarantees the audit, an action whose event is not kept is refused and Studio does not start without it.",
+  "description": "An audit trail of who did what, in which organization, when and how, kept in each organization's append-only chain where every event is linked to the one before it. An organization sends its trail to its SIEM through a SIEM connection (an HTTPS webhook or syslog over TLS; OCSF, JSON or CEF), or lets the SIEM read it from a position in the chain. Rules the organization tunes watch the trail for suspicious activity (bursts of reads, repeated downloads or refusals, an agent reading too much, off-hours activity, a new client) and alert its reviewers in their Inbox. It works at organization level and has no screen; an agent reads and acts through its tools. It needs its own database; where the edition guarantees the audit, an action whose event is not kept is refused and Studio does not start without it.",
   "category": "platform",
   "publisher": "Constructor Fabric",
   "levels": [
@@ -15,18 +15,93 @@
     {
       "name": "audit_status",
       "description": "Whether the audit keeps what the gears give it: the recorder, the store, the buffer and the guarantee"
+    },
+    {
+      "name": "audit_export_status",
+      "description": "The organization's exports of its audit to its SIEM: position, lag, dead letters, last error"
+    },
+    {
+      "name": "audit_export_create",
+      "description": "Send the organization's audit to one of its SIEM connections"
+    },
+    {
+      "name": "audit_export_patch",
+      "description": "Switch an export of the audit on or off"
+    },
+    {
+      "name": "audit_export_delete",
+      "description": "Stop sending the audit to a SIEM connection"
+    },
+    {
+      "name": "audit_export_read",
+      "description": "Read the organization's audit after a position in its chain"
+    },
+    {
+      "name": "audit_alerts",
+      "description": "The alerts the audit's rules raised in the organization"
+    },
+    {
+      "name": "audit_alert_resolve",
+      "description": "Mark an audit alert as reviewed"
+    },
+    {
+      "name": "audit_alert_rules",
+      "description": "The rules the organization's audit is watched by"
+    },
+    {
+      "name": "audit_alert_rules_set",
+      "description": "Replace the rules the organization's audit is watched by"
+    }
+  ],
+  "inbox": [
+    {
+      "id": "audit-alerts",
+      "label": "Audit alerts waiting for your review",
+      "kind": "endpoint",
+      "path": "/studio-audit/v1/inbox/alerts",
+      "destination": {
+        "mcp_tool": "audit_alert_resolve"
+      }
     }
   ],
   "permissions": {
     "reads": [
-      "GET /studio-audit/v1/status"
+      "GET /studio-audit/v1/status",
+      "GET /studio-audit/v1/exports",
+      "GET /studio-audit/v1/export",
+      "GET /studio-audit/v1/alerts",
+      "GET /studio-audit/v1/alert-rules",
+      "GET /studio-audit/v1/inbox/alerts"
+    ],
+    "writes": [
+      "POST /studio-audit/v1/exports",
+      "PATCH /studio-audit/v1/exports/{export_id}",
+      "DELETE /studio-audit/v1/exports/{export_id}",
+      "POST /studio-audit/v1/alerts/{alert_id}/resolve",
+      "PUT /studio-audit/v1/alert-rules"
     ]
   },
   "gears": [
     {
       "gear": "studio-audit",
+      "routes": [
+        "POST /studio-audit/v1/exports",
+        "PATCH /studio-audit/v1/exports/{export_id}",
+        "DELETE /studio-audit/v1/exports/{export_id}",
+        "POST /studio-audit/v1/alerts/{alert_id}/resolve",
+        "PUT /studio-audit/v1/alert-rules"
+      ],
       "mcp_tools": [
-        "audit_status"
+        "audit_status",
+        "audit_export_status",
+        "audit_export_create",
+        "audit_export_patch",
+        "audit_export_delete",
+        "audit_export_read",
+        "audit_alerts",
+        "audit_alert_resolve",
+        "audit_alert_rules",
+        "audit_alert_rules_set"
       ]
     }
   ]

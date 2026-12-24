@@ -2647,6 +2647,14 @@ code by a change or two; step 4's test reads the source, not the file.
    action; a resend after a failure is deduplicated by `id`. MCP:
    `connection_create` with kind `siem`, `audit_export_status`,
    `audit_export_read`.
+   *Done 2026-12-24 (#1309)* for an organization's export: the providers
+   `siem-webhook` and `siem-syslog` of the plugin gear `siem-connector-plugin`,
+   the exports with their position, backoff and dead letters, `GET /export`,
+   and the tools `audit_export_create`, `_patch`, `_delete`; the platform's
+   export and the OCSF classes beyond API Activity remain (ADR-0092 D13, as
+   built). Alerts over the trail followed (#1310, ADR-0092 D18): declarative
+   rules per organization, a watcher in the kit, `GET /alerts` with
+   acknowledgement, and the Inbox source for the organization's reviewers.
 9. *Screens* (P2). `kits/audit/mfe/audit-mfe`: Organization › Audit (the
    list, an event, settings, exports) and Platform › Audit (every
    organization, verify, holds). Tests: the MFE's tests and its i18n keys. MCP:

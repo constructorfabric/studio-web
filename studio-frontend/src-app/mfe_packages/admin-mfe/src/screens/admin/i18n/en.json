@@ -594,6 +594,8 @@
   "int_cat_compute": "Compute",
   "int_cat_service": "Assembly services",
   "int_blurb_service": "Connect a service that runs an assembly strategy declared by an organization kit.",
+  "int_cat_siem": "Security monitoring (SIEM)",
+  "int_blurb_siem": "Send the organization's audit to its SIEM: an HTTPS webhook or syslog over TLS.",
   "int_field_assembly_service_strategy": "Strategy ID",
   "int_field_assembly_service_strategy_hint": "Enter the ID from the kit manifest in snake_case.",
   "dm_title": "Studio domain model",

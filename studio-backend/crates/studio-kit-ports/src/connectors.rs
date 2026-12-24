@@ -81,6 +81,10 @@ pub enum ConnectorCategory {
     /// service's address and secret. Nothing to browse; only the server uses
     /// it.
     Service,
+    /// A security information and event management system an organization's
+    /// audit is sent to (ADR-0092 D13): its receiver's address and token.
+    /// Nothing is read back; only the server uses it.
+    Siem,
 }
 
 impl ConnectorCategory {
@@ -96,6 +100,7 @@ impl ConnectorCategory {
             Self::Gears => "Read token",
             Self::Compute => "Signed in",
             Self::Service => "Shared secret",
+            Self::Siem => "Token",
         }
     }
 
@@ -109,6 +114,7 @@ impl ConnectorCategory {
             Self::Gears => "gears",
             Self::Compute => "compute",
             Self::Service => "service",
+            Self::Siem => "siem",
         }
     }
 }
@@ -329,9 +335,10 @@ pub fn default_holder(category: ConnectorCategory, signs_in: bool) -> Holder {
         return Holder::Personal;
     }
     match category {
-        ConnectorCategory::Cluster | ConnectorCategory::Registry | ConnectorCategory::Service => {
-            Holder::Organization
-        }
+        ConnectorCategory::Cluster
+        | ConnectorCategory::Registry
+        | ConnectorCategory::Service
+        | ConnectorCategory::Siem => Holder::Organization,
         _ => Holder::Any,
     }
 }

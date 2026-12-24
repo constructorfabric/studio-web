@@ -12,6 +12,12 @@
 //! event is not kept. Without a database this gear registers no recorder and
 //! says why; under the guarantee the start then stops, naming it.
 //!
+//! It also reads the trail out (D13, #1310): an organization's exports to its
+//! SIEM ([`export`], through the SIEM connections its plugin gear
+//! `siem-connector-plugin` brings, [`siem`]), the pull a SIEM that polls
+//! reads, and the rules that watch the trail and alert the organization's
+//! reviewers ([`alerts`]).
+//!
 //! The audit kit's crate (`kits/audit/backend`): it names the core only
 //! through `studio_kit_ports`.
 
@@ -41,16 +47,25 @@ inventory::submit! {
     }
 }
 
+pub mod alerts;
 pub mod buffer;
 pub mod chain;
 pub mod entity;
+pub mod export;
+mod inbox;
 mod mcp;
 pub mod migrations;
 pub mod recorder;
 mod rest;
+pub mod siem;
+/// The SIEM drivers' plugin gear (ADR-0092 D13).
+#[path = "plugins/siem/mod.rs"]
+mod siem_connector_plugin;
+pub mod siem_drivers;
 pub mod store;
 #[cfg(all(test, feature = "test-support"))]
-mod test_pg; // a throwaway PostgreSQL for the store tests
+mod test_pg;
+mod trail_rest; // a throwaway PostgreSQL for the store tests
 
 use std::sync::{Arc, OnceLock};
 
@@ -91,12 +106,24 @@ impl Default for AuditConfig {
     }
 }
 
+/// A plain HTTPS client for the SIEM webhook: a receiver that cannot be
+/// reached fails after ten seconds; each delivery sets its own timeout.
+pub(crate) fn http_client() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .user_agent("constructor-studio-audit")
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?)
+}
+
 #[toolkit::gear(name = "studio-audit", capabilities = [db, rest, stateful])]
 #[derive(Default)]
 pub struct StudioAuditGear {
     /// `None`: no database, or the kit is switched off.
     store: OnceLock<Option<Arc<store::Store>>>,
     buffer: OnceLock<Option<Arc<buffer::Buffer>>>,
+    exports: OnceLock<Option<Arc<export::Exports>>>,
+    alerts: OnceLock<Option<Arc<alerts::Alerts>>>,
     shutdown: OnceLock<CancellationToken>,
 }
 
@@ -107,6 +134,8 @@ impl Gear for StudioAuditGear {
         if composition::stands_down(Self::MODULE_NAME) {
             let _ = self.store.set(None);
             let _ = self.buffer.set(None);
+            let _ = self.exports.set(None);
+            let _ = self.alerts.set(None);
             return Ok(());
         }
         let cfg: AuditConfig = ctx.config_or_default()?;
@@ -119,10 +148,14 @@ impl Gear for StudioAuditGear {
                 );
                 let _ = self.store.set(None);
                 let _ = self.buffer.set(None);
+                let _ = self.exports.set(None);
+                let _ = self.alerts.set(None);
                 return Ok(());
             }
         };
-        let store = Arc::new(store::Store::new(db));
+        let store = Arc::new(store::Store::new(db.clone()));
+        let exports = Arc::new(export::Exports::new(db.clone()));
+        let alerts = Arc::new(alerts::Alerts::new(db));
         let bounds = buffer::Bounds {
             capacity: cfg.buffer.max(1),
             batch: cfg.batch.max(1),
@@ -146,9 +179,27 @@ impl Gear for StudioAuditGear {
             Arc::clone(&store) as Arc<dyn store::Keep>,
             shutdown.child_token(),
         ));
+        // The exports to SIEMs (D13) and the rules over the trail (#1310).
+        let audit = studio_kit_ports::audit::Audit::new(ctx.client_hub());
+        let deliverer = Arc::new(export::Deliverer {
+            hub: ctx.client_hub(),
+            store: Arc::clone(&store),
+            exports: Arc::clone(&exports),
+            http: http_client()?,
+            audit: audit.clone(),
+        });
+        tokio::spawn(deliverer.run(shutdown.child_token()));
+        let watcher = Arc::new(alerts::Watcher {
+            store: Arc::clone(&store),
+            alerts: Arc::clone(&alerts),
+            audit,
+        });
+        tokio::spawn(watcher.run(shutdown.child_token()));
         let _ = self.shutdown.set(shutdown);
         let _ = self.store.set(Some(store));
         let _ = self.buffer.set(Some(buffer));
+        let _ = self.exports.set(Some(exports));
+        let _ = self.alerts.set(Some(alerts));
         tracing::info!(
             buffer = bounds.capacity,
             retry_secs = bounds.retry_for.as_secs(),
@@ -194,14 +245,34 @@ impl RestApiCapability for StudioAuditGear {
         if !composition::gear_on(Self::MODULE_NAME) {
             return Ok(gate::gate_api(router));
         }
+        let store = self.store.get().cloned().flatten();
         let status = Arc::new(rest::Status {
             hub: ctx.client_hub(),
-            store: self.store.get().cloned().flatten(),
+            store: store.clone(),
             buffer: self.buffer.get().cloned().flatten(),
         });
-        Ok(gate::gate_api(rest::register_routes(
-            router, openapi, status,
-        )))
+        let router = rest::register_routes(router, openapi, status);
+        // The trail's readers need its database; without one their routes are
+        // not served (404), as the status route says (`store: none`).
+        let router = match (
+            store,
+            self.exports.get().cloned().flatten(),
+            self.alerts.get().cloned().flatten(),
+        ) {
+            (Some(store), Some(exports), Some(alerts)) => trail_rest::register_routes(
+                router,
+                openapi,
+                Arc::new(trail_rest::Trail {
+                    hub: ctx.client_hub(),
+                    store,
+                    exports,
+                    alerts,
+                    audit: studio_kit_ports::audit::Audit::new(ctx.client_hub()),
+                }),
+            ),
+            _ => router,
+        };
+        Ok(gate::gate_api(router))
     }
 }
 
@@ -209,6 +280,12 @@ impl RestApiCapability for StudioAuditGear {
 inventory::submit! {
     composition::KitGear {
         gear: GEAR,
+        kit: "audit",
+    }
+}
+inventory::submit! {
+    composition::KitGear {
+        gear: "siem-connector-plugin",
         kit: "audit",
     }
 }
@@ -236,6 +313,9 @@ mod kit_gears_tests {
                 .map(|g| (g.gear, g.kit))
                 .collect();
         registered.sort_unstable();
-        assert_eq!(registered, [(super::GEAR, "audit")]);
+        assert_eq!(
+            registered,
+            [("siem-connector-plugin", "audit"), (super::GEAR, "audit")]
+        );
     }
 }
