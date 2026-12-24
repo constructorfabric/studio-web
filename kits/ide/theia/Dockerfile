@@ -240,7 +240,11 @@ FROM node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5
 # procps: Theia's process-tree termination shells out to `ps`; without it a
 # plugin-host teardown (e.g. after a ws ping timeout) throws an uncaught
 # ENOENT that kills the whole backend — the container exits mid-session.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# `apt-get upgrade` takes the distribution's security fixes over the pinned
+# base (brotli and perl had fixable CRITICALs that the guest image's scan
+# refuses); every session image builds FROM this stage.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
     git openssh-client ca-certificates libsecret-1-0 procps \
     && rm -rf /var/lib/apt/lists/*
 
