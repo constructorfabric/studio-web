@@ -1,6 +1,5 @@
-//! The index as a background run (`studio-tasks`): no model, no other
-//! service. A run belongs to its project's tenant, and one of a project goes
-//! at a time.
+//! The index without a model as a background run (`studio-tasks`). A run
+//! belongs to its project's tenant, and one of a project goes at a time.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,7 +64,9 @@ impl IndexTask {
         let graph = ProjectGraph::of(&st.hub, ctx.security.clone(), id)
             .ok_or_else(|| anyhow::anyhow!("graph-storage is not part of this deployment"))?;
         let judgments = FromModels::read(&graph).await?.into_judgments();
-        let result = indexed(project, commit, &graph, judgments, &Progress(ctx)).await?;
+        let result = indexed(project, commit, &graph, judgments, &Progress(ctx))
+            .await?
+            .answer;
         st.keep_trace(id, &result).await;
         Ok(result)
     }
@@ -103,7 +104,7 @@ fn failed(project: &Uuid, why: &str) -> TaskOutcome {
     TaskOutcome::Failed(why.to_owned())
 }
 
-/// The project's own runs, as the service's are shown.
+/// The project's index runs.
 pub struct Runs {
     queue: Arc<dyn TaskQueue>,
     recent: Arc<dyn RecentRuns>,

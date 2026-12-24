@@ -5,6 +5,7 @@
 //! asks the PDP whether they reach it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use graph_storage_sdk::GraphStorageClientV1;
 use graph_storage_sdk::models::{
@@ -27,6 +28,8 @@ use uuid::Uuid;
 const PAGE: u64 = 200;
 /// Candidates each arm of a search brings, at least.
 const CANDIDATES: u32 = 20;
+/// Before a write that ran out of time is sent again.
+const AGAIN: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(20)];
 
 pub struct ProjectGraph {
     client: Arc<dyn GraphStorageClientV1>,
@@ -232,8 +235,15 @@ impl Storage for ProjectGraph {
             }),
             idempotency_key: None,
         };
-        let written = self.client.ingest(&self.ctx, request).await;
-        written.map(|_| ()).map_err(failed)
+        // too busy to embed what it was given: once more, the same
+        let mut waits = AGAIN.iter();
+        loop {
+            let written = self.client.ingest(&self.ctx, request.clone()).await;
+            match (written.map_err(failed), waits.next()) {
+                (Err(StorageError::OutOfTime), Some(wait)) => tokio::time::sleep(*wait).await,
+                (written, _) => return written.map(|_| ()),
+            }
+        }
     }
 
     async fn delete_node(&self, key: &str) -> Result<(), StorageError> {

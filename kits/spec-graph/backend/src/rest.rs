@@ -7,10 +7,8 @@
 //! shared check where the Spec graph kit does not apply (ADR-0071 §4).
 //!
 //! The kit's engine answers them from the project's repository, its graph and
-//! what is set and decided for it. Only the jobs that ask models go to the
-//! spec-graph service, which is called with its own key; it gets the caller's
-//! `Authorization` header, to fetch the project's sources through this
-//! backend's Git proxy.
+//! what is set and decided for it. The jobs that ask a model go as the caller,
+//! on a key of theirs (`crate::model_runs`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,7 +16,6 @@ use std::time::{Duration, Instant};
 use axum::extract::{Path, Query};
 use axum::http::{HeaderMap, HeaderValue};
 use axum::{Extension, Router};
-use reqwest::Method;
 use serde::Serialize;
 use serde_json::{Value, json};
 use toolkit::api::canonical_prelude::*;
@@ -30,6 +27,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use studio_kit_ports::mcp::api_as;
+use studio_kit_ports::models::{KeyOption, ModelProviders, no_key_message, not_offered};
 use studio_kit_ports::project::{ProjectReach, ProjectSources, SnapshotAt};
 use studio_kit_ports::reach::{NotReached, Reached};
 
@@ -38,11 +36,12 @@ use spec_graph_engine::rules::{Answer, Decided, Dismissal, Label, Origin};
 use spec_graph_engine::storage::{Direction, StorageError};
 use spec_graph_engine::stored::{metrics, stored_findings};
 
-use crate::client::{CallHeaders, Client, UpstreamError};
+use crate::embed::Embedders;
 use crate::graph::ProjectGraph;
+use crate::jobs::Job;
+use crate::model_runs::{self, Asked};
 use crate::runs::{MODEL_FREE, Runs};
 use crate::scope::Reading;
-use crate::service::path as project_path;
 use crate::store::{Settings, Store, now};
 use crate::work::{self, Commit, FromModels, Own, Project, never_written};
 
@@ -59,14 +58,15 @@ impl LicenseFeature for License {}
 
 /// The longest a route waits for a run: under the gateway's 30 s.
 const MAX_WAIT: u32 = 25;
+/// How long a cancelled run is waited for: it hears of it at its next beat.
+const CANCELLED: Duration = Duration::from_secs(4);
 /// The longest note or reason kept with a finding, in characters.
 const MAX_NOTE: usize = 2000;
+/// Model reviews looked through for the latest of each branch.
+const REVIEWS: u64 = 100;
 
 pub struct State {
-    /// The service that asks models.
-    pub client: Client,
-    /// How the service reaches this backend's gateway (with `/cf`).
-    pub git_url: String,
+    pub embedders: Embedders,
     pub hub: Arc<ClientHub>,
     /// `None` where the gear has no database.
     pub store: Option<Store>,
@@ -82,23 +82,9 @@ impl State {
         })
     }
 
-    /// How the project is read; `None` when it is not set up. One set up in
-    /// the service, before the settings were kept here, is taken over.
+    /// How the project is read; `None` when it is not set up.
     async fn settings(&self, project_id: Uuid) -> ApiResult<Option<Settings>> {
-        let store = self.store()?;
-        let here = store.settings(project_id).await.map_err(internal)?;
-        if here.is_some() || !self.client.is_configured() {
-            return Ok(here);
-        }
-        let there = self.client.kept(project_id).await.map_err(upstream)?;
-        let Some((settings, decided)) = there else {
-            return Ok(None);
-        };
-        store
-            .adopt(project_id, &settings, &decided)
-            .await
-            .map_err(internal)?;
-        store.settings(project_id).await.map_err(internal)
+        self.store()?.settings(project_id).await.map_err(internal)
     }
 
     /// The project with what is set and decided for it.
@@ -173,35 +159,13 @@ impl State {
         }
     }
 
-    /// Tells the service of the project before it runs a job on it.
-    async fn hand_over(&self, project: &Project) -> ApiResult<()> {
-        if let Some(missing) = self.client.missing() {
-            return Err(upstream(UpstreamError::Unconfigured(missing)));
-        }
-        if self.git_url.is_empty() {
-            return Err(unavailable(
-                "set STUDIO_SPEC_GRAPH_GIT_URL: how the spec-graph service reaches this \
-                 backend's gateway",
-            ));
-        }
-        let handed =
-            self.client
-                .hand_over(self.store()?, &self.git_url, project.id, &project.settings);
-        handed
-            .await
-            .map_err(|e| match e.downcast::<UpstreamError>() {
-                Ok(e) => upstream(e),
-                Err(e) => internal(e),
-            })
-    }
-
     /// The project as the routes answer it.
-    fn shown(&self, project_id: Uuid, s: &Settings) -> Value {
+    fn shown(project_id: Uuid, s: &Settings) -> Value {
         json!({
             "project_id": project_id,
             "tenant": project_id,
             "name": s.source,
-            "repository": {"url": format!("{}{}", self.git_url, s.clone_path), "ref": s.branch},
+            "repository": {"ref": s.branch},
             "scope": s.scope,
             "trace": s.trace,
         })
@@ -241,25 +205,6 @@ fn unread(e: anyhow::Error) -> CanonicalError {
     match work::unreadable(&e) {
         Some(e) => invalid("repository", e.to_string()),
         None => internal(e),
-    }
-}
-
-fn upstream(e: UpstreamError) -> CanonicalError {
-    match e {
-        UpstreamError::Unconfigured(_) | UpstreamError::Unavailable(_) => {
-            unavailable(e.to_string())
-        }
-        UpstreamError::Refused(404, msg) if msg.contains("register it first") => {
-            not_set_up("project", "PUT /studio-spec-graph/v1/project first")
-        }
-        UpstreamError::Refused(404, msg) => SpecGraphError::not_found(msg)
-            .with_resource("spec-graph")
-            .create(),
-        UpstreamError::Refused(400, msg) => invalid("body", msg),
-        // 401 and 403 are the service refusing this gear's key, not the caller.
-        UpstreamError::Refused(code, msg) => unavailable(format!(
-            "the spec-graph service refused this backend ({code}): {msg}"
-        )),
     }
 }
 
@@ -342,14 +287,9 @@ fn caller(headers: &HeaderMap) -> Option<HeaderValue> {
     headers.get(axum::http::header::AUTHORIZATION).cloned()
 }
 
-fn with_repository(headers: &HeaderMap) -> CallHeaders {
-    CallHeaders {
-        repository: caller(headers),
-        idempotency_key: headers
-            .get("Idempotency-Key")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned),
-    }
+fn idempotency_key(headers: &HeaderMap) -> Option<String> {
+    let key = headers.get("Idempotency-Key")?.to_str().ok()?.trim();
+    (!key.is_empty()).then(|| key.chars().take(200).collect())
 }
 
 /// A run's or a review's part a DTO carries as it is.
@@ -458,7 +398,7 @@ pub struct SpecGraphProjectDto {
     pub project_id: String,
     /// It is set up.
     pub registered: bool,
-    /// `{tenant, name, repository {url, ref}, scope}`, or null.
+    /// `{tenant, name, repository {ref}, scope, trace}`, or null.
     pub project: Value,
     /// The repository the graph reads, as the provider names it (`owner/name`),
     /// from the project's source; null when the source is no longer among the
@@ -470,10 +410,6 @@ pub struct SpecGraphProjectDto {
     /// (`--docs-root documentation/architecture --name learn .`), else
     /// `--docs-root docs --name docs .`.
     pub proposed_scope: String,
-    /// The service that runs the jobs with a model: its version and
-    /// capabilities. Null when there is none, or it does not answer; all
-    /// else works without it.
-    pub service: Value,
 }
 
 #[derive(Debug)]
@@ -515,6 +451,9 @@ pub struct SpecGraphReviewRequest {
     pub head: String,
     /// Also the model's rules (contradictions): a run, minutes and model cost.
     pub model: Option<bool>,
+    /// The key its questions go out on, an id of `GET /studio-llm/v1/keys`;
+    /// the first of the caller's when absent.
+    pub key: Option<String>,
 }
 
 /// A pull request's review: the findings it brings and the threads to post
@@ -532,9 +471,12 @@ pub struct SpecGraphRunRequest {
     /// `index`, `prepare` (the facts and embeddings a model review reads, made ahead),
     /// `contradictions`, `realization` or `status`.
     pub job: String,
-    /// The job's options: `facts` (index; `false` asks no model), `then_model`
-    /// (index; a job with a model follows, and is to wait for it), `cap`, `skip_judged` (contradictions).
+    /// The job's options: `facts` (index; `false` asks no model), `cap`
+    /// (contradictions; the pairs judged at most: 150 when absent, up to 2000).
     pub params: Option<Value>,
+    /// The key a job with a model asks on, an id of `GET /studio-llm/v1/keys`;
+    /// the first of the caller's when absent.
+    pub key: Option<String>,
 }
 
 /// A project's runs, newest first; a running one with its `progress`.
@@ -555,7 +497,7 @@ pub struct SpecGraphReviewListDto {
 }
 
 /// A run: `{id, job, state, revision, progress, result, error}`, one with a model also
-/// with its `steps` and `log_tail`.
+/// with its `model` (`provider/model`).
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct SpecGraphRunDto {
@@ -653,10 +595,9 @@ async fn project_page(
     SpecGraphProjectDto {
         project_id: project_id.to_string(),
         registered: settings.is_some(),
-        project: settings.map_or(Value::Null, |s| st.shown(project_id, s)),
+        project: settings.map_or(Value::Null, |s| State::shown(project_id, s)),
         repository,
         proposed_scope: proposed_scope(st, ctx, project_id, source).await,
-        service: st.client.info().await,
     }
 }
 
@@ -680,7 +621,6 @@ async fn upsert_project(
     Json(req): Json<SpecGraphProjectRequest>,
 ) -> ApiResult<JsonBody<SpecGraphProjectDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    // first, so that what the service kept for it is not lost
     let before = st.settings(project_id).await?;
     // The project's Git sources as the caller reads them.
     let api = api_as(caller(&headers)).ok_or_else(|| {
@@ -710,8 +650,6 @@ async fn upsert_project(
             },
         )
     })?;
-    let clone_path =
-        text(source, "clone_path").ok_or_else(|| unavailable("the source has no clone path"))?;
     let name = text(source, "name").ok_or_else(|| unavailable("the source has no name"))?;
     let given = |s: Option<String>| s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let branch = given(req.branch).or_else(|| text(source, "branch"));
@@ -723,7 +661,6 @@ async fn upsert_project(
     Reading::parse(&scope).map_err(|e| invalid("scope", e))?;
     let settings = Settings {
         source: name,
-        clone_path,
         branch: branch.unwrap_or_else(|| "main".to_owned()),
         scope,
         ..before.unwrap_or_default()
@@ -813,20 +750,13 @@ async fn run_review(
     }
     let project = st.project(project_id).await?;
     if req.model.unwrap_or(false) {
-        st.hand_over(&project).await?;
-        let body = json!({"base": base, "head": head, "model": true});
-        let path = project_path(project_id, "/reviews");
-        let run = st
-            .client
-            .call(
-                Method::POST,
-                &path,
-                &[],
-                Some(&body),
-                &with_repository(&headers),
-            )
-            .await
-            .map_err(upstream)?;
+        // a branch that cannot be read is said now
+        for branch in [base, head] {
+            st.head(&ctx, &project, Some(branch)).await?;
+        }
+        let params = json!({"base": base, "head": head});
+        let key = req.key.as_deref();
+        let run = ask(&st, &ctx, &headers, &project, (Job::Review, params, key)).await?;
         return Ok(Json(SpecGraphReviewDto {
             review: Value::Null,
             run,
@@ -870,6 +800,66 @@ async fn own_runs(st: &State, ctx: &SecurityContext, project_id: Uuid) -> ApiRes
     Ok(Runs::of(&st.hub, reached))
 }
 
+/// The key a job is to ask on, one of the caller's.
+async fn key_of(
+    providers: &dyn ModelProviders,
+    ctx: &SecurityContext,
+    chosen: Option<&str>,
+) -> ApiResult<KeyOption> {
+    let mut keys = providers.available_keys(ctx).await;
+    let chosen = chosen.map(str::trim).filter(|k| !k.is_empty());
+    let at = match chosen {
+        Some(id) => keys.iter().position(|k| k.id == id),
+        None => (!keys.is_empty()).then_some(0),
+    };
+    match (at, chosen) {
+        (Some(at), _) => Ok(keys.swap_remove(at)),
+        (None, Some(id)) => Err(invalid("key", not_offered(id))),
+        (None, None) => Err(SpecGraphError::failed_precondition()
+            .with_precondition_violation("key", no_key_message("model"), "NO_MODEL_KEY")
+            .create()),
+    }
+}
+
+/// Starts a job that asks a model, as the caller and on a key of theirs.
+async fn ask(
+    st: &Arc<State>,
+    ctx: &SecurityContext,
+    headers: &HeaderMap,
+    project: &Project,
+    (job, params, key): (Job, Value, Option<&str>),
+) -> ApiResult<Value> {
+    if let Some(why) = job.refused(&project.reading.scope) {
+        return Err(invalid("job", why));
+    }
+    let providers = st.hub.get::<dyn ModelProviders>();
+    let providers =
+        providers.map_err(|_| unavailable("no model provider is part of this deployment"))?;
+    let key = key_of(&*providers, ctx, key).await?;
+    let store = st.store()?;
+    if store.going(project.id).await.map_err(internal)?.len() >= model_runs::WAITING {
+        return Err(SpecGraphError::failed_precondition()
+            .with_precondition_violation(
+                "run",
+                "too many runs of this project wait already: start this when they end",
+                "RUNS_WAITING",
+            )
+            .create());
+    }
+    let asked = Asked {
+        ctx: ctx.clone(),
+        project: project.id,
+        job,
+        params,
+        key,
+        providers,
+        idempotency_key: idempotency_key(headers),
+        index_runs: own_runs(st, ctx, project.id).await?,
+    };
+    let run = model_runs::start(st, store, asked).await;
+    run.map_err(internal)
+}
+
 async fn start_run(
     Extension(ctx): Extension<SecurityContext>,
     Extension(st): Extension<Arc<State>>,
@@ -878,63 +868,43 @@ async fn start_run(
     Json(req): Json<SpecGraphRunRequest>,
 ) -> ApiResult<JsonBody<SpecGraphRunDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    if !matches!(
-        req.job.as_str(),
-        "index" | "prepare" | "contradictions" | "realization" | "status"
-    ) {
-        return Err(invalid(
-            "job",
-            "index, prepare, contradictions, realization or status",
-        ));
-    }
+    let job = Job::named(&req.job).ok_or_else(|| {
+        let known = "index, prepare, contradictions, realization or status";
+        invalid("job", known)
+    })?;
     let project = st.project(project_id).await?;
-    let mut params = req.params.unwrap_or_else(|| json!({}));
-    let then_model = params.as_object_mut().and_then(|p| p.remove("then_model"));
-    let without_model =
-        params.get("facts") == Some(&json!(false)) && then_model != Some(json!(true));
-    let runs = own_runs(&st, &ctx, project_id).await?;
-    if req.job == MODEL_FREE && without_model {
-        let runs =
-            runs.ok_or_else(|| unavailable("background work is not available in this deployment"))?;
-        // as the caller: a branch that cannot be read is said now
-        let head = st.head(&ctx, &project, None).await?;
-        let key = with_repository(&headers).idempotency_key;
-        let run = runs
-            .start(head.0.commit(), params, key.as_deref())
-            .await
-            .map_err(internal)?;
+    let params = req.params.unwrap_or_else(|| json!({}));
+    // as the caller: a branch that cannot be read is said now
+    let head = st.head(&ctx, &project, None).await?;
+    if job != Job::Index || params.get("facts") != Some(&json!(false)) {
+        let key = req.key.as_deref();
+        let run = ask(&st, &ctx, &headers, &project, (job, params, key)).await?;
         return Ok(Json(SpecGraphRunDto { run }));
     }
-    // one job of a project at a time: the service keeps to it, but does not
-    // know of the runs here
-    if let Some(runs) = runs
-        && runs.going().await.map_err(internal)?
+    // both would write the graph
+    if !st
+        .store()?
+        .going(project_id)
+        .await
+        .map_err(internal)?
+        .is_empty()
     {
         return Err(SpecGraphError::failed_precondition()
             .with_precondition_violation(
                 "run",
-                "the project's graph is being built: start this when it ends",
-                "INDEX_RUNNING",
+                "a run with a model is working on the project's graph: start this when it ends",
+                "MODEL_RUN_GOING",
             )
             .create());
     }
-    st.hand_over(&project).await?;
-    let body = json!({
-        "project": project_id.to_string(),
-        "job": req.job,
-        "params": params,
-    });
-    let run = st
-        .client
-        .call(
-            Method::POST,
-            "/v1/runs",
-            &[],
-            Some(&body),
-            &with_repository(&headers),
-        )
+    let runs = own_runs(&st, &ctx, project_id)
+        .await?
+        .ok_or_else(|| unavailable("background work is not available in this deployment"))?;
+    let key = idempotency_key(&headers);
+    let run = runs
+        .start(head.0.commit(), params, key.as_deref())
         .await
-        .map_err(upstream)?;
+        .map_err(internal)?;
     Ok(Json(SpecGraphRunDto { run }))
 }
 
@@ -942,34 +912,6 @@ fn no_run() -> CanonicalError {
     SpecGraphError::not_found("no such run for this project")
         .with_resource("run")
         .create()
-}
-
-/// A run of another project reads as absent.
-fn own_run(run: Value, project_id: Uuid) -> ApiResult<Value> {
-    if run.get("project").and_then(Value::as_str) == Some(project_id.to_string().as_str()) {
-        Ok(run)
-    } else {
-        Err(no_run())
-    }
-}
-
-/// A run of the service's on this project.
-async fn service_run(st: &State, project_id: Uuid, run_id: Uuid, wait: u32) -> ApiResult<Value> {
-    if !st.client.is_configured() {
-        return Err(no_run());
-    }
-    let run = st
-        .client
-        .call(
-            Method::GET,
-            &format!("/v1/runs/{run_id}"),
-            &[("wait", wait.to_string())],
-            None,
-            &CallHeaders::default(),
-        )
-        .await
-        .map_err(upstream)?;
-    own_run(run, project_id)
 }
 
 fn parse_run(raw: &str) -> ApiResult<Uuid> {
@@ -984,36 +926,18 @@ async fn get_run(
 ) -> ApiResult<JsonBody<SpecGraphRunDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
     let run_id = parse_run(&run_id)?;
-    let wait = q.wait.unwrap_or(0).min(MAX_WAIT);
-    if let Some(runs) = own_runs(&st, &ctx, project_id).await? {
-        let wait = Duration::from_secs(wait.into());
-        if let Some(run) = runs.get(run_id, wait).await.map_err(internal)? {
-            return Ok(Json(SpecGraphRunDto { run }));
-        }
+    let wait = Duration::from_secs(q.wait.unwrap_or(0).min(MAX_WAIT).into());
+    let asked = model_runs::get(st.store()?, project_id, run_id, wait).await;
+    if let Some(run) = asked.map_err(internal)? {
+        return Ok(Json(SpecGraphRunDto { run }));
     }
-    let run = service_run(&st, project_id, run_id, wait).await?;
+    let runs = own_runs(&st, &ctx, project_id).await?.ok_or_else(no_run)?;
+    let run = runs.get(run_id, wait).await.map_err(internal)?;
+    let run = run.ok_or_else(no_run)?;
     Ok(Json(SpecGraphRunDto { run }))
 }
 
-/// What the service lists, beside what is kept here: nothing while it does
-/// not answer.
-async fn also_there(st: &State, path: &str, query: &[(&str, String)], key: &str) -> Vec<Value> {
-    if !st.client.is_configured() {
-        return Vec::new();
-    }
-    let none = CallHeaders::default();
-    match st.client.call(Method::GET, path, query, None, &none).await {
-        Ok(there) => items_of(&there, key),
-        // a project the service was never told of
-        Err(UpstreamError::Refused(404, _)) => Vec::new(),
-        Err(error) => {
-            tracing::warn!(%error, "studio-spec-graph: the models' runs are left out");
-            Vec::new()
-        }
-    }
-}
-
-/// Newest first. Both sides write times alike: RFC 3339, in UTC.
+/// Newest first. All write times alike: RFC 3339, in UTC.
 fn newest_first(items: &mut [Value], by: &str) {
     let at = |v: &Value| v.get(by).and_then(Value::as_str).unwrap_or("").to_owned();
     items.sort_by_cached_key(|v| std::cmp::Reverse(at(v)));
@@ -1033,14 +957,10 @@ async fn list_runs(
     {
         items = runs.list(limit.into()).await.map_err(internal)?;
     }
-    let mut query = vec![
-        ("project", project_id.to_string()),
-        ("limit", limit.to_string()),
-    ];
-    query.extend(job.map(|j| ("job", j)));
-    let there = also_there(&st, "/v1/runs", &query, "runs").await;
-    let there = there.into_iter();
-    items.extend(there.filter_map(|r| own_run(r, project_id).ok()));
+    let store = st.store()?;
+    store.going(project_id).await.map_err(internal)?;
+    let asked = store.runs(project_id, job.as_deref(), limit.into()).await;
+    items.extend(asked.map_err(internal)?.iter().map(model_runs::shown));
     newest_first(&mut items, "created");
     items.truncate(limit as usize);
     let total = total(&items);
@@ -1053,11 +973,13 @@ async fn list_reviews(
     Query(q): Query<ProjectQuery>,
 ) -> ApiResult<JsonBody<SpecGraphReviewListDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
-    let mut items = st.store()?.reviews(project_id).await.map_err(internal)?;
-    let path = project_path(project_id, "/reviews");
-    let there = also_there(&st, &path, &[], "reviews").await;
-    // those without a model are made here now
-    items.extend(there.into_iter().filter(|r| r["kind"] == "model"));
+    let store = st.store()?;
+    let mut items = store.reviews(project_id).await.map_err(internal)?;
+    store.going(project_id).await.map_err(internal)?;
+    let asked = store
+        .runs(project_id, Some(Job::Review.name()), REVIEWS)
+        .await;
+    items.extend(model_runs::reviews(&asked.map_err(internal)?));
     newest_first(&mut items, "at");
     let total = total(&items);
     Ok(Json(SpecGraphReviewListDto { items, total }))
@@ -1071,23 +993,18 @@ async fn cancel_run(
 ) -> ApiResult<JsonBody<SpecGraphRunDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
     let run_id = parse_run(&run_id)?;
-    if let Some(runs) = own_runs(&st, &ctx, project_id).await?
-        && let Some(run) = runs.cancel(run_id).await.map_err(internal)?
-    {
+    let store = st.store()?;
+    let known = store.run(project_id, run_id).await.map_err(internal)?;
+    if known.is_some() {
+        let cancelled = store.cancel_run(project_id, run_id).await;
+        cancelled.map_err(internal)?;
+        let run = model_runs::get(store, project_id, run_id, CANCELLED).await;
+        let run = run.map_err(internal)?.ok_or_else(no_run)?;
         return Ok(Json(SpecGraphRunDto { run }));
     }
-    service_run(&st, project_id, run_id, 0).await?;
-    let run = st
-        .client
-        .call(
-            Method::POST,
-            &format!("/v1/runs/{run_id}/cancel"),
-            &[],
-            Some(&json!({})),
-            &CallHeaders::default(),
-        )
-        .await
-        .map_err(upstream)?;
+    let runs = own_runs(&st, &ctx, project_id).await?.ok_or_else(no_run)?;
+    let run = runs.cancel(run_id).await.map_err(internal)?;
+    let run = run.ok_or_else(no_run)?;
     Ok(Json(SpecGraphRunDto { run }))
 }
 
@@ -1446,14 +1363,12 @@ async fn get_metrics(
 pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc<State>) -> Router {
     let router = OperationBuilder::get("/studio-spec-graph/v1/project")
         .operation_id("studio_spec_graph.get_project")
-        .summary("Whether a project is set up for the spec graph, and the models' service")
+        .summary("Whether a project is set up for the spec graph")
         .description(
             "How the project is read (`registered`, and its repository, branch \
          and scope), the repository it reads as the provider names it (`repository`, \
          `owner/name`), the scope a setup with none proposes (`proposed_scope`: the docs root \
-         and system the repository's CyPilot registry names, else `docs`), and the \
-         version and capabilities of the service that runs the jobs with a model (null without \
-         one: all else works).",
+         and system the repository's CyPilot registry names, else `docs`).",
         )
         .tag("StudioSpecGraph")
         .authenticated()
@@ -1578,8 +1493,8 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
          facts and embeddings a review with the model reads, ahead of the first one (minutes and \
          model cost once; the reviews after it take a minute), `contradictions` judges \
          the corpus (`params.cap`), `realization` and `status` run those judges. Minutes, and \
-         model cost for all but a structure index; those need the spec-graph service \
-         (503 without one). The same Idempotency-Key header answers the \
+         model cost for all but a structure index: those ask as the caller, on the key `key` names \
+         (an id of GET /studio-llm/v1/keys), else the first of theirs, and go one after another. The same Idempotency-Key header answers the \
          same run. Follow it with GET /studio-spec-graph/v1/runs/{run_id}.",
     )
     .tag("StudioSpecGraph")
@@ -1596,27 +1511,31 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .register(router, openapi);
 
     let router = OperationBuilder::get("/studio-spec-graph/v1/runs/{run_id}")
-    .operation_id("studio_spec_graph.get_run")
-    .summary("A spec-graph run's state, steps and result")
-    .description(
-        "The run's state (queued, running, succeeded, failed, cancelled, interrupted), its \
+        .operation_id("studio_spec_graph.get_run")
+        .summary("A spec-graph run's state, steps and result")
+        .description(
+            "The run's state (queued, running, succeeded, failed, cancelled, interrupted), its \
          progress and its result (counts, revision; for a review, the threads); of a run with a \
-         model also its cost, steps and log's tail. `wait` waits up to that many seconds (at most 25) for it to \
+         model also the model. `wait` waits up to that many seconds (at most 25) for it to \
          end. A run of another project reads as absent.",
-    )
-    .tag("StudioSpecGraph")
-    .authenticated()
-    .require_license_features::<License>([])
-    .query_param("project_id", true, "The project")
-    .path_param("run_id", "The run")
-    .query_param("wait", false, "Seconds to wait for the run to end, at most 25")
-    .handler(get_run)
-    .json_response_with_schema::<SpecGraphRunDto>(openapi, StatusCode::OK, "The run")
-    .error_400(openapi)
-    .error_401(openapi)
-    .error_404(openapi)
-    .error_500(openapi)
-    .register(router, openapi);
+        )
+        .tag("StudioSpecGraph")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", true, "The project")
+        .path_param("run_id", "The run")
+        .query_param(
+            "wait",
+            false,
+            "Seconds to wait for the run to end, at most 25",
+        )
+        .handler(get_run)
+        .json_response_with_schema::<SpecGraphRunDto>(openapi, StatusCode::OK, "The run")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-spec-graph/v1/runs/{run_id}/cancel")
         .operation_id("studio_spec_graph.cancel_run")
@@ -2023,14 +1942,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_run_of_another_project_reads_as_absent() {
-        let p = Uuid::new_v4();
-        assert!(own_run(json!({"project": p.to_string()}), p).is_ok());
-        assert!(own_run(json!({"project": Uuid::new_v4().to_string()}), p).is_err());
-        assert!(own_run(json!({}), p).is_err());
-    }
-
-    #[test]
     fn type_lists_are_comma_separated() {
         assert_eq!(
             type_list(Some(" document, requirement ,,")),
@@ -2048,15 +1959,6 @@ mod tests {
         assert!(finding("0a1b", " ").is_err());
         assert!(note("note", Some("я".repeat(MAX_NOTE))).is_ok());
         assert!(note("note", Some("я".repeat(MAX_NOTE + 1))).is_err());
-    }
-
-    #[test]
-    fn an_unregistered_project_is_a_precondition_not_a_404() {
-        let e = upstream(UpstreamError::Refused(
-            404,
-            "unknown project x: register it first".into(),
-        ));
-        assert!(format!("{e:?}").contains("NOT_SET_UP"));
     }
 }
 

@@ -18,3 +18,13 @@ gears:
         min_conns: 0
         acquire_timeout: "10s"
         idle_timeout: "5m"
+    config:
+      # The embedding model facts are paired by, set as graph-storage's in this
+      # profile: `onnx` (a file), `remote` (an OpenAI-compatible endpoint), or
+      # `fake`: none, and facts are paired by their names alone.
+      embedding_provider: "${STUDIO_EMBEDDING_PROVIDER:-fake}"
+      embedding_model_path: "${STUDIO_EMBED_MODEL_PATH:-}"
+      embedding_tokenizer_path: "${STUDIO_EMBED_TOKENIZER_PATH:-}"
+      embedding_remote_base_url: "${STUDIO_EMBED_BASE_URL:-https://api.openai.com/v1}"
+      embedding_remote_model: "${STUDIO_EMBED_MODEL:-text-embedding-3-small}"
+      embedding_remote_api_key_env: "STUDIO_EMBED_API_KEY"

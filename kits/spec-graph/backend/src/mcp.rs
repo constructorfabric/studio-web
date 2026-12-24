@@ -53,7 +53,8 @@ fn review() -> Value {
             "project_id": { "type": "string", "description": PROJECT },
             "base": { "type": "string", "description": "The pull request's base branch." },
             "head": { "type": "string", "description": "Its head branch." },
-            "model": { "type": "boolean", "description": "Also the model's rules: a run, minutes and model cost." }
+            "model": { "type": "boolean", "description": "Also the model's rules: a run, minutes and model cost." },
+            "key": { "type": "string", "description": "The model key to ask on, an id of GET /studio-llm/v1/keys; the caller's first when absent." }
         }),
         &["project_id", "base", "head"],
     )
@@ -64,7 +65,8 @@ fn run_start() -> Value {
         json!({
             "project_id": { "type": "string", "description": PROJECT },
             "job": { "type": "string", "enum": ["index", "prepare", "contradictions", "realization", "status"] },
-            "params": { "type": "object", "description": "index: {facts}, false to ask no model; contradictions: {cap, skip_judged}." }
+            "params": { "type": "object", "description": "index: {facts}, false to ask no model; contradictions: {cap}, the pairs judged at most." },
+            "key": { "type": "string", "description": "The model key to ask on, an id of GET /studio-llm/v1/keys; the caller's first when absent." }
         }),
         &["project_id", "job"],
     )
@@ -181,8 +183,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "spec_graph_project",
             description: "Whether a project is set up for the spec graph (its source, branch and \
-                documents), and the version of the service that runs the jobs with a model \
-                (null: only those are missing). Set it up with spec_graph_setup.",
+                documents). Set it up with spec_graph_setup.",
             input_schema: project_only,
             effect: Effect::Read,
             experimental: false,
@@ -246,7 +247,7 @@ pub fn tools() -> Vec<Tool> {
                 params.facts false for the structure only, no model), prepare (the facts and \
                 embeddings a review with the model reads, made ahead of the first one), \
                 contradictions (judge the corpus; params.cap), realization or status (those judges). All but an index without facts \
-                take minutes and model cost, and need the spec-graph service; \
+                take minutes and model cost, on the caller's model key; \
                 follow it with spec_graph_run.",
             input_schema: run_start,
             effect: Effect::Write,

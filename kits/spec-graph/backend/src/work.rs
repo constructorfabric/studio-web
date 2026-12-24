@@ -1,5 +1,6 @@
 //! What the engine does for a project without a model: checks, reviews, the
-//! profile read from the repository, and the index.
+//! profile read from the repository, and the index. The jobs with one are in
+//! [`crate::jobs`].
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -11,15 +12,15 @@ use spec_graph_engine::infer::{Inferred, infer};
 use spec_graph_engine::profile::Profile;
 use spec_graph_engine::project::{ProjectError, Repository};
 use spec_graph_engine::rules::{
-    Check, Decided, DocumentFindings, Finding, Gate, Judgment, Registry, Settings as InForce,
-    SpecFinding, by_document, check, compare, graphs, shown_lines, threads,
+    Check, Comparison, Decided, DocumentFindings, Finding, Gate, Judgment, Registry,
+    Settings as InForce, SpecFinding, by_document, check, compare, graphs, shown_lines, threads,
 };
 use spec_graph_engine::storage::{Storage, StorageError};
 use spec_graph_engine::stored::{
     InDocument, Judged, ModelFinding, judgments, model_findings, still_true,
 };
 use studio_kit_ports::project::SourceSnapshot;
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use toolkit_canonical_errors::CanonicalError;
 use uuid::Uuid;
 
@@ -63,7 +64,7 @@ pub struct Project {
 }
 
 impl Project {
-    fn in_force<'a>(&'a self, judgments: &'a [Judgment]) -> InForce<'a> {
+    pub fn in_force<'a>(&'a self, judgments: &'a [Judgment]) -> InForce<'a> {
         InForce {
             profile: Some(&self.settings.profile),
             rules: &self.settings.rules,
@@ -113,11 +114,16 @@ pub fn never_written(e: &StorageError) -> bool {
     e.is_some_and(|e| matches!(e, CanonicalError::NotFound { .. }))
 }
 
+/// A turn to read a repository.
+pub async fn slot() -> anyhow::Result<SemaphorePermit<'static>> {
+    Ok(SLOTS.acquire().await?)
+}
+
 /// Reads a repository off the async runtime, a few at a time.
 async fn reading<T: Send + 'static>(
     read: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
-    let _slot = SLOTS.acquire().await?;
+    let _slot = slot().await?;
     tokio::task::spawn_blocking(read).await?
 }
 
@@ -164,30 +170,35 @@ pub async fn reviewed(project: Project, base: Commit, head: Commit) -> anyhow::R
     reading(move || {
         let settings = project.in_force(&[]);
         let change = compare(&base, &head, &project.reading.scope, settings)?;
-        let registry = &change.head.registry;
-        let open = change.head.decided.open(&change.new);
-        let shown = head.0.patches(base.revision())?;
-        let shown: BTreeMap<_, _> = shown
-            .into_iter()
-            .map(|(path, patch)| (path, shown_lines(&patch)))
-            .collect();
-        let gone: Vec<&str> = change.gone.iter().map(|f| &*f.fingerprint).collect();
-        let mut out = json!(threads(&open, &shown, registry));
-        let more = json!({
-            "base": base.revision(),
-            "head": head.revision(),
-            "count": open.len(),
-            "dismissed": change.new.len() - open.len(),
-            "blocking": count_blocking(open.iter().copied()),
-            "gone": gone,
-            "documents": by_document(&open, registry),
-        });
-        if let (Value::Object(out), Value::Object(more)) = (&mut out, more) {
-            out.extend(more);
-        }
-        Ok(out)
+        review_answer(&base, &head, &change)
     })
     .await
+}
+
+/// A review as the routes answer it.
+pub fn review_answer(base: &Commit, head: &Commit, change: &Comparison) -> anyhow::Result<Value> {
+    let registry = &change.head.registry;
+    let open = change.head.decided.open(&change.new);
+    let shown = head.0.patches(base.revision())?;
+    let shown: BTreeMap<_, _> = shown
+        .into_iter()
+        .map(|(path, patch)| (path, shown_lines(&patch)))
+        .collect();
+    let gone: Vec<&str> = change.gone.iter().map(|f| &*f.fingerprint).collect();
+    let mut out = json!(threads(&open, &shown, registry));
+    let more = json!({
+        "base": base.revision(),
+        "head": head.revision(),
+        "count": open.len(),
+        "dismissed": change.new.len() - open.len(),
+        "blocking": count_blocking(open.iter().copied()),
+        "gone": gone,
+        "documents": by_document(&open, registry),
+    });
+    if let (Value::Object(out), Value::Object(more)) = (&mut out, more) {
+        out.extend(more);
+    }
+    Ok(out)
 }
 
 /// The profile a repository shows.
@@ -244,7 +255,7 @@ pub fn wrong_rules(rules: &[Value], decided: &Decided) -> Vec<String> {
     Registry::new(None, rules, decided).errors
 }
 
-/// Why an index run ended early.
+/// Why a run ended early.
 #[derive(Debug)]
 pub enum Stopped {
     /// Asked to.
@@ -271,15 +282,27 @@ pub trait Follow: Send + Sync {
     async fn step(&self, stage: &str, done: usize, of: usize) -> bool;
 }
 
-/// Writes a project's graph and its findings to `storage`. Of the answer,
-/// `trace` is how requirements are traced.
+/// What an index wrote.
+pub struct Indexed {
+    /// As a run answers it; `trace` is how requirements are traced.
+    pub answer: Value,
+    pub check: Check,
+}
+
+/// Grows with every write of a graph.
+pub fn generation() -> anyhow::Result<i64> {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+    Ok(i64::try_from(now)?)
+}
+
+/// Writes a project's graph and its findings to `storage`.
 pub async fn indexed<S: Storage + Sync>(
     project: Project,
     commit: Commit,
     storage: &S,
     judgments: Vec<Judgment>,
     follow: &dyn Follow,
-) -> Result<Value, Stopped> {
+) -> Result<Indexed, Stopped> {
     let label = format!("{}/rules", project.id);
     let revision = commit.revision().to_owned();
     let read = move || {
@@ -293,9 +316,7 @@ pub async fn indexed<S: Storage + Sync>(
 
     storage.register_types().await?;
     let (_, written) = now();
-    // grows with every run, the service's among them: it counts the same way
-    let generation = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
-    let generation = i64::try_from(generation).map_err(|e| Stopped::Other(e.into()))?;
+    let generation = generation()?;
     let names: Vec<String> = places.iter().map(|(name, _)| name.clone()).collect();
     let of = places.len() + 1;
     let (mut nodes, mut edges) = (0, 0);
@@ -316,7 +337,7 @@ pub async fn indexed<S: Storage + Sync>(
         at: &written,
     };
     keep_findings(storage, findings, &found.graph, &found.registry).await?;
-    Ok(json!({
+    let answer = json!({
         "job": "index",
         "revision": revision,
         "places": names,
@@ -326,7 +347,11 @@ pub async fn indexed<S: Storage + Sync>(
         "blocking": count_blocking(found.findings.iter()),
         "config_errors": found.problems,
         "trace": found.trace,
-    }))
+    });
+    Ok(Indexed {
+        answer,
+        check: found,
+    })
 }
 
 async fn go_on(follow: &dyn Follow, stage: &str, done: usize, of: usize) -> Result<(), Stopped> {

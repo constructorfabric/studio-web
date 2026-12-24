@@ -20,7 +20,6 @@ pub(crate) async fn store() -> Store {
 fn settings(scope: &str) -> Settings {
     Settings {
         source: "shop".into(),
-        clone_path: "/studio-git/v1/workspaces/w/sources/shop".into(),
         branch: "main".into(),
         scope: scope.into(),
         profile: json!({}),
@@ -93,55 +92,6 @@ async fn a_label_and_a_dismissal_of_one_finding_are_both_kept() {
 }
 
 #[tokio::test]
-async fn a_decision_changed_while_it_was_sent_is_sent_again() {
-    let (store, project) = (store().await, Uuid::from_u128(1));
-    store
-        .label(project, &label("one", Answer::Real))
-        .await
-        .unwrap();
-    let read = store.unsent(project).await.unwrap();
-    store
-        .label(project, &label("one", Answer::Not))
-        .await
-        .unwrap();
-    store.sent(project, &read[0]).await.unwrap();
-    let again = store.unsent(project).await.unwrap();
-    assert_eq!(again[0].label.as_ref().unwrap()["verdict"], json!("not"));
-    store.sent(project, &again[0]).await.unwrap();
-    assert_eq!(store.unsent(project).await.unwrap(), []);
-}
-
-#[tokio::test]
-async fn what_the_service_kept_is_taken_over_once() {
-    let (store, project) = (store().await, Uuid::from_u128(1));
-    let mut decided = Decided::default();
-    decided
-        .labels
-        .insert("one".into(), label("one", Answer::Real));
-    decided.dismissed.insert("two".into(), dismissal("two"));
-    let theirs = Settings {
-        rules: vec![json!({"rule": "id.unique", "enabled": false})],
-        ..settings("theirs")
-    };
-    store.adopt(project, &theirs, &decided).await.unwrap();
-    assert_eq!(store.settings(project).await.unwrap(), Some(theirs.clone()));
-    assert_eq!(store.decided(project).await.unwrap(), decided);
-    assert_eq!(store.unsent(project).await.unwrap(), []);
-    // what is here wins
-    store
-        .label(project, &label("one", Answer::Not))
-        .await
-        .unwrap();
-    store
-        .adopt(project, &settings("again"), &decided)
-        .await
-        .unwrap();
-    assert_eq!(store.settings(project).await.unwrap(), Some(theirs));
-    let labels = store.decided(project).await.unwrap().labels;
-    assert_eq!(labels["one"].verdict, Answer::Not);
-}
-
-#[tokio::test]
 async fn a_branch_keeps_its_latest_review() {
     let (store, project) = (store().await, Uuid::from_u128(1));
     let at = |s: i64| OffsetDateTime::from_unix_timestamp(s).unwrap();
@@ -152,4 +102,107 @@ async fn a_branch_keeps_its_latest_review() {
             .unwrap();
     }
     assert_eq!(store.reviews(project).await.unwrap(), [json!(3), json!(2)]);
+}
+
+fn job(name: &str, key: Option<&str>) -> NewRun {
+    NewRun {
+        job: name.into(),
+        params: json!({}),
+        model: "acme/m-1".into(),
+        asked_by: Uuid::nil(),
+        idempotency_key: key.map(str::to_owned),
+    }
+}
+
+#[tokio::test]
+async fn runs_wait_in_line_and_end_once() {
+    let (store, project) = (store().await, Uuid::from_u128(1));
+    let (first, new) = store
+        .add_run(project, job("index", Some("k")))
+        .await
+        .unwrap();
+    assert!(new);
+    let (same, new) = store
+        .add_run(project, job("index", Some("k")))
+        .await
+        .unwrap();
+    assert_eq!((same.id, new), (first.id, false));
+    let (second, _) = store.add_run(project, job("status", None)).await.unwrap();
+    let (_, new) = store.add_run(project, job("status", None)).await.unwrap();
+    assert!(new, "without a key each is a run of its own");
+    let going = store.going(project).await.unwrap();
+    assert_eq!((going[0].id, going[1].id), (first.id, second.id));
+    assert_eq!(store.going(Uuid::from_u128(2)).await.unwrap(), []);
+
+    store.start_run(project, first.id).await.unwrap();
+    let at = json!({"stage": "facts"});
+    let on = store
+        .beat(project, first.id, Some(at.clone()), Some("abc".into()))
+        .await;
+    assert!(on.unwrap());
+    // what is not told stays
+    assert!(store.beat(project, first.id, None, None).await.unwrap());
+    let run = store.run(project, first.id).await.unwrap().unwrap();
+    assert_eq!((run.state.as_str(), run.progress), ("running", Some(at)));
+    assert_eq!(run.revision.as_deref(), Some("abc"));
+
+    store.cancel_run(project, first.id).await.unwrap();
+    assert!(!store.beat(project, first.id, None, None).await.unwrap());
+    let end = |state, result| store.finish_run(project, first.id, state, result, None);
+    end("cancelled", None).await.unwrap();
+    end("succeeded", Some(json!(1))).await.unwrap();
+    let run = store.run(project, first.id).await.unwrap().unwrap();
+    assert_eq!((run.state.as_str(), run.result), ("cancelled", None));
+    let going = store.going(project).await.unwrap();
+    assert_eq!(going[0].id, second.id);
+    let listed = store.runs(project, Some("index"), 10).await.unwrap();
+    assert_eq!(listed.len(), 1);
+}
+
+#[tokio::test]
+async fn a_run_without_a_sign_of_life_was_interrupted() {
+    let (store, project) = (store().await, Uuid::from_u128(1));
+    let (run, _) = store.add_run(project, job("index", None)).await.unwrap();
+    let conn = store.db.conn().unwrap();
+    runs::Entity::update_many()
+        .secure()
+        .scope_with(&AccessScope::for_tenant(project))
+        .col_expr(
+            runs::Column::Beat,
+            Expr::value(OffsetDateTime::now_utc() - SILENT * 2),
+        )
+        .exec(&conn)
+        .await
+        .unwrap();
+    assert_eq!(store.going(project).await.unwrap(), []);
+    let run = store.run(project, run.id).await.unwrap().unwrap();
+    assert_eq!(run.state, "interrupted");
+    assert!(run.error.is_some());
+    assert!(!store.beat(project, run.id, None, None).await.unwrap());
+}
+
+#[tokio::test]
+async fn answers_and_vectors_are_kept_for_their_project() {
+    let (store, project) = (store().await, Uuid::from_u128(1));
+    let another = Uuid::from_u128(2);
+    assert_eq!(store.answer(project, "q").await.unwrap(), None);
+    for said in ["one", "two"] {
+        store.keep_answer(project, "q", said, "m-1").await.unwrap();
+    }
+    let kept = store.answer(project, "q").await.unwrap();
+    assert_eq!(kept, Some(("two".into(), "m-1".into())));
+    assert_eq!(store.answer(another, "q").await.unwrap(), None);
+
+    let made: Vec<(String, Vec<f32>)> = (0_u8..=200)
+        .map(|n| (n.to_string(), vec![f32::from(n), -0.5]))
+        .collect();
+    store.keep_vectors(project, "s", &made).await.unwrap();
+    store.keep_vectors(project, "s", &made[..1]).await.unwrap();
+    let ids = ["7".to_owned(), "none".to_owned()];
+    let found = store.vectors(project, "s", &ids).await.unwrap();
+    assert_eq!(found, HashMap::from([("7".into(), vec![7.0, -0.5])]));
+    assert!(store.vectors(project, "t", &ids).await.unwrap().is_empty());
+    // nothing of it is old yet
+    store.forget(project).await.unwrap();
+    assert!(store.answer(project, "q").await.unwrap().is_some());
 }
