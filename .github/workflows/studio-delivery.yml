@@ -1598,6 +1598,11 @@ jobs:
           sudo apt-get install -yq libguestfs-tools qemu-utils
           # libguestfs boots the host's kernel, which Ubuntu keeps root-only.
           sudo chmod 0644 /boot/vmlinuz-*
+          # libguestfs gives the appliance its network (virt-customize
+          # --install) through passt when passt is installed, and passt exits
+          # at start on the hosted runner. Without it libguestfs falls back to
+          # qemu's own user network.
+          sudo apt-get remove -yq passt || true
           df -h /
       - name: Fetch the pinned base disk
         working-directory: kits/vm-sessions/image
