@@ -10,8 +10,8 @@ owner: studio-team
 
 The design of the gears-matcher service. The decision to build it this way is
 [ADR-0076](../adr/0076-the-gears-matcher-runs-as-a-python-service-beside-the-backend.md). The code is
-[`gears-matcher/`](../../gears-matcher/), and its contract is
-[`matcher-service.openapi.yaml`](../../gears-matcher/schemas/service/matcher-service.openapi.yaml).
+[`kits/gears-matcher/service/`](../../kits/gears-matcher/service/), and its contract is
+[`matcher-service.openapi.yaml`](../../kits/gears-matcher/service/schemas/service/matcher-service.openapi.yaml).
 It sits beside `studio-spec-mapping` ([design](studio-spec-mapping.md)), which matches by words and stays
 the baseline and the fallback. This is a Python service with its own image, not a Rust gear: it is built
 and deployed with studio-web but is not part of the Cargo workspace.
@@ -107,7 +107,7 @@ artifact with its own workflow). Every pull request that touches the component r
 image; a push to `main` of the upstream repository publishes `gears-matcher:sha-<commit>` and `edge`.
 
 The same workflow deploys it on demand ("Run workflow" with `deploy`): a Helm release of its own,
-`gears-matcher`, from `deploy/helm/gears-matcher/`, beside Studio's, so a Studio deployment neither needs nor
+`gears-matcher`, from `kits/gears-matcher/chart/`, beside Studio's, so a Studio deployment neither needs nor
 removes it. A Deployment of one replica (Recreate, because the claim is ReadWriteOnce), a Service, a kept
 PersistentVolumeClaim for the reply cache and the catalogue clone, and a NetworkPolicy that admits only the
 backend. Init containers: `claim-owner` hands the claim to the service's uid (a Cinder claim ignores

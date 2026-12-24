@@ -20,6 +20,7 @@ use k8s_openapi::api::core::v1::{
     ResourceRequirements, SeccompProfile, SecurityContext, Service, ServicePort, ServiceSpec,
     TCPSocketAction, Volume, VolumeMount, VolumeResourceRequirements,
 };
+use k8s_openapi::api::networking::v1::NetworkPolicy;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
@@ -38,6 +39,8 @@ const WS_LABEL: &str = "cf.studio.workspace_id";
 const TENANT_LABEL: &str = "cf.studio.tenant_id";
 const PORT_LABEL: &str = "cf.studio.port";
 const LAUNCH_LABEL: &str = "cf.studio.launch_id";
+/// What the chart's closed session egress policy says of itself (#1224).
+const EGRESS_ANNOTATION: &str = "cf.studio/session-egress";
 const POD_LABEL: &str = "cf.studio.pod";
 const SESSION_READY_PATH: &str = "/__studio_session_ready__";
 const SESSION_TOKEN_ENV: &str = "STUDIO_SESSION_TOKEN";
@@ -234,6 +237,9 @@ impl KubernetesDriver {
     fn claims(&self) -> Api<PersistentVolumeClaim> {
         Api::namespaced(self.client.clone(), &self.namespace)
     }
+    fn network_policies(&self) -> Api<NetworkPolicy> {
+        Api::namespaced(self.client.clone(), &self.namespace)
+    }
 
     /// Create the workspace's claim, or accept the one already there — the
     /// second case is the whole point, so a 409 is success.
@@ -364,6 +370,43 @@ impl SessionDriver for KubernetesDriver {
     /// No-op: image freshness is the kubelet's job.
     async fn refresh_image(&self) -> anyhow::Result<()> {
         Ok(())
+    }
+
+    /// The configured policy, read now: it must exist and close session
+    /// egress ([`closes_session_egress`]). Anything else, a read error
+    /// included, is `false`, so the launch is refused rather than let out.
+    async fn egress_closed(&self) -> bool {
+        let Some(name) = self
+            .cfg
+            .k8s_session_egress_policy
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        else {
+            return false;
+        };
+        match self.network_policies().get(name).await {
+            Ok(policy) => {
+                let closed = closes_session_egress(&policy);
+                if !closed {
+                    tracing::warn!(
+                        policy = name,
+                        "studio-session: the session egress policy does not close egress; \
+                         launches are refused where the edition guarantees it"
+                    );
+                }
+                closed
+            }
+            Err(e) => {
+                tracing::warn!(
+                    policy = name,
+                    error = %e,
+                    "studio-session: cannot read the session egress policy; launches are \
+                     refused where the edition guarantees closed egress"
+                );
+                false
+            }
+        }
     }
 
     async fn launch(&self, spec: &LaunchSpec) -> anyhow::Result<LaunchedSession> {
@@ -906,12 +949,110 @@ fn classify_create(e: kube::Error) -> CreateRefusal {
     }
 }
 
+/// Whether `policy` is the chart's closed session egress policy: it says so
+/// (`cf.studio/session-egress: closed`), selects session Pods, and limits both
+/// their egress and their ingress, with no rule that lets egress go anywhere
+/// (an empty `to`, or `0.0.0.0/0` / `::/0`).
+fn closes_session_egress(policy: &NetworkPolicy) -> bool {
+    let says_closed = policy
+        .metadata
+        .annotations
+        .as_ref()
+        .and_then(|a| a.get(EGRESS_ANNOTATION))
+        .is_some_and(|v| v == "closed");
+    let Some(spec) = policy.spec.as_ref() else {
+        return false;
+    };
+    let selects_sessions = spec
+        .pod_selector
+        .as_ref()
+        .and_then(|s| s.match_labels.as_ref())
+        .and_then(|l| l.get(SESSION_LABEL))
+        .is_some_and(|v| v == "1");
+    let types = spec.policy_types.as_deref().unwrap_or_default();
+    let limits_both = ["Egress", "Ingress"]
+        .iter()
+        .all(|t| types.iter().any(|have| have == t));
+    let opens_anywhere = spec
+        .egress
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .any(|rule| {
+            let to = rule.to.as_deref().unwrap_or_default();
+            to.is_empty()
+                || to.iter().any(|peer| {
+                    peer.ip_block
+                        .as_ref()
+                        .is_some_and(|b| b.cidr == "0.0.0.0/0" || b.cidr == "::/0")
+                })
+        });
+    says_closed && selects_sessions && limits_both && !opens_anywhere
+}
+
 #[cfg(test)]
 mod tests {
+
+    fn egress_policy(policy: serde_json::Value) -> NetworkPolicy {
+        serde_json::from_value(policy).expect("a NetworkPolicy")
+    }
+
+    fn closed_policy() -> serde_json::Value {
+        serde_json::json!({
+            "metadata": { "name": "studio-session-egress",
+                          "annotations": { "cf.studio/session-egress": "closed" } },
+            "spec": {
+                "podSelector": { "matchLabels": { "cf.studio.session": "1" } },
+                "policyTypes": ["Egress", "Ingress"],
+                "egress": [
+                    { "to": [{ "namespaceSelector": { "matchLabels":
+                        { "kubernetes.io/metadata.name": "kube-system" } } }],
+                      "ports": [{ "port": 53, "protocol": "UDP" }] },
+                    { "to": [{ "ipBlock": { "cidr": "10.0.0.5/32" } }],
+                      "ports": [{ "port": 443, "protocol": "TCP" }] }
+                ],
+                "ingress": [{ "from": [{ "podSelector": { "matchLabels":
+                    { "app.kubernetes.io/component": "backend" } } }] }]
+            }
+        })
+    }
+
+    #[test]
+    fn the_charts_closed_policy_closes_session_egress() {
+        assert!(closes_session_egress(&egress_policy(closed_policy())));
+    }
+
+    #[test]
+    fn a_policy_that_lets_egress_out_or_does_not_say_closed_does_not() {
+        let mut open = closed_policy();
+        open["spec"]["egress"][1]["to"][0]["ipBlock"]["cidr"] = "0.0.0.0/0".into();
+        assert!(!closes_session_egress(&egress_policy(open)));
+
+        let mut anywhere = closed_policy();
+        anywhere["spec"]["egress"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("to");
+        assert!(!closes_session_egress(&egress_policy(anywhere)));
+
+        let mut unsaid = closed_policy();
+        unsaid["metadata"]["annotations"]["cf.studio/session-egress"] = "open".into();
+        assert!(!closes_session_egress(&egress_policy(unsaid)));
+
+        let mut egress_only = closed_policy();
+        egress_only["spec"]["policyTypes"] = serde_json::json!(["Egress"]);
+        assert!(!closes_session_egress(&egress_policy(egress_only)));
+
+        let mut other_pods = closed_policy();
+        other_pods["spec"]["podSelector"] = serde_json::json!({ "matchLabels": { "app": "x" } });
+        assert!(!closes_session_egress(&egress_policy(other_pods)));
+    }
+
     use super::{
-        CreateRefusal, LaunchStage, SESSION_GRACE_SECONDS, STUCK_UNREADY_SECS, SessionAddress,
-        StudioSessionConfig, classify_create, pod_is_live, pod_is_terminating, pod_launch_stage,
-        pod_phase_is_live, session_address, workspace_claim, workspace_claim_name,
+        CreateRefusal, LaunchStage, NetworkPolicy, SESSION_GRACE_SECONDS, STUCK_UNREADY_SECS,
+        SessionAddress, StudioSessionConfig, classify_create, closes_session_egress, pod_is_live,
+        pod_is_terminating, pod_launch_stage, pod_phase_is_live, session_address, workspace_claim,
+        workspace_claim_name,
     };
     use k8s_openapi::api::core::v1::{
         ContainerState, ContainerStateRunning, ContainerStateWaiting, ContainerStatus, Pod,

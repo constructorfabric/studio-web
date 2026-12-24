@@ -81,6 +81,10 @@ pub enum ConnectorCategory {
     /// service's address and secret. Nothing to browse; only the server uses
     /// it.
     Service,
+    /// A security information and event management system an organization's
+    /// audit is sent to (ADR-0092 D13): its receiver's address and token.
+    /// Nothing is read back; only the server uses it.
+    Siem,
 }
 
 impl ConnectorCategory {
@@ -96,6 +100,7 @@ impl ConnectorCategory {
             Self::Gears => "Read token",
             Self::Compute => "Signed in",
             Self::Service => "Shared secret",
+            Self::Siem => "Token",
         }
     }
 
@@ -109,6 +114,7 @@ impl ConnectorCategory {
             Self::Gears => "gears",
             Self::Compute => "compute",
             Self::Service => "service",
+            Self::Siem => "siem",
         }
     }
 }
@@ -329,9 +335,10 @@ pub fn default_holder(category: ConnectorCategory, signs_in: bool) -> Holder {
         return Holder::Personal;
     }
     match category {
-        ConnectorCategory::Cluster | ConnectorCategory::Registry | ConnectorCategory::Service => {
-            Holder::Organization
-        }
+        ConnectorCategory::Cluster
+        | ConnectorCategory::Registry
+        | ConnectorCategory::Service
+        | ConnectorCategory::Siem => Holder::Organization,
         _ => Holder::Any,
     }
 }
@@ -474,6 +481,15 @@ pub trait ProviderDriver: Send + Sync + 'static {
     /// Human label for the provider picker.
     fn display_name(&self) -> &'static str;
 
+    /// The provider's mark beside its name, as one SVG document
+    /// (`<svg xmlns=… viewBox=…>…</svg>`, drawn in `currentColor`): the kit
+    /// keeps its provider's brand art (ADR-0079), the core draws it as an
+    /// image, never as markup. `None`: a client's own glyph, or its generic
+    /// one.
+    fn icon(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Default installation root, offered as a placeholder in the UI. Empty
     /// when there is none: a connection then has to name its address.
     fn default_base_url(&self) -> &'static str;
@@ -495,6 +511,15 @@ pub trait ProviderDriver: Send + Sync + 'static {
     /// Placeholder hinting at the credential's shape (`sk-ant-…`).
     fn credential_hint(&self) -> &'static str {
         ""
+    }
+
+    /// Whether a connection may be stored and tested without a credential:
+    /// a receiver the driver reaches by its address alone (a syslog receiver
+    /// over TLS). Every other kind needs one. A driver that answers `true`
+    /// leaves the credential out of its [`form_fields`](Self::form_fields)
+    /// or marks it not required.
+    fn token_optional(&self) -> bool {
+        false
     }
 
     /// The connection's options as they are stored, from what was given,

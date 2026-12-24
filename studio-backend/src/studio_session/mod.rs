@@ -1,6 +1,6 @@
 //! studio-session — Studio's first own gear.
 //!
-//! Launches, tracks and reaps per-workspace Theia IDE sessions (theia/ image).
+//! Launches, tracks and reaps per-workspace Theia IDE sessions (kits/ide/theia/ image).
 //! The runtime lives behind a [`driver::SessionDriver`]: [`docker::DockerDriver`]
 //! runs containers on the local daemon (the MVP), the Kubernetes driver runs
 //! Pods behind the backend's proxy — same REST contract either way. See

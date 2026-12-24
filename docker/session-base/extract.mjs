@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // The session's IDE-neutral parts, taken from the one place they are written.
 //
-// The Theia image is built from `theia/` alone, so its entrypoint is where the
+// The Theia image is built from `kits/ide/theia/` alone, so its entrypoint is where the
 // splash, the gate, the git configuration and the checkout live
-// (`theia/docker/entrypoint.sh`). This copies each of them out at build time
+// (`kits/ide/theia/docker/entrypoint.sh`). This copies each of them out at build time
 // into the session-base layer (ADR-0080 §3), so a second IDE's image runs the
 // same code rather than a copy that drifts:
 //

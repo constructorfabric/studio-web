@@ -1,0 +1,32 @@
+{
+  "name": "studio-agent-credentials",
+  "private": true,
+  "keywords": [
+    "theia-extension"
+  ],
+  "version": "0.0.0",
+  "description": "Theia's Claude Code and Codex agents on each window's person (ADR-0030). Studio images only: the Glasshouse IDE leaves it out with the two agents (ADR-0094 D11).",
+  "files": [
+    "lib",
+    "src"
+  ],
+  "dependencies": {
+    "@theia/ai-claude-code": "1.75.0",
+    "@theia/ai-codex": "1.75.0",
+    "@theia/core": "1.75.0",
+    "studio": "0.0.0"
+  },
+  "devDependencies": {
+    "rimraf": "^5.0.0",
+    "typescript": "~5.4.5"
+  },
+  "scripts": {
+    "clean": "rimraf lib",
+    "build": "tsc"
+  },
+  "theiaExtensions": [
+    {
+      "frontend": "lib/browser/agent-credentials-frontend-module"
+    }
+  ]
+}

@@ -188,6 +188,7 @@ event-subject	review_request
 event-subject	task_run
 event-subject	tenant
 event-subject	workspace
+request	PATCH /studio-audit/v1/exports/{}	enabled	bool	required
 request	PATCH /studio-connector/v1/connections/{}	base_url	String	optional
 request	PATCH /studio-connector/v1/connections/{}	label	String	optional
 request	PATCH /studio-connector/v1/connections/{}	options	BTreeMap<String,String>	optional
@@ -294,6 +295,9 @@ request	POST /studio-artifact-ingest/v1/sync	repo_full_path	String	required
 request	POST /studio-artifact-ingest/v1/sync	secret_ref	String	required
 request	POST /studio-artifact-ingest/v1/sync	since	String	optional
 request	POST /studio-artifact-ingest/v1/sync	workspace_id	String	optional
+request	POST /studio-audit/v1/alerts/{}/resolve	note	String	optional
+request	POST /studio-audit/v1/exports	connection_id	Uuid	required
+request	POST /studio-audit/v1/exports	from	String	optional
 request	POST /studio-components-catalog/v1/components/{}/profile	profile	Value	required
 request	POST /studio-components-catalog/v1/platform/publication-requests/{}/decisions	action	String	required
 request	POST /studio-components-catalog/v1/platform/publication-requests/{}/decisions	capabilities	Vec<String>	optional
@@ -427,6 +431,7 @@ request	POST /studio-connector/v1/oauth/start	provider	String	required
 request	POST /studio-connector/v1/oauth/start	redirect_uri	String	optional
 request	POST /studio-connector/v1/oauth/start	scope	String	optional
 request	POST /studio-connector/v1/probe	base_url	String	optional
+request	POST /studio-connector/v1/probe	options	BTreeMap<String,String>	optional
 request	POST /studio-connector/v1/probe	provider	String	required
 request	POST /studio-connector/v1/probe	token	String	optional
 request	POST /studio-connector/v1/pull-requests/comment	agents_may_merge	bool	optional
@@ -1214,6 +1219,7 @@ request	POST /studio-theia/v1/agent-refusals	rule	String	required
 request	POST /studio-theia/v1/agent-refusals	target	String	required
 request	POST /studio-theia/v1/agent-refusals	tool	String	required
 request	POST /studio-theia/v1/agent-refusals	workspace_id	Uuid	required
+request	POST /studio-theia/v1/agent-runs	agent	String	optional
 request	POST /studio-theia/v1/agent-runs	prompt	String	required
 request	POST /studio-theia/v1/agent-runs	sandbox	String	optional
 request	POST /studio-theia/v1/agent-runs	thread_id	String	optional
@@ -1293,6 +1299,7 @@ request	POST /studio-vendor-code/v1/snapshots	target	{}	required
 request	POST /studio-vendor-code/v1/snapshots	target.connection_id	Uuid	required
 request	POST /studio-vendor-code/v1/snapshots	target.repository	String	required
 request	POST /studio-vendor-code/v1/snapshots	target.tenant	Uuid	optional
+request	PUT /studio-audit/v1/alert-rules	rules	Vec<Rule>	required
 request	PUT /studio-components-catalog/v1/field-schemas/{}	schema	Value	required
 request	PUT /studio-components-catalog/v1/platform/curators	items	Vec<{}>	required
 request	PUT /studio-components-catalog/v1/platform/curators	items.id	String	required
@@ -1669,6 +1676,14 @@ request	PUT /studio-spec-graph/v1/project	branch	String	optional
 request	PUT /studio-spec-graph/v1/project	scope	String	optional
 request	PUT /studio-spec-graph/v1/project	source	String	optional
 request	PUT /studio-spec-graph/v1/rules	rules	Value	required
+request	PUT /studio-theia/v1/boundary-policy	narrowing	{}	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.enabled	bool	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.locked	bool	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.protected_paths	Vec<String>	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.shell_allow	Vec<String>	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
+request	PUT /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
+request	PUT /studio-theia/v1/boundary-policy	organization_id	Uuid	optional
 request	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	required
 request	PUT /studio-usage/v1/budgets	budgets.monthly	f64	required
 request	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -2008,6 +2023,58 @@ response	GET /studio-assembly/v1/versions	upstreams	Vec<{}>	always
 response	GET /studio-assembly/v1/versions	upstreams.commit	String	optional
 response	GET /studio-assembly/v1/versions	upstreams.name	String	always
 response	GET /studio-assembly/v1/versions	upstreams.version	String	optional
+response	GET /studio-audit/v1/alert-rules	customized	bool	always
+response	GET /studio-audit/v1/alert-rules	rules	Vec<Rule>	always
+response	GET /studio-audit/v1/alerts	items	Vec<{}>	always
+response	GET /studio-audit/v1/alerts	items.at	String	always
+response	GET /studio-audit/v1/alerts	items.events	Vec<{}>	always
+response	GET /studio-audit/v1/alerts	items.events.id	String	always
+response	GET /studio-audit/v1/alerts	items.events.seq	i64	always
+response	GET /studio-audit/v1/alerts	items.first_seq	i64	always
+response	GET /studio-audit/v1/alerts	items.id	String	always
+response	GET /studio-audit/v1/alerts	items.key	String	always
+response	GET /studio-audit/v1/alerts	items.last_seq	i64	always
+response	GET /studio-audit/v1/alerts	items.note	String	optional
+response	GET /studio-audit/v1/alerts	items.resolved_at	String	optional
+response	GET /studio-audit/v1/alerts	items.resolved_by	String	optional
+response	GET /studio-audit/v1/alerts	items.rule	String	always
+response	GET /studio-audit/v1/alerts	items.state	String	always
+response	GET /studio-audit/v1/alerts	items.summary	String	always
+response	GET /studio-audit/v1/alerts	total	u32	always
+response	GET /studio-audit/v1/export	items	Vec<{}>	always
+response	GET /studio-audit/v1/export	items.hash	String	always
+response	GET /studio-audit/v1/export	items.record	Value	always
+response	GET /studio-audit/v1/export	items.seq	i64	always
+response	GET /studio-audit/v1/export	total	u32	always
+response	GET /studio-audit/v1/exports	items	Vec<{}>	always
+response	GET /studio-audit/v1/exports	items.connection_id	String	always
+response	GET /studio-audit/v1/exports	items.created_at	String	always
+response	GET /studio-audit/v1/exports	items.created_by	String	always
+response	GET /studio-audit/v1/exports	items.dead_letters	i64	always
+response	GET /studio-audit/v1/exports	items.delivered_total	i64	always
+response	GET /studio-audit/v1/exports	items.enabled	bool	always
+response	GET /studio-audit/v1/exports	items.failures	i32	always
+response	GET /studio-audit/v1/exports	items.head	i64	always
+response	GET /studio-audit/v1/exports	items.id	String	always
+response	GET /studio-audit/v1/exports	items.lag	i64	always
+response	GET /studio-audit/v1/exports	items.last_attempt_at	String	optional
+response	GET /studio-audit/v1/exports	items.last_delivered_at	String	optional
+response	GET /studio-audit/v1/exports	items.last_error	String	optional
+response	GET /studio-audit/v1/exports	items.next_attempt_at	String	always
+response	GET /studio-audit/v1/exports	items.position	i64	always
+response	GET /studio-audit/v1/exports	items.recent_dead_letters	Vec<{}>	always
+response	GET /studio-audit/v1/exports	items.recent_dead_letters.at	String	always
+response	GET /studio-audit/v1/exports	items.recent_dead_letters.error	String	always
+response	GET /studio-audit/v1/exports	items.recent_dead_letters.event_id	String	always
+response	GET /studio-audit/v1/exports	items.recent_dead_letters.seq	i64	always
+response	GET /studio-audit/v1/exports	total	u32	always
+response	GET /studio-audit/v1/inbox/alerts	items	Vec<{}>	always
+response	GET /studio-audit/v1/inbox/alerts	items.at	String	always
+response	GET /studio-audit/v1/inbox/alerts	items.id	String	always
+response	GET /studio-audit/v1/inbox/alerts	items.key	String	always
+response	GET /studio-audit/v1/inbox/alerts	items.rule	String	always
+response	GET /studio-audit/v1/inbox/alerts	items.title	String	always
+response	GET /studio-audit/v1/inbox/alerts	total	u32	always
 response	GET /studio-audit/v1/status	buffer_capacity	u64	always
 response	GET /studio-audit/v1/status	buffered	u64	always
 response	GET /studio-audit/v1/status	dropped_total	u64	always
@@ -2784,6 +2851,7 @@ response	GET /studio-connector/v1/providers	items.fields.required	bool	always
 response	GET /studio-connector/v1/providers	items.fixed_target	bool	always
 response	GET /studio-connector/v1/providers	items.holder	String	always
 response	GET /studio-connector/v1/providers	items.holder_fixed	bool	always
+response	GET /studio-connector/v1/providers	items.icon	String	optional
 response	GET /studio-connector/v1/providers	items.instance_id	String	always
 response	GET /studio-connector/v1/providers	items.pasted_key	bool	always
 response	GET /studio-connector/v1/providers	items.provider	String	always
@@ -7563,6 +7631,7 @@ response	GET /studio-tasks/v1/runs/{}	task_type	String	always
 response	GET /studio-tasks/v1/runs/{}	tenant_id	Uuid	always
 response	GET /studio-tasks/v1/runs/{}	updated_at	String	always
 response	GET /studio-tasks/v1/task-types	items	Vec<String>	always
+response	GET /studio-theia/v1/agent-runs/{}	agent	String	optional
 response	GET /studio-theia/v1/agent-runs/{}	answer	String	optional
 response	GET /studio-theia/v1/agent-runs/{}	error	String	optional
 response	GET /studio-theia/v1/agent-runs/{}	finished_at	String	optional
@@ -7573,6 +7642,29 @@ response	GET /studio-theia/v1/agent-runs/{}	steps	Vec<{}>	always
 response	GET /studio-theia/v1/agent-runs/{}	steps.kind	String	always
 response	GET /studio-theia/v1/agent-runs/{}	steps.summary	String	always
 response	GET /studio-theia/v1/agent-runs/{}	thread_id	String	optional
+response	GET /studio-theia/v1/agent-runs/{}	withheld	u32	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling	{}	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.enabled	bool	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.locked	bool	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.protected_paths	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.shell_allow	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.terminal	bool	optional
+response	GET /studio-theia/v1/boundary-policy	ceiling.text_files	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	effective	{}	optional
+response	GET /studio-theia/v1/boundary-policy	effective.enabled	bool	optional
+response	GET /studio-theia/v1/boundary-policy	effective.locked	bool	optional
+response	GET /studio-theia/v1/boundary-policy	effective.protected_paths	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	effective.shell_allow	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	effective.terminal	bool	optional
+response	GET /studio-theia/v1/boundary-policy	effective.text_files	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing	{}	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.enabled	bool	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.locked	bool	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.protected_paths	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.shell_allow	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
+response	GET /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
+response	GET /studio-theia/v1/boundary-policy	organization_id	Uuid	always
 response	GET /studio-usage/v1/budget-status	currency	String	always
 response	GET /studio-usage/v1/budget-status	from	String	always
 response	GET /studio-usage/v1/budget-status	include_personal	bool	always
@@ -8114,6 +8206,26 @@ response	GET /studio-vendor-code/v1/snapshots	items.target_connection_id	String	
 response	GET /studio-vendor-code/v1/snapshots	items.target_repository	String	always
 response	GET /studio-vendor-code/v1/snapshots	items.target_tenant	String	always
 response	GET /studio-vendor-code/v1/snapshots	total	u32	always
+response	PATCH /studio-audit/v1/exports/{}	connection_id	String	always
+response	PATCH /studio-audit/v1/exports/{}	created_at	String	always
+response	PATCH /studio-audit/v1/exports/{}	created_by	String	always
+response	PATCH /studio-audit/v1/exports/{}	dead_letters	i64	always
+response	PATCH /studio-audit/v1/exports/{}	delivered_total	i64	always
+response	PATCH /studio-audit/v1/exports/{}	enabled	bool	always
+response	PATCH /studio-audit/v1/exports/{}	failures	i32	always
+response	PATCH /studio-audit/v1/exports/{}	head	i64	always
+response	PATCH /studio-audit/v1/exports/{}	id	String	always
+response	PATCH /studio-audit/v1/exports/{}	lag	i64	always
+response	PATCH /studio-audit/v1/exports/{}	last_attempt_at	String	optional
+response	PATCH /studio-audit/v1/exports/{}	last_delivered_at	String	optional
+response	PATCH /studio-audit/v1/exports/{}	last_error	String	optional
+response	PATCH /studio-audit/v1/exports/{}	next_attempt_at	String	always
+response	PATCH /studio-audit/v1/exports/{}	position	i64	always
+response	PATCH /studio-audit/v1/exports/{}	recent_dead_letters	Vec<{}>	always
+response	PATCH /studio-audit/v1/exports/{}	recent_dead_letters.at	String	always
+response	PATCH /studio-audit/v1/exports/{}	recent_dead_letters.error	String	always
+response	PATCH /studio-audit/v1/exports/{}	recent_dead_letters.event_id	String	always
+response	PATCH /studio-audit/v1/exports/{}	recent_dead_letters.seq	i64	always
 response	PATCH /studio-connector/v1/connections/{}	account	String	always
 response	PATCH /studio-connector/v1/connections/{}	avatar_url	String	optional
 response	PATCH /studio-connector/v1/connections/{}	checks	Vec<{}>	always
@@ -8228,6 +8340,40 @@ response	POST /studio-artifact-ingest/v1/sources/detach	run_id	String	always
 response	POST /studio-artifact-ingest/v1/sources/detach	status	String	always
 response	POST /studio-artifact-ingest/v1/sync	run_id	String	always
 response	POST /studio-artifact-ingest/v1/sync	status	String	always
+response	POST /studio-audit/v1/alerts/{}/resolve	at	String	always
+response	POST /studio-audit/v1/alerts/{}/resolve	events	Vec<{}>	always
+response	POST /studio-audit/v1/alerts/{}/resolve	events.id	String	always
+response	POST /studio-audit/v1/alerts/{}/resolve	events.seq	i64	always
+response	POST /studio-audit/v1/alerts/{}/resolve	first_seq	i64	always
+response	POST /studio-audit/v1/alerts/{}/resolve	id	String	always
+response	POST /studio-audit/v1/alerts/{}/resolve	key	String	always
+response	POST /studio-audit/v1/alerts/{}/resolve	last_seq	i64	always
+response	POST /studio-audit/v1/alerts/{}/resolve	note	String	optional
+response	POST /studio-audit/v1/alerts/{}/resolve	resolved_at	String	optional
+response	POST /studio-audit/v1/alerts/{}/resolve	resolved_by	String	optional
+response	POST /studio-audit/v1/alerts/{}/resolve	rule	String	always
+response	POST /studio-audit/v1/alerts/{}/resolve	state	String	always
+response	POST /studio-audit/v1/alerts/{}/resolve	summary	String	always
+response	POST /studio-audit/v1/exports	connection_id	String	always
+response	POST /studio-audit/v1/exports	created_at	String	always
+response	POST /studio-audit/v1/exports	created_by	String	always
+response	POST /studio-audit/v1/exports	dead_letters	i64	always
+response	POST /studio-audit/v1/exports	delivered_total	i64	always
+response	POST /studio-audit/v1/exports	enabled	bool	always
+response	POST /studio-audit/v1/exports	failures	i32	always
+response	POST /studio-audit/v1/exports	head	i64	always
+response	POST /studio-audit/v1/exports	id	String	always
+response	POST /studio-audit/v1/exports	lag	i64	always
+response	POST /studio-audit/v1/exports	last_attempt_at	String	optional
+response	POST /studio-audit/v1/exports	last_delivered_at	String	optional
+response	POST /studio-audit/v1/exports	last_error	String	optional
+response	POST /studio-audit/v1/exports	next_attempt_at	String	always
+response	POST /studio-audit/v1/exports	position	i64	always
+response	POST /studio-audit/v1/exports	recent_dead_letters	Vec<{}>	always
+response	POST /studio-audit/v1/exports	recent_dead_letters.at	String	always
+response	POST /studio-audit/v1/exports	recent_dead_letters.error	String	always
+response	POST /studio-audit/v1/exports	recent_dead_letters.event_id	String	always
+response	POST /studio-audit/v1/exports	recent_dead_letters.seq	i64	always
 response	POST /studio-components-catalog/v1/components/{}/profile	instance_id	String	always
 response	POST /studio-components-catalog/v1/components/{}/profile	type_id	String	always
 response	POST /studio-components-catalog/v1/components/{}/profile	value	Value	always
@@ -10986,6 +11132,7 @@ response	POST /studio-tasks/v1/runs/{}/retry	summary	String	optional
 response	POST /studio-tasks/v1/runs/{}/retry	task_type	String	always
 response	POST /studio-tasks/v1/runs/{}/retry	tenant_id	Uuid	always
 response	POST /studio-tasks/v1/runs/{}/retry	updated_at	String	always
+response	POST /studio-theia/v1/agent-runs	agent	String	optional
 response	POST /studio-theia/v1/agent-runs	answer	String	optional
 response	POST /studio-theia/v1/agent-runs	error	String	optional
 response	POST /studio-theia/v1/agent-runs	finished_at	String	optional
@@ -10996,6 +11143,7 @@ response	POST /studio-theia/v1/agent-runs	steps	Vec<{}>	always
 response	POST /studio-theia/v1/agent-runs	steps.kind	String	always
 response	POST /studio-theia/v1/agent-runs	steps.summary	String	always
 response	POST /studio-theia/v1/agent-runs	thread_id	String	optional
+response	POST /studio-theia/v1/agent-runs	withheld	u32	optional
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command_id	Uuid	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	desktop_session_id	Uuid	always
@@ -11412,6 +11560,8 @@ response	POST /studio-vendor-code/v1/shares/{}/versions	parts.target_repository	
 response	POST /studio-vendor-code/v1/shares/{}/versions	state	String	always
 response	POST /studio-vendor-code/v1/snapshots	run_id	String	always
 response	POST /studio-vendor-code/v1/snapshots	status	String	always
+response	PUT /studio-audit/v1/alert-rules	customized	bool	always
+response	PUT /studio-audit/v1/alert-rules	rules	Vec<Rule>	always
 response	PUT /studio-components-catalog/v1/field-schemas/{}	instance_id	String	always
 response	PUT /studio-components-catalog/v1/field-schemas/{}	type_id	String	always
 response	PUT /studio-components-catalog/v1/field-schemas/{}	value	Value	always
@@ -12392,6 +12542,28 @@ response	PUT /studio-spec-graph/v1/project	registered	bool	always
 response	PUT /studio-spec-graph/v1/project	repository	String	optional
 response	PUT /studio-spec-graph/v1/project	service	Value	always
 response	PUT /studio-spec-graph/v1/rules	answer	Value	always
+response	PUT /studio-theia/v1/boundary-policy	ceiling	{}	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.enabled	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.locked	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.protected_paths	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.shell_allow	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.terminal	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	ceiling.text_files	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	effective	{}	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.enabled	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.locked	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.protected_paths	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.shell_allow	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.terminal	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	effective.text_files	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing	{}	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.enabled	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.locked	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.protected_paths	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.shell_allow	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
+response	PUT /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
+response	PUT /studio-theia/v1/boundary-policy	organization_id	Uuid	always
 response	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	always
 response	PUT /studio-usage/v1/budgets	budgets.monthly	f64	always
 response	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -12615,6 +12787,7 @@ response	PUT /studio-vendor-code/v1/shares/{}/parts	workspace.created	bool	optio
 response	PUT /studio-vendor-code/v1/shares/{}/parts	workspace.found_by	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	workspace.id	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	workspace.name	String	optional
+route	DELETE /studio-audit/v1/exports/{}
 route	DELETE /studio-components-catalog/v1/field-schemas/{}
 route	DELETE /studio-components-catalog/v1/registry/gear-repository
 route	DELETE /studio-connector/v1/connections/{}
@@ -12676,6 +12849,11 @@ route	GET /studio-artifact-ingest/v1/sources/clone-status
 route	GET /studio-artifact-ingest/v1/sources/languages
 route	GET /studio-assembly/v1/manifest
 route	GET /studio-assembly/v1/versions
+route	GET /studio-audit/v1/alert-rules
+route	GET /studio-audit/v1/alerts
+route	GET /studio-audit/v1/export
+route	GET /studio-audit/v1/exports
+route	GET /studio-audit/v1/inbox/alerts
 route	GET /studio-audit/v1/status
 route	GET /studio-components-catalog/v1/activity
 route	GET /studio-components-catalog/v1/component-history
@@ -12960,6 +13138,7 @@ route	GET /studio-tasks/v1/runs
 route	GET /studio-tasks/v1/runs/{}
 route	GET /studio-tasks/v1/task-types
 route	GET /studio-theia/v1/agent-runs/{}
+route	GET /studio-theia/v1/boundary-policy
 route	GET /studio-theia/v1/workspaces/{}/operations
 route	GET /studio-theia/v1/workspaces/{}/repositories
 route	GET /studio-theia/v1/workspaces/{}/session
@@ -13002,6 +13181,7 @@ route	GET /studio-vendor-code/v1/shares/{}/versions
 route	GET /studio-vendor-code/v1/shares/{}/workspace
 route	GET /studio-vendor-code/v1/snapshots
 route	GET <dynamic@src/studio_session/rest.rs>
+route	PATCH /studio-audit/v1/exports/{}
 route	PATCH /studio-connector/v1/connections/{}
 route	PATCH /studio-documents/v1/delivery-scopes/{}
 route	PATCH /studio-documents/v1/delivery-scopes/{}/limits/{}
@@ -13016,6 +13196,8 @@ route	POST /studio-artifact-ingest/v1/reconcile
 route	POST /studio-artifact-ingest/v1/search
 route	POST /studio-artifact-ingest/v1/sources/detach
 route	POST /studio-artifact-ingest/v1/sync
+route	POST /studio-audit/v1/alerts/{}/resolve
+route	POST /studio-audit/v1/exports
 route	POST /studio-components-catalog/v1/components/{}/profile
 route	POST /studio-components-catalog/v1/gearbox/corpus/git-upload-pack
 route	POST /studio-components-catalog/v1/platform/publication-requests/{}/decisions
@@ -13230,6 +13412,7 @@ route	POST /studio-vendor-code/v1/shares/{}/versions
 route	POST /studio-vendor-code/v1/snapshots
 route	POST <dynamic@../kits/ide/backend/src/rest.rs>
 route	POST <dynamic@src/studio_session/rest.rs>
+route	PUT /studio-audit/v1/alert-rules
 route	PUT /studio-components-catalog/v1/field-schemas/{}
 route	PUT /studio-components-catalog/v1/platform/curators
 route	PUT /studio-components-catalog/v1/platform/pins
@@ -13296,6 +13479,7 @@ route	PUT /studio-spec-graph/v1/findings/{}/label
 route	PUT /studio-spec-graph/v1/profile
 route	PUT /studio-spec-graph/v1/project
 route	PUT /studio-spec-graph/v1/rules
+route	PUT /studio-theia/v1/boundary-policy
 route	PUT /studio-usage/v1/budgets
 route	PUT /studio-usage/v1/prices
 route	PUT /studio-user/v1/capacity/allocations

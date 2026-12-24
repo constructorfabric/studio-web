@@ -2,7 +2,7 @@
 //!
 //! Studio's IDE writes comment threads beside the document they are anchored
 //! to, as append-only per-author logs that are committed with the branch
-//! (`theia/product-ext/src/browser/comment-log.js`):
+//! (`kits/ide/theia/product-ext/src/browser/comment-log.js`):
 //!
 //! ```text
 //! .studio/comments/docs/prd.md/oidc-sub-1.jsonl   one party's ops

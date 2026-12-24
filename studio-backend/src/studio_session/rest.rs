@@ -222,7 +222,7 @@ pub struct SessionIdeDto {
     pub id: String,
     /// What a person calls it.
     pub label: String,
-    /// What it can be asked to do (`ide-bridge/protocol.json`,
+    /// What it can be asked to do (`kits/ide/bridge/protocol.json`,
     /// `capabilities`): a portal does not offer what is not listed.
     pub capabilities: Vec<String>,
 }
@@ -501,6 +501,17 @@ async fn create_session(
                         "Choose an available session size".to_owned(),
                         "SESSION_SIZE_UNAVAILABLE",
                     )
+                    .create();
+            }
+            // Closed session egress guaranteed and not in place (#1224): the
+            // installation's fault, which clears when its operator applies
+            // the policy; 503 with what to fix, never a session let out.
+            if e.is::<super::service::EgressNotClosed>() {
+                return CanonicalError::service_unavailable()
+                    .with_detail(format!(
+                        "IDE sessions are off: {e}. The operator applies the session egress \
+                         policy (Helm backend.sessions.networkPolicy.mode: closed)."
+                    ))
                     .create();
             }
             // The organization's limits (ADR-0085): reached, or unreadable.

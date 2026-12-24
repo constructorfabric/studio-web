@@ -149,7 +149,7 @@ its install and uninstall reconcile it as any claiming kit's do.
 
 A kit's `assembly_strategy` may declare `service: {contract: "gears-matcher/v1"}`:
 a plug-in service runs the strategy, with no code of it inside Studio. The contract
-is the gears-matcher's API (`gears-matcher/schemas/service/matcher-service.openapi.yaml`:
+is the gears-matcher's API (`kits/gears-matcher/service/schemas/service/matcher-service.openapi.yaml`:
 `GET /v1/info`, `POST /v1/runs` with an `Idempotency-Key`, `GET /v1/runs/{id}`,
 `GET /v1/runs/{id}/report`, `POST /v1/runs/{id}/cancel`, a bearer).
 

@@ -56,12 +56,12 @@ keyword result when it is not available. A run is unlike the backend's other wor
 
 Option 3.
 
-1. **Where it lives.** `gears-matcher/`, a top-level folder beside `studio-backend/`, holds the service: its
+1. **Where it lives.** `gears-matcher/`, a top-level folder beside `studio-backend/` (since wave 3b `kits/gears-matcher/service/`), holds the service: its
    own `pyproject.toml`, Dockerfile, tests and README. It is not under `studio-backend/`: it is not part of the
    Rust workspace, and the backend's CI filter is `studio-backend/**`, so a change to the matcher must not
    rebuild or retest the Rust backend, and the other way round. It is built and tested by a workflow of its
    own, which also deploys it: the image is published as `ghcr.io/constructorfabric/studio-web/gears-matcher`
-   and installed as a Helm release of its own, `gears-matcher` (`deploy/helm/gears-matcher`), beside
+   and installed as a Helm release of its own, `gears-matcher` (`kits/gears-matcher/chart`), beside
    Studio's (decided in review, 2026-11-12). Studio Delivery upgrades Studio's release with its own values
    only, so a service inside that chart would be removed by the next Studio deployment.
 2. **The code.** The matching code is a copy of gears-matcher's core (`SOURCE` names the commit and what
@@ -135,7 +135,7 @@ cluster's PostgreSQL. The options that were weighed:
 
 ## Confirmation
 
-- The contract tests in `gears-matcher/tests` run against the service and its mock;
+- The contract tests in `kits/gears-matcher/service/tests` run against the service and its mock;
   the same tests must pass on the real service.
 - The image builds in `.github/workflows/gears-matcher.yml`, which deploys its release to `dev`.
 

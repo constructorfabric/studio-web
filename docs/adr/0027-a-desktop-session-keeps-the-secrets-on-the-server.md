@@ -43,8 +43,8 @@ run in a container, an agent that should run with the member's own local
 resources, or simply a container per workspace that costs money for as long as
 somebody leaves a tab open.
 
-A desktop build already exists. `theia/electron-app` is the same Theia 1.75 with
-the same `studio` extension, and `theia/product-ext` came here from
+A desktop build already exists. `kits/ide/theia/electron-app` is the same Theia 1.75 with
+the same `studio` extension, and `kits/ide/theia/product-ext` came here from
 `studio-desktop` — the packaged *Constructor Studio.app* — whose layout
 `flow-backend.js` still probes for (`src/flow-mcp/REGISTER.md`). The PRD lists
 that build as out of scope because nothing connects it to the server
@@ -60,7 +60,7 @@ backend, under the same identity and tenant model, without undoing
 
 * No provider key or Git token on the member's machine. The session container
   already receives repository tokens as environment for its credential helper
-  (`theia/docker/git-credentials.mjs`); a laptop is outside anything the
+  (`kits/ide/theia/docker/git-credentials.mjs`); a laptop is outside anything the
   organization governs, so the desktop must not get even that.
 * One set of IDE extensions. `studio`, `product-ext`, `drawio-editor` and the
   Gearbox integration are built, tested and shipped from this repository (#282);
@@ -85,13 +85,13 @@ backend, under the same identity and tenant model, without undoing
 
 Chosen option: "a desktop session", because it is the only option that makes the
 desktop useful without a server container and still keeps every secret on the
-server, and it grows out of `theia/electron-app` rather than out of a second
+server, and it grows out of `kits/ide/theia/electron-app` rather than out of a second
 repository.
 
-### 1. The desktop is `theia/electron-app`, built from the same extensions
+### 1. The desktop is `kits/ide/theia/electron-app`, built from the same extensions
 
-The desktop assembly is `theia/electron-app` with exactly the extensions of
-`theia/browser-app`. What `studio-desktop` knew and this repository does not —
+The desktop assembly is `kits/ide/theia/electron-app` with exactly the extensions of
+`kits/ide/theia/browser-app`. What `studio-desktop` knew and this repository does not —
 the packaged layout (`Constructor Studio.app/Contents/Resources/app/…`, the asar
 copies `REGISTER.md` describes), installers, signing and update — is brought in
 **here**, as packaging of `electron-app`. The IDE's source is not forked back
@@ -99,7 +99,7 @@ out. An extension that behaves differently on the desktop does so through a
 runtime check, not a second copy.
 
 *Amended by ADR-0032:* the desktop assembly also has Theia's Extensions view
-(`@theia/vsx-registry`) and `theia/studio-kits-view`, which only
+(`@theia/vsx-registry`) and `kits/ide/theia/studio-kits-view`, which only
 `electron-app` depends on, and it fetches the assistants, `cfs` and the
 Gearbox engine as extensions instead of carrying them. Every other extension
 is the browser assembly's.
@@ -213,7 +213,7 @@ for. It carries no token; the desktop signs in itself.
 
 *As built (#419, #447):* the project's IDE card offers **Web IDE** and
 **Desktop IDE**. The link is `cfstudio://open?studio=…&issuer=…&project=…&name=…`
-(`theia/studio/src/common/desktop-link.ts`): it names the Studio twice, since
+(`kits/ide/theia/studio/src/common/desktop-link.ts`): it names the Studio twice, since
 one Studio can be reached at more than one address and the issuer is what the
 desktop matches first. The app connects to that Studio (asking first when the
 build does not offer it), signs in if it has to, and clones and opens the
@@ -221,7 +221,7 @@ project as a click in its Studio view would.
 
 ### Consequences
 
-* This record amends the PRD: § 4.2 no longer lists the `theia/electron-app`
+* This record amends the PRD: § 4.2 no longer lists the `kits/ide/theia/electron-app`
   build as out of scope, § 4.1 lists the desktop session, and the goal "without
   a local checkout" is the default rather than the only way.
 * `/studio-git/v1` is a new hot path. Every clone and fetch of a desktop session
@@ -237,7 +237,7 @@ project as a click in its Studio view would.
   repository, and until it does the desktop is a development build only.
 * A new client platform to support: Windows, macOS and Linux installers, code
   signing and automatic update. The Windows `EPERM` on a directory fsync that the
-  `theia` test suite already hits (`theia/README.md` § Validation) becomes a
+  `theia` test suite already hits (`kits/ide/theia/README.md` § Validation) becomes a
   defect of the product, not of a developer's checkout.
 * New routes follow `docs/api-conventions.md` from the start, so the API
   contract ratchet (ADR-0020) covers them without a baseline entry.

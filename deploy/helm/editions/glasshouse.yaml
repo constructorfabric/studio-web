@@ -24,13 +24,22 @@ backend:
   installationGit:
     enabled: true
     existingSecret: gitea-admin
-  # The IDE runs the glasshouse session image (theia/Dockerfile target
+  # The IDE runs the glasshouse session image (kits/ide/theia/Dockerfile target
   # `glasshouse`: Node 24, the glasshouse scripts), and only in Construct
   # Browser (docs/glasshouse/construct-browser.md). The deploy workflow sets
   # the repository to its own registry prefix; this is the upstream name.
   sessions:
     enabled: true
     requireConstructBrowser: true
+    # Closed session egress (#1224): a session reaches DNS, the backend (the
+    # models go through it), the installation Git in-cluster, and what an
+    # environment adds to `closed.allow`; nothing else. The edition's file
+    # guarantees it (session-egress-closed): without this policy no session
+    # starts. docs/glasshouse/session-egress.md.
+    networkPolicy:
+      enabled: true
+      mode: closed
+      egressCidrs: []
     image:
       repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia-glasshouse
     # The IDE's boundary around the vendor's code (#1146; keys in
@@ -43,6 +52,10 @@ backend:
     # everyone, set STUDIO_IDE_BOUNDARY=off. A product on another
     # stack lists its own commands here, in an environment's file, instead of
     # rebuilding the IDE.
+    # This is the ceiling: an organization's administrator may only narrow it
+    # (PUT /studio-theia/v1/boundary-policy, docs/glasshouse/ide-boundary-policy.md).
+    # The edition guarantees `ide-boundary`, so a session never goes without a
+    # policy: an empty or unreadable one here gives the strictest.
     boundary:
       enabled: true
       locked: true

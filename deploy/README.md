@@ -26,9 +26,9 @@ tags — no `latest`.
 
 ## The gears-matcher service
 
-The gears-matcher (ADR-0076, [`gears-matcher/`](../gears-matcher/README.md)) is a Python service the
+The gears-matcher (ADR-0076, [`kits/gears-matcher/service/`](../kits/gears-matcher/service/README.md)) is a Python service the
 backend calls inside the cluster. It is a Helm release of its own, `gears-matcher`, from
-[`helm/gears-matcher`](helm/gears-matcher/values.yaml), built, published and deployed by
+[`kits/gears-matcher/chart`](../kits/gears-matcher/chart/values.yaml), built, published and deployed by
 `.github/workflows/gears-matcher.yml`, never by Studio Delivery:
 
 ```bash
@@ -51,7 +51,7 @@ The fork publishes to its own registry and deploys nothing:
 ```bash
 gh workflow run gears-matcher.yml -R AndrejK666/studio-web --ref main
 # then, by hand, with the fork's package and its pull Secret:
-helm upgrade gears-matcher deploy/helm/gears-matcher -n studio-dev -f deploy/helm/gears-matcher/values-dev.yaml \
+helm upgrade gears-matcher kits/gears-matcher/chart -n studio-dev -f kits/gears-matcher/chart/values-dev.yaml \
   --set image.repository=ghcr.io/andrejk666/studio-web/gears-matcher --set-string image.tag=sha-<40 hex> \
   --set 'imagePullSecrets[0].name=ghcr-pull' --set-string llm.litellmBaseUrl=<the gateway>
 ```
@@ -85,7 +85,7 @@ Made by hand once per environment, before the first deploy:
 
 The Gear catalogue is cloned by an init container onto the release's claim and read once at start. On Dev
 it is the corpus Studio shows (`backend.gearbox.corpusUrl` and `corpusRef` of the Studio release, a
-shallow clone of the branch's tip; `helm/gears-matcher/values-dev.yaml` names the same two, move them
+shallow clone of the branch's tip; `kits/gears-matcher/chart/values-dev.yaml` names the same two, move them
 together); on Test, which keeps no corpus, the commits the matcher pins. One replica: a run executes in
 the Pod that accepted it, and the reply cache is on a ReadWriteOnce claim kept when the release goes.
 `/readyz` says 503 until the run store and the reply cache can be used, so a wrong database or mount

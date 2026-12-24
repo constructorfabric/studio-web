@@ -1,6 +1,6 @@
 name: gears-matcher
 
-# The gears-matcher service (T9, ADR-0076; gears-matcher/, chart deploy/helm/gears-matcher/): a Python
+# The gears-matcher service (T9, ADR-0076; kits/gears-matcher/service/, chart kits/gears-matcher/chart/): a Python
 # component with a Helm release of its own, so it is tested, built and deployed here and not in Studio
 # Delivery, whose component detection, test jobs and releases are Rust- and portal-shaped. A Studio
 # deployment never touches it, and this workflow never touches Studio's release.
@@ -36,14 +36,14 @@ on:
         type: string
   pull_request:
     paths:
-      - gears-matcher/**
-      - deploy/helm/gears-matcher/**
+      - kits/gears-matcher/service/**
+      - kits/gears-matcher/chart/**
       - .github/workflows/gears-matcher.yml
   push:
     branches: [main]
     paths:
-      - gears-matcher/**
-      - deploy/helm/gears-matcher/**
+      - kits/gears-matcher/service/**
+      - kits/gears-matcher/chart/**
       - .github/workflows/gears-matcher.yml
 
 permissions:
@@ -86,7 +86,7 @@ jobs:
       GEARS_MATCHER_TEST_PG: postgresql://postgres:gears-matcher-ci@localhost:5432/postgres
     defaults:
       run:
-        working-directory: gears-matcher
+        working-directory: kits/gears-matcher/service
     steps:
       - uses: actions/checkout@v6
         with:
@@ -129,7 +129,7 @@ jobs:
       - name: Lint and render each environment
         run: |
           set -euo pipefail
-          chart=deploy/helm/gears-matcher
+          chart=kits/gears-matcher/chart
           for env in dev test; do
             helm lint "$chart" -f "$chart/values-$env.yaml" --set-string image.tag=sha-ci
             helm template gears-matcher "$chart" -f "$chart/values-$env.yaml" --set-string image.tag=sha-ci >/dev/null
@@ -167,7 +167,7 @@ jobs:
           set -euo pipefail
           echo "IMAGE=$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - name: Build the image
-        run: docker build --tag "$IMAGE:build" gears-matcher
+        run: docker build --tag "$IMAGE:build" kits/gears-matcher/service
       # The image starts and answers its probe, so a broken entry point or a missing file is found here.
       # Without its settings it cannot become ready, which is the point: it fails loudly, naming why.
       - name: The image refuses to start without its settings, and says why
@@ -291,7 +291,7 @@ jobs:
             echo "Refusing to deploy with a cluster-admin credential" >&2
             exit 1
           fi
-      # What the chart reads and does not create (deploy/helm/gears-matcher/values.yaml): its config
+      # What the chart reads and does not create (kits/gears-matcher/chart/values.yaml): its config
       # Secret and the database's. The database itself is made by hand; a missing one shows as a Pod
       # that never becomes ready, and the upgrade rolls back.
       - name: The Secrets the release reads exist
@@ -306,7 +306,7 @@ jobs:
       - name: Deploy with automatic rollback
         run: |
           set -euo pipefail
-          chart=deploy/helm/gears-matcher
+          chart=kits/gears-matcher/chart
           helm upgrade --install gears-matcher "$chart" \
             -n "$NAMESPACE" \
             -f "$chart/values-${{ inputs.deploy }}.yaml" \

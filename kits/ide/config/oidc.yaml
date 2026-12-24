@@ -1,0 +1,19 @@
+# The IDE kit's part of Studio's `oidc` profile (studio-backend/config/oidc.yaml),
+# which names no kit. The kit's crate registers this file
+# (studio_kit_ports::composition::KitConfig), and the backend lays it under the
+# profile. The gear's bridge stays at its defaults here; only the tenant type
+# the kit reads is seeded.
+
+# The tenant types the kit's gears read, seeded in types-registry after the
+# profile's own (`types:`, wave 10 of docs/design/core-names-no-kit.md).
+types:
+  - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.theia.boundary_policy.v1~"
+    # An organization's narrowing of the IDE boundary policy (#1146).
+    # Written only by studio-theia.
+    "$schema": "http://json-schema.org/draft-07/schema#"
+    description: "An organization's narrowing of the IDE boundary policy"
+    type: "object"
+    allOf:
+      - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+    x-gts-traits:
+      inheritance_policy: "override_only"

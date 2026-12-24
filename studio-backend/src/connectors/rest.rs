@@ -197,6 +197,11 @@ pub struct ProviderDto {
     /// Stable key used when creating a connection.
     pub provider: String,
     pub display_name: String,
+    /// The provider's mark, one SVG document drawn in `currentColor`, when
+    /// its driver brings one (a kit's provider). A client draws it as an
+    /// image, never as markup; absent: the client's own glyph.
+    #[serde(default)]
+    pub icon: Option<String>,
     /// Suggested installation root for the form.
     pub default_base_url: String,
     /// GTS instance id of the driver plugin serving this provider.
@@ -405,6 +410,10 @@ pub struct ProbeConnectionRequest {
     /// Credential to verify. Not stored.
     #[serde(default)]
     pub token: String,
+    /// The options the connection would be saved with, so the test runs as
+    /// the saved connection will. Omitted = none. Not stored.
+    #[serde(default)]
+    pub options: BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -834,6 +843,7 @@ async fn list_providers(
             .map(|p| ProviderDto {
                 provider: p.provider,
                 display_name: p.display_name,
+                icon: p.icon,
                 default_base_url: p.default_base_url,
                 instance_id: p.instance_id,
                 category: p.category,
@@ -959,7 +969,12 @@ async fn probe_connection(
 ) -> ApiResult<JsonBody<IdentityDto>> {
     let svc = connectors.get()?;
     let identity = svc
-        .probe(req.provider.trim(), req.base_url.as_deref(), &req.token)
+        .probe(
+            req.provider.trim(),
+            req.base_url.as_deref(),
+            &req.token,
+            &req.options,
+        )
         .await
         // The provider rejected the credential, or the provider key is
         // unknown to this deployment — either way the caller sent something

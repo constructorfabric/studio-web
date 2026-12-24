@@ -213,7 +213,7 @@ rather than in the code so the screen is not blamed for them:
 
 **Steps**:
 1. [x] - `p1` - `API: GET /cf/studio-connector/v1/connections?tenant= (the organization's own connections and those inherited from its ancestors)` - `inst-1`
-2. [x] - `p1` - `API: GET /cf/studio-connector/v1/providers (display name and glyph key per driver)` - `inst-2`
+2. [x] - `p1` - `API: GET /cf/studio-connector/v1/providers (display name, and the driver's icon when it has one)` - `inst-2`
 3. [x] - `p1` - Caption a row with the provider's `display_name`, never the wire key, because the key is `github` and the design says GitHub - `inst-3`
 4. [x] - `p1` - Filter on the loaded rows rather than on the endpoint: `GET /connections` takes no search parameter and returns the catalogue whole - `inst-4`
 5. [x] - `p1` - Render Available data, Projects, Last sync and Actions empty rather than fabricating them - `inst-5`
@@ -400,7 +400,9 @@ stored.
 
 - [x] `p1` - **ID**: `cpt-studiofrontend-dod-connection-list-glyph`
 
-The system **MUST** resolve a provider's glyph through a single map keyed by the
+The system **MUST** draw a provider's glyph from the driver's `icon` when the
+driver brings one (a kit's provider, ADR-0079; drawn with `providerIconUrl`,
+never as markup), else from the single map of the core's providers keyed by the
 provider code, and **MUST** fall back to a generic glyph for a code it does not
 know rather than failing to draw the row.
 
@@ -412,7 +414,7 @@ list is where they would go to find out that it is there.
 - `cpt-studiofrontend-algo-connection-list-read`
 
 **Touches**:
-- Entities: `model/connection`, `ProviderGlyph`
+- Entities: `model/connection`, `ProviderGlyph`, `providerIconUrl`
 
 ### Health is per row and never blocks the table
 

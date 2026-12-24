@@ -18,7 +18,7 @@
  * citations: Studio's Open questions list one to a record that does not exist
  * as a problem that stops a build. Both checks also cover the Markdown Studio
  * reads outside docs/ (the root's, deploy/'s, keycloak/'s, and the READMEs
- * beside the code in kits/, studio-backend/src/, theia/ and
+ * beside the code in kits/ (the IDE build under kits/ide/ among them), studio-backend/src/ and
  * studio-frontend/docs/), where a dead link turns up in the same list.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -63,7 +63,7 @@ const ADRS_NOT_ON_MAIN = new Map([[17, 'docs/adr/README.md: "ADR-0017 is not on 
  * citations only. The READMEs beside the code (a gear's, a kit's, an IDE
  * package's) are where a moved module leaves its readers first.
  */
-const OTHER_DOCS = ['.', 'deploy', 'keycloak', 'kits', 'studio-backend/src', 'theia', 'studio-frontend/docs'];
+const OTHER_DOCS = ['.', 'deploy', 'keycloak', 'kits', 'studio-backend/src', 'studio-frontend/docs'];
 
 /**
  * Trees under those that are not documentation: installed and downloaded
@@ -74,9 +74,9 @@ const OTHER_DOCS = ['.', 'deploy', 'keycloak', 'kits', 'studio-backend/src', 'th
 const NOT_DOCS = new Set(['node_modules', '.git', 'target', 'dist', 'lib']);
 const NOT_DOCS_PATHS = [
   'kits/project-specs/backend/src/documents/templates',
-  'theia/plugins',
-  'theia/product-ext/test/fixtures',
-  'gears-matcher/tests/fixtures',
+  'kits/ide/theia/plugins',
+  'kits/ide/theia/product-ext/test/fixtures',
+  'kits/gears-matcher/service/tests/fixtures',
 ].map((path) => join(path));
 
 function walk(dir) {

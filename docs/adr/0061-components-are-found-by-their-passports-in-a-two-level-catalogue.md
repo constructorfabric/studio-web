@@ -130,7 +130,7 @@ service(
 - The node type is `gts.cf.studio.catalog.service.v1~`, a component type of
   its own with its own field schema.
 
-This repository carries three: `theia/service.gdl`, `keycloak/service.gdl`,
+This repository carries three: `kits/ide/theia/service.gdl`, `keycloak/service.gdl`,
 `studio-backend/docker/graph-postgres/service.gdl`.
 
 ### 3. `kit.gdl`: a kit

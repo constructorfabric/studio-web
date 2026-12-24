@@ -63,7 +63,7 @@ and connections, and launches a Theia IDE session against those sources with AI
 agents already configured. This repository is the web runtime of the product:
 the Rust backend assembled from CF/Gears (`studio-backend/`), the portal
 (`studio-frontend/`, the FrontX shell and its kits), the
-Keycloak image (`keycloak/`), the IDE session image (`theia/`) and the
+Keycloak image (`keycloak/`), the IDE session image (`kits/ide/theia/`) and the
 deployment definitions (`docker-compose.yml`, `deploy/`).
 
 The product brief is [`PRODUCT.md`](../../PRODUCT.md); it stays the authority on
@@ -191,7 +191,7 @@ The project's terms are kept in [the glossary](../glossary.md): one row per term
 - Tenant-scoped authorization through the Studio PDP, with administrative authority answered from the access config.
 - Connections to source hosts, model providers and chat platforms, with credentials kept in credstore.
 - Per-workspace IDE sessions, the backend-to-backend bridge into them, and the LLM proxy their agents use.
-- The desktop session: `theia/electron-app` on the member's machine, with Git and the LLM proxied through the backend (ADR-0027).
+- The desktop session: `kits/ide/theia/electron-app` on the member's machine, with Git and the LLM proxied through the backend (ADR-0027).
 - Document types, documents, repository document bindings and specification quality.
 - Ingest of repository artifacts and of the Studio domain model into the knowledge graph.
 - The gear catalogue, gear scaffolding, Gearbox products, kits and Constructor Insight delivery metrics.
@@ -387,9 +387,9 @@ The system **MUST** let backend gears open a workspace, run and retry operations
 
 - [x] `p1` - **ID**: `cpt-studio-fr-ide-product-surface`
 
-The session IDE **MUST** provide the Studio surfaces as Theia extensions: the portal bridge, repositories, Git operations, Analyze and Audit panels, workspace and artifact graphs and the Orca agents panel (`theia/studio`); the markdown editor, quality and flow rails, figure and table editors, search, comments, tracked changes and co-presence (`theia/product-ext`); and draw.io diagram editing (`theia/drawio-editor`).
+The session IDE **MUST** provide the Studio surfaces as Theia extensions: the portal bridge, repositories, Git operations, Analyze and Audit panels, workspace and artifact graphs and the Orca agents panel (`kits/ide/theia/studio`); the markdown editor, quality and flow rails, figure and table editors, search, comments, tracked changes and co-presence (`kits/ide/theia/product-ext`); and draw.io diagram editing (`kits/ide/theia/drawio-editor`).
 
-- **Rationale**: Every capability is hung on a published contribution point so Theia can be upgraded (`theia/studio/README.md`).
+- **Rationale**: Every capability is hung on a published contribution point so Theia can be upgraded (`kits/ide/theia/studio/README.md`).
 - **Actors**: `cpt-studio-actor-member`, `cpt-studio-actor-session`
 
 #### LLM proxy for the IDE
@@ -494,7 +494,7 @@ The system **MUST** record which repository a project's gears live in, create th
 
 The system **MUST** compose a `product.gdl` from picked gears, resolve it with the Gearbox engine against a pinned gear corpus, store and optionally commit it for a project, and open it in the IDE's Gearbox perspective with the native `.gdl` language.
 
-- **Rationale**: The portal and the IDE run the same engine at the same commit so they agree (`theia/gearbox-studio/README.md`).
+- **Rationale**: The portal and the IDE run the same engine at the same commit so they agree (`kits/ide/theia/gearbox-studio/README.md`).
 - **Actors**: `cpt-studio-actor-member`, `cpt-studio-actor-agent`
 
 #### A specification maps to gears
@@ -908,7 +908,7 @@ Criticality follows `README.md`: without PostgreSQL, gears-rust or an identity p
 |------|--------|------------|
 | `PRODUCT.md` describes authorization as allow-all and Kubernetes v1 as running without sessions, while the code clamps every request to the tenant and the dev values enable the session driver | Readers of the brief misjudge what is enforced and where sessions run | This PRD follows the code; the brief is to be reconciled |
 | Source-host tokens are stored in credstore, while the roadmap PRD decided Studio should not permanently hold host credentials (`docs/inbox/roadmap-alignment.md`) | The connection model may need to move to OAuth-app or installation tokens | Recorded as an open question |
-| `theia/gearbox-studio` is ported from a repository with no licence yet | It cannot ship beyond evaluation until its owner grants permission | Stated in `theia/gearbox-studio/README.md` |
+| `kits/ide/theia/gearbox-studio` is ported from a repository with no licence yet | It cannot ship beyond evaluation until its owner grants permission | Stated in `kits/ide/theia/gearbox-studio/README.md` |
 | Two backend replicas have never run with sessions against a real cluster | Scaling the backend with sessions on is unproven | The chart refuses more than one replica while sessions are on |
 
 ## 13. Open Questions
@@ -951,9 +951,9 @@ Criticality follows `README.md`: without PostgreSQL, gears-rust or an identity p
 | `cpt-studio-fr-nfr-to-profile` | `kits/spec-mapping/backend/` (`reading::declared_requirements`, `plan::deployment_profile`, `nonfunctional` capabilities offer no gear); `/studio-spec-mapping/v1/requirements`; indexed by `documents` (`m0013`); prototype project tab `components` ("Use <profile>"); planned: `config` from requirements; #205 |
 | `cpt-studio-fr-spec-domain-model` | planned: `studio-backend/src/documents/spec_model/` (index, extraction per revision, assembly); `/studio-documents/v1/project-domain-model`; prototype project tab `model`; [project-domain-model.md](../project-domain-model.md) |
 | `cpt-studio-fr-spec-contradictions` | `studio-backend/src/documents/spec_model/index.rs` (references, built); planned: `rules.rs`, `judge.rs`; `/studio-documents/v1/project-domain-model/findings`; recorded as `spec_finding` nodes with `detector: model`; prototype project tab `model` |
-| `cpt-studio-fr-ide-session` | `studio-backend/src/studio_session/`; `/studio-session/v1`; `theia/Dockerfile`, `theia/browser-app/`; prototype "Open Studio" launcher and `home` (live sessions) |
-| `cpt-studio-fr-theia-bridge` | `kits/ide/backend/`; `/studio-theia/v1`; `theia/studio/src/node/studio-control-api.ts` |
-| `cpt-studio-fr-ide-product-surface` | `theia/studio/`, `theia/product-ext/`, `theia/drawio-editor/` |
+| `cpt-studio-fr-ide-session` | `studio-backend/src/studio_session/`; `/studio-session/v1`; `kits/ide/theia/Dockerfile`, `kits/ide/theia/browser-app/`; prototype "Open Studio" launcher and `home` (live sessions) |
+| `cpt-studio-fr-theia-bridge` | `kits/ide/backend/`; `/studio-theia/v1`; `kits/ide/theia/studio/src/node/studio-control-api.ts` |
+| `cpt-studio-fr-ide-product-surface` | `kits/ide/theia/studio/`, `kits/ide/theia/product-ext/`, `kits/ide/theia/drawio-editor/` |
 | `cpt-studio-fr-ide-llm-proxy` | `kits/assistant/backend/`; `/studio-llm/v1` |
 | `cpt-studio-fr-workspace-ai-chat` | platform `mini_chat`, `api_egress`; prototype `chats` (hidden) |
 | `cpt-studio-fr-document-catalogue` | `studio-backend/src/documents/`; `/studio-documents/v1/{organizations,workspaces}/{id}/{types,stages,capabilities}`; prototype workspace tabs `types` and `process` |
@@ -964,9 +964,9 @@ Criticality follows `README.md`: without PostgreSQL, gears-rust or an identity p
 | `cpt-studio-fr-domain-model` | `studio-backend/src/domain_model/`; `/studio-domain-model/v1`; prototype `objects` |
 | `cpt-studio-fr-gear-catalogue` | `kits/components/backend/src/components_catalog/`; `/studio-components-catalog/v1/{components,versions,sync,reference,component-values,component-history,types,field-schemas,profiles,activity}`; prototype `gears` |
 | `cpt-studio-fr-gear-scaffold` | `kits/project-product/backend/src/product/{scaffold,skeleton}.rs`; `/studio-product/v1/projects/{project_id}/{gear-repo,create-repo,scaffold}` |
-| `cpt-studio-fr-gearbox-product` | `kits/project-product/backend/src/product/` (`gearbox.rs`, `service.rs`); `/studio-product/v1/gearbox`, `/studio-product/v1/projects/{project_id}/product`, `/studio-spec-mapping/v1/plan`; `theia/gearbox-studio/`, `theia/gdl-language/`; prototype project tab `components` |
+| `cpt-studio-fr-gearbox-product` | `kits/project-product/backend/src/product/` (`gearbox.rs`, `service.rs`); `/studio-product/v1/gearbox`, `/studio-product/v1/projects/{project_id}/product`, `/studio-spec-mapping/v1/plan`; `kits/ide/theia/gearbox-studio/`, `kits/ide/theia/gdl-language/`; prototype project tab `components` |
 | `cpt-studio-fr-delivery-insight` | `kits/insight/backend/`; `/studio-insight/v1`; prototype `gears` component page |
-| `cpt-studio-fr-kits` | `studio-backend/src/kit_registry/`; `/studio-kits/v1`; `theia/studio/src/node/kit-installer.ts`; prototype project tab `components` |
+| `cpt-studio-fr-kits` | `studio-backend/src/kit_registry/`; `/studio-kits/v1`; `kits/ide/theia/studio/src/node/kit-installer.ts`; prototype project tab `components` |
 | `cpt-studio-fr-background-runs` | `studio-backend/src/tasks/`; `/studio-tasks/v1`; prototype `tasks` |
 | `cpt-studio-fr-schedules` | `studio-backend/src/scheduler/`; `/studio-scheduler/v1`; prototype `tasks` |
 | `cpt-studio-fr-push-channel` | `studio-backend/src/studio_events/`; `/studio-events/v1`; `studio-frontend/docs/studio-events.md` |
@@ -986,7 +986,7 @@ Platform gears that serve every requirement rather than one — `gear_orchestrat
 
 | Criterion | Implemented in |
 |---|---|
-| AC1 | `studio-backend/src/studio_session/`; `theia/Dockerfile`; `cpt-studio-fr-ide-session`, `cpt-studio-fr-sign-in` |
+| AC1 | `studio-backend/src/studio_session/`; `kits/ide/theia/Dockerfile`; `cpt-studio-fr-ide-session`, `cpt-studio-fr-sign-in` |
 | AC2 | `kits/assistant/backend/`, `studio-backend/src/studio_session/`; `cpt-studio-nfr-credential-isolation` |
 | AC3 | `studio-backend/src/connectors/rest.rs`; `cpt-studio-fr-connections` |
 | AC4 | `studio-backend/src/organizations/`; `cpt-studio-fr-org-create` |

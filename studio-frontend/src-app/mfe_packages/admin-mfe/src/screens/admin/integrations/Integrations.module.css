@@ -5,6 +5,22 @@
   color: var(--foreground);
 }
 
+/* A driver's own mark (ConnectorProvider.icon): a mask, so it takes the text's colour. */
+.ownLogo {
+  display: block;
+  background-color: var(--foreground);
+  mask: var(--provider-icon) center / contain no-repeat;
+}
+
+/* Forced colours (Windows high contrast) repaint backgrounds with the canvas
+   colour, which would hide a mark painted through a mask. */
+@media (forced-colors: active) {
+  .ownLogo {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}
+
 .logoFallback {
   display: inline-flex;
   align-items: center;

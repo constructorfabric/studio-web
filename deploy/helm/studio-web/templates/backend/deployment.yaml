@@ -467,6 +467,33 @@ spec:
             - name: STUDIO_SESSION_EXTRA_ENV
               value: {{ join ";" $entries | quote }}
             {{- end }}
+            {{- $np := .Values.backend.sessions.networkPolicy }}
+            {{- if and $np.enabled (eq ($np.mode | default "open") "closed") }}
+            {{- /* Closed session egress (#1224): the policy the driver checks
+                   before a launch, and the installation Git's public
+                   addresses handed to sessions as its in-cluster Service. */}}
+            - name: STUDIO_SESSION_EGRESS_POLICY
+              value: "{{ include "studio-web.fullname" . }}-session-egress"
+            {{- $git := ($np.closed | default dict).installationGit | default dict }}
+            {{- if and .Values.backend.installationGit.enabled (ne ($git.enabled | toString) "false") }}
+            {{- $path := $git.path | default "/gitea/" }}
+            {{- $port := $git.servicePort | default 80 | int }}
+            {{- $to := printf "http://%s.%s.svc.cluster.local%s%s" ($git.service | default "gitea") .Release.Namespace (ternary "" (printf ":%d" $port) (eq $port 80)) $path }}
+            {{- $rules := list }}
+            {{- range ($git.publicUrls | default list) }}
+            {{- $rules = append $rules (printf "%s %s" . $to) }}
+            {{- end }}
+            {{- if not $git.publicUrls }}
+            {{- range prepend (.Values.global.customDomains | default list) .Values.global.hostname }}
+            {{- if . }}
+            {{- $rules = append $rules (printf "https://%s%s %s" . $path $to) }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            - name: STUDIO_SESSION_GIT_URL_REWRITES
+              value: {{ join ";" $rules | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.backend.sessions.boundary }}
             {{- $policy := toJson . }}
             {{- if contains "'" $policy }}

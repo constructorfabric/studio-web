@@ -78,6 +78,14 @@ pub struct StudioSessionConfig {
     /// another session's token or gateway.
     #[serde(default)]
     pub k8s_session_extra_env: String,
+    /// The NetworkPolicy that closes session egress (#1224), in the session
+    /// namespace. Where the edition guarantees `session-egress-closed`, the
+    /// driver reads it before every launch and refuses the launch unless it
+    /// selects session Pods, limits their egress and their ingress, and says
+    /// `cf.studio/session-egress: closed`. Helm sets it in `closed` mode.
+    /// Empty: the driver does not confine egress.
+    #[serde(default)]
+    pub k8s_session_egress_policy: Option<String>,
     /// A claim the BACKEND also mounts, shared by every workspace through a
     /// `subPath` of the workspace id. Set, it wins over the per-workspace claim
     /// above.
@@ -162,13 +170,22 @@ pub struct StudioSessionConfig {
     /// The IDE's boundary policy (#1146), handed to every session as
     /// `STUDIO_IDE_BOUNDARY`: a JSON object (`enabled`, `locked`,
     /// `shellAllow`, `protectedPaths`, `textFiles`, `terminal`; see
-    /// theia/README.md, "Glasshouse boundary"). Empty = this installation has
+    /// kits/ide/theia/README.md, "Glasshouse boundary"). Empty = this installation has
     /// no boundary, and the session gets `off`. The IDE only applies what it
     /// gets, so a product on Go or .NET lists its own commands here instead of
     /// rebuilding the IDE image. Helm `backend.sessions.boundary`; the
     /// Glasshouse edition's values carry its lists.
     #[serde(default)]
     pub ide_boundary: String,
+    /// Git addresses a session clones from that it must reach another way,
+    /// as `<from> <to>` pairs separated by `;` or newlines: a source or root
+    /// URL that starts with `<from>` is handed to the session with `<to>` in
+    /// its place (the first pair that matches). For closed session egress
+    /// (#1224): the installation Git's public address becomes its in-cluster
+    /// Service, so the session needs no route out. Helm renders it from
+    /// `backend.sessions.networkPolicy` in `closed` mode. Empty: none.
+    #[serde(default)]
+    pub git_url_rewrites: String,
     /// What a shared session acts as (`STUDIO_ACTOR_ID`): Studio's service
     /// identity, not the person who happened to launch it (ADR-0030). The same
     /// subject `studio-user` seeds as "Constructor Studio (service)".
@@ -321,6 +338,7 @@ impl Default for StudioSessionConfig {
             k8s_session_memory_limit: default_session_memory_limit(),
             k8s_workspace_storage_class: None,
             k8s_session_extra_env: String::new(),
+            k8s_session_egress_policy: None,
             k8s_workspace_shared_claim: None,
             k8s_node_name: None,
             ide: None,
@@ -334,6 +352,7 @@ impl Default for StudioSessionConfig {
             gateway_url: default_gateway_url(),
             allowed_origins: String::new(),
             ide_boundary: String::new(),
+            git_url_rewrites: String::new(),
             service_actor: default_service_actor(),
             port_range_start: default_port_start(),
             port_range_end: default_port_end(),
