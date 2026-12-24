@@ -491,7 +491,7 @@ describe("the core's frontend names no kit (ADR-0079)", () => {
     expect(names.get("llm-gateway")?.why).toBe("connector provider of kit assistant");
     // A driver whose id is configuration names the ids the kit knows of.
     expect(names.get("token-factory")?.why).toBe("connector provider of kit assistant");
-    expect(countIn("token-factory", "token-factory", "token")).toBe(1);
+    expect(names.get("token-factory")?.form).toBe("token");
     // The core's own domains a kit's routes name are not a kit's.
     expect(names.has("studio-tasks")).toBe(false);
     // Literals are read, a kit's token in code but not in a comment, and a

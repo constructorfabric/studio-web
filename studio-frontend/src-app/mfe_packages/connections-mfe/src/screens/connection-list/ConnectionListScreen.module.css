@@ -64,6 +64,15 @@
   mask: var(--provider-icon) center / contain no-repeat;
 }
 
+/* Forced colours (Windows high contrast) repaint backgrounds with the canvas
+   colour, which would hide a mark painted through a mask. */
+@media (forced-colors: active) {
+  .ownGlyph {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}
+
 .nameText {
   display: flex;
   flex-direction: column;

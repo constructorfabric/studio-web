@@ -207,6 +207,24 @@ input.repoSearch {
   --radius-sm: var(--radius-lg);
 }
 
+/* A kit provider's own mark (ADR-0079), drawn in the chip's text colour. */
+.ownIcon {
+  display: inline-block;
+  inline-size: var(--icon-size-md);
+  block-size: var(--icon-size-md);
+  background-color: currentColor;
+  mask: var(--provider-icon) center / contain no-repeat;
+}
+
+/* Forced colours (Windows high contrast) repaint backgrounds with the canvas
+   colour, which would hide a mark painted through a mask. */
+@media (forced-colors: active) {
+  .ownIcon {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}
+
 .tryGithub {
   --text-label-size: var(--text-body-size);
   --radius-md: var(--radius-lg);
