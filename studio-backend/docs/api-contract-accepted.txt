@@ -7641,6 +7641,7 @@ response	GET /studio-theia/v1/agent-runs/{}	steps	Vec<{}>	always
 response	GET /studio-theia/v1/agent-runs/{}	steps.kind	String	always
 response	GET /studio-theia/v1/agent-runs/{}	steps.summary	String	always
 response	GET /studio-theia/v1/agent-runs/{}	thread_id	String	optional
+response	GET /studio-theia/v1/agent-runs/{}	withheld	u32	optional
 response	GET /studio-theia/v1/boundary-policy	ceiling	{}	optional
 response	GET /studio-theia/v1/boundary-policy	ceiling.enabled	bool	optional
 response	GET /studio-theia/v1/boundary-policy	ceiling.locked	bool	optional
@@ -7663,7 +7664,6 @@ response	GET /studio-theia/v1/boundary-policy	narrowing.shell_allow	Vec<String>	
 response	GET /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
 response	GET /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
 response	GET /studio-theia/v1/boundary-policy	organization_id	Uuid	always
-response	GET /studio-theia/v1/agent-runs/{}	withheld	u32	optional
 response	GET /studio-usage/v1/budget-status	currency	String	always
 response	GET /studio-usage/v1/budget-status	from	String	always
 response	GET /studio-usage/v1/budget-status	include_personal	bool	always
