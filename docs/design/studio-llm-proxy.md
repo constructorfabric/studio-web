@@ -286,7 +286,12 @@ call; the caller has already checked it may send the key there.
 `ModelProviders::complete(ctx, {system, prompt, max_tokens})`: one answer, not
 streamed, on the caller's own key -- the provider the IDE's chat would pick for
 them (`chat_choice`: the first with a chat model they have a key for), at its
-OpenAI-compatible chat endpoint, `temperature: 0`. It answers the provider,
+OpenAI-compatible chat endpoint. An OpenAI connection may name the model for
+these calls in its option `model`; the chat does not take it, since OpenAI's
+newer models refuse the tools its clients send. A call carries
+`temperature: 0` and `max_tokens`; OpenAI's reasoning models (`gpt-5` and
+later, `o3`…) refuse both and are asked with `max_completion_tokens` alone. It
+answers the provider,
 the model and the first choice's text; a caller with no key gets
 `CompletionError::NoKey` with the words the chat shows, and a failure carries
 the provider's status and the start of its answer.
