@@ -903,7 +903,7 @@ gears:
     config:
       # Locally-built Theia image that carries studio-event-forwarder.ts (the
       # ghcr `edge` tag predates it). Build it first:
-      #   docker build -f theia/Dockerfile -t cf-studio-theia:local theia
+      #   docker build -f kits/ide/theia/Dockerfile -t cf-studio-theia:local kits/ide/theia
       # Which session image to launch, and whether to pull it first.
       #
       # Defaults are the locally built tag: `docker compose up --build` builds

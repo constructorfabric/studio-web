@@ -171,14 +171,14 @@ runtime kit switched on. The two runtime kits:
 
 **`ide-theia`** is today, unchanged:
 
-- the image built from `theia/` (`browser-app`, with `studio`,
+- the image built from `kits/ide/theia/` (`browser-app`, with `studio`,
   `studio-product-ext`, `gearbox-studio`, `drawio-editor`);
 - the gear `studio-theia` (control client, discovery, event sink,
   `TheiaIdeBridge`), as ADR-0079 §7 already placed it;
 - the Theia side of the bridge (`studio-control-api.ts`,
   `portal-bridge-contribution.ts`, `studio-event-forwarder.ts`);
 - the shared-session seam (`viewer-credentials.js`, `agent-credentials.ts`);
-- the desktop app (`theia/electron-app`, `studio-kits-view`, ADR-0027 and
+- the desktop app (`kits/ide/theia/electron-app`, `studio-kits-view`, ADR-0027 and
   ADR-0032).
 
 **`ide-vscode`** is new:
@@ -472,8 +472,8 @@ Theia only.
 
 ### Survey: our in-IDE features
 
-Counted on 2026-11-27 at `8d4bbf80d`, non-test sources. `theia/studio` and
-`theia/drawio-editor` are TypeScript; `theia/product-ext/src` is hand-written
+Counted on 2026-11-27 at `8d4bbf80d`, non-test sources. `kits/ide/theia/studio` and
+`kits/ide/theia/drawio-editor` are TypeScript; `kits/ide/theia/product-ext/src` is hand-written
 JavaScript. All four are **Theia extensions** (`theiaExtensions` in their
 `package.json`, InversifyJS, `@theia/*`): `studio` imports `@theia/*` in 122
 files, `product-ext` in 35, `gearbox-studio` in 83 (`@theia/ai-*` in 10).
@@ -506,8 +506,8 @@ engine binary); they run in VS Code as they are.
 | `cfs` CLI, gearbox engine | `studio-cli/`, `gearbox-engine/` | VS Code ext | small | none |
 
 The session image runs `studio`, `studio-product-ext`, `gearbox-studio` and
-`drawio-editor` (`theia/browser-app/package.json`); the desktop adds
-`studio-kits-view` (`theia/electron-app/package.json`).
+`drawio-editor` (`kits/ide/theia/browser-app/package.json`); the desktop adds
+`studio-kits-view` (`kits/ide/theia/electron-app/package.json`).
 
 ### Survey: the backend
 
@@ -537,7 +537,7 @@ host's env through `PluginHostEnvironmentVariable` (ADR-0030 §2), and the
 desktop sets the broker env in `desktop-studio-contribution.ts` (the #710
 fix). Both are Theia's.
 
-The **container** (`theia/docker/entrypoint.sh`, 624 lines): the splash, the
+The **container** (`kits/ide/theia/docker/entrypoint.sh`, 624 lines): the splash, the
 gate, the checkout and the git helper are neutral. Theia-bound: the
 `THEIA_WEBVIEW_EXTERNAL_ENDPOINT` check, the gate's pass-through of
 `/internal/theia/v1/*` and of Theia's `/webview/*` shell, and the final
@@ -575,7 +575,7 @@ since `ide` stays the member's kit.
   unsandboxed (#323). §4 moves the channel into `kits/ide`.
 - `kits/ide/shell.ts` fills `desktop.openFile`, posting a desktop command
   to `/cf/studio-theia/v1/...`; it moves to the neutral REST path.
-- `app/desktop/desktopLink.ts` mirrors `theia/studio/src/common/desktop-link.ts`:
+- `app/desktop/desktopLink.ts` mirrors `kits/ide/theia/studio/src/common/desktop-link.ts`:
   the desktop hand-off, `ide-theia`'s desktop part.
 - `kit_registry/builtin/ide.kit.json`: slug `ide`, the project tab `/space`
   on `space-mfe`. It names no runtime; it gains `requires` one.
@@ -613,12 +613,12 @@ since `ide` stays the member's kit.
   `studio-backend/src/ide_runtime.rs` (P1).
 - Runtimes: `kits/ide/backend/src/runtimes/` (were
   `studio-backend/src/ide_theia/` and `studio-backend/src/ide_vscode/`).
-- The protocol's names: `ide-bridge/protocol.json`.
+- The protocol's names: `kits/ide/bridge/protocol.json`.
 - Session: `studio-backend/src/studio_session/`.
 - Theia kit gear: `kits/ide/backend/` (was `studio-backend/src/studio_theia/`).
 - Kit manifest: `kits/ide/kit.json`.
 - Ratchets: `studio-backend/src/assembly/core_kit_allowlist.txt`,
   `studio-frontend-prototype/src-app/app/shellNamesNoKit.test.ts`.
 - Frame channel: `studio-frontend-prototype/src-app/app/mfe/editorBridge.ts`,
-  `theia/studio/src/browser/portal-bridge-contribution.ts`.
+  `kits/ide/theia/studio/src/browser/portal-bridge-contribution.ts`.
 - Contract v1: `docs/theia-bridge-contract-v1.md`.

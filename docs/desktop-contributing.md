@@ -1,7 +1,7 @@
 # Contributing to the desktop Studio
 
-The rules for changing the desktop Studio — `theia/electron-app` and the
-desktop half of `theia/studio`. [desktop-studio.md](desktop-studio.md) is how it
+The rules for changing the desktop Studio — `kits/ide/theia/electron-app` and the
+desktop half of `kits/ide/theia/studio`. [desktop-studio.md](desktop-studio.md) is how it
 works and how to run it; [ADR-0027](adr/0027-a-desktop-session-keeps-the-secrets-on-the-server.md)
 is why. Read both first.
 
@@ -9,7 +9,7 @@ is why. Read both first.
 
 ### 1. One IDE, two hosts: the web session must not notice
 
-`theia/studio` and `theia/product-ext` run unchanged in the portal's session
+`kits/ide/theia/studio` and `kits/ide/theia/product-ext` run unchanged in the portal's session
 (`browser-app`) and on the desktop (`electron-app`). A desktop change that alters
 the web session is a regression, however small.
 
@@ -27,7 +27,7 @@ the web session is a regression, however small.
 - What a session must not load at all is bound in
   `electron-browser/studio-electron-frontend-module.ts` (the landing page, the
   update channel), or is a dependency of `electron-app` only
-  (`@theia/vsx-registry`, `theia/studio-kits-view`). `browser-app` loads
+  (`@theia/vsx-registry`, `kits/ide/theia/studio-kits-view`). `browser-app` loads
   neither.
 - Theia is extended, not patched (ADR-0032 §5): a changed behaviour of Theia's
   goes through its extension points or a DI `rebind`, as the Windows
@@ -91,7 +91,7 @@ The member has no portal open and no logs in front of them.
 
 ### 6. Layout and tests
 
-The `theia/AGENTS.md` rules apply: shared contracts in `src/common`, UI in
+The `kits/ide/theia/AGENTS.md` rules apply: shared contracts in `src/common`, UI in
 `src/browser`, file system, processes and Studio calls in `src/node`, bindings in
 the Inversify modules, disposal for everything that listens.
 
@@ -103,7 +103,7 @@ Studio.
 
 ## Before opening the PR
 
-1. **Compile and test `theia/studio`.** Without a host toolchain, in the session
+1. **Compile and test `kits/ide/theia/studio`.** Without a host toolchain, in the session
    image:
 
    ```bash
@@ -113,7 +113,7 @@ Studio.
    export MSYS_NO_PATHCONV=1
    docker run -d --name desk-verify --user root --entrypoint sleep cf-studio-theia:local infinity
    docker exec desk-verify rm -rf /app/studio/src      # the image's own sources may be another branch's
-   docker cp theia/studio/src desk-verify:/app/studio/src
+   docker cp kits/ide/theia/studio/src desk-verify:/app/studio/src
    docker exec desk-verify sh -c 'cd /app/studio && npx tsc -p . --noEmit && npx jest --config configs/jest.config.ts'
    docker rm -f desk-verify
    ```
@@ -122,7 +122,7 @@ Studio.
    (`orca-service`, `cfs-map-adapter`, `audit-controller`, `orca-live`,
    `portal-bridge-contribution`). Run the failing ones on `git archive HEAD` to
    tell a regression from the baseline. `studio-mode-bar` also reads
-   `theia/gearbox-studio/src/browser/menus.ts`. The image carries its own copy,
+   `kits/ide/theia/gearbox-studio/src/browser/menus.ts`. The image carries its own copy,
    which may be older, so copy that file in too, or the suite fails with
    "gearbox-studio no longer exports GEARBOX_MENU_LABEL".
 
@@ -169,7 +169,7 @@ Studio.
 - Titles use the `desktop` scope: `feat(desktop): …`, `fix(desktop): …`.
 - PRs are squash-merged, often quickly: check that a PR is still open before
   pushing more to its branch.
-- A PR changing `theia/electron-app/**` runs **Desktop — Windows build** in the
+- A PR changing `kits/ide/theia/electron-app/**` runs **Desktop — Windows build** in the
   upstream repository; its installer is the artifact to try before release.
   A push to a fork feature branch does not build a second installer. For an
   installer before opening a PR, run the workflow manually on that branch.

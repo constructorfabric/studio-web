@@ -162,7 +162,7 @@ pub struct StudioSessionConfig {
     /// The IDE's boundary policy (#1146), handed to every session as
     /// `STUDIO_IDE_BOUNDARY`: a JSON object (`enabled`, `locked`,
     /// `shellAllow`, `protectedPaths`, `textFiles`, `terminal`; see
-    /// theia/README.md, "Glasshouse boundary"). Empty = this installation has
+    /// kits/ide/theia/README.md, "Glasshouse boundary"). Empty = this installation has
     /// no boundary, and the session gets `off`. The IDE only applies what it
     /// gets, so a product on Go or .NET lists its own commands here instead of
     /// rebuilding the IDE image. Helm `backend.sessions.boundary`; the

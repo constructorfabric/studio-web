@@ -750,7 +750,7 @@ hypothesis:
   reading it first and comparing is one extra read, and only an increase
   notifies.
 
-- [x] Decide where `theia/product-ext` lives, rather than port it @andrejk666
+- [x] Decide where `kits/ide/theia/product-ext` lives, rather than port it @andrejk666
 
   This was written as a port: the package was vendored from `studio-desktop`'s
   `app/product-ext`, its README said a change made only here was lost on the

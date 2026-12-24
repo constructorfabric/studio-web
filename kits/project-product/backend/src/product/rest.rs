@@ -3137,7 +3137,7 @@ pub fn register_routes(
 
 /// The paths these routes had under `studio-components-catalog` that a client
 /// already in the field still calls: the IDE's remote catalogue
-/// (`theia/studio`, `gearbox-remote-catalogue.ts`) and a desktop clone of the
+/// (`kits/ide/theia/studio`, `gearbox-remote-catalogue.ts`) and a desktop clone of the
 /// corpus, whose `origin` is the path it was cloned from. Same handlers.
 /// Remove once no supported desktop release reads them.
 fn register_legacy_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router {

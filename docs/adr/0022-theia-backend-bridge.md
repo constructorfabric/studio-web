@@ -38,9 +38,9 @@ directly:
   management, connectors, artifact graph, and the `studio-session` gear
   (ADR-0003) that launches and reverse-proxies one Theia container per
   `(tenant, workspace)`.
-- **The Theia node backend** — `theia/studio`, a self-contained Node process
+- **The Theia node backend** — `kits/ide/theia/studio`, a self-contained Node process
   inside each IDE container. Its `StudioRuntimeEndpoint`
-  (`theia/studio/src/node/studio-backend-module.ts`) is the authority over the
+  (`kits/ide/theia/studio/src/node/studio-backend-module.ts`) is the authority over the
   mounted `/workspace`: workspace config (TOML sources), repository discovery,
   the git operation journal/queue, sync orchestration, and workspace migration.
   It exposes all of this to the **browser only**, over Theia's JSON-RPC:
@@ -51,7 +51,7 @@ directly:
   - a broadcast client callback surface `StudioRuntimeClient`
     (`onOperationEvent`, `onAuditEvent`, `onRepositoriesChanged`,
     `onWorkspaceSnapshotChanged`, `onWorkspaceActivityEvent`).
-  Both contracts live in `theia/studio/src/common/{studio-protocol,workspace-protocol}.ts`.
+  Both contracts live in `kits/ide/theia/studio/src/common/{studio-protocol,workspace-protocol}.ts`.
 
 The only coupling between the two is operational, established by
 `studio-session`: it starts the container, hands the browser a reverse-proxied

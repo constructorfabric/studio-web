@@ -51,7 +51,7 @@ backend:
     baseUrl: "https://studio-glasshouse.cfabric.org/auth"
   sessions:
     enabled: true
-    # The Glasshouse session image (cf-studio-theia-rust, theia/Dockerfile
+    # The Glasshouse session image (cf-studio-theia-rust, kits/ide/theia/Dockerfile
     # target `glasshouse`): the Rust toolchain, Node 24 + pnpm for the shell
     # and agents (Constructor Learn; Theia stays on Node 22), and
     # scripts/glasshouse/gear-demo-ship and studio-session-api.

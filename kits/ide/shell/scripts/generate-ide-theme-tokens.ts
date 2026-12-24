@@ -1,6 +1,6 @@
 /**
  * Writes the portal's palette where the IDE reads it (#1073):
- * `theia/studio/src/browser/theme/portal-tokens.json`. The ide kit's, run from
+ * `kits/ide/theia/studio/src/browser/theme/portal-tokens.json`. The ide kit's, run from
  * studio-frontend:
  *
  *   npm run generate:ide-theme            write the file

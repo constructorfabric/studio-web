@@ -428,7 +428,7 @@ inventory::submit! {
     }
 }
 
-/// The guard's reasons, as codes (`theia/studio/opencode/glasshouse-guard`).
+/// The guard's reasons, as codes (`kits/ide/theia/studio/opencode/glasshouse-guard`).
 const REFUSAL_RULES: &[&str] = &[
     "internet",
     "outside_workspace",

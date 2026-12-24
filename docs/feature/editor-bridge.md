@@ -54,7 +54,7 @@ IDE's first answer as the moment the editor is ready.
 Until this, the frame showed an IDE with its own theme, no token — so no AI —
 no author identity and no file open: the member clicked a file and landed in an
 empty workspace. The prototype has spoken the contract since #293; the IDE's
-side is `theia/studio/src/browser/portal-bridge-contribution.ts`.
+side is `kits/ide/theia/studio/src/browser/portal-bridge-contribution.ts`.
 
 **Assumptions fixed here**, because the issue or the design is silent or wrong
 and each changes the code:

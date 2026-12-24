@@ -99,7 +99,7 @@ superseded proposals that are kept but not maintained.
 
 Elsewhere in the repository, the READMEs (the root, `studio-backend/`, each core
 gear under `studio-backend/src/`, each kit's crate under `kits/<kit>/backend/`,
-`theia/` and its packages, `deploy/`, `keycloak/`),
+`kits/ide/theia/` and its packages, `deploy/`, `keycloak/`),
 `studio-backend/docs/` (the API contract, its baseline, the GTS type inventory
 and the backend architecture diagram, all read by tests or tools),
 `studio-frontend/docs/`, `PRODUCT.md` and `TASKS.md` are likewise not

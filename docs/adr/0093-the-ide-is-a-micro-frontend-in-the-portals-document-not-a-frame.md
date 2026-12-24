@@ -56,7 +56,7 @@ From there:
   `location /studio/`). The backend's proxy checks the device when Glasshouse
   asks for Construct Browser, and forwards HTTP and the websocket to the Pod
   (`studio-backend/src/studio_session/proxy.rs:121-176`).
-- In the Pod, the gate (`theia/docker/entrypoint.sh:258-616`) swaps the token
+- In the Pod, the gate (`kits/ide/theia/docker/entrypoint.sh:258-616`) swaps the token
   for an HttpOnly cookie, `studio_session_token_<workspace>`, `Path=/`, and
   redirects to `./` (`:497-511`). Every later request needs that cookie, the
   websocket included (`:589-602`).
@@ -116,20 +116,20 @@ an iframe. This record covers four things:
 
 Read from Eclipse Theia at
 [v1.75.0](https://github.com/eclipse-theia/theia/tree/v1.75.0), the version
-`theia/browser-app/package.json` pins. Paths under `packages/` are Theia's;
+`kits/ide/theia/browser-app/package.json` pins. Paths under `packages/` are Theia's;
 `frontend-generator.ts` is `dev-packages/application-manager/src/generator/`.
 The counts come from a throwaway scan
 ([below](#the-scan-behind-the-counts)). It covers the 37 `@theia` packages that
 the product's generated frontend entry loads, and Studio's own IDE packages
-under `theia/`, without tests.
+under `kits/ide/theia/`, without tests.
 
 | # | What Theia assumes | Where | What breaks in the portal's document | Remedy, and its cost |
 |---|---|---|---|---|
 | 1 | It owns `<body>` | `FrontendApplication.getHost()` returns `document.body` (`core/src/browser/frontend-application.ts:109-116`); `attachShell` attaches the shell there (`:166-169`) | The workbench covers the portal | `getHost` is `protected`: rebind `FrontendApplication` with the host given at mount. Cheap |
 | 2 | Its listeners are global, and never removed | `registerEventListeners` (`:129-160`): `resize` on `window` (`:135`); keybindings on the window's document, `keydown` in the capture phase (`:137`, `core/src/browser/keybinding.ts:612-639`); `touchmove` with `preventDefault` on `document` (`:139`); `wheel` on `body` on macOS (`:142`); `dragenter`/`dragover`/`drop` with `preventDefault` on `document` (`:145-158`). The keybinding `Disposable` is dropped, and `FrontendApplication` has no `stop` | The portal stops scrolling by touch, its drop targets go dead, and Theia's shortcuts fire while the focus is in the portal | Override `registerEventListeners` to listen on the host, and the keybinding registry's listener with it (it takes a `Window`, so it is overridden too). The shell's own shortcuts become one list that both sides read. Moderate |
-| 3 | The page's address is the backend's | `Endpoint` defaults its location to `self.location` (`core/src/browser/endpoint.ts:29-32`) and takes the path from it (`:42-53`); the socket.io path is `location.pathname` + `socket.io` (`core/src/browser/messaging/ws-connection-source.ts:222-231`). 15 `new Endpoint(` in 13 files; one is a module-level constant evaluated on import (`filesystem/src/browser/upload/file-upload-service-impl.ts:44`, `HTTP_UPLOAD_URL`). Studio's own code adds 9 reads of the location in 7 files, 6 `new Endpoint(` and 4 `document.baseURI` | Every REST URL and the socket point at the portal's route | The socket: rebind `WebSocketConnectionSource` (`createEndpoint`, `createSocketIoPath` are `protected`). `Endpoint` needs a patch, because it is constructed with `new` and once on import: its default location becomes the session's base, set before the bundle runs. `theia/patches/` already patches two Theia packages. Studio's reads go through one `ideBase()` helper. Moderate; the riskiest for correctness |
-| 4 | Assets are relative to the page | The generated entry sets `self.MonacoEnvironment.getWorkerUrl` to `'./editor.worker.js'` (`frontend-generator.ts:85-87`); the plugin host is `new Worker(new URL('./plugin-worker.js', location.href))` (`plugin-ext/src/hosted/browser/plugin-worker.ts:32`); esbuild's `file` loader (`.wasm`, `theia/browser-app/esbuild.mjs`) has no run-time public path; mermaid and KaTeX resolve against `document.baseURI` (`theia/product-ext/src/browser/mermaid-view.js:57`, `katex-runtime.js:34`) | Workers, grammars and lazy scripts load from the portal's route | One base URL, given at mount, used by each. A `Worker` must be same-origin with the document, so only a session on the portal's origin can be mounted. Moderate |
-| 5 | It writes the address, and reloads the page | `WorkspaceService` reads the workspace from `location.hash` (`workspace/src/browser/workspace-service.ts:205-207`) and writes it whenever the workspace is set (`:237-239`, `:284-286`); `document.title` (`core/src/browser/window/window-title-service.ts:116`); `window.location.reload()` (`core/src/browser/window/default-window-service.ts:204-210`), used by a workspace switch (`workspace-service.ts:652-657`) and by Studio's Glasshouse boundary (`theia/studio/src/browser/glasshouse-boundary.ts:198`); `beforeunload` / `pagehide` / `pageshow` (`default-window-service.ts:106-120`, `:179-187`). The Glasshouse layout is read from `window.location.search` (`theia/studio/src/common/studio-modes.ts:22-23`, in 4 places) | The IDE rewrites the shell's address (against ADR-0028) and its title, and a reload reloads the portal | Rebind `setURLFragment` and take the workspace and the layout from the mount's options. Title changes go to the shell. A reload becomes a restart request to the shell (§5). Moderate |
+| 3 | The page's address is the backend's | `Endpoint` defaults its location to `self.location` (`core/src/browser/endpoint.ts:29-32`) and takes the path from it (`:42-53`); the socket.io path is `location.pathname` + `socket.io` (`core/src/browser/messaging/ws-connection-source.ts:222-231`). 15 `new Endpoint(` in 13 files; one is a module-level constant evaluated on import (`filesystem/src/browser/upload/file-upload-service-impl.ts:44`, `HTTP_UPLOAD_URL`). Studio's own code adds 9 reads of the location in 7 files, 6 `new Endpoint(` and 4 `document.baseURI` | Every REST URL and the socket point at the portal's route | The socket: rebind `WebSocketConnectionSource` (`createEndpoint`, `createSocketIoPath` are `protected`). `Endpoint` needs a patch, because it is constructed with `new` and once on import: its default location becomes the session's base, set before the bundle runs. `kits/ide/theia/patches/` already patches two Theia packages. Studio's reads go through one `ideBase()` helper. Moderate; the riskiest for correctness |
+| 4 | Assets are relative to the page | The generated entry sets `self.MonacoEnvironment.getWorkerUrl` to `'./editor.worker.js'` (`frontend-generator.ts:85-87`); the plugin host is `new Worker(new URL('./plugin-worker.js', location.href))` (`plugin-ext/src/hosted/browser/plugin-worker.ts:32`); esbuild's `file` loader (`.wasm`, `kits/ide/theia/browser-app/esbuild.mjs`) has no run-time public path; mermaid and KaTeX resolve against `document.baseURI` (`kits/ide/theia/product-ext/src/browser/mermaid-view.js:57`, `katex-runtime.js:34`) | Workers, grammars and lazy scripts load from the portal's route | One base URL, given at mount, used by each. A `Worker` must be same-origin with the document, so only a session on the portal's origin can be mounted. Moderate |
+| 5 | It writes the address, and reloads the page | `WorkspaceService` reads the workspace from `location.hash` (`workspace/src/browser/workspace-service.ts:205-207`) and writes it whenever the workspace is set (`:237-239`, `:284-286`); `document.title` (`core/src/browser/window/window-title-service.ts:116`); `window.location.reload()` (`core/src/browser/window/default-window-service.ts:204-210`), used by a workspace switch (`workspace-service.ts:652-657`) and by Studio's Glasshouse boundary (`kits/ide/theia/studio/src/browser/glasshouse-boundary.ts:198`); `beforeunload` / `pagehide` / `pageshow` (`default-window-service.ts:106-120`, `:179-187`). The Glasshouse layout is read from `window.location.search` (`kits/ide/theia/studio/src/common/studio-modes.ts:22-23`, in 4 places) | The IDE rewrites the shell's address (against ADR-0028) and its title, and a reload reloads the portal | Rebind `setURLFragment` and take the workspace and the layout from the mount's options. Title changes go to the shell. A reload becomes a restart request to the shell (§5). Moderate |
 | 6 | Its CSS is the page's | `core/src/browser/style/index.css`: `:root` variables (`:52-105`); `html, body { overflow: hidden; height: 100vh }` (`:107-111`); `body` margin, font, background and border (`:113-120`); `a`, `code`, `blockquote` (`:127-140`); an outline on every `:focus:not(iframe)` (`:273-279`); `::selection` (`:281-283`). The theme adds its class to `body` and its colours to `documentElement` (`core/src/browser/color-application-contribution.ts:86-96`); there are classes on `body` for the OS (`common-frontend-contribution.ts:226`) and for offline (`connection-status-service.ts:217`). The other way round, the portal's Tailwind preflight and its `@layer base` rules on `*`, `html` and `body` (`studio-frontend/src-app/app/globals.css:42-59`) | Each side restyles the other | Scope Theia's element and `:root` rules to its host at build time, and keep the portal's base rules off that host (candidate: CSS `@scope` with a lower boundary). The cost is not known yet; the spike measures it |
 | 7 | Overlays and dynamic styles go to `<body>` and `<head>` | Hovers (`core/src/browser/hover-service.ts:166`), breadcrumb popups (`breadcrumbs/breadcrumbs-service.ts:46-47`), dialogs (`dialogs.ts:291`), context menus (`menu/browser-context-menu-renderer.ts:50`); `<style>` elements in `<head>` (`decoration-style.ts:19`, `styling-service.ts:71`, `plugin-ext/src/main/browser/plugin-shared-style.ts:64`). 60 `body` uses in 28 files and 12 `head` uses in 7; Studio's own code adds 37 in 14 and 12 in 9 | In a shadow root, all of these land outside it, unstyled | Theia cannot live in the shadow root FrontX gives every container (ADR-0021) without patching dozens of places. It lives in the light DOM (§3). This decides the host |
 | 8 | One application per document | `FrontendApplicationConfigProvider.set` throws when the configuration is already set (`core/src/browser/frontend-application-config-provider.ts:33-41`); Monaco's `StandaloneServices` are initialized once and bound to the first container (`monaco/src/browser/monaco-init.ts:17-28`, `:204-236`); `window.theia.container` and `self.MonacoEnvironment` are set by the generated entry (`frontend-generator.ts:85`, `:159`); contributions stop only on unload (`frontend-application.ts:130-134`, `:318-330`) | A Theia frontend cannot be unmounted and mounted again in the same evaluation. A second evaluation of the bundle gets fresh module state, but leaves the first one's listeners, socket, timers and heap behind, and two versions' global CSS would fight | One IDE per document, mounted once, kept while the document lives (§5) |
@@ -180,14 +180,14 @@ Everything else is a rebind in the product's own extension, one patch
     (`frontend-application.ts:81-100`).
   - It reads the socket's open and close directly
     (`ws-connection-source.ts:57-65`).
-  - The bridge's messages (`ide-bridge/protocol.json`, `frame.v2`, the `ide.*`
+  - The bridge's messages (`kits/ide/bridge/protocol.json`, `frame.v2`, the `ide.*`
     names) become calls and events on a handle: no origin to pin, no `init`
     repeated every 2 s.
 - **Stale cookies.** The portal sees the 401 itself, renews the cookie with a
   `fetch`, and socket.io's endless reconnection succeeds
   (`ws-connection-source.ts:209-216`). The Theia backend keeps the connection
   for 10 minutes (`frontendConnectionTimeout`,
-  `theia/browser-app/package.json`), so the IDE resumes where it was. The
+  `kits/ide/theia/browser-app/package.json`), so the IDE resumes where it was. The
   cookie goes stale only when the session was relaunched, and then the backend
   is new: the frontend must restart, and in A that restarts the whole document
   (§5).
@@ -278,7 +278,7 @@ The record's own wording of what A buys is narrower than "an MFE is faster":
 
 ### 2. The session image offers a guest mode
 
-This is the `ide` kit's side, built in `theia/`.
+This is the `ide` kit's side, built in `kits/ide/theia/`.
 
 **One bundle, two ways to start.**
 
@@ -327,7 +327,7 @@ Theia is extended rather than patched where it can be (ADR-0032).
 
 **Versioning.**
 
-- The contract gets a version in `ide-bridge/protocol.json`
+- The contract gets a version in `kits/ide/bridge/protocol.json`
   (`guest: { "version": 1 }`).
 - The runtime's capabilities (ADR-0080 §2) gain `in_document`, so the
   session's REST answer says what the image can do before anything is loaded.
@@ -517,7 +517,7 @@ worse than it is today.
 
 - The spike's criteria ([step 1](#step-1-the-spike)), on a stand, recorded
   here before this record is accepted.
-- A contract test of the guest version against `ide-bridge/protocol.json`, on
+- A contract test of the guest version against `kits/ide/bridge/protocol.json`, on
   the Theia side and in the portal's `ide` kit, beside the existing protocol
   tests.
 - An end-to-end test (ADR-0029: few) that opens a file with
@@ -559,7 +559,7 @@ first:
    - Presence by visibility comes with it (open question 3): a hidden frame
      keeps its socket open, so without it the session would never idle out.
 4. **The guest mode in the image**, with the `in_document` capability and the
-   `guest` version in `ide-bridge/protocol.json`, and a contract test.
+   `guest` version in `kits/ide/bridge/protocol.json`, and a contract test.
    - With no guest configuration, the image behaves exactly as today.
 5. **The `ide` kit's in-document host**, behind `ideHost: document`, off by
    default.
@@ -643,7 +643,7 @@ in the non-test sources under `src/browser`, `src/common`, `src/main/browser`,
 
 - The Theia column covers, at v1.75.0, the 37 `@theia` packages that the
   product's generated frontend entry loads.
-- The Studio column covers `theia/studio`, `product-ext`, `gearbox-studio`,
+- The Studio column covers `kits/ide/theia/studio`, `product-ext`, `gearbox-studio`,
   `studio-kits-view` and `drawio-editor`.
 
 | Pattern | Theia | Studio's own |
@@ -719,14 +719,14 @@ Code this record reads, and the code that steps 2–5 would change:
   - `src-app/app/ports/editorPort.ts`
   - `src-app/app/globals.css`
   - `kits/ide/mfe/mfe.json`
-- The protocol: `ide-bridge/protocol.json`.
+- The protocol: `kits/ide/bridge/protocol.json`.
 - The image:
-  - `theia/browser-app/package.json`
-  - `theia/browser-app/esbuild.mjs`
-  - `theia/studio/src/browser/portal-bridge-contribution.ts`
-  - `theia/studio/src/common/studio-modes.ts`
-  - `theia/patches/`
-- The gate: `theia/docker/entrypoint.sh`.
+  - `kits/ide/theia/browser-app/package.json`
+  - `kits/ide/theia/browser-app/esbuild.mjs`
+  - `kits/ide/theia/studio/src/browser/portal-bridge-contribution.ts`
+  - `kits/ide/theia/studio/src/common/studio-modes.ts`
+  - `kits/ide/theia/patches/`
+- The gate: `kits/ide/theia/docker/entrypoint.sh`.
 - The proxy and nginx:
   - `studio-backend/src/studio_session/proxy.rs`
   - `studio-frontend/nginx.conf.template`

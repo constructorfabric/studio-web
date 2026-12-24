@@ -429,7 +429,7 @@ provider still reads what any agent sends it (see Consequences).
   the MCP gateway; `full` to an MCP or A2A client whatever the policy;
   `ide_agent_ask` and the agent-runs route in Glasshouse, with
   `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`, until it runs through the host and the
-  filter (`kits/ide/backend/src/rest.rs`, `theia/studio/src/node/agent-runs.ts`
+  filter (`kits/ide/backend/src/rest.rs`, `kits/ide/theia/studio/src/node/agent-runs.ts`
   and their tests).
 - The answers filter: one line of vendor code withheld, a code block holding
   one withheld whole, an inline quote withheld, a file rebuilt line by line
@@ -437,7 +437,7 @@ provider still reads what any agent sends it (see Consequences).
   (`glasshouse-answers.test.ts`).
 - The Glasshouse session image: its build fails if `codex`, `claude`, the
   Claude Agent SDK or either assistant extension is present
-  (`theia/Dockerfile`, stage `glasshouse`).
+  (`kits/ide/theia/Dockerfile`, stage `glasshouse`).
 - A check that the session still publishes one port, and that no route of
   OpenCode's server answers through Studio.
 
@@ -538,14 +538,14 @@ This decision directly addresses the following requirements or design elements:
 
 Code this record reads, and the code the waves would change:
 
-- The session image: `theia/Dockerfile`, `theia/browser-app/package.json`,
-  `theia/docker/entrypoint.sh`.
-- The IDE's node: `theia/studio/src/node/agent-runs.ts`,
-  `theia/studio/src/node/open-code-relay.ts`,
-  `theia/studio/src/node/studio-control-api.ts`,
-  `theia/studio/src/common/glasshouse-boundary.ts`,
-  `theia/studio/opencode/glasshouse-guard/index.js`.
-- The protocol: `ide-bridge/protocol.json`.
+- The session image: `kits/ide/theia/Dockerfile`, `kits/ide/theia/browser-app/package.json`,
+  `kits/ide/theia/docker/entrypoint.sh`.
+- The IDE's node: `kits/ide/theia/studio/src/node/agent-runs.ts`,
+  `kits/ide/theia/studio/src/node/open-code-relay.ts`,
+  `kits/ide/theia/studio/src/node/studio-control-api.ts`,
+  `kits/ide/theia/studio/src/common/glasshouse-boundary.ts`,
+  `kits/ide/theia/studio/opencode/glasshouse-guard/index.js`.
+- The protocol: `kits/ide/bridge/protocol.json`.
 - The `ide` kit: `kits/ide/backend/src/rest.rs`, `mcp.rs`, `config.rs`,
   `kits/ide/kit.json`.
 - The core: `studio-backend/src/studio_session/` (`service.rs`, `presence.rs`,

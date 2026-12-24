@@ -47,7 +47,7 @@ Who the product is designed around, and what it deliberately is not, is in
   Browser                                    Desktop
 ┌──────────────────────────┐            ┌──────────────────────────┐
 │ Portal (studio-frontend) │            │ Desktop Studio           │
-│ FrontX shell + MFEs      │            │ theia/electron-app       │
+│ FrontX shell + MFEs      │            │ kits/ide/theia/electron… │
 └─────────────┬────────────┘            └─────────────┬────────────┘
               │ REST · studio-events (SSE)            │ REST (Git and LLM proxied)
 ┌─────────────▼───────────────────────────────────────▼────────────┐
@@ -57,7 +57,7 @@ Who the product is designed around, and what it deliberately is not, is in
 └──────┬───────────────────────┬──────────────────────┬────────────┘
        │                       │                      │ launches
 ┌──────▼──────────────┐ ┌──────▼──────────┐ ┌─────────▼────────────┐
-│ PostgreSQL 19       │ │ Keycloak        │ │ IDE session (theia/) │
+│ PostgreSQL 19       │ │ Keycloak        │ │ IDE session, ide kit │
 │ gear databases +    │ │ realm "studio"  │ │ one per workspace —  │
 │ graph_storage       │ │ OIDC sign-in    │ │ Docker or K8s Pod    │
 └─────────────────────┘ └─────────────────┘ └──────────────────────┘
@@ -81,14 +81,13 @@ The full architecture — gears, storage, interfaces — is in the
 studio-web/
 ├── studio-backend/             Rust backend: the Gears host, its config and the core gears (`src/`)
 ├── kits/                       Built-in kits: each a `kit.json`, its backend crate and, for most, portal screens (`mfe/`)
+│   └── ide/                    The ide kit, with the IDE builds: `theia/` (browser session image, desktop app, Studio extensions),
+│                               `vscode/` (the openvscode-server session image), `bridge/` (the protocol the backend, portal and IDEs test against)
 ├── studio-frontend/            Portal: FrontX shell, kits and microfrontends, e2e tests
-├── theia/                      IDE: browser session image, desktop app, Studio extensions
-├── ide-bridge/                 The IDE bridge protocol (`protocol.json`) the backend, portal and IDEs test against
 ├── gears-matcher/              Python service: which Gears cover a specification's requirements
 ├── keycloak/                   Keycloak image, "studio" realm, GitHub SSO
 ├── docker/keycloak/            Local TLS certificates for Compose
 ├── docker/session-base/        Base image every IDE session image builds on
-├── docker/ide-vscode/          The VS Code (openvscode-server) session image
 ├── infra/                      Infra services a product can run beside it, one `service.gdl` each
 ├── products/                   A sample product description (`product.gdl`)
 ├── deploy/                     Helm chart, environment values, K8s manifests, runbooks
@@ -104,7 +103,7 @@ studio-web/
 | work on the portal | [`studio-frontend/docs/stands.md`](studio-frontend/docs/stands.md) |
 | work on the backend | [`studio-backend/README.md`](studio-backend/README.md) |
 | add or change an endpoint or event | [`docs/api-conventions.md`](docs/api-conventions.md) |
-| work on the IDE session | [`theia/README.md`](theia/README.md) |
+| work on the IDE session | [`kits/ide/theia/README.md`](kits/ide/theia/README.md) |
 | work on the desktop Studio | [`docs/desktop-contributing.md`](docs/desktop-contributing.md) |
 | change sign-in | [`keycloak/README.md`](keycloak/README.md) |
 | deploy or operate an environment | [`deploy/README.md`](deploy/README.md) |
@@ -381,7 +380,7 @@ sides of that mount or neither.
 | API, events, errors | [`api-conventions.md`](docs/api-conventions.md), [`events-catalog.md`](studio-backend/docs/events-catalog.md), [`errors-catalog.md`](docs/errors-catalog.md) |
 | Push channel in the portal | [`studio-frontend/docs/studio-events.md`](studio-frontend/docs/studio-events.md) |
 | Backend | [`studio-backend/README.md`](studio-backend/README.md) |
-| IDE session | [`theia/README.md`](theia/README.md) |
+| IDE session | [`kits/ide/theia/README.md`](kits/ide/theia/README.md) |
 | Desktop Studio | [`docs/desktop-studio.md`](docs/desktop-studio.md), [release notes](docs/desktop-release-notes.md) |
 | Keycloak | [`keycloak/README.md`](keycloak/README.md) |
 | Studio over MCP, for an agent | [`docs/mcp.md`](docs/mcp.md) |

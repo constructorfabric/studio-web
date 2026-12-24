@@ -1,6 +1,6 @@
 //! v1 wire DTOs for the Theia control bridge.
 //!
-//! Shapes mirror `theia/studio/src/common/studio-protocol.ts`, which is
+//! Shapes mirror `kits/ide/theia/studio/src/common/studio-protocol.ts`, which is
 //! camelCase — so every wire DTO is `rename_all = "camelCase"`. Each derives
 //! both `Serialize` and `Deserialize`: requests are serialized on the way to
 //! the Theia node, responses deserialized on the way back. These same types are
@@ -280,7 +280,7 @@ pub struct AgentStep {
 }
 
 /// Where an agent run stands (mirrors `AgentRunSnapshot` in
-/// `theia/studio/src/node/agent-runs.ts`).
+/// `kits/ide/theia/studio/src/node/agent-runs.ts`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRun {

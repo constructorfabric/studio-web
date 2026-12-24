@@ -209,7 +209,7 @@ export STUDIO_PG_PASSWORD=… STUDIO_LLM_API_KEY=…   # LLM key optional
 cargo run -- --config config/oidc.yaml run          # or dev.yaml / postgres.yaml
 # frontend: cd ../studio-frontend && npm run dev    # http://localhost:5173
 # Theia image — only to hack on it; CI publishes the one the gear pulls:
-#   cd .. && docker build -f theia/Dockerfile -t cf-studio-theia:latest theia
+#   cd .. && docker build -f kits/ide/theia/Dockerfile -t cf-studio-theia:latest theia
 ```
 
 Profiles: `dev.yaml` (static tokens), `postgres.yaml` (same + PG), 

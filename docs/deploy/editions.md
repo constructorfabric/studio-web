@@ -5,7 +5,7 @@ is a runtime setting (`backend.kits.edition` → `STUDIO_EDITION`, which the
 backend reads and the frontend gets through `env.js` at container start,
 `studio-frontend/docker/10-runtime-env.sh`). The one image that differs is the
 IDE session image: `cf-studio-theia` for `studio`, `cf-studio-theia-glasshouse`
-(`theia/Dockerfile` target `glasshouse`: Node 24, the glasshouse scripts) for
+(`kits/ide/theia/Dockerfile` target `glasshouse`: Node 24, the glasshouse scripts) for
 `glasshouse`.
 
 ## The values

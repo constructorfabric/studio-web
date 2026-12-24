@@ -653,7 +653,7 @@ backend:
     # The web IDE's boundary policy (#1146), handed to every session as
     # STUDIO_IDE_BOUNDARY; the IDE applies it and keeps no policy of its own.
     # Empty: the IDE has no boundary (the `studio` edition). The Glasshouse
-    # edition sets its lists in editions/glasshouse.yaml. Keys (theia/README.md,
+    # edition sets its lists in editions/glasshouse.yaml. Keys (kits/ide/theia/README.md,
     # "Glasshouse boundary"), each left out = the strict choice:
     #   enabled         a member who never chose starts with it on (default true)
     #   locked          the member cannot turn it off (default false)

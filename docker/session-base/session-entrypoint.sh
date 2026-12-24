@@ -2,7 +2,7 @@
 # The session's IDE-neutral start (ADR-0080 §1, §3): splash, git, checkout,
 # gate; then the IDE the image brings, `studio-ide-start`.
 #
-# Every step is a fragment of theia/docker/entrypoint.sh, copied out at build
+# Every step is a fragment of kits/ide/theia/docker/entrypoint.sh, copied out at build
 # time (extract.mjs) — the same code the Theia image runs, in the same order.
 set -euo pipefail
 

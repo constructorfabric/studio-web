@@ -53,9 +53,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # The Gearbox engine behind the gear catalogue and product previews
 # (product/gearbox.rs), downloaded from the same constructorfabric/gearbox
 # release as Dockerfile.src and the session image's `gearbox` stage
-# (theia/Dockerfile), which the desktop build reads too: the portal, the IDE
+# (kits/ide/theia/Dockerfile), which the desktop build reads too: the portal, the IDE
 # and the desktop must say the same thing about the same product.gdl, so move
-# all three together. theia/Dockerfile says why it is a release and not a
+# all three together. kits/ide/theia/Dockerfile says why it is a release and not a
 # build. The archive is checked against the SHA-256 from the release's
 # SHA256SUMS; the binary is built for glibc 2.35 and runs on the runtime below.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS gearbox

@@ -190,8 +190,8 @@ jobs:
           # main push starts from the last delivered commit (above).
           base: ${{ steps.manual-base.outputs.sha || steps.delivered-base.outputs.sha }}
           ref: ${{ github.event.inputs.source_ref || github.ref }}
-          # The backend filter has multiple includes and one exclusion. With
-          # the default "some", the negated glob matches unrelated Theia files.
+          # The backend and frontend filters have includes and exclusions. With
+          # the default "some", a negated glob matches every unrelated file.
           predicate-quantifier: some-with-excludes
           filters: |
             backend:
@@ -203,11 +203,15 @@ jobs:
               # its kit.json) is anywhere under kits/<slug>/.
               - 'kits/**'
               - '!studio-backend/docker/graph-postgres/**'
+              # The ide kit's IDE builds (kits/ide/theia, kits/ide/vscode) are
+              # images of their own; the theia filter below covers Theia.
+              - '!kits/ide/theia/**'
+              - '!kits/ide/vscode/**'
               - 'rust-toolchain.toml'
               # The IDE bridge protocol: the core's ide_runtime_tests and the
               # ide kit's sink tests hold their names against
-              # ide-bridge/protocol.json.
-              - 'ide-bridge/**'
+              # kits/ide/bridge/protocol.json.
+              - 'kits/ide/bridge/**'
               # A product's infra services: service_gdl_tests reads each
               # infra/*/service.gdl.
               - 'infra/**'
@@ -221,13 +225,15 @@ jobs:
               # A kit's MFE is a workspace of the portal (kits/<slug>/mfe);
               # the portal's tests read every kit.json.
               - 'kits/**'
+              - '!kits/ide/theia/**'
+              - '!kits/ide/vscode/**'
               # Shown in its "Connect a cluster" form, read at build time.
               - 'deploy/k8s/studio-environments/**'
-              # The ide kit's protocol test reads ide-bridge/protocol.json.
-              - 'ide-bridge/**'
+              # The ide kit's protocol test reads kits/ide/bridge/protocol.json.
+              - 'kits/ide/bridge/**'
               - '.github/workflows/studio-delivery.yml'
             theia:
-              - 'theia/**'
+              - 'kits/ide/theia/**'
               - '.github/workflows/studio-delivery.yml'
             infra:
               - 'studio-backend/docker/graph-postgres/**'
@@ -420,18 +426,18 @@ jobs:
       # The session entrypoint's own tests. They extract the shipped shell out
       # of entrypoint.sh rather than copying it, so they fail when the boot
       # order or the clone phase changes under them — which is the point.
-      - run: node theia/docker/gate.test.mjs
-      - run: node theia/docker/clone-sources.test.mjs
-      - run: node theia/docker/materialize-workspace.test.mjs
-      - run: node theia/docker/workspace-root.test.mjs
-      - run: node theia/docker/git-credentials.test.mjs
-      # What the Glasshouse image's IDE build leaves out (theia/Dockerfile).
-      - run: node --test theia/docker/edition-extensions.test.mjs
+      - run: node kits/ide/theia/docker/gate.test.mjs
+      - run: node kits/ide/theia/docker/clone-sources.test.mjs
+      - run: node kits/ide/theia/docker/materialize-workspace.test.mjs
+      - run: node kits/ide/theia/docker/workspace-root.test.mjs
+      - run: node kits/ide/theia/docker/git-credentials.test.mjs
+      # What the Glasshouse image's IDE build leaves out (kits/ide/theia/Dockerfile).
+      - run: node --test kits/ide/theia/docker/edition-extensions.test.mjs
       # The launcher's half of the workspace-root contract: a workspace that is
       # not a git repository is an ordinary workspace.
-      - run: node --test theia/browser-app/scripts/start-browser.test.js
+      - run: node --test kits/ide/theia/browser-app/scripts/start-browser.test.js
       # The agent guard's refusals, through the permission hook OpenCode calls.
-      - run: node --test theia/studio/opencode/glasshouse-guard/index.test.mjs
+      - run: node --test kits/ide/theia/studio/opencode/glasshouse-guard/index.test.mjs
 
   # The one check that spans both trees: every URL the portal calls has
   # to exist in the backend's committed API surface (rule G3 of
@@ -1280,11 +1286,11 @@ jobs:
         if: needs.build-require-ci.outputs.theia == 'true'
 
       # The per-workspace Theia IDE session image (moved in from fabric-poc).
-      # Self-contained multi-stage build from theia/ — no artifact to download,
+      # Self-contained multi-stage build from kits/ide/theia/ — no artifact to download,
       # it downloads Theia plugins at build time (needs network, ~10 min).
       # studio-session pulls this by the `image:` in config/*.yaml.
       #
-      # Every runner starts empty, so without a cache each change under theia/
+      # Every runner starts empty, so without a cache each change under kits/ide/theia/
       # rebuilt every layer. The layers are cached in the registry next to the
       # image (`cf-studio-theia:buildcache`, every stage: mode=max): a change
       # to one extension rebuilds from its layer on, and the dependency and
@@ -1302,13 +1308,13 @@ jobs:
           set -euo pipefail
           tag="${{ steps.tags.outputs.immutable }}"
           cache="$IMAGE_PREFIX/cf-studio-theia:buildcache"
-          docker buildx build -f theia/Dockerfile \
+          docker buildx build -f kits/ide/theia/Dockerfile \
             --secret id=github_token,env=GITHUB_TOKEN \
             --cache-from "type=registry,ref=$cache" \
             --cache-to "type=registry,ref=$cache,mode=max,image-manifest=true,oci-mediatypes=true" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             --push \
-            -t "$IMAGE_PREFIX/cf-studio-theia:$tag" theia
+            -t "$IMAGE_PREFIX/cf-studio-theia:$tag" kits/ide/theia
 
       # Preserve a complete immutable snapshot without rebuilding unchanged
       # components. `edge` is moved only after a successful complete set, so it
@@ -1390,7 +1396,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The Glasshouse session image (docs/glasshouse/demo-b.md, learn-demo.md,
-  # docs/deploy/editions.md): the `glasshouse` stage of theia/Dockerfile, i.e.
+  # docs/deploy/editions.md): the `glasshouse` stage of kits/ide/theia/Dockerfile, i.e.
   # the plain session image plus the Rust toolchain, crane, helm, a cargo seed
   # of gears-rust and scripts/glasshouse (the named build context
   # `glasshouse-scripts`) -- the `rust` stage -- and Node 24 + pnpm for the
@@ -1467,7 +1473,7 @@ jobs:
           done
           session_cache="$IMAGE_PREFIX/cf-studio-theia:buildcache"
           rust_cache="$IMAGE_PREFIX/cf-studio-theia-rust:buildcache"
-          docker buildx build -f theia/Dockerfile --target glasshouse \
+          docker buildx build -f kits/ide/theia/Dockerfile --target glasshouse \
             --build-context glasshouse-scripts=scripts/glasshouse \
             --secret id=github_token,env=GITHUB_TOKEN \
             --cache-from "type=registry,ref=$session_cache" \
@@ -1475,7 +1481,7 @@ jobs:
             --cache-to "type=registry,ref=$rust_cache,mode=max,image-manifest=true,oci-mediatypes=true" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             --push \
-            "${names[@]}" theia
+            "${names[@]}" kits/ide/theia
           {
             echo "### Glasshouse session image"
             for tag in "${tags[@]}"; do

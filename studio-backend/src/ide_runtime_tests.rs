@@ -5,7 +5,7 @@ use super::*;
 fn protocol() -> serde_json::Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join("ide-bridge")
+        .join("kits/ide/bridge")
         .join("protocol.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(

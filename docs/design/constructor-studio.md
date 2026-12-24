@@ -52,7 +52,7 @@ microfrontends, one per area of a navigation level, grouped into kits
 (ADR-0006, ADR-0008, ADR-0069). The earlier prototype single-page application
 and the first FrontX portal were retired on 2026-11-27 and are kept as git
 tags (README, "Archived frontends"). The IDE is an
-Eclipse Theia 1.74.0 image (`theia/Dockerfile`) extended by Studio's Theia
+Eclipse Theia 1.74.0 image (`kits/ide/theia/Dockerfile`) extended by Studio's Theia
 packages and launched per workspace by the `studio-session` gear (ADR-0003).
 
 Credentials stay in the backend: model providers are reached through
@@ -84,7 +84,7 @@ This table maps non-functional requirements from PRD to specific design/architec
 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
-| `cpt-studio-nfr-credential-isolation` | No secret in a session, a browser or a response | `cpt-studio-component-llm-proxy`, `cpt-studio-component-connector`, `cpt-studio-component-session` | The proxy attaches the provider key server-side; connections return the credstore reference; the session receives Git credentials through an inline credential helper | `test-theia-session-gate` job (`theia/docker/git-credentials.test.mjs`) and `test-backend` in `studio-delivery.yml` |
+| `cpt-studio-nfr-credential-isolation` | No secret in a session, a browser or a response | `cpt-studio-component-llm-proxy`, `cpt-studio-component-connector`, `cpt-studio-component-session` | The proxy attaches the provider key server-side; connections return the credstore reference; the session receives Git credentials through an inline credential helper | `test-theia-session-gate` job (`kits/ide/theia/docker/git-credentials.test.mjs`) and `test-backend` in `studio-delivery.yml` |
 | `cpt-studio-nfr-tenant-isolation` | Every allow stays in the caller's tenant subtree | `cpt-studio-component-authz-plugin` | The tenant clamp is AND-ed with every role-path allow | Unit tests in `studio-backend/src/studio_authz_plugin/mod.rs` |
 | `cpt-studio-nfr-durable-work` | Runs, schedules, events and credentials survive a restart | `cpt-studio-component-tasks`, `cpt-studio-component-scheduler`, `cpt-studio-component-events`, `cpt-studio-component-credstore-pg` | Each keeps its state in its own PostgreSQL database | Store tests against the shared test PostgreSQL (`test_pg.rs`), e.g. `credstore_pg/store_tests.rs`, `studio_events/store_tests.rs` |
 | `cpt-studio-nfr-session-bounds` | Twelve-hour cap, idle stop, bounded ports | `cpt-studio-component-session` | `reap_task.rs` collects expired sessions; the Docker driver allocates from the configured port range | `test-backend` job |
@@ -250,7 +250,7 @@ The Helm chart refuses to render more than one backend replica with `backend.ses
 
 - [x] `p2` - **ID**: `cpt-studio-constraint-extension-not-patch`
 
-Every IDE capability is hung on a published Theia contribution point so Theia can be upgraded (`theia/studio/README.md`).
+Every IDE capability is hung on a published Theia contribution point so Theia can be upgraded (`kits/ide/theia/studio/README.md`).
 
 **ADRs**: `cpt-studio-adr-theia-backend-bridge`
 
@@ -258,9 +258,9 @@ Every IDE capability is hung on a published Theia contribution point so Theia ca
 
 - [x] `p2` - **ID**: `cpt-studio-constraint-gearbox-licence`
 
-`theia/gearbox-studio` is ported from a repository with no licence yet and cannot ship beyond evaluation until its owner grants permission (`theia/gearbox-studio/README.md`).
+`kits/ide/theia/gearbox-studio` is ported from a repository with no licence yet and cannot ship beyond evaluation until its owner grants permission (`kits/ide/theia/gearbox-studio/README.md`).
 
-**ADRs**: none; stated in `theia/gearbox-studio/README.md`.
+**ADRs**: none; stated in `kits/ide/theia/gearbox-studio/README.md`.
 
 ## 3. Technical Architecture
 
@@ -1374,11 +1374,11 @@ The IDE a session runs.
 
 ##### Responsibility scope
 
-`theia/Dockerfile` builds Eclipse Theia 1.74.0 from `theia/browser-app/` with the Studio extensions, the built-in VS Code plugins `theia download:plugins` fetches into `theia/plugins/` and the Gearbox engine from the constructorfabric/gearbox release `STUDIO_GEARBOX_RELEASE` (commit `STUDIO_GEARBOX_REF`, archive SHA-256 pinned); `theia/docker/entrypoint.sh` clones sources and starts the IDE. Published to GHCR; built locally as `cf-studio-theia:local` by the Compose `session-image` service.
+`kits/ide/theia/Dockerfile` builds Eclipse Theia 1.74.0 from `kits/ide/theia/browser-app/` with the Studio extensions, the built-in VS Code plugins `theia download:plugins` fetches into `kits/ide/theia/plugins/` and the Gearbox engine from the constructorfabric/gearbox release `STUDIO_GEARBOX_RELEASE` (commit `STUDIO_GEARBOX_REF`, archive SHA-256 pinned); `kits/ide/theia/docker/entrypoint.sh` clones sources and starts the IDE. Published to GHCR; built locally as `cf-studio-theia:local` by the Compose `session-image` service.
 
 ##### Responsibility boundaries
 
-`theia/electron-app/` is a desktop assembly that is not built into this image.
+`kits/ide/theia/electron-app/` is a desktop assembly that is not built into this image.
 
 Proposed (ADR-0093): the same bundle with a guest mode, so the portal can mount the session's IDE in its own document; without the guest configuration it starts as today.
 
@@ -1389,7 +1389,7 @@ Proposed (ADR-0093): the same bundle with a guest mode, so the portal can mount 
 - `cpt-studio-component-theia-gearbox-studio` — bundles
 - `cpt-studio-component-theia-drawio-editor` — bundles
 
-#### theia/studio
+#### kits/ide/theia/studio
 
 - [x] `p2` - **ID**: `cpt-studio-component-theia-studio`
 
@@ -1399,7 +1399,7 @@ Everything the IDE session does beyond being an editor.
 
 ##### Responsibility scope
 
-`theia/studio/`: the portal bridge (`portal-bridge-contribution.ts`), the node control API (`studio-control-api.ts`) and event forwarder, repositories and workspace sources, Git operations, Analyze and Audit panels, workspace and artifact graphs, the Orca agents panel, and the kit installer.
+`kits/ide/theia/studio/`: the portal bridge (`portal-bridge-contribution.ts`), the node control API (`studio-control-api.ts`) and event forwarder, repositories and workspace sources, Git operations, Analyze and Audit panels, workspace and artifact graphs, the Orca agents panel, and the kit installer.
 
 ##### Responsibility boundaries
 
@@ -1410,7 +1410,7 @@ An extension, not a patched Theia.
 - `cpt-studio-component-theia-bridge` — is called by
 - `cpt-studio-component-llm-proxy` — configures Theia AI against
 
-#### theia/product-ext
+#### kits/ide/theia/product-ext
 
 - [x] `p2` - **ID**: `cpt-studio-component-theia-product-ext`
 
@@ -1420,7 +1420,7 @@ The product surface over Theia.
 
 ##### Responsibility scope
 
-`theia/product-ext/`: the markdown editor, quality rail, flow rail and log, figure and table editors, search, repositories and project views, comments, tracked changes and co-presence; hand-written JavaScript under `src/`, with the flow MCP server under `src/flow-mcp/`.
+`kits/ide/theia/product-ext/`: the markdown editor, quality rail, flow rail and log, figure and table editors, search, repositories and project views, comments, tracked changes and co-presence; hand-written JavaScript under `src/`, with the flow MCP server under `src/flow-mcp/`.
 
 ##### Responsibility boundaries
 
@@ -1430,7 +1430,7 @@ Its source lives here; it is not vendored from another repository (`TASKS.md`, 2
 
 - `cpt-studio-component-documents` — edits documents of
 
-#### theia/gearbox-studio
+#### kits/ide/theia/gearbox-studio
 
 - [x] `p2` - **ID**: `cpt-studio-component-theia-gearbox-studio`
 
@@ -1440,7 +1440,7 @@ Gearbox's catalogue, products, resolution, lock, conflicts and generation inside
 
 ##### Responsibility scope
 
-`theia/gearbox-studio/`: Gearbox views, the Gearbox perspective, the native `.gdl` language, `studio.openProduct` and `studio.openGear`, and the `@Gearbox` chat agent, over the engine process `gearbox rpc`.
+`kits/ide/theia/gearbox-studio/`: Gearbox views, the Gearbox perspective, the native `.gdl` language, `studio.openProduct` and `studio.openGear`, and the `@Gearbox` chat agent, over the engine process `gearbox rpc`.
 
 ##### Responsibility boundaries
 
@@ -1450,7 +1450,7 @@ Does not hide Studio's views; phases P4 and P6b are not done.
 
 - `cpt-studio-component-product` — shares the engine commit with
 
-#### theia/drawio-editor
+#### kits/ide/theia/drawio-editor
 
 - [x] `p2` - **ID**: `cpt-studio-component-theia-drawio-editor`
 
@@ -1460,7 +1460,7 @@ Diagrams in the repository are edited in the IDE.
 
 ##### Responsibility scope
 
-`theia/drawio-editor/`: a Theia extension with the draw.io runtime under `runtime/` and phased test specs under `tests/`.
+`kits/ide/theia/drawio-editor/`: a Theia extension with the draw.io runtime under `runtime/` and phased test specs under `tests/`.
 
 ##### Responsibility boundaries
 
@@ -1470,7 +1470,7 @@ Edits `.drawio` files only.
 
 - `cpt-studio-component-session-image` — is bundled by
 
-#### theia/gdl-language
+#### kits/ide/theia/gdl-language
 
 - [x] `p2` - **ID**: `cpt-studio-component-theia-gdl-language`
 
@@ -1480,7 +1480,7 @@ A plain VS Code client for `gear.gdl` and `product.gdl` where there is no Theia.
 
 ##### Responsibility scope
 
-`theia/gdl-language/`: starts `gearbox rpc --stdio` as the language server for highlighting, diagnostics, completion and hover.
+`kits/ide/theia/gdl-language/`: starts `gearbox rpc --stdio` as the language server for highlighting, diagnostics, completion and hover.
 
 ##### Responsibility boundaries
 
@@ -1600,8 +1600,8 @@ Stability is `unstable` except where an ADR fixes the contract (`studio-events`,
 
 - **Contracts**: [`docs/theia-bridge-contract-v1.md` §6](../theia-bridge-contract-v1.md#6-portal--ide-browser-channel-postmessage)
 - **Technology**: `window.postMessage` between the portal and the embedded IDE, origin-checked on both ends and never posted to `*`; the IDE accepts only `window.parent`. Portal → IDE: `studio.init`, `studio.theme`, `studio.token`, `studio.openInEditor`, `studio.openGraph`, `studio.openDocument`, `studio.openProduct`, `studio.openGear`, `studio.notify`. IDE → portal: `studio.status`, `studio.documentSaved`, `studio.openComponent`.
-- **Location**: [`theia/studio/src/browser/portal-bridge-contribution.ts`](../../theia/studio/src/browser/portal-bridge-contribution.ts) (the IDE), [`kits/ide/shell/src/frameBridge.ts`](../../kits/ide/shell/src/frameBridge.ts) (the portal, the ide kit's shell module)
-- **Proposed** (ADR-0093): with the IDE mounted in the portal's document, the protocol's v2 messages (`ide.*`, `frame.v2` in `ide-bridge/protocol.json`), not the v1 `studio.*` names above, become calls (portal → IDE) and events (IDE → portal) on the mounted IDE's handle; the frame and `postMessage` stay for Theia sessions on another origin and as the fallback. VS Code stays framed but without this channel: the portal reaches it through the backend's control calls and studio-events (ADR-0080 §4).
+- **Location**: [`kits/ide/theia/studio/src/browser/portal-bridge-contribution.ts`](../../kits/ide/theia/studio/src/browser/portal-bridge-contribution.ts) (the IDE), [`kits/ide/shell/src/frameBridge.ts`](../../kits/ide/shell/src/frameBridge.ts) (the portal, the ide kit's shell module)
+- **Proposed** (ADR-0093): with the IDE mounted in the portal's document, the protocol's v2 messages (`ide.*`, `frame.v2` in `kits/ide/bridge/protocol.json`), not the v1 `studio.*` names above, become calls (portal → IDE) and events (IDE → portal) on the mounted IDE's handle; the frame and `postMessage` stay for Theia sessions on another origin and as the fallback. VS Code stays framed but without this channel: the portal reaches it through the backend's control calls and studio-events (ADR-0080 §4).
 
 - [x] `p2` - **ID**: `cpt-studio-interface-session-control`
 
@@ -1681,7 +1681,7 @@ All inter-gear communication goes through SDK clients on the ClientHub or plugin
 
 | Dependency Gear | Interface Used | Purpose |
 |-------------------|---------------|---------|
-| `studio-product`, `theia/gearbox-studio` | The `gearbox` CLI and `gearbox rpc` from the release `STUDIO_GEARBOX_RELEASE` (commit `STUDIO_GEARBOX_REF`) | Product composition, resolution and the `.gdl` language |
+| `studio-product`, `kits/ide/theia/gearbox-studio` | The `gearbox` CLI and `gearbox rpc` from the release `STUDIO_GEARBOX_RELEASE` (commit `STUDIO_GEARBOX_REF`) | Product composition, resolution and the `.gdl` language |
 
 #### S3 object storage
 

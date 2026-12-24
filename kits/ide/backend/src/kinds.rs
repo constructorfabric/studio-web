@@ -21,7 +21,7 @@ pub const REPUBLISHED_KINDS: &[&str] = &[
 
 /// The kinds it republishes from a v2 bridge, as `ide.<kind>`: the v1 kinds
 /// and `open-artifact`, an IDE asking the portal to open something
-/// (`ide-bridge/protocol.json`, `events.kinds`).
+/// (`kits/ide/bridge/protocol.json`, `events.kinds`).
 pub const REPUBLISHED_KINDS_V2: &[&str] = &[
     "operation",
     "audit",

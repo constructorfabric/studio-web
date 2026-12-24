@@ -72,7 +72,7 @@ git checkouts of five commits, and crates.io:
 | `product.gdl` and `gearbox generate` | descriptions, plus the source of every gear the lock does not pin | `source(id = "gears-rust", at = git(url, rev = "75f5d9ea…"))` |
 | the component catalogue | the crates.io keyword `constructorfabric` at the latest versions, plus repository scans with its own `gear.gdl` parser | `kits/components/backend/src/components_catalog/` |
 | the gears matcher | `docs/GEARS.md` and every `gear.gdl` of one checkout | its own clone, at its own pins (`[gears_matcher]`) |
-| the desktop | a corpus clone, one per machine | the `url@rev` the portal relays; `constructorfabric/gears-rust` by default (`theia/gearbox-studio/src/common/gearbox-preferences.ts`) |
+| the desktop | a corpus clone, one per machine | the `url@rev` the portal relays; `constructorfabric/gears-rust` by default (`kits/ide/theia/gearbox-studio/src/common/gearbox-preferences.ts`) |
 
 Because each reader picks its own copy, they drift apart, and the drift
 surfaced on Dev, not in review:
@@ -616,7 +616,7 @@ Research's `prepare` is the same function, so it inherits all of this. The
 ### 7.7 Desktop
 
 - **The corpus clone goes away**: the per-machine `~/ConstructorStudio/corpus`
-  in `theia/gearbox-studio/src/node/git-sources.ts`, and the relay of `url@rev`
+  in `kits/ide/theia/gearbox-studio/src/node/git-sources.ts`, and the relay of `url@rev`
   in `gearbox-service-impl.ts`. Cargo's own cache, `~/.cargo/registry`, is the
   per-machine copy instead, and it already works offline (`--offline`).
 - **What the portal relays** is the registry list and the BOM version.
