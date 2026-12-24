@@ -485,32 +485,46 @@ KubeVirt.
 
 ### 9.2 The pipeline, once for both
 
-1. **After the session image is built** in `studio-delivery.yml`, a job runs
-   Packer's QEMU builder on a runner with hardware virtualisation.
-2. Packer boots the base image, installs the parts above, pulls the session
-   image by digest with a registry token passed as a build secret (never
-   written to the disk), cleans cloud-init's state, and powers off.
+1. **After the session image is built** in `studio-delivery.yml`, the job
+   `build-session-vm-images` runs `kits/vm-sessions/image/build.sh` on a
+   runner with hardware virtualisation (KVM enabled by a udev rule), once
+   per edition asked for. It runs **only on request**: a `Build and publish`
+   dispatch with `session_vm_images` naming the editions (default `none`).
+   The dev and test stands run sessions as Pods, so no push, no ordinary
+   build and no deploy builds it.
+2. The base disk is the Ubuntu LTS cloud image pinned by checksum in
+   `kits/vm-sessions/image/base-image.env`. The build customises it offline
+   with libguestfs (no SSH, no build account): it installs the parts above,
+   copies in the session image pulled **by digest** from the run's own
+   `sha-<commit>` tag (the registry login stays on the runner and never
+   reaches the disk), cleans cloud-init's state.
 3. The disk is converted to compressed qcow2 and wrapped as a
    **`containerDisk`**: an OCI image with the disk under `/disk/`, owned by
    the hypervisor's user. It is pushed **by digest to the same registry as
    the session image**, as `cf-studio-session-vm` (and
    `cf-studio-session-vm-<edition>` for another edition's session image),
-   tagged like the session image, with annotations for the session image's
-   digest, the source revision and the disk's SHA-512.
-4. A scanner reads the image's root filesystem, with the session image's
-   severity gate.
+   tagged like the session image, with annotations (and labels) for the
+   session image's digest, the source revision and the disk's SHA-512
+   (`studio.session.image`, `org.opencontainers.image.revision`,
+   `studio.disk.sha512`).
+4. Before the push, Trivy reads the guest's root filesystem with the session
+   image's severity gate (no fixable CRITICAL); the session image's own tar
+   is left out, as that image is scanned where it is published.
 5. **Rebuilt** when the session image changes, and weekly for the operating
    system's updates. The guest has no network to update from, so a security
-   fix is a rebuild.
+   fix is a rebuild. *Not yet automatic:* the delivery workflow has no
+   schedule, so an installation that runs VM sessions dispatches the rebuild
+   with each release and for a security fix.
 
 ### 9.3 Publishing and pinning, per driver
 
 - **`kubevirt`:** nothing more. The configuration names the `containerDisk`
   by digest (`kubevirt_image`), and nodes pull it with the session image's
   pull secret. A new release is a new digest in the values.
-- **`openstack`:** the installation's deploy (the delivery workflow for an
-  installation it deploys, or `scripts/openstack/publish-session-image.sh` by
-  its operator):
+- **`openstack`:** the installation's operator, with
+  `scripts/openstack/publish-session-image.sh` (no dev or test deploy does
+  this; the checklist is
+  [`../glasshouse/vm-sessions-openstack.md`](../glasshouse/vm-sessions-openstack.md)):
   1. pulls the same `containerDisk` **by digest** and takes the disk out of
      it;
   2. uploads it into the installation's Glance as a private image
@@ -519,14 +533,14 @@ KubeVirt.
      (repository and digest), `cf_studio_revision`, and the guest hints the
      cloud wants (`hw_qemu_guest_agent`, the disk and network bus);
   3. compares Glance's own SHA-512 (`os_hash_value`) with the annotation;
-  4. puts the new Glance id into the installation's values
-     (`backend.sessions.openstack.image`). The id is the pin: Glance refuses
-     to replace an active image's data;
-  5. deletes images older than the previous two releases that no server
-     uses.
+  4. prints the new Glance id and the SHA-512, which go into the kit's
+     settings (`image`, `sha512`). The id is the pin: Glance refuses to
+     replace an active image's data;
+  5. with `--prune`, lists images older than the previous two releases that
+     no server boots from; `--prune --apply` deletes them.
 
-  The workflow reads the installation's credential from its own
-  environment's secrets. Nothing of the cloud is committed.
+  The script authenticates only with an application credential from the
+  environment and prints no secret. Nothing of the cloud is committed.
 
 ### 9.4 The GPU variant (phase 3)
 
