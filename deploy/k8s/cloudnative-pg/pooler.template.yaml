@@ -8,10 +8,10 @@
 #
 # WHY IT IS HERE AT ALL
 #
-# One backend process opens a pool per gear database, up to 68 connections in
-# all, against a server that stops at 160 (`max_connections`; the budget is
+# One backend process opens a pool per gear database, up to 69 connections in
+# all, against a server that stops at 164 (`max_connections`; the budget is
 # README.md, "Connections"). Connection sizing
-# (studio-backend/config/k8s.yaml) makes two replicas fit, 159 with everyone
+# (studio-backend/config/k8s.yaml) makes two replicas fit, 161 with everyone
 # else, and the chart refuses a third; it does not make them scale. A pooler
 # is what turns "every replica costs all its pools" into "every replica costs
 # what it is actually using", and it is the prerequisite for the backend ever
@@ -77,7 +77,7 @@ spec:
     parameters:
       # Server-side connections PgBouncer will hold per user/database pair.
       # Two instances, so the real ceiling is twice this — counted against the
-      # `max_connections: 160` the cluster declares.
+      # `max_connections: 164` the cluster declares.
       default_pool_size: "20"
       max_client_conn: "200"
       # A server connection is returned to the pool in a known state.

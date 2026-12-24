@@ -71,8 +71,7 @@ describe('SpecGraphScreen', () => {
       project: query({
         project_id: 'p1',
         registered: true,
-        project: { scope: '--docs-root docs --name insight .', repository: { url: 'u', ref: 'main' } },
-        service: null,
+        project: { scope: '--docs-root docs --name insight .', repository: { ref: 'main' } },
       }),
       check: () => ({
         fetch: () =>
@@ -100,11 +99,11 @@ describe('SpecGraphScreen', () => {
   });
 
   it('offers the setup form for a project the service does not know', async () => {
-    const setup = vi.fn(() => Promise.resolve({ project_id: 'p1', registered: true, project: null, service: null }));
+    const setup = vi.fn(() => Promise.resolve({ project_id: 'p1', registered: true, project: null }));
     const start = vi.fn((..._args: unknown[]) => Promise.resolve({ run: { id: 'r1', job: 'index', state: 'queued' } }));
     Object.assign(service, {
       startRun: () => ({ fetch: start }),
-      project: query({ project_id: 'p1', registered: false, project: null, service: null }),
+      project: query({ project_id: 'p1', registered: false, project: null }),
       setup: () => ({ fetch: setup }),
       check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
     });
@@ -118,14 +117,14 @@ describe('SpecGraphScreen', () => {
     fireEvent.click(screen.getByText('setup_submit'));
     await waitFor(() => expect(setup).toHaveBeenCalledWith({ scope: 'gears/a gears/b' }));
     // the graph is built at once: the structure and the deterministic findings, no model unless asked
-    await waitFor(() => expect(start).toHaveBeenCalledWith({ job: 'index', params: { facts: false, findings: true } }));
+    await waitFor(() => expect(start).toHaveBeenCalledWith({ job: 'index', params: { facts: false } }));
     expect(start).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('nothing')).toBeTruthy();
   });
 
   it('shows the trace mode the last check ran in, and edits it in Settings as --trace in the scope', async () => {
     const setup = vi.fn((body: { scope: string }) =>
-      Promise.resolve({ project_id: 'p1', registered: true, project: { scope: body.scope }, service: null }),
+      Promise.resolve({ project_id: 'p1', registered: true, project: { scope: body.scope } }),
     );
     const start = vi.fn((..._args: unknown[]) => Promise.resolve({ run: { id: 'r1', job: 'index', state: 'queued' } }));
     Object.assign(service, {
@@ -134,10 +133,9 @@ describe('SpecGraphScreen', () => {
         registered: true,
         project: {
           scope: '--docs-root docs --name insight .',
-          repository: { url: 'u', ref: 'main' },
+          repository: { ref: 'main' },
           trace: { mode: 'mixed', asked: 'auto', share: 0.63, why: 'DESIGN/ADR name only 83 of 132 p1 requirements by id' },
         },
-        service: null,
       }),
       check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
       setup: () => ({ fetch: setup }),
@@ -170,8 +168,7 @@ describe('SpecGraphScreen', () => {
       project: query({
         project_id: 'p1',
         registered: true,
-        project: { scope: '--docs-root docs --name insight .', repository: { url: 'u', ref: 'main' } },
-        service: null,
+        project: { scope: '--docs-root docs --name insight .', repository: { ref: 'main' } },
       }),
       check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
       profile: query({ answer: { profile: { preset: 'cf-sdlc', sources: {} }, overrides: {}, errors: [] } }),
@@ -186,7 +183,7 @@ describe('SpecGraphScreen', () => {
   it('keeps a name typed before the source name arrives', async () => {
     let answer: (v: unknown) => void = () => undefined;
     Object.assign(service, {
-      project: query({ project_id: 'p1', registered: false, service: null }),
+      project: query({ project_id: 'p1', registered: false }),
       sources: () => ({ fetch: () => new Promise((r) => (answer = r)) }),
     });
     render(<SpecGraphScreen bridge={bridge()} />);
@@ -200,7 +197,7 @@ describe('SpecGraphScreen', () => {
   it('builds the graph from the bar, and offers Show in graph only once it is built', async () => {
     const start = vi.fn((..._args: unknown[]) => Promise.resolve({ run: { id: 'r1', job: 'index', state: 'queued' } }));
     Object.assign(service, {
-      project: query({ project_id: 'p1', registered: true, project: { repository: { url: 'u', ref: 'main' } }, service: null }),
+      project: query({ project_id: 'p1', registered: true, project: { repository: { ref: 'main' } } }),
       check: () => ({
         fetch: () =>
           Promise.resolve({
@@ -218,7 +215,7 @@ describe('SpecGraphScreen', () => {
     expect(await screen.findByText('link.resolves title')).toBeTruthy();
     expect(screen.queryByText('show_in_graph')).toBeNull();
     fireEvent.click(screen.getByText('status_build'));
-    await waitFor(() => expect(start).toHaveBeenCalledWith({ job: 'index', params: { facts: false, findings: true } }));
+    await waitFor(() => expect(start).toHaveBeenCalledWith({ job: 'index', params: { facts: false } }));
     // with contradictions: the facts are extracted first, then the judge runs over them
     start.mockClear();
     fireEvent.click(screen.getByLabelText('build_contradictions'));
@@ -226,17 +223,17 @@ describe('SpecGraphScreen', () => {
     fireEvent.click(screen.getByText('status_build'));
     await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
     expect(start.mock.calls.map((c) => c[0])).toEqual([
-      { job: 'index', params: { facts: true, findings: true } },
+      { job: 'index', params: { facts: true } },
       { job: 'contradictions', params: { cap: 60 } },
     ]);
-    // the cap is the person's, and the bar says what it costs before it runs
-    expect(screen.getByText(/build_cost/).textContent).toContain('"usd":"0.45"');
+    // the cap is the person's, and the bar says what a pair asks before it runs
+    expect(screen.getByText('build_pairs')).toBeTruthy();
   });
 
   it('labels a finding for calibration without hiding it, and shows the quality view', async () => {
     const label = vi.fn((..._args: unknown[]) => Promise.resolve({}));
     Object.assign(service, {
-      project: query({ project_id: 'p1', registered: true, project: { repository: { url: 'u', ref: 'main' } }, service: null }),
+      project: query({ project_id: 'p1', registered: true, project: { repository: { ref: 'main' } } }),
       check: () => ({
         fetch: () =>
           Promise.resolve({
@@ -280,7 +277,7 @@ describe('SpecGraphScreen', () => {
   });
 
   it('prefills the scope the repository registry proposes, and keeps its name over the source', async () => {
-    const setup = vi.fn(() => Promise.resolve({ project_id: 'p1', registered: true, project: null, service: null }));
+    const setup = vi.fn(() => Promise.resolve({ project_id: 'p1', registered: true, project: null }));
     const start = vi.fn((..._args: unknown[]) => Promise.resolve({ run: { id: 'r1', job: 'index', state: 'queued' } }));
     Object.assign(service, {
       project: query({
@@ -288,7 +285,6 @@ describe('SpecGraphScreen', () => {
         registered: false,
         project: null,
         proposed_scope: '--docs-root documentation/architecture --name learn .',
-        service: null,
       }),
       setup: () => ({ fetch: setup }),
       startRun: () => ({ fetch: start }),
@@ -310,8 +306,7 @@ describe('SpecGraphScreen', () => {
       project: query({
         project_id: 'p1',
         registered: true,
-        project: { repository: { url: 'u', ref: 'main' } },
-        service: null,
+        project: { repository: { ref: 'main' } },
       }),
       check: () => ({
         fetch: () =>
@@ -355,7 +350,7 @@ describe('SpecGraphScreen', () => {
       })
     );
     Object.assign(service, {
-      project: query({ project_id: 'p1', registered: true, project: null, service: null }),
+      project: query({ project_id: 'p1', registered: true, project: null }),
       check: () => ({ fetch: () => Promise.resolve({ revision: 'r', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
       findings: () => ({ fetch: findings }),
     });
@@ -368,7 +363,7 @@ describe('SpecGraphScreen', () => {
 
   it("offers Pull requests only where project-git's pull-request is installed", async () => {
     Object.assign(service, {
-      project: query({ project_id: 'p1', registered: true, project: null, repository: 'o/r', service: null }),
+      project: query({ project_id: 'p1', registered: true, project: null, repository: 'o/r' }),
       check: () => ({ fetch: () => Promise.resolve({ revision: 'r', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
     });
     scope.available = { routes: ['/spec-graph'], kits: ['spec-graph'], types: [] };
@@ -386,7 +381,7 @@ describe('SpecGraphScreen', () => {
 
   it('filters the findings by rule and gate from the bar above them', async () => {
     Object.assign(service, {
-      project: query({ project_id: 'p1', registered: true, project: { repository: { url: 'u', ref: 'main' } }, service: null }),
+      project: query({ project_id: 'p1', registered: true, project: { repository: { ref: 'main' } } }),
       check: () => ({
         fetch: () =>
           Promise.resolve({

@@ -85,8 +85,8 @@ export function onlyRules(
 }
 
 /**
- * A finding's group: the service's (`group`), else the same key it would give: the rule, the
- * document, and the message without code spans and numbers (stored findings, an older service).
+ * A finding's group: the gear's (`group`), else the same key it would give: the rule, the
+ * document, and the message without code spans and numbers (stored findings).
  */
 export function groupKey(path: string | null, f: Finding): string {
   if (f.group) return f.group;

@@ -448,6 +448,4 @@ case "$(helm version --short 2>/dev/null)" in v3*) ROLLBACK=--atomic ;; *) ROLLB
 "${H[@]}" "${HFLAGS[@]}" "$ROLLBACK" --wait --timeout 20m --history-max 10
 "${K[@]}" -n "$NS" get deploy -o custom-columns=NAME:.metadata.name,READY:.status.readyReplicas,IMAGE:.spec.template.spec.containers[0].image
 echo "Installed. Next: sign in at https://$HOST, set backend.platformAdmins to your subject id, upgrade again (docs/glasshouse/demo-b.md, Rehearsal)."
-if grep -q 'app.kubernetes.io/component: spec-graph' "$RENDERED"; then
-  echo "Then the Spec graph kit for every organization: STUDIO_TOKEN=<your access token> bash scripts/glasshouse/install-kits.sh --url https://$HOST"
-fi
+echo "Then the Spec graph kit for every organization: STUDIO_TOKEN=<your access token> bash scripts/glasshouse/install-kits.sh --url https://$HOST"

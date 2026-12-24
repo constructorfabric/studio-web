@@ -1,9 +1,9 @@
 /**
- * The project's profile in Graph settings: how the service reads this repository (its preset, and
+ * The project's profile in Graph settings: how the engine reads this repository (its preset, and
  * which keys the repository's .spec-quality.json or the project's own overrides set), and what the
- * repository shows when the service works the profile out again: each finding with its numbers, the
+ * repository shows when the gear works the profile out again: each finding with its numbers, the
  * proposal among them, and what accepting it would change in the findings. Accepting keeps the
- * proposal as the project's profile in the service; nothing is written to the repository. A
+ * proposal as the project's profile; nothing is written to the repository. A
  * changed profile takes effect on the next build.
  */
 

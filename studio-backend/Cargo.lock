@@ -8400,22 +8400,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "spec-graph-engine"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex 0.19.2",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+]
+
+[[package]]
 name = "spec-graph-kit"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "cf-gears-authz-resolver-sdk",
+ "cf-gears-graph-storage",
+ "cf-gears-graph-storage-onnx-embedding-plugin",
+ "cf-gears-graph-storage-remote-embedding-plugin",
+ "cf-gears-graph-storage-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-db",
  "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-odata",
  "cf-gears-toolkit-security",
  "inventory",
- "reqwest 0.12.28",
+ "libc",
+ "sea-orm",
+ "sea-orm-migration",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "spec-graph-engine",
+ "spec-graph-kit",
  "studio-kit-ports",
+ "testcontainers",
+ "testcontainers-modules",
+ "time",
  "tokio",
+ "tokio-postgres",
+ "tokio-util",
  "toml_edit",
  "tracing",
  "utoipa",

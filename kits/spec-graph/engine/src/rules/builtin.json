@@ -1,0 +1,361 @@
+[
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.anchor_resolves.v1",
+  "rule": "anchor.resolves",
+  "title": "A link points at a heading that does not exist",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify",
+  "fix": "Point the link at an existing heading of the target document."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.bloat_near_duplicate.v1",
+  "rule": "bloat.near-duplicate",
+  "title": "The same statement is written out in two documents",
+  "kind": "pair-judge",
+  "gate": "advise",
+  "severity": "note",
+  "selector": {
+   "unit": "paragraph",
+   "min_cosine": 0.93,
+   "min_cosine_change": 0.85,
+   "min_words": 15,
+   "cross_document": true,
+   "max_pairs": 30
+  },
+  "question": "Do passages A and B state the same thing (the same requirement, behaviour or rule, not only the same topic), so that one of them could be replaced by a link to the other without losing information?",
+  "fix": "Keep the statement in the document that owns it and link to it from the other: a copy drifts when only one is edited (most contradictions found so far are such drifted copies)."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.contradiction_access.v1",
+  "rule": "contradiction.access",
+  "title": "Two passages give different access rules for one thing",
+  "kind": "pair-judge",
+  "gate": "advise",
+  "severity": "warning",
+  "impl": "judge.contradiction",
+  "fix": "Decide which passage is right (ask the owner if unclear) and make the other agree."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.contradiction_cardinality.v1",
+  "rule": "contradiction.cardinality",
+  "title": "Two passages give a different count or multiplicity for one thing",
+  "kind": "pair-judge",
+  "gate": "advise",
+  "severity": "warning",
+  "impl": "judge.contradiction",
+  "fix": "Decide which passage is right (ask the owner if unclear) and make the other agree."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.contradiction_decision.v1",
+  "rule": "contradiction.decision",
+  "title": "A decision is stated as made, and elsewhere as still open",
+  "kind": "pair-judge",
+  "gate": "advise",
+  "severity": "warning",
+  "impl": "judge.contradiction",
+  "fix": "Make the open passage say the decision was made, or reopen it everywhere."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.contradiction_lifecycle.v1",
+  "rule": "contradiction.lifecycle",
+  "title": "Two passages give a different lifecycle or timing for one thing",
+  "kind": "pair-judge",
+  "gate": "advise",
+  "severity": "warning",
+  "impl": "judge.contradiction",
+  "fix": "Decide which passage is right (ask the owner if unclear) and make the other agree."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.contradiction_value.v1",
+  "rule": "contradiction.value",
+  "title": "Two passages give different values for one thing",
+  "kind": "pair-judge",
+  "gate": "advise",
+  "severity": "warning",
+  "impl": "judge.contradiction",
+  "fix": "Decide which value is right (ask the user if unclear) and make every passage state it; the suggestion, when present, restores the other passage's value."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.coverage_prd_has_design.v1",
+  "rule": "coverage.prd-has-design",
+  "title": "A PRD whose specification has no DESIGN",
+  "kind": "coverage",
+  "gate": "advise",
+  "severity": "warning",
+  "selector": {
+   "node": "document",
+   "where": {
+    "doc_kind": "PRD"
+   },
+   "require": {
+    "in_unit": {
+     "where": {
+      "doc_kind": "DESIGN"
+     }
+    }
+   },
+   "says": "has no DESIGN in its specification (its folder, or a DESIGN that links to it), so nothing says how its requirements are met"
+  },
+  "fix": "Add a DESIGN beside the PRD, or link the DESIGN that answers it to the PRD."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.coverage_requirement_realized.v1",
+  "rule": "coverage.requirement-realized",
+  "title": "A requirement nothing in the design realizes",
+  "kind": "coverage",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.coverage_step_implemented.v1",
+  "rule": "coverage.step-implemented",
+  "title": "A ticked step with no code marker",
+  "kind": "coverage",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.cycle_depends_on.v1",
+  "rule": "cycle.depends-on",
+  "title": "Work items that depend on each other in a cycle",
+  "kind": "datalog",
+  "gate": "block",
+  "severity": "error",
+  "program": "% a work item that depends on itself through depends_on, directly or transitively\ndep(A, B)  :- edge(\"depends_on\", A, B).\ndep(A, C)  :- dep(A, B), edge(\"depends_on\", B, C).\nfinding(A) :- dep(A, A).\n",
+  "says": "depends on itself through a cycle of depends_on",
+  "fix": "Break the cycle: one of the work items must not wait for the other; split it or reorder the plan."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.decision_status_proposed_built.v1",
+  "rule": "decision.status-proposed-built",
+  "title": "A built decision is still `proposed`",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify",
+  "fix": "Set the record's status to accepted, or say why it is still proposed."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.decision_status_superseded.v1",
+  "rule": "decision.status-superseded",
+  "title": "A replaced decision record does not say so",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify",
+  "fix": "Set the replaced record's status to superseded and name the record that replaces it."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.document_reachable.v1",
+  "rule": "document.reachable",
+  "title": "No document links to this one",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.encoding_utf8.v1",
+  "rule": "encoding.utf8",
+  "title": "A document is not valid UTF-8",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify",
+  "fix": "Re-save the document as UTF-8."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.gap_undefined_concept.v1",
+  "rule": "gap.undefined-concept",
+  "title": "A term used across documents that none of them defines",
+  "kind": "coverage",
+  "gate": "advise",
+  "severity": "note",
+  "selector": {
+   "node": "concept",
+   "where": {
+    "facts": {
+     ">=": 3
+    }
+   },
+   "exclude": {
+    "name": {
+     "matches": "^`|[._/:]|\\(\\)|^[A-Z0-9_]+$"
+    }
+   },
+   "spread": {
+    "edge": "about",
+    "dir": "in",
+    "distinct": "path",
+    ">=": 2
+   },
+   "require": [
+    {
+     "edge": "about",
+     "dir": "in",
+     "where": {
+      "aspect": {
+       "matches": "defin|meaning|purpose|what it is|represent|description|role|responsib"
+      }
+     }
+    },
+    {
+     "edge": "names",
+     "dir": "in"
+    }
+   ],
+   "says": "says what it is (a definition, or a section titled with it)",
+   "max_nodes": 40
+  },
+  "fix": "Define the term once (a glossary entry or the owning document's overview) and link to it.",
+  "question": "The passages use the term \"{term}\". Is it a term of this project (not a standard industry term such as an HTTP header, a protocol or a well-known pattern) whose meaning a new reader could not work out from its words or from these passages? Answer yes only if a reader would have to ask what it means or what it refers to.",
+  "enabled": false
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.id_unique.v1",
+  "rule": "id.unique",
+  "title": "An id is defined twice",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify",
+  "fix": "Rename one of the two definitions and update its references."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.link_resolves.v1",
+  "rule": "link.resolves",
+  "title": "A link points at a file that does not exist",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify",
+  "fix": "Point the link at the existing file (search for its new name) or remove it."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.marker_balanced.v1",
+  "rule": "marker.balanced",
+  "title": "Code markers do not pair up",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.marker_malformed.v1",
+  "rule": "marker.malformed",
+  "title": "A code marker the scanner cannot read",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify",
+  "fix": "Write the marker in full: a block as `@cpt-begin:<id>:p1:inst-<name>` … `@cpt-end:<id>:p1:inst-<name>`, a scope marker as `@cpt-<kind>:<id>:p1`."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.orphan_code_marker.v1",
+  "rule": "orphan.code-marker",
+  "title": "A code marker names something no document defines",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.reference_defined.v1",
+  "rule": "reference.defined",
+  "title": "An id is used but never defined",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify",
+  "fix": "Define the id where it belongs, or fix the reference's spelling."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.reference_misattributed.v1",
+  "rule": "reference.misattributed",
+  "title": "A citation points at a record about something else",
+  "kind": "pair-judge",
+  "gate": "advise",
+  "severity": "warning",
+  "impl": "judge.contradiction",
+  "fix": "Cite the record that actually says this."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.stale_decision_record.v1",
+  "rule": "stale.decision-record",
+  "title": "An earlier decision record still reads as current",
+  "kind": "pair-judge",
+  "gate": "advise",
+  "severity": "warning",
+  "impl": "judge.contradiction"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.stale_superseded_link.v1",
+  "rule": "stale.superseded-link",
+  "title": "A link to a superseded decision record",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.stale_superseded.v1",
+  "rule": "stale.superseded",
+  "title": "A passage states what a later decision replaced",
+  "kind": "pair-judge",
+  "gate": "advise",
+  "severity": "warning",
+  "impl": "judge.contradiction",
+  "fix": "Rewrite the passage to state the later decision, or mark it as historical."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.stale_supersession_chain.v1",
+  "rule": "stale.supersession-chain",
+  "title": "A link to a decision record replaced twice over",
+  "kind": "datalog",
+  "gate": "advise",
+  "severity": "warning",
+  "program": "% a link from a document in force to a record whose successor is itself replaced:\n% the reader lands two or more decisions behind. A section that links the whole chain (a list of\n% the records) shows the reader what replaced what\nsup(N, O)      :- edge(\"supersedes\", N, O), edge_prop(\"supersedes\", N, O, \"scope\", \"whole\").\nreplaced(O)    :- sup(_, O).\ntwice(O)       :- sup(M, O), replaced(M).\nshows(S, D)    :- edge(\"links_to\", S, T), in_doc(T, D).\nlists(S, O)    :- twice(O), shows(S, O), sup(M, O), shows(S, M), sup(N, M), shows(S, N).\nfinding(S)     :- edge(\"links_to\", S, T), in_doc(T, D), twice(D), in_doc(S, Src), not replaced(Src), not lists(S, D),\n                  edge_prop(\"links_to\", S, T, \"line_text\", L), not match(L, \"supersed|replac|history|historical|formerly\").\n",
+  "says": "links to a decision record whose successor has itself been replaced; link the current one",
+  "fix": "Point the link at the record that is in force now (follow the Superseded-by chain to its end)."
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.status_done_consistency.v1",
+  "rule": "status.done-consistency",
+  "title": "A reference is ticked done, its definition is not",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.status_frontmatter_vs_text.v1",
+  "rule": "status.frontmatter-vs-text",
+  "title": "The front-matter status disagrees with the text",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.template_unfilled.v1",
+  "rule": "template.unfilled",
+  "title": "A template placeholder left in the document",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ },
+ {
+  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.type_matches_dir.v1",
+  "rule": "type.matches-dir",
+  "title": "A document's type does not match its directory",
+  "kind": "graph-query",
+  "gate": "block",
+  "severity": "error",
+  "impl": "verify"
+ }
+]

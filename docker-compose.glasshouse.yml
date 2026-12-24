@@ -17,12 +17,6 @@
 #     build in a new session is incremental (scripts/glasshouse/prewarm.sh
 #     fills them before the demo);
 #   * the backend runs with STUDIO_EDITION=glasshouse, and so do sessions;
-#   * the spec-graph service (the Spec graph kit's engine, image
-#     vasylcf/spec-graph) runs beside the backend, which points at it. The
-#     kit itself is opt-in: install it once for every organization with
-#     scripts/glasshouse/install-kits.sh. GLASSHOUSE_SPEC_GRAPH_OPENAI_KEY
-#     enables its model runs; without it the deterministic check and review
-#     still work.
 #
 # !!! DEMO HOST ONLY !!!
 # Every IDE session gets the HOST'S DOCKER SOCKET. Whoever is in a session —
@@ -75,38 +69,3 @@ services:
         "AGENTS.md", "*/AGENTS.md", "CLAUDE.md", "*/CLAUDE.md", ".cf-studio/*", "*/.cf-studio/*",
         "AGENTS.override.md", "*/AGENTS.override.md", "CLAUDE.local.md", "*/CLAUDE.local.md", ".prompts/*", "*/.prompts/*",
         "*.theia-workspace", "*.code-workspace"]}
-      # The spec-graph service below (studio-spec-graph). The key is the
-      # demo's own, the same on both sides; the subject is the realm file's
-      # service account of the client `spec-graph`.
-      STUDIO_SPEC_GRAPH_URL: http://spec-graph:8099
-      STUDIO_SPEC_GRAPH_SECRET: ${GLASSHOUSE_SPEC_GRAPH_KEY:-nsq_glasshousedemolocalonly00000000000000000}
-      STUDIO_SPEC_GRAPH_GIT_URL: http://backend:8090/cf
-      STUDIO_SPEC_GRAPH_SUBJECT: 00000000-0000-4000-8000-000005ec9a4f
-
-  # The Spec graph kit's engine (deploy/helm/spec-graph is the cluster's
-  # twin): a project's documents as a typed graph in graph-storage, which it
-  # reaches through the backend's gateway as its own Keycloak client. Only the
-  # backend calls it; no port on the host.
-  spec-graph:
-    image: vasylcf/spec-graph:${GLASSHOUSE_SPEC_GRAPH_TAG:-0.1.1}
-    container_name: studio-spec-graph
-    restart: unless-stopped
-    environment:
-      NS_GRAPH_URL: http://backend:8090/cf
-      # Plain HTTP inside the network; the token's issuer is still the
-      # realm's public one (KC_HOSTNAME), which the backend trusts.
-      NS_GRAPH_TOKEN_URL: http://keycloak:8080/realms/studio/protocol/openid-connect/token
-      NS_GRAPH_CLIENT_ID: spec-graph
-      # docker/keycloak/realm-studio.json fixes this dev secret.
-      NS_GRAPH_CLIENT_SECRET: ${GLASSHOUSE_SPEC_GRAPH_CLIENT_SECRET:-spec-graph-dev-secret}
-      NS_API_KEY: ${GLASSHOUSE_SPEC_GRAPH_KEY:-nsq_glasshousedemolocalonly00000000000000000}
-      NS_OPENAI_KEY: ${GLASSHOUSE_SPEC_GRAPH_OPENAI_KEY:-}
-    volumes:
-      - studio-glasshouse-spec-graph:/data
-    depends_on:
-      keycloak:
-        condition: service_healthy
-
-volumes:
-  # The spec-graph service's keys, projects, clones, runs and labels.
-  studio-glasshouse-spec-graph:

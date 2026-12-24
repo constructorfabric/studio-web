@@ -108,7 +108,7 @@ quotas-kit = { path = "../../kits/quotas/backend" }
 gears-matcher-kit = { path = "../../kits/gears-matcher/backend" }
 # studio-spec-mapping and the `spec_mapping` assembly strategy (ADR-0074).
 spec-mapping-kit = { path = "../../kits/spec-mapping/backend" }
-# A project's spec graph through the external spec-graph service.
+# A project's documents as a typed graph, checked by the kit's own engine.
 spec-graph-kit = { path = "../../kits/spec-graph/backend" }
 mna-kit = { path = "../../kits/mna/backend" }
 # The installation's own Git (ADR-0090 §1): the Gitea driver and Git spaces.

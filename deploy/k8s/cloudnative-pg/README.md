@@ -6,7 +6,7 @@ production data.
 
 ## Connections
 
-`max_connections` is **160** in both templates. It is written down rather than
+`max_connections` is **164** in both templates. It is written down rather than
 inherited because it is a budget several other files spend against, and an
 implicit ceiling is one nobody can check. It allows **at most 2 backend
 replicas**: the chart refuses to render a third, by autoscaler
@@ -26,9 +26,10 @@ replica:
 | studio-backend, studio-environments | 1 | that gear's own `pool` override (ADR-0062) |
 | studio-backend, github-mirror | 2 | that gear's own `pool` override |
 | studio-backend, studio-audit | 2 | that gear's own `pool` override (ADR-0092) |
+| studio-backend, studio-spec-graph | 1 | that gear's own `pool` override (`kits/spec-graph/config/k8s.yaml`) |
 | studio-backend, postgres-usage-collector-plugin | 3 | 1 on its toolkit `pool`, 2 on its own sqlx pool (`pool_size_max`) |
 | studio-backend, advisory-lock sessions | 2 | none: toolkit-db pins one connection per `Db` that takes a session lock (its `LockManager`, a pool of `max=1`/`min=1`, never reaped), the domain model's fill lock and the scheduler's ticker |
-| **One replica** | **68** | |
+| **One replica** | **69** | |
 
 And once, whatever the number of replicas:
 
@@ -50,16 +51,17 @@ block instead, the way `graph-storage` has one.
 
 The arithmetic for two replicas, which is the whole reason for the numbers:
 
-| Pools | per replica | two replicas | with everyone else | fits 160? |
+| Pools | per replica | two replicas | with everyone else | fits? |
 |---|---|---|---|---|
 | shared 4 (until 2026-11) | 82 | 164 | 187 | no |
 | shared 3, domain-model 6 (until #1077) | 68 | 136 | 159 | yes, 1 spare |
 | shared 3, six quiet gears at 2, domain-model 8 (until the audit) | 64 | 128 | 151 | yes, 9 spare |
 | the same and studio-audit at 2 (ADR-0092), as the table counted it | 66 | 132 | 155 | yes, 5 spare |
-| **the same with the two lock sessions it left out (today)** | **68** | **136** | **159** | **yes, 1 spare** |
+| the same with the two lock sessions it left out | 68 | 136 | 159 | 160: yes, 1 spare |
+| **the same and studio-spec-graph at 1 (today)** | **69** | **138** | **161** | **164: yes, 3 spare** |
 | shared 2 everywhere | 54 | 108 | 131 | yes, but a queue |
 
-A third replica at today's pools would need 204, 227 with everyone else, so
+A third replica at today's pools would need 207, 230 with everyone else, so
 two is the most the budget allows. A change that lets a third in, smaller
 pools or a higher `max_connections`, updates this table and the chart's
 refusal together.
@@ -96,6 +98,9 @@ have happened (every project's rows read once per project, writes on reads);
 they are removed in their own changes, and the pool is sized for what is
 left. The pooler below is the other way to make room and is not available
 yet.
+
+It went from 160 to 164 for studio-spec-graph's one connection: the budget had
+one to spare, and two replicas needed two.
 
 > **Changing `max_connections` takes effect on the next Deploy Infra**, and it
 > restarts PostgreSQL -- it is not a reloadable parameter. Plan it like any

@@ -19,16 +19,20 @@ vi.mock('@gears-frontx/react', () => ({
 const { authShared } = vi.hoisted(() => ({ authShared: vi.fn(() => 'auth-shared-plugin') }));
 vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
 
+vi.mock('@constructor-studio/assistant-shared', () => ({
+  ModelKeysApiService: class ModelKeysApiService {},
+}));
+
 vi.mock('./api/SpecGraphApiService', () => ({
   SpecGraphApiService: class SpecGraphApiService {},
 }));
 
 describe('spec-graph-mfe init', () => {
-  it('registers its API service before building the app', async () => {
+  it('registers its API services before building the app', async () => {
     const module = await import('./init');
-    expect(register).toHaveBeenCalledTimes(1);
+    expect(register).toHaveBeenCalledTimes(2);
     expect(initialize).toHaveBeenCalledTimes(1);
-    expect(register.mock.invocationCallOrder[0]).toBeLessThan(build.mock.invocationCallOrder[0]);
+    expect(register.mock.invocationCallOrder[1]).toBeLessThan(build.mock.invocationCallOrder[0]);
     // authShared last: without it every read goes out with no bearer (401).
     expect(use.mock.calls).toEqual([['i18n-plugin'], ['query-cache-shared-plugin'], ['auth-shared-plugin']]);
     expect(module.mfeApp).toEqual({ id: 'spec-graph-mfe-app' });

@@ -22,9 +22,9 @@ export interface Finding {
   evidence: string[];
   source: string | null;
   suggestion: { path: string; line_start: number; line_end: number; text: string } | null;
-  /** Findings of one cause in one place share it; a list shows them as one row (service 0.1.6+). */
+  /** Findings of one cause in one place share it; a list shows them as one row. */
   group?: string | null;
-  /** A judge's stored finding shown with the findings now: the revision it was judged at (service 0.1.18+). */
+  /** A judge's stored finding shown with the findings now: the revision it was judged at. */
   judged_at?: string | null;
 }
 
@@ -41,8 +41,8 @@ export interface SpecGraphProject {
   project: {
     name?: string;
     scope?: string;
-    repository?: { url: string; ref: string };
-    /** The trace mode the project's last check ran in (service 0.1.9+). */
+    repository?: { ref: string };
+    /** The trace mode the project's last check ran in. */
     trace?: { mode: 'strict' | 'mixed' | 'none'; asked: string; share: number | null; why: string } | null;
   } | null;
   /** The repository the graph reads, as the provider names it (`owner/name`); null when unknown. */
@@ -52,10 +52,9 @@ export interface SpecGraphProject {
    * registry names (`--docs-root documentation/architecture --name learn .`), else `docs`.
    */
   proposed_scope?: string;
-  service: { server?: { version?: string } } | null;
 }
 
-/** A project's profile: how its repository maps onto the model (service 0.1.13+). */
+/** A project's profile: how its repository maps onto the model. */
 export interface Profile {
   preset: string;
   /** The dotted keys each layer set: `repository` (.spec-quality.json), `service` (the project's). */
@@ -144,7 +143,7 @@ export interface Review {
   fingerprints: string[];
 }
 
-/** What a running step last reported (`specq.progress`): `facts` 40 of 85, `embeddings`, `judging`. */
+/** What a running step last reported: `facts` 40 of 85, `embeddings`, `judging`. */
 export interface RunProgress {
   stage: string;
   done?: number | null;
@@ -160,9 +159,16 @@ export interface Run {
   started?: string | null;
   finished?: string | null;
   revision?: string;
+  /** The model asked, `provider/model`. */
+  model?: string;
   params?: { base?: string; head?: string; head_rev?: string; facts?: boolean } | null;
   progress?: RunProgress | null;
-  result: (Partial<Review> & { stats?: { model_cost_usd?: number }; cost_usd?: number; confirmed?: number; judged?: number }) | null;
+  result: (Partial<Review> & {
+    confirmed?: number;
+    judged?: number;
+    /** False: the deployment has no embedding model, and facts were paired by exact names only. */
+    embeddings?: boolean;
+  }) | null;
 }
 
 /** The latest review of a pull request branch: the deterministic one kept, or the latest model run. */
@@ -213,7 +219,7 @@ export interface Ontology {
   counts?: Record<string, number>;
 }
 
-/** A node of the project's spec graph (the service's `node` tool). */
+/** A node of the project's spec graph (`graph/node`). */
 export interface GraphNode {
   key: string;
   name?: string | null;
@@ -242,7 +248,7 @@ export interface JudgedEdge {
   by?: { method?: string; model?: string; at?: string };
 }
 
-/** The edges at a node, by type and direction (the service's `neighbors` tool). */
+/** The edges at a node, by type and direction (`graph/neighbors`). */
 export interface Neighbors {
   key: string;
   in: Record<string, string[]>;
@@ -263,7 +269,7 @@ export interface SearchHit {
 /** A person's label on one finding, for its rule's calibration. */
 export type Verdict = 'real' | 'not' | 'unsure';
 
-/** The project's spec quality in numbers (the service's `metrics` tool). */
+/** The project's spec quality in numbers (`metrics`). */
 export interface Metrics {
   findings: { total: number; block: number; advise: number; by_rule: Record<string, number>; checked_by_reading?: number };
   requirements_p1?: {
@@ -277,7 +283,7 @@ export interface Metrics {
 }
 
 /** Each rule's precision from people's labels, and whether it has earned the right to block. */
-/** A project's rule override kept by the service. */
+/** A project's rule override. */
 export interface RuleOverride {
   rule: string;
   gate?: 'block' | 'advise';
@@ -296,7 +302,7 @@ export interface Calibration {
       precision_lower_95: number | null;
       precision_upper_95?: number | null;
       may_block: boolean;
-      /** The rule's gate now (service 0.1.15+), and who set it when not as built. */
+      /** The rule's gate now, and who set it when not as built. */
       gate?: 'block' | 'advise';
       overridden_by?: string | null;
       /** Where the labels say the gate is wrong. */

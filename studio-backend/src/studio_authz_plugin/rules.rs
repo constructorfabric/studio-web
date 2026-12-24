@@ -2,7 +2,7 @@
 //! of its own, and the PDP reads the registrations instead of naming the gear.
 //!
 //! A service beside Studio that works in projects' tenants on nobody's behalf
-//! (the spec-graph service indexing a project's documents) signs in with a
+//! (an indexer of projects' documents) signs in with a
 //! client-credentials token of its own. Its token's tenant is the platform
 //! root, whose subtree is every tenant, so without a rule of its own it would
 //! reach every project of every organization. A [`ServiceRule`] narrows that
@@ -16,10 +16,10 @@
 //! ```ignore
 //! inventory::submit! {
 //!     studio_kit_ports::access::ServiceRule {
-//!         gear: "studio-spec-graph",
+//!         gear: "studio-acme",
 //!         subject: config::service_subject,
 //!         resource_types: &[...],
-//!         kit: "spec-graph",
+//!         kit: "acme",
 //!     }
 //! }
 //! ```

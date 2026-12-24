@@ -146,13 +146,12 @@ per-gear databases with `studio_bootstrap`, never with the runtime role.
 
 | Secret | Keys |
 |---|---|
-| `studio-web-app` | `fs_signing_key`, `fs_finalize_secret`, `llm_api_key` (may be empty); optional: `credstore_key`, `s2s_client_secret`, `idp_admin_secret`, `github_token`, `gears_matcher_secret`, `spec_graph_secret` |
+| `studio-web-app` | `fs_signing_key`, `fs_finalize_secret`, `llm_api_key` (may be empty); optional: `credstore_key`, `s2s_client_secret`, `idp_admin_secret`, `github_token`, `gears_matcher_secret` |
 | `studio-web-idp` | `issuer_url` = `https://studio-glasshouse.cfabric.org/auth/realms/studio`, `client_id`, `client_secret` |
 | `studio-web-keycloak-admin` | `username`, `password` |
 | `studio-web-keycloak-realm` | `realm-studio.json`: Test's realm with redirect URIs and web origins `https://studio-glasshouse.cfabric.org/*` |
 | `studio-web-keycloak-vault` | `studio_github-client-id`, `studio_github-client-secret` (a GitHub OAuth app whose callback is `https://studio-glasshouse.cfabric.org/auth/realms/studio/broker/github/endpoint`) |
 | `ghcr-pull` | dockerconfigjson for `ghcr.io`, a read:packages token |
-| `studio-spec-graph` | the spec-graph service in the release (`specGraph.enabled`): `NS_API_KEY` (`nsq_` + 40 random characters; the backend sends the same key), `NS_GRAPH_CLIENT_SECRET` (the secret of the realm's confidential client `spec-graph`, service account id `00000000-0000-4000-8000-000005ec9a4f` as in `keycloak/realm-studio.json`); optional `NS_OPENAI_KEY` (model runs) |
 
 **Why:** each installation has its own realm, so subject ids, sessions and
 social logins are not shared with Test. `ghcr-pull` because the Keycloak

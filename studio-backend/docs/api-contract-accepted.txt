@@ -1173,8 +1173,10 @@ request	POST /studio-spec-graph/v1/graph/search	types	Vec<String>	optional
 request	POST /studio-spec-graph/v1/profile/infer	effect	bool	optional
 request	POST /studio-spec-graph/v1/reviews	base	String	required
 request	POST /studio-spec-graph/v1/reviews	head	String	required
+request	POST /studio-spec-graph/v1/reviews	key	String	optional
 request	POST /studio-spec-graph/v1/reviews	model	bool	optional
 request	POST /studio-spec-graph/v1/runs	job	String	required
+request	POST /studio-spec-graph/v1/runs	key	String	optional
 request	POST /studio-spec-graph/v1/runs	params	Value	optional
 request	POST /studio-spec-mapping/v1/conformance	capabilities	Vec<String>	required
 request	POST /studio-spec-mapping/v1/conformance	contracts	BTreeMap<String,Vec<String>>	optional

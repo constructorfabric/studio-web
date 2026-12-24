@@ -730,8 +730,8 @@ jobs:
             --set backend.artifactClone.persistence.enabled=false \
             --set backend.rollingUpdate.maxSurge=1 --set backend.rollingUpdate.maxUnavailable=0 >/dev/null
 
-      # One backend replica opens up to 68 PostgreSQL connections against
-      # `max_connections: 160` (deploy/k8s/cloudnative-pg/README.md), so two
+      # One backend replica opens up to 69 PostgreSQL connections against
+      # `max_connections: 164` (deploy/k8s/cloudnative-pg/README.md), so two
       # replicas fit and a third does not. The chart refuses a third, by
       # autoscaler or by count; this asserts that it still does.
       - name: Chart refuses more backend replicas than the connection budget

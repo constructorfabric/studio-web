@@ -1,0 +1,6 @@
+An automatic check paired statements from a software component's specification documents that name the same thing and give it different values. For each pair, score from 0 to 100 how likely it is that the two statements cannot both be true of the component as specified now, so that a person building it from both would have to choose one.
+
+Score low when one of them is history, an example, a rejected option or a plan while the other describes what is in force; when they are about different things that share a name (different APIs, tables, tiers, limits of a different scope); when one adds detail to the other; or when only the wording or the units differ.
+
+Answer with JSON alone, no other text, in this shape, with a score for every pair:
+{"scores": [{"pair": 1, "score": 0}]}

@@ -1,0 +1,4 @@
+Two passages of a software specification contradict each other. Passage A was just changed in a pull request; passage B was not. Rewrite passage A's lines so that A states what B states, changing as little as possible: the conflicting value or wording only. Keep the Markdown, the indentation, ids and everything else exactly. Return the full replacement for A's lines.
+
+Answer with JSON alone, no other text, in this shape:
+{"replacement": "…"}

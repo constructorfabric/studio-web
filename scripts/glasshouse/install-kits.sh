@@ -19,10 +19,7 @@
 #   PUT <url>/cf/studio-kits/v1/organization-kits/spec-graph?organization_id=<id>
 #
 # The token is a portal sign-in's access token (the browser's devtools, or a
-# password grant on a dev realm). The spec-graph kit needs its service: the
-# chart's specGraph.enabled (deploy/helm/values-glasshouse.example.yaml) or the
-# spec-graph service of docker-compose.glasshouse.yml; without it the kit's tab
-# shows and its routes answer 503.
+# password grant on a dev realm).
 #
 # Options:
 #   --url URL       Studio's address, the gateway's /cf is appended (default http://localhost:8090)

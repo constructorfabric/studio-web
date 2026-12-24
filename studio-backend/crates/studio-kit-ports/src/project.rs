@@ -40,6 +40,38 @@ pub struct SyncedTree {
     pub files: Vec<String>,
 }
 
+/// Which commit of a source [`ProjectSources::snapshot`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotAt<'a> {
+    /// The one the last sync marked, as [`ProjectSources::synced_tree`].
+    Synced,
+    /// The head of a branch, as the source's host has it now. While the host
+    /// cannot be asked, as it was last fetched.
+    Branch(&'a str),
+}
+
+/// A source's files at one commit, as this server holds them. Its calls run
+/// `git` and block: read it off the async runtime.
+pub trait SourceSnapshot: Send + Sync + 'static {
+    /// The full SHA.
+    fn commit(&self) -> &str;
+
+    /// When it was committed, in UTC: `2026-12-23T09:00:00Z`.
+    fn committed_at(&self) -> &str;
+
+    /// Every file's path from the repository's root, `/`-separated.
+    fn files(&self) -> Vec<String>;
+
+    /// A file's bytes; an error of kind `NotFound` when the commit holds no
+    /// such file.
+    fn read(&self, path: &str) -> std::io::Result<Vec<u8>>;
+
+    /// What this commit changes against `base`, a commit of another snapshot
+    /// of the same source: each changed file it holds, with its hunks and
+    /// three lines around them.
+    fn patches(&self, base: &str) -> anyhow::Result<Vec<(String, String)>>;
+}
+
 /// One of a project's Git sources, as [`ProjectSources::sources`] lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRef {
@@ -103,6 +135,21 @@ pub trait ProjectSources: Send + Sync + 'static {
         _paths: &[String],
     ) -> anyhow::Result<Vec<(String, String)>> {
         Ok(Vec::new())
+    }
+
+    /// Source `source`'s files at one commit, to be read one by one: for a kit
+    /// that reads most of a repository, or another branch of it than the
+    /// project's. The host's credential stays with the core. `Ok(None)` when
+    /// the source is not the project's, was never synced here, or has no such
+    /// branch. A port that predates it answers `Ok(None)`.
+    async fn snapshot(
+        &self,
+        _ctx: &SecurityContext,
+        _project_id: Uuid,
+        _source: &str,
+        _at: SnapshotAt<'_>,
+    ) -> anyhow::Result<Option<std::sync::Arc<dyn SourceSnapshot>>> {
+        Ok(None)
     }
 
     /// `path`'s text in source `source`'s checkout, at the commit the last

@@ -1,0 +1,2505 @@
+[
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A spec artifact file of a gear (PRD, DESIGN, ADR, DECOMPOSITION, FEATURE).",
+  "x-gts-traits": {
+   "index": [
+    "/payload/doc_kind",
+    "/payload/gear",
+    "/payload/path",
+    "/payload/status"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/title"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string",
+        "description": "Replace scope: `gear:<gear>`; one ingest per scope replaces it."
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string",
+        "description": "Repo-relative path of the defining file."
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "1-based line of the definition."
+       },
+       "quote": {
+        "type": "string",
+        "description": "The defining line verbatim: evidence for verdicts."
+       },
+       "revision": {
+        "type": "string",
+        "description": "Corpus git commit the node was extracted from."
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "doc_kind": {
+        "type": "string",
+        "enum": [
+         "PRD",
+         "DESIGN",
+         "ADR",
+         "DECOMPOSITION",
+         "FEATURE",
+         "UPSTREAM_REQS",
+         "OTHER"
+        ]
+       },
+       "title": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string",
+        "description": "ADR front-matter status (accepted, proposed, superseded)."
+       },
+       "status_line": {
+        "type": "string",
+        "description": "The status the document's own text states (a `Status:` line), kept beside the front matter's so the two can be compared."
+       },
+       "superseded_by": {
+        "type": "string",
+        "description": "Front matter `superseded_by`, as written."
+       },
+       "declared_type": {
+        "type": "string",
+        "description": "Front matter `type`, as written (adr, design, feature, ...)."
+       },
+       "kind_name": {
+        "type": "string",
+        "description": "The project's own name for the document's kind (its profile's documents.kinds); `doc_kind` is the role the rules read."
+       },
+       "unit": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "The specifications the document belongs to (the profile's documents.units): a PRD's folder, a gear, a named unit; empty outside every unit."
+       },
+       "entry": {
+        "type": "boolean",
+        "description": "A reader starts here (README, index, PRD: the profile's documents.entries)."
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "doc_kind",
+       "path",
+       "revision"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A product requirement: functional, non-functional, use case, contract or upstream requirement.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/kind",
+    "/payload/gear",
+    "/payload/priority",
+    "/payload/done",
+    "/payload/path"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/title",
+    "/payload/text"
+   ],
+   "vector_search": [
+    "/payload/title",
+    "/payload/text"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string",
+        "description": "Replace scope: `gear:<gear>`; one ingest per scope replaces it."
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string",
+        "description": "Repo-relative path of the defining file."
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "1-based line of the definition."
+       },
+       "quote": {
+        "type": "string",
+        "description": "The defining line verbatim: evidence for verdicts."
+       },
+       "revision": {
+        "type": "string",
+        "description": "Corpus git commit the node was extracted from."
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "cpt_id": {
+        "type": "string"
+       },
+       "priority": {
+        "type": "string",
+        "pattern": "^p[0-9]+$"
+       },
+       "task": {
+        "type": "boolean",
+        "description": "Definition carries a checkbox."
+       },
+       "done": {
+        "type": "boolean",
+        "description": "Checkbox is ticked (`[x]`)."
+       },
+       "title": {
+        "type": "string",
+        "description": "Nearest heading above the definition."
+       },
+       "text": {
+        "type": "string",
+        "description": "Definition block text, truncated; feeds search."
+       },
+       "kind": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The id's kind token: one the project's profile declares (ids.kinds) for this node type; the built-in ones are contract, fr, interface, nfr, upreq, usecase."
+       },
+       "status": {
+        "type": "string",
+        "enum": [
+         "in_force",
+         "deferred",
+         "withdrawn"
+        ],
+        "description": "Whether the PRD still asks for it: in force, deferred (planned later) or withdrawn, by its heading or the first words of its block."
+       },
+       "status_word": {
+        "type": "string",
+        "description": "The word that deferred or withdrew it, as written."
+       },
+       "label": {
+        "type": "string",
+        "description": "The short label the documents also name it by (`FR-3`)."
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "cpt_id",
+       "kind",
+       "path",
+       "line",
+       "revision"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.actor.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A human or system actor named by the PRD.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/kind",
+    "/payload/gear",
+    "/payload/priority",
+    "/payload/done",
+    "/payload/path"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/title",
+    "/payload/text"
+   ],
+   "vector_search": [
+    "/payload/title",
+    "/payload/text"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string",
+        "description": "Replace scope: `gear:<gear>`; one ingest per scope replaces it."
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string",
+        "description": "Repo-relative path of the defining file."
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "1-based line of the definition."
+       },
+       "quote": {
+        "type": "string",
+        "description": "The defining line verbatim: evidence for verdicts."
+       },
+       "revision": {
+        "type": "string",
+        "description": "Corpus git commit the node was extracted from."
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "cpt_id": {
+        "type": "string"
+       },
+       "priority": {
+        "type": "string",
+        "pattern": "^p[0-9]+$"
+       },
+       "task": {
+        "type": "boolean",
+        "description": "Definition carries a checkbox."
+       },
+       "done": {
+        "type": "boolean",
+        "description": "Checkbox is ticked (`[x]`)."
+       },
+       "title": {
+        "type": "string",
+        "description": "Nearest heading above the definition."
+       },
+       "text": {
+        "type": "string",
+        "description": "Definition block text, truncated; feeds search."
+       },
+       "kind": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The id's kind token: one the project's profile declares (ids.kinds) for this node type; the built-in ones are actor."
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "cpt_id",
+       "kind",
+       "path",
+       "line",
+       "revision"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A design element: component, principle, constraint, interface, sequence, data entity, topology, tech choice.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/kind",
+    "/payload/gear",
+    "/payload/priority",
+    "/payload/done",
+    "/payload/path"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/title",
+    "/payload/text"
+   ],
+   "vector_search": [
+    "/payload/title",
+    "/payload/text"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string",
+        "description": "Replace scope: `gear:<gear>`; one ingest per scope replaces it."
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string",
+        "description": "Repo-relative path of the defining file."
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "1-based line of the definition."
+       },
+       "quote": {
+        "type": "string",
+        "description": "The defining line verbatim: evidence for verdicts."
+       },
+       "revision": {
+        "type": "string",
+        "description": "Corpus git commit the node was extracted from."
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "cpt_id": {
+        "type": "string"
+       },
+       "priority": {
+        "type": "string",
+        "pattern": "^p[0-9]+$"
+       },
+       "task": {
+        "type": "boolean",
+        "description": "Definition carries a checkbox."
+       },
+       "done": {
+        "type": "boolean",
+        "description": "Checkbox is ticked (`[x]`)."
+       },
+       "title": {
+        "type": "string",
+        "description": "Nearest heading above the definition."
+       },
+       "text": {
+        "type": "string",
+        "description": "Definition block text, truncated; feeds search."
+       },
+       "kind": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The id's kind token: one the project's profile declares (ids.kinds) for this node type; the built-in ones are component, constraint, db, dbtable, design, entity, interface, principle, seq, tech, topology."
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "cpt_id",
+       "kind",
+       "path",
+       "line",
+       "revision"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.decision.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "An architecture decision record.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/kind",
+    "/payload/gear",
+    "/payload/priority",
+    "/payload/done",
+    "/payload/path"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/title",
+    "/payload/text"
+   ],
+   "vector_search": [
+    "/payload/title",
+    "/payload/text"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string",
+        "description": "Replace scope: `gear:<gear>`; one ingest per scope replaces it."
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string",
+        "description": "Repo-relative path of the defining file."
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "1-based line of the definition."
+       },
+       "quote": {
+        "type": "string",
+        "description": "The defining line verbatim: evidence for verdicts."
+       },
+       "revision": {
+        "type": "string",
+        "description": "Corpus git commit the node was extracted from."
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "cpt_id": {
+        "type": "string"
+       },
+       "priority": {
+        "type": "string",
+        "pattern": "^p[0-9]+$"
+       },
+       "task": {
+        "type": "boolean",
+        "description": "Definition carries a checkbox."
+       },
+       "done": {
+        "type": "boolean",
+        "description": "Checkbox is ticked (`[x]`)."
+       },
+       "title": {
+        "type": "string",
+        "description": "Nearest heading above the definition."
+       },
+       "text": {
+        "type": "string",
+        "description": "Definition block text, truncated; feeds search."
+       },
+       "kind": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The id's kind token: one the project's profile declares (ids.kinds) for this node type; the built-in ones are adr."
+       },
+       "status": {
+        "type": "string",
+        "description": "ADR status from front matter."
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "cpt_id",
+       "kind",
+       "path",
+       "line",
+       "revision"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A delivery unit: DECOMPOSITION status/feature or a FEATURE's implementation status.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/kind",
+    "/payload/gear",
+    "/payload/priority",
+    "/payload/done",
+    "/payload/path"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/title",
+    "/payload/text"
+   ],
+   "vector_search": [
+    "/payload/title",
+    "/payload/text"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string",
+        "description": "Replace scope: `gear:<gear>`; one ingest per scope replaces it."
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string",
+        "description": "Repo-relative path of the defining file."
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "1-based line of the definition."
+       },
+       "quote": {
+        "type": "string",
+        "description": "The defining line verbatim: evidence for verdicts."
+       },
+       "revision": {
+        "type": "string",
+        "description": "Corpus git commit the node was extracted from."
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "cpt_id": {
+        "type": "string"
+       },
+       "priority": {
+        "type": "string",
+        "pattern": "^p[0-9]+$"
+       },
+       "task": {
+        "type": "boolean",
+        "description": "Definition carries a checkbox."
+       },
+       "done": {
+        "type": "boolean",
+        "description": "Checkbox is ticked (`[x]`)."
+       },
+       "title": {
+        "type": "string",
+        "description": "Nearest heading above the definition."
+       },
+       "text": {
+        "type": "string",
+        "description": "Definition block text, truncated; feeds search."
+       },
+       "kind": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The id's kind token: one the project's profile declares (ids.kinds) for this node type; the built-in ones are featstatus, feature, status."
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "cpt_id",
+       "kind",
+       "path",
+       "line",
+       "revision"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Specified behavior that must reach code: flow, algorithm, state machine, definition of done.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/kind",
+    "/payload/gear",
+    "/payload/priority",
+    "/payload/done",
+    "/payload/path"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/title",
+    "/payload/text"
+   ],
+   "vector_search": [
+    "/payload/title",
+    "/payload/text"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string",
+        "description": "Replace scope: `gear:<gear>`; one ingest per scope replaces it."
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string",
+        "description": "Repo-relative path of the defining file."
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "1-based line of the definition."
+       },
+       "quote": {
+        "type": "string",
+        "description": "The defining line verbatim: evidence for verdicts."
+       },
+       "revision": {
+        "type": "string",
+        "description": "Corpus git commit the node was extracted from."
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "cpt_id": {
+        "type": "string"
+       },
+       "priority": {
+        "type": "string",
+        "pattern": "^p[0-9]+$"
+       },
+       "task": {
+        "type": "boolean",
+        "description": "Definition carries a checkbox."
+       },
+       "done": {
+        "type": "boolean",
+        "description": "Checkbox is ticked (`[x]`)."
+       },
+       "title": {
+        "type": "string",
+        "description": "Nearest heading above the definition."
+       },
+       "text": {
+        "type": "string",
+        "description": "Definition block text, truncated; feeds search."
+       },
+       "kind": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The id's kind token: one the project's profile declares (ids.kinds) for this node type; the built-in ones are algo, dod, flow, state."
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "cpt_id",
+       "kind",
+       "path",
+       "line",
+       "revision"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.step.v1~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A CDSL instruction (`inst-*`) inside a behavior; the unit code markers bind to.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/gear",
+    "/payload/parent_id",
+    "/payload/done"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/text"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string",
+        "description": "Replace scope: `gear:<gear>`; one ingest per scope replaces it."
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string",
+        "description": "Repo-relative path of the defining file."
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "1-based line of the definition."
+       },
+       "quote": {
+        "type": "string",
+        "description": "The defining line verbatim: evidence for verdicts."
+       },
+       "revision": {
+        "type": "string",
+        "description": "Corpus git commit the node was extracted from."
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "parent_id": {
+        "type": "string",
+        "description": "CPT id of the owning behavior."
+       },
+       "inst": {
+        "type": "string"
+       },
+       "order": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "phase": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "done": {
+        "type": "boolean"
+       },
+       "text": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "parent_id",
+       "inst",
+       "path",
+       "line",
+       "revision"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A heading section of a DESIGN or ADR document: its own text up to the next heading. Searchable by text and vector, so a judge can retrieve the section that answers a requirement.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/gear",
+    "/payload/doc_kind",
+    "/payload/path"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/title",
+    "/payload/text"
+   ],
+   "vector_search": [
+    "/payload/title",
+    "/payload/text"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string"
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "revision": {
+        "type": "string"
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "doc_kind": {
+        "type": "string",
+        "enum": [
+         "PRD",
+         "DESIGN",
+         "ADR",
+         "DECOMPOSITION",
+         "FEATURE",
+         "UPSTREAM_REQS",
+         "OTHER"
+        ]
+       },
+       "level": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "title": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       },
+       "anchor": {
+        "type": "string",
+        "description": "GitHub-style heading anchor a link can target (`#anchor`)."
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "path",
+       "line",
+       "revision",
+       "doc_kind",
+       "title"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.repo_path.v1~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A file or directory of the repository that a document links to (code, schema, image), outside the Markdown documents themselves.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/gear",
+    "/payload/path"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string"
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       },
+       "revision": {
+        "type": "string"
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "is_dir": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "path",
+       "revision"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.code_file.v1~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A source or test file that carries `@cpt-*` markers or names CPT ids in comments.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/gear",
+    "/payload/role",
+    "/payload/path",
+    "/payload/crate"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string"
+       },
+       "gear": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       },
+       "revision": {
+        "type": "string"
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "crate": {
+        "type": "string"
+       },
+       "role": {
+        "type": "string",
+        "enum": [
+         "src",
+         "test",
+         "other"
+        ]
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "path",
+       "revision",
+       "role"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.finding.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A rule's conclusion that needs a person: e.g. two passages that contradict each other (contradiction.value), a broken link. Written by `python -m ingest.analysis` (scope `analysis:<gear>`) or `python -m specq.store` (scope `findings:<label>`, every rule); `finding_cites` edges point at the passages. `fingerprint` is the finding's identity across revisions and surfaces (PR threads, the graph page, MCP); `gate` block or advise.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/gear",
+    "/payload/rule",
+    "/payload/verdict",
+    "/payload/fingerprint",
+    "/payload/gate"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/subject",
+    "/payload/explanation"
+   ],
+   "vector_search": [
+    "/payload/subject",
+    "/payload/explanation"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string"
+       },
+       "gear": {
+        "type": "string"
+       },
+       "revision": {
+        "type": "string"
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "rule": {
+        "type": "string"
+       },
+       "verdict": {
+        "type": "string",
+        "enum": [
+         "FAIL",
+         "PASS",
+         "UNKNOWN"
+        ]
+       },
+       "subject": {
+        "type": "string"
+       },
+       "explanation": {
+        "type": "string"
+       },
+       "prompt": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "fingerprint": {
+        "type": "string"
+       },
+       "gate": {
+        "type": "string",
+        "enum": [
+         "block",
+         "advise"
+        ]
+       },
+       "title": {
+        "type": "string"
+       },
+       "source": {
+        "type": "string"
+       },
+       "view": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "revision",
+       "rule",
+       "verdict",
+       "subject"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.fact.v1~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "One statement of the documents giving a value to a slot (subject / aspect): a limit, an owner, a trigger, a cardinality, an access rule, a chosen option. Extracted by a model; the quote is verified verbatim against the lines it names.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/gear",
+    "/payload/kind",
+    "/payload/status",
+    "/payload/path",
+    "/payload/slot",
+    "/payload/concept"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/subject",
+    "/payload/aspect",
+    "/payload/value",
+    "/payload/quote"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string"
+       },
+       "gear": {
+        "type": "string"
+       },
+       "revision": {
+        "type": "string"
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "path": {
+        "type": "string"
+       },
+       "line_start": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "line_end": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "kind": {
+        "type": "string",
+        "enum": [
+         "attribute",
+         "relation",
+         "constraint",
+         "lifecycle",
+         "decision"
+        ]
+       },
+       "subject": {
+        "type": "string"
+       },
+       "aspect": {
+        "type": "string"
+       },
+       "value": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string",
+        "enum": [
+         "active",
+         "proposed",
+         "deferred",
+         "superseded",
+         "evidence"
+        ],
+        "description": "Whether the passage is in force: active, a proposal, planned, replaced, or evidence (history, example, research)."
+       },
+       "quote": {
+        "type": "string"
+       },
+       "slot": {
+        "type": "string",
+        "description": "subject / aspect folded (case, articles, plural): two statements about one slot share it."
+       },
+       "concept": {
+        "type": "string",
+        "description": "Key of the concept node the subject folds to."
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "revision",
+       "provenance",
+       "path",
+       "line_start",
+       "line_end",
+       "kind",
+       "subject",
+       "aspect",
+       "value",
+       "status",
+       "quote",
+       "slot",
+       "concept"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.concept.v1~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A thing the documents state facts about (a component, an entity, an API, a limit), as one folded subject of a gear's facts. Searchable by vector, so two names of one thing can be found close.",
+  "x-gts-traits": {
+   "index": [
+    "/payload/gear",
+    "/payload/facts"
+   ],
+   "full_text_search": [
+    "/name",
+    "/payload/name"
+   ],
+   "vector_search": [
+    "/payload/name"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "scope": {
+        "type": "string"
+       },
+       "gear": {
+        "type": "string"
+       },
+       "revision": {
+        "type": "string"
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "name": {
+        "type": "string"
+       },
+       "facts": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "aspects": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "scope",
+       "gear",
+       "revision",
+       "provenance",
+       "name",
+       "facts"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.defines.v3~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The document holds the `**ID**` definition of the item.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.actor.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.decision.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.step.v1~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.references.v3~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The document names the item by id, or by its label, outside its definition.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.actor.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.decision.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "checked": {
+        "type": "boolean",
+        "description": "Some reference carries a ticked checkbox."
+       },
+       "task": {
+        "type": "boolean",
+        "description": "Some reference carries a checkbox."
+       },
+       "via": {
+        "type": "string",
+        "enum": [
+         "id",
+         "label"
+        ],
+        "description": "How the document named it: by the id, or by the PRD's label (`FR-3`)."
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.has_section.v3~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The document's heading sections.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.specifies.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A FEATURE's status item owns the behaviors the same FEATURE document defines.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.has_step.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A behavior's CDSL instruction.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.step.v1~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "order": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.implemented_by.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A code marker binds the behavior or step to a file (`@cpt-<kind>` scope or `@cpt-begin/end` block). Discriminator: marker line span.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.step.v1~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.code_file.v1~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "marker": {
+        "type": "string",
+        "enum": [
+         "scope",
+         "block"
+        ]
+       },
+       "marker_kind": {
+        "type": "string"
+       },
+       "phase": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "line_begin": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "line_end": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "balanced": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.mentions.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A code comment names the item by backticked id (no marker).",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.code_file.v1~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.actor.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.decision.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.realizes.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Stated in the design element's block: it realizes the requirement.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.involves.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The requirement names the actor.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.actor.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.materialized_by.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The decision is materialized by the design element (Key ADRs table, ADR text).",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.decision.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.addresses.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The decision answers the requirement.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.decision.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.covers.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The work item or behavior delivers the requirement.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.depends_on.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Delivery order between work items (DECOMPOSITION `Depends On`).",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.links_to.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A Markdown link in a document: from the section it stands in (or the document) to a document, a section by anchor, or a repository path. A link whose target does not exist points at an undefined key (a phantom in graph-storage).",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.repo_path.v1~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "text": {
+        "type": "string"
+       },
+       "target": {
+        "type": "string"
+       },
+       "anchor": {
+        "type": "string"
+       },
+       "exists": {
+        "type": "boolean",
+        "description": "The target file or directory is in the repository (it may still be outside the projected documents)."
+       },
+       "line_text": {
+        "type": "string",
+        "description": "The whole source line the link stands on (trimmed): it says whether a link cites its target as history."
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.names_document.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A document names another by its file in a code span (`research-notes.md`) instead of linking it: a reader finds it, a renderer does not link it.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "text": {
+        "type": "string",
+        "description": "The file as the code span names it."
+       },
+       "line_text": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.supersedes.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A decision record states that it replaces another (front matter, a banner, a `**Supersedes**` field, or a sentence; ingest.supersession), from the new record to the old. `scope` whole or partial; `how` the way it was stated; `quote` the stating line.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "how": {
+        "type": "string"
+       },
+       "quote": {
+        "type": "string"
+       },
+       "scope": {
+        "type": "string",
+        "enum": [
+         "whole",
+         "partial"
+        ]
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.defined_in.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The item's `**ID**` definition stands under this heading: the bridge between the CPT layer and the structure and link layers.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.actor.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.decision.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "line": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.relates_to.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Any other id named inside an item's block; `context` holds the source kind pair.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.actor.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.decision.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.actor.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.decision.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.work_item.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.behavior.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "context": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.stated_in.v2~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Where the fact is stated: the section its quote stands in (or the document).",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.fact.v1~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "line_start": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "line_end": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.about.v1~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The concept the fact gives a value to; `aspect` names the slot.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.fact.v1~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.concept.v1~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "aspect": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.names.v1~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A section whose heading names the concept: where the documents define or describe it.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.concept.v1~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "line_start": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "title": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_realizes.v3~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "An LLM judge (verified quote, consensus) found that the design element realizes the requirement, where no deterministic `realizes` edge says so.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.design_element.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "prompt": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "revision": {
+        "type": "string"
+       },
+       "quote": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "string"
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "realized": {
+        "type": "string",
+        "enum": [
+         "yes",
+         "no"
+        ]
+       },
+       "context": {
+        "type": "string",
+        "description": "Judge context mode: row, section or graph."
+       }
+      },
+      "required": [
+       "provenance"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_built.v3~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "The build-status judge read DESIGN's status notes for the requirement: its design response is built, partly built or only specified.",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.requirement.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "prompt": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "revision": {
+        "type": "string"
+       },
+       "quote": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "string"
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "built": {
+        "type": "string",
+        "enum": [
+         "yes",
+         "partial",
+         "no"
+        ]
+       },
+       "done": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "provenance"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ },
+ {
+  "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "A finding rests on this passage (role: side_a / side_b of a contradiction).",
+  "x-gts-traits": {
+   "src_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.finding.v2~"
+   ],
+   "dst_types": [
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~"
+   ]
+  },
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~"
+   },
+   {
+    "type": "object",
+    "properties": {
+     "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "prompt": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "revision": {
+        "type": "string"
+       },
+       "quote": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "string"
+       },
+       "provenance": {
+        "$ref": "gts://gts.cf.core.graph.attribute.v1~cf.core.graph.provenance.v1~"
+       },
+       "role": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "provenance"
+      ]
+     }
+    },
+    "required": [
+     "payload"
+    ]
+   }
+  ]
+ }
+]

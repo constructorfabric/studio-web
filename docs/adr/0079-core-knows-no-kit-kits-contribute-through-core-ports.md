@@ -183,7 +183,7 @@ How it is held:
 ### 6. Partner kits are services beside Studio
 
 A partner's kit never enters our binary. It runs as a service beside Studio,
-as gears-matcher and spec-graph do, and joins through the directory and the
+as gears-matcher does, and joins through the directory and the
 same ports (ADR-0077).
 
 ### 7. Where today's gears go
