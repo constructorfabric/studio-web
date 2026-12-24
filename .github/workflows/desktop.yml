@@ -187,6 +187,8 @@ jobs:
         run: npm ci
       - name: Build drawio-editor
         run: npm --prefix drawio-editor run build
+      - name: Build studio-agent-credentials
+        run: npm --prefix agent-credentials run build
       - name: Download the built-in plugins
         working-directory: kits/ide/theia/electron-app
         run: npx theia download:plugins

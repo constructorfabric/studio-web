@@ -675,6 +675,26 @@ impl SessionService {
         env.session_env(self.cfg.gateway_url.trim_end_matches('/'), workspace_id)
     }
 
+    /// What the session must be told of the code it opens that only a kit
+    /// knows, for the repository its workspace root names: the vendor's
+    /// import revision, which the Glasshouse answers filter reads (#1320), as
+    /// the kit that knows answers it ([`super::sdk::SessionCodeOrigin`]).
+    /// Nothing when no kit answers.
+    async fn code_origin_env(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        repository_url: &str,
+    ) -> Vec<String> {
+        let Some(hub) = self.hub.read().await.clone() else {
+            return Vec::new();
+        };
+        match hub.get::<dyn super::sdk::SessionCodeOrigin>() {
+            Ok(origin) => origin.origin_env(ctx, workspace_id, repository_url).await,
+            Err(_) => Vec::new(),
+        }
+    }
+
     /// The model names the session's agents ask for, when their calls go out
     /// on a model gateway with an allow-list: Claude Code's
     /// `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL` and aliases for a
@@ -1249,7 +1269,10 @@ impl SessionService {
         env.extend(self.agent_proxy_env(workspace_id).await);
         // The gateway's model names, when the calls go out on one with an
         // allow-list, or on an installation's gateway: no key, only names.
-        env.extend(self.agent_model_env(ctx, workspace_id).await);
+        env.extend(opencode_only(
+            self.agent_model_env(ctx, workspace_id).await,
+            studio_kit_ports::composition::guaranteed(studio_kit_ports::composition::OPENCODE_ONLY),
+        ));
         // Orca runtime for the IDE's Agents panel. Container-local: the
         // entrypoint starts `orca serve` beside Theia and the panel's backend
         // shells out to `orca` in the same container, so nothing is published
@@ -1275,6 +1298,9 @@ impl SessionService {
             }
             if let Some(t) = &root.token {
                 env.push(format!("STUDIO_ROOT_TOKEN={t}"));
+            }
+            if let Some(url) = root.url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+                env.extend(self.code_origin_env(ctx, workspace_id, url).await);
             }
         }
         // Git sources for the entrypoint to clone (JSON; tokens included —
@@ -2243,6 +2269,26 @@ fn boundary_env(configured: &str) -> String {
             format!("STUDIO_IDE_BOUNDARY={raw}")
         }
     }
+}
+
+/// The model names a session is told, where only OpenCode runs as its agent
+/// (the edition guarantees `opencode-only`, ADR-0094 D11, #1321): without the
+/// entries only Codex and Claude Code read (`STUDIO_CODEX_*`,
+/// `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*`),
+/// whose harnesses that image does not carry. Elsewhere, every entry.
+fn opencode_only(env: Vec<String>, only_opencode: bool) -> Vec<String> {
+    const HARNESS_ONLY: [&str; 4] = [
+        "STUDIO_CODEX_",
+        "ANTHROPIC_MODEL=",
+        "ANTHROPIC_SMALL_FAST_MODEL=",
+        "ANTHROPIC_DEFAULT_",
+    ];
+    if !only_opencode {
+        return env;
+    }
+    env.into_iter()
+        .filter(|entry| !HARNESS_ONLY.iter().any(|prefix| entry.starts_with(prefix)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -4013,5 +4059,28 @@ mod tests {
         assert_eq!(a, super::session_id_for_owner(ws, Some("a")));
         assert_ne!(a, super::session_id_for_owner(ws, Some("b")));
         assert_ne!(a, super::session_id_for(ws));
+    }
+
+    /// Only OpenCode runs in Glasshouse (#1321): the entries only Codex and
+    /// Claude Code read stay out of its sessions, OpenCode's stay; elsewhere
+    /// nothing is taken out.
+    #[test]
+    fn an_opencode_only_session_is_told_no_other_harness_s_model() {
+        let env = || {
+            vec![
+                "STUDIO_OPENCODE_PROVIDER=gw".to_owned(),
+                "STUDIO_OPENCODE_MODEL=m".to_owned(),
+                "STUDIO_CODEX_PROVIDER=gw".to_owned(),
+                "STUDIO_CODEX_MODEL=m".to_owned(),
+                "ANTHROPIC_MODEL=c".to_owned(),
+                "ANTHROPIC_SMALL_FAST_MODEL=h".to_owned(),
+                "ANTHROPIC_DEFAULT_OPUS_MODEL=c".to_owned(),
+            ]
+        };
+        assert_eq!(
+            super::opencode_only(env(), true),
+            ["STUDIO_OPENCODE_PROVIDER=gw", "STUDIO_OPENCODE_MODEL=m"]
+        );
+        assert_eq!(super::opencode_only(env(), false), env());
     }
 }

@@ -20,6 +20,7 @@
     "drawio-editor": "0.0.0",
     "gearbox-studio": "0.1.0",
     "studio": "0.0.0",
+    "studio-agent-credentials": "0.0.0",
     "studio-product-ext": "0.0.0"
   },
   "devDependencies": {

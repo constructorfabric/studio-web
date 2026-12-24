@@ -128,6 +128,10 @@ export function invocationError(failure: InvocationFailure, args: readonly strin
  * Resolved against PATH rather than by running anything: an agent's TUI is
  * not something to launch just to find out whether it exists. PATHEXT is
  * honoured so a developer machine answers as truthfully as a container.
+ *
+ * A session image that names its agents (`STUDIO_SESSION_AGENTS`, the
+ * Glasshouse image's `opencode`: ADR-0094 D11) offers no other, whatever else
+ * PATH happens to hold.
  */
 export function availableAgents(
     agents: readonly string[],
@@ -136,8 +140,10 @@ export function availableAgents(
 ): readonly string[] {
     const dirs = (env.PATH ?? '').split(path.delimiter).filter(Boolean);
     const suffixes = ['', ...(env.PATHEXT ?? '').split(path.delimiter).filter(Boolean)];
+    const named = (env.STUDIO_SESSION_AGENTS ?? '').split(',').map(a => a.trim()).filter(Boolean);
     return agents.filter(agent =>
-        dirs.some(dir => suffixes.some(suffix => exists(path.join(dir, agent + suffix))))
+        (named.length === 0 || named.includes(agent))
+        && dirs.some(dir => suffixes.some(suffix => exists(path.join(dir, agent + suffix))))
     );
 }
 

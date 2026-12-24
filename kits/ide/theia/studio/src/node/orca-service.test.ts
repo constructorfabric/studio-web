@@ -552,6 +552,12 @@ describe('which agents a container can start', () => {
         expect(availableAgents(agents, {}, exists('/usr/bin/claude'))).toEqual([]);
     });
 
+    // Only OpenCode runs inside Glasshouse (ADR-0094 D11): the image says so.
+    it('offers only the agents the session image names', () => {
+        expect(availableAgents(agents, { PATH: '/usr/bin', STUDIO_SESSION_AGENTS: 'opencode' },
+            exists('/usr/bin/claude', '/usr/bin/codex', '/usr/bin/opencode'))).toEqual(['opencode']);
+    });
+
     // So a developer machine answers as truthfully as a container does.
     it('honours PATHEXT, for a Windows checkout', () => {
         expect(availableAgents(agents, { PATH: 'C:/tools', PATHEXT: ['.COM', '.EXE', '.CMD'].join(path.delimiter) },

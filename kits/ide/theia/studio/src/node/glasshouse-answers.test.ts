@@ -92,6 +92,17 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
             const failClosed = VendorAnswerIndex.forSession(root, {});
             expect(failClosed.filter(company).withheld).toBeGreaterThan(0);
             expect(() => VendorAnswerIndex.fromGitRevision(root, '--output=x')).toThrow('not a git revision');
+
+            // Several snapshots: a line in any of them is the vendor's.
+            const several = VendorAnswerIndex.forSession(root, { STUDIO_VENDOR_REVISION: ` ${imported} , ${git('rev-parse', 'HEAD')}` });
+            expect(several.filter(vendor).withheld).toBeGreaterThan(0);
+            expect(several.filter(company).withheld).toBeGreaterThan(0);
+
+            // A revision the clone does not hold, or not a revision at all: fail closed.
+            for (const unknown of ['0123456789abcdef0123456789abcdef01234567', '--output=x']) {
+                const fallback = VendorAnswerIndex.forSession(root, { STUDIO_VENDOR_REVISION: unknown });
+                expect(fallback.filter(company).withheld).toBeGreaterThan(0);
+            }
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }
