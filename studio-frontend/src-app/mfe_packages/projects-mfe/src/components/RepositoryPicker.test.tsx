@@ -19,6 +19,11 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
     providers: [
       { provider: 'github', displayName: 'GitHub' },
       { provider: 'gitlab', displayName: 'GitLab' },
+      {
+        provider: 'gitea',
+        displayName: 'Gitea',
+        icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>',
+      },
     ],
     connections: data.connections,
     loading: false,
@@ -87,6 +92,19 @@ describe('the repository picker', () => {
 
     expect(screen.getByRole('button', { name: 'GitHub' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'GitLab' })).toBeNull();
+  });
+
+  it("draws a kit provider's own mark from its driver, and the core's own glyph otherwise", () => {
+    data.connections = [connection('c-github', 'github'), connection('c-gitea', 'gitea')];
+    renderPicker({ providerId: null });
+
+    const gitea = screen.getByRole('button', { name: 'Gitea' });
+    const mark = gitea.querySelector<HTMLElement>('[data-provider-icon="gitea"]');
+    expect(mark?.style.getPropertyValue('--provider-icon')).toMatch(/^url\("data:image\/svg\+xml/);
+    expect(gitea.querySelector('svg')).toBeNull();
+    const github = screen.getByRole('button', { name: 'GitHub' });
+    expect(github.querySelector('[data-provider-icon]')).toBeNull();
+    expect(github.querySelector('svg')).toBeTruthy();
   });
 
   it('says when the search matches nothing, and Clear search empties it', () => {

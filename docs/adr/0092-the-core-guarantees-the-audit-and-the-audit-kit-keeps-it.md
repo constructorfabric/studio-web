@@ -8,7 +8,7 @@ date: 2026-12-17
 
 **ID**: `cpt-studio-adr-audit-core-guarantee-kit-keeps`
 
-Status: **accepted** (2026-12-17: D1 decided; D2 to D17 approved by the owner, each on its own) · Date: 2026-12-17 · Builds on ADR-0079 (the core knows no kit; the audit port of §4), ADR-0081 (platform roles, grants and accepted terms: "every change is audited"), ADR-0086 (a vendor shares a project with a company; both sides see the share's events), ADR-0025 (the person is the key), ADR-0039 (one way out to model providers), ADR-0042 (the PDP reasons inside one tenant subtree), ADR-0077 (a kit gear beside Studio; Amendment 2 decision 11) and ADR-0090 (a kit brings a connection's driver) · Design: [`docs/design/studio-kits.md`](../design/studio-kits.md) §3.26
+Status: **accepted** (2026-12-17: D1 decided; D2 to D17 approved by the owner, each on its own; 2026-12-24: D13 as built, D18 added for #1310) · Date: 2026-12-17 · Builds on ADR-0079 (the core knows no kit; the audit port of §4), ADR-0081 (platform roles, grants and accepted terms: "every change is audited"), ADR-0086 (a vendor shares a project with a company; both sides see the share's events), ADR-0025 (the person is the key), ADR-0039 (one way out to model providers), ADR-0042 (the PDP reasons inside one tenant subtree), ADR-0077 (a kit gear beside Studio; Amendment 2 decision 11) and ADR-0090 (a kit brings a connection's driver) · Design: [`docs/design/studio-kits.md`](../design/studio-kits.md) §3.26
 
 Numbered 0092 as the next free number on 2026-12-17; it may be renumbered at merge.
 
@@ -37,6 +37,7 @@ Numbered 0092 as the next free number on 2026-12-17; it may be renumbered at mer
   - [D15. Personal data](#d15-personal-data)
   - [D16. Coverage: every mutating route records an event or is listed exempt](#d16-coverage-every-mutating-route-records-an-event-or-is-listed-exempt)
   - [D17. The kit: `kits/audit`, a crate of its own, required in Glasshouse](#d17-the-kit-kitsaudit-a-crate-of-its-own-required-in-glasshouse)
+  - [D18. Alerts: rules over the trail tell the organization's reviewers (added 2026-12-24, #1310)](#d18-alerts-rules-over-the-trail-tell-the-organizations-reviewers-added-2026-12-24-1310)
 - [Consequences](#consequences)
 - [More Information](#more-information)
 - [Traceability](#traceability)
@@ -493,6 +494,49 @@ this account manager looks after" cannot be said yet.
 and a company's zone may refuse inbound calls); syslog and CEF only (lossy, no
 batches); files in object storage (a third driver later).
 
+**As built (2026-12-24, #1309).** The organization's export, step 8:
+
+- The connection category `siem` (`studio_kit_ports::connectors::
+  ConnectorCategory::Siem`, held by the organization) and two providers from
+  the kit's plugin gear `siem-connector-plugin`: `siem-webhook` (HTTPS POST of
+  JSON lines, `x-studio-signature: sha256=<HMAC of the body under the
+  connection's token>`, the token as `Authorization: Bearer`, or wrapped for a
+  Splunk HTTP Event Collector with the connection's option `auth: splunk`) and
+  `siem-syslog` (RFC 5424 frames, octet-counted over TLS as RFC 5425 says,
+  port 6514 by default; the server checked against the system's roots). The
+  connection's option `format` is `ocsf` (default), `json` or, on syslog,
+  `cef`. Testing the connection sends one synthetic event
+  (`audit_export.tested`). The token is the connection's credential, in the
+  credstore; the export keeps no secret.
+- An export (`audit_exports`) ties one SIEM connection to the organization's
+  chain and stores its position. A task delivers batches of 200 in the
+  chain's order, at least once; a receiver deduplicates by the event's `id`.
+  A failure is tried again after 2^n seconds, at most five minutes, and shows
+  as `failures`, `last_error` and `lag`. A refusal of the payload itself (400,
+  413, 415, 422) is retried event by event: one the receiver refuses on its
+  own is set aside (`audit_export_dead_letters`, counted in `dead_letters`,
+  recorded as `audit_export.dead_lettered`) and the export goes on; a
+  refused token or a server error is never set aside. Each event is sent as
+  the chain keeps it, with its `seq` and chain hash (OCSF carries both in
+  `metadata.sequence` and `unmapped.chain_hash`).
+- Delivery is a core task, `audit.siem_export`, on the organization's own
+  schedule (every minute, kept for the organization when an export is made
+  there, disabled when none is enabled). A run delivers the organization's due
+  exports and opens each connection on the run's proof, the core's (ADR-0079
+  Amendment 3): the kit makes no identity of its own, and the audit's own
+  events (`audit_export.dead_lettered`, `audit_alert.raised`) go straight into
+  the chain as the buffer's do. The caller's privilege is checked when the
+  export is made.
+- Routes and their privileges (D12): `GET`, `POST /exports`, `PATCH`, `DELETE
+  /exports/{export_id}` and `GET /export` need `audit.export`. The
+  organization is `?organization_id=`, the caller's home when absent, as the
+  other kits' routes take it; it is a query parameter, not a path segment.
+  Making, switching and removing an export are gated events
+  (`audit_export.created`, `.changed`, `.deleted`); each pull is noted
+  (`audit_export.pulled`).
+- Not yet: the platform's export (every organization at once), OCSF classes
+  other than API Activity, and `audit_status` showing the exports' lag.
+
 ### D14. API, MCP and screens
 
 The gear `studio-audit` serves `/studio-audit/v1/` (its API domain, registered
@@ -523,6 +567,13 @@ by the kit). Every route has its tool, and the screens call the same routes.
 
 *Alternative:* an opaque cursor for the list (B2 refuses it; the window keeps
 offsets cheap).
+
+**Added (2026-12-24, #1309, #1310).** Tools and routes beyond the table:
+`audit_export_create`, `audit_export_patch`, `audit_export_delete` (`POST
+/exports`, `PATCH`, `DELETE /exports/{export_id}`); and the alerts of D18:
+`audit_alerts` (`GET /alerts?state=`), `audit_alert_resolve` (`POST
+/alerts/{alert_id}/resolve`), `audit_alert_rules`, `audit_alert_rules_set`
+(`GET`, `PUT /alert-rules`), and the Inbox source `GET /inbox/alerts`.
 
 ### D15. Personal data
 
@@ -579,6 +630,39 @@ every copy, the SIEM's included); a truncated address (of less use to a SIEM).
   levels of the edition file #1222 introduces (`kits.required`,
   `kits.default`); on today's first-slice file, `glasshouse` names it in
   `required_kits` and the kit's `editions` lists both.
+
+### D18. Alerts: rules over the trail tell the organization's reviewers (added 2026-12-24, #1310)
+
+- **Rules, declarative, per organization.** Three kinds: `threshold` (events
+  whose action, outcome and channel match the rule's patterns, `*` a
+  wildcard, counted per person or per session within a window), `off_hours`
+  (activity outside the working day in the organization's UTC offset,
+  weekends optionally) and `new_client` (a client label not seen for that
+  person in the last N days). The defaults, until an organization sets its
+  own: a burst of file reads (200 in 10 minutes), repeated downloads and
+  exports (20 in an hour), refusals in a row (10 in 10 minutes: the model
+  guard's, the agent's, the PDP's), an agent session reading far more than a
+  task (300 in 30 minutes), off-hours activity and a new client; the last two
+  off by default. `GET`, `PUT /alert-rules` (`audit.read`,
+  `audit.settings`); a change is the gated event `audit_alert_rules.changed`.
+- **A watcher in the kit** reads each organization's chain from its own
+  position (from the head the first time, never its history) and evaluates
+  the rules. It never counts the kit's own events. One alert per rule and
+  key per window.
+- **An alert** (`audit_alerts`) names its rule, its key, the events that
+  tripped it (their `seq` and `id`, at most fifty) and a summary; raising it
+  is the noted event `audit_alert.raised`. A reviewer (`audit.read`) lists
+  them (`GET /alerts`) and marks one reviewed with a note (`POST
+  /alerts/{alert_id}/resolve`, the noted event `audit_alert.resolved`).
+- **Reviewers are told through the Inbox**: the kit's Inbox source (`GET
+  /inbox/alerts`, and the MCP `inbox` tool's `alert` items) lists the open
+  alerts for whoever holds `audit.read` in the organization. A message to a
+  notification connection waits for a kit port to the core's notifications.
+
+*Alternatives:* a SIEM's own correlation only (many companies have none for
+Studio's events, and the vendor's reviewers need it inside Studio); rules as
+code (no organization could tune them); a separate gear (the rules read only
+the kit's store).
 
 ## Consequences
 
@@ -665,3 +749,13 @@ The step plan, one pull request per step with its tests and tools, is
 - Pagination: `studio-backend/crates/studio-kit-ports/src/pagination.rs`,
   `docs/api-conventions.md` (B1, B2).
 - Plan: `docs/glasshouse-plan.md` (A5, WP10).
+- The export (D13): the SIEM category in
+  `studio-backend/crates/studio-kit-ports/src/connectors.rs`; the formats,
+  framing and senders `kits/audit/backend/src/siem.rs` (`siem_tests.rs`), the
+  drivers `siem_drivers.rs` and their plugin gear `plugins/siem/`, the
+  exports' store and task `export.rs`, the routes `trail_rest.rs`, the tables
+  in `migrations.rs` (m0002); the category in the admin screen,
+  `studio-frontend/src-app/mfe_packages/admin-mfe/src/model/connections.ts`.
+  Summary for Glasshouse: `docs/glasshouse/audit-siem-and-alerts.md`.
+- The alerts (D18): `kits/audit/backend/src/alerts.rs` (`alerts_tests.rs`),
+  the routes `trail_rest.rs`, the Inbox `inbox.rs`, the tools `mcp.rs`.

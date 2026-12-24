@@ -26,5 +26,8 @@
   "invalid": "Check the sizes and numeric values.",
   "instructions": "Each size needs vcpus, memory_gib, gpus and warm. Add flavor for OpenStack or gpu_resource for GPU devices on KubeVirt. For Windows add windows_image and, on OpenStack, windows_sha512. Windows starts cold.",
   "boot": "Root volume (GiB)",
-  "volume_type": "Volume type (optional)"
+  "volume_type": "Volume type (optional)",
+  "egress": "Egress allow-list (JSON, optional)",
+  "egress_help": "Leave empty to keep session egress open. A list, even [], closes it: sessions reach the backend and these entries only, e.g. [{\"cidr\": \"192.0.2.0/24\", \"protocol\": \"tcp\", \"ports\": [443]}]. Name addresses, not host names. On OpenStack the security group must allow no more.",
+  "egress_policy": "Egress policy name (optional)"
 }

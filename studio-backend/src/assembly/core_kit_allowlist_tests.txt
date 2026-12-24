@@ -32,6 +32,7 @@ connectors/github.rs artifacts                             1  # C: a Git host AP
 connectors/gitlab/outputs.rs artifacts                     2  # C: a Git host API's own field (`artifacts`), not the kit's word
 connectors/gitlab/tests.rs artifacts                       2  # C: a Git host API's own field (`artifacts`), not the kit's word
 domain_model/ontology.core.json activity                   4  # C: the model's own type `activity`, which a kit's tab shares the name of
+ide_runtime_tests.rs kits/ide/                    1  # C: the IDE bridge protocol the core tests against lives with the IDE builds in the ide kit (#1323)
 kit_registry/aliases_tests.rs assistant                    1  # C: retired slugs kept readable
 kit_registry/aliases_tests.rs audit                        1  # C: retired slugs kept readable
 kit_registry/aliases_tests.rs components                   1  # C: retired slugs kept readable

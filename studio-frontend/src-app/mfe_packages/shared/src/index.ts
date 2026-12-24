@@ -157,6 +157,7 @@ export {
   type ConnectionsView,
   type SourceProvider,
 } from './connector/useSourceConnections';
+export { providerIconUrl } from './connector/providerIcon';
 export type {
   ConnectionDto,
   ConnectionListDto,

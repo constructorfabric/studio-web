@@ -18,7 +18,7 @@ Each is an `IdeRuntime` registered through the core's IDE runtime port
 name, launch env, control endpoint and capabilities. studio-session launches
 whichever one the deployment names. These runtimes are compiled whatever the
 features, because a session launches whether or not the bridge is linked.
-Their tests pin both runtimes against `ide-bridge/protocol.json`.
+Their tests pin both runtimes against `kits/ide/bridge/protocol.json`.
 
 ## The features
 

@@ -1,6 +1,6 @@
 /**
  * The kit's names are the protocol's (ADR-0080 §4): every message, capability
- * and event the ide kit spells is in `ide-bridge/protocol.json`, the one file
+ * and event the ide kit spells is in `kits/ide/bridge/protocol.json`, the one file
  * the backend, the Theia side and the VS Code extension test against too.
  */
 
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CAPABILITIES, CONTROL_API_BASE_URL, FRAME_V1, FRAME_V2, OPEN_ARTIFACT_EVENT, PREFIX } from './protocol';
 
-const PROTOCOL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../ide-bridge/protocol.json');
+const PROTOCOL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bridge/protocol.json');
 
 interface Protocol {
   protocol: number;
@@ -21,7 +21,7 @@ interface Protocol {
 
 const protocol = JSON.parse(fs.readFileSync(PROTOCOL, 'utf8')) as Protocol;
 
-describe('the ide kit speaks ide-bridge/protocol.json', () => {
+describe('the ide kit speaks kits/ide/bridge/protocol.json', () => {
   it('is protocol 2', () => {
     expect(protocol.protocol).toBe(2);
   });

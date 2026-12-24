@@ -2,7 +2,7 @@
 // studio-session-api -- call Studio from a terminal of a hosted IDE session as
 // the person at an IDE window, without their token ever reaching the terminal.
 //
-// The IDE backend runs a broker (theia/studio/src/node/session-delegation-broker.ts)
+// The IDE backend runs a broker (kits/ide/theia/studio/src/node/session-delegation-broker.ts)
 // and puts its address in STUDIO_SESSION_DELEGATE. A command asks it for a
 // grant; the people at the session's windows are asked; whoever allows it lends
 // their window, which makes each covered call with its own token and hands the

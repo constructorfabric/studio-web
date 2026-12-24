@@ -17,6 +17,22 @@ function cloudDisks(driver: string, read: (key: string) => string): Record<strin
   return { boot_gib: Number(read('boot_gib') || 40), ...(type ? { volume_type: type } : {}) };
 }
 
+/** KubeVirt's optional namespace policy that closes the launchers' egress; an empty name is left out. */
+function clusterPolicy(driver: string, read: (key: string) => string): Record<string, string> {
+  if (driver !== 'kubevirt') return {};
+  const policy = read('egress_policy');
+  return policy ? { egress_policy: policy } : {};
+}
+
+/** The closed egress allow-list: a JSON array, or nothing to keep egress open. */
+function egressOf(read: (key: string) => string): Pick<Update['settings'], 'egress_allow'> {
+  const text = read('egress_allow');
+  if (!text) return {};
+  const list = JSON.parse(text) as unknown;
+  if (!Array.isArray(list)) throw new Error('egress');
+  return { egress_allow: list as NonNullable<Update['settings']['egress_allow']> };
+}
+
 export function updateOf(form: FormData): Update {
   const read = (key: string) => String(form.get(key) ?? '').trim();
   const driver = read('driver');
@@ -25,12 +41,13 @@ export function updateOf(form: FormData): Update {
   if (!sizes || Array.isArray(sizes) || !Object.prototype.hasOwnProperty.call(sizes, read('default_size'))) throw new Error('size');
   const update: Update = {
     settings: {
-      provider: { driver, ...Object.fromEntries(Object.keys(fields).map((key) => [key, read(key)])), ...cloudDisks(driver, read) },
+      provider: { driver, ...Object.fromEntries(Object.keys(fields).map((key) => [key, read(key)])), ...cloudDisks(driver, read), ...clusterPolicy(driver, read) },
       sizes,
       backend_ip: read('backend_ip'),
       default_size: read('default_size'),
       workspace_gib: Number(read('workspace_gib')),
       gpu_organizations: read('gpu_organizations').split(/\s+/).filter(Boolean),
+      ...egressOf(read),
     },
   };
   if (driver === 'openstack' && (read('credential') || form.get('secret'))) {
@@ -104,6 +121,9 @@ export function SettingsScreen() {
           <label>{t('secret')}<input type="password" name="secret" autoComplete="new-password" required={!view.credential_set} /></label>
           <p>{t(view.credential_set ? 'set' : 'unset')}</p>
         </>}
+        {!cloud && <label>{t('egress_policy')}<input name="egress_policy" dir="ltr" defaultValue={current?.provider.driver === 'kubevirt' ? current.provider.egress_policy ?? '' : ''} /></label>}
+        <label>{t('egress')}<textarea dir="ltr" name="egress_allow" rows={4} defaultValue={current?.egress_allow ? JSON.stringify(current.egress_allow, null, 2) : ''} /></label>
+        <small>{t('egress_help')}</small>
         <label>{t('disk')}<input type="number" min="1" name="workspace_gib" required defaultValue={current?.workspace_gib ?? 20} /></label>
         <label>{t('default')}<input name="default_size" required defaultValue={current?.default_size ?? 'standard'} /></label>
         <label>{t('sizes')}<textarea dir="ltr" name="sizes" rows={10} required defaultValue={JSON.stringify(current?.sizes ?? initial, null, 2)} /></label>

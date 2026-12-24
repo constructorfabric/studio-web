@@ -122,6 +122,7 @@ kept.
 | `backend_ip` | the backend's private address, as the sessions reach it |
 | `sizes.<id>.flavor` | a flavor per size |
 | `workspace_gib` | each session's workspace volume |
+| `egress_allow` | where the edition closes session egress (Glasshouse, #1224): the destinations a session may reach beside the backend, e.g. `[{"cidr": "<dns-resolver>/32", "protocol": "udp", "ports": [53]}, {"cidr": "<git-host>/32", "ports": [443]}, {"cidr": "<model-proxy>/32", "ports": [443]}]`. Leave it out to keep egress open |
 
 Points that catch an installation out:
 
@@ -136,6 +137,15 @@ Points that catch an installation out:
   floating IP quota.
 - **Domains.** None to configure: the application credential carries its
   user and project.
+- **Closed egress.** Where the edition guarantees it (Glasshouse), a session
+  starts only if the security group lets out nothing beyond `egress_allow`
+  and the backend's address. Neutron gives a new group "allow all" egress
+  rules for IPv4 and IPv6: delete both, then add one egress rule per entry
+  (its network, protocol and each port). Name addresses: neither the group nor
+  the guest's firewall matches a host name, so a Git host or a model proxy
+  behind a changing address needs a fixed one or a proxy on the session
+  network. The guest applies the same list with nftables. The list refuses
+  `0.0.0.0/0`, entries without ports and the metadata range.
 
 ## 5. Verify
 
@@ -154,6 +164,11 @@ Points that catch an installation out:
 5. If a launch fails, the session's stage says which step: an image check
    (wrong `sha512` or an inactive image), the security group check, or the
    cloud's refusal (quota of the volume type, flavor, network).
+6. Where egress is closed: a session that answers 503 "IDE sessions are off"
+   means the group lets out more than `egress_allow` (often Neutron's default
+   egress rules are still there) or could not be read. Inside a running
+   session, `curl https://example.com` fails and the listed destinations
+   answer.
 
 ## When a new release comes
 

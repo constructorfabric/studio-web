@@ -77,7 +77,7 @@ overwrite.
 
 `STUDIO_STAND` is `dev`, `test` or `local`; `dev` when unset. The three are a
 table in `scripts/lib/stands.ts` — a URL to proxy to, a realm to sign in
-against, a client id — and the table mirrors `theia/electron-app/environments.json`,
+against, a client id — and the table mirrors `kits/ide/theia/electron-app/environments.json`,
 which is the desktop's list of the same Studios (ADR-0027). `local` is the
 compose stack's two published ports, `127.0.0.1:8090` and `localhost:8443`,
 and those are also the ports a backend started with `cargo run` and
@@ -107,7 +107,7 @@ and `local` is a bare backend with no nginx in front of it.
 A session pod admits only its own origin: Theia's `WsOriginValidator`
 compares the request's `Origin` with its `Host` on every WebSocket upgrade,
 and since #489 on every HTTP request other than GET/HEAD/OPTIONS as well (the
-early middleware in `theia/studio/src/node/studio-runtime-config.ts`). The
+early middleware in `kits/ide/theia/studio/src/node/studio-runtime-config.ts`). The
 backend proxy forwards both headers as they came. On a stand they agree
 because nginx sends them from the same hostname; from a dev server they would
 not — `Host` is rewritten to the stand's by `changeOrigin`, `Origin` would

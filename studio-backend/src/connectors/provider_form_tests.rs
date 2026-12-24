@@ -47,6 +47,8 @@ fn a_webhook_asks_only_for_its_url() {
 /// kit's is.
 struct SignedInKitDriver;
 
+const COMPUTE_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>"#;
+
 #[async_trait::async_trait]
 impl studio_kit_ports::connectors::ProviderDriver for SignedInKitDriver {
     fn provider(&self) -> &'static str {
@@ -54,6 +56,9 @@ impl studio_kit_ports::connectors::ProviderDriver for SignedInKitDriver {
     }
     fn display_name(&self) -> &'static str {
         "A kit's compute"
+    }
+    fn icon(&self) -> Option<&'static str> {
+        Some(COMPUTE_ICON)
     }
     fn default_base_url(&self) -> &'static str {
         "https://compute.example.com/api"
@@ -91,6 +96,8 @@ impl studio_kit_ports::connectors::ProviderDriver for SignedInKitDriver {
 #[test]
 fn a_kit_s_signed_in_driver_says_its_own_form_holder_and_sign_in() {
     let driver = KitDriver(Arc::new(SignedInKitDriver));
+    // Its mark is the kit's, forwarded as it is (ADR-0079).
+    assert_eq!(driver.icon(), Some(COMPUTE_ICON));
     let fields = driver.form_fields();
     assert_eq!(names(&driver), [FormField::TOKEN]);
     assert_eq!(fields[0].placeholder, "ak-…");
@@ -129,6 +136,8 @@ fn a_kit_s_pasted_driver_keeps_the_core_s_defaults() {
     assert!(!driver.signs_in());
     assert!(driver.takes_pasted_key());
     assert_eq!(driver.holder(), Holder::Organization);
+    // No mark of its own: a client draws its generic one.
+    assert_eq!(driver.icon(), None);
     let err = driver
         .sign_in_url("s", &super::oauth::Pkce::new(), None)
         .unwrap_err();

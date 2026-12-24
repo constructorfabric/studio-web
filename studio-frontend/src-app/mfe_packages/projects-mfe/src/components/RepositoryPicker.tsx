@@ -34,7 +34,7 @@ import {
 } from '@gears-frontx/ui-kit';
 import { type RemoteRepoDto, useOrganization } from '@constructor-studio/mfe-shared';
 import { useProjectCreateText } from '../i18n';
-import { useSourceConnections } from '@constructor-studio/mfe-shared';
+import { providerIconUrl, useSourceConnections } from '@constructor-studio/mfe-shared';
 import { useRepositories } from '../shared/useRepositories';
 import { useDebounced } from '../shared/useDebounced';
 import { PROVIDER_ICONS } from './providerIcons';
@@ -304,11 +304,21 @@ const Catalogue: React.FC<RepositoryPickerProps & { orgId: string }> = ({
           if (chosen) onProviderChange(chosen);
         }}
       >
-        {connected.map(({ provider, displayName }) => {
+        {connected.map(({ provider, displayName, icon }) => {
+          const own = providerIconUrl(icon);
           const Icon = PROVIDER_ICONS[provider] ?? Plug;
           return (
             <ToggleGroupItem key={provider} value={provider} className={styles.provider}>
-              <Icon />
+              {own ? (
+                <span
+                  className={styles.ownIcon}
+                  data-provider-icon={provider}
+                  style={{ '--provider-icon': own } as React.CSSProperties}
+                  aria-hidden
+                />
+              ) : (
+                <Icon />
+              )}
               {displayName}
             </ToggleGroupItem>
           );

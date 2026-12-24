@@ -7,6 +7,7 @@ const { providers, connections, connectionsRead } = vi.hoisted(() => ({
   providers: {
     items: [
       { provider: 'github', display_name: 'GitHub', category: 'source_code' },
+      { provider: 'gitea', display_name: 'Gitea', category: 'source_code', icon: '<svg/>' },
       { provider: 'openai', display_name: 'OpenAI', category: 'model' },
     ],
   },
@@ -50,8 +51,14 @@ describe('the source connections', () => {
   it('leave out a provider that is not a source-code driver, and its connections', () => {
     const { result } = renderHook(() => useSourceConnections('org-1'));
 
-    expect(result.current.providers.map((entry) => entry.provider)).toEqual(['github']);
+    expect(result.current.providers.map((entry) => entry.provider)).toEqual(['github', 'gitea']);
     expect(result.current.connections.map((entry) => entry.id)).toEqual(['c-github']);
+  });
+
+  it("keep the mark a provider's driver brings, and none for one that brings none (ADR-0079)", () => {
+    const { result } = renderHook(() => useSourceConnections('org-1'));
+
+    expect(result.current.providers.map((entry) => entry.icon)).toEqual([null, '<svg/>']);
   });
 
   it('are given by id as well, for a sync request', () => {

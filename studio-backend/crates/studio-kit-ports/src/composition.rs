@@ -185,3 +185,9 @@ pub fn guaranteed(word: &str) -> bool {
 /// harness is driven from Studio, and a door that would start one (the IDE
 /// kit's agent runs, which run Codex) is refused.
 pub const OPENCODE_ONLY: &str = "opencode-only";
+
+/// The word an edition's file says, in `guarantees`, when every session gets
+/// a boundary policy from the server (#1146): a session whose policy is owed
+/// and cannot be read (none configured, an unreadable one, an organization's
+/// narrowing that cannot be read) gets the strictest one, never none.
+pub const IDE_BOUNDARY: &str = "ide-boundary";

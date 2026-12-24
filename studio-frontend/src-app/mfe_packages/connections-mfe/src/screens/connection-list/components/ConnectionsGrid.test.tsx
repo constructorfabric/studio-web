@@ -70,6 +70,19 @@ describe('ConnectionsGrid rows', () => {
     expect(screen.getByText('constructorfabric · organization')).toBeTruthy();
   });
 
+  it("draws the mark a provider's driver brings, else the core's own", async () => {
+    const kit: ConnectionRow = {
+      ...connectionRow('c-2', 'Kit provider'),
+      providerIcon: '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>',
+    };
+    await mount([ROW, kit]);
+
+    await screen.findByText('Kit provider');
+    const own = document.querySelectorAll('[data-provider-icon]');
+    expect(own).toHaveLength(1);
+    expect((own[0] as HTMLElement).style.getPropertyValue('--provider-icon')).toMatch(/^url\("data:image\/svg\+xml,/);
+  });
+
   it('gives the row its own health cell, scoped to the organization', async () => {
     await mount([ROW]);
 

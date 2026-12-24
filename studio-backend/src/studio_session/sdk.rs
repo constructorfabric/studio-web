@@ -104,6 +104,10 @@ pub use studio_kit_ports::models::SessionModelNames;
 /// calls; absent, a session names no model route.
 pub use studio_kit_ports::models::SessionEnv;
 
+/// What a session must be told of the code it opens that only a kit knows
+/// (the vendor's import revision, #1320); absent, a session is told nothing.
+pub use studio_kit_ports::session::SessionCodeOrigin;
+
 /// The sessions of a project that is being deleted, for studio-organizations:
 /// every IDE session of it ends before its tenant goes, so nothing keeps
 /// running — and keeps a clone of its repositories — in a project nobody can

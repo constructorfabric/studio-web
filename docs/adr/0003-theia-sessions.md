@@ -106,14 +106,14 @@ that any more, and this section is the record of where it went.
 **Source ref.** The prototype was imported from
 `constructorfabric/fabric-poc@main`, path `poc/theia`, whose last commit is
 `7fbf5fc3` ("Bind the portal bridge so an embedded session can hear the
-portal", 2026-08-06). It arrived here as `theia/` in commit `b51b18d`
+portal", 2026-08-06). It arrived here as `kits/ide/theia/` in commit `b51b18d`
 ("theia: bring the IDE session image into this repo, off fabric-poc",
 2026-08-11) — a verbatim `git archive` of the tracked tree, 325 files, CRLF
 normalised to LF per this repo's `.gitattributes`. Two follow-ups,
 `0824412` and `477b90c` (both 2026-08-13), fixed the codex agent in-session
-and added `theia/docker/codex-studio.sh`.
+and added `kits/ide/theia/docker/codex-studio.sh`.
 
-`theia/` is therefore **ahead** of `poc/theia`, not a copy of it: the file
+`kits/ide/theia/` is therefore **ahead** of `poc/theia`, not a copy of it: the file
 sets differ by exactly the one file the follow-ups added, and nothing exists
 under `poc/theia` that is missing here. Do not sync the other way.
 
@@ -125,7 +125,7 @@ that launches it also puts the ADR, the `studio-session` config and the
 Dockerfile in one diff when the env contract changes.
 
 **Build and publish.** `.github/workflows/release.yml`, job `images`, builds
-`$IMAGE_PREFIX/cf-studio-theia` from `theia/` on the same tags as
+`$IMAGE_PREFIX/cf-studio-theia` from `kits/ide/theia/` on the same tags as
 studio-backend and studio-frontend. Registry auth is the workflow's own
 `GITHUB_TOKEN`; the runtime pull reads `STUDIO_REGISTRY_USER` /
 `STUDIO_REGISTRY_TOKEN` from the environment. No credential is committed.

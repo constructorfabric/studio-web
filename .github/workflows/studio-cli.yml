@@ -1,8 +1,8 @@
 name: Studio CLI extension
 
-# The Constructor Studio CLI as an extension (theia/studio-cli): `cfs` with its
-# own Python, home and skill engine at the versions theia/cfs.json pins, built
-# by theia/studio-cli/build_vsix.py. A desktop installer carries only its pin
+# The Constructor Studio CLI as an extension (kits/ide/theia/studio-cli): `cfs` with its
+# own Python, home and skill engine at the versions kits/ide/theia/cfs.json pins, built
+# by kits/ide/theia/studio-cli/build_vsix.py. A desktop installer carries only its pin
 # (electron-app/scripts/assistants-manifest.mjs --studio-cli); the app fetches
 # the VSIX on first need, as it does Claude Code and Codex (#480).
 #
@@ -20,13 +20,13 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - theia/cfs.json
-      - theia/studio-cli/**
+      - kits/ide/theia/cfs.json
+      - kits/ide/theia/studio-cli/**
       - .github/workflows/studio-cli.yml
   push:
     paths:
-      - theia/cfs.json
-      - theia/studio-cli/**
+      - kits/ide/theia/cfs.json
+      - kits/ide/theia/studio-cli/**
       - .github/workflows/studio-cli.yml
 
 concurrency:
@@ -57,7 +57,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(python -c "import json, sys; sys.path.insert(0, 'theia/studio-cli'); import build_vsix; print(build_vsix.extension_version(json.load(open('theia/cfs.json'))))")
+          version=$(python -c "import json, sys; sys.path.insert(0, 'kits/ide/theia/studio-cli'); import build_vsix; print(build_vsix.extension_version(json.load(open('kits/ide/theia/cfs.json'))))")
           echo "CLI_VERSION=$version" >> "$GITHUB_ENV"
           echo "CLI_TAG=studio-cli-v$version" >> "$GITHUB_ENV"
       # The desktops desktop.yml builds: Windows and Apple Silicon macOS.
@@ -68,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           for target in win32-x64 darwin-arm64; do
-            python theia/studio-cli/build_vsix.py --target "$target" --out dist
+            python kits/ide/theia/studio-cli/build_vsix.py --target "$target" --out dist
           done
           ls -la dist
       - uses: actions/upload-artifact@v6
@@ -94,5 +94,5 @@ jobs:
           fi
           gh release create "$CLI_TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
             --title "Constructor Studio CLI $CLI_VERSION" \
-            --notes "cfs, the Constructor Studio CLI, as the extension a desktop Studio fetches: theia/cfs.json at $GITHUB_SHA. Not an installer to download by hand." \
+            --notes "cfs, the Constructor Studio CLI, as the extension a desktop Studio fetches: kits/ide/theia/cfs.json at $GITHUB_SHA. Not an installer to download by hand." \
             dist/*.vsix

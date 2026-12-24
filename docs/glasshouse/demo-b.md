@@ -29,7 +29,7 @@ Everything is opt-in: Dev and Test render exactly as before.
 | Extra env reaches the session container, never a `STUDIO_*` name | `studio-backend/src/studio_session/k8s.rs` (`with_extra_env`), `config.rs` (`k8s_session_extra_env`) |
 | The installation's values | `deploy/helm/values-glasshouse.example.yaml` |
 | The ship command, run in the session | `scripts/glasshouse/gear-demo-ship` (+ `gear-demo-ship.test.mjs`) |
-| A terminal acting as the person, without their token | `theia/studio/src/common/session-delegation-protocol.ts`, `node/session-delegation-broker.ts`, `node/session-delegation-contribution.ts`, `browser/session-delegation-window.ts`, `browser/session-delegation-contribution.ts`; the helper `scripts/glasshouse/studio-session-api` |
+| A terminal acting as the person, without their token | `kits/ide/theia/studio/src/common/session-delegation-protocol.ts`, `node/session-delegation-broker.ts`, `node/session-delegation-contribution.ts`, `browser/session-delegation-window.ts`, `browser/session-delegation-contribution.ts`; the helper `scripts/glasshouse/studio-session-api` |
 | A starting point for the repository's own chart (app `gear`) | `scripts/glasshouse/gear-demo-chart/` |
 
 ## Nothing is built in the session
@@ -122,7 +122,7 @@ process environment. Not used any more.
 
 ## Tested
 
-- `theia/studio`: `session-delegation-protocol.test.ts` (what a grant
+- `kits/ide/theia/studio`: `session-delegation-protocol.test.ts` (what a grant
   covers and refuses, paths that could mean something else past a proxy,
   expiry), `session-delegation-broker.test.ts` (first approver wins, others
   withdrawn, nothing relayed outside the grant, expiry/revoke/window close,
@@ -147,7 +147,7 @@ on Test. What matters for the demo:
 | Value | Glasshouse | Why |
 |---|---|---|
 | `backend.kits.edition` | `glasshouse` | ADR-0079 §5 |
-| `backend.sessions.image.repository` | `…/cf-studio-theia-rust` | the `glasshouse` stage of `theia/Dockerfile` (Rust, and Node 24 for [Learn](learn-demo.md#the-ide-session-for-learn)) |
+| `backend.sessions.image.repository` | `…/cf-studio-theia-rust` | the `glasshouse` stage of `kits/ide/theia/Dockerfile` (Rust, and Node 24 for [Learn](learn-demo.md#the-ide-session-for-learn)) |
 | `backend.sessions.resources` | requests 4 CPU / 10Gi, limits 8 CPU / 14Gi | a worker node is 8 CPU / ~15.5Gi allocatable |
 | `backend.sessions.workspace` | persistent, 50Gi, `cinder-postgres` | Cargo's registry and target dir survive a relaunch |
 | `backend.sessions.extraEnv` | `CARGO_HOME=/workspace/.cargo`, `CARGO_TARGET_DIR=/workspace/.target`, `CARGO_BUILD_JOBS=6`, `CARGO_NET_OFFLINE=true` | warm, offline builds; 6 of 8 CPUs leaves the IDE responsive |
@@ -204,7 +204,7 @@ The chart's deployer cannot do these (Argo CD project and RBAC limits).
 
 ## What the session image needs (for the image owner)
 
-`cf-studio-theia-rust` (the `glasshouse` stage of `theia/Dockerfile`, which is the Rust stage plus Node 24) must carry:
+`cf-studio-theia-rust` (the `glasshouse` stage of `kits/ide/theia/Dockerfile`, which is the Rust stage plus Node 24) must carry:
 
 - `git` and `node` (already there);
 - `scripts/glasshouse/gear-demo-ship` as `/usr/local/bin/gear-demo-ship` and

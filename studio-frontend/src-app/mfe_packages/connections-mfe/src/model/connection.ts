@@ -4,8 +4,6 @@
 
 // @cpt-dod:cpt-studiofrontend-dod-connection-list-glyph:p1
 import {
-  Bot,
-  Coffee,
   GitBranch,
   Github,
   Gitlab,
@@ -13,30 +11,22 @@ import {
   MessageSquare,
   Plug,
   Slack,
-  Sparkles,
   Webhook,
   type LucideIcon,
 } from 'lucide-react';
 
 /**
- * The single place that knows which provider looks like what. Open on
- * purpose: the providers are whatever drivers the deployment has (`GET
- * /providers`), so a provider this map does not name draws the generic plug
- * rather than being refused.
+ * The marks of the core's own providers. Open on purpose: the providers are
+ * whatever drivers the deployment has (`GET /providers`). A kit's provider
+ * brings its own mark (`ProviderDto.icon`, ADR-0079), so this map names no
+ * kit's provider; one that brings none, and is not here, draws the generic
+ * plug rather than being refused.
  */
 const ICONS: Readonly<Record<string, LucideIcon>> = {
   github: Github,
   gitlab: Gitlab,
   // lucide has no Bitbucket mark; a repository glyph is the honest stand-in.
   bitbucket: GitBranch,
-  // Nor a Gitea one; its mark is a cup of tea.
-  gitea: Coffee,
-  anthropic: Sparkles,
-  openai: Bot,
-  // A model gateway (Token Factory) is an AI provider too.
-  'llm-gateway': Sparkles,
-  // The installation's Token Factory (`STUDIO_TOKEN_FACTORY_BASE_URL`).
-  'token-factory': Sparkles,
   slack: Slack,
   // No Zulip or Discord mark either, so a chat glyph each, distinct enough to
   // tell apart in a list.

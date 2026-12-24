@@ -21,6 +21,10 @@
       "type_id": "gts.cf.core.am.tenant_metadata.v1~cf.studio.product.gear_explanations.v1~"
     },
     {
+      "gear": "studio-theia",
+      "type_id": "gts.cf.core.am.tenant_metadata.v1~cf.studio.theia.boundary_policy.v1~"
+    },
+    {
       "gear": "account-management",
       "type_id": "gts.cf.core.am.tenant_type.v1~cf.studio.tenant.organization.v1~"
     },
@@ -131,6 +135,10 @@
     {
       "gear": "studio-connector",
       "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.research_connector.v1"
+    },
+    {
+      "gear": "studio-connector",
+      "instance_id": "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.siem_connector.v1"
     }
   ],
   "schemas": [

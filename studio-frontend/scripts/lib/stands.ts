@@ -53,7 +53,7 @@ const CLIENT_ID = 'studio-portal';
  * addresses: the ones `docker-compose.yml` binds, and the same two a backend
  * started with `cargo run` answers on.
  *
- * `dev` and `test` are the addresses `theia/electron-app/environments.json`
+ * `dev` and `test` are the addresses `kits/ide/theia/electron-app/environments.json`
  * holds for the desktop, and a test keeps the two files equal. `local` differs
  * there on purpose: a browser signs in at `https://localhost:8443`, the
  * hostname the compose Keycloak's certificate names, while the desktop's

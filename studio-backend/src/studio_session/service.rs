@@ -26,6 +26,39 @@ impl std::fmt::Display for SizeUnavailable {
 
 impl std::error::Error for SizeUnavailable {}
 
+/// The edition guarantees closed session egress (#1224) and the runtime does
+/// not confine it: no session starts until it does.
+#[derive(Debug)]
+pub(crate) struct EgressNotClosed;
+
+impl std::fmt::Display for EgressNotClosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "this installation guarantees closed session egress and the session runtime \
+             does not confine it",
+        )
+    }
+}
+
+impl std::error::Error for EgressNotClosed {}
+
+/// `url` as the session should reach it: the first `<from> <to>` pair of
+/// `rules` (`;` or newline separated) whose `<from>` starts it puts `<to>` in
+/// its place; otherwise `url` itself (#1224).
+pub(crate) fn rewrite_git_url(url: &str, rules: &str) -> String {
+    rules
+        .split([';', '\n'])
+        .filter_map(|pair| {
+            let mut parts = pair.split_whitespace();
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(from), Some(to), None) => Some((from, to)),
+                _ => None,
+            }
+        })
+        .find_map(|(from, to)| url.strip_prefix(from).map(|rest| format!("{to}{rest}")))
+        .unwrap_or_else(|| url.to_owned())
+}
+
 const SESSION_LABEL: &str = "cf.studio.session";
 const WS_LABEL: &str = "cf.studio.workspace_id";
 const TENANT_LABEL: &str = "cf.studio.tenant_id";
@@ -335,6 +368,9 @@ pub struct SessionService {
     /// agents ask for ([`SessionService::agent_model_env`]). `None`: the
     /// [`super::sdk::SessionModelNames`] from the hub.
     model_names: RwLock<Option<Arc<dyn super::sdk::SessionModelNames>>>,
+    /// An organization's narrowing of the IDE boundary (#1146). `None`: the
+    /// [`studio_kit_ports::ide_boundary::OrganizationBoundary`] from the hub.
+    org_boundary: RwLock<Option<Arc<dyn studio_kit_ports::ide_boundary::OrganizationBoundary>>>,
     /// Where a session's agents reach their models
     /// ([`SessionService::agent_proxy_env`]). `None`: the
     /// [`super::sdk::SessionEnv`] from the hub.
@@ -389,6 +425,7 @@ impl SessionService {
             access: RwLock::new(None),
             hub: RwLock::new(None),
             model_names: RwLock::new(None),
+            org_boundary: RwLock::new(None),
             session_env: RwLock::new(None),
             pull_notify: tokio::sync::Notify::new(),
             activity,
@@ -538,6 +575,50 @@ impl SessionService {
         *self.model_names.write().await = Some(names);
     }
 
+    /// Where a launch reads an organization's boundary narrowing (#1146).
+    /// Unset, the hub's, if the IDE kit contributes one.
+    #[allow(dead_code)] // the tests' seam; production reads the hub
+    pub async fn set_org_boundary(
+        &self,
+        boundary: Arc<dyn studio_kit_ports::ide_boundary::OrganizationBoundary>,
+    ) {
+        *self.org_boundary.write().await = Some(boundary);
+    }
+
+    /// The installation's IDE boundary policy (#1146), the ceiling an
+    /// organization may only narrow: `None` when it has none or it is not a
+    /// JSON object.
+    pub fn boundary_ceiling(&self) -> Option<serde_json::Value> {
+        match read_ceiling(&self.cfg.ide_boundary) {
+            Ceiling::Policy(policy) => Some(policy),
+            Ceiling::None | Ceiling::Unreadable => None,
+        }
+    }
+
+    /// `STUDIO_IDE_BOUNDARY=…` for a session on `workspace_id` (#1146): the
+    /// installation's policy, narrowed by the workspace's organization.
+    async fn boundary_env_for(&self, ctx: &SecurityContext, workspace_id: Uuid) -> String {
+        let boundary = match self.org_boundary.read().await.clone() {
+            Some(boundary) => Some(boundary),
+            None => self.hub.read().await.clone().and_then(|hub| {
+                hub.get::<dyn studio_kit_ports::ide_boundary::OrganizationBoundary>()
+                    .ok()
+            }),
+        };
+        let narrowing = match boundary {
+            None => Ok(None),
+            Some(boundary) => boundary
+                .settings(ctx, workspace_id)
+                .await
+                .map_err(|e| format!("{e:#}")),
+        };
+        boundary_env(
+            &self.cfg.ide_boundary,
+            crate::composition::guaranteed(studio_kit_ports::composition::IDE_BOUNDARY),
+            narrowing,
+        )
+    }
+
     /// Where a launch reads its agents' model route
     /// ([`Self::agent_proxy_env`]). Unset, the hub's
     /// [`super::sdk::SessionEnv`], if any kit contributes one.
@@ -673,6 +754,26 @@ impl SessionService {
             }
         };
         env.session_env(self.cfg.gateway_url.trim_end_matches('/'), workspace_id)
+    }
+
+    /// What the session must be told of the code it opens that only a kit
+    /// knows, for the repository its workspace root names: the vendor's
+    /// import revision, which the Glasshouse answers filter reads (#1320), as
+    /// the kit that knows answers it ([`super::sdk::SessionCodeOrigin`]).
+    /// Nothing when no kit answers.
+    async fn code_origin_env(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        repository_url: &str,
+    ) -> Vec<String> {
+        let Some(hub) = self.hub.read().await.clone() else {
+            return Vec::new();
+        };
+        match hub.get::<dyn super::sdk::SessionCodeOrigin>() {
+            Ok(origin) => origin.origin_env(ctx, workspace_id, repository_url).await,
+            Err(_) => Vec::new(),
+        }
     }
 
     /// The model names the session's agents ask for, when their calls go out
@@ -917,7 +1018,7 @@ impl SessionService {
                         "studio-session: image not available yet ({e}) — retrying in 30s. For the \
                          private ghcr image set STUDIO_REGISTRY_USER + STUDIO_REGISTRY_TOKEN \
                          (PAT with read:packages), or pull once manually (docker pull), or \
-                         build locally (theia/)"
+                         build the session image locally"
                     );
                     tokio::time::sleep(Duration::from_secs(30)).await;
                     continue;
@@ -1230,7 +1331,7 @@ impl SessionService {
         // The IDE's boundary policy (#1146), always set: `off` tells the IDE
         // this installation has none, where an unset variable would mean a
         // backend from before the policy was data.
-        env.push(boundary_env(&self.cfg.ide_boundary));
+        env.push(self.boundary_env_for(ctx, workspace_id).await);
         // Hand the container its S2S control token so the IDE can
         // authenticate studio-backend's control calls (ADR-0022), in the env
         // its runtime reads it from (ADR-0080).
@@ -1249,7 +1350,10 @@ impl SessionService {
         env.extend(self.agent_proxy_env(workspace_id).await);
         // The gateway's model names, when the calls go out on one with an
         // allow-list, or on an installation's gateway: no key, only names.
-        env.extend(self.agent_model_env(ctx, workspace_id).await);
+        env.extend(opencode_only(
+            self.agent_model_env(ctx, workspace_id).await,
+            studio_kit_ports::composition::guaranteed(studio_kit_ports::composition::OPENCODE_ONLY),
+        ));
         // Orca runtime for the IDE's Agents panel. Container-local: the
         // entrypoint starts `orca serve` beside Theia and the panel's backend
         // shells out to `orca` in the same container, so nothing is published
@@ -1263,7 +1367,10 @@ impl SessionService {
         if let Some(root) = &root_repo {
             env.push(format!(
                 "STUDIO_ROOT_URL={}",
-                root.url.as_deref().unwrap_or("").trim()
+                rewrite_git_url(
+                    root.url.as_deref().unwrap_or("").trim(),
+                    &self.cfg.git_url_rewrites
+                )
             ));
             if let Some(b) = root
                 .branch
@@ -1276,6 +1383,9 @@ impl SessionService {
             if let Some(t) = &root.token {
                 env.push(format!("STUDIO_ROOT_TOKEN={t}"));
             }
+            if let Some(url) = root.url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+                env.extend(self.code_origin_env(ctx, workspace_id, url).await);
+            }
         }
         // Git sources for the entrypoint to clone (JSON; tokens included —
         // env-only, never persisted in the registry or the toml).
@@ -1286,7 +1396,7 @@ impl SessionService {
                 serde_json::json!({
                     "name": r.name,
                     "dir": r.target.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&r.name),
-                    "url": r.url.as_deref().unwrap_or("").trim(),
+                    "url": rewrite_git_url(r.url.as_deref().unwrap_or("").trim(), &self.cfg.git_url_rewrites),
                     "branch": r.branch.as_deref().map(str::trim).filter(|b| !b.is_empty()),
                     "token": r.token,
                 })
@@ -1358,6 +1468,15 @@ impl SessionService {
                 }
             })
             .collect();
+
+        // Closed session egress (#1224): where the edition guarantees it, no
+        // session starts on a runtime that does not confine it.
+        if studio_kit_ports::composition::guaranteed(
+            studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
+        ) && !self.driver.egress_closed().await
+        {
+            return Err(EgressNotClosed.into());
+        }
 
         let spec = LaunchSpec {
             size: size.clone(),
@@ -2222,31 +2341,123 @@ fn git_author_name(
     }
 }
 
-/// `STUDIO_IDE_BOUNDARY=…` for a session (#1146): the configured policy as
-/// compact JSON, or `off` when none is configured.
-///
-/// A value that is not a JSON object is passed on as it is, and logged: the
-/// IDE reads an unreadable policy as its strict built-in one, so a typo in the
-/// values never opens the boundary.
-fn boundary_env(configured: &str) -> String {
+/// What the installation's `ide_boundary` says.
+enum Ceiling {
+    /// Nothing configured: the installation has no boundary.
+    None,
+    Policy(serde_json::Value),
+    /// Configured, but not a JSON object.
+    Unreadable,
+}
+
+fn read_ceiling(configured: &str) -> Ceiling {
     let raw = configured.trim();
     if raw.is_empty() {
-        return "STUDIO_IDE_BOUNDARY=off".to_owned();
+        return Ceiling::None;
     }
     match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(policy @ serde_json::Value::Object(_)) => format!("STUDIO_IDE_BOUNDARY={policy}"),
-        _ => {
+        Ok(policy @ serde_json::Value::Object(_)) => Ceiling::Policy(policy),
+        _ => Ceiling::Unreadable,
+    }
+}
+
+/// `STUDIO_IDE_BOUNDARY=…` for a session (#1146): the installation's policy
+/// (`configured`) narrowed by the organization's (`narrowing`), as compact
+/// JSON, or `off` for no boundary. The IDE applies it and decides nothing.
+///
+/// Fails closed: a policy that is configured and unreadable, one that is
+/// owed (`guaranteed`, the edition's `ide-boundary`) and not configured, and
+/// an organization's narrowing that cannot be read where a policy applies,
+/// each give the strictest policy, never none.
+fn boundary_env(
+    configured: &str,
+    guaranteed: bool,
+    narrowing: Result<Option<serde_json::Value>, String>,
+) -> String {
+    use studio_kit_ports::ide_boundary::{narrow, strictest};
+    let line = |policy: serde_json::Value| format!("STUDIO_IDE_BOUNDARY={policy}");
+    let ceiling = match read_ceiling(configured) {
+        Ceiling::Policy(policy) => Some(policy),
+        Ceiling::None if !guaranteed => None,
+        Ceiling::None => {
             tracing::error!(
-                "studio-session: ide_boundary is not a JSON object; sessions get it as it is \
-                 and the IDE falls back to its strict built-in boundary"
+                "studio-session: the edition guarantees an IDE boundary and ide_boundary is \
+                 not set; sessions get the strictest policy"
             );
-            format!("STUDIO_IDE_BOUNDARY={raw}")
+            return line(strictest(None));
+        }
+        Ceiling::Unreadable => {
+            tracing::error!(
+                "studio-session: ide_boundary is not a JSON object; sessions get the strictest \
+                 policy"
+            );
+            return line(strictest(None));
+        }
+    };
+    match narrowing {
+        Ok(narrowing) => narrow(ceiling.as_ref(), narrowing.as_ref())
+            .map_or_else(|| "STUDIO_IDE_BOUNDARY=off".to_owned(), line),
+        Err(why) if ceiling.is_some() || guaranteed => {
+            tracing::warn!(
+                "studio-session: the organization's IDE boundary could not be read ({why}); \
+                 the session gets the strictest policy"
+            );
+            line(strictest(ceiling.as_ref()))
+        }
+        Err(why) => {
+            tracing::warn!(
+                "studio-session: the organization's IDE boundary could not be read ({why}); \
+                 the installation has none, so the session has none"
+            );
+            "STUDIO_IDE_BOUNDARY=off".to_owned()
         }
     }
 }
 
+/// The model names a session is told, where only OpenCode runs as its agent
+/// (the edition guarantees `opencode-only`, ADR-0094 D11, #1321): without the
+/// entries only Codex and Claude Code read (`STUDIO_CODEX_*`,
+/// `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*`),
+/// whose harnesses that image does not carry. Elsewhere, every entry.
+fn opencode_only(env: Vec<String>, only_opencode: bool) -> Vec<String> {
+    const HARNESS_ONLY: [&str; 4] = [
+        "STUDIO_CODEX_",
+        "ANTHROPIC_MODEL=",
+        "ANTHROPIC_SMALL_FAST_MODEL=",
+        "ANTHROPIC_DEFAULT_",
+    ];
+    if !only_opencode {
+        return env;
+    }
+    env.into_iter()
+        .filter(|entry| !HARNESS_ONLY.iter().any(|prefix| entry.starts_with(prefix)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_git_address_is_rewritten_by_the_first_pair_that_starts_it() {
+        let rules = "https://portal.example/gitea/ http://gitea.ns.svc.cluster.local/gitea/;\n\
+                     https://other.example/ http://other.ns.svc/ ; broken";
+        assert_eq!(
+            super::rewrite_git_url("https://portal.example/gitea/acme/app.git", rules),
+            "http://gitea.ns.svc.cluster.local/gitea/acme/app.git"
+        );
+        assert_eq!(
+            super::rewrite_git_url("https://other.example/x.git", rules),
+            "http://other.ns.svc/x.git"
+        );
+        assert_eq!(
+            super::rewrite_git_url("https://github.com/acme/app.git", rules),
+            "https://github.com/acme/app.git"
+        );
+        assert_eq!(
+            super::rewrite_git_url("https://a/b.git", ""),
+            "https://a/b.git"
+        );
+    }
+
     use uuid::Uuid;
 
     use super::{boundary_env, git_author_name, session_id_for};
@@ -2287,14 +2498,69 @@ mod tests {
     /// policy, and the IDE keeps its old Glasshouse lists for that case.
     #[test]
     fn the_boundary_policy_reaches_the_session_as_compact_json_or_off() {
-        assert_eq!(boundary_env(""), "STUDIO_IDE_BOUNDARY=off");
-        assert_eq!(boundary_env("  \n"), "STUDIO_IDE_BOUNDARY=off");
+        let none = || Ok(None);
+        assert_eq!(boundary_env("", false, none()), "STUDIO_IDE_BOUNDARY=off");
         assert_eq!(
-            boundary_env("{ \"shellAllow\": [\"go test*\"],\n \"terminal\": false }"),
-            r#"STUDIO_IDE_BOUNDARY={"shellAllow":["go test*"],"terminal":false}"#
+            boundary_env("  \n", false, none()),
+            "STUDIO_IDE_BOUNDARY=off"
         );
-        // Passed on unread: the IDE treats it as its strict built-in boundary.
-        assert_eq!(boundary_env("[1]"), "STUDIO_IDE_BOUNDARY=[1]");
+        let line = boundary_env(
+            "{ \"shellAllow\": [\"go test*\"],\n \"terminal\": false }",
+            false,
+            none(),
+        );
+        assert!(!line.contains('\n'), "{line}");
+        assert_eq!(
+            policy_of(&line),
+            serde_json::json!({
+                "enabled": true, "locked": false, "protectedPaths": [],
+                "shellAllow": ["go test*"], "terminal": false, "textFiles": [],
+            })
+        );
+    }
+
+    fn policy_of(line: &str) -> serde_json::Value {
+        serde_json::from_str(line.strip_prefix("STUDIO_IDE_BOUNDARY=").unwrap()).unwrap()
+    }
+
+    /// FAILS CLOSED (#1146): where a policy is owed or configured and cannot
+    /// be read, the session gets the strictest one, never none.
+    #[test]
+    fn an_unreadable_or_missing_owed_policy_is_the_strictest() {
+        for line in [
+            boundary_env("[1]", false, Ok(None)),
+            boundary_env("", true, Ok(None)),
+            boundary_env(r#"{"shellAllow":["npm test*"]}"#, false, Err("down".into())),
+            boundary_env("", true, Err("down".into())),
+        ] {
+            let policy = policy_of(&line);
+            assert_eq!(policy["locked"], true, "{line}");
+            assert_eq!(policy["shellAllow"], serde_json::json!([]), "{line}");
+            assert_eq!(policy["terminal"], false, "{line}");
+        }
+        // No boundary configured nor owed: an unreadable narrowing changes nothing.
+        assert_eq!(
+            boundary_env("", false, Err("down".into())),
+            "STUDIO_IDE_BOUNDARY=off"
+        );
+    }
+
+    /// The organization narrows the installation's policy, never widens it.
+    #[test]
+    fn the_organization_narrows_the_installation_s_policy() {
+        let line = boundary_env(
+            r#"{"shellAllow":["npm run *","cargo test*"],"terminal":true,"textFiles":["md","txt"]}"#,
+            true,
+            Ok(Some(serde_json::json!({
+                "shellAllow": ["npm run test*", "go test*"],
+                "terminal": false,
+                "textFiles": ["md", "rs"],
+            }))),
+        );
+        let policy = policy_of(&line);
+        assert_eq!(policy["shellAllow"], serde_json::json!(["npm run test*"]));
+        assert_eq!(policy["terminal"], false);
+        assert_eq!(policy["textFiles"], serde_json::json!(["md"]));
     }
 
     /// The property the whole change rests on: two processes — a restart, or a
@@ -4013,5 +4279,28 @@ mod tests {
         assert_eq!(a, super::session_id_for_owner(ws, Some("a")));
         assert_ne!(a, super::session_id_for_owner(ws, Some("b")));
         assert_ne!(a, super::session_id_for(ws));
+    }
+
+    /// Only OpenCode runs in Glasshouse (#1321): the entries only Codex and
+    /// Claude Code read stay out of its sessions, OpenCode's stay; elsewhere
+    /// nothing is taken out.
+    #[test]
+    fn an_opencode_only_session_is_told_no_other_harness_s_model() {
+        let env = || {
+            vec![
+                "STUDIO_OPENCODE_PROVIDER=gw".to_owned(),
+                "STUDIO_OPENCODE_MODEL=m".to_owned(),
+                "STUDIO_CODEX_PROVIDER=gw".to_owned(),
+                "STUDIO_CODEX_MODEL=m".to_owned(),
+                "ANTHROPIC_MODEL=c".to_owned(),
+                "ANTHROPIC_SMALL_FAST_MODEL=h".to_owned(),
+                "ANTHROPIC_DEFAULT_OPUS_MODEL=c".to_owned(),
+            ]
+        };
+        assert_eq!(
+            super::opencode_only(env(), true),
+            ["STUDIO_OPENCODE_PROVIDER=gw", "STUDIO_OPENCODE_MODEL=m"]
+        );
+        assert_eq!(super::opencode_only(env(), false), env());
     }
 }

@@ -32,3 +32,22 @@ it('sends the OpenStack root volume size, and the volume type only when one is n
   form.set('driver', 'kubevirt');
   expect(updateOf(form).settings.provider.boot_gib).toBeUndefined();
 });
+
+it('sends the egress allow-list only when one is given, and the KubeVirt policy name', () => {
+  const form = new FormData();
+  form.set('sizes', '{"standard":{"vcpus":2}}');
+  form.set('default_size', 'standard');
+  form.set('driver', 'kubevirt');
+  expect(updateOf(form).settings.egress_allow).toBeUndefined();
+  expect(updateOf(form).settings.provider.egress_policy).toBeUndefined();
+  form.set('egress_allow', '[]');
+  form.set('egress_policy', ' studio-session-egress ');
+  expect(updateOf(form).settings.egress_allow).toEqual([]);
+  expect(updateOf(form).settings.provider.egress_policy).toBe('studio-session-egress');
+  form.set('egress_allow', '[{"cidr":"192.0.2.0/24","ports":[443]}]');
+  expect(updateOf(form).settings.egress_allow).toEqual([{ cidr: '192.0.2.0/24', ports: [443] }]);
+  form.set('driver', 'openstack');
+  expect(updateOf(form).settings.provider.egress_policy).toBeUndefined();
+  form.set('egress_allow', '{"cidr":"192.0.2.0/24"}');
+  expect(() => updateOf(form)).toThrow();
+});

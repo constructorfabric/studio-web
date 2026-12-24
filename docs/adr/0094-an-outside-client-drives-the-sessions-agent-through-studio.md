@@ -306,7 +306,11 @@ only when both hold:
    all, each step one line, no diffs and no command output. This filter
    protects what the client receives; it does not stand in for point 1.
 
-Until both hold, the turn is refused there, not degraded, and the refusal
+Both hold since #1319: the turn runs on OpenCode, read-only, with the IDE
+chat's configuration (relay, boundary policies, guard), and its answer leaves
+through the `answers` filter. Where they cannot hold -- Codex asked for, a turn
+that writes, a session where OpenCode cannot run -- the turn is refused, not
+degraded, and the refusal
 covers both doors: the `ide_agent_ask` tool and the agent-runs REST route it
 calls (`/studio-theia/v1/agent-runs`), which a caller can reach directly. The
 refusal carries the stable reason `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`: the
@@ -397,7 +401,9 @@ provider still reads what any agent sends it (see Consequences).
   terminal, a package script or a build. The session's network must reach
   only Studio and Glasshouse, the company's Git and a package mirror; that
   is tracked separately (#1224, #1103, #1101), and D11 does not stand in
-  for it.
+  for it. For Pod sessions #1224 closes it: the edition guarantees
+  `session-egress-closed`, and a launch without the chart's closed policy is
+  refused ([session-egress](../glasshouse/session-egress.md)).
 - Bad: the model provider still sees the code any agent sends it, OpenCode
   included. If Token Factory forwards a turn to a Claude or GPT model, the
   vendor's code in that turn reaches Anthropic or OpenAI. Which models a
@@ -427,17 +433,18 @@ provider still reads what any agent sends it (see Consequences).
   session reaped only after the stream stopped counting.
 - Refusals: an outside agent's token on any route but the agent routes and
   the MCP gateway; `full` to an MCP or A2A client whatever the policy;
-  `ide_agent_ask` and the agent-runs route in Glasshouse, with
-  `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`, until it runs through the host and the
-  filter (`kits/ide/backend/src/rest.rs`, `theia/studio/src/node/agent-runs.ts`
-  and their tests).
+  Codex, or a turn that writes, through `ide_agent_ask` and the agent-runs
+  route in Glasshouse, with `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`; a read-only
+  OpenCode turn there passes, its answer filtered
+  (`kits/ide/backend/src/rest.rs`, `kits/ide/theia/studio/src/node/agent-runs.ts`,
+  `opencode-ask.ts` and their tests).
 - The answers filter: one line of vendor code withheld, a code block holding
   one withheld whole, an inline quote withheld, a file rebuilt line by line
   gets nothing back, the company's code added after the import passes
   (`glasshouse-answers.test.ts`).
 - The Glasshouse session image: its build fails if `codex`, `claude`, the
   Claude Agent SDK or either assistant extension is present
-  (`theia/Dockerfile`, stage `glasshouse`).
+  (`kits/ide/theia/Dockerfile`, stage `glasshouse`).
 - A check that the session still publishes one port, and that no route of
   OpenCode's server answers through Studio.
 
@@ -538,14 +545,14 @@ This decision directly addresses the following requirements or design elements:
 
 Code this record reads, and the code the waves would change:
 
-- The session image: `theia/Dockerfile`, `theia/browser-app/package.json`,
-  `theia/docker/entrypoint.sh`.
-- The IDE's node: `theia/studio/src/node/agent-runs.ts`,
-  `theia/studio/src/node/open-code-relay.ts`,
-  `theia/studio/src/node/studio-control-api.ts`,
-  `theia/studio/src/common/glasshouse-boundary.ts`,
-  `theia/studio/opencode/glasshouse-guard/index.js`.
-- The protocol: `ide-bridge/protocol.json`.
+- The session image: `kits/ide/theia/Dockerfile`, `kits/ide/theia/browser-app/package.json`,
+  `kits/ide/theia/docker/entrypoint.sh`.
+- The IDE's node: `kits/ide/theia/studio/src/node/agent-runs.ts`,
+  `kits/ide/theia/studio/src/node/open-code-relay.ts`,
+  `kits/ide/theia/studio/src/node/studio-control-api.ts`,
+  `kits/ide/theia/studio/src/common/glasshouse-boundary.ts`,
+  `kits/ide/theia/studio/opencode/glasshouse-guard/index.js`.
+- The protocol: `kits/ide/bridge/protocol.json`.
 - The `ide` kit: `kits/ide/backend/src/rest.rs`, `mcp.rs`, `config.rs`,
   `kits/ide/kit.json`.
 - The core: `studio-backend/src/studio_session/` (`service.rs`, `presence.rs`,

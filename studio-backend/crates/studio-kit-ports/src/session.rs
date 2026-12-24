@@ -200,6 +200,13 @@ pub struct SessionSize {
     pub held: Vec<String>,
 }
 
+/// The word an edition's file says, in `guarantees`, when a session's egress
+/// is closed there (#1224): a session reaches only DNS, the backend, the
+/// installation Git and the mirrors the installation names, never another
+/// session, and a launch on a runtime that does not confine it
+/// ([`SessionDriver::egress_closed`]) is refused.
+pub const EGRESS_CLOSED_GUARANTEE: &str = "session-egress-closed";
+
 /// The runtime behind the session service.
 #[async_trait]
 pub trait SessionDriver: Send + Sync {
@@ -209,6 +216,16 @@ pub trait SessionDriver: Send + Sync {
 
     /// Require a separate runtime for each person even if the IDE supports sharing.
     fn per_person(&self) -> bool {
+        false
+    }
+
+    /// Does this runtime confine a session's egress to the installation's
+    /// allow-list (DNS, the backend, the installation Git, the mirrors it
+    /// names) and keep sessions from reaching each other? Asked before every
+    /// launch where the edition guarantees [`EGRESS_CLOSED_GUARANTEE`]; `false`
+    /// (the default) refuses the launch there. A runtime that cannot tell
+    /// answers `false`.
+    async fn egress_closed(&self) -> bool {
         false
     }
 
@@ -336,3 +353,22 @@ pub trait DriverStorage: Send + Sync {
 
 /// Configuration and optional application credential supplied once at startup.
 pub type DriverConfig = (serde_json::Value, Option<(String, String)>);
+
+/// What a session must be told of the code it opens that only a kit knows,
+/// as entries of the session's container environment: the vendor-code kit's
+/// revision of a vendor's code imported into the repository
+/// (`STUDIO_VENDOR_REVISION`, which the Glasshouse answers filter reads:
+/// ADR-0094 D11, #1320). Contributed on the ClientHub by that kit; absent, a
+/// session is told nothing and the filter counts every tracked code file as
+/// the vendor's. Asked as the person launching, for the session's
+/// `workspace_id` and the repository it opens (`repository_url`, as the
+/// workspace's root names it). Only revisions, never content.
+#[async_trait]
+pub trait SessionCodeOrigin: Send + Sync {
+    async fn origin_env(
+        &self,
+        caller: &toolkit_security::SecurityContext,
+        workspace_id: Uuid,
+        repository_url: &str,
+    ) -> Vec<String>;
+}

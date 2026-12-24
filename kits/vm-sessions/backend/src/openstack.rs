@@ -264,6 +264,36 @@ fn check_group(rules: &Value, source: &str, port: u16) -> Result<()> {
 
 #[async_trait]
 impl Cloud for CloudApi {
+    /// The session security group, read now: ingress the backend's alone, and
+    /// every egress rule inside the installation's allow-list. Without a list
+    /// the installation has not closed egress, so the answer is `false`.
+    async fn egress_closed(&self) -> Result<bool> {
+        let (Some(allow), Provider::OpenStack { security_group, .. }) =
+            (&self.settings.egress_allow, &self.settings.provider)
+        else {
+            return Ok(false);
+        };
+        let group = self
+            .auth()
+            .await?
+            .get("network", &format!("security-groups/{security_group}"))
+            .await?;
+        let rules = &group["security_group"]["security_group_rules"];
+        let backend = format!("{}/32", self.settings.backend_ip);
+        let ingress_backend_only = rules
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["direction"] == "ingress")
+            .all(|r| {
+                r["protocol"] == "tcp"
+                    && r["remote_ip_prefix"] == backend.as_str()
+                    && r["remote_group_id"].is_null()
+                    && r["port_range_min"] == r["port_range_max"]
+            });
+        Ok(ingress_backend_only
+            && crate::egress::group_closes(rules, self.settings.backend_ip, allow))
+    }
     async fn available(&self) -> Result<bool> {
         let Provider::OpenStack { image, sha512, .. } = &self.settings.provider else {
             return Ok(false);
@@ -309,11 +339,20 @@ impl Cloud for CloudApi {
         let group = api
             .get("network", &format!("security-groups/{security_group}"))
             .await?;
+        let rules = &group["security_group"]["security_group_rules"];
         check_group(
-            &group["security_group"]["security_group_rules"],
+            rules,
             &format!("{}/32", self.settings.backend_ip),
             spec.runtime.container_port,
         )?;
+        // Where the installation closes egress, a group changed since the last
+        // answer stops the launch here too.
+        if let Some(allow) = &self.settings.egress_allow {
+            ensure!(
+                crate::egress::group_closes(rules, self.settings.backend_ip, allow),
+                "the session security group does not close egress"
+            );
+        }
         let pooled = spec.labels.contains_key("cf.studio.pool");
         let mut mapping = vec![root_volume(image, *boot_gib, volume_type.as_deref())];
         let data = if pooled {
@@ -692,5 +731,49 @@ async fn a_typed_pooled_server_asks_for_the_microversion_that_takes_the_type() {
             .unwrap()
             .iter()
             .any(|v| v.0 == Method::POST && v.1 == "/v2.1/servers" && v.2 == "compute 2.67")
+    );
+}
+
+#[tokio::test]
+async fn the_session_group_answers_whether_egress_is_closed() {
+    let (local, _) = crate::fake::server().await;
+    let mut settings = crate::fake::settings();
+    settings.provider = Provider::OpenStack {
+        auth_url: "https://keystone.example.com".into(),
+        project: Uuid::from_u128(1),
+        network: Uuid::from_u128(2),
+        security_group: Uuid::from_u128(3),
+        image: Uuid::from_u128(4),
+        sha512: "a".repeat(128),
+        boot_gib: 40,
+        volume_type: None,
+    };
+    let api = |settings: Settings, local: Option<String>| CloudApi {
+        settings,
+        http: client().build().unwrap(),
+        credential: Default::default(),
+        local,
+    };
+    // No list: the installation has not closed egress.
+    assert!(
+        !api(settings.clone(), Some(local.clone()))
+            .egress_closed()
+            .await
+            .unwrap()
+    );
+    // The fake group has the backend's ingress and no egress rule.
+    settings.egress_allow = Some(vec![]);
+    assert!(
+        api(settings.clone(), Some(local))
+            .egress_closed()
+            .await
+            .unwrap()
+    );
+    // A cloud that does not answer is an error, which the driver takes as open.
+    assert!(
+        api(settings, Some("http://127.0.0.1:9".into()))
+            .egress_closed()
+            .await
+            .is_err()
     );
 }

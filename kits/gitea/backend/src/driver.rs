@@ -649,6 +649,10 @@ fn refusal_text(status: StatusCode, body: &str) -> String {
     }
 }
 
+/// Gitea's mark beside its name: a cup of tea, drawn in `currentColor`. The
+/// kit's own art, served with the provider ([`ProviderDriver::icon`]).
+const ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c-.7 1 .7 2 0 3M12 3c-.7 1 .7 2 0 3"/></svg>"#;
+
 #[async_trait]
 impl ProviderDriver for GiteaDriver {
     fn provider(&self) -> &'static str {
@@ -657,6 +661,10 @@ impl ProviderDriver for GiteaDriver {
 
     fn display_name(&self) -> &'static str {
         "Gitea"
+    }
+
+    fn icon(&self) -> Option<&'static str> {
+        Some(ICON)
     }
 
     fn default_base_url(&self) -> &'static str {

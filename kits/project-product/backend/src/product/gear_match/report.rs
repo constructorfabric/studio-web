@@ -6,7 +6,7 @@
 //! answer) and how two runs differ.
 //!
 //! Pure: JSON in, values out. The report is the matcher's own document
-//! (`gears-matcher/schemas/coverage-report.schema.json`); a field this module
+//! (`kits/gears-matcher/service/schemas/coverage-report.schema.json`); a field this module
 //! does not know is left alone, and a field it reads but does not find reads
 //! as empty rather than refusing the report.
 
@@ -145,7 +145,7 @@ fn block_end(lines: &[&str], at: usize) -> usize {
 }
 
 /// A line that ends a requirement's statement for the matcher
-/// (`gears-matcher/src/gears_matcher/spec/markdown.py`).
+/// (`kits/gears-matcher/service/src/gears_matcher/spec/markdown.py`).
 fn is_label_line(line: &str) -> bool {
     const LABELS: [&str; 5] = [
         "**Rationale**",

@@ -9,8 +9,8 @@ owner: studio-team
 - [ ] `p2` - **ID**: `cpt-studio-design-gear-match`
 
 Which gears go into a project's product, as the **gears-matcher** service reads
-the project's specifications. The service (`gears-matcher/`, its contract
-`gears-matcher/schemas/service/matcher-service.openapi.yaml`) takes a spec as
+the project's specifications. The service (`kits/gears-matcher/service/`, its contract
+`kits/gears-matcher/service/schemas/service/matcher-service.openapi.yaml`) takes a spec as
 files and answers a verified coverage report: per requirement a verdict
 (`covered`, `partial`, `gap`, `clarification_needed`, `not_assessed`) and the
 candidate gears of the gears-rust catalogue with the evidence for each. This

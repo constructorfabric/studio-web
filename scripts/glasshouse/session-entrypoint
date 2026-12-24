@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Entrypoint of cf-studio-theia-rust (theia/Dockerfile, targets `rust` and
+# Entrypoint of cf-studio-theia-rust (kits/ide/theia/Dockerfile, targets `rust` and
 # `glasshouse`): seed CARGO_HOME, point pnpm at /workspace, hand an optional
 # npm token to ~/.npmrc, then the session's own entrypoint.
 #
 # The image carries gears-rust's dependencies, fetched at build time, in
-# /opt/cargo-seed (theia/Dockerfile, target `rust`). A workspace whose
+# /opt/cargo-seed (kits/ide/theia/Dockerfile, target `rust`). A workspace whose
 # CARGO_HOME has no registry yet (a fresh volume on compose, a fresh claim on
 # Kubernetes) gets a copy, so the first build works with CARGO_NET_OFFLINE=true
 # and does not download ~800 crates on a demo network. An existing registry is

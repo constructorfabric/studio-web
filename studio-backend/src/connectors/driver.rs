@@ -157,6 +157,13 @@ pub trait ConnectorDriver: Send + Sync + 'static {
     /// Human label for the provider picker.
     fn display_name(&self) -> &'static str;
 
+    /// The provider's mark as one SVG document, when its driver brings one
+    /// (a kit's, [`studio_kit_ports::connectors::ProviderDriver::icon`]).
+    /// The core's own providers bring none: the portal knows their marks.
+    fn icon(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Default installation root, offered as a placeholder in the UI. Empty
     /// when there is none: a connection then has to name its address.
     fn default_base_url(&self) -> &'static str;

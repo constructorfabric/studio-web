@@ -119,6 +119,10 @@ impl ConnectorDriver for KitDriver {
         self.0.display_name()
     }
 
+    fn icon(&self) -> Option<&'static str> {
+        self.0.icon()
+    }
+
     fn default_base_url(&self) -> &'static str {
         self.0.default_base_url()
     }
@@ -137,6 +141,10 @@ impl ConnectorDriver for KitDriver {
 
     fn credential_hint(&self) -> &'static str {
         self.0.credential_hint()
+    }
+
+    fn token_optional(&self) -> bool {
+        self.0.token_optional()
     }
 
     fn check_options(
@@ -303,6 +311,10 @@ impl ConnectorDriver for KitGitHost {
 
     fn display_name(&self) -> &'static str {
         self.0.display_name()
+    }
+
+    fn icon(&self) -> Option<&'static str> {
+        self.0.icon()
     }
 
     fn default_base_url(&self) -> &'static str {
