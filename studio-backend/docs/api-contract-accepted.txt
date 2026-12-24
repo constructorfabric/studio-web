@@ -1209,6 +1209,11 @@ request	POST /studio-spec-mapping/v1/plan	decisions.gear_version	String	optional
 request	POST /studio-spec-mapping/v1/plan	nonfunctional	Vec<String>	optional
 request	POST /studio-spec-mapping/v1/plan	requirements	Vec<String>	optional
 request	POST /studio-spec-mapping/v1/plan	terms	BTreeMap<String,Vec<String>>	optional
+request	POST /studio-theia/v1/agent-refusals	count	u32	optional
+request	POST /studio-theia/v1/agent-refusals	rule	String	required
+request	POST /studio-theia/v1/agent-refusals	target	String	required
+request	POST /studio-theia/v1/agent-refusals	tool	String	required
+request	POST /studio-theia/v1/agent-refusals	workspace_id	Uuid	required
 request	POST /studio-theia/v1/agent-runs	prompt	String	required
 request	POST /studio-theia/v1/agent-runs	sandbox	String	optional
 request	POST /studio-theia/v1/agent-runs	thread_id	String	optional
@@ -13193,6 +13198,7 @@ route	POST /studio-spec-quality/v1/analyze/purpose
 route	POST /studio-spec-quality/v1/analyze/traceability
 route	POST /studio-tasks/v1/runs/{}/cancel
 route	POST /studio-tasks/v1/runs/{}/retry
+route	POST /studio-theia/v1/agent-refusals
 route	POST /studio-theia/v1/agent-runs
 route	POST /studio-theia/v1/desktop-sessions/{}/commands
 route	POST /studio-theia/v1/desktop-sessions/{}/events
