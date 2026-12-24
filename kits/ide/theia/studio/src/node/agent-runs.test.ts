@@ -1,7 +1,13 @@
 /**
  * @jest-environment node
  */
-import { AGENT_NOT_ALLOWED_IN_GLASSHOUSE, AgentNotAllowedError, AgentRuns, CodexClient, CodexClientOptions, CodexThreadOptions, stepOf } from './agent-runs';
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { AGENT_NOT_ALLOWED_IN_GLASSHOUSE, AgentNotAllowedError, AgentRuns, AgentStep, CodexClient, CodexClientOptions, CodexThreadOptions, stepOf } from './agent-runs';
+import { VendorAnswerIndex, WITHHELD } from './glasshouse-answers';
+import type { OpenCodeAsk, OpenCodeTurnRequest } from './opencode-ask';
 
 /** A Codex that plays back `events` and records how it was made and asked. */
 function fakeCodex(events: object[], seen: { options?: CodexClientOptions; thread?: CodexThreadOptions; resumed?: string; prompt?: string }) {
@@ -115,7 +121,7 @@ describe('stepOf', () => {
         const ask = { prompt: 'where is the copyable section?', token: 'jwt-1', owner: 'alice' };
         const neverCodex = async (): Promise<CodexClient> => { throw new Error('Codex must not start'); };
 
-        it('refuses the run in the Glasshouse image, with the stable code and no Codex started', () => {
+        it('refuses the run in the Glasshouse image where OpenCode cannot run, with the stable code and no Codex started', () => {
             const runs = new AgentRuns(neverCodex, { STUDIO_SESSION_AGENTS: 'opencode' });
             expect(() => runs.ask(ask)).toThrow(AgentNotAllowedError);
             try {
@@ -140,6 +146,96 @@ describe('stepOf', () => {
             ], seen), { STUDIO_IDE_BOUNDARY: 'off' });
             const done = await settle(runs, runs.ask(ask).runId);
             expect(done.status).toBe('done');
+        });
+    });
+
+    describe('through OpenCode in Glasshouse (#1319)', () => {
+        const ask = { prompt: 'how is the tax computed?', token: 'jwt-1', owner: 'alice' };
+        const neverCodex = async (): Promise<CodexClient> => { throw new Error('Codex must not start'); };
+        const vendorLine = 'export function priceWithTax(amount: number, rate: number): number {';
+        const companyLine = 'export function loyaltyDiscount(total: number, years: number): number {';
+
+        /** An OpenCode that answers `answer` after a read and records the turn it was asked. */
+        function fakeOpenCode(answer: string, seen: { request?: OpenCodeTurnRequest } = {}, root = '/workspace'): OpenCodeAsk {
+            return {
+                available: () => true,
+                workspace: () => root,
+                turn: async (request: OpenCodeTurnRequest, onStep: (step: AgentStep) => void, onThread: (id: string) => void) => {
+                    seen.request = request;
+                    onThread('ses_1');
+                    onStep({ kind: 'search', summary: 'read' });
+                    return { answer, threadId: 'ses_1' };
+                }
+            } as unknown as OpenCodeAsk;
+        }
+        const vendorIndex = () => {
+            const index = new VendorAnswerIndex();
+            index.add('src/tax.ts', `${vendorLine}\n    return amount * (1 + rate);\n}`);
+            return index;
+        };
+
+        it("runs the turn on OpenCode with the caller's token, and no vendor line reaches the caller", async () => {
+            const seen: { request?: OpenCodeTurnRequest } = {};
+            const runs = new AgentRuns(neverCodex, { STUDIO_SESSION_AGENTS: 'opencode', THEIA_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'gh-state-')) }, undefined,
+                fakeOpenCode(`It multiplies by one plus the rate:\n\n${vendorLine}\n\nSee also \`${vendorLine}\`.`, seen), vendorIndex);
+            const started = runs.ask(ask);
+            expect(started.agent).toBe('opencode');
+            const done = await settle(runs, started.runId);
+            expect(done.status).toBe('done');
+            expect(seen.request?.token).toBe('jwt-1');
+            expect(done.answer).toContain('It multiplies by one plus the rate');
+            expect(done.answer).not.toContain('priceWithTax');
+            expect(done.answer).toContain(WITHHELD);
+            expect(done.filtered).toEqual({ withheld: 2, secrets: 0, files: 1 });
+            expect(done.threadId).toBe('ses_1');
+            expect(done.steps).toEqual([{ kind: 'search', summary: 'read' }]);
+        });
+
+        it("passes the company's code written after the vendor's import, and withholds it all without the revision", async () => {
+            const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-ask-'));
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: root }).toString().trim();
+            try {
+                git('init', '-q');
+                git('config', 'user.email', 'test@example.invalid');
+                git('config', 'user.name', 'test');
+                git('config', 'core.autocrlf', 'false');
+                fs.writeFileSync(path.join(root, 'tax.ts'), `${vendorLine}\n    return amount * (1 + rate);\n}\n`);
+                git('add', '.');
+                git('commit', '-qm', 'vendor import');
+                const imported = git('rev-parse', 'HEAD');
+                fs.writeFileSync(path.join(root, 'loyalty.ts'), `${companyLine}\n    return total * years / 100;\n}\n`);
+                git('add', '.');
+                git('commit', '-qm', 'company code');
+                const answer = `Vendor:\n${vendorLine}\nCompany:\n${companyLine}`;
+
+                const known = new AgentRuns(neverCodex, { STUDIO_SESSION_AGENTS: 'opencode', STUDIO_VENDOR_REVISION: imported, THEIA_CONFIG_DIR: root },
+                    undefined, fakeOpenCode(answer, {}, root));
+                const withRevision = await settle(known, known.ask(ask).runId);
+                expect(withRevision.answer).toContain(companyLine);
+                expect(withRevision.answer).not.toContain(vendorLine);
+
+                const unknown = new AgentRuns(neverCodex, { STUDIO_SESSION_AGENTS: 'opencode', THEIA_CONFIG_DIR: root },
+                    undefined, fakeOpenCode(answer, {}, root));
+                const withoutRevision = await settle(unknown, unknown.ask(ask).runId);
+                expect(withoutRevision.answer).not.toContain(companyLine);
+                expect(withoutRevision.answer).not.toContain(vendorLine);
+                expect(withoutRevision.filtered?.withheld).toBe(2);
+            } finally {
+                fs.rmSync(root, { recursive: true, force: true });
+            }
+        });
+
+        it('refuses Codex, and a turn that writes, even where OpenCode can run', () => {
+            const runs = new AgentRuns(neverCodex, { STUDIO_SESSION_AGENTS: 'opencode' }, undefined, fakeOpenCode('x'), vendorIndex);
+            expect(() => runs.ask({ ...ask, agent: 'codex' })).toThrow(AgentNotAllowedError);
+            expect(() => runs.ask({ ...ask, sandbox: 'workspace-write' })).toThrow(AgentNotAllowedError);
+        });
+
+        it('leaves the answer unfiltered outside Glasshouse, where OpenCode may be asked for by name', async () => {
+            const runs = new AgentRuns(neverCodex, { STUDIO_IDE_BOUNDARY: 'off' }, undefined, fakeOpenCode(vendorLine), vendorIndex);
+            const done = await settle(runs, runs.ask({ ...ask, agent: 'opencode' }).runId);
+            expect(done.answer).toBe(vendorLine);
+            expect(done.filtered).toBeUndefined();
         });
     });
 });

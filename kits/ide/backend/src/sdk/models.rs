@@ -247,6 +247,11 @@ pub struct AgentAsk {
     /// `read-only` (the default) or `workspace-write`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
+    /// The harness that answers: `codex` (absent: the default) or `opencode`,
+    /// the only one where the edition guarantees `opencode-only` (ADR-0094
+    /// D11, #1319).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 /// Never prints the token.
@@ -258,6 +263,7 @@ impl std::fmt::Debug for AgentAsk {
             .field("owner", &self.owner)
             .field("thread_id", &self.thread_id)
             .field("sandbox", &self.sandbox)
+            .field("agent", &self.agent)
             .finish()
     }
 }
@@ -298,4 +304,21 @@ pub struct AgentRun {
     pub started_at: String,
     #[serde(default)]
     pub finished_at: Option<String>,
+    /// The harness that ran the turn; absent from a session before #1319.
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// What the answers filter withheld before the answer left the session
+    /// (ADR-0094 D6): counts only, never the text. Absent where no filter runs.
+    #[serde(default)]
+    pub filtered: Option<AgentAnswerFiltered>,
+}
+
+/// What the answers filter withheld from one answer: how many vendor lines or
+/// quotes, how many secrets, from how many vendor files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAnswerFiltered {
+    pub withheld: u32,
+    pub secrets: u32,
+    pub files: u32,
 }

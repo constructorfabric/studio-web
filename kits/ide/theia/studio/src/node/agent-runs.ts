@@ -10,12 +10,17 @@
 // The token is used for the turn and dropped; it is never logged and never in
 // a snapshot.
 //
-// Not in Glasshouse (ADR-0094 amendment, 2026-12-23): only OpenCode runs
-// there, so a run is refused with AGENT_NOT_ALLOWED_IN_GLASSHOUSE, not started
-// read-only, until it goes through the OpenCode host under the boundary.
+// In Glasshouse (ADR-0094 D11, #1319) only OpenCode runs: a turn goes to the
+// session's OpenCode, read-only, under the boundary (opencode-ask.ts), and its
+// answer leaves only through the answers filter -- no line of the vendor's
+// code, and steps as tool names alone. Codex, or a turn that writes, is
+// refused with AGENT_NOT_ALLOWED_IN_GLASSHOUSE, and so is a turn where
+// OpenCode cannot run: refused, never degraded.
 
 import { randomUUID } from 'crypto';
-import { readBoundary, readBoundaryPolicy } from './glasshouse-boundary';
+import { VendorAnswerIndex } from './glasshouse-answers';
+import { audit, readBoundary, readBoundaryPolicy } from './glasshouse-boundary';
+import type { OpenCodeAsk } from './opencode-ask';
 
 /** The stable code of the refusal where only OpenCode runs. */
 export const AGENT_NOT_ALLOWED_IN_GLASSHOUSE = 'AGENT_NOT_ALLOWED_IN_GLASSHOUSE';
@@ -35,10 +40,13 @@ export function opencodeOnly(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export class AgentNotAllowedError extends Error {
     readonly code = AGENT_NOT_ALLOWED_IN_GLASSHOUSE;
-    constructor() {
-        super(`${AGENT_NOT_ALLOWED_IN_GLASSHOUSE}: only OpenCode runs in this session; the Codex agent run is refused`);
+    constructor(why = 'only OpenCode runs in this session, read-only; this agent run is refused') {
+        super(`${AGENT_NOT_ALLOWED_IN_GLASSHOUSE}: ${why}`);
     }
 }
+
+/** The harness of a turn: Codex (ADR-0082), or OpenCode (ADR-0094 D3, the only one in Glasshouse). */
+export type AgentHarness = 'codex' | 'opencode';
 
 export type AgentRunStatus = 'running' | 'done' | 'failed';
 
@@ -55,6 +63,15 @@ export interface AgentAskRequest {
     /** Continue an earlier conversation instead of starting one. */
     readonly threadId?: string;
     readonly sandbox?: AgentSandbox;
+    /** Absent: OpenCode where only OpenCode runs, else Codex. */
+    readonly agent?: AgentHarness;
+}
+
+/** What the answers filter withheld from an answer: counts only. */
+export interface AgentAnswerFiltered {
+    readonly withheld: number;
+    readonly secrets: number;
+    readonly files: number;
 }
 
 export interface AgentRunRequest {
@@ -80,6 +97,9 @@ export interface AgentRunSnapshot {
     readonly steps: readonly AgentStep[];
     readonly startedAt: string;
     readonly finishedAt?: string;
+    readonly agent?: AgentHarness;
+    /** Set where the answer went through the answers filter (Glasshouse). */
+    readonly filtered?: AgentAnswerFiltered;
 }
 
 /* The slice of `@openai/codex-sdk` used here (0.49, as `@theia/ai-codex` loads it). */
@@ -147,21 +167,41 @@ const MAX_SUMMARY = 200;
 interface RunRecord {
     owner: string;
     snapshot: AgentRunSnapshot;
+    agent: AgentHarness;
+    /** Whether the answer and the steps go through the answers filter. */
+    filter: boolean;
 }
 
 export class AgentRuns {
     private readonly runs = new Map<string, RunRecord>();
+    private vendorIndex: VendorAnswerIndex | undefined;
 
     constructor(
         private readonly codex: CodexFactory = loadCodex,
         private readonly env: NodeJS.ProcessEnv = process.env,
-        private readonly now: () => Date = () => new Date()
+        private readonly now: () => Date = () => new Date(),
+        private readonly openCode?: OpenCodeAsk,
+        private readonly answers: (root: string, env: NodeJS.ProcessEnv) => VendorAnswerIndex = VendorAnswerIndex.forSession
     ) { }
 
     /** Start a turn and answer at once with its first snapshot. */
     ask(request: AgentAskRequest): AgentRunSnapshot {
-        if (opencodeOnly(this.env)) {
+        const glasshouse = opencodeOnly(this.env);
+        const agent: AgentHarness = request.agent ?? (glasshouse ? 'opencode' : 'codex');
+        if (glasshouse && agent !== 'opencode') {
             throw new AgentNotAllowedError();
+        }
+        if (agent === 'opencode' && (request.sandbox ?? 'read-only') !== 'read-only') {
+            if (glasshouse) {
+                throw new AgentNotAllowedError('an outside client gets answers, not changes: OpenCode runs read-only here');
+            }
+            throw new Error('OpenCode answers an outside client read-only');
+        }
+        if (agent === 'opencode' && !this.openCode?.available()) {
+            if (glasshouse) {
+                throw new AgentNotAllowedError('OpenCode cannot run in this session, so nothing answers here');
+            }
+            throw new Error('OpenCode is not available in this session');
         }
         const prompt = request.prompt.trim();
         if (!prompt) {
@@ -180,11 +220,13 @@ export class AgentRuns {
         const runId = randomUUID();
         const record: RunRecord = {
             owner: request.owner,
-            snapshot: { runId, status: 'running', threadId: request.threadId, steps: [], startedAt: this.now().toISOString() }
+            agent,
+            filter: glasshouse,
+            snapshot: { runId, status: 'running', threadId: request.threadId, steps: [], startedAt: this.now().toISOString(), agent }
         };
         this.runs.set(runId, record);
         this.forgetOld();
-        void this.turn(record, prompt, request);
+        void (agent === 'opencode' ? this.openCodeTurn(record, prompt, request) : this.turn(record, prompt, request));
         return record.snapshot;
     }
 
@@ -248,6 +290,59 @@ export class AgentRuns {
                 finishedAt: this.now().toISOString()
             });
         }
+    }
+
+    /** A turn of OpenCode; in Glasshouse its answer leaves through the answers filter. */
+    private async openCodeTurn(record: RunRecord, prompt: string, request: AgentAskRequest): Promise<void> {
+        const steps: AgentStep[] = [];
+        try {
+            const result = await this.openCode!.turn(
+                { prompt, token: request.token, threadId: request.threadId, deadline: Date.now() + MAX_TURN_MS },
+                step => {
+                    steps.push(step);
+                    this.update(record, { steps: [...steps] });
+                },
+                threadId => this.update(record, { threadId })
+            );
+            const raw = result.answer || '(the agent finished without a message)';
+            let answer = raw;
+            let filtered: AgentAnswerFiltered | undefined;
+            if (record.filter) {
+                const out = this.vendorAnswers().filter(raw);
+                answer = out.text;
+                filtered = { withheld: out.withheld, secrets: out.secrets, files: out.files.length };
+                // The session's own record: counts and the run, never the answer.
+                audit({ kind: 'agent-answer', agent: 'opencode', run: record.snapshot.runId, ...filtered }, this.env);
+            }
+            this.update(record, {
+                status: 'done',
+                answer,
+                threadId: result.threadId ?? record.snapshot.threadId,
+                steps: [...steps],
+                finishedAt: this.now().toISOString(),
+                ...(filtered ? { filtered } : {})
+            });
+        } catch (error) {
+            this.update(record, {
+                status: 'failed',
+                error: error instanceof Error ? error.message : String(error),
+                steps: [...steps],
+                finishedAt: this.now().toISOString()
+            });
+        }
+    }
+
+    /**
+     * The vendor's code, to recognise in an answer: read once per session from
+     * the import revisions the launch names (#1320), else every tracked file.
+     */
+    private vendorAnswers(): VendorAnswerIndex {
+        const root = this.openCode?.workspace();
+        if (!root) {
+            throw new Error('no workspace to check the answer against, so it is not given');
+        }
+        this.vendorIndex ??= this.answers(root, this.env);
+        return this.vendorIndex;
     }
 
     private update(record: RunRecord, change: Partial<AgentRunSnapshot>): void {

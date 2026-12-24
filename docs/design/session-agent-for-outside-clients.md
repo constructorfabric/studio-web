@@ -689,10 +689,12 @@ it claims ADR-0082's.
 
 MCP clients get the `answers` level unless the organization says otherwise.
 
-In Glasshouse, `ide_agent_ask` and the agent-runs REST route it calls are
-refused with `AGENT_NOT_ALLOWED_IN_GLASSHOUSE` until the turn runs through the
-OpenCode agent and the host, under the boundary and its model filter, with its
-answer filtered (ADR-0094 D9 and D11). There is no Codex alternative there:
+In Glasshouse, `ide_agent_ask` and the agent-runs REST route it calls run the
+turn on OpenCode, read-only, under the boundary and its model filter, and the
+answer leaves through the `answers` filter (ADR-0094 D9 and D11, #1319:
+`kits/ide/theia/studio/src/node/opencode-ask.ts`). Codex, or a turn that
+writes, is refused with `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`, and so is a turn
+where OpenCode cannot run in the session. There is no Codex alternative there:
 Codex does not run in Glasshouse at all. Codex's `read-only` limits writes,
 not what reaches the model, and the `answers` filter protects what the client
 receives, not the model's input: neither qualifies on its own. An outside agent's turn also waits for the

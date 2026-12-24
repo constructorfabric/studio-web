@@ -30,9 +30,10 @@ use secrecy::ExposeSecret;
 
 use crate::commands;
 use crate::sdk::{
-    AgentAsk, AgentRun, AgentRunQuery, EnqueueOperation, EnqueueOperationResult, OpenDocument,
-    OpenDocumentResult, OpenInEditor, OpenInEditorResult, OperationDeltas, OperationSnapshot,
-    RepositoryDescriptor, RuntimeStatus, SessionInfo, SessionTarget, TheiaControlClientV1,
+    AgentAnswerFiltered, AgentAsk, AgentRun, AgentRunQuery, EnqueueOperation,
+    EnqueueOperationResult, OpenDocument, OpenDocumentResult, OpenInEditor, OpenInEditorResult,
+    OperationDeltas, OperationSnapshot, RepositoryDescriptor, RuntimeStatus, SessionInfo,
+    SessionTarget, TheiaControlClientV1,
 };
 use crate::service::TheiaService;
 use crate::sink::TheiaForwardedEvent;
@@ -230,6 +231,33 @@ pub struct AgentGuard {
     /// Where the core's check is (`reach::TenantReach`): the project a
     /// question is noted in is the one it proves the caller reaches.
     pub hub: Arc<toolkit::client_hub::ClientHub>,
+    /// The runs whose filtered answer is already noted: a caller polls a run,
+    /// and its answer is noted once.
+    pub answered: Arc<AnsweredRuns>,
+}
+
+/// The last runs whose answer was noted, so a poll does not note it again.
+#[derive(Default)]
+pub struct AnsweredRuns(std::sync::Mutex<std::collections::VecDeque<String>>);
+
+impl AnsweredRuns {
+    const KEPT: usize = 1024;
+
+    /// `true` the first time `run_id` is seen.
+    pub fn first(&self, run_id: &str) -> bool {
+        let mut runs = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if runs.iter().any(|r| r == run_id) {
+            return false;
+        }
+        if runs.len() >= Self::KEPT {
+            runs.pop_front();
+        }
+        runs.push_back(run_id.to_owned());
+        true
+    }
 }
 
 /// Somebody asked a session's agent: noted, never the question (ADR-0092
@@ -242,8 +270,23 @@ inventory::submit! {
         action: IDE_AGENT_ASKED,
         gate: studio_kit_ports::audit::Gate::Noted,
         routes: &["POST /studio-theia/v1/agent-runs"],
-        detail: &["sandbox", "thread_id", "prompt_chars"],
+        detail: &["sandbox", "agent", "thread_id", "prompt_chars"],
         summary: "A person asked the agent of an IDE session; the question is never kept.",
+    }
+}
+
+/// An answer left the session through the answers filter (ADR-0094 D6,
+/// #1319): how much it withheld, never the answer.
+const IDE_AGENT_ANSWERED: &str = "ide_agent.answered";
+
+inventory::submit! {
+    studio_kit_ports::audit::AuditAction {
+        gear: "studio-theia",
+        action: IDE_AGENT_ANSWERED,
+        gate: studio_kit_ports::audit::Gate::Noted,
+        routes: &["GET /studio-theia/v1/agent-runs/{run_id}"],
+        detail: &["agent", "withheld", "secrets", "files"],
+        summary: "The agent of an IDE session answered through the answers filter; counts only, never the answer.",
     }
 }
 
@@ -273,19 +316,41 @@ inventory::submit! {
 /// organization on the roles model the privileges are needed; on the tenant
 /// model every member may, as every member opens the IDE today.
 /// The reason an agent run is refused where only OpenCode runs (ADR-0094
-/// amendment, 2026-12-23): a run starts Codex, and no harness but OpenCode is
-/// driven from Studio there. Stays until the run goes through the OpenCode host
-/// under the boundary, with its answer filtered.
+/// D11): any harness but OpenCode, and any run that would change files. Only
+/// OpenCode is driven from Studio there, and an outside client gets answers,
+/// not changes (D6).
 pub const AGENT_NOT_ALLOWED_IN_GLASSHOUSE: &str = "AGENT_NOT_ALLOWED_IN_GLASSHOUSE";
 
-/// Refused, not degraded: no read-only Codex in place of OpenCode.
-fn refuse_where_opencode_only(opencode_only: bool) -> ApiResult<()> {
-    if opencode_only {
+/// The harness that answers OpenCode, read-only, through the boundary and the
+/// answers filter (#1319).
+const AGENT_OPENCODE: &str = "opencode";
+/// The harness of ADR-0082, everywhere OpenCode is not the only one.
+const AGENT_CODEX: &str = "codex";
+
+/// Which harness answers: the one asked for, else the edition's. Where only
+/// OpenCode runs, anything else, or a sandbox that writes, is refused, not
+/// degraded: no read-only Codex in place of OpenCode.
+fn choose_agent(
+    opencode_only: bool,
+    requested: Option<&str>,
+    sandbox: &str,
+) -> ApiResult<&'static str> {
+    let agent = match requested.map(str::trim).filter(|a| !a.is_empty()) {
+        None if opencode_only => AGENT_OPENCODE,
+        None | Some(AGENT_CODEX) => AGENT_CODEX,
+        Some(AGENT_OPENCODE) => AGENT_OPENCODE,
+        Some(other) => {
+            return Err(AgentRunError::invalid_argument()
+                .with_constraint(format!("agent is `codex` or `opencode`, not `{other}`"))
+                .create());
+        }
+    };
+    if opencode_only && (agent != AGENT_OPENCODE || sandbox != "read-only") {
         return Err(AgentRunError::permission_denied()
             .with_reason(AGENT_NOT_ALLOWED_IN_GLASSHOUSE)
             .create());
     }
-    Ok(())
+    Ok(agent)
 }
 
 async fn may_ask(guard: &AgentGuard, ctx: &SecurityContext, write: bool) -> ApiResult<()> {
@@ -318,9 +383,8 @@ async fn start_agent_run(
     Query(query): Query<ProjectQuery>,
     Json(body): Json<StartAgentRunRequest>,
 ) -> ApiResult<(StatusCode, Json<AgentRunDto>)> {
-    refuse_where_opencode_only(studio_kit_ports::composition::guaranteed(
-        studio_kit_ports::composition::OPENCODE_ONLY,
-    ))?;
+    let opencode_only =
+        studio_kit_ports::composition::guaranteed(studio_kit_ports::composition::OPENCODE_ONLY);
     let client = portal.client()?;
     let prompt = body.prompt.trim().to_owned();
     if prompt.is_empty() {
@@ -339,6 +403,7 @@ async fn start_agent_run(
                 .create());
         }
     };
+    let agent = choose_agent(opencode_only, body.agent.as_deref(), sandbox)?;
     may_ask(&guard, &ctx, sandbox == "workspace-write").await?;
     let token = ctx
         .bearer_token()
@@ -360,6 +425,7 @@ async fn start_agent_run(
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty()),
         sandbox: Some(sandbox.to_owned()),
+        agent: Some(agent.to_owned()),
     };
     let run = client
         .ask_agent(
@@ -384,6 +450,7 @@ async fn start_agent_run(
             tenant,
             &run.run_id,
             sandbox,
+            agent,
             request.thread_id.as_deref(),
             prompt_chars,
         );
@@ -399,6 +466,7 @@ fn agent_asked(
     tenant: Uuid,
     run_id: &str,
     sandbox: &str,
+    agent: &str,
     thread_id: Option<&str>,
     prompt_chars: usize,
 ) -> studio_kit_ports::audit::AuditEvent {
@@ -406,6 +474,7 @@ fn agent_asked(
         .on(run_id)
         .with(serde_json::json!({
             "sandbox": sandbox,
+            "agent": agent,
             "thread_id": thread_id,
             "prompt_chars": prompt_chars,
         }))
@@ -557,7 +626,41 @@ async fn get_agent_run(
             },
         )
         .await?;
+    if let (Some(audit), Some(filtered), "done") = (&guard.audit, run.filtered, run.status.as_str())
+        && guard.answered.first(&run.run_id)
+    {
+        let tenant = match studio_kit_ports::reach::reach(&guard.hub, &ctx, query.project_id).await
+        {
+            Ok(project) => project.tenant(),
+            Err(_) => ctx.subject_tenant_id(),
+        };
+        let agent = run.agent.as_deref().unwrap_or(AGENT_OPENCODE);
+        audit
+            .note(
+                &ctx,
+                agent_answered(&ctx, tenant, &run.run_id, agent, filtered),
+            )
+            .await;
+    }
     Ok(Json(run.into()))
+}
+
+/// The audit's event for an answer that left through the filter: counts only.
+fn agent_answered(
+    ctx: &SecurityContext,
+    tenant: Uuid,
+    run_id: &str,
+    agent: &str,
+    filtered: AgentAnswerFiltered,
+) -> studio_kit_ports::audit::AuditEvent {
+    studio_kit_ports::audit::AuditEvent::new(ctx, tenant, "studio-theia", IDE_AGENT_ANSWERED)
+        .on(run_id)
+        .with(serde_json::json!({
+            "agent": agent,
+            "withheld": filtered.withheld,
+            "secrets": filtered.secrets,
+            "files": filtered.files,
+        }))
 }
 
 /// A question for the session's coding agent.
@@ -574,6 +677,10 @@ pub struct StartAgentRunRequest {
     /// `workspace-write`: it may also change it.
     #[serde(default)]
     pub sandbox: Option<String>,
+    /// `codex` or `opencode`. Absent: `opencode` where the edition runs only
+    /// OpenCode (Glasshouse, read-only, the answer filtered), else `codex`.
+    #[serde(default)]
+    pub agent: Option<String>,
 }
 
 /// One thing the agent did on the way.
@@ -601,6 +708,11 @@ pub struct AgentRunDto {
     pub steps: Vec<AgentStepDto>,
     pub started_at: String,
     pub finished_at: Option<String>,
+    /// The harness that ran the turn, when the session says.
+    pub agent: Option<String>,
+    /// How many vendor lines or quotes the answers filter withheld from the
+    /// answer, where one runs (Glasshouse); never what they were.
+    pub withheld: Option<u32>,
 }
 
 impl From<AgentRun> for AgentRunDto {
@@ -621,6 +733,8 @@ impl From<AgentRun> for AgentRunDto {
                 .collect(),
             started_at: run.started_at,
             finished_at: run.finished_at,
+            agent: run.agent,
+            withheld: run.filtered.map(|f| f.withheld),
         }
     }
 }
@@ -1155,14 +1269,66 @@ mod tests {
     use super::*;
     use axum::response::IntoResponse;
 
-    /// Where the edition says only OpenCode runs, an agent run is refused with
-    /// its reason; elsewhere the door is as it was.
+    /// Where the edition says only OpenCode runs, a run goes to OpenCode,
+    /// read-only; Codex, or a run that writes, is refused with the reason.
+    /// Elsewhere Codex stays the default and OpenCode may be asked for.
     #[test]
-    fn an_agent_run_is_refused_where_only_opencode_runs() {
-        let refused = refuse_where_opencode_only(true).unwrap_err();
-        let response = refused.into_response();
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert!(refuse_where_opencode_only(false).is_ok());
+    fn only_a_read_only_opencode_run_passes_where_only_opencode_runs() {
+        let forbidden = |r: ApiResult<&'static str>| {
+            assert_eq!(
+                r.unwrap_err().into_response().status(),
+                StatusCode::FORBIDDEN
+            );
+        };
+        assert_eq!(choose_agent(true, None, "read-only").unwrap(), "opencode");
+        assert_eq!(
+            choose_agent(true, Some(" opencode "), "read-only").unwrap(),
+            "opencode"
+        );
+        forbidden(choose_agent(true, Some("codex"), "read-only"));
+        forbidden(choose_agent(true, None, "workspace-write"));
+        forbidden(choose_agent(true, Some("opencode"), "workspace-write"));
+
+        assert_eq!(
+            choose_agent(false, None, "workspace-write").unwrap(),
+            "codex"
+        );
+        assert_eq!(choose_agent(false, Some(""), "read-only").unwrap(), "codex");
+        assert_eq!(
+            choose_agent(false, Some("opencode"), "read-only").unwrap(),
+            "opencode"
+        );
+        let bad = choose_agent(false, Some("claude"), "read-only").unwrap_err();
+        assert_eq!(bad.into_response().status(), StatusCode::BAD_REQUEST);
+    }
+
+    /// The answer's note: counts and the harness, never the answer; noted
+    /// once however often the caller polls.
+    #[test]
+    fn a_filtered_answer_is_noted_once_with_counts_only() {
+        use studio_kit_ports::audit::{Gate, misuse};
+        let filtered = AgentAnswerFiltered {
+            withheld: 3,
+            secrets: 1,
+            files: 2,
+        };
+        let event = agent_answered(
+            &caller(1),
+            Uuid::from_u128(0x77),
+            "run-1",
+            "opencode",
+            filtered,
+        );
+        assert_eq!(misuse(&event, Gate::Noted), None);
+        assert_eq!(event.action, "ide_agent.answered");
+        assert_eq!(
+            event.detail,
+            json!({ "agent": "opencode", "withheld": 3, "secrets": 1, "files": 2 })
+        );
+        let answered = AnsweredRuns::default();
+        assert!(answered.first("run-1"));
+        assert!(!answered.first("run-1"));
+        assert!(answered.first("run-2"));
     }
     use serde_json::json;
 
@@ -1210,7 +1376,15 @@ mod tests {
             }
         }
         let project = Uuid::from_u128(0x77);
-        let event = agent_asked(&caller(1), project, "run-1", "read-only", Some("t-1"), 42);
+        let event = agent_asked(
+            &caller(1),
+            project,
+            "run-1",
+            "read-only",
+            "opencode",
+            Some("t-1"),
+            42,
+        );
         assert_eq!(misuse(&event, Gate::Noted), None);
         let kept = Arc::new(Kept::default());
         Audit::fixed(kept.clone()).note(&caller(1), event).await;
@@ -1220,7 +1394,7 @@ mod tests {
         assert_eq!(kept[0].subject.as_deref(), Some("run-1"));
         assert_eq!(
             kept[0].detail,
-            json!({ "sandbox": "read-only", "thread_id": "t-1", "prompt_chars": 42 })
+            json!({ "sandbox": "read-only", "agent": "opencode", "thread_id": "t-1", "prompt_chars": 42 })
         );
     }
 
@@ -1278,6 +1452,7 @@ mod tests {
             authority,
             audit: None,
             hub: Arc::new(toolkit::client_hub::ClientHub::new()),
+            answered: Default::default(),
         }
     }
 

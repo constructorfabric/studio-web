@@ -306,7 +306,11 @@ only when both hold:
    all, each step one line, no diffs and no command output. This filter
    protects what the client receives; it does not stand in for point 1.
 
-Until both hold, the turn is refused there, not degraded, and the refusal
+Both hold since #1319: the turn runs on OpenCode, read-only, with the IDE
+chat's configuration (relay, boundary policies, guard), and its answer leaves
+through the `answers` filter. Where they cannot hold -- Codex asked for, a turn
+that writes, a session where OpenCode cannot run -- the turn is refused, not
+degraded, and the refusal
 covers both doors: the `ide_agent_ask` tool and the agent-runs REST route it
 calls (`/studio-theia/v1/agent-runs`), which a caller can reach directly. The
 refusal carries the stable reason `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`: the
@@ -429,10 +433,11 @@ provider still reads what any agent sends it (see Consequences).
   session reaped only after the stream stopped counting.
 - Refusals: an outside agent's token on any route but the agent routes and
   the MCP gateway; `full` to an MCP or A2A client whatever the policy;
-  `ide_agent_ask` and the agent-runs route in Glasshouse, with
-  `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`, until it runs through the host and the
-  filter (`kits/ide/backend/src/rest.rs`, `kits/ide/theia/studio/src/node/agent-runs.ts`
-  and their tests).
+  Codex, or a turn that writes, through `ide_agent_ask` and the agent-runs
+  route in Glasshouse, with `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`; a read-only
+  OpenCode turn there passes, its answer filtered
+  (`kits/ide/backend/src/rest.rs`, `kits/ide/theia/studio/src/node/agent-runs.ts`,
+  `opencode-ask.ts` and their tests).
 - The answers filter: one line of vendor code withheld, a code block holding
   one withheld whole, an inline quote withheld, a file rebuilt line by line
   gets nothing back, the company's code added after the import passes

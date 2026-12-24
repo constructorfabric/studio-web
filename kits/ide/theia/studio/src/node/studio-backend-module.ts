@@ -10,7 +10,9 @@ import { PluginDeployerHandlerImpl } from '@theia/plugin-ext/lib/hosted/node/plu
 import { StudioEventForwarder, resolveForwarderConfig } from './studio-event-forwarder';
 import { BackendApplicationContribution } from '@theia/core/lib/node';
 import { ConnectionContainerModule } from '@theia/core/lib/node/messaging/connection-container-module';
-import { OpenCodeRelay, openCodeConnectionModule } from './open-code-relay';
+import { OpenCodeRelay, guardDirectory, openCodeConnectionModule } from './open-code-relay';
+import { AgentRuns, loadCodex } from './agent-runs';
+import { OpenCodeAsk } from './opencode-ask';
 import { ConnectionHandler, Disposable, DisposableCollection, RpcConnectionHandler } from '@theia/core/lib/common';
 import {
     StudioRuntimeService,
@@ -136,7 +138,8 @@ export class StudioRuntimeEndpoint implements StudioRuntimeService, BackendAppli
         protected readonly workspaceSourceRegistry: WorkspaceSourceRegistry,
         protected readonly workspaceDiscoveryService: WorkspaceDiscoveryService,
         protected readonly workspaceSyncOrchestrator: WorkspaceSyncOrchestrator,
-        protected readonly kitInstaller: KitInstallerImpl
+        protected readonly kitInstaller: KitInstallerImpl,
+        protected readonly openCodeRelay?: OpenCodeRelay
     ) { }
 
     async onStart(): Promise<void> {
@@ -208,7 +211,9 @@ export class StudioRuntimeEndpoint implements StudioRuntimeService, BackendAppli
             notifyEditor: request => this.notifyEditor(request),
             openDocument: request => this.openDocument(request),
             installKit: request => this.kitInstaller.install(request, this.repositoryRegistry)
-        });
+        }, new AgentRuns(loadCodex, process.env, () => new Date(),
+            // An outside client's turn on OpenCode (ADR-0094 D11, #1319), on the IDE chat's relay.
+            this.openCodeRelay ? new OpenCodeAsk(this.openCodeRelay, () => guardDirectory()) : undefined));
     }
 
     async getSession() {
@@ -794,7 +799,8 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
             ctx.container.get(WorkspaceSourceRegistry),
             ctx.container.get(WorkspaceDiscoveryService),
             ctx.container.get(WorkspaceSyncOrchestrator),
-            ctx.container.get(KitInstaller)
+            ctx.container.get(KitInstaller),
+            ctx.container.get(OpenCodeRelay)
         )
     ).inSingletonScope();
 
