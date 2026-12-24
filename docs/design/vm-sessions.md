@@ -507,9 +507,12 @@ KubeVirt.
    session image's digest, the source revision and the disk's SHA-512
    (`studio.session.image`, `org.opencontainers.image.revision`,
    `studio.disk.sha512`).
-4. Before the push, Trivy reads the guest's root filesystem with the session
-   image's severity gate (no fixable CRITICAL); the session image's own tar
-   is left out, as that image is scanned where it is published.
+4. Before the build, Trivy scans the session image the guest will carry, by
+   its digest; before the push, it reads the guest's root filesystem, the
+   session image's tar left out. Both are held to one gate: no fixable
+   CRITICAL, and a finding fails the job before anything is pushed. The
+   session image's own publishing step pushes it unscanned: this job is
+   where it is gated, for the images a guest carries.
 5. **Rebuilt** when the session image changes, and weekly for the operating
    system's updates. The guest has no network to update from, so a security
    fix is a rebuild. *Not yet automatic:* the delivery workflow has no
@@ -532,12 +535,17 @@ KubeVirt.
      `cf_studio_artifact` (repository and digest), `cf_studio_session_image`
      (repository and digest), `cf_studio_revision`, and the guest hints the
      cloud wants (`hw_qemu_guest_agent`, the disk and network bus);
-  3. compares Glance's own SHA-512 (`os_hash_value`) with the annotation;
+  3. compares Glance's own SHA-512 (`os_hash_value`) with the annotation,
+     deleting a new image that fails; a rerun reuses the active image of
+     the same `cf_studio_artifact` once its hash checks out;
   4. prints the new Glance id and the SHA-512, which go into the kit's
      settings (`image`, `sha512`). The id is the pin: Glance refuses to
      replace an active image's data;
   5. with `--prune`, lists images older than the previous two releases that
-     no server boots from; `--prune --apply` deletes them.
+     no server boots from; `--prune --apply` deletes them. A release is one
+     `cf_studio_artifact`, and only images whose artifact is in the same
+     repository are candidates; a failed Nova lookup stops pruning.
+     `--prune-only` prunes with no upload.
 
   The script authenticates only with an application credential from the
   environment and prints no secret. Nothing of the cloud is committed.

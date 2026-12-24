@@ -87,16 +87,19 @@ The script (`scripts/openstack/publish-session-image.sh --help`):
   `cf_studio_artifact`, `cf_studio_session_image`, `cf_studio_revision`,
   `hw_qemu_guest_agent=yes`, `hw_disk_bus=virtio`, `hw_vif_model=virtio`;
 - waits for it to be active and compares Glance's `os_hash_value` with the
-  SHA-512;
+  SHA-512, and deletes the new image when it does not match;
+- on a rerun with the same reference, reuses the active image of that
+  containerDisk once its hash checks out, and uploads nothing;
 - prints the **image id** and the **SHA-512**: the kit's `image` and `sha512`.
 
 It reads the credential from the environment only and prints no secret. With
 no `openstack` CLI on the path it installs a pinned `python-openstackclient`
 into a temporary virtualenv.
 
-Old images: `--prune` lists the images of the same edition older than the
-previous two that no server boots from, and deletes nothing; `--prune
---apply` deletes them. A server that booted from a volume holds its own copy,
+Old images: `--prune` lists this repository's images of releases older than
+the previous two that no server boots from, and deletes nothing; `--prune
+--apply` deletes them. `--prune-only` (with the repository, no upload) does
+the same and keeps the newest three releases. A server that booted from a volume holds its own copy,
 so it does not keep an image alive.
 
 ## 4. The kit's settings
@@ -137,9 +140,11 @@ Points that catch an installation out:
 ## 5. Verify
 
 1. `ide_session_settings` shows the settings and `credential_set: true`.
-2. Glance: `openstack image show <image-id> -c status -c os_hash_algo -c
-   os_hash_value -c visibility` gives `active`, `sha512`, the printed
-   SHA-512 and `private`.
+2. Glance: `openstack image show <image-id> -f json` gives `status`
+   `active`, `visibility` `private`, and `os_hash_algo` `sha512` with
+   `os_hash_value` the printed SHA-512. python-openstackclient 7.x puts those
+   two hash fields under `properties`, beside `cf_studio_artifact`; asking
+   for them as columns (`-c os_hash_algo`) fails there.
 3. Start a session in a project of the installation. In the project a server
    `cf-studio-…` and its root volume appear, of the configured type; the
    session reaches **ready** (the backend gets `204` from the VM's
@@ -154,4 +159,11 @@ Points that catch an installation out:
 
 Build (step 2) with the release's `source_ref`, publish (step 3), put the new
 `image` and `sha512` into the settings (step 4), then prune with `--prune`
-and, after reading the list, `--prune --apply`.
+and, after reading the list, `--prune --apply`. Rerunning with the same
+reference uploads nothing: the active image of that containerDisk is reused
+once its hash checks out. To prune with no release at hand, give the
+repository and `--prune-only` (then `--prune-only --apply`): the newest
+three releases are kept. Retention counts releases (containerDisk digests),
+not images, and touches only images whose `cf_studio_artifact` is in the
+repository given; if Nova cannot say which servers boot from an image,
+pruning stops.

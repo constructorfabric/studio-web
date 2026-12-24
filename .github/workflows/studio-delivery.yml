@@ -1567,6 +1567,22 @@ jobs:
           echo "$BASE_SHA256  $RUNNER_TEMP/base.qcow2" | sha256sum -c -
           echo "BASE_DISK=$RUNNER_TEMP/base.qcow2" >> "$GITHUB_ENV"
           echo "BASE_SHA256=$BASE_SHA256" >> "$GITHUB_ENV"
+      # A run that rebuilt no service (a docs-only commit) skips
+      # build-service-images, and with it the copy of the unchanged images
+      # into the sha-<commit> snapshot. The studio session image is then what
+      # `edge` holds, the last known-good build: copied under the run's tag
+      # here, as that job's snapshot step would have. The Glasshouse image has
+      # its own job, which this one waits for.
+      - name: Snapshot the unchanged session image under the run's tag
+        if: matrix.edition == 'studio' && needs.build-service-images.result == 'skipped'
+        run: |
+          set -euo pipefail
+          ref="$IMAGE_PREFIX/$SESSION_NAME:sha-$SOURCE_SHA"
+          if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+            echo "$ref is published already"
+          else
+            docker buildx imagetools create --tag "$ref" "$IMAGE_PREFIX/$SESSION_NAME:edge"
+          fi
       # By digest: the image this run published under sha-<commit>, so the
       # guest boots exactly it and the first start pulls nothing.
       - name: Pull the session image by digest
@@ -1580,6 +1596,16 @@ jobs:
           pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$ref")
           [[ "$pinned" == *@sha256:* ]]
           echo "SESSION_IMAGE=$pinned" >> "$GITHUB_ENV"
+      # The session image the guest carries, scanned as itself with the same
+      # gate as the guest's root filesystem below: no fixable CRITICAL. Its
+      # publishing step pushes it unscanned, so this is where a guest image
+      # holds it to the gate, before anything is built or pushed.
+      - name: Scan the session image
+        run: |
+          set -euo pipefail
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro aquasec/trivy:0.77.0 image \
+            --image-src docker --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+            "$SESSION_IMAGE"
       - name: Build the guest disk and its containerDisk
         working-directory: kits/vm-sessions/image
         run: |
@@ -1591,7 +1617,7 @@ jobs:
       # the gate the session image's findings are held to: no fixable
       # CRITICAL. A finding fails the job before anything is pushed. The
       # session image's tar inside is left out: that image is scanned as
-      # itself, where it is published.
+      # itself, in the step above.
       - name: Scan the guest's root filesystem
         run: |
           set -euo pipefail
