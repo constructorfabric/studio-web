@@ -431,6 +431,7 @@ request	POST /studio-connector/v1/oauth/start	provider	String	required
 request	POST /studio-connector/v1/oauth/start	redirect_uri	String	optional
 request	POST /studio-connector/v1/oauth/start	scope	String	optional
 request	POST /studio-connector/v1/probe	base_url	String	optional
+request	POST /studio-connector/v1/probe	options	BTreeMap<String,String>	optional
 request	POST /studio-connector/v1/probe	provider	String	required
 request	POST /studio-connector/v1/probe	token	String	optional
 request	POST /studio-connector/v1/pull-requests/comment	agents_may_merge	bool	optional
