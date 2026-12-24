@@ -210,8 +210,11 @@ input.repoSearch {
 /* A kit provider's own mark (ADR-0079), drawn in the chip's text colour. */
 .ownIcon {
   display: inline-block;
-  inline-size: var(--icon-size-md);
-  block-size: var(--icon-size-md);
+  /* The ui-kit toggle sizes its SVG glyphs to --icon-size-sm and keeps them
+     from shrinking; its rule does not reach a span, so the mark matches it here. */
+  inline-size: var(--icon-size-sm);
+  block-size: var(--icon-size-sm);
+  flex-shrink: 0;
   background-color: currentColor;
   mask: var(--provider-icon) center / contain no-repeat;
 }
