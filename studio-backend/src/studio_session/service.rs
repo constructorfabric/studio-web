@@ -335,6 +335,9 @@ pub struct SessionService {
     /// agents ask for ([`SessionService::agent_model_env`]). `None`: the
     /// [`super::sdk::SessionModelNames`] from the hub.
     model_names: RwLock<Option<Arc<dyn super::sdk::SessionModelNames>>>,
+    /// An organization's narrowing of the IDE boundary (#1146). `None`: the
+    /// [`studio_kit_ports::ide_boundary::OrganizationBoundary`] from the hub.
+    org_boundary: RwLock<Option<Arc<dyn studio_kit_ports::ide_boundary::OrganizationBoundary>>>,
     /// Where a session's agents reach their models
     /// ([`SessionService::agent_proxy_env`]). `None`: the
     /// [`super::sdk::SessionEnv`] from the hub.
@@ -389,6 +392,7 @@ impl SessionService {
             access: RwLock::new(None),
             hub: RwLock::new(None),
             model_names: RwLock::new(None),
+            org_boundary: RwLock::new(None),
             session_env: RwLock::new(None),
             pull_notify: tokio::sync::Notify::new(),
             activity,
@@ -536,6 +540,50 @@ impl SessionService {
     #[allow(dead_code)] // the tests' seam; production reads the hub
     pub async fn set_model_names(&self, names: Arc<dyn super::sdk::SessionModelNames>) {
         *self.model_names.write().await = Some(names);
+    }
+
+    /// Where a launch reads an organization's boundary narrowing (#1146).
+    /// Unset, the hub's, if the IDE kit contributes one.
+    #[allow(dead_code)] // the tests' seam; production reads the hub
+    pub async fn set_org_boundary(
+        &self,
+        boundary: Arc<dyn studio_kit_ports::ide_boundary::OrganizationBoundary>,
+    ) {
+        *self.org_boundary.write().await = Some(boundary);
+    }
+
+    /// The installation's IDE boundary policy (#1146), the ceiling an
+    /// organization may only narrow: `None` when it has none or it is not a
+    /// JSON object.
+    pub fn boundary_ceiling(&self) -> Option<serde_json::Value> {
+        match read_ceiling(&self.cfg.ide_boundary) {
+            Ceiling::Policy(policy) => Some(policy),
+            Ceiling::None | Ceiling::Unreadable => None,
+        }
+    }
+
+    /// `STUDIO_IDE_BOUNDARY=…` for a session on `workspace_id` (#1146): the
+    /// installation's policy, narrowed by the workspace's organization.
+    async fn boundary_env_for(&self, ctx: &SecurityContext, workspace_id: Uuid) -> String {
+        let boundary = match self.org_boundary.read().await.clone() {
+            Some(boundary) => Some(boundary),
+            None => self.hub.read().await.clone().and_then(|hub| {
+                hub.get::<dyn studio_kit_ports::ide_boundary::OrganizationBoundary>()
+                    .ok()
+            }),
+        };
+        let narrowing = match boundary {
+            None => Ok(None),
+            Some(boundary) => boundary
+                .settings(ctx, workspace_id)
+                .await
+                .map_err(|e| format!("{e:#}")),
+        };
+        boundary_env(
+            &self.cfg.ide_boundary,
+            crate::composition::guaranteed(studio_kit_ports::composition::IDE_BOUNDARY),
+            narrowing,
+        )
     }
 
     /// Where a launch reads its agents' model route
@@ -1230,7 +1278,7 @@ impl SessionService {
         // The IDE's boundary policy (#1146), always set: `off` tells the IDE
         // this installation has none, where an unset variable would mean a
         // backend from before the policy was data.
-        env.push(boundary_env(&self.cfg.ide_boundary));
+        env.push(self.boundary_env_for(ctx, workspace_id).await);
         // Hand the container its S2S control token so the IDE can
         // authenticate studio-backend's control calls (ADR-0022), in the env
         // its runtime reads it from (ADR-0080).
@@ -2222,25 +2270,75 @@ fn git_author_name(
     }
 }
 
-/// `STUDIO_IDE_BOUNDARY=…` for a session (#1146): the configured policy as
-/// compact JSON, or `off` when none is configured.
-///
-/// A value that is not a JSON object is passed on as it is, and logged: the
-/// IDE reads an unreadable policy as its strict built-in one, so a typo in the
-/// values never opens the boundary.
-fn boundary_env(configured: &str) -> String {
+/// What the installation's `ide_boundary` says.
+enum Ceiling {
+    /// Nothing configured: the installation has no boundary.
+    None,
+    Policy(serde_json::Value),
+    /// Configured, but not a JSON object.
+    Unreadable,
+}
+
+fn read_ceiling(configured: &str) -> Ceiling {
     let raw = configured.trim();
     if raw.is_empty() {
-        return "STUDIO_IDE_BOUNDARY=off".to_owned();
+        return Ceiling::None;
     }
     match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(policy @ serde_json::Value::Object(_)) => format!("STUDIO_IDE_BOUNDARY={policy}"),
-        _ => {
+        Ok(policy @ serde_json::Value::Object(_)) => Ceiling::Policy(policy),
+        _ => Ceiling::Unreadable,
+    }
+}
+
+/// `STUDIO_IDE_BOUNDARY=…` for a session (#1146): the installation's policy
+/// (`configured`) narrowed by the organization's (`narrowing`), as compact
+/// JSON, or `off` for no boundary. The IDE applies it and decides nothing.
+///
+/// Fails closed: a policy that is configured and unreadable, one that is
+/// owed (`guaranteed`, the edition's `ide-boundary`) and not configured, and
+/// an organization's narrowing that cannot be read where a policy applies,
+/// each give the strictest policy, never none.
+fn boundary_env(
+    configured: &str,
+    guaranteed: bool,
+    narrowing: Result<Option<serde_json::Value>, String>,
+) -> String {
+    use studio_kit_ports::ide_boundary::{narrow, strictest};
+    let line = |policy: serde_json::Value| format!("STUDIO_IDE_BOUNDARY={policy}");
+    let ceiling = match read_ceiling(configured) {
+        Ceiling::Policy(policy) => Some(policy),
+        Ceiling::None if !guaranteed => None,
+        Ceiling::None => {
             tracing::error!(
-                "studio-session: ide_boundary is not a JSON object; sessions get it as it is \
-                 and the IDE falls back to its strict built-in boundary"
+                "studio-session: the edition guarantees an IDE boundary and ide_boundary is \
+                 not set; sessions get the strictest policy"
             );
-            format!("STUDIO_IDE_BOUNDARY={raw}")
+            return line(strictest(None));
+        }
+        Ceiling::Unreadable => {
+            tracing::error!(
+                "studio-session: ide_boundary is not a JSON object; sessions get the strictest \
+                 policy"
+            );
+            return line(strictest(None));
+        }
+    };
+    match narrowing {
+        Ok(narrowing) => narrow(ceiling.as_ref(), narrowing.as_ref())
+            .map_or_else(|| "STUDIO_IDE_BOUNDARY=off".to_owned(), line),
+        Err(why) if ceiling.is_some() || guaranteed => {
+            tracing::warn!(
+                "studio-session: the organization's IDE boundary could not be read ({why}); \
+                 the session gets the strictest policy"
+            );
+            line(strictest(ceiling.as_ref()))
+        }
+        Err(why) => {
+            tracing::warn!(
+                "studio-session: the organization's IDE boundary could not be read ({why}); \
+                 the installation has none, so the session has none"
+            );
+            "STUDIO_IDE_BOUNDARY=off".to_owned()
         }
     }
 }
@@ -2287,14 +2385,69 @@ mod tests {
     /// policy, and the IDE keeps its old Glasshouse lists for that case.
     #[test]
     fn the_boundary_policy_reaches_the_session_as_compact_json_or_off() {
-        assert_eq!(boundary_env(""), "STUDIO_IDE_BOUNDARY=off");
-        assert_eq!(boundary_env("  \n"), "STUDIO_IDE_BOUNDARY=off");
+        let none = || Ok(None);
+        assert_eq!(boundary_env("", false, none()), "STUDIO_IDE_BOUNDARY=off");
         assert_eq!(
-            boundary_env("{ \"shellAllow\": [\"go test*\"],\n \"terminal\": false }"),
-            r#"STUDIO_IDE_BOUNDARY={"shellAllow":["go test*"],"terminal":false}"#
+            boundary_env("  \n", false, none()),
+            "STUDIO_IDE_BOUNDARY=off"
         );
-        // Passed on unread: the IDE treats it as its strict built-in boundary.
-        assert_eq!(boundary_env("[1]"), "STUDIO_IDE_BOUNDARY=[1]");
+        let line = boundary_env(
+            "{ \"shellAllow\": [\"go test*\"],\n \"terminal\": false }",
+            false,
+            none(),
+        );
+        assert!(!line.contains('\n'), "{line}");
+        assert_eq!(
+            policy_of(&line),
+            serde_json::json!({
+                "enabled": true, "locked": false, "protectedPaths": [],
+                "shellAllow": ["go test*"], "terminal": false, "textFiles": [],
+            })
+        );
+    }
+
+    fn policy_of(line: &str) -> serde_json::Value {
+        serde_json::from_str(line.strip_prefix("STUDIO_IDE_BOUNDARY=").unwrap()).unwrap()
+    }
+
+    /// FAILS CLOSED (#1146): where a policy is owed or configured and cannot
+    /// be read, the session gets the strictest one, never none.
+    #[test]
+    fn an_unreadable_or_missing_owed_policy_is_the_strictest() {
+        for line in [
+            boundary_env("[1]", false, Ok(None)),
+            boundary_env("", true, Ok(None)),
+            boundary_env(r#"{"shellAllow":["npm test*"]}"#, false, Err("down".into())),
+            boundary_env("", true, Err("down".into())),
+        ] {
+            let policy = policy_of(&line);
+            assert_eq!(policy["locked"], true, "{line}");
+            assert_eq!(policy["shellAllow"], serde_json::json!([]), "{line}");
+            assert_eq!(policy["terminal"], false, "{line}");
+        }
+        // No boundary configured nor owed: an unreadable narrowing changes nothing.
+        assert_eq!(
+            boundary_env("", false, Err("down".into())),
+            "STUDIO_IDE_BOUNDARY=off"
+        );
+    }
+
+    /// The organization narrows the installation's policy, never widens it.
+    #[test]
+    fn the_organization_narrows_the_installation_s_policy() {
+        let line = boundary_env(
+            r#"{"shellAllow":["npm run *","cargo test*"],"terminal":true,"textFiles":["md","txt"]}"#,
+            true,
+            Ok(Some(serde_json::json!({
+                "shellAllow": ["npm run test*", "go test*"],
+                "terminal": false,
+                "textFiles": ["md", "rs"],
+            }))),
+        );
+        let policy = policy_of(&line);
+        assert_eq!(policy["shellAllow"], serde_json::json!(["npm run test*"]));
+        assert_eq!(policy["terminal"], false);
+        assert_eq!(policy["textFiles"], serde_json::json!(["md"]));
     }
 
     /// The property the whole change rests on: two processes — a restart, or a

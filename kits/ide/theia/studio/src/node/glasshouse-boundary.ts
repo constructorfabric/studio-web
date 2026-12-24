@@ -38,8 +38,10 @@ export function agentBoundaryPolicy(env: NodeJS.ProcessEnv = process.env): Bound
 /**
  * Whether the agent runs inside the boundary. In order: an installation with
  * no boundary (`STUDIO_IDE_BOUNDARY=off`) never does; a locked policy always
- * does; `STUDIO_GLASSHOUSE_BOUNDARY=on|off` pins it; then the member's last
- * choice; then the policy's default.
+ * does; then, under a policy from the server, the member's last choice and
+ * the policy's default: nothing of the session's own environment decides
+ * (#1146). Without one (a backend from before #1146),
+ * `STUDIO_GLASSHOUSE_BOUNDARY=on|off` pins it, then the member's choice.
  */
 export function readBoundary(env: NodeJS.ProcessEnv = process.env): boolean {
     const reading = readBoundaryPolicy(env);
@@ -49,7 +51,7 @@ export function readBoundary(env: NodeJS.ProcessEnv = process.env): boolean {
     if (reading.kind === 'policy' && reading.policy.locked) {
         return true;
     }
-    if (env.STUDIO_GLASSHOUSE_BOUNDARY === 'on' || env.STUDIO_GLASSHOUSE_BOUNDARY === 'off') {
+    if (reading.kind !== 'policy' && (env.STUDIO_GLASSHOUSE_BOUNDARY === 'on' || env.STUDIO_GLASSHOUSE_BOUNDARY === 'off')) {
         return env.STUDIO_GLASSHOUSE_BOUNDARY === 'on';
     }
     try {

@@ -43,6 +43,10 @@ backend:
     # everyone, set STUDIO_IDE_BOUNDARY=off. A product on another
     # stack lists its own commands here, in an environment's file, instead of
     # rebuilding the IDE.
+    # This is the ceiling: an organization's administrator may only narrow it
+    # (PUT /studio-theia/v1/boundary-policy, docs/glasshouse/ide-boundary-policy.md).
+    # The edition guarantees `ide-boundary`, so a session never goes without a
+    # policy: an empty or unreadable one here gives the strictest.
     boundary:
       enabled: true
       locked: true

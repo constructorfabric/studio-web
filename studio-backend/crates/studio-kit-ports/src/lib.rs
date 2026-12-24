@@ -106,6 +106,10 @@
 //!   asks of it ([`ide::IdeBridge`]), whether the build links a gear that
 //!   answers it ([`ide::IdeBridgeGear`]) and a session's control endpoint
 //!   ([`ide::StudioSessionDiscoveryClientV1`]);
+//! - [`ide_boundary`]: the IDE boundary policy a session gets (#1146): the
+//!   installation's ceiling ([`ide_boundary::BoundaryCeiling`]), an
+//!   organization's narrowing ([`ide_boundary::OrganizationBoundary`]) and
+//!   how they join ([`ide_boundary::narrow`]);
 //! - [`kit_registry`]: what the core's kit registry says of the kits and the
 //!   gears -- a kit's passport ([`kit_registry::read_passport`]), the
 //!   built-in kits' claims on a gear ([`kit_registry::gear_claims`]) and the
@@ -294,6 +298,7 @@ pub mod git_host;
 pub mod git_space;
 pub mod gts_inventory;
 pub mod ide;
+pub mod ide_boundary;
 pub mod inbox;
 pub mod kit_registry;
 pub mod mcp;
