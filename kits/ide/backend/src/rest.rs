@@ -272,6 +272,22 @@ inventory::submit! {
 /// May the caller ask, and with `write` let the agent change files? On an
 /// organization on the roles model the privileges are needed; on the tenant
 /// model every member may, as every member opens the IDE today.
+/// The reason an agent run is refused where only OpenCode runs (ADR-0094
+/// amendment, 2026-12-23): a run starts Codex, and no harness but OpenCode is
+/// driven from Studio there. Stays until the run goes through the OpenCode host
+/// under the boundary, with its answer filtered.
+pub const AGENT_NOT_ALLOWED_IN_GLASSHOUSE: &str = "AGENT_NOT_ALLOWED_IN_GLASSHOUSE";
+
+/// Refused, not degraded: no read-only Codex in place of OpenCode.
+fn refuse_where_opencode_only(opencode_only: bool) -> ApiResult<()> {
+    if opencode_only {
+        return Err(AgentRunError::permission_denied()
+            .with_reason(AGENT_NOT_ALLOWED_IN_GLASSHOUSE)
+            .create());
+    }
+    Ok(())
+}
+
 async fn may_ask(guard: &AgentGuard, ctx: &SecurityContext, write: bool) -> ApiResult<()> {
     let Some(authority) = &guard.authority else {
         return Err(CanonicalError::service_unavailable()
@@ -302,6 +318,9 @@ async fn start_agent_run(
     Query(query): Query<ProjectQuery>,
     Json(body): Json<StartAgentRunRequest>,
 ) -> ApiResult<(StatusCode, Json<AgentRunDto>)> {
+    refuse_where_opencode_only(studio_kit_ports::composition::guaranteed(
+        studio_kit_ports::composition::OPENCODE_ONLY,
+    ))?;
     let client = portal.client()?;
     let prompt = body.prompt.trim().to_owned();
     if prompt.is_empty() {
@@ -989,6 +1008,16 @@ pub fn register_routes(
 mod tests {
     use super::*;
     use axum::response::IntoResponse;
+
+    /// Where the edition says only OpenCode runs, an agent run is refused with
+    /// its reason; elsewhere the door is as it was.
+    #[test]
+    fn an_agent_run_is_refused_where_only_opencode_runs() {
+        let refused = refuse_where_opencode_only(true).unwrap_err();
+        let response = refused.into_response();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert!(refuse_where_opencode_only(false).is_ok());
+    }
     use serde_json::json;
 
     /// Holds `session.open` for subjects 1 and 2, `document.edit` for 1 only.

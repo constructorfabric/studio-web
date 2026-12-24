@@ -1,5 +1,10 @@
 # Glasshouse Learn demo: a partner changes Learn's frontend, Studio builds and shows it
 
+> **2026-12-23:** only OpenCode runs inside Glasshouse, and outside agents get
+> answers without the vendor's code ([opencode-only.md](opencode-only.md),
+> ADR-0094 D11). Where this page has Claude Code or Codex in a session, read
+> it as history: the Glasshouse image no longer carries them.
+
 The Learn track of the [Glasshouse plan](../glasshouse-plan.md) ("The Learn
 demo track"): a company customizes Constructor Learn's frontend (a partner
 team's frontend repository on the company's Git host; pnpm 10 + Turbo, Vue
