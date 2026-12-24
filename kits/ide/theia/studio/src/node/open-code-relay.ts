@@ -280,7 +280,7 @@ export class OpenCodeRelay {
 }
 
 /** The guard ships beside this package; the bundled backend sits one level further from it. */
-function guardDirectory(env: NodeJS.ProcessEnv): string {
+export function guardDirectory(env: NodeJS.ProcessEnv = process.env): string {
     const candidates = [
         env.STUDIO_GLASSHOUSE_GUARD,
         path.resolve(__dirname, '../../opencode/glasshouse-guard'),

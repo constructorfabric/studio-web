@@ -1218,6 +1218,7 @@ request	POST /studio-theia/v1/agent-refusals	rule	String	required
 request	POST /studio-theia/v1/agent-refusals	target	String	required
 request	POST /studio-theia/v1/agent-refusals	tool	String	required
 request	POST /studio-theia/v1/agent-refusals	workspace_id	Uuid	required
+request	POST /studio-theia/v1/agent-runs	agent	String	optional
 request	POST /studio-theia/v1/agent-runs	prompt	String	required
 request	POST /studio-theia/v1/agent-runs	sandbox	String	optional
 request	POST /studio-theia/v1/agent-runs	thread_id	String	optional
@@ -7629,6 +7630,7 @@ response	GET /studio-tasks/v1/runs/{}	task_type	String	always
 response	GET /studio-tasks/v1/runs/{}	tenant_id	Uuid	always
 response	GET /studio-tasks/v1/runs/{}	updated_at	String	always
 response	GET /studio-tasks/v1/task-types	items	Vec<String>	always
+response	GET /studio-theia/v1/agent-runs/{}	agent	String	optional
 response	GET /studio-theia/v1/agent-runs/{}	answer	String	optional
 response	GET /studio-theia/v1/agent-runs/{}	error	String	optional
 response	GET /studio-theia/v1/agent-runs/{}	finished_at	String	optional
@@ -7661,6 +7663,7 @@ response	GET /studio-theia/v1/boundary-policy	narrowing.shell_allow	Vec<String>	
 response	GET /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
 response	GET /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
 response	GET /studio-theia/v1/boundary-policy	organization_id	Uuid	always
+response	GET /studio-theia/v1/agent-runs/{}	withheld	u32	optional
 response	GET /studio-usage/v1/budget-status	currency	String	always
 response	GET /studio-usage/v1/budget-status	from	String	always
 response	GET /studio-usage/v1/budget-status	include_personal	bool	always
@@ -11128,6 +11131,7 @@ response	POST /studio-tasks/v1/runs/{}/retry	summary	String	optional
 response	POST /studio-tasks/v1/runs/{}/retry	task_type	String	always
 response	POST /studio-tasks/v1/runs/{}/retry	tenant_id	Uuid	always
 response	POST /studio-tasks/v1/runs/{}/retry	updated_at	String	always
+response	POST /studio-theia/v1/agent-runs	agent	String	optional
 response	POST /studio-theia/v1/agent-runs	answer	String	optional
 response	POST /studio-theia/v1/agent-runs	error	String	optional
 response	POST /studio-theia/v1/agent-runs	finished_at	String	optional
@@ -11138,6 +11142,7 @@ response	POST /studio-theia/v1/agent-runs	steps	Vec<{}>	always
 response	POST /studio-theia/v1/agent-runs	steps.kind	String	always
 response	POST /studio-theia/v1/agent-runs	steps.summary	String	always
 response	POST /studio-theia/v1/agent-runs	thread_id	String	optional
+response	POST /studio-theia/v1/agent-runs	withheld	u32	optional
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command_id	Uuid	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	desktop_session_id	Uuid	always

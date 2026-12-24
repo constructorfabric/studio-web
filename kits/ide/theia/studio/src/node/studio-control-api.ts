@@ -33,7 +33,7 @@ import {
     StudioRuntimeSession
 } from '../common/studio-protocol';
 import { IDE_CONTROL, IDE_PROTOCOL_VERSION, THEIA_CAPABILITIES } from '../common/ide-bridge-names';
-import { AgentNotAllowedError, AgentRuns, AgentSandbox } from './agent-runs';
+import { AgentHarness, AgentNotAllowedError, AgentRuns, AgentSandbox } from './agent-runs';
 
 export const STUDIO_CONTROL_BASE_PATH = IDE_CONTROL.v1.path;
 export const STUDIO_CONTROL_TOKEN_HEADER = IDE_CONTROL.v1.header;
@@ -225,7 +225,8 @@ function controlRouter(
         token: asString(req.body?.token),
         owner: asString(req.body?.owner),
         threadId: optionalString(req.body?.threadId),
-        sandbox: asSandbox(req.body?.sandbox)
+        sandbox: asSandbox(req.body?.sandbox),
+        agent: asAgent(req.body?.agent)
     }));
 
     handle(router, '/agentRun', async req => agentRuns.get({
@@ -234,6 +235,11 @@ function controlRouter(
     }));
 
     return router;
+}
+
+/** The harness asked for by name; anything else is the session's default. */
+function asAgent(value: unknown): AgentHarness | undefined {
+    return value === 'opencode' || value === 'codex' ? value : undefined;
 }
 
 /** `workspace-write` only when asked for by name; anything else reads. */

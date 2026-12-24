@@ -166,6 +166,7 @@ impl RestApiCapability for StudioTheiaGear {
             authority,
             audit: Some(studio_kit_ports::audit::Audit::new(ctx.client_hub())),
             hub: ctx.client_hub(),
+            answered: Default::default(),
         };
         let router = rest::register_routes(router, openapi, &path, service, client, agent_guard);
         Ok(studio_kit_ports::gate::gate_api(

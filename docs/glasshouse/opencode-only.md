@@ -35,9 +35,10 @@ decision, not a configuration change.
 | `kits/ide/theia/studio/src/node/orca-cli.ts` | The Agents panel offers only the agents the image names (`STUDIO_SESSION_AGENTS=opencode`), whatever else is on PATH (#1321). |
 | `kits/vendor-code/backend/src/session_origin.rs` | A session opening a share's copy is told the commits of the vendor's snapshots in it (`STUDIO_VENDOR_REVISION`), from the kit's own record of what it copied, never from the repository, which a session can write (#1320). |
 | `studio-backend/editions/glasshouse.json` | `guarantees` holds `opencode-only`. |
-| `kits/ide/backend/src/rest.rs` | `POST /studio-theia/v1/agent-runs`, the route behind `ide_agent_ask`, answers 403 with reason `AGENT_NOT_ALLOWED_IN_GLASSHOUSE` where the edition guarantees `opencode-only`. |
-| `kits/ide/theia/studio/src/node/agent-runs.ts` | The session refuses the run with the same code where its image says `STUDIO_SESSION_AGENTS=opencode` or its launch locks the boundary on: a second door, for a session reached without the backend's check. |
-| `kits/ide/theia/studio/src/node/glasshouse-answers.ts` | The answers filter for outside clients: one line of vendor code is withheld, and so is every code block holding one and every inline quote of one; the company's code added after the vendor's import passes. It is not wired to a route yet: the OpenCode host of ADR-0094 D3 is the route. |
+| `kits/ide/backend/src/rest.rs` | `POST /studio-theia/v1/agent-runs`, the route behind `ide_agent_ask`, runs the turn on OpenCode (`agent: opencode`, the default there) and read-only where the edition guarantees `opencode-only`; Codex, or a run that writes, answers 403 with reason `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`. The audit notes the ask (`ide_agent.asked`, with the harness) and, once, how much the filter withheld from the answer (`ide_agent.answered`: counts only) (#1319). |
+| `kits/ide/theia/studio/src/node/agent-runs.ts` | The session holds the same line where its image says `STUDIO_SESSION_AGENTS=opencode` or its launch locks the boundary on: a second door, for a session reached without the backend's check. A turn there goes to OpenCode and its answer through the answers filter; where OpenCode cannot run (no program, no relay, no workspace), the run is refused with the same code, never degraded (#1319). |
+| `kits/ide/theia/studio/src/node/opencode-ask.ts` | One read-only turn of OpenCode for an outside client: `opencode run --format json` with the IDE chat's configuration (the relay as the only provider, the caller's token held by the relay for the turn, the boundary's policies and guard), no shell whatever the policy allows the chat, and edit, write and patch denied. Steps reach the client as tool names only (#1319). |
+| `kits/ide/theia/studio/src/node/glasshouse-answers.ts` | The answers filter for outside clients: one line of vendor code is withheld, and so is every code block holding one and every inline quote of one; the company's code added after the vendor's import passes. Every OpenCode answer to an outside client in Glasshouse goes through it (#1319). |
 
 ## What it does not settle
 
@@ -56,8 +57,8 @@ decision, not a configuration change.
 
 ## Follow-ups
 
-Open as an issue: `ide_agent_ask` through the OpenCode host with the
-filtered answer (#1319). Done: the session is told the revisions of the
+Done: `ide_agent_ask` runs through OpenCode, read-only, with the filtered
+answer (#1319); the session is told the revisions of the
 vendor's snapshots (`STUDIO_VENDOR_REVISION`, #1320), so the company's code
 passes the filter; Theia's own Codex and Claude Code chat agents are left out
 of the Glasshouse IDE build, and Orca's agent list is kept to OpenCode
