@@ -15,10 +15,16 @@ guarantees `transfers-reviewed`. Where it does:
   reviewer approves, served once by the backend, never by the session.
 - **Uploads** through the IDE's upload are recorded in the audit before a
   byte reaches the session: who, which files, how many bytes, which project.
-- **No archives** and **no repeats**: a directory (which leaves only as an
-  archive), an archive by its name or its content (zip, tar, gzip, 7z, rar,
-  a git bundle or pack, ...) and content the person already has or already
-  asked for are refused; each person has a daily count and volume.
+- **No archives**: a directory (which leaves only as an archive) and an
+  archive by its name or its content (zip, tar, gzip, 7z, rar, a git bundle
+  or pack, ...) are refused.
+- **Repeats are reviewed again**: content the person already downloaded may
+  be asked for again, but needs a new approval, and the reviewer sees how
+  many times the person had it; a second request while one for the same
+  content is pending is refused.
+- **Limits**: the largest file, requests and bytes a person in 24 hours, how
+  long an approval holds and how long requests are kept. The installation
+  sets them; an organization may only tighten them.
 
 Every request, refusal, decision, served download and upload is an event in
 the organization's audit; deciding, serving and uploading are gated, so where
@@ -54,31 +60,73 @@ session (development only) is opened directly and is not held.
    (`session.open`). The backend reads the file out of the person's live
    session over the control channel, hashes it and checks it. Refusals, with
    the code as the reason: `TRANSFER_DIRECTORY_REFUSED`,
-   `TRANSFER_ARCHIVE_REFUSED`, `TRANSFER_TOO_LARGE` (over 20 MiB),
-   `TRANSFER_LIMIT_REACHED` (20 requests or 50 MiB a person in 24 hours),
-   `TRANSFER_REPEATED` (the same content, by its SHA-256, already served to
-   or asked for by the person), `TRANSFER_FILE_NOT_FOUND`,
-   `TRANSFER_REQUEST_DENIED`. Noted: `file_transfer.download_requested`, or
-   `file_transfer.refused` with the code.
+   `TRANSFER_ARCHIVE_REFUSED`, `TRANSFER_TOO_LARGE` and
+   `TRANSFER_LIMIT_REACHED` (the [limits](#limits)), `TRANSFER_REPEATED` (a
+   request of the person's for the same content, by its SHA-256, is still
+   pending), `TRANSFER_FILE_NOT_FOUND`, `TRANSFER_REQUEST_DENIED`. Noted:
+   `file_transfer.download_requested` (with `already_downloaded`), or
+   `file_transfer.refused` with the code. Content served before is asked
+   for again like any other: a new request, a new approval.
 2. **Review.** A holder of `transfer.review` (seeded to the organization's
    administrators) sees the pending requests in the Inbox (the portal's
    `downloads-awaiting-review` source and the MCP `inbox` tool's `download`
    items), and approves or declines with a note (`POST
-   .../downloads/{download_id}/decision`, MCP `ide_download_decide`). Nobody
-   decides their own (`TRANSFER_SELF_REVIEW`); a decided request is
-   `TRANSFER_NOT_PENDING`. Gated: `file_transfer.download_approved`,
+   .../downloads/{download_id}/decision`, MCP `ide_download_decide`). Each
+   request shows `already_downloaded`: how many times the person was served
+   the same content. For a text file the reviewer can read its beginning
+   first (see [the preview](#the-reviewers-preview)). Nobody decides their
+   own (`TRANSFER_SELF_REVIEW`); a decided request is `TRANSFER_NOT_PENDING`.
+   Gated: `file_transfer.download_approved`,
    `file_transfer.download_declined`.
 3. **Fetch once.** "Fetch Approved Downloads" in the IDE, or `GET
-   .../downloads/{download_id}/content` by the person who asked, within a day
-   of the approval. The backend reads the file again, serves it only if its
+   .../downloads/{download_id}/content` by the person who asked, while the
+   approval holds. The backend reads the file again, serves it only if its
    hash is the one approved (`TRANSFER_CONTENT_CHANGED` otherwise), and marks
    it served before the first byte leaves: a second fetch is
    `TRANSFER_ALREADY_SERVED`, a late one `TRANSFER_EXPIRED`. Gated:
    `file_transfer.downloaded`.
 
 The requests are kept on the organization (the metadata document
-`cf.studio.theia.transfers.v1`, written only by the IDE kit's gear) for 30
-days. The limits are constants of the kit for now.
+`cf.studio.theia.transfers.v1`, written only by the IDE kit's gear) for the
+limits' retention.
+
+## The reviewer's preview
+
+When a person asks for a text file (UTF-8, no NUL byte in its first 8 KiB),
+the backend keeps its first 256 KiB for the reviewer while the request is
+pending, in a second metadata document of the organization's
+(`cf.studio.theia.transfer_previews.v1`, written only by the IDE kit's gear),
+and drops it once the request is decided. A reviewer cannot read the
+person's session, so the beginning is taken when the request is made. The
+organization's pending previews hold at most 4 MiB together; past that a
+request is filed without one.
+
+A request's `preview` says `kept`, `binary` or `not_kept`. With `kept`, a
+reviewer (`transfer.review`, never of their own request) reads it, read-only:
+`GET .../downloads/{download_id}/preview` or MCP `ide_download_preview`.
+Reading it is gated (`file_transfer.previewed`, with how many bytes were
+shown): where the audit cannot keep the event, nothing is shown. A binary
+file has no preview; its reviewer sees its path, size, hash and reason.
+
+## Limits
+
+| Limit | Chart value (`backend.sessions.transfers`) | Default |
+|---|---|---|
+| The largest file | `maxFileBytes` | 20 MiB |
+| Requests a person in 24 hours, declined ones included | `dailyCount` | 20 |
+| Bytes a person in 24 hours, declined ones left out | `dailyBytes` | 50 MiB |
+| How long an approval holds | `approvalHours` | 24 |
+| How long requests are kept | `keepDays` | 30 |
+
+The chart's values are the installation's ceiling; they reach the IDE kit's
+gear as its `transfers` setting. An organization's administrator
+(`access.manage`) may tighten any of them for the organization, never loosen
+one: `PUT /studio-theia/v1/transfer-limits {organization_id?, narrowing}`
+or MCP `ide_transfer_limits_set`; a value above the ceiling is refused
+(`400 ABOVE_CEILING`), a null narrowing drops it. Gated:
+`transfer_limits.updated`. `GET /studio-theia/v1/transfer-limits` (MCP
+`ide_transfer_limits`, `session.open`) answers the ceiling, the narrowing and
+what applies.
 
 ## Audit actions
 
@@ -88,12 +136,15 @@ days. The limits are constants of the kit for now.
 | `studio-session` | `file_transfer.refused` | noted |
 | `studio-theia` | `file_transfer.download_requested` | noted |
 | `studio-theia` | `file_transfer.download_approved`, `file_transfer.download_declined` | gated |
+| `studio-theia` | `file_transfer.previewed` | gated |
 | `studio-theia` | `file_transfer.downloaded` | gated |
+| `studio-theia` | `transfer_limits.updated` | gated |
 | `studio-theia` | `file_transfer.refused` | noted |
 
 The audit kit's `repeated_downloads` rule matches `*.downloaded` and
-`*.download_requested`; `file_transfer.refused` and `file_transfer.uploaded`
-are for the alert rules to take up.
+`*.download_requested`, so a person asking for the same content again keeps
+counting there; `file_transfer.refused` and `file_transfer.uploaded` are for
+the alert rules to take up.
 
 ## Not closed
 
@@ -111,5 +162,8 @@ are for the alert rules to take up.
 - **VS Code sessions.** openvscode-server serves workspace files to the
   browser through paths its page needs for everything else, so its runtime
   registers no transfer paths. Use Theia where transfers are reviewed.
-- **Approver's view.** A reviewer sees the path, size, hash and reason, not
-  the content.
+- **Binary files under review.** A reviewer reads the beginning of a text
+  file, but of a binary file only its path, size, hash and reason.
+- **The preview through MCP.** A reviewer's MCP client receives the text it
+  reads, like any MCP read; the read is in the audit, but where the text
+  goes from the client is outside Studio.

@@ -33,6 +33,11 @@ pub struct StudioTheiaConfig {
     /// Request timeout (seconds) for a single control call.
     #[serde(default = "default_request_timeout_secs")]
     pub request_timeout_secs: u64,
+
+    /// The installation's ceiling of reviewed downloads out of a session
+    /// (#1305); an organization may only tighten it.
+    #[serde(default)]
+    pub transfers: crate::transfer_limits::TransferLimits,
 }
 
 impl Default for StudioTheiaConfig {
@@ -43,6 +48,7 @@ impl Default for StudioTheiaConfig {
             s2s_token_env: default_s2s_token_env(),
             control_port: default_control_port(),
             request_timeout_secs: default_request_timeout_secs(),
+            transfers: crate::transfer_limits::TransferLimits::default(),
         }
     }
 }

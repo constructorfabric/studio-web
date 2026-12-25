@@ -9,22 +9,26 @@
 //!    `session.open`): the backend reads the file out of the person's live
 //!    session over the control channel (`readFile`, a token only the backend
 //!    holds), hashes it and checks it itself: no directory, no archive (by
-//!    name and by content), not too large, not a file this person already
-//!    has or asked for, within the person's daily count and volume;
+//!    name and by content), not too large, not the same content as a request
+//!    of theirs still pending, within the person's daily count and volume
+//!    (the limits: [`crate::transfer_limits`]);
 //! 2. a reviewer of the organization (`transfer.review`), never the person
 //!    who asked, approves or declines it
-//!    (`POST .../downloads/{download_id}/decision`); open requests are in the
+//!    (`POST .../downloads/{download_id}/decision`), seeing how many times
+//!    the person already downloaded the same content and, for a text file,
+//!    its beginning ([`crate::transfer_previews`]); open requests are in the
 //!    reviewer's Inbox (the MCP `inbox` tool's `download` items);
 //! 3. the person fetches it once (`GET .../downloads/{download_id}/content`)
-//!    within a day of the approval: the backend reads the file again, serves
+//!    while the approval holds: the backend reads the file again, serves
 //!    it only if its hash is still the one approved, and marks it served
 //!    before the first byte leaves, so a second fetch is refused.
 //!
 //! Every request, refusal, decision and served download is in the
 //! organization's audit; serving and deciding are gated, so where the audit
 //! is guaranteed neither happens unrecorded. The requests are kept on the
-//! organization as one document only this gear writes (`KitRecords`); entries
-//! older than [`KEEP_DAYS`] are dropped.
+//! organization as one document only this gear writes (`KitRecords`), with
+//! the organization's narrowing of the limits; entries older than the
+//! limits' retention are dropped.
 
 use std::sync::Arc;
 
@@ -49,8 +53,9 @@ use studio_kit_ports::records::{KitRecords, RecordConflict};
 
 use crate::sdk::SessionTarget;
 use crate::service::TheiaService;
+use crate::transfer_limits::{Narrowing, TransferLimits};
 
-const GEAR: &str = "studio-theia";
+pub(crate) const GEAR: &str = "studio-theia";
 
 /// The metadata type the requests are kept under, on the organization.
 pub const TRANSFERS_METADATA_TYPE: &str =
@@ -109,7 +114,7 @@ inventory::submit! {
         action: DOWNLOAD_REQUESTED,
         gate: studio_kit_ports::audit::Gate::Noted,
         routes: &[ROUTE_REQUEST],
-        detail: &["download_id", "project_id", "bytes", "sha256"],
+        detail: &["download_id", "project_id", "bytes", "sha256", "already_downloaded"],
         summary: "A person asked to download a file out of their IDE session; a reviewer decides.",
     }
 }
@@ -119,7 +124,7 @@ inventory::submit! {
         action: DOWNLOAD_APPROVED,
         gate: studio_kit_ports::audit::Gate::Gated,
         routes: &[ROUTE_DECIDE],
-        detail: &["download_id", "project_id", "requested_by", "bytes", "sha256"],
+        detail: &["download_id", "project_id", "requested_by", "bytes", "sha256", "already_downloaded"],
         summary: "A reviewer approved a download out of an IDE session.",
     }
 }
@@ -129,7 +134,7 @@ inventory::submit! {
         action: DOWNLOAD_DECLINED,
         gate: studio_kit_ports::audit::Gate::Gated,
         routes: &[ROUTE_DECIDE],
-        detail: &["download_id", "project_id", "requested_by", "bytes", "sha256"],
+        detail: &["download_id", "project_id", "requested_by", "bytes", "sha256", "already_downloaded"],
         summary: "A reviewer declined a download out of an IDE session.",
     }
 }
@@ -156,16 +161,6 @@ inventory::submit! {
 
 /* ── Limits and codes ── */
 
-/// The largest file a download carries.
-pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
-/// Downloads one person may ask for in 24 hours, declined ones included.
-pub const DAILY_COUNT: usize = 20;
-/// Bytes one person may ask for in 24 hours, declined ones left out.
-pub const DAILY_BYTES: u64 = 50 * 1024 * 1024;
-/// How long an approval may be fetched.
-const APPROVAL_VALID_SECS: i64 = 24 * 3600;
-/// How long a request is kept on the organization.
-pub const KEEP_DAYS: i64 = 30;
 const DAY_SECS: i64 = 24 * 3600;
 /// How many times a write that raced another is redone.
 const WRITE_ATTEMPTS: usize = 4;
@@ -174,12 +169,11 @@ const WRITE_ATTEMPTS: usize = 4;
 pub const TRANSFER_DIRECTORY_REFUSED: &str = "TRANSFER_DIRECTORY_REFUSED";
 /// An archive (zip, tar, a git bundle, ...), by its name or its content.
 pub const TRANSFER_ARCHIVE_REFUSED: &str = "TRANSFER_ARCHIVE_REFUSED";
-/// Larger than [`MAX_FILE_BYTES`].
+/// Larger than the limits' largest file.
 pub const TRANSFER_TOO_LARGE: &str = "TRANSFER_TOO_LARGE";
 /// Over the person's daily count or volume.
 pub const TRANSFER_LIMIT_REACHED: &str = "TRANSFER_LIMIT_REACHED";
-/// The same content was already served to, or is already asked for by, the
-/// person.
+/// A request of the person's for the same content is still pending.
 pub const TRANSFER_REPEATED: &str = "TRANSFER_REPEATED";
 /// No such file in the workspace, or a path that leaves it.
 pub const TRANSFER_FILE_NOT_FOUND: &str = "TRANSFER_FILE_NOT_FOUND";
@@ -193,7 +187,7 @@ pub const TRANSFER_SELF_REVIEW: &str = "TRANSFER_SELF_REVIEW";
 pub const TRANSFER_NOT_PENDING: &str = "TRANSFER_NOT_PENDING";
 /// Not approved (pending or declined).
 pub const TRANSFER_NOT_APPROVED: &str = "TRANSFER_NOT_APPROVED";
-/// Approved more than a day ago and never fetched.
+/// Approved longer ago than the limits' approval holds, and never fetched.
 pub const TRANSFER_EXPIRED: &str = "TRANSFER_EXPIRED";
 /// Served already: an approved download is served once.
 pub const TRANSFER_ALREADY_SERVED: &str = "TRANSFER_ALREADY_SERVED";
@@ -293,48 +287,98 @@ pub struct DownloadRecord {
     pub note: Option<String>,
     #[serde(default)]
     pub served_at: Option<i64>,
+    /// Whether the reviewer can read its beginning.
+    #[serde(default)]
+    pub preview: PreviewState,
+}
+
+/// Whether a request's beginning is kept for its reviewer
+/// ([`crate::transfer_previews`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewState {
+    /// A text file: its beginning is kept while the request is pending.
+    Kept,
+    /// Not a text file: the reviewer sees its path, size, hash and reason.
+    #[default]
+    Binary,
+    /// A text file whose beginning could not be kept (the organization's
+    /// pending previews are full, or the write failed).
+    NotKept,
+}
+
+impl PreviewState {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Kept => "kept",
+            Self::Binary => "binary",
+            Self::NotKept => "not_kept",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-struct Ledger {
+pub(crate) struct Ledger {
     #[serde(default)]
-    downloads: Vec<DownloadRecord>,
+    pub(crate) downloads: Vec<DownloadRecord>,
+    /// The organization's narrowing of the installation's limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) narrowing: Option<Narrowing>,
 }
 
 impl Ledger {
-    /// Drop what is older than [`KEEP_DAYS`] and no longer waits on anyone.
-    fn prune(&mut self, now: i64) {
-        let horizon = now - KEEP_DAYS * DAY_SECS;
+    /// Drop what is older than `keep_secs` and no longer waits on anyone.
+    fn prune(&mut self, now: i64, keep_secs: i64) {
+        let horizon = now.saturating_sub(keep_secs);
         self.downloads
             .retain(|d| d.requested_at >= horizon || d.state == DownloadState::Pending);
     }
 
+    /// The limits that apply to the organization under `ceiling`.
+    pub(crate) fn limits(&self, ceiling: TransferLimits) -> TransferLimits {
+        ceiling.narrowed(self.narrowing.as_ref())
+    }
+
+    /// How many times `person` was served content `sha256`.
+    fn served(&self, person: Uuid, sha256: &str) -> usize {
+        self.downloads
+            .iter()
+            .filter(|d| {
+                d.requested_by == person && d.sha256 == sha256 && d.state == DownloadState::Served
+            })
+            .count()
+    }
+
     /// Why `person` may not ask for `bytes` of content `sha256` now, or
-    /// `None`: a repeat, then the daily count, then the daily volume.
+    /// `None`: a pending request for the same content, then the daily count,
+    /// then the daily volume. Content served before may be asked for again:
+    /// it needs a new approval, and the reviewer sees how many times it was
+    /// served.
     fn refusal_for(
         &self,
         person: Uuid,
         sha256: &str,
         bytes: u64,
         now: i64,
+        limits: TransferLimits,
     ) -> Option<&'static str> {
         let mine = || {
             self.downloads
                 .iter()
                 .filter(move |d| d.requested_by == person)
         };
-        if mine().any(|d| d.sha256 == sha256 && d.state != DownloadState::Declined) {
+        if mine().any(|d| d.sha256 == sha256 && d.state == DownloadState::Pending) {
             return Some(TRANSFER_REPEATED);
         }
         let today = || mine().filter(move |d| d.requested_at > now - DAY_SECS);
-        if today().count() >= DAILY_COUNT {
+        if today().count() as u64 >= limits.daily_count {
             return Some(TRANSFER_LIMIT_REACHED);
         }
         let volume: u64 = today()
             .filter(|d| d.state != DownloadState::Declined)
             .map(|d| d.bytes)
             .sum();
-        if volume.saturating_add(bytes) > DAILY_BYTES {
+        if volume.saturating_add(bytes) > limits.daily_bytes {
             return Some(TRANSFER_LIMIT_REACHED);
         }
         None
@@ -358,7 +402,7 @@ fn rfc3339(secs: i64) -> Option<String> {
 #[resource_error(gts_id!("cf.studio.theia.transfer.v1~"))]
 pub struct TransferError;
 
-struct License;
+pub(crate) struct License;
 impl AsRef<str> for License {
     fn as_ref(&self) -> &'static str {
         CORE_GLOBAL_BASE_LICENSE_FEATURE
@@ -374,6 +418,8 @@ pub struct TransferRoutes {
     pub audit: Audit,
     /// The bridge; `None` while it is switched off.
     pub service: Option<Arc<TheiaService>>,
+    /// The installation's limits ([`crate::transfer_limits`]).
+    pub ceiling: TransferLimits,
 }
 
 /// Ask to download one file out of the project's live IDE session.
@@ -420,6 +466,11 @@ pub struct DownloadDto {
     pub served_at: Option<String>,
     /// Until when an approved download may be fetched.
     pub expires_at: Option<String>,
+    /// How many times the person was already served the same content.
+    pub already_downloaded: u32,
+    /// `kept` (a text file: its reviewer can read its beginning), `binary`
+    /// or `not_kept`.
+    pub preview: String,
 }
 
 /// Download requests.
@@ -429,7 +480,12 @@ pub struct DownloadListDto {
     pub items: Vec<DownloadDto>,
 }
 
-fn dto(org: Uuid, d: &DownloadRecord) -> DownloadDto {
+pub(crate) fn dto(
+    org: Uuid,
+    d: &DownloadRecord,
+    ledger: &Ledger,
+    limits: TransferLimits,
+) -> DownloadDto {
     DownloadDto {
         id: d.id,
         organization_id: org,
@@ -446,9 +502,14 @@ fn dto(org: Uuid, d: &DownloadRecord) -> DownloadDto {
         note: d.note.clone(),
         served_at: d.served_at.and_then(rfc3339),
         expires_at: match d.state {
-            DownloadState::Approved => d.decided_at.and_then(|t| rfc3339(t + APPROVAL_VALID_SECS)),
+            DownloadState::Approved => d
+                .decided_at
+                .and_then(|t| rfc3339(t.saturating_add(limits.approval_secs()))),
             _ => None,
         },
+        already_downloaded: u32::try_from(ledger.served(d.requested_by, &d.sha256))
+            .unwrap_or(u32::MAX),
+        preview: d.preview.as_str().to_owned(),
     }
 }
 
@@ -461,34 +522,34 @@ struct ListQuery {
 
 /// `?organization_id=`.
 #[derive(Debug, Deserialize)]
-struct OrganizationQuery {
-    organization_id: Option<Uuid>,
+pub(crate) struct OrganizationQuery {
+    pub(crate) organization_id: Option<Uuid>,
 }
 
-fn unavailable(e: impl std::fmt::Display) -> CanonicalError {
+pub(crate) fn unavailable(e: impl std::fmt::Display) -> CanonicalError {
     CanonicalError::service_unavailable()
         .with_detail(e.to_string())
         .create()
 }
 
-fn records(hub: &ClientHub) -> ApiResult<Arc<dyn KitRecords>> {
+pub(crate) fn records(hub: &ClientHub) -> ApiResult<Arc<dyn KitRecords>> {
     hub.get::<dyn KitRecords>()
         .map_err(|_| unavailable("the kits' records are not available"))
 }
 
-fn denied(code: &'static str) -> CanonicalError {
+pub(crate) fn denied(code: &'static str) -> CanonicalError {
     TransferError::permission_denied()
         .with_reason(code)
         .create()
 }
 
-fn precondition(subject: String, why: &str, code: &'static str) -> CanonicalError {
+pub(crate) fn precondition(subject: String, why: &str, code: &'static str) -> CanonicalError {
     TransferError::failed_precondition()
         .with_precondition_violation(subject, why.to_owned(), code)
         .create()
 }
 
-fn not_reached(e: NotReached, what: Uuid) -> CanonicalError {
+pub(crate) fn not_reached(e: NotReached, what: Uuid) -> CanonicalError {
     match e {
         NotReached::Refused(_) => TransferError::not_found("Not found")
             .with_resource(what.to_string())
@@ -497,7 +558,7 @@ fn not_reached(e: NotReached, what: Uuid) -> CanonicalError {
     }
 }
 
-async fn may(
+pub(crate) async fn may(
     routes: &TransferRoutes,
     ctx: &SecurityContext,
     org: Uuid,
@@ -516,7 +577,10 @@ async fn may(
     })
 }
 
-async fn load(records: &dyn KitRecords, at: &Reached) -> ApiResult<(Ledger, Option<i64>)> {
+pub(crate) async fn load(
+    records: &dyn KitRecords,
+    at: &Reached,
+) -> ApiResult<(Ledger, Option<i64>)> {
     let row = records
         .load(GEAR, at, at.tenant(), TRANSFERS_METADATA_TYPE)
         .await
@@ -533,15 +597,17 @@ async fn load(records: &dyn KitRecords, at: &Reached) -> ApiResult<(Ledger, Opti
 /// Change the organization's ledger with `change`, redone when another
 /// write raced it. `change` answers what to give back, or a refusal that
 /// leaves the ledger as it was.
-async fn update<T>(
+pub(crate) async fn update<T>(
     records: &dyn KitRecords,
     at: &Reached,
+    ceiling: TransferLimits,
     mut change: impl FnMut(&mut Ledger) -> ApiResult<T>,
 ) -> ApiResult<T> {
     for _ in 0..WRITE_ATTEMPTS {
         let (mut ledger, version) = load(records, at).await?;
         let answer = change(&mut ledger)?;
-        ledger.prune(now_secs());
+        let keep = ledger.limits(ceiling).keep_secs();
+        ledger.prune(now_secs(), keep);
         let value = serde_json::to_value(&ledger).map_err(unavailable)?;
         match records
             .save(
@@ -587,6 +653,7 @@ async fn read_file(
     ctx: &SecurityContext,
     project: Uuid,
     path: &str,
+    max_bytes: u64,
 ) -> Result<Vec<u8>, ReadRefusal> {
     let Some(service) = &routes.service else {
         return Err(ReadRefusal::Unavailable(
@@ -600,7 +667,7 @@ async fn read_file(
                 workspace_id: project,
             },
             "readFile",
-            &json!({ "path": path, "maxBytes": MAX_FILE_BYTES }),
+            &json!({ "path": path, "maxBytes": max_bytes }),
         )
         .await
         .map_err(ReadRefusal::Session)?;
@@ -611,7 +678,7 @@ async fn read_file(
                 .map_err(|e| {
                     ReadRefusal::Unavailable(format!("the session's answer is not base64: {e}"))
                 })?;
-            if bytes.len() as u64 > MAX_FILE_BYTES {
+            if bytes.len() as u64 > max_bytes {
                 return Err(ReadRefusal::Code(TRANSFER_TOO_LARGE, bytes.len() as u64));
             }
             Ok(bytes)
@@ -674,9 +741,9 @@ async fn refused(
     let why: String = match code {
         TRANSFER_DIRECTORY_REFUSED => "a directory leaves a session only as an archive, and archives do not leave it: ask for its files one by one".to_owned(),
         TRANSFER_ARCHIVE_REFUSED => "archives (zip, tar, a git bundle and the like) do not leave a session".to_owned(),
-        TRANSFER_TOO_LARGE => format!("a download carries at most {MAX_FILE_BYTES} bytes"),
-        TRANSFER_LIMIT_REACHED => format!("at most {DAILY_COUNT} downloads and {DAILY_BYTES} bytes a person in 24 hours"),
-        TRANSFER_REPEATED => "this content was already downloaded, or is already asked for, by you".to_owned(),
+        TRANSFER_TOO_LARGE => "the file is larger than the organization's downloads may be".to_owned(),
+        TRANSFER_LIMIT_REACHED => "over the organization's downloads per person in 24 hours".to_owned(),
+        TRANSFER_REPEATED => "a request of yours for this content is still waiting for a reviewer".to_owned(),
         TRANSFER_FILE_NOT_FOUND => "no such file in the session's workspace".to_owned(),
         TRANSFER_CONTENT_CHANGED => "the file changed since it was approved: ask again".to_owned(),
         _ => code.to_owned(),
@@ -711,7 +778,11 @@ async fn request_download(
         return Err(denied(TRANSFER_REQUEST_DENIED));
     }
     let person = ctx.subject_id();
-    let bytes = match read_file(&routes, &ctx, body.project_id, &path).await {
+    let records = records(&routes.hub)?;
+    let (ledger, _) = load(records.as_ref(), &at).await?;
+    let limits = ledger.limits(routes.ceiling);
+    let bytes = match read_file(&routes, &ctx, body.project_id, &path, limits.max_file_bytes).await
+    {
         Ok(bytes) => bytes,
         Err(ReadRefusal::Code(code, size)) => {
             return Err(
@@ -736,10 +807,22 @@ async fn request_download(
         .await);
     }
     let sha256 = sha256_hex(&bytes);
+    // Refused before its preview is kept, where the ledger already says so;
+    // the write below says it again against the ledger as it then is.
+    if let Some(code) = ledger.refusal_for(person, &sha256, size, now_secs(), limits) {
+        return Err(refused(&routes, &ctx, org, body.project_id, &path, None, code, size).await);
+    }
+    let id = Uuid::new_v4();
+    let decided: Vec<Uuid> = ledger
+        .downloads
+        .iter()
+        .filter(|d| d.state != DownloadState::Pending)
+        .map(|d| d.id)
+        .collect();
+    let preview = crate::transfer_previews::keep(records.as_ref(), &at, id, &bytes, &decided).await;
     drop(bytes);
-    let records = records(&routes.hub)?;
     let record = DownloadRecord {
-        id: Uuid::new_v4(),
+        id,
         project_id: body.project_id,
         path: path.clone(),
         bytes: size,
@@ -757,18 +840,27 @@ async fn request_download(
         decided_at: None,
         note: None,
         served_at: None,
+        preview,
     };
-    let outcome = update(records.as_ref(), &at, |ledger| {
-        if let Some(code) = ledger.refusal_for(person, &sha256, size, now_secs()) {
+    let ceiling = routes.ceiling;
+    let outcome = update(records.as_ref(), &at, ceiling, |ledger| {
+        let limits = ledger.limits(ceiling);
+        if let Some(code) = ledger.refusal_for(person, &sha256, size, now_secs(), limits) {
             return Ok(Err(code));
         }
         ledger.downloads.push(record.clone());
-        Ok(Ok(()))
+        Ok(Ok(dto(org, &record, ledger, limits)))
     })
     .await?;
-    if let Err(code) = outcome {
-        return Err(refused(&routes, &ctx, org, body.project_id, &path, None, code, size).await);
-    }
+    let answer = match outcome {
+        Ok(answer) => answer,
+        Err(code) => {
+            crate::transfer_previews::forget(records.as_ref(), &at, id).await;
+            return Err(
+                refused(&routes, &ctx, org, body.project_id, &path, None, code, size).await,
+            );
+        }
+    };
     let event = AuditEvent::new(&ctx, org, GEAR, DOWNLOAD_REQUESTED)
         .on(path)
         .with(json!({
@@ -776,9 +868,10 @@ async fn request_download(
             "project_id": record.project_id,
             "bytes": size,
             "sha256": sha256,
+            "already_downloaded": answer.already_downloaded,
         }));
     routes.audit.note(&ctx, event).await;
-    Ok((StatusCode::ACCEPTED, Json(dto(org, &record))))
+    Ok((StatusCode::ACCEPTED, Json(answer)))
 }
 
 async fn list_downloads(
@@ -796,12 +889,13 @@ async fn list_downloads(
     let records = records(&routes.hub)?;
     let (ledger, _) = load(records.as_ref(), &at).await?;
     let me = ctx.subject_id();
+    let limits = ledger.limits(routes.ceiling);
     let mut items: Vec<DownloadDto> = ledger
         .downloads
         .iter()
         .filter(|d| reviewer || d.requested_by == me)
         .filter(|d| query.state.as_deref().is_none_or(|s| s == d.state.as_str()))
-        .map(|d| dto(at.tenant(), d))
+        .map(|d| dto(at.tenant(), d, &ledger, limits))
         .collect();
     items.reverse();
     Ok(Json(DownloadListDto { items }))
@@ -880,6 +974,7 @@ async fn decide_download(
         "requested_by": found.requested_by,
         "bytes": found.bytes,
         "sha256": found.sha256,
+        "already_downloaded": ledger.served(found.requested_by, &found.sha256),
     });
     let event = AuditEvent::new(&ctx, at.tenant(), GEAR, action)
         .on(found.path.clone())
@@ -892,7 +987,8 @@ async fn decide_download(
             .create()
     })?;
     let me = ctx.subject_id();
-    let decided = update(records.as_ref(), &at, |ledger| {
+    let ceiling = routes.ceiling;
+    let decided = update(records.as_ref(), &at, ceiling, |ledger| {
         let Some(d) = ledger.downloads.iter_mut().find(|d| d.id == download_id) else {
             return Err(TransferError::not_found("No such download")
                 .with_resource(download_id.to_string())
@@ -913,13 +1009,16 @@ async fn decide_download(
         d.decided_by = Some(me);
         d.decided_at = Some(now_secs());
         d.note = note.clone();
-        Ok(d.clone())
+        let d = d.clone();
+        Ok(dto(at.tenant(), &d, ledger, ledger.limits(ceiling)))
     })
     .await;
     match decided {
         Ok(d) => {
             attempt.done(detail).await;
-            Ok(Json(dto(at.tenant(), &d)))
+            // Decided: its preview is no longer anybody's to read.
+            crate::transfer_previews::forget(records.as_ref(), &at, download_id).await;
+            Ok(Json(d))
         }
         Err(e) => {
             attempt.failed(e.to_string()).await;
@@ -957,6 +1056,7 @@ async fn get_download_content(
         })?;
     let subject = format!("download:{download_id}");
     let now = now_secs();
+    let limits = ledger.limits(routes.ceiling);
     match found.state {
         DownloadState::Approved => {}
         DownloadState::Served => {
@@ -987,7 +1087,7 @@ async fn get_download_content(
     }
     if found
         .decided_at
-        .is_none_or(|t| now > t + APPROVAL_VALID_SECS)
+        .is_none_or(|t| now > t.saturating_add(limits.approval_secs()))
     {
         let _ = refused(
             &routes,
@@ -1002,11 +1102,19 @@ async fn get_download_content(
         .await;
         return Err(precondition(
             subject,
-            "the approval is more than a day old: ask again",
+            "the approval no longer holds: ask again",
             TRANSFER_EXPIRED,
         ));
     }
-    let bytes = match read_file(&routes, &ctx, found.project_id, &found.path).await {
+    let bytes = match read_file(
+        &routes,
+        &ctx,
+        found.project_id,
+        &found.path,
+        limits.max_file_bytes.max(found.bytes),
+    )
+    .await
+    {
         Ok(bytes) => bytes,
         Err(ReadRefusal::Code(code, size)) => {
             return Err(refused(
@@ -1056,7 +1164,7 @@ async fn get_download_content(
     })?;
     // Served once: marked before the first byte leaves, so a second fetch,
     // or one racing this, finds it served.
-    let marked = update(records.as_ref(), &at, |ledger| {
+    let marked = update(records.as_ref(), &at, routes.ceiling, |ledger| {
         let Some(d) = ledger.downloads.iter_mut().find(|d| d.id == download_id) else {
             return Err(TransferError::not_found("No such download")
                 .with_resource(download_id.to_string())
@@ -1152,7 +1260,17 @@ async fn inbox_downloads(
             id: d.id.to_string(),
             title: format!("Review a download out of an IDE session: {}", d.path),
             project_id: d.project_id.to_string(),
-            detail: format!("{} bytes, sha256 {}", d.bytes, d.sha256),
+            detail: format!(
+                "{} bytes, sha256 {}, already downloaded {} times{}",
+                d.bytes,
+                d.sha256,
+                ledger.served(d.requested_by, &d.sha256),
+                if d.preview == PreviewState::Kept {
+                    ", its beginning can be read"
+                } else {
+                    ""
+                }
+            ),
             overdue: false,
         })
         .collect();
@@ -1175,9 +1293,11 @@ pub fn register_routes(
              files a request an organization's reviewer (`transfer.review`) approves or \
              declines (#1305). Refused, with the code as the reason: 403 \
              `TRANSFER_DIRECTORY_REFUSED`, `TRANSFER_ARCHIVE_REFUSED` (by name or content), \
-             `TRANSFER_TOO_LARGE` (over 20 MiB), `TRANSFER_LIMIT_REACHED` (20 downloads or \
-             50 MiB a person in 24 hours), `TRANSFER_REPEATED` (the same content already \
-             served to or asked for by the caller), `TRANSFER_REQUEST_DENIED` (no \
+             `TRANSFER_TOO_LARGE` and `TRANSFER_LIMIT_REACHED` (the organization's limits, \
+             `GET /studio-theia/v1/transfer-limits`: the largest file, the requests and bytes \
+             a person in 24 hours), `TRANSFER_REPEATED` (a request of the caller's for the \
+             same content is still pending; content served before may be asked for again, \
+             and the reviewer sees `already_downloaded`), `TRANSFER_REQUEST_DENIED` (no \
              `session.open`); 404 `TRANSFER_FILE_NOT_FOUND`. Each request and refusal is in \
              the organization's audit.",
         )
@@ -1230,7 +1350,7 @@ pub fn register_routes(
              request; nobody decides their own (403 `TRANSFER_SELF_REVIEW`). 403 \
              `TRANSFER_REVIEW_DENIED` without the privilege; 400 precondition \
              `TRANSFER_NOT_PENDING` once decided. Gated in the organization's audit. An \
-             approval may be fetched once, within a day.",
+             approval may be fetched once, while it holds (the limits' `approval_hours`).",
         )
         .tag("StudioTheia")
         .authenticated()
@@ -1259,7 +1379,7 @@ pub fn register_routes(
              serves it, `Content-Disposition: attachment`, only if it is still the content \
              approved. Served once: a second fetch is 400 precondition \
              `TRANSFER_ALREADY_SERVED`. Also `TRANSFER_NOT_APPROVED`, `TRANSFER_EXPIRED` (an \
-             approval older than a day), `TRANSFER_CONTENT_CHANGED`. Gated in the \
+             approval older than the limits' `approval_hours`), `TRANSFER_CONTENT_CHANGED`. Gated in the \
              organization's audit.",
         )
         .tag("StudioTheia")
@@ -1349,7 +1469,13 @@ fn inbox_items(list: &Value, me: &[String], organization_id: &str) -> Vec<Value>
                 "source": "download",
                 "key": format!("download:{}", text(d, "id")),
                 "title": format!("Review a download out of an IDE session: {}", text(d, "path")),
-                "detail": format!("{} bytes, sha256 {}", d["bytes"], text(d, "sha256")),
+                "detail": format!(
+                    "{} bytes, sha256 {}, already downloaded {} times, preview {}",
+                    d["bytes"],
+                    text(d, "sha256"),
+                    d["already_downloaded"].as_u64().unwrap_or(0),
+                    text(d, "preview")
+                ),
                 "at": d["requested_at"],
                 "act": {
                     "tool": "ide_download_decide",
@@ -1404,27 +1530,38 @@ mod tests {
             decided_at: None,
             note: None,
             served_at: None,
+            preview: PreviewState::Binary,
         }
     }
 
     #[test]
-    fn a_repeat_and_the_daily_limits_are_refused() {
+    fn only_a_pending_repeat_and_the_daily_limits_are_refused() {
+        let limits = TransferLimits::default();
         let me = Uuid::new_v4();
         let now = 1_000_000;
         let mut ledger = Ledger::default();
         ledger
             .downloads
             .push(record(me, "h1", 10, now - 10, DownloadState::Served));
+        // Served before: asked again, for a new approval, and counted.
+        assert_eq!(ledger.refusal_for(me, "h1", 10, now, limits), None);
+        assert_eq!(ledger.served(me, "h1"), 1);
+        ledger
+            .downloads
+            .push(record(me, "h1", 10, now - 5, DownloadState::Pending));
         assert_eq!(
-            ledger.refusal_for(me, "h1", 10, now),
+            ledger.refusal_for(me, "h1", 10, now, limits),
             Some(TRANSFER_REPEATED)
         );
-        assert_eq!(ledger.refusal_for(Uuid::new_v4(), "h1", 10, now), None);
         assert_eq!(
-            ledger.refusal_for(me, "h2", DAILY_BYTES, now),
+            ledger.refusal_for(Uuid::new_v4(), "h1", 10, now, limits),
+            None
+        );
+        assert_eq!(
+            ledger.refusal_for(me, "h2", limits.daily_bytes, now, limits),
             Some(TRANSFER_LIMIT_REACHED)
         );
-        for i in 0..DAILY_COUNT {
+        for i in 0..limits.daily_count {
             ledger.downloads.push(record(
                 me,
                 &format!("d{i}"),
@@ -1434,14 +1571,27 @@ mod tests {
             ));
         }
         assert_eq!(
-            ledger.refusal_for(me, "h3", 1, now),
+            ledger.refusal_for(me, "h3", 1, now, limits),
             Some(TRANSFER_LIMIT_REACHED)
         );
-        // A day later the count starts again; the served content stays refused.
-        assert_eq!(ledger.refusal_for(me, "h3", 1, now + DAY_SECS), None);
+        // A day later the count starts again; the pending one stays refused.
         assert_eq!(
-            ledger.refusal_for(me, "h1", 1, now + DAY_SECS),
+            ledger.refusal_for(me, "h3", 1, now + DAY_SECS, limits),
+            None
+        );
+        assert_eq!(
+            ledger.refusal_for(me, "h1", 1, now + DAY_SECS, limits),
             Some(TRANSFER_REPEATED)
+        );
+        // An organization's narrowing applies.
+        ledger.narrowing = Some(Narrowing {
+            daily_bytes: Some(5),
+            ..Narrowing::default()
+        });
+        let narrowed = ledger.limits(limits);
+        assert_eq!(
+            ledger.refusal_for(me, "h4", 6, now + DAY_SECS, narrowed),
+            Some(TRANSFER_LIMIT_REACHED)
         );
     }
 

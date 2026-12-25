@@ -168,14 +168,27 @@ impl RestApiCapability for StudioTheiaGear {
             hub: ctx.client_hub(),
             answered: Default::default(),
         };
+        // The installation's ceiling of reviewed downloads (#1305).
+        let ceiling = ctx
+            .config_or_default::<StudioTheiaConfig>()
+            .map(|c| c.transfers)
+            .unwrap_or_else(|e| {
+                warn!(error = %e, "studio-theia: unreadable config; transfer limits at their defaults");
+                crate::transfer_limits::TransferLimits::default()
+            });
         let transfer_routes = crate::transfers::TransferRoutes {
             hub: ctx.client_hub(),
             authority: boundary_routes.authority.clone(),
             audit: studio_kit_ports::audit::Audit::new(ctx.client_hub()),
             service: service.clone(),
+            ceiling,
         };
         let router = rest::register_routes(router, openapi, &path, service, client, agent_guard);
         let router = crate::boundary::register_routes(router, openapi, boundary_routes);
+        let router =
+            crate::transfer_limits::register_routes(router, openapi, transfer_routes.clone());
+        let router =
+            crate::transfer_previews::register_routes(router, openapi, transfer_routes.clone());
         Ok(studio_kit_ports::gate::gate_api(
             crate::transfers::register_routes(router, openapi, transfer_routes),
         ))

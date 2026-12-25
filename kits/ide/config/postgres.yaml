@@ -27,3 +27,13 @@ types:
       - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
     x-gts-traits:
       inheritance_policy: "override_only"
+  - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.theia.transfer_previews.v1~"
+    # The beginnings of text files waiting for a download's reviewer (#1305),
+    # dropped once decided. Written only by studio-theia.
+    "$schema": "http://json-schema.org/draft-07/schema#"
+    description: "The beginnings of pending downloads' text files, for their reviewers"
+    type: "object"
+    allOf:
+      - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+    x-gts-traits:
+      inheritance_policy: "override_only"

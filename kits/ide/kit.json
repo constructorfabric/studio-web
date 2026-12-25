@@ -18,7 +18,10 @@
         "ide_agent_wait",
         "ide_download_request",
         "ide_downloads",
-        "ide_download_decide"
+        "ide_download_decide",
+        "ide_download_preview",
+        "ide_transfer_limits",
+        "ide_transfer_limits_set"
       ]
     }
   ],

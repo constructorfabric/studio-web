@@ -84,11 +84,13 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "ide_download_request",
             description: "Ask to download one file out of your live IDE session on the project \
-                (#1305). Studio reads and checks it (no directory, no archive, at most 20 MiB, \
-                20 downloads and 50 MiB a person a day, never the same content twice) and files a \
-                request an organization's reviewer approves or declines. Once approved, you \
-                fetch it once, within a day, from the project's IDE page in Studio; the file \
-                never comes back through this tool.",
+                (#1305). Studio reads and checks it (no directory, no archive, within the \
+                organization's limits, see `ide_transfer_limits`; not while a request of yours \
+                for the same content is pending) and files a request an organization's reviewer \
+                approves or declines; content you downloaded before needs a new approval, and \
+                the reviewer sees how many times. Once approved, you fetch it once, while the \
+                approval holds, from the project's IDE page in Studio; the file never comes \
+                back through this tool.",
             input_schema: || {
                 object(
                     json!({
@@ -132,7 +134,9 @@ pub fn tools() -> Vec<Tool> {
             name: "ide_download_decide",
             description: "Approve or decline a pending download out of an IDE session, as the \
                 organization's reviewer (`transfer.review`); never your own. A decline says why \
-                (`note`).",
+                (`note`). `ide_downloads` shows `already_downloaded` (how many times the person \
+                had the same content) and, with `preview` `kept`, `ide_download_preview` reads \
+                a text file's beginning.",
             input_schema: || {
                 object(
                     json!({
@@ -150,6 +154,78 @@ pub fn tools() -> Vec<Tool> {
             run: Run::Post {
                 path: "/studio-theia/v1/transfers/downloads/{download_id}/decision",
                 query: &["organization_id"],
+            },
+        },
+        Tool {
+            name: "ide_download_preview",
+            description: "Read the beginning (at most 256 KiB) of a pending download's text \
+                file, to decide it, as the organization's reviewer (`transfer.review`); never \
+                your own request. Recorded in the organization's audit. A binary file has no \
+                preview: its path, size, hash and reason are all there is.",
+            input_schema: || {
+                object(
+                    json!({
+                        "download_id": { "type": "string" },
+                        "organization_id": { "type": "string",
+                            "description": "The organization; yours when absent." },
+                    }),
+                    &["download_id"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-theia/v1/transfers/downloads/{download_id}/preview"),
+        },
+        Tool {
+            name: "ide_transfer_limits",
+            description: "The limits of downloads out of the organization's IDE sessions: the \
+                installation's (the ceiling), what the organization's administrators tightened, \
+                and what applies (the largest file, requests and bytes a person in 24 hours, how \
+                many hours an approval holds, how many days requests are kept).",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string",
+                            "description": "The organization; yours when absent." },
+                    }),
+                    &[],
+                )
+            },
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-theia/v1/transfer-limits"),
+        },
+        Tool {
+            name: "ide_transfer_limits_set",
+            description: "Tighten the limits of downloads out of the organization's IDE \
+                sessions, as its administrator (`access.manage`). Each value at most the \
+                installation's; one left out keeps it. A null `narrowing` drops the tightening.",
+            input_schema: || {
+                let value = json!({ "type": "integer", "minimum": 0 });
+                object(
+                    json!({
+                        "organization_id": { "type": "string",
+                            "description": "The organization; yours when absent." },
+                        "narrowing": {
+                            "type": ["object", "null"],
+                            "properties": {
+                                "max_file_bytes": value,
+                                "daily_count": value,
+                                "daily_bytes": value,
+                                "approval_hours": value,
+                                "keep_days": value,
+                            },
+                            "additionalProperties": false,
+                        },
+                    }),
+                    &["narrowing"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-theia/v1/transfer-limits",
+                query: &[],
             },
         },
     ]

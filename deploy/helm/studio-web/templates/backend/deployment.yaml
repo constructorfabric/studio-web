@@ -504,6 +504,20 @@ spec:
             - name: STUDIO_IDE_BOUNDARY
               value: {{ $policy | quote }}
             {{- end }}
+            {{- with .Values.backend.sessions.transfers }}
+            # The ceiling of reviewed downloads out of a session (#1305).
+            {{- $limits := . }}
+            {{- range $key, $env := dict "maxFileBytes" "STUDIO_TRANSFER_MAX_FILE_BYTES" "dailyCount" "STUDIO_TRANSFER_DAILY_COUNT" "dailyBytes" "STUDIO_TRANSFER_DAILY_BYTES" "approvalHours" "STUDIO_TRANSFER_APPROVAL_HOURS" "keepDays" "STUDIO_TRANSFER_KEEP_DAYS" }}
+            {{- $value := index $limits $key }}
+            {{- if not (kindIs "invalid" $value) }}
+            {{- if or (and (kindIs "string" $value) (not (regexMatch "^[0-9]+$" $value))) (lt (int64 $value) 0) }}
+            {{- fail (printf "backend.sessions.transfers.%s: a whole number" $key) }}
+            {{- end }}
+            - name: {{ $env }}
+              value: {{ int64 $value | toString | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: STUDIO_PG_HOST
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.database.existingSecret }}, key: {{ .Values.backend.database.keys.host }} } }
             - name: STUDIO_PG_PORT

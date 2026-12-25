@@ -5645,6 +5645,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-theia/v1/transfer-limits",
+      "operation_id": "studio_theia.get_transfer_limits",
+      "tag": "StudioTheia",
+      "summary": "Read an organization's limits of downloads out of IDE sessions",
+      "authenticated": true,
+      "responses": [
+        "TransferLimitsDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-theia/v1/transfers/downloads",
       "operation_id": "studio_theia.list_downloads",
       "tag": "StudioTheia",
@@ -5666,6 +5683,24 @@
       "tag": "StudioTheia",
       "summary": "Fetch an approved download, once",
       "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-theia/v1/transfers/downloads/{download_id}/preview",
+      "operation_id": "studio_theia.get_download_preview",
+      "tag": "StudioTheia",
+      "summary": "Read the beginning of a pending download's text file, to decide it",
+      "authenticated": true,
+      "responses": [
+        "DownloadPreviewDto"
+      ],
       "errors": [
         "400",
         "401",
@@ -11619,6 +11654,25 @@
       "request": "UpdateBoundaryPolicyRequest",
       "responses": [
         "BoundaryPolicyDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-theia/v1/transfer-limits",
+      "operation_id": "studio_theia.update_transfer_limits",
+      "tag": "StudioTheia",
+      "summary": "Tighten an organization's limits of downloads out of IDE sessions",
+      "authenticated": true,
+      "request": "UpdateTransferLimitsRequest",
+      "responses": [
+        "TransferLimitsDto"
       ],
       "errors": [
         "400",
