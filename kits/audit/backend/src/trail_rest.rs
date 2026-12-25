@@ -1,4 +1,5 @@
-//! The routes that read the trail out (ADR-0092 D13, D14; #1310): an
+//! The routes that read the trail out (ADR-0092 D12, D13, D14; #1308,
+//! #1310): a reviewer's read of the events (one session's, one person's), an
 //! organization's exports to its SIEM, the pull a SIEM that polls reads, and
 //! the alerts its rules raise with the rules themselves.
 //!
@@ -162,6 +163,20 @@ inventory::submit! {
 
 /// `audit_export.pulled`: a read of the chain through the pull.
 pub const PULLED: &str = "audit_export.pulled";
+/// `audit.read`: a reviewer read the trail (ADR-0092 D12), with the filter
+/// used, never the results.
+pub const READ: &str = "audit.read";
+
+inventory::submit! {
+    AuditAction {
+        gear: crate::GEAR,
+        action: READ,
+        gate: Gate::Gated,
+        routes: &["GET /studio-audit/v1/events"],
+        detail: &["session", "person", "action", "from", "to", "offset", "limit", "count", "total"],
+        summary: "A reviewer read the organization's audit; the filter used, never the results.",
+    }
+}
 
 struct License;
 impl AsRef<str> for License {
@@ -633,6 +648,134 @@ async fn export_events(
     Ok(Json(AuditChainEventListDto { items, total }))
 }
 
+/* ── A reviewer's read ── */
+
+#[derive(Debug, Default, Deserialize)]
+pub struct EventsQuery {
+    #[serde(default)]
+    organization_id: Option<Uuid>,
+    /// One IDE session's events (`x-studio-session`).
+    #[serde(default)]
+    session: Option<String>,
+    /// One person's events.
+    #[serde(default)]
+    person: Option<String>,
+    /// One action's events (`file.read`).
+    #[serde(default)]
+    action: Option<String>,
+    /// From this moment on (RFC 3339).
+    #[serde(default)]
+    from: Option<String>,
+    /// Before this moment (RFC 3339).
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(flatten)]
+    page: PageQuery,
+}
+
+/// A filter value in a plain shape, at most `max` long, or a 400.
+fn plain(
+    field: &str,
+    value: Option<&str>,
+    max: usize,
+    ok: fn(char) -> bool,
+) -> Result<Option<String>, CanonicalError> {
+    let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    if value.len() > max || !value.chars().all(ok) {
+        return Err(StudioAuditError::invalid_argument()
+            .with_field_violation(field, format!("`{field}` is not a valid value"), "INVALID")
+            .create());
+    }
+    Ok(Some(value.to_owned()))
+}
+
+fn moment(field: &str, value: Option<&str>) -> Result<Option<OffsetDateTime>, CanonicalError> {
+    value
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(|v| {
+            OffsetDateTime::parse(v, &Rfc3339).map_err(|_| {
+                StudioAuditError::invalid_argument()
+                    .with_field_violation(
+                        field,
+                        format!("`{field}` is an RFC 3339 time"),
+                        "INVALID",
+                    )
+                    .create()
+            })
+        })
+        .transpose()
+}
+
+/// The filter a reviewer's query names, checked.
+fn filter_of(q: &EventsQuery) -> Result<crate::store::Filter, CanonicalError> {
+    Ok(crate::store::Filter {
+        session: plain("session", q.session.as_deref(), 64, |c| {
+            c.is_ascii_alphanumeric() || c == '-'
+        })?,
+        person: plain("person", q.person.as_deref(), 200, |c| {
+            !c.is_control() && c != '\''
+        })?,
+        action: plain("action", q.action.as_deref(), 128, |c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.')
+        })?,
+        from: moment("from", q.from.as_deref())?,
+        to: moment("to", q.to.as_deref())?,
+    })
+}
+
+async fn list_events(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(trail): Extension<Arc<Trail>>,
+    Query(q): Query<EventsQuery>,
+) -> ApiResult<JsonBody<AuditChainEventListDto>> {
+    let org = organization(&trail, &ctx, q.organization_id, READ_PRIVILEGE).await?;
+    let filter = filter_of(&q)?;
+    let (offset, limit) = (q.page.offset() as u64, q.page.limit() as u64);
+    let said = json!({
+        "session": filter.session,
+        "person": filter.person,
+        "action": filter.action,
+        "from": filter.from.map(rfc3339),
+        "to": filter.to.map(rfc3339),
+        "offset": offset,
+        "limit": limit,
+    });
+    // Every read of the audit is recorded before it is answered (D12).
+    let attempt = trail
+        .audit
+        .attempt(
+            &ctx,
+            AuditEvent::new(&ctx, org, crate::GEAR, READ).with(said),
+        )
+        .await
+        .map_err(|e| unavailable(e.detail()))?;
+    let (links, total) = match trail.store.find(org, &filter, offset, limit).await {
+        Ok(found) => found,
+        Err(e) => {
+            attempt.failed(format!("{e:#}")).await;
+            return Err(internal(format!("{e:#}")));
+        }
+    };
+    attempt
+        .done(json!({ "count": links.len(), "total": total }))
+        .await;
+    let items = links
+        .into_iter()
+        .map(|l| AuditChainEventDto {
+            seq: l.seq,
+            hash: l.hash,
+            record: l.record,
+        })
+        .collect();
+    Ok(Json(AuditChainEventListDto {
+        items,
+        total: u32::try_from(total).unwrap_or(u32::MAX),
+    }))
+}
+
 /* ── Alerts ── */
 
 #[derive(Debug, Default, Deserialize)]
@@ -1042,6 +1185,43 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, trail: Arc
         .error_401(openapi)
         .error_403(openapi)
         .error_500(openapi)
+        .register(router, openapi);
+    let router = OperationBuilder::get("/studio-audit/v1/events")
+        .operation_id("studio_audit.list_events")
+        .summary("Read the organization's audit: one session's events, one person's")
+        .description(
+            "For a reviewer, as a holder of `audit.read` (ADR-0092 D12). The organization's \
+             events, newest first, narrowed by each filter given: `session` (an IDE session's \
+             id, as its events carry it), `person`, `action` (exactly, `file.read`), `from` \
+             and `to` (RFC 3339, `to` excluded); `offset` and `limit` (default 50, at most \
+             200) page them, and `total` is how many the filter takes. Each read is recorded \
+             as `audit.read` with the filter, never the results, before it is answered: \
+             where the edition guarantees the audit, a read that cannot be recorded is \
+             refused with `AUDIT_UNAVAILABLE` (503).",
+        )
+        .tag("StudioAudit")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("organization_id", false, org_param, "string")
+        .query_param_typed("session", false, "An IDE session's id", "string")
+        .query_param_typed(
+            "person",
+            false,
+            "A person, as the events name them",
+            "string",
+        )
+        .query_param_typed("action", false, "An action, exactly", "string")
+        .query_param_typed("from", false, "From this moment (RFC 3339)", "string")
+        .query_param_typed("to", false, "Before this moment (RFC 3339)", "string")
+        .query_param_typed("offset", false, "Events skipped (default 0)", "integer")
+        .query_param_typed("limit", false, "1..=200 (default 50)", "integer")
+        .handler(list_events)
+        .json_response_with_schema::<AuditChainEventListDto>(openapi, StatusCode::OK, "The events")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
     let router = OperationBuilder::get("/studio-audit/v1/alerts")
         .operation_id("studio_audit.list_alerts")
