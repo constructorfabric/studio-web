@@ -18,6 +18,17 @@ const REFUSAL_TARGETS = new Set(['path', 'command', 'url', 'none']);
 /** Refusals a connection sends one by one in a minute; the rest are counted and sent as one event per kind. */
 export const REFUSALS_PER_MINUTE = 60;
 const MINUTE = 60_000;
+/** How a tool call ended, as the guard reports it. */
+const TOOL_STATUSES = new Set(['completed', 'error', 'unknown']);
+/** Kinds of tool call (tool and status) a connection folds in a minute at most; the rest are dropped. */
+const TOOL_KINDS_PER_MINUTE = 64;
+/** Calls one folded kind stands for at most, as the IDE kit takes them. */
+const MAX_TOOL_COUNT = 10_000;
+
+interface ToolWindow {
+    start: number;
+    calls: Map<string, number>;
+}
 
 interface RefusalWindow {
     start: number;
@@ -29,8 +40,10 @@ interface RefusalWindow {
 export class OpenCodeRelay {
     private readonly members = new Map<string, () => string>();
     private readonly refusals = new Map<string, RefusalWindow>();
+    private readonly tools = new Map<string, ToolWindow>();
     private readonly target: string | undefined;
     private readonly refusalTarget: { url: string; workspaceId: string } | undefined;
+    private readonly toolTarget: { url: string; workspaceId: string } | undefined;
     private flusher: NodeJS.Timeout | undefined;
     private readonly model: string;
     private readonly server = http.createServer((request, response) => this.forward(request, response));
@@ -40,6 +53,7 @@ export class OpenCodeRelay {
     constructor(private readonly env: NodeJS.ProcessEnv = process.env) {
         this.target = studioProviderUrl(env);
         this.refusalTarget = this.target ? refusalUrl(env) : undefined;
+        this.toolTarget = this.target ? toolCallsUrl(env) : undefined;
         this.model = env.STUDIO_OPENCODE_MODEL?.trim() || 'gpt-4.1-mini';
     }
 
@@ -54,7 +68,10 @@ export class OpenCodeRelay {
                 resolve();
             });
         });
-        this.flusher = setInterval(() => this.flushRefusals(), MINUTE);
+        this.flusher = setInterval(() => {
+            this.flushRefusals();
+            this.flushToolCalls();
+        }, MINUTE);
         this.flusher.unref();
     }
 
@@ -66,6 +83,7 @@ export class OpenCodeRelay {
 
     onStop(): void {
         this.flushRefusals(true);
+        this.flushToolCalls(true);
         if (this.flusher) {
             clearInterval(this.flusher);
         }
@@ -103,6 +121,7 @@ export class OpenCodeRelay {
 
     unregister(key: string): void {
         this.flushRefusal(key, true);
+        this.flushToolCall(key, true);
         this.members.delete(key);
     }
 
@@ -162,6 +181,59 @@ export class OpenCodeRelay {
         });
     }
 
+    /** The guard says a tool call ran: count it in the connection's minute (ADR-0092 D11, #1308). */
+    private toolCall(key: string, req: http.IncomingMessage, res: http.ServerResponse): void {
+        readSmallJson(req, (event: { tool?: unknown; status?: unknown } | undefined) => {
+            const tool = event?.tool;
+            const status = event?.status;
+            if (typeof tool !== 'string' || !/^[a-z0-9_.]{1,32}$/.test(tool) || typeof status !== 'string' || !TOOL_STATUSES.has(status)) {
+                res.writeHead(400).end();
+                return;
+            }
+            res.writeHead(202).end();
+            const now = Date.now();
+            let window = this.tools.get(key);
+            if (window && now - window.start >= MINUTE) {
+                this.flushToolCall(key);
+                window = undefined;
+            }
+            if (!window) {
+                window = { start: now, calls: new Map() };
+                this.tools.set(key, window);
+            }
+            const kind = `${tool} ${status}`;
+            const count = window.calls.get(kind);
+            if (count !== undefined) {
+                window.calls.set(kind, Math.min(count + 1, MAX_TOOL_COUNT));
+            } else if (window.calls.size < TOOL_KINDS_PER_MINUTE) {
+                window.calls.set(kind, 1);
+            }
+        });
+    }
+
+    private flushToolCalls(all = false): void {
+        for (const key of [...this.tools.keys()]) {
+            this.flushToolCall(key, all);
+        }
+    }
+
+    /** Send a connection's folded tool calls once its minute is over (or now, when it goes): one report per minute. */
+    private flushToolCall(key: string, now = false): void {
+        const window = this.tools.get(key);
+        if (!window || (!now && Date.now() - window.start < MINUTE)) {
+            return;
+        }
+        this.tools.delete(key);
+        if (window.calls.size === 0 || !this.toolTarget) {
+            return;
+        }
+        const calls = [...window.calls].map(([kind, count]) => {
+            const [tool, status] = kind.split(' ');
+            return { tool, status, count };
+        });
+        this.post(key, this.toolTarget.url, { workspace_id: this.toolTarget.workspaceId, calls });
+    }
+
     private flushRefusals(all = false): void {
         for (const key of [...this.refusals.keys()]) {
             this.flushRefusal(key, all);
@@ -182,20 +254,27 @@ export class OpenCodeRelay {
     }
 
     private sendRefusal(key: string, event: { rule: string; tool: string; target: string; count: number }): void {
+        if (this.refusalTarget) {
+            this.post(key, this.refusalTarget.url, { workspace_id: this.refusalTarget.workspaceId, ...event });
+        }
+    }
+
+    /** POST `body` to the IDE kit as the connection's person; the agent never waits for it. */
+    private post(key: string, target: string, body: object): void {
         const bearer = this.members.get(key)?.();
-        if (!bearer || !this.refusalTarget) {
+        if (!bearer) {
             return;
         }
-        const url = new URL(this.refusalTarget.url);
+        const url = new URL(target);
         const transport = url.protocol === 'https:' ? https : http;
         const request = transport.request(url, {
             method: 'POST',
             headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json', ...this.studioHeaders() },
         }, answer => answer.resume());
-        // The audit is told when it can be; the guard's refusal never waits for it.
+        // The audit is told when it can be; the agent never waits for it.
         request.on('error', () => undefined);
         request.setTimeout(10_000, () => request.destroy());
-        request.end(JSON.stringify({ workspace_id: this.refusalTarget.workspaceId, ...event }));
+        request.end(JSON.stringify(body));
     }
 
     private forward(req: http.IncomingMessage, res: http.ServerResponse): void {
@@ -210,6 +289,10 @@ export class OpenCodeRelay {
         const route = req.url;
         if (req.method === 'POST' && route === '/audit/refusal') {
             this.refusal(key!, req, res);
+            return;
+        }
+        if (req.method === 'POST' && route === '/audit/tool') {
+            this.toolCall(key!, req, res);
             return;
         }
         if ((req.method !== 'POST' || route !== '/chat/completions') && (req.method !== 'GET' || route !== '/models')) {
@@ -297,6 +380,33 @@ export function guardDirectory(env: NodeJS.ProcessEnv = process.env): string {
 function refusalUrl(env: NodeJS.ProcessEnv): { url: string; workspaceId: string } | undefined {
     const match = /^(.*)\/studio-llm\/v1\/workspaces\/([A-Za-z0-9-]+)\/providers\/[a-z][a-z0-9-]*\/?$/.exec(env.OPENAI_BASE_URL ?? '');
     return match ? { url: `${match[1]}/studio-theia/v1/agent-refusals`, workspaceId: match[2] } : undefined;
+}
+
+/** Where the agent's tool calls are recorded: the IDE kit's route beside the refusals'. */
+function toolCallsUrl(env: NodeJS.ProcessEnv): { url: string; workspaceId: string } | undefined {
+    const refusals = refusalUrl(env);
+    return refusals && { url: refusals.url.replace(/\/agent-refusals$/, '/agent-tool-calls'), workspaceId: refusals.workspaceId };
+}
+
+/** A small JSON body (4 KiB at most), or `undefined` when it is not one. */
+function readSmallJson<T>(req: http.IncomingMessage, then: (value: T | undefined) => void): void {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > 4096) {
+            req.destroy();
+        } else {
+            chunks.push(chunk);
+        }
+    });
+    req.on('end', () => {
+        try {
+            then(JSON.parse(Buffer.concat(chunks).toString('utf8')) as T);
+        } catch {
+            then(undefined);
+        }
+    });
 }
 
 function studioProviderUrl(env: NodeJS.ProcessEnv): string | undefined {

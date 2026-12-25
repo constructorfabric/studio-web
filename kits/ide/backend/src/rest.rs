@@ -604,6 +604,158 @@ async fn create_agent_refusal(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The session agent read a file: one consistent action for every file read
+/// the audit's rules count (`file.read`, #1310). Never the path or the file:
+/// the tool, how the call ended, and how many reads the event stands for.
+const FILE_READ: &str = "file.read";
+/// Any other tool call of the session agent (ADR-0092 D11: the call's
+/// metadata, never its input or output).
+const IDE_AGENT_TOOL_CALLED: &str = "ide_agent.tool_called";
+
+inventory::submit! {
+    studio_kit_ports::audit::AuditAction {
+        gear: "studio-theia",
+        action: FILE_READ,
+        gate: studio_kit_ports::audit::Gate::Noted,
+        routes: &["POST /studio-theia/v1/agent-tool-calls"],
+        detail: &["agent", "tool", "status", "count"],
+        summary: "The agent of an IDE session read files of the workspace; \
+                  counts only, never the path or the file.",
+    }
+}
+
+inventory::submit! {
+    studio_kit_ports::audit::AuditAction {
+        gear: "studio-theia",
+        action: IDE_AGENT_TOOL_CALLED,
+        gate: studio_kit_ports::audit::Gate::Noted,
+        routes: &["POST /studio-theia/v1/agent-tool-calls"],
+        detail: &["agent", "tool", "status", "count"],
+        summary: "The agent of an IDE session called a tool; the tool's name and \
+                  how it ended, never its input or output.",
+    }
+}
+
+/// The agent's tools that read a file (OpenCode's names): their calls are
+/// recorded as `file.read`.
+const FILE_READ_TOOLS: &[&str] = &["read"];
+/// How a tool call ended, as the guard reports it.
+const TOOL_STATUSES: &[&str] = &["completed", "error", "unknown"];
+/// The kinds of tool call one report carries at most.
+const MAX_TOOL_KINDS: usize = 64;
+
+/// The tool calls of a session's agent within a minute, as its relay folds
+/// them.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct AgentToolCallsRequest {
+    /// The workspace whose IDE session's agent made the calls.
+    pub workspace_id: Uuid,
+    /// One entry per tool and status, with how many calls it stands for.
+    pub calls: Vec<AgentToolCalls>,
+}
+
+/// Calls of one tool that ended one way.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct AgentToolCalls {
+    /// The agent's tool (`read`, `grep`, `edit`, `shell`).
+    pub tool: String,
+    /// `completed`, `error` or `unknown`.
+    pub status: String,
+    /// How many calls; 1 when absent.
+    #[serde(default)]
+    pub count: Option<u32>,
+}
+
+/// The audit's events for a report of tool calls, after its fields are
+/// checked: only names and counts, so nothing the agent read or wrote
+/// reaches the audit.
+fn agent_tool_calls(
+    ctx: &SecurityContext,
+    tenant: Uuid,
+    body: &AgentToolCallsRequest,
+) -> ApiResult<Vec<studio_kit_ports::audit::AuditEvent>> {
+    let bad = |what: String| {
+        AgentRunError::invalid_argument()
+            .with_constraint(what)
+            .create()
+    };
+    if body.calls.is_empty() || body.calls.len() > MAX_TOOL_KINDS {
+        return Err(bad(format!("calls holds 1 to {MAX_TOOL_KINDS} entries")));
+    }
+    body.calls
+        .iter()
+        .map(|call| {
+            let tool = call.tool.trim();
+            if tool.is_empty()
+                || tool.len() > 32
+                || !tool
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+            {
+                return Err(bad(
+                    "tool is the agent's tool name: 1 to 32 of a-z, 0-9, `_` and `.`".to_owned(),
+                ));
+            }
+            let status = call.status.trim();
+            if !TOOL_STATUSES.contains(&status) {
+                return Err(bad(format!(
+                    "status is one of {}",
+                    TOOL_STATUSES.join(", ")
+                )));
+            }
+            let count = call.count.unwrap_or(1);
+            if count == 0 || count > MAX_REFUSAL_COUNT {
+                return Err(bad(format!("count is 1 to {MAX_REFUSAL_COUNT}")));
+            }
+            let action = if FILE_READ_TOOLS.contains(&tool) {
+                FILE_READ
+            } else {
+                IDE_AGENT_TOOL_CALLED
+            };
+            let mut event =
+                studio_kit_ports::audit::AuditEvent::new(ctx, tenant, "studio-theia", action).with(
+                    serde_json::json!({
+                        "agent": AGENT_OPENCODE,
+                        "tool": tool,
+                        "status": status,
+                        "count": count,
+                    }),
+                );
+            if status == "error" {
+                event.outcome = studio_kit_ports::audit::Outcome::Failed;
+            }
+            Ok(event)
+        })
+        .collect()
+}
+
+/// Record the tool calls of the agent in this workspace's session, as the
+/// person whose IDE it is: the relay forwards the guard's reports, folded
+/// per minute, with that connection's bearer (ADR-0092 D11, #1308).
+async fn create_agent_tool_calls(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(guard): Extension<AgentGuard>,
+    Json(body): Json<AgentToolCallsRequest>,
+) -> ApiResult<StatusCode> {
+    let workspace_id = body.workspace_id;
+    let reached = studio_kit_ports::reach::reach(&guard.hub, &ctx, workspace_id)
+        .await
+        .map_err(|_| {
+            AgentRunError::not_found("Workspace not found")
+                .with_resource(workspace_id.to_string())
+                .create()
+        })?;
+    let events = agent_tool_calls(&ctx, reached.tenant(), &body)?;
+    if let Some(audit) = &guard.audit {
+        for event in events {
+            audit.note(&ctx, event).await;
+        }
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Where an agent run stands, for the person who started it.
 async fn get_agent_run(
     Extension(ctx): Extension<SecurityContext>,
@@ -1166,6 +1318,29 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
+    router = OperationBuilder::post("/studio-theia/v1/agent-tool-calls")
+        .operation_id("studio_theia.create_agent_tool_calls")
+        .summary("Record the tool calls of the session's agent")
+        .description(
+            "Notes, in the organization's audit, the tool calls the agent made in the \
+             named workspace's IDE session, as the caller: the session's relay sends \
+             them, folded per minute, with the person's own token. A file read is \
+             recorded as `file.read`, any other call as `ide_agent.tool_called`. Only \
+             the tool's name, how the call ended and a count are taken, never the \
+             input, the path or the output (ADR-0092 D11).",
+        )
+        .tag("StudioTheia")
+        .authenticated()
+        .require_license_features::<License>([])
+        .json_request::<AgentToolCallsRequest>(openapi, "The calls")
+        .handler(create_agent_tool_calls)
+        .no_content_response(StatusCode::NO_CONTENT, "Noted")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
     router = OperationBuilder::post("/studio-theia/v1/workspaces/{workspace_id}/open")
         .operation_id("studio_theia.open_in_editor")
         .summary("Reveal/open a file in the running IDE")
@@ -1445,6 +1620,64 @@ mod tests {
         )
         .unwrap();
         assert_eq!(folded.detail["count"], 12);
+    }
+
+    /// The agent's tool calls are noted by name and count only: a read as
+    /// `file.read`, what the audit's file-read rules count, anything else as
+    /// `ide_agent.tool_called`; a path or a command posing as a tool name is
+    /// refused (ADR-0092 D11, #1308, #1310).
+    #[test]
+    fn tool_calls_are_noted_by_name_and_count_only() {
+        use studio_kit_ports::audit::{Gate, Outcome, misuse};
+        let tenant = Uuid::from_u128(0x77);
+        let call = |tool: &str, status: &str, count: Option<u32>| AgentToolCalls {
+            tool: tool.into(),
+            status: status.into(),
+            count,
+        };
+        let report = |calls: Vec<AgentToolCalls>| AgentToolCallsRequest {
+            workspace_id: Uuid::nil(),
+            calls,
+        };
+        let events = agent_tool_calls(
+            &caller(1),
+            tenant,
+            &report(vec![
+                call("read", "completed", Some(40)),
+                call("grep", "error", None),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].action, "file.read");
+        assert_eq!(events[0].tenant, tenant);
+        assert_eq!(
+            events[0].detail,
+            json!({ "agent": "opencode", "tool": "read", "status": "completed", "count": 40 })
+        );
+        assert_eq!(events[1].action, "ide_agent.tool_called");
+        assert_eq!(events[1].outcome, Outcome::Failed);
+        assert_eq!(events[1].detail["count"], 1);
+        for event in &events {
+            assert_eq!(misuse(event, Gate::Noted), None);
+        }
+        for bad in [
+            report(vec![]),
+            report(vec![call("/workspace/src/main.rs", "completed", None)]),
+            report(vec![call("read", "done", None)]),
+            report(vec![call("read", "completed", Some(0))]),
+            report(vec![call("read", "completed", Some(MAX_REFUSAL_COUNT + 1))]),
+            report(
+                (0..=MAX_TOOL_KINDS)
+                    .map(|_| call("read", "completed", None))
+                    .collect(),
+            ),
+        ] {
+            assert!(
+                agent_tool_calls(&caller(1), tenant, &bad).is_err(),
+                "{bad:?}"
+            );
+        }
     }
 
     fn guard(authority: Option<Arc<dyn studio_kit_ports::org::OrgAuthority>>) -> AgentGuard {
