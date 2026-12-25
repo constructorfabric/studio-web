@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 254,
+  "open_violations": 255,
   "operations": [
     {
       "method": "DELETE",
@@ -9505,6 +9505,22 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-session/v1/sessions/{id}/git-token",
+      "operation_id": "studio_session.session_git_token",
+      "tag": "StudioSessions",
+      "summary": "The caller's own token for the organization's Git space in a session",
+      "authenticated": true,
+      "responses": [
+        "SessionGitTokenDto"
+      ],
+      "errors": [
+        "401",
+        "404",
         "500"
       ]
     },

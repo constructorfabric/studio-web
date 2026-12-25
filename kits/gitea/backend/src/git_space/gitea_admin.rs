@@ -410,19 +410,17 @@ impl GiteaAdmin {
         Ok(())
     }
 
-    /// A person's new session token, made as that user (basic auth with a
-    /// password set just before), after deleting their session tokens made
-    /// more than `ttl_secs` ago (or every one of them, with `fresh` false:
-    /// none is made then). Gitea's tokens do not expire on their own, so
-    /// this is what keeps a person's tokens short-lived.
-    pub async fn person_token(
+    /// Delete `user`'s session tokens ([`PERSON_TOKEN_PREFIX`]) for which
+    /// `stale` says yes, given the second each was made at and the session
+    /// tag its name ends in; made as that user (basic auth with a password
+    /// set just before). Gitea's tokens do not expire on their own, so this
+    /// is what keeps a person's tokens short-lived.
+    pub async fn drop_person_tokens(
         &self,
         user: &str,
         password: &str,
-        now_secs: u64,
-        ttl_secs: u64,
-        fresh: bool,
-    ) -> anyhow::Result<Option<String>> {
+        stale: impl Fn(u64, &str) -> bool,
+    ) -> anyhow::Result<()> {
         let tokens = format!("/users/{}/tokens", seg(user));
         let res = self
             .http
@@ -436,15 +434,11 @@ impl GiteaAdmin {
         }
         let listed: Vec<GtTokenEntry> = res.json().await?;
         for token in listed {
-            let Some(made) = token.name.strip_prefix(PERSON_TOKEN_PREFIX) else {
+            let Some(rest) = token.name.strip_prefix(PERSON_TOKEN_PREFIX) else {
                 continue;
             };
-            let made: u64 = made
-                .split('-')
-                .next()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0);
-            if fresh && made.saturating_add(ttl_secs) > now_secs {
+            let (made, tag) = rest.split_once('-').unwrap_or((rest, ""));
+            if !stale(made.parse().unwrap_or(0), tag) {
                 continue;
             }
             let res = self
@@ -458,12 +452,22 @@ impl GiteaAdmin {
                 return Err(Self::fail(res).await);
             }
         }
-        if !fresh {
-            return Ok(None);
-        }
+        Ok(())
+    }
+
+    /// A new session token of `user` for session `tag`, made at second
+    /// `now_secs`, as that user.
+    pub async fn new_person_token(
+        &self,
+        user: &str,
+        password: &str,
+        now_secs: u64,
+        tag: &str,
+    ) -> anyhow::Result<String> {
+        let tokens = format!("/users/{}/tokens", seg(user));
         let name = format!(
-            "{PERSON_TOKEN_PREFIX}{now_secs}-{}",
-            &uuid::Uuid::new_v4().simple().to_string()[..8]
+            "{PERSON_TOKEN_PREFIX}{now_secs}-{tag}-{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..6]
         );
         let res = self
             .http
@@ -480,7 +484,7 @@ impl GiteaAdmin {
         if token.sha1.is_empty() {
             anyhow::bail!("Gitea made a token and did not hand it over");
         }
-        Ok(Some(token.sha1))
+        Ok(token.sha1)
     }
 
     /// A new access token for `user`, made as that user (basic auth): the

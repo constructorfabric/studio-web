@@ -335,6 +335,11 @@ export class OpenCodeConnection implements PluginHostEnvironmentVariable, OpenCo
         return readBoundaryPolicy(this.hostEnv);
     }
 
+    /** This window's person's current Studio bearer, for the Git token broker (#1330). */
+    bearer(): string {
+        return this.token;
+    }
+
     async setToken(token: string): Promise<void> {
         this.token = typeof token === 'string' && /^[\x21-\x7e]{1,16384}$/.test(token) ? token : '';
     }

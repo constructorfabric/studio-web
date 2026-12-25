@@ -206,8 +206,13 @@ impl GitSpaceProvider for GiteaSpaces {
     async fn person_token(
         &self,
         reached: &studio_kit_ports::reach::Reached,
+        session: Uuid,
     ) -> anyhow::Result<Option<String>> {
-        self.0.person_token(reached).await
+        self.0.person_token(reached, session).await
+    }
+
+    async fn end_session_tokens(&self, person: Uuid, session: Uuid) -> anyhow::Result<()> {
+        self.0.end_session_tokens(person, session).await
     }
 
     async fn person_of(&self, _org: Uuid, account: i64) -> anyhow::Result<Option<Uuid>> {

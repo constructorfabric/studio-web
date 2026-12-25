@@ -12,7 +12,12 @@
 // actually uses, so a token cannot be handed to some unrelated host that a
 // repository's config, a submodule or an agent decides to contact.
 //
-//   1. a per-source token whose host AND path match the request wins;
+//   1. a per-source token whose host AND path match the request wins; for a
+//      source in the organization's Git space in a shared session (marked
+//      `person` in STUDIO_SOURCES), the window's person's own token is asked
+//      first from the IDE backend (STUDIO_GIT_TOKEN_URL / _KEY, which only a
+//      window's plugin host has), so the installation Git names them on what
+//      they push; without an answer the source's token is used;
 //   2. otherwise the personal token answers, but only for a known host;
 //   3. anything else gets no answer at all — git then fails without a prompt
 //      (GIT_TERMINAL_PROMPT=0), which is the correct outcome.
@@ -58,15 +63,15 @@ function normalizePath(value) {
 /** Every remote this workspace was built from, with the token it carries. */
 function knownRemotes() {
     const remotes = [];
-    const add = (url, token) => {
+    const add = (url, token, person = false) => {
         const host = hostOf(url);
         if (host) {
-            remotes.push({ host, path: normalizePath(new URL(url).pathname), token });
+            remotes.push({ host, path: normalizePath(new URL(url).pathname), token, person });
         }
     };
     try {
         for (const source of JSON.parse(process.env.STUDIO_SOURCES ?? '[]')) {
-            add(source?.url, source?.token);
+            add(source?.url, source?.token, source?.person === true);
         }
     } catch {
         // A malformed STUDIO_SOURCES must not take the personal token with it.
@@ -77,7 +82,30 @@ function knownRemotes() {
     return remotes;
 }
 
-function resolve(request) {
+/** The window's person's own token for the Git space, from the IDE backend; undefined without one. */
+async function personToken() {
+    const url = process.env.STUDIO_GIT_TOKEN_URL;
+    const key = process.env.STUDIO_GIT_TOKEN_KEY;
+    if (!url || !key || !/^http:\/\/127\.0\.0\.1:\d+\/git-token$/.test(url)) {
+        return undefined;
+    }
+    try {
+        const answer = await fetch(url, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${key}` },
+            signal: AbortSignal.timeout(20_000),
+        });
+        if (!answer.ok) {
+            return undefined;
+        }
+        const { token } = await answer.json();
+        return typeof token === 'string' && /^[\x21-\x7e]{1,512}$/.test(token) ? token : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+async function resolve(request) {
     if (request.protocol && request.protocol !== 'https' && request.protocol !== 'http') {
         return undefined; // ssh and friends do not use this path
     }
@@ -94,6 +122,9 @@ function resolve(request) {
     const exact = remotes.find(
         (remote) => remote.host === host && remote.token && path && remote.path === path,
     );
+    if (exact?.person) {
+        return (await personToken()) ?? exact.token;
+    }
     if (exact) {
         return exact.token;
     }
@@ -109,7 +140,7 @@ async function main() {
     if (action !== 'get') {
         return; // store / erase: nothing is kept, so there is nothing to do
     }
-    const token = resolve(await readRequest());
+    const token = await resolve(await readRequest());
     if (!token) {
         return;
     }

@@ -259,9 +259,20 @@ pub trait GitSpaceProvider: Send + Sync + 'static {
     /// host then names the person on what they push. `None` when the
     /// provider has no personal accounts, the caller is no person, or the
     /// space is not ready. The core asks it only after it checked the
-    /// person reaches the project.
-    async fn person_token(&self, _reached: &Reached) -> anyhow::Result<Option<String>> {
+    /// person reaches the project, for IDE session `session`, whose end
+    /// takes the token with it ([`Self::end_session_tokens`]).
+    async fn person_token(
+        &self,
+        _reached: &Reached,
+        _session: Uuid,
+    ) -> anyhow::Result<Option<String>> {
         Ok(None)
+    }
+
+    /// IDE session `session` ended: the tokens [`Self::person_token`] made
+    /// for `person` in it go. Best-effort, asked by the core.
+    async fn end_session_tokens(&self, _person: Uuid, _session: Uuid) -> anyhow::Result<()> {
+        Ok(())
     }
 
     /// The Studio person linked to host account `account` (the id the

@@ -678,9 +678,14 @@ impl GitSpaceService {
     /// A short-lived token of the person `reached` proves, for the space of
     /// the organization it reached (#1330): their own Gitea account (made
     /// and linked on first need), put in the space's people team, and a
-    /// fresh session token of it; their tokens older than a day go first.
-    /// `None` for a caller that is no person, or a space that is not ready.
-    pub async fn person_token(&self, reached: &Reached) -> anyhow::Result<Option<String>> {
+    /// fresh session token of it for IDE session `session`; their tokens
+    /// older than a day go first. `None` for a caller that is no person, or
+    /// a space that is not ready.
+    pub async fn person_token(
+        &self,
+        reached: &Reached,
+        session: Uuid,
+    ) -> anyhow::Result<Option<String>> {
         let caller = reached.caller();
         if caller.subject_type().is_some_and(|t| t != "user") {
             return Ok(None);
@@ -707,8 +712,33 @@ impl GitSpaceService {
         self.link_person(account, Some(org), None).await?;
         let password = one_time_password();
         gitea.set_password(&login, &password).await?;
+        let now = now_secs();
         gitea
-            .person_token(&login, &password, now_secs(), PERSON_TOKEN_TTL_SECS, true)
+            .drop_person_tokens(&login, &password, |made, _| {
+                made.saturating_add(PERSON_TOKEN_TTL_SECS) <= now
+            })
+            .await?;
+        let tag = session.simple().to_string();
+        Ok(Some(
+            gitea.new_person_token(&login, &password, now, &tag).await?,
+        ))
+    }
+
+    /// IDE session `session` ended: `person`'s tokens made for it go.
+    pub async fn end_session_tokens(&self, person: Uuid, session: Uuid) -> anyhow::Result<()> {
+        let (ledger, _) = self.backing.load().await?;
+        let (Some(link), Some(installation)) =
+            (ledger.person(person), ledger.settings.installation.clone())
+        else {
+            return Ok(());
+        };
+        let access = self.backing.admin_access(&installation).await?;
+        let gitea = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
+        let password = one_time_password();
+        gitea.set_password(&link.login, &password).await?;
+        let tag = session.simple().to_string();
+        gitea
+            .drop_person_tokens(&link.login, &password, |_, t| t.starts_with(&tag))
             .await
     }
 
@@ -748,7 +778,7 @@ impl GitSpaceService {
             let password = one_time_password();
             gitea.set_password(&login, &password).await?;
             gitea
-                .person_token(&login, &password, now_secs(), 0, false)
+                .drop_person_tokens(&login, &password, |_, _| true)
                 .await?;
         }
         Ok(())

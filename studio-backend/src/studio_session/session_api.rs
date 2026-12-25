@@ -62,8 +62,10 @@ inventory::submit! {
 }
 
 // The core's own routes a session calls: who the person is and their
-// organizations, presence, the task runs the IDE waits on, and the MCP
-// endpoint. The kits declare theirs in their own crates.
+// organizations, presence, the task runs the IDE waits on, the MCP
+// endpoint, and a window's person's own Git space token (served by the core,
+// so declared here though the IDE's backend is what asks it). The kits
+// declare theirs in their own crates.
 inventory::submit! {
     studio_kit_ports::session_api::SessionApiRoutes {
         kit: None,
@@ -81,6 +83,7 @@ inventory::submit! {
             "GET /studio-tasks/v1/runs/{run_id}",
             "POST /studio-mcp/v1/messages",
             "GET /studio-mcp/v1/oauth-protected-resource",
+            "POST /studio-session/v1/sessions/{session_id}/git-token",
         ],
     }
 }
