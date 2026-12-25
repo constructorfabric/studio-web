@@ -245,6 +245,10 @@
 //! - [`search`]: the search port -- what a kit's gear finds for a person's
 //!   words ([`search::SearchProvider`]), asked by the core's Search beside
 //!   its own places;
+//! - [`session_api`]: the Studio routes an IDE session may call through its
+//!   `/studio-api` bridge where the edition guarantees closed session egress
+//!   ([`session_api::SessionApiRoutes`], declared by the core and by each kit
+//!   for its own gears' routes, #1330);
 //! - [`signals`]: the work-signals port -- where people work on a project,
 //!   as a kit's gear knows it ([`signals::WorkSignals`]): the open pull
 //!   requests and what happened, read by the core's People, and what it
@@ -334,6 +338,7 @@ pub mod runtime;
 pub mod runtime_api;
 pub mod search;
 pub mod session;
+pub mod session_api;
 pub mod signals;
 pub mod source_roles;
 pub mod sources;

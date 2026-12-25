@@ -51,6 +51,9 @@ pub struct GtOrg {
 
 #[derive(Debug, Deserialize)]
 pub struct GtUser {
+    /// Gitea's id of the user: what its events name a pusher by.
+    #[serde(default)]
+    pub id: i64,
     #[serde(default)]
     pub full_name: String,
 }
@@ -67,6 +70,22 @@ struct GtToken {
     #[serde(default)]
     sha1: String,
 }
+
+/// One of a user's access tokens, as Gitea lists them: never its value.
+#[derive(Debug, Deserialize)]
+struct GtTokenEntry {
+    id: i64,
+    #[serde(default)]
+    name: String,
+}
+
+/// The scopes of a person's session token: clone, fetch and push in the
+/// repositories their teams give them, and nothing of the organization's.
+pub const PERSON_TOKEN_SCOPES: [&str; 2] = ["write:repository", "read:user"];
+
+/// The prefix of a person's session tokens' names; the rest is the second
+/// it was made at, which says when it is stale.
+pub const PERSON_TOKEN_PREFIX: &str = "studio-session-";
 
 /// The HTTP client the Git space's calls go through.
 pub fn http_client() -> anyhow::Result<reqwest::Client> {
@@ -343,6 +362,27 @@ impl GiteaAdmin {
         }
     }
 
+    /// The organization's team of Studio's people (#1330): write on every
+    /// repository, no repository of its own to make. Made on first need.
+    pub async fn members_team(&self, org: &str, name: &str) -> anyhow::Result<GtTeam> {
+        if let Some(team) = self.team_named(org, name).await? {
+            return Ok(team);
+        }
+        let mut body = team_body(name);
+        body["description"] = Value::from("Studio's people: write on every repository");
+        body["can_create_org_repo"] = Value::from(false);
+        match self
+            .create(&format!("/orgs/{}/teams", seg(org)), body)
+            .await?
+        {
+            (Created::Made, Some(v)) => serde_json::from_value(v)
+                .map_err(|e| anyhow::anyhow!("Gitea answered a team it cannot describe: {e}")),
+            _ => self.team_named(org, name).await?.ok_or_else(|| {
+                anyhow::anyhow!("Gitea did not make the team `{name}` and lists none")
+            }),
+        }
+    }
+
     /// Add `user` to team `id`; adding a member twice changes nothing.
     pub async fn add_member(&self, team: i64, user: &str) -> anyhow::Result<()> {
         let res = self
@@ -353,6 +393,98 @@ impl GiteaAdmin {
             return Err(Self::fail(res).await);
         }
         Ok(())
+    }
+
+    /// Take `user` out of team `id`; one who is not a member changes nothing.
+    pub async fn remove_member(&self, team: i64, user: &str) -> anyhow::Result<()> {
+        let res = self
+            .req(
+                Method::DELETE,
+                &format!("/teams/{team}/members/{}", seg(user)),
+            )
+            .send()
+            .await?;
+        if !res.status().is_success() && res.status() != StatusCode::NOT_FOUND {
+            return Err(Self::fail(res).await);
+        }
+        Ok(())
+    }
+
+    /// Delete `user`'s session tokens ([`PERSON_TOKEN_PREFIX`]) for which
+    /// `stale` says yes, given the second each was made at and the session
+    /// tag its name ends in; made as that user (basic auth with a password
+    /// set just before). Gitea's tokens do not expire on their own, so this
+    /// is what keeps a person's tokens short-lived.
+    pub async fn drop_person_tokens(
+        &self,
+        user: &str,
+        password: &str,
+        stale: impl Fn(u64, &str) -> bool,
+    ) -> anyhow::Result<()> {
+        let tokens = format!("/users/{}/tokens", seg(user));
+        let res = self
+            .http
+            .get(self.url(&format!("{tokens}?limit=50")))
+            .basic_auth(user, Some(password))
+            .header("Accept", "application/json")
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            return Err(Self::fail(res).await);
+        }
+        let listed: Vec<GtTokenEntry> = res.json().await?;
+        for token in listed {
+            let Some(rest) = token.name.strip_prefix(PERSON_TOKEN_PREFIX) else {
+                continue;
+            };
+            let (made, tag) = rest.split_once('-').unwrap_or((rest, ""));
+            if !stale(made.parse().unwrap_or(0), tag) {
+                continue;
+            }
+            let res = self
+                .http
+                .delete(self.url(&format!("{tokens}/{}", token.id)))
+                .basic_auth(user, Some(password))
+                .header("Accept", "application/json")
+                .send()
+                .await?;
+            if !res.status().is_success() && res.status() != StatusCode::NOT_FOUND {
+                return Err(Self::fail(res).await);
+            }
+        }
+        Ok(())
+    }
+
+    /// A new session token of `user` for session `tag`, made at second
+    /// `now_secs`, as that user.
+    pub async fn new_person_token(
+        &self,
+        user: &str,
+        password: &str,
+        now_secs: u64,
+        tag: &str,
+    ) -> anyhow::Result<String> {
+        let tokens = format!("/users/{}/tokens", seg(user));
+        let name = format!(
+            "{PERSON_TOKEN_PREFIX}{now_secs}-{tag}-{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..6]
+        );
+        let res = self
+            .http
+            .post(self.url(&tokens))
+            .basic_auth(user, Some(password))
+            .header("Accept", "application/json")
+            .json(&json!({ "name": name, "scopes": PERSON_TOKEN_SCOPES }))
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            return Err(Self::fail(res).await);
+        }
+        let token: GtToken = res.json().await?;
+        if token.sha1.is_empty() {
+            anyhow::bail!("Gitea made a token and did not hand it over");
+        }
+        Ok(token.sha1)
     }
 
     /// A new access token for `user`, made as that user (basic auth): the

@@ -81,7 +81,7 @@ const HOP_BY_HOP: [&str; 8] = [
     "upgrade",
 ];
 
-fn strip_hop_by_hop(headers: &mut header::HeaderMap) {
+pub(super) fn strip_hop_by_hop(headers: &mut header::HeaderMap) {
     for name in HOP_BY_HOP {
         headers.remove(name);
     }

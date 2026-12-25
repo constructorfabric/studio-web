@@ -24,8 +24,8 @@ use super::gitea_admin::{
     Created, GiteaAdmin, SERVICE_TOKEN_SCOPES, one_time_password, service_email,
 };
 use super::model::{
-    self, AUTO_APPROVED_BY, GitSpaceRequest, Installation, Ledger, MAX_CANDIDATES, Progress,
-    Refusal, RunnerSettings, SOURCE_PLATFORM_ADMIN, STATUS_FAILED, STATUS_PENDING,
+    self, AUTO_APPROVED_BY, GitSpaceRequest, Installation, Ledger, MAX_CANDIDATES, PersonAccount,
+    Progress, Refusal, RunnerSettings, SOURCE_PLATFORM_ADMIN, STATUS_FAILED, STATUS_PENDING,
     STATUS_PROVISIONING, STATUS_READY, STATUS_REJECTED,
 };
 use super::runner_config::{self, RunnerConfig};
@@ -254,6 +254,16 @@ fn now() -> String {
     OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .unwrap_or_default()
+}
+
+/// How long a person's session token lives before the next one made for
+/// them deletes it: a day, longer than a session runs by default.
+const PERSON_TOKEN_TTL_SECS: u64 = 24 * 60 * 60;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// How many times a ledger write is tried against concurrent writers.
@@ -663,6 +673,194 @@ impl GitSpaceService {
             .request(org)
             .filter(|r| r.status == super::model::STATUS_READY)
             .and_then(|r| Some((r.progress.connection_id?, r.progress.gitea_org.clone()?))))
+    }
+
+    /// A short-lived token of the person `reached` proves, for the space of
+    /// the organization it reached (#1330): their own Gitea account (made
+    /// and linked on first need), put in the space's people team, and a
+    /// fresh session token of it for IDE session `session`; their tokens
+    /// older than a day go first. `None` for a caller that is no person, or
+    /// a space that is not ready.
+    pub async fn person_token(
+        &self,
+        reached: &Reached,
+        session: Uuid,
+    ) -> anyhow::Result<Option<String>> {
+        let caller = reached.caller();
+        if caller.subject_type().is_some_and(|t| t != "user") {
+            return Ok(None);
+        }
+        let person = caller.subject_id();
+        let org = reached.tenant();
+        let (ledger, _) = self.backing.load().await?;
+        let Some(gitea_org) = ledger
+            .request(org)
+            .filter(|r| r.status == STATUS_READY)
+            .and_then(|r| r.progress.gitea_org.clone())
+        else {
+            return Ok(None);
+        };
+        let Some(installation) = ledger.settings.installation.clone() else {
+            return Ok(None);
+        };
+        let access = self.backing.admin_access(&installation).await?;
+        let gitea = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
+        let account = self.person_account(&gitea, &ledger, person).await?;
+        let team = gitea.members_team(&gitea_org, model::PEOPLE_TEAM).await?;
+        gitea.add_member(team.id, &account.login).await?;
+        let login = account.login.clone();
+        self.link_person(account, Some(org), None).await?;
+        let password = one_time_password();
+        gitea.set_password(&login, &password).await?;
+        let now = now_secs();
+        gitea
+            .drop_person_tokens(&login, &password, |made, _| {
+                made.saturating_add(PERSON_TOKEN_TTL_SECS) <= now
+            })
+            .await?;
+        let tag = session.simple().to_string();
+        Ok(Some(
+            gitea.new_person_token(&login, &password, now, &tag).await?,
+        ))
+    }
+
+    /// IDE session `session` ended: `person`'s tokens made for it go.
+    pub async fn end_session_tokens(&self, person: Uuid, session: Uuid) -> anyhow::Result<()> {
+        let (ledger, _) = self.backing.load().await?;
+        let (Some(link), Some(installation)) =
+            (ledger.person(person), ledger.settings.installation.clone())
+        else {
+            return Ok(());
+        };
+        let access = self.backing.admin_access(&installation).await?;
+        let gitea = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
+        let password = one_time_password();
+        gitea.set_password(&link.login, &password).await?;
+        let tag = session.simple().to_string();
+        gitea
+            .drop_person_tokens(&link.login, &password, |_, t| t.starts_with(&tag))
+            .await
+    }
+
+    /// The person linked to Gitea user `gitea_id`, if any.
+    pub async fn person_of(&self, gitea_id: i64) -> anyhow::Result<Option<Uuid>> {
+        let (ledger, _) = self.backing.load().await?;
+        Ok(ledger
+            .people
+            .iter()
+            .find(|p| p.gitea_id == gitea_id && gitea_id > 0)
+            .map(|p| p.person))
+    }
+
+    /// Person `person` left organization `org`: their account leaves the
+    /// space's people team, and once it is in no space its session tokens
+    /// are deleted.
+    pub async fn forget_person(&self, org: Uuid, person: Uuid) -> anyhow::Result<()> {
+        let (ledger, _) = self.backing.load().await?;
+        let Some(link) = ledger.person(person).cloned() else {
+            return Ok(());
+        };
+        let Some(installation) = ledger.settings.installation.clone() else {
+            return Ok(());
+        };
+        let access = self.backing.admin_access(&installation).await?;
+        let gitea = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
+        if let Some(gitea_org) = ledger
+            .request(org)
+            .and_then(|r| r.progress.gitea_org.clone())
+            && let Some(team) = gitea.team_named(&gitea_org, model::PEOPLE_TEAM).await?
+        {
+            gitea.remove_member(team.id, &link.login).await?;
+        }
+        let login = link.login.clone();
+        let left = self.link_person(link, None, Some(org)).await?;
+        if left.is_empty() {
+            let password = one_time_password();
+            gitea.set_password(&login, &password).await?;
+            gitea
+                .drop_person_tokens(&login, &password, |_, _| true)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Person `person`'s own Gitea account: the linked one while Gitea still
+    /// has it under the same id, else theirs by name and marker, else a new
+    /// restricted one.
+    async fn person_account(
+        &self,
+        gitea: &GiteaAdmin,
+        ledger: &Ledger,
+        person: Uuid,
+    ) -> anyhow::Result<PersonAccount> {
+        let linked = ledger.person(person);
+        if let Some(link) = linked
+            && gitea
+                .user(&link.login)
+                .await?
+                .is_some_and(|u| u.id == link.gitea_id)
+        {
+            return Ok(link.clone());
+        }
+        let login = model::person_login(person);
+        let marker = model::person_marker(person);
+        let user = match gitea.user(&login).await? {
+            Some(user) if user.full_name.contains(&marker) => user,
+            Some(_) => anyhow::bail!("the Gitea user `{login}` is somebody else's"),
+            None => {
+                gitea
+                    .create_user(
+                        &login,
+                        &marker,
+                        &service_email(&login, gitea.root()),
+                        &one_time_password(),
+                    )
+                    .await?;
+                gitea
+                    .user(&login)
+                    .await?
+                    .filter(|u| u.full_name.contains(&marker))
+                    .ok_or_else(|| anyhow!("Gitea did not make the user `{login}`"))?
+            }
+        };
+        anyhow::ensure!(user.id > 0, "Gitea did not say the id of `{login}`");
+        Ok(PersonAccount {
+            person,
+            login,
+            gitea_id: user.id,
+            orgs: linked.map(|l| l.orgs.clone()).unwrap_or_default(),
+            linked_at: now(),
+        })
+    }
+
+    /// Keep `account`'s link, with `add` among its organizations and
+    /// `remove` not; answers the organizations it is left in.
+    async fn link_person(
+        &self,
+        account: PersonAccount,
+        add: Option<Uuid>,
+        remove: Option<Uuid>,
+    ) -> anyhow::Result<Vec<Uuid>> {
+        self.mutate(|ledger| {
+            let mut link = account.clone();
+            if let Some(kept) = ledger.person(link.person) {
+                link.orgs = kept.orgs.clone();
+            }
+            if let Some(org) = add
+                && !link.orgs.contains(&org)
+            {
+                link.orgs.push(org);
+            }
+            if let Some(org) = remove {
+                link.orgs.retain(|o| *o != org);
+            }
+            let left = link.orgs.clone();
+            ledger.people.retain(|p| p.person != link.person);
+            ledger.people.push(link);
+            Ok(left)
+        })
+        .await
+        .map_err(denied_error)
     }
 
     /// The installation Git as the ledger names it (for the deployment's seed).

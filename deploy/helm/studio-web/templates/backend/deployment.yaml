@@ -258,14 +258,16 @@ spec:
             - name: workspaces
               mountPath: {{ .Values.backend.sessions.sharedWorkspaces.mountPath }}
             {{- end }}
-          {{- if .Values.backend.kitGears.enabled }}
-          # `grpc`: the directory kit gears register with (backend.kitGears).
           ports:
             - { name: http, containerPort: {{ .Values.backend.port }} }
+            {{- if .Values.backend.kitGears.enabled }}
+            # `grpc`: the directory kit gears register with (backend.kitGears).
             - { name: grpc, containerPort: {{ .Values.backend.kitGears.grpcPort }} }
-          {{- else }}
-          ports: [{ name: http, containerPort: {{ .Values.backend.port }} }]
-          {{- end }}
+            {{- end }}
+            {{- if include "studio-web.sessionApiOn" . }}
+            # `session-api`: what a session's /studio-api bridge reaches (#1330).
+            - { name: session-api, containerPort: {{ .Values.backend.sessions.apiPort | default 8091 }} }
+            {{- end }}
           env:
             # Knowledge-graph embeddings: one provider per deployment
             # (backend.embedding.provider). `remote` reads its key from the
@@ -406,9 +408,19 @@ spec:
             - name: STUDIO_SESSION_IMAGE
               value: "{{ .Values.backend.sessions.image.repository }}:{{ default .Values.backend.image.tag .Values.backend.sessions.image.tag }}"
             - name: STUDIO_SESSION_GATEWAY_URL
-              # Address the Kubernetes Service port (80), not the backend
-              # container port (8090). The Service maps 80 -> targetPort http.
-              value: "http://{{ include "studio-web.fullname" . }}-backend/cf"
+              # Address a Service port, not a container port: 80 maps to
+              # targetPort http; where the session policy is closed, the
+              # session API listener's port instead (#1330).
+              value: {{ include "studio-web.sessionGatewayUrl" . | quote }}
+            {{- if include "studio-web.sessionApiOn" . }}
+            # The session API listener (#1330): the only backend port a closed
+            # session network reaches; it lets a call on to the API (this
+            # container's port http) only on the session allow-list.
+            - name: STUDIO_SESSION_API_BIND
+              value: "0.0.0.0:{{ .Values.backend.sessions.apiPort | default 8091 }}"
+            - name: STUDIO_SESSION_API_UPSTREAM
+              value: "127.0.0.1:{{ .Values.backend.port }}"
+            {{- end }}
             {{- /* Session size, workspace claim and extra environment: each
                    rendered only when set, so an installation that sets none
                    keeps config/k8s.yaml's defaults and renders as before. */}}

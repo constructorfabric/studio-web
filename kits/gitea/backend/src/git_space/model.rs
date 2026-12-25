@@ -30,9 +30,34 @@ pub struct Ledger {
     pub settings: Settings,
     #[serde(default)]
     pub requests: Vec<GitSpaceRequest>,
+    /// Studio's people and their own Gitea accounts (#1330): the link a
+    /// push's pusher is read back through.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<PersonAccount>,
+}
+
+/// A Studio person's own Gitea account.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonAccount {
+    /// The person's subject id.
+    pub person: Uuid,
+    /// The Gitea user ([`person_login`]).
+    pub login: String,
+    /// Gitea's id of the user, which its events name.
+    pub gitea_id: i64,
+    /// The organizations whose space's people team it is in.
+    #[serde(default)]
+    pub orgs: Vec<Uuid>,
+    /// RFC 3339.
+    pub linked_at: String,
 }
 
 impl Ledger {
+    /// The person's own account, when linked.
+    pub fn person(&self, person: Uuid) -> Option<&PersonAccount> {
+        self.people.iter().find(|p| p.person == person)
+    }
+
     pub fn request(&self, org: Uuid) -> Option<&GitSpaceRequest> {
         self.requests.iter().find(|r| r.organization_id == org)
     }
@@ -274,6 +299,20 @@ pub const MAX_CANDIDATES: u32 = 20;
 pub fn service_user_base(gitea_org: &str) -> String {
     format!("{gitea_org}-studio")
 }
+
+/// The Gitea user of Studio person `person`: one per person, whatever the
+/// organization (39 characters, under Gitea's 40).
+pub fn person_login(person: Uuid) -> String {
+    format!("studio-{}", person.simple())
+}
+
+/// What marks a Gitea user as Studio person `person`'s.
+pub fn person_marker(person: Uuid) -> String {
+    format!("Studio person {person}")
+}
+
+/// The team of an organization's space Studio's people are put in.
+pub const PEOPLE_TEAM: &str = "studio-people";
 
 /// What marks a Gitea organization or user as this Studio organization's, so
 /// a retry claims what an earlier attempt made and never one somebody else

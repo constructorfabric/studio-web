@@ -11130,6 +11130,7 @@ response	POST /studio-session/v1/sessions	stage	String	optional
 response	POST /studio-session/v1/sessions	state	String	always
 response	POST /studio-session/v1/sessions	url	String	always
 response	POST /studio-session/v1/sessions	workspace_id	Uuid	always
+response	POST /studio-session/v1/sessions/{}/git-token	token	String	always
 response	POST /studio-spec-graph/v1/checks	blocking	u32	always
 response	POST /studio-spec-graph/v1/checks	count	u32	always
 response	POST /studio-spec-graph/v1/checks	dismissed	u32	always
@@ -13630,6 +13631,7 @@ route	POST /studio-scheduler/v1/schedules
 route	POST /studio-scheduler/v1/schedules/{}/run-now
 route	POST /studio-session/v1/desktop-sessions
 route	POST /studio-session/v1/sessions
+route	POST /studio-session/v1/sessions/{}/git-token
 route	POST /studio-spec-graph/v1/checks
 route	POST /studio-spec-graph/v1/findings/{}/decision
 route	POST /studio-spec-graph/v1/graph/search

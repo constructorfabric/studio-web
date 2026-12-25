@@ -158,6 +158,18 @@ pub struct StudioSessionConfig {
     /// uses the host gateway; Kubernetes injects the backend Service DNS.
     #[serde(default = "default_gateway_url")]
     pub gateway_url: String,
+    /// Where the session API listener binds (`0.0.0.0:8091`), the only port
+    /// of the backend a closed session network reaches (#1330,
+    /// [`super::session_api`]). Where the edition guarantees closed session
+    /// egress it lets a session's call on to the API only on the routes the
+    /// core and the running kits allow, and a launch is refused while it is
+    /// unset; elsewhere it forwards every call. Empty: no listener.
+    #[serde(default)]
+    pub session_api_bind: String,
+    /// The backend's own API, as the session API listener forwards to it
+    /// (`127.0.0.1:8090`, the api-gateway's port).
+    #[serde(default = "default_session_api_upstream")]
+    pub session_api_upstream: String,
     /// Portal origins a session lets frame it and talk to it (#324), handed
     /// to the container as `STUDIO_ALLOWED_ORIGINS`: comma-separated bare
     /// origins, which Theia validates at start. Empty = the session's own
@@ -350,6 +362,8 @@ impl Default for StudioSessionConfig {
             bind_host: default_bind_host(),
             public_host: default_public_host(),
             gateway_url: default_gateway_url(),
+            session_api_bind: String::new(),
+            session_api_upstream: default_session_api_upstream(),
             allowed_origins: String::new(),
             ide_boundary: String::new(),
             git_url_rewrites: String::new(),
@@ -441,6 +455,9 @@ fn default_service_actor() -> String {
 }
 fn default_gateway_url() -> String {
     "http://host.docker.internal:8090/cf".into()
+}
+fn default_session_api_upstream() -> String {
+    "127.0.0.1:8090".into()
 }
 fn default_port_start() -> u16 {
     41000

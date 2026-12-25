@@ -12,6 +12,7 @@ import { StudioEventForwarder, resolveForwarderConfig } from './studio-event-for
 import { BackendApplicationContribution } from '@theia/core/lib/node';
 import { ConnectionContainerModule } from '@theia/core/lib/node/messaging/connection-container-module';
 import { OpenCodeRelay, guardDirectory, openCodeConnectionModule } from './open-code-relay';
+import { GitTokenBroker, gitTokenConnectionModule } from './git-token-broker';
 import { AgentRuns, loadCodex } from './agent-runs';
 import { OpenCodeAsk } from './opencode-ask';
 import { ConnectionHandler, Disposable, DisposableCollection, RpcConnectionHandler } from '@theia/core/lib/common';
@@ -809,6 +810,9 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(OpenCodeRelay).toDynamicValue(() => new OpenCodeRelay()).inSingletonScope();
     bind(BackendApplicationContribution).toService(OpenCodeRelay);
     bind(ConnectionContainerModule).toConstantValue(openCodeConnectionModule);
+    bind(GitTokenBroker).toDynamicValue(() => new GitTokenBroker()).inSingletonScope();
+    bind(BackendApplicationContribution).toService(GitTokenBroker);
+    bind(ConnectionContainerModule).toConstantValue(gitTokenConnectionModule);
     bind(BackendApplicationContribution).toService(StudioRuntimeConfigService);
     bind(BackendApplicationContribution).toService(StudioRuntimeEndpoint);
     bind(BackendApplicationContribution).toService(WorkspaceGraphServiceImpl);

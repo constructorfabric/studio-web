@@ -25,6 +25,7 @@ pub mod reap_task;
 pub mod rest;
 pub mod sdk;
 pub mod service;
+pub mod session_api;
 pub mod transfers;
 
 // The Construct Browser whole-Studio gate (`STUDIO_REQUIRES_CONSTRUCT`) is
