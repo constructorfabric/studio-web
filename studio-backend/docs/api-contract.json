@@ -950,6 +950,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-audit/v1/events",
+      "operation_id": "studio_audit.list_events",
+      "tag": "StudioAudit",
+      "summary": "Read the organization's audit: one session's events, one person's",
+      "authenticated": true,
+      "responses": [
+        "AuditChainEventListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-audit/v1/export",
       "operation_id": "studio_audit.export_events",
       "tag": "StudioAudit",
@@ -9808,6 +9825,21 @@
         "400",
         "401",
         "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-theia/v1/agent-tool-calls",
+      "operation_id": "studio_theia.create_agent_tool_calls",
+      "tag": "StudioTheia",
+      "summary": "Record the tool calls of the session's agent",
+      "authenticated": true,
+      "request": "AgentToolCallsRequest",
+      "errors": [
+        "400",
+        "401",
         "404",
         "500"
       ]

@@ -1223,6 +1223,11 @@ request	POST /studio-theia/v1/agent-runs	agent	String	optional
 request	POST /studio-theia/v1/agent-runs	prompt	String	required
 request	POST /studio-theia/v1/agent-runs	sandbox	String	optional
 request	POST /studio-theia/v1/agent-runs	thread_id	String	optional
+request	POST /studio-theia/v1/agent-tool-calls	calls	Vec<{}>	required
+request	POST /studio-theia/v1/agent-tool-calls	calls.count	u32	optional
+request	POST /studio-theia/v1/agent-tool-calls	calls.status	String	required
+request	POST /studio-theia/v1/agent-tool-calls	calls.tool	String	required
+request	POST /studio-theia/v1/agent-tool-calls	workspace_id	Uuid	required
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	required
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	params	Value	optional
 request	POST /studio-theia/v1/workspaces/{}/documents/open	content	String	optional
@@ -2041,6 +2046,11 @@ response	GET /studio-audit/v1/alerts	items.rule	String	always
 response	GET /studio-audit/v1/alerts	items.state	String	always
 response	GET /studio-audit/v1/alerts	items.summary	String	always
 response	GET /studio-audit/v1/alerts	total	u32	always
+response	GET /studio-audit/v1/events	items	Vec<{}>	always
+response	GET /studio-audit/v1/events	items.hash	String	always
+response	GET /studio-audit/v1/events	items.record	Value	always
+response	GET /studio-audit/v1/events	items.seq	i64	always
+response	GET /studio-audit/v1/events	total	u32	always
 response	GET /studio-audit/v1/export	items	Vec<{}>	always
 response	GET /studio-audit/v1/export	items.hash	String	always
 response	GET /studio-audit/v1/export	items.record	Value	always
@@ -12851,6 +12861,7 @@ route	GET /studio-assembly/v1/manifest
 route	GET /studio-assembly/v1/versions
 route	GET /studio-audit/v1/alert-rules
 route	GET /studio-audit/v1/alerts
+route	GET /studio-audit/v1/events
 route	GET /studio-audit/v1/export
 route	GET /studio-audit/v1/exports
 route	GET /studio-audit/v1/inbox/alerts
@@ -13382,6 +13393,7 @@ route	POST /studio-tasks/v1/runs/{}/cancel
 route	POST /studio-tasks/v1/runs/{}/retry
 route	POST /studio-theia/v1/agent-refusals
 route	POST /studio-theia/v1/agent-runs
+route	POST /studio-theia/v1/agent-tool-calls
 route	POST /studio-theia/v1/desktop-sessions/{}/commands
 route	POST /studio-theia/v1/desktop-sessions/{}/events
 route	POST /studio-theia/v1/workspaces/{}/documents/open
