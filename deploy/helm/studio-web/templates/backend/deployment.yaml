@@ -30,6 +30,9 @@
 {{- fail "backend.kitGears.grpcPort must differ from backend.port (the directory and the gateway are two listeners)" }}
 {{- end }}
 {{- end }}
+{{- if and .Values.backend.kitGears.functions (not .Values.backend.kitGears.enabled) }}
+{{- fail "backend.kitGears.functions needs backend.kitGears.enabled (a kit's gear joins Studio through the kit-gears host)" }}
+{{- end }}
 {{- /*
   The PostgreSQL connection budget (deploy/k8s/cloudnative-pg/README.md,
   "Connections"): one backend replica opens up to 68 connections against
@@ -290,6 +293,12 @@ spec:
               value: {{ include "studio-web.kitGearsAudience" . | quote }}
             - name: STUDIO_KIT_GEARS_TOKEN_PATH
               value: /var/run/secrets/studio/platform-plane/token
+            {{- with .Values.backend.kitGears.functions }}
+            # The linked kits whose routes their gear answers (ADR-0077
+            # Amendment 6): studio-kits forwards them through the gateway.
+            - name: STUDIO_KIT_FUNCTION_GEARS
+              value: {{ include "studio-web.kitFunctionGears" $ | quote }}
+            {{- end }}
             {{- end }}
             # What this release deployed, read per request by studio-assembly
             # (GET /studio-assembly/v1/versions): templates/backend/deployed-configmap.yaml.

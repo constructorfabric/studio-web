@@ -6883,6 +6883,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-lifecycle-kit-gear"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "project-lifecycle-kit",
+ "studio-kit-ports",
+ "tokio",
+]
+
+[[package]]
 name = "project-product-kit"
 version = "0.1.0"
 dependencies = [

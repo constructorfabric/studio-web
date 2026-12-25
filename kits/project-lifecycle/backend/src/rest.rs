@@ -31,7 +31,7 @@ pub struct State {
 /// What the `organization_id` query parameter means here, as the core's
 /// organization-scoped routes take it. The name stays a literal at the call:
 /// the API contract scan reads it there.
-const ORG_PARAM_DOC: &str =
+pub const ORG_PARAM_DOC: &str =
     "The organization the request is about; the caller's home tenant when absent";
 
 /// The list's query: the organization and a page.
@@ -43,7 +43,8 @@ pub struct OrgPageQuery {
     pub page: PageQuery,
 }
 
-struct License;
+/// The license feature every route of the kit requires: the platform's base.
+pub struct License;
 impl AsRef<str> for License {
     fn as_ref(&self) -> &'static str {
         CORE_GLOBAL_BASE_LICENSE_FEATURE
@@ -124,7 +125,7 @@ fn phase_dto(project: Uuid, p: Phase) -> ProjectPhaseDto {
     }
 }
 
-async fn get_project_phase(
+pub async fn get_project_phase(
     Extension(ctx): Extension<SecurityContext>,
     Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
@@ -138,7 +139,7 @@ async fn get_project_phase(
     Ok(Json(phase_dto(project_id, phase)))
 }
 
-async fn put_project_phase(
+pub async fn put_project_phase(
     Extension(ctx): Extension<SecurityContext>,
     Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
@@ -153,7 +154,7 @@ async fn put_project_phase(
     Ok(Json(phase_dto(project_id, phase)))
 }
 
-async fn list_project_phases(
+pub async fn list_project_phases(
     Extension(ctx): Extension<SecurityContext>,
     Extension(s): Extension<State>,
     Query(OrgPageQuery {

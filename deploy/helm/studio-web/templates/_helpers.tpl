@@ -115,3 +115,15 @@ spec:
       {{- end }}
     {{- end }}
 {{- end -}}
+
+{{/*
+backend.kitGears.functions as STUDIO_KIT_FUNCTION_GEARS reads it: `kit=gear`
+pairs separated by commas, by kit (ADR-0077 Amendment 6).
+*/}}
+{{- define "studio-web.kitFunctionGears" -}}
+{{- $pairs := list -}}
+{{- range $kit, $gear := .Values.backend.kitGears.functions -}}
+{{- $pairs = append $pairs (printf "%s=%s" $kit $gear) -}}
+{{- end -}}
+{{- join "," $pairs -}}
+{{- end }}

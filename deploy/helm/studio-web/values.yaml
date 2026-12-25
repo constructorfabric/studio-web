@@ -212,6 +212,12 @@ backend:
   #               `system:auth-delegator`. The restricted deployer cannot bind
   #               a ClusterRole, so an administrator binds it once
   #               (deploy/README.md); a cluster-admin install may set this.
+  #   functions:  linked kits whose routes their gear answers instead of the
+  #               function in process, kit -> gear, e.g.
+  #               `project-lifecycle: kit-project-lifecycle-phase` (ADR-0077
+  #               Amendment 6; STUDIO_KIT_FUNCTION_GEARS). Empty: every kit
+  #               answers in process, the default. Needs `enabled`; the gear
+  #               itself is deployed beside Studio, not by this chart.
   # One replica only: the directory is held in the backend's memory, and a
   # gear registered with one replica is unknown to another. The chart
   # refuses a second replica or an autoscaler while this is on.
@@ -222,6 +228,7 @@ backend:
     audience: ""
     tokenReview:
       createBinding: false
+    functions: {}
   # Connections (studio-connector). `privateHosts`: hosts on a private network
   # a connection's address may name, exact names or IP literals, e.g. a
   # self-hosted GitLab at `[gitlab.corp.internal]`. A GitLab on a public name

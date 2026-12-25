@@ -5951,6 +5951,9 @@ response	GET /studio-kits/v1/installed-kits	renamed	Vec<{}>	always
 response	GET /studio-kits/v1/installed-kits	renamed.from	String	always
 response	GET /studio-kits/v1/installed-kits	renamed.to	Vec<String>	always
 response	GET /studio-kits/v1/installed-kits	shown_again	Vec<String>	always
+response	GET /studio-kits/v1/kit-gears	function_gears	Vec<{}>	always
+response	GET /studio-kits/v1/kit-gears	function_gears.gear	String	always
+response	GET /studio-kits/v1/kit-gears	function_gears.kit	String	always
 response	GET /studio-kits/v1/kit-gears	gateway_proxy	bool	always
 response	GET /studio-kits/v1/kit-gears	host	String	always
 response	GET /studio-kits/v1/kit-gears	instances	Vec<{}>	always
