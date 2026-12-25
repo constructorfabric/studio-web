@@ -28,6 +28,13 @@ use uuid::Uuid;
 /// comments and findings, most of it long past.
 const PROJECTS: usize = 19;
 const PULLS: usize = 120;
+/// The one row a measured read may add beyond the objects it folds: the
+/// organization's fill row. The process remembers a tenant as filled for
+/// `FILLED_TTL` (5 s) from the check that saw it, and a hit does not renew
+/// that; on a slow runner the warm-up and the measured read can straddle its
+/// end, and the measured read then checks the fill row again. The bounds on
+/// statements already allow for that statement.
+const FILL_CHECK: u64 = 1;
 const COMMENTS: usize = 200;
 const FINDINGS: usize = 40;
 
@@ -257,7 +264,7 @@ async fn the_open_pull_requests_are_read_not_every_pull_request() {
     assert_eq!(ids(&whole), ids(&narrowed));
     let open = (PROJECTS * PULLS.div_ceil(20)) as u64;
     assert!(after.statements <= 2, "statements: {after}");
-    assert!(after.rows <= open, "rows: {after}");
+    assert!(after.rows <= open + FILL_CHECK, "rows: {after}");
     assert!(before.rows >= (PROJECTS * PULLS) as u64, "{before}");
 
     // A person's Inbox, one workspace at a time.
@@ -288,7 +295,7 @@ async fn the_open_pull_requests_are_read_not_every_pull_request() {
     narrowed.retain(|id| !whole.contains(id));
     assert!(narrowed.is_empty(), "the open ones are among them");
     assert!(after.statements <= 2, "statements: {after}");
-    assert!(after.rows <= open, "rows: {after}");
+    assert!(after.rows <= open + FILL_CHECK, "rows: {after}");
     assert!(after.rows * 10 <= before.rows, "{after} against {before}");
 }
 
