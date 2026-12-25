@@ -363,6 +363,26 @@ pub type DriverConfig = (serde_json::Value, Option<(String, String)>);
 /// the vendor's. Asked as the person launching, for the session's
 /// `workspace_id` and the repository it opens (`repository_url`, as the
 /// workspace's root names it). Only revisions, never content.
+/// The entry of [`SessionCodeOrigin::origin_env`] that names the revisions of
+/// a vendor's code imported into the repository, comma-separated.
+pub const VENDOR_REVISION_ENV: &str = "STUDIO_VENDOR_REVISION";
+
+/// The revisions [`VENDOR_REVISION_ENV`] names among `entries`, as a
+/// [`SessionCodeOrigin`] answered them: what another reader of the vendor's
+/// code (a build's log masking, #1306) takes from the same answer. Only
+/// commit ids pass: anything else in the entry is dropped.
+pub fn vendor_revisions(entries: &[String]) -> Vec<String> {
+    let prefix = format!("{VENDOR_REVISION_ENV}=");
+    entries
+        .iter()
+        .filter_map(|e| e.strip_prefix(&prefix))
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .filter(|r| r.len() >= 7 && r.len() <= 64 && r.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
 #[async_trait]
 pub trait SessionCodeOrigin: Send + Sync {
     async fn origin_env(
@@ -371,4 +391,39 @@ pub trait SessionCodeOrigin: Send + Sync {
         workspace_id: Uuid,
         repository_url: &str,
     ) -> Vec<String>;
+}
+
+/// A vendor's code imported into one repository, as build protection reads
+/// it (#1306): the revisions of each import, and the vendor's files that may
+/// ship as they are in a running product (`*` globs on repository paths, set
+/// by the vendor on its share). Empty `revisions`: no vendor's code is there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VendorImport {
+    pub revisions: Vec<String>,
+    pub runtime_paths: Vec<String>,
+}
+
+impl VendorImport {
+    pub fn new(revisions: Vec<String>, runtime_paths: Vec<String>) -> Self {
+        Self {
+            revisions,
+            runtime_paths,
+        }
+    }
+}
+
+/// What a kit knows of the vendor's code imported into a repository: the
+/// vendor-code kit's answer, on the ClientHub, asked as the caller for the
+/// repository at `repository_url` in workspace `workspace_id`. Absent, no
+/// repository holds a vendor's code. An error: the kit's records could not be
+/// read, and a reader that protects the vendor's code refuses (fails closed).
+#[async_trait]
+pub trait VendorCodeImports: Send + Sync {
+    async fn import_of(
+        &self,
+        caller: &toolkit_security::SecurityContext,
+        workspace_id: Uuid,
+        repository_url: &str,
+    ) -> anyhow::Result<VendorImport>;
 }

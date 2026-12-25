@@ -4691,6 +4691,7 @@ impl IngestService {
             .ok_or_else(|| {
                 BuildRefusal::NotFound(format!("output {output_id} is not in project {project}"))
             })?;
+        super::download_gate::check(self.reach.as_ref(), ctx, project, output_id, asset).await?;
         let (repo, target) = super::outputs::download_target(&output, asset)
             .map_err(|why| BuildRefusal::Invalid(why.to_string()))?;
         let config = studio_kit_ports::sources::read_config(am, ctx, project)

@@ -111,6 +111,13 @@ pub async fn published(
     run: &Run,
     registry: &studio_kit_ports::registry::RegistryAccess,
 ) -> Result<studio_kit_ports::builds::BuildOutcome> {
+    super::service::protection_service::refuse_runner_images(
+        hub,
+        &ctx.security,
+        p.organization_id,
+        &p.build_id,
+    )
+    .await?;
     ensure!(
         registry.holds(&p.prefix)
             && rootless_allowed(p.organization_id, &p.prefix)?

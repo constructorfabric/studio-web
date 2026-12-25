@@ -11805,6 +11805,25 @@
         "404",
         "500"
       ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/runtime-paths",
+      "operation_id": "studio_vendor_code.update_share_runtime_paths",
+      "tag": "StudioVendorCode",
+      "summary": "Set which of the vendor's files may ship in a running product",
+      "authenticated": true,
+      "request": "ProjectShareRuntimePathsRequest",
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
     }
   ]
 }

@@ -763,6 +763,13 @@ fn build_problem(e: super::builds::BuildRefusal) -> CanonicalError {
         BuildRefusal::Provider(why) => StudioArtifactIngestError::failed_precondition()
             .with_precondition_violation("ci".to_owned(), why, "CI_REFUSED")
             .create(),
+        BuildRefusal::NeedsApproval(why) => StudioArtifactIngestError::failed_precondition()
+            .with_precondition_violation(
+                "output".to_owned(),
+                why,
+                super::download_gate::DOWNLOAD_NEEDS_APPROVAL,
+            )
+            .create(),
         BuildRefusal::Internal(e) => CanonicalError::internal(format!("{e:#}")).create(),
     }
 }
@@ -2788,7 +2795,9 @@ pub fn register_routes(
              never through Studio. A link rather than a redirect, because a browser \
              navigation does not carry the bearer token. 400 `NOT_DOWNLOADABLE` for an \
              expired artifact or a release without `asset_id`; 400 `DOWNLOAD_REFUSED` with \
-             the provider's words; 400 `CONNECTION_NOT_OWNED` as for Build in CI.",
+             the provider's words; 400 `CONNECTION_NOT_OWNED` as for Build in CI; 400 \
+             `DOWNLOAD_NEEDS_APPROVAL` where the edition guarantees build protection, which \
+             holds every output's download until a reviewer approves it.",
         )
         .tag("StudioArtifactIngest")
         .authenticated()
@@ -2815,7 +2824,8 @@ pub fn register_routes(
              its type and `Content-Disposition: attachment`; the connection's token never \
              reaches the browser. Call it with the bearer token and save the body. The same \
              refusals as `/download`: 400 `NOT_DOWNLOADABLE`, 400 `DOWNLOAD_REFUSED`, 400 \
-             `CONNECTION_NOT_OWNED`; 404 for an output that is not the project's.",
+             `CONNECTION_NOT_OWNED`, 400 `DOWNLOAD_NEEDS_APPROVAL`; 404 for an output that is \
+             not the project's.",
         )
         .tag("StudioArtifactIngest")
         .authenticated()

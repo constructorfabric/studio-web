@@ -612,6 +612,20 @@ impl DeployTask {
                 apps.join(", ")
             ));
         }
+        // Under build protection: no debugger, source maps or directory
+        // listing (#1306).
+        if let Some(why) = super::protection_deploy::refused(&rendered) {
+            super::service::protection_service::note_refused(
+                &self.hub,
+                &ctx.security,
+                payload.organization_id,
+                super::service::protection_service::DEPLOYMENT_PROTECTION_REFUSED,
+                ("deployment_id", &payload.deployment_id.to_string()),
+                super::protection_deploy::RUNTIME_UNPROTECTED,
+            )
+            .await;
+            return Err(why);
+        }
         let mut notes = Vec::new();
         for w in &payload.warnings {
             ctx.progress(format!("warning: {w}")).await;

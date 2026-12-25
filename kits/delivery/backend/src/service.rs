@@ -397,6 +397,11 @@ impl Config {
 #[path = "audit_trail.rs"]
 pub(crate) mod audit_trail;
 
+// A build's log masked under build protection, and the protection's
+// refusals in the audit (#1306).
+#[path = "service_protection.rs"]
+pub(crate) mod protection_service;
+
 pub struct EnvironmentService {
     store: Store,
     hub: Arc<ClientHub>,
@@ -4190,6 +4195,11 @@ impl EnvironmentService {
         } else {
             (None, git_ref)
         };
+        // Under build protection, the vendor's code the images are checked
+        // for (#1306).
+        let vendor_imports = self
+            .vendor_imports(ctx, project, &repo, &own_sources)
+            .await?;
         let payload = build::BuildPayload {
             ci_run,
             build_id: build_id.clone(),
@@ -4225,6 +4235,7 @@ impl EnvironmentService {
             strictness: Some(env.strictness().as_str().to_owned()),
             build_resources: build::build_resources(),
             own_sources,
+            vendor_imports,
         };
         // Queued on the core's proof of the organization, had before the
         // build is recorded as running.
