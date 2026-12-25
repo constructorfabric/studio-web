@@ -25,7 +25,9 @@ inventory::submit! {
 
 mod mcp;
 mod phase;
-mod rest;
+// Public for the kit's gear beside Studio (`kits/project-lifecycle/gear/`,
+// ADR-0077 Amendment 6), which serves the same handlers under its own name.
+pub mod rest;
 mod rows; // its column on a project's row (ADR-0079)
 
 pub use phase::{
@@ -59,15 +61,28 @@ inventory::submit! {
 }
 
 fn start(host: &KitHost) -> anyhow::Result<Arc<dyn KitRoutes>> {
-    let lifecycle = Arc::new(ProjectLifecycle::new(Arc::clone(&host.objects)));
+    let state = state(host);
     // Every project's phase, for the rows of studio-organizations' rollups.
+    // A ClientHub port stays in process even where a deployment serves the
+    // kit's routes from its gear (ADR-0077 Amendment 2, decision 11).
     host.hub
-        .register::<dyn ProjectPhases>(Arc::clone(&lifecycle) as Arc<dyn ProjectPhases>);
+        .register::<dyn ProjectPhases>(Arc::clone(&state.lifecycle) as Arc<dyn ProjectPhases>);
     Ok(Arc::new(routes(
-        lifecycle,
-        Arc::clone(&host.access),
-        host.refused,
+        state.lifecycle,
+        state.access,
+        state.refused,
     )))
+}
+
+/// What the kit's handlers read, over `host`: inside Studio the core's
+/// ports, in the kit's gear beside Studio the remote ones
+/// (`studio_kit_ports::remote::host`). The same function either way.
+pub fn state(host: &KitHost) -> rest::State {
+    rest::State {
+        lifecycle: Arc::new(ProjectLifecycle::new(Arc::clone(&host.objects))),
+        access: Arc::clone(&host.access),
+        refused: host.refused,
+    }
 }
 
 /// The routes of `project-lifecycle`, with `access` checking the caller
