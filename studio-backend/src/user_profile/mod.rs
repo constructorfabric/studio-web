@@ -26,6 +26,8 @@ mod leaving;
 mod mcp;
 mod migrations;
 mod org_requests;
+mod people_access; // #1311: the audit of who joins and what they reach, sessions ended on a revoke, the access view
+mod people_mcp; // #1311: an organization's people as MCP tools
 mod platform_access; // ADR-0081: platform roles, grants to an organization, accepted terms
 mod platform_rest;
 /// The Inbox port (ADR-0079 §4): the sources kits' gears register.
@@ -172,6 +174,13 @@ inventory::submit! {
         gear: "studio-user",
         order: 60,
         tools: mcp::tools,
+    }
+}
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-user",
+        order: 61,
+        tools: people_mcp::tools,
     }
 }
 /// Fold an alias key into its stored form. Re-exported because the
@@ -410,7 +419,38 @@ pub trait AssignmentRecorder: Send + Sync + 'static {
         let _ = (ctx, subject, org_id);
         Ok(false)
     }
+
+    /// Invite `email` as the first owner of `org_id`, which a platform
+    /// administrator (the caller) has just created for somebody else
+    /// (#1311): an invitation like any other, accepted only by a verified
+    /// address, whose acceptance makes its holder the owner. Provided as
+    /// refused, so a recorder written before it invites nobody.
+    async fn invite_first_owner(
+        &self,
+        ctx: &SecurityContext,
+        org_id: uuid::Uuid,
+        email: &str,
+    ) -> anyhow::Result<FirstOwnerInvitation> {
+        let _ = (ctx, org_id, email);
+        anyhow::bail!("this assembly's membership service does not invite a first owner")
+    }
+
+    /// A person's access in `org_id` was taken away or narrowed (#1311):
+    /// end their sessions in `projects`, every project of the organization
+    /// when `None`. Provided as ending nothing.
+    async fn access_narrowed(
+        &self,
+        ctx: &SecurityContext,
+        person: &str,
+        org_id: uuid::Uuid,
+        projects: Option<Vec<uuid::Uuid>>,
+    ) -> anyhow::Result<crate::studio_session::sdk::SessionsEnded> {
+        let _ = (ctx, person, org_id, projects);
+        Ok(crate::studio_session::sdk::SessionsEnded::default())
+    }
 }
+
+pub use people_access::FirstOwnerInvitation;
 
 #[async_trait]
 impl AssignmentRecorder for IdentityService {
@@ -443,6 +483,25 @@ impl AssignmentRecorder for IdentityService {
         org_id: uuid::Uuid,
     ) -> anyhow::Result<bool> {
         IdentityService::resume_creation(self, ctx, subject, org_id).await
+    }
+
+    async fn invite_first_owner(
+        &self,
+        ctx: &SecurityContext,
+        org_id: uuid::Uuid,
+        email: &str,
+    ) -> anyhow::Result<FirstOwnerInvitation> {
+        IdentityService::invite_first_owner(self, ctx, org_id, email).await
+    }
+
+    async fn access_narrowed(
+        &self,
+        ctx: &SecurityContext,
+        person: &str,
+        org_id: uuid::Uuid,
+        projects: Option<Vec<uuid::Uuid>>,
+    ) -> anyhow::Result<crate::studio_session::sdk::SessionsEnded> {
+        IdentityService::end_sessions_after(self, ctx, person, org_id, projects).await
     }
 }
 
@@ -681,6 +740,19 @@ impl OrgAuthority for IdentityService {
             .await
             .unwrap_or(false)
             || IdentityService::may_use(self, ctx, org_id, privilege).await
+    }
+
+    async fn may_use_in_project(
+        &self,
+        ctx: &SecurityContext,
+        org_id: uuid::Uuid,
+        project_id: uuid::Uuid,
+        privilege: &str,
+    ) -> bool {
+        IdentityService::is_platform_admin(self, &ctx.subject_id().to_string())
+            .await
+            .unwrap_or(false)
+            || IdentityService::may_use_in_project(self, ctx, org_id, project_id, privilege).await
     }
 
     async fn may_dispose(&self, ctx: &SecurityContext, org_id: uuid::Uuid) -> bool {

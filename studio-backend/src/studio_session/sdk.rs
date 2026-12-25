@@ -118,6 +118,31 @@ pub trait ProjectSessionsClientV1: Send + Sync {
     /// End every session of `project_id`, whoever it is for. The caller has
     /// already been authorized for the project's deletion. Answers how many.
     async fn end_project_sessions(&self, project_id: Uuid) -> anyhow::Result<usize>;
+
+    /// End the sessions of `projects` a person whose access there was taken
+    /// away or narrowed may still be in (#1311): their own (a session whose
+    /// owner is one of `subjects`, the person and each of their sign-ins),
+    /// and every shared one, whose gate token any person who opened it holds
+    /// and which cannot be taken from one of them alone. The others reopen a
+    /// shared session at their next open, checked again. The caller was
+    /// authorized for the change. Provided as ending nothing.
+    async fn end_sessions_reached_by(
+        &self,
+        subjects: &[String],
+        projects: &[Uuid],
+    ) -> anyhow::Result<SessionsEnded> {
+        let _ = (subjects, projects);
+        Ok(SessionsEnded::default())
+    }
+}
+
+/// How many sessions a change of access ended.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SessionsEnded {
+    /// The person's own sessions.
+    pub own: usize,
+    /// Shared sessions of the projects concerned.
+    pub shared: usize,
 }
 
 /// In-process implementation over the live [`SessionService`].
@@ -135,6 +160,14 @@ impl ProjectSessionsLocalClient {
 impl ProjectSessionsClientV1 for ProjectSessionsLocalClient {
     async fn end_project_sessions(&self, project_id: Uuid) -> anyhow::Result<usize> {
         self.service.end_all_of(project_id).await
+    }
+
+    async fn end_sessions_reached_by(
+        &self,
+        subjects: &[String],
+        projects: &[Uuid],
+    ) -> anyhow::Result<SessionsEnded> {
+        self.service.end_reached_by(subjects, projects).await
     }
 }
 

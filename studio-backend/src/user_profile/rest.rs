@@ -419,6 +419,59 @@ pub struct InvitationDto {
     pub accepted_at_epoch_ms: Option<i64>,
 }
 
+/// One project of an organization, in its access view.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct AccessProjectDto {
+    pub project_id: String,
+    pub name: String,
+    pub workspace_id: String,
+    pub workspace_name: String,
+}
+
+/// What one person's grants give them in one project.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectReachDto {
+    pub project_id: String,
+    /// The role they hold there (an access-config role key, or the
+    /// membership's role on the `tenant` model); none when they do not
+    /// reach it.
+    pub role: Option<String>,
+    /// `organization` (a grant on the whole organization), `project` (a
+    /// grant on this project), `membership` (the role an `admin` or `owner`
+    /// membership carries), `model` (every member, on the `tenant` model),
+    /// or `none`.
+    pub via: String,
+    /// Whether they may open the project's IDE sessions (`session.open`).
+    pub session_open: bool,
+}
+
+/// One member of an organization and what they reach.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct PersonAccessDto {
+    pub user_id: String,
+    pub display_name: Option<String>,
+    pub role: String,
+    pub status: String,
+    pub projects: Vec<ProjectReachDto>,
+}
+
+/// Who reaches what in an organization (#1311).
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct OrganizationAccessDto {
+    pub organization_id: String,
+    /// `tenant` (every member reaches every project) or `roles` (grants
+    /// decide, per organization or per project).
+    pub model: String,
+    pub projects: Vec<AccessProjectDto>,
+    pub people: Vec<PersonAccessDto>,
+    /// Invitations not yet accepted; tokens are never included.
+    pub invitations: Vec<InvitationDto>,
+}
+
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct InvitationCreatedDto {
@@ -692,13 +745,37 @@ async fn get_avatar(
 // ── Guards & helpers ──────────────────────────────────────────────────────────
 
 fn internal(error: anyhow::Error) -> CanonicalError {
+    if let Some(unavailable) = error.downcast_ref::<crate::audit::AuditUnavailable>() {
+        return audit_unavailable(unavailable);
+    }
     CanonicalError::internal(format!("identity service failed: {error:#}")).create()
+}
+
+/// A gated change whose audit attempt was not kept (ADR-0092 D5): 503.
+fn audit_unavailable(unavailable: &crate::audit::AuditUnavailable) -> CanonicalError {
+    CanonicalError::service_unavailable()
+        .with_detail(unavailable.detail())
+        .create()
+}
+
+/// Where a membership change narrows what the person reaches, so their
+/// running sessions end (#1311): suspended, or a lower role than before.
+fn narrows(before: Option<&str>, role: &str, status: &str) -> bool {
+    let rank = |r: &str| match r {
+        crate::access_config::ROLE_OWNER => 3,
+        crate::access_config::ROLE_ADMIN => 2,
+        _ => 1,
+    };
+    status != leaving::STATUS_ACTIVE || before.is_some_and(|b| rank(role) < rank(b))
 }
 
 /// A request the service rejected on its own terms — a malformed key, a missing
 /// user, no connector to confirm against. A client error, not a fault, so it
 /// must not read as a 500 the way `internal` would.
 fn invalid(error: anyhow::Error) -> CanonicalError {
+    if let Some(unavailable) = error.downcast_ref::<crate::audit::AuditUnavailable>() {
+        return audit_unavailable(unavailable);
+    }
     UserProfileError::invalid_argument()
         .with_constraint(error.to_string())
         .create()
@@ -1714,13 +1791,56 @@ async fn put_membership(
         status: status.to_owned(),
     };
     let source = req.source.unwrap_or_else(|| "manual".to_string());
-    // A role change or a suspension can remove the last owner who can act just
-    // as surely as a removal can, so both go through the one gate.
-    match service
-        .set_membership_standing(&user_id, &org_id, &after, &source)
+    let before = service
+        .members_of(&org_id)
         .await
         .map_err(internal)?
-    {
+        .into_iter()
+        .find(|m| m.user_id == user_id)
+        .map(|m| (m.role, m.status));
+    let attempt = service
+        .attempt(
+            &ctx,
+            org,
+            super::people_access::MEMBERSHIP_SET,
+            &user_id,
+            serde_json::json!({ "role": after.role, "status": after.status }),
+        )
+        .await
+        .map_err(internal)?;
+    // A role change or a suspension can remove the last owner who can act just
+    // as surely as a removal can, so both go through the one gate.
+    let made = service
+        .set_membership_standing(&user_id, &org_id, &after, &source)
+        .await;
+    let ended = match &made {
+        Ok(Ok(m))
+            if narrows(
+                before
+                    .as_ref()
+                    .filter(|(_, status)| status == leaving::STATUS_ACTIVE)
+                    .map(|(role, _)| role.as_str()),
+                &m.role,
+                &m.status,
+            ) =>
+        {
+            service.end_sessions_or_log(&ctx, &m.user_id, org).await
+        }
+        _ => crate::studio_session::sdk::SessionsEnded::default(),
+    };
+    super::people_access::close_refusable(
+        attempt,
+        &made,
+        |why| why.message().to_owned(),
+        |m| {
+            let mut detail = super::people_access::ended_detail(ended);
+            detail["role"] = serde_json::json!(m.role);
+            detail["status"] = serde_json::json!(m.status);
+            detail
+        },
+    )
+    .await;
+    match made.map_err(internal)? {
         Ok(membership) => {
             // The grant follows the row: an active owner administers, anyone
             // else — demoted, suspended — does not.
@@ -1775,11 +1895,31 @@ async fn leave(
     user_id: &str,
     org: Uuid,
 ) -> ApiResult<StatusCode> {
-    match service
-        .leave_organization(ctx, user_id, org)
+    let attempt = service
+        .attempt(
+            ctx,
+            org,
+            super::people_access::MEMBERSHIP_ENDED,
+            user_id,
+            serde_json::json!({}),
+        )
         .await
-        .map_err(internal)?
-    {
+        .map_err(internal)?;
+    let made = service.leave_organization(ctx, user_id, org).await;
+    // Gone from the room, gone from its sessions (#1311): a session keeps
+    // its gate token whatever the membership says.
+    let ended = match &made {
+        Ok(Ok(_)) => service.end_sessions_or_log(ctx, user_id, org).await,
+        _ => crate::studio_session::sdk::SessionsEnded::default(),
+    };
+    super::people_access::close_refusable(
+        attempt,
+        &made,
+        |why| why.message().to_owned(),
+        |_| super::people_access::ended_detail(ended),
+    )
+    .await;
+    match made.map_err(internal)? {
         Ok(connections_removed) => {
             // Gone from the room, gone from its administration: an owner grant
             // left behind would let somebody who is not a member any more
@@ -1956,9 +2096,12 @@ async fn invite_to_organization(
     let service = configured(service)?;
     let org = parse_org(&org_id)?;
     require_org_authority(&ctx, &service, org, "people.invite").await?;
+    // An owner by invitation is a platform administrator's to name
+    // (ADR-0011 §4, #1311); the role check says so to anybody else.
+    let names_owner = is_platform_admin(&ctx, &service).await;
     let inviter = caller_user_id(&ctx, &service).await?;
     let (record, token) = service
-        .invite(org, &inviter, &req.email, &req.role)
+        .invite_audited(&ctx, org, &inviter, &req.email, &req.role, names_owner)
         .await
         .map_err(invalid)?;
     Ok(Json(InvitationCreatedDto {
@@ -1985,6 +2128,64 @@ async fn list_organization_invitations(
     Ok(Json(InvitationListDto { items }))
 }
 
+/// `?organization_id=` of the access view.
+#[derive(Debug, serde::Deserialize)]
+pub struct OrganizationAccessQuery {
+    #[serde(default)]
+    pub organization_id: Option<String>,
+}
+
+async fn organization_access(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Option<Arc<IdentityService>>>,
+    Query(query): Query<OrganizationAccessQuery>,
+) -> ApiResult<JsonBody<OrganizationAccessDto>> {
+    let service = configured(service)?;
+    let org = parse_org(query.organization_id.as_deref().unwrap_or_default())?;
+    require_org_authority(&ctx, &service, org, "people.view").await?;
+    let view = service.access_view(&ctx, org).await.map_err(internal)?;
+    let mut people = Vec::with_capacity(view.people.len());
+    for person in view.people {
+        let display_name = service
+            .get_profile(&person.user_id)
+            .await
+            .map_err(internal)?
+            .and_then(|p| p.display_name);
+        people.push(PersonAccessDto {
+            display_name,
+            projects: person
+                .projects
+                .into_iter()
+                .map(|r| ProjectReachDto {
+                    project_id: r.project_id.to_string(),
+                    role: r.role,
+                    via: r.via.to_owned(),
+                    session_open: r.session_open,
+                })
+                .collect(),
+            user_id: person.user_id,
+            role: person.role,
+            status: person.status,
+        });
+    }
+    Ok(Json(OrganizationAccessDto {
+        organization_id: org.to_string(),
+        model: view.model.to_owned(),
+        projects: view
+            .projects
+            .into_iter()
+            .map(|p| AccessProjectDto {
+                project_id: p.id.to_string(),
+                name: p.name,
+                workspace_id: p.workspace_id.to_string(),
+                workspace_name: p.workspace_name,
+            })
+            .collect(),
+        people,
+        invitations: view.invitations.into_iter().map(invitation_dto).collect(),
+    }))
+}
+
 async fn revoke_invitation(
     Extension(ctx): Extension<SecurityContext>,
     Extension(service): Extension<Option<Arc<IdentityService>>>,
@@ -1993,11 +2194,24 @@ async fn revoke_invitation(
     let service = configured(service)?;
     let org = parse_org(&org_id)?;
     require_org_authority(&ctx, &service, org, "people.invite").await?;
-    if service
-        .revoke_invitation(org, &invitation_id)
+    let attempt = service
+        .attempt(
+            &ctx,
+            org,
+            super::people_access::INVITATION_WITHDRAWN,
+            &invitation_id,
+            serde_json::json!({ "invitation_id": invitation_id }),
+        )
         .await
-        .map_err(internal)?
-    {
+        .map_err(internal)?;
+    let made = service.revoke_invitation(org, &invitation_id).await;
+    super::people_access::close(
+        attempt,
+        &made,
+        |_| serde_json::json!({ "invitation_id": invitation_id }),
+    )
+    .await;
+    if made.map_err(internal)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(
@@ -2043,11 +2257,23 @@ async fn accept_invitation(
         }
     };
     match service
-        .accept_invitation(&user_id, &offered, &emails)
+        .accept_invitation_audited(&ctx, &user_id, &offered, &emails)
         .await
         .map_err(internal)?
     {
-        Ok(membership) => Ok(Json(membership_to_dto(membership))),
+        Ok(membership) => {
+            // The first owner's invitation (#1311): the owner grant follows
+            // the membership, as it does wherever an owner is recorded.
+            if membership.role == crate::access_config::ROLE_OWNER
+                && let Ok(org) = Uuid::parse_str(&membership.org_id)
+            {
+                service
+                    .sync_owner_grant(&ctx, &membership.user_id, org, true)
+                    .await
+                    .map_err(internal)?;
+            }
+            Ok(Json(membership_to_dto(membership)))
+        }
         // Every refusal is the caller's to act on and none of them reveals
         // anything about an invitation they do not hold.
         Err(refusal) => Err(UserProfileError::invalid_argument()
@@ -2745,8 +2971,10 @@ pub fn register_routes(
              back once and is stored only as a digest, so it cannot be shown again — hand it to \
              the person being invited. It expires, it works once, and it can only be accepted by \
              somebody whose identity provider has verified that address: a forwarded invitation \
-             is not a way into an organization. The role may be `member` or `admin`; ownership \
-             is not something a link can confer.",
+             is not a way into an organization. The role may be `member` or `admin`; `owner` \
+             only from a platform administrator, who appoints an organization's first owner \
+             (ADR-0011 §4, #1311): accepting it makes the person the owner, the owner grant \
+             with it. Audited (`invitation.sent`).",
         )
         .tag("StudioUser")
         .authenticated()
@@ -2836,6 +3064,36 @@ pub fn register_routes(
         .path_param("org_id", "Organization tenant id")
         .handler(list_organization_invitations)
         .json_response_with_schema::<InvitationListDto>(openapi, StatusCode::OK, "Invitations")
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-user/v1/organization-access")
+        .operation_id("studio_user.get_organization_access")
+        .summary("Who reaches what in an organization")
+        .description(
+            "Every member with their role and standing and, for each project of the \
+             organization, the role their grants give them there, how (`organization`, \
+             `project`, `membership`, `model`, `none`) and whether they may open its IDE \
+             sessions; the invitations not yet accepted. On the `tenant` model every active \
+             member reaches every project; on the `roles` model grants decide. Change a \
+             person's access with `PUT`/`DELETE /studio-organizations/v1/access-grants`, their \
+             role or standing with `PUT /studio-user/v1/users/{user_id}/memberships/{org_id}`; \
+             a change that narrows it ends their running sessions there (#1311). Needs \
+             `people.view`, or a platform administrator.",
+        )
+        .tag("StudioUser")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("organization_id", true, "Organization tenant id")
+        .handler(organization_access)
+        .json_response_with_schema::<OrganizationAccessDto>(
+            openapi,
+            StatusCode::OK,
+            "Who reaches what",
+        )
+        .error_400(openapi)
         .error_401(openapi)
         .error_403(openapi)
         .error_500(openapi)

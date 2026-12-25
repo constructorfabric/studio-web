@@ -131,6 +131,34 @@ pub struct OrganizationService {
     hub: Option<Arc<toolkit::client_hub::ClientHub>>,
 }
 
+/// An organization onboarded for somebody else, and its first owner's
+/// invitation.
+pub struct Onboarded {
+    pub organization: Organization,
+    pub access_model: String,
+    pub invitation: crate::user_profile::FirstOwnerInvitation,
+}
+
+/// Why an onboarding did not finish.
+#[derive(Debug)]
+pub enum OnboardError {
+    /// Not a platform administrator.
+    Forbidden,
+    /// A bad name or model; nothing was written.
+    Invalid(anyhow::Error),
+    /// The audit could not keep the attempt; nothing was written.
+    Audit(crate::audit::AuditUnavailable),
+    /// The first owner could not be invited (a bad address, an owner there
+    /// already). The organization exists: repeat with its id.
+    Invitation { id: Uuid, error: anyhow::Error },
+    /// A step failed past the first write. Repeating with `id` finishes it.
+    Failed {
+        id: Uuid,
+        step: &'static str,
+        error: anyhow::Error,
+    },
+}
+
 /// Why an approval did not finish.
 #[derive(Debug)]
 pub enum ApprovalError {
@@ -477,9 +505,50 @@ impl OrganizationService {
         draft: serde_json::Value,
     ) -> Result<(serde_json::Value, i64), super::access_grants::ChangeError> {
         self.require_access_organization(ctx, org).await?;
+        let (prior, _) = super::access_grants::read_document(self.am.as_ref(), ctx, org).await?;
+        let grants = draft
+            .get("grants")
+            .and_then(serde_json::Value::as_array)
+            .map_or(0, Vec::len);
+        let attempt = self
+            .attempt_access(
+                ctx,
+                org,
+                super::access_audit::ACCESS_CONFIG_SAVED,
+                &org.to_string(),
+                serde_json::json!({ "model": draft.get("model"), "grants": grants }),
+            )
+            .await
+            .map_err(|e| super::access_grants::ChangeError::Internal(e.into()))?;
         let saved =
-            super::access_grants::save_document(self.am.as_ref(), ctx, org, expected, draft)
-                .await?;
+            super::access_grants::save_document(self.am.as_ref(), ctx, org, expected, draft).await;
+        let mut ended = crate::studio_session::sdk::SessionsEnded::default();
+        let mut narrowed = 0;
+        if let Ok((next, _)) = &saved {
+            for (person, project) in super::access_audit::narrowed_by(&prior, next) {
+                narrowed += 1;
+                let e = self.narrowed(ctx, org, &person, project).await;
+                ended.own += e.own;
+                ended.shared += e.shared;
+            }
+        }
+        if let Some(attempt) = attempt {
+            match &saved {
+                Ok((next, _)) => {
+                    attempt
+                        .done(serde_json::json!({
+                            "model": next.get("model"),
+                            "grants": grants,
+                            "narrowed": narrowed,
+                            "sessions_ended_own": ended.own,
+                            "sessions_ended_shared": ended.shared,
+                        }))
+                        .await;
+                }
+                Err(_) => attempt.failed("the access config was not saved").await,
+            }
+        }
+        let saved = saved?;
         self.announce(
             ctx,
             org,
@@ -488,6 +557,197 @@ impl OrganizationService {
         )
         .await;
         Ok(saved)
+    }
+
+    /// The audit handle: the recorder on the hub; none in a test without one.
+    fn audit(&self) -> Option<crate::audit::Audit> {
+        self.hub.clone().map(crate::audit::Audit::new)
+    }
+
+    /// Write an access change's attempt in organization `org`, ahead of it
+    /// (ADR-0092 D6). Where the edition guarantees the audit and the attempt
+    /// is not kept, the change is refused.
+    pub async fn attempt_access(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        action: &str,
+        subject: &str,
+        detail: serde_json::Value,
+    ) -> Result<Option<crate::audit::Attempt>, crate::audit::AuditUnavailable> {
+        let Some(audit) = self.audit() else {
+            return Ok(None);
+        };
+        let event = crate::audit::AuditEvent::new(ctx, org, super::access_audit::GEAR, action)
+            .on(subject.to_owned())
+            .with(detail);
+        audit.attempt(ctx, event).await.map(Some)
+    }
+
+    /// A person's access in `org` was taken away or narrowed, on `project`
+    /// or the whole organization: their sessions there end (#1311). A
+    /// failure is logged: the change is made and stands.
+    pub async fn narrowed(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        person: &str,
+        project: Option<Uuid>,
+    ) -> crate::studio_session::sdk::SessionsEnded {
+        match self
+            .memberships
+            .access_narrowed(ctx, person, org, project.map(|p| vec![p]))
+            .await
+        {
+            Ok(ended) => ended,
+            Err(error) => {
+                tracing::warn!(
+                    %person,
+                    organization = %org,
+                    error = %format!("{error:#}"),
+                    "studio-organizations: the access was changed and the person's sessions could not be ended"
+                );
+                crate::studio_session::sdk::SessionsEnded::default()
+            }
+        }
+    }
+
+    /// Onboard an organization for somebody else (#1311): a platform
+    /// administrator creates it, puts it on `access_model`, and invites its
+    /// first owner by address, whatever the installation's self-service
+    /// says. The caller gets no membership of it. `resume` names an
+    /// organization an earlier call created and did not finish; the tenant is
+    /// then found, not made again.
+    pub async fn onboard(
+        &self,
+        ctx: &SecurityContext,
+        name: &str,
+        first_owner_email: &str,
+        access_model: &str,
+        resume: Option<Uuid>,
+    ) -> Result<Onboarded, OnboardError> {
+        if !self.authority.may_administer_platform(ctx).await {
+            return Err(OnboardError::Forbidden);
+        }
+        let name = clean_name(name).map_err(OnboardError::Invalid)?;
+        if !matches!(access_model, "roles" | "tenant") {
+            return Err(OnboardError::Invalid(anyhow!(
+                "access_model must be roles or tenant"
+            )));
+        }
+        let id = resume.unwrap_or_else(Uuid::new_v4);
+        let attempt = self
+            .attempt_access(
+                ctx,
+                id,
+                super::access_audit::ORGANIZATION_ONBOARDED,
+                &id.to_string(),
+                serde_json::json!({ "organization_id": id, "access_model": access_model }),
+            )
+            .await
+            .map_err(OnboardError::Audit)?;
+        let made = self
+            .onboard_steps(ctx, id, &name, first_owner_email, access_model)
+            .await;
+        if let Some(attempt) = attempt {
+            match &made {
+                Ok(done) => {
+                    attempt
+                        .done(serde_json::json!({
+                            "organization_id": id,
+                            "access_model": access_model,
+                            "invitation_id": done.invitation.id,
+                        }))
+                        .await;
+                }
+                Err(_) => attempt.failed("the onboarding did not finish").await,
+            }
+        }
+        made
+    }
+
+    async fn onboard_steps(
+        &self,
+        ctx: &SecurityContext,
+        id: Uuid,
+        name: &str,
+        first_owner_email: &str,
+        access_model: &str,
+    ) -> Result<Onboarded, OnboardError> {
+        let failed = |step: &'static str| {
+            move |e: anyhow::Error| OnboardError::Failed { id, step, error: e }
+        };
+        let name = match self.am.get_tenant(ctx, id).await {
+            Ok(tenant) => {
+                if tenant.tenant_type.as_deref() != Some(ORGANIZATION_TENANT_TYPE) {
+                    return Err(OnboardError::Invalid(anyhow!(
+                        "{id} exists and is not an organization"
+                    )));
+                }
+                tenant.name
+            }
+            Err(_) => {
+                let create = CreateTenantRequest::new(
+                    id,
+                    self.platform_root,
+                    name.to_owned(),
+                    GtsTypeId::new(ORGANIZATION_TENANT_TYPE),
+                );
+                self.am
+                    .create_tenant(ctx, create)
+                    .await
+                    .map_err(|e| anyhow!("cannot create organization {id}: {e}"))
+                    .map_err(failed("tenant"))?;
+                self.prepare_model(ctx, id).await;
+                name.to_owned()
+            }
+        };
+        if access_model == "roles" {
+            super::access_grants::change(self.am.as_ref(), ctx, id, &|doc| {
+                doc["model"] = serde_json::json!("roles");
+                let seeded = doc
+                    .get("roles")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|r| !r.is_empty());
+                if !seeded {
+                    doc["roles"] = crate::access_config::default_roles();
+                }
+                Ok(())
+            })
+            .await
+            .map_err(|e| match e {
+                super::access_grants::ChangeError::Internal(e) => e,
+                other => anyhow!("{other:?}"),
+            })
+            .map_err(failed("access model"))?;
+        }
+        let invitation = self
+            .memberships
+            .invite_first_owner(ctx, id, first_owner_email)
+            .await
+            .map_err(|e| {
+                if e.downcast_ref::<crate::audit::AuditUnavailable>().is_some() {
+                    OnboardError::Failed {
+                        id,
+                        step: "invitation",
+                        error: e,
+                    }
+                } else {
+                    OnboardError::Invitation { id, error: e }
+                }
+            })?;
+        self.announce(
+            ctx,
+            id,
+            super::events::ACCESS_CHANGED,
+            serde_json::json!({}),
+        )
+        .await;
+        Ok(Onboarded {
+            organization: Organization { id, name },
+            access_model: access_model.to_owned(),
+            invitation,
+        })
     }
 
     /// Change one grant of `org`'s access config as the caller

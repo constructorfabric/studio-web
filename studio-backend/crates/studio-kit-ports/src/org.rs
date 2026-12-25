@@ -201,6 +201,22 @@ pub trait OrgAuthority: Send + Sync + 'static {
         self.may_administer(ctx, org_id, privilege).await
     }
 
+    /// May the caller use a member privilege in one project of an
+    /// organization? As [`Self::may_use`], and on the roles model a grant
+    /// scoped to `project_id` that carries the privilege counts too (#1311:
+    /// a person's access to one project). Provided as [`Self::may_use`], so
+    /// an authority written before it answers for the organization.
+    async fn may_use_in_project(
+        &self,
+        ctx: &SecurityContext,
+        org_id: Uuid,
+        project_id: Uuid,
+        privilege: &str,
+    ) -> bool {
+        let _ = project_id;
+        self.may_use(ctx, org_id, privilege).await
+    }
+
     /// Is the caller a platform administrator: does their person hold a
     /// membership of the platform's root? One spelling of the rule, the
     /// core's studio-user's, for a kit deciding what only a platform

@@ -62,6 +62,8 @@ pub(crate) fn rewrite_git_url(url: &str, rules: &str) -> String {
 const SESSION_LABEL: &str = "cf.studio.session";
 const WS_LABEL: &str = "cf.studio.workspace_id";
 const TENANT_LABEL: &str = "cf.studio.tenant_id";
+/// The member privilege opening a session needs on the roles model (#1311).
+const SESSION_OPEN: &str = "session.open";
 const PORT_LABEL: &str = "cf.studio.port";
 const LAUNCH_LABEL: &str = "cf.studio.launch_id";
 /// Who a session is, for an IDE that runs one person per session
@@ -1109,6 +1111,12 @@ impl SessionService {
         if !self.may_reach(ctx, workspace_id).await {
             return Err(NotReachable { workspace_id }.into());
         }
+        // On the roles model a person opens a project's session only with
+        // `session.open` there (#1311), checked before a running shared
+        // session's gate token is handed out too.
+        if !self.may_open_in(ctx, workspace_id).await {
+            return Err(NotReachable { workspace_id }.into());
+        }
         // No IDE, so no code, until the organization's terms are accepted
         // (ADR-0081 §3). Nothing published, nothing pending: a deployment
         // that publishes no terms launches as before.
@@ -2053,6 +2061,68 @@ impl SessionService {
             ended += 1;
         }
         Ok(ended)
+    }
+
+    /// End the sessions of `projects` somebody who lost access there may
+    /// still be in (#1311): their own (owner one of `subjects`) and every
+    /// shared one, whose gate token cannot be taken from one person alone.
+    /// Listed fresh from the runtime, as [`Self::end_all_of`] does.
+    pub async fn end_reached_by(
+        &self,
+        subjects: &[String],
+        projects: &[Uuid],
+    ) -> anyhow::Result<super::sdk::SessionsEnded> {
+        let mut ended = super::sdk::SessionsEnded::default();
+        if projects.is_empty() {
+            return Ok(ended);
+        }
+        for session in self.refresh().await?.into_values() {
+            if !projects.contains(&session.workspace_id) {
+                continue;
+            }
+            match session.owner.as_deref() {
+                None => ended.shared += 1,
+                Some(owner) if subjects.iter().any(|s| s == owner) => ended.own += 1,
+                Some(_) => continue,
+            }
+            self.driver.destroy(&session.handle).await?;
+            self.give_back(&session).await;
+            self.cache_forget(session.id).await;
+        }
+        Ok(ended)
+    }
+
+    /// May the caller open (or be handed) a session of `workspace_id`: do
+    /// they hold `session.open` there (#1311)? On the `tenant` model every
+    /// member does; on the roles model a grant on the organization or on
+    /// this project carries it. No identity port or no organization above
+    /// the workspace answers yes, as before the check.
+    async fn may_open_in(&self, ctx: &SecurityContext, workspace_id: Uuid) -> bool {
+        let Some(hub) = self.hub.read().await.as_ref().map(Arc::clone) else {
+            return true;
+        };
+        let Ok(authority) = hub.get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(
+            &toolkit::client_hub::ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
+        ) else {
+            return true;
+        };
+        let am = self
+            .account_management
+            .read()
+            .await
+            .as_ref()
+            .map(Arc::clone);
+        let Some(am) = am else {
+            return true;
+        };
+        let Some(org) =
+            crate::organizations::sdk::organization_of(am.as_ref(), ctx, workspace_id).await
+        else {
+            return true;
+        };
+        authority
+            .may_use_in_project(ctx, org, workspace_id, SESSION_OPEN)
+            .await
     }
 
     /// Next free port in the configured range (not used by known sessions).

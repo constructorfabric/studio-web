@@ -365,6 +365,50 @@ impl AccessConfig {
         })
     }
 
+    /// Does `subjects` hold `privilege` in project `project_id` by a grant
+    /// scoped to that project? Organization-wide grants are
+    /// [`Self::grants_privilege_to`]'s; this is the narrowing the PDP applies
+    /// to a project-scoped grant, asked of one project (#1311).
+    #[must_use]
+    pub fn grants_privilege_on_project_to(
+        &self,
+        subjects: &[String],
+        project_id: &str,
+        privilege: &str,
+    ) -> bool {
+        self.grants.iter().any(|g| {
+            g.subject_type == SUBJECT_MEMBER
+                && subjects.contains(&g.subject_id)
+                && g.scope_type == SCOPE_PROJECT
+                && g.scope_id.as_deref().map(str::trim) == Some(project_id)
+                && g.role_key != ROLE_OWNER
+                && self.role_carries(&g.role_key, privilege)
+        })
+    }
+
+    /// The role a member grant gives `subjects` on `project_id`, organization
+    /// grants first: what a screen shows as a person's access to one project.
+    /// `None` when no member grant places them there.
+    pub fn role_on_project(&self, subjects: &[String], project_id: &str) -> Option<(&str, &str)> {
+        let mine =
+            |g: &&GrantDef| g.subject_type == SUBJECT_MEMBER && subjects.contains(&g.subject_id);
+        self.grants
+            .iter()
+            .filter(mine)
+            .find(|g| g.scope_type == SCOPE_ORG)
+            .map(|g| (g.role_key.as_str(), SCOPE_ORG))
+            .or_else(|| {
+                self.grants
+                    .iter()
+                    .filter(mine)
+                    .find(|g| {
+                        g.scope_type == SCOPE_PROJECT
+                            && g.scope_id.as_deref().map(str::trim) == Some(project_id)
+                    })
+                    .map(|g| (g.role_key.as_str(), SCOPE_PROJECT))
+            })
+    }
+
     /// The subjects a member grant places on `project_id`: every
     /// organization-wide grant, and every grant scoped to that project.
     ///

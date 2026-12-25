@@ -11,6 +11,7 @@
 //! that those three are written by one operation, in an order that can be
 //! resumed (see `service`).
 
+mod access_audit; // #1311: the audit of who reaches what, and the sessions a revoke ends
 mod access_grants;
 /// An archived project: read only, restorable, refused writes.
 pub mod archive;

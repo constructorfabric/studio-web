@@ -6013,6 +6013,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-user/v1/organization-access",
+      "operation_id": "studio_user.get_organization_access",
+      "tag": "StudioUser",
+      "summary": "Who reaches what in an organization",
+      "authenticated": true,
+      "responses": [
+        "OrganizationAccessDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-user/v1/organizations/{org_id}/invitations",
       "operation_id": "studio_user.list_organization_invitations",
       "tag": "StudioUser",
@@ -8954,6 +8971,24 @@
       "request": "SendRequest",
       "responses": [
         "QueuedDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-organizations/v1/organization-onboardings",
+      "operation_id": "studio_organizations.create_organization_onboarding",
+      "tag": "StudioOrganizations",
+      "summary": "Create an organization for somebody else and invite its first owner",
+      "authenticated": true,
+      "request": "OnboardOrganizationRequest",
+      "responses": [
+        "OnboardedOrganizationDto"
       ],
       "errors": [
         "400",

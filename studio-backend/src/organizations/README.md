@@ -28,6 +28,15 @@ This README is what you need to work in the directory.
   same organization, and studio-user's `settle_approval` makes the requester
   the owner (`source: request`). Without the interface those routes answer
   503 and nothing else changes.
+- Onboarding a company (#1311, `docs/glasshouse/onboarding.md`):
+  `POST /studio-organizations/v1/organization-onboardings`, a platform
+  administrator's whatever `self_service` says: the tenant, the `roles`
+  access model by default, and the first owner's invitation through
+  studio-user (`AssignmentRecorder::invite_first_owner`). The access grant
+  routes and the access editor's save are audited
+  ([`access_audit.rs`](access_audit.rs)), and a grant taken away or changed
+  ends its holder's sessions where it applied
+  (`AssignmentRecorder::access_narrowed`).
 - Needs [`../user_profile`](../user_profile) for creation and deletion; without
   it those routes answer 503 rather than creating an organization nobody owns.
   The creator's membership and owner grant are one call into it
