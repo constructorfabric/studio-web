@@ -36,6 +36,17 @@ export interface BoundaryPolicy {
     textFiles: string[];
     /** Whether the terminal stays available while the boundary is on. */
     terminal: boolean;
+    /**
+     * The agent's tools it may call, as `*` globs over the tool's name (`read`, `edit`, `bash`, an MCP
+     * server's `server_tool`). The guard refuses every other one, whatever the agent's own configuration
+     * enables. Absent: no list limits them (#1303).
+     */
+    tools?: string[];
+    /**
+     * The environments the organization's projects may be deployed to (`*` globs over the name). Enforced
+     * by the server at each deploy, not here; carried so the agent can be told (#1303).
+     */
+    deployTargets?: string[];
 }
 
 /** What {@link BOUNDARY_POLICY_ENV} said. */
@@ -130,6 +141,8 @@ export function parseBoundaryPolicy(raw: string | undefined): BoundaryPolicyRead
             protectedPaths: strings(given.protectedPaths),
             textFiles: strings(given.textFiles).map(kind => kind.replace(/^\./, '')).filter(kind => /^[A-Za-z0-9_+-]+$/.test(kind)),
             terminal: given.terminal === true,
+            ...(Array.isArray(given.tools) ? { tools: strings(given.tools) } : {}),
+            ...(Array.isArray(given.deployTargets) ? { deployTargets: strings(given.deployTargets) } : {}),
         },
     };
 }
@@ -207,6 +220,8 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
                     ...(options.relay ? { relay: options.relay } : {}),
                     shellAllow: policy.shellAllow,
                     protectedPaths: policy.protectedPaths,
+                    ...(policy.tools ? { tools: policy.tools } : {}),
+                    ...(policy.deployTargets ? { deployTargets: policy.deployTargets } : {}),
                 },
             }],
         } : {}),

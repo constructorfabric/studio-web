@@ -727,7 +727,14 @@ RUN rm -rf /app/node_modules/@openai/codex-sdk \
     && ! command -v codex && ! command -v claude && ! command -v codex-studio \
     && test ! -e /usr/local/lib/node_modules/@anthropic-ai \
     && test ! -e /app/plugins/anthropic.claude-code && test ! -e /app/plugins/openai.chatgpt
+# The Glasshouse guard the agent runs under, where the session cannot change
+# it (#1303): /app belongs to the session's user, so the guard the IDE loads
+# is a root-owned, read-only copy, named by STUDIO_GLASSHOUSE_GUARD (the
+# IDE's environment, which nothing in the session sets).
+COPY --chown=root:root studio/opencode/glasshouse-guard/index.js studio/opencode/glasshouse-guard/lists.js /opt/glasshouse-guard/
+RUN chmod 0555 /opt/glasshouse-guard && chmod 0444 /opt/glasshouse-guard/index.js /opt/glasshouse-guard/lists.js
 USER node
+ENV STUDIO_GLASSHOUSE_GUARD=/opt/glasshouse-guard
 # Says it to the IDE: agent runs (ADR-0082's Codex path, behind ide_agent_ask)
 # are refused here with AGENT_NOT_ALLOWED_IN_GLASSHOUSE (agent-runs.ts).
 ENV STUDIO_SESSION_AGENTS=opencode

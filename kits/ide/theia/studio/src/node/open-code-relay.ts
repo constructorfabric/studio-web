@@ -9,11 +9,17 @@ import {
     BoundaryModelFilter, BoundaryPolicyReading, GlasshouseBoundary, boundaryOpenCodeConfig, glasshouseBoundaryPath,
 } from '../common/glasshouse-boundary';
 import { OpenCodeCredentials, openCodeCredentialsPath } from '../common/open-code-credentials';
-import { agentBoundaryPolicy, audit, auditFile, readBoundary, readBoundaryPolicy, readModelFilter, writeBoundary } from './glasshouse-boundary';
+import {
+    agentBoundaryPolicy, agentConfigOverrides, audit, auditFile, lockAgentEnv, readBoundary, readBoundaryPolicy, readModelFilter, writeBoundary,
+} from './glasshouse-boundary';
 import { VendorCodeIndex, filterChatRequest } from './glasshouse-filter';
 
 /** The guard's refusal codes the organization's audit takes (`ide_agent.refused`, #1294). */
-const REFUSAL_RULES = new Set(['internet', 'outside_workspace', 'secret_file', 'git_folder', 'protected_path', 'shell_not_allowed', 'package_scripts']);
+const REFUSAL_RULES = new Set([
+    'internet', 'outside_workspace', 'secret_file', 'git_folder', 'protected_path', 'shell_not_allowed', 'package_scripts',
+    // #1303: a tool outside the policy's `tools`; the agent's own configuration tried to loosen the policy.
+    'tool_not_allowed', 'policy_override',
+]);
 const REFUSAL_TARGETS = new Set(['path', 'command', 'url', 'none']);
 /** Refusals a connection sends one by one in a minute; the rest are counted and sent as one event per kind. */
 export const REFUSALS_PER_MINUTE = 60;
@@ -160,6 +166,22 @@ export class OpenCodeRelay {
                 window.folded.set(kind, (window.folded.get(kind) ?? 0) + 1);
             }
         });
+    }
+
+    /**
+     * Reports a refusal the IDE backend itself made for a connection (the agent's own configuration
+     * ignored, #1303). The connection's bearer may not be there yet when its plugin host starts:
+     * it is waited for a little, then the report is dropped, as the guard's are when the audit is away.
+     */
+    reportRefusal(key: string, rule: string, tool: string, target: string, attempts = 12): void {
+        if (!REFUSAL_RULES.has(rule) || !REFUSAL_TARGETS.has(target) || !this.members.has(key)) {
+            return;
+        }
+        if (this.members.get(key)?.()) {
+            this.sendRefusal(key, { rule, tool, target, count: 1 });
+        } else if (attempts > 1) {
+            setTimeout(() => this.reportRefusal(key, rule, tool, target, attempts - 1), 5_000).unref();
+        }
     }
 
     private flushRefusals(all = false): void {
@@ -359,6 +381,26 @@ export class OpenCodeConnection implements PluginHostEnvironmentVariable, OpenCo
         if (this.boundary) {
             // Otherwise a repository's own file could lift a policy or switch the guard off.
             env.OPENCODE_DISABLE_PROJECT_CONFIG = '1';
+            this.refuseOverrides(env, config !== undefined);
+        }
+    }
+
+    /**
+     * The agent's own configuration cannot loosen the policy (#1303): the variables that would point
+     * OpenCode at another configuration are taken out, the workspace's files are not read, and the
+     * person's own file is overridden by the backend's configuration and the guard. Each one found is
+     * written to the session's audit and reported once to the organization's.
+     */
+    private refuseOverrides(env: NodeJS.ProcessEnv, relayed: boolean): void {
+        const taken = lockAgentEnv(env);
+        const files = agentConfigOverrides(this.hostEnv.STUDIO_WORKSPACE_ROOT || this.hostEnv.STUDIO_REPOSITORY_ROOT, this.hostEnv);
+        if (taken.length === 0 && files.length === 0) {
+            return;
+        }
+        audit({ kind: 'denied', action: 'agent-configuration', variables: taken, files,
+            reason: "the agent's own configuration does not apply under the boundary" }, this.hostEnv);
+        if (relayed) {
+            this.relay.reportRefusal(this.key, 'policy_override', 'opencode', files.length > 0 ? 'path' : 'none');
         }
     }
 

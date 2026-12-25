@@ -17,7 +17,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { BoundaryPolicy, boundaryOpenCodeConfig } from '../common/glasshouse-boundary';
 import type { AgentStep } from './agent-runs';
-import { agentBoundaryPolicy, auditFile } from './glasshouse-boundary';
+import { agentBoundaryPolicy, auditFile, lockAgentEnv } from './glasshouse-boundary';
 
 /** The slice of the relay a turn uses: a key for the caller's token, and where the relay listens. */
 export interface OpenCodeRelayLink {
@@ -170,6 +170,8 @@ export class OpenCodeAsk {
                 // Otherwise a repository's own file could lift a policy or switch the guard off.
                 OPENCODE_DISABLE_PROJECT_CONFIG: '1',
             };
+            // Nothing points the turn at a configuration of its own (#1303).
+            lockAgentEnv(env);
             // The caller's token stays with the relay: no OpenAI-style key reaches the program.
             delete env.OPENAI_API_KEY;
             delete env.ANTHROPIC_API_KEY;

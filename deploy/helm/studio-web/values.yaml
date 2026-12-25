@@ -694,6 +694,10 @@ backend:
     #   protectedPaths  workspace files the agent cannot change, `*` globs
     #   textFiles       extensions "text files only" shows, e.g. [md, txt]
     #   terminal        the terminal stays while it is on (default false)
+    #   tools           the agent's tools it may call, `*` globs (left out:
+    #                   no list limits them; #1303)
+    #   deployTargets   environments deploys may go to, `*` globs over the
+    #                   name, enforced by delivery (left out: any; #1303)
     # No value may hold a `'`.
     boundary: {}
 

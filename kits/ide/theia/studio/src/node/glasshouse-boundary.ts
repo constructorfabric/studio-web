@@ -93,3 +93,50 @@ export function audit(event: Record<string, unknown>, env: NodeJS.ProcessEnv = p
         console.warn('[studio] Could not write the Glasshouse audit', error);
     }
 }
+
+/**
+ * OpenCode's variables that point it at a configuration of its own, read
+ * after or beside the one the IDE backend writes: under the boundary they are
+ * taken out of the agent's environment, so only that one applies (#1303).
+ */
+export const AGENT_CONFIG_OVERRIDE_ENV = ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_DIR', 'OPENCODE_PERMISSION'] as const;
+
+/** Takes {@link AGENT_CONFIG_OVERRIDE_ENV} out of `env`; answers the names it took. */
+export function lockAgentEnv(env: NodeJS.ProcessEnv): string[] {
+    const taken: string[] = [];
+    for (const name of AGENT_CONFIG_OVERRIDE_ENV) {
+        if (env[name] !== undefined) {
+            taken.push(name);
+            delete env[name];
+        }
+    }
+    return taken;
+}
+
+/**
+ * The agent's own configuration files the session holds, which the boundary
+ * does not apply (#1303): the workspace's (`opencode.json`, `.opencode/`),
+ * which OPENCODE_DISABLE_PROJECT_CONFIG keeps OpenCode from reading, and the
+ * person's own (`~/.config/opencode`), whose permissions and tools the
+ * backend's configuration and the guard override. Names relative to their
+ * folder, never their content.
+ */
+export function agentConfigOverrides(workspace: string | undefined, env: NodeJS.ProcessEnv = process.env): string[] {
+    const found: string[] = [];
+    const look = (dir: string, names: string[], label: string) => {
+        for (const name of names) {
+            try {
+                fs.statSync(path.join(dir, name));
+                found.push(`${label}${name}`);
+            } catch {
+                // not there
+            }
+        }
+    };
+    if (workspace) {
+        look(workspace, ['opencode.json', 'opencode.jsonc', '.opencode'], '');
+    }
+    const configHome = env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config');
+    look(path.join(configHome, 'opencode'), ['opencode.json', 'opencode.jsonc', 'config.json'], '~/.config/opencode/');
+    return found;
+}

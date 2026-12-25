@@ -60,6 +60,16 @@ backend:
       enabled: true
       locked: true
       terminal: false
+      # Two allow-lists, absent here so they limit nothing at the ceiling
+      # (#1303); an organization's administrator may set its own, and an
+      # installation that lists one here caps what organizations keep:
+      # tools: the agent's tools, `*` globs over the tool's name; the guard
+      #   refuses any other, whatever the agent's configuration enables.
+      # tools: [read, glob, grep, list, edit, write, patch, bash, todowrite, task]
+      # deployTargets: the environments deploys may go to, `*` globs over
+      #   the environment's name; delivery refuses any other with
+      #   DEPLOY_TARGET_NOT_ALLOWED, whoever asks.
+      # deployTargets: [dev, "preview-*"]
       textFiles: [txt, md, csv]
       shellAllow:
         - git status*

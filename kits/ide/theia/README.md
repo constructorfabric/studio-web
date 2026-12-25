@@ -93,6 +93,8 @@ file kind, no terminal.
 | `protectedPaths` | none | Workspace files the agent cannot change, `*` globs. |
 | `textFiles` | none | Extensions "text files only" shows, such as `["txt", "md", "csv"]`. |
 | `terminal` | `false` | The terminal stays available while the boundary is on. |
+| `tools` | no limit | The agent's tools it may call, `*` globs over the tool's name; the guard refuses any other (#1303). |
+| `deployTargets` | no limit | Environments deploys may go to, `*` globs over the name; the delivery kit enforces it, the IDE only carries it (#1303). |
 
 A session launched without the variable, by a backend from before #1146, gets
 the old built-in Glasshouse lists when the IDE is opened with

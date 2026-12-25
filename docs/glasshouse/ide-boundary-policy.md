@@ -22,7 +22,10 @@ The narrowing can:
 - close the terminal; it cannot open one the ceiling closes;
 - add protected paths;
 - switch the boundary on and lock it; it cannot switch off or unlock what the
-  ceiling switches on or locks.
+  ceiling switches on or locks;
+- keep fewer of the agent's tools (`tools`) and of the environments deploys
+  may go to (`deployTargets`), as it keeps fewer commands. Where the ceiling
+  has no such list, the organization may set one of its own (#1303).
 
 A product on another stack (Go, .NET, Python) gets its commands in the
 installation's values, then each organization keeps what it wants of them.
@@ -42,11 +45,53 @@ it (`kits/ide/theia/studio/src/common/glasshouse-boundary.ts`); under a policy
 from the server, a session's own `STUDIO_GLASSHOUSE_BOUNDARY` no longer pins
 anything, and a locked policy ignores the member's saved choice.
 
+## Tools and deploy targets (#1303)
+
+Two allow-lists, each absent when it limits nothing:
+
+| Key | What | Enforced by |
+|---|---|---|
+| `tools` | The agent's tools it may call, `*` globs over the tool's name (`read`, `edit`, `bash`, an MCP server's `server_tool`). | The Glasshouse guard (`kits/ide/theia/studio/opencode/glasshouse-guard`), in its `tool.execute.before` hook: a tool outside the list is refused with the rule `tool_not_allowed`, whatever OpenCode's configuration enables, subagents included. |
+| `deployTargets` | The environments an organization's projects may be deployed to, `*` globs over the environment's name. | The delivery kit, on the server, at each deploy (`POST /studio-environments/v1/deployments`, a Research build that deploys itself, a built image's deploy): a deploy outside it answers 403 with reason `DEPLOY_TARGET_NOT_ALLOWED` and is noted as `deploy_target.refused`. |
+
+The deploy check holds for whoever asks, a person in the portal as much as an
+agent through MCP: the server cannot tell them apart, since the channel a
+client names is a label, never proof (ADR-0094 D8). It reads the policy at the
+time of the deploy (`studio_kit_ports::ide_boundary::deploy_targets`), so a
+change applies to the next deploy, not only to sessions started after it.
+Where the organization's narrowing cannot be read and a list is owed (the
+ceiling has one, or the edition guarantees `ide-boundary`), only the
+ceiling's list applies, and no deploy at all where the ceiling has none.
+
+## The session cannot loosen it (#1303)
+
+The policy reaches the agent from outside what the session's user can change:
+
+- `STUDIO_IDE_BOUNDARY` comes from the launcher. The guard reads it as well as
+  its options, and its options never widen it: a command or a tool the launch
+  does not list is dropped, a list the launch has cannot be dropped, and the
+  launch's protected paths are always kept. A loosening found that way is
+  ignored and reported as `policy_override`.
+- OpenCode's configuration is written by the IDE backend
+  (`OPENCODE_CONFIG_CONTENT`); `OPENCODE_DISABLE_PROJECT_CONFIG` keeps the
+  workspace's `opencode.json` and `.opencode/` from being read, and
+  `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR` and `OPENCODE_PERMISSION` are taken
+  out of the agent's environment. The person's own `~/.config/opencode` file
+  is still read by OpenCode, but its permissions and tools are overridden by
+  the backend's configuration and its plugins refused (`plugin.use`), and the
+  guard checks every call in code whatever it says. Each one found is written
+  to the session's audit file and reported once to the organization's audit
+  (`ide_agent.refused`, rule `policy_override`).
+- In the Glasshouse image the guard the IDE loads is a root-owned, read-only
+  copy (`/opt/glasshouse-guard`, `STUDIO_GLASSHOUSE_GUARD`), since `/app`
+  belongs to the session's user.
+
 ## Fails closed
 
 Where the edition's file guarantees `ide-boundary` (Glasshouse), a session
 never goes without a policy. It gets the strictest one (on, locked, no
-command, no visible file kind, no terminal, the ceiling's protected paths)
+command, no visible file kind, no terminal, no tool, no deploy target, the
+ceiling's protected paths)
 when:
 
 - no installation policy is configured;
