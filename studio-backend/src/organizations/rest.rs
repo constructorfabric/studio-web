@@ -1023,6 +1023,14 @@ async fn create_organization(
         Err((Step::Name, error, _)) => Err(OrganizationError::invalid_argument()
             .with_constraint(format!("{error:#}"))
             .create()),
+        // The audit is guaranteed and the creation's event was not kept:
+        // nothing was created (ADR-0092).
+        Err((Step::Audit, error, _)) => {
+            match error.downcast_ref::<crate::audit::AuditUnavailable>() {
+                Some(unavailable) => Err(audit_unavailable(unavailable)),
+                None => Err(CanonicalError::internal(format!("{error:#}")).create()),
+            }
+        }
         // The caller may not (#1331): nothing was created.
         Err((Step::Refused, error, _)) => {
             tracing::info!(error = %format!("{error:#}"), "studio-organizations: an organization creation was refused");
@@ -1044,7 +1052,9 @@ async fn create_organization(
             "the organization was created as {id} but {} could not be written: {error:#}. \
              Repeat this request with organization_id={id} to finish it.",
             match step {
-                Step::Name | Step::Refused | Step::Tenant | Step::Resume => "its record",
+                Step::Name | Step::Refused | Step::Audit | Step::Tenant | Step::Resume => {
+                    "its record"
+                }
                 Step::Membership => "your membership of it and your owner grant on it",
             }
         ))
@@ -1240,6 +1250,7 @@ async fn decide_organization_request(
                 "the approval did not finish: {error:#}. Approving again finishes it."
             ))
             .create()),
+            Err(ApprovalError::Audit(unavailable)) => Err(audit_unavailable(&unavailable)),
         },
         "reject" => {
             let reason = crate::user_profile::clean_request_reason(req.reason.as_deref()).map_err(
@@ -2725,7 +2736,9 @@ pub fn register_routes(
              organization and becomes its owner (ADR-0018 §2); otherwise, or for a caller who \
              is not a signed-in person, 403 `SELF_SERVICE_DISABLED` or \
              `ORGANIZATION_CREATION_REFUSED` (#1331). The gear decides, then writes the tenant \
-             and the owner grant as Studio. Creating one writes three things — the tenant, the caller's owner \
+             and the owner grant as Studio. Audited (`organization.created`, mode `open`, in \
+             the new organization's trail); 503 `AUDIT_UNAVAILABLE` where the edition \
+             guarantees the audit and the event is not kept. Creating one writes three things — the tenant, the caller's owner \
              membership, and the owner grant the authorization policy reads — and there is no \
              transaction across the two systems that hold them. If a later write fails the \
              response names the organization it created; repeating the request with that \
@@ -2749,6 +2762,7 @@ pub fn register_routes(
         .error_401(openapi)
         .error_403(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-organizations/v1/organization-onboardings")
@@ -2879,7 +2893,10 @@ pub fn register_routes(
                 "Platform administrators only. `approve` creates the organization with the \
              request's id — optionally under a corrected `name` — and makes the person who \
              asked its owner, the membership with source `request` and the owner grant \
-             (ADR-0051 §4). If a step fails the request stays pending and approving again \
+             (ADR-0051 §4). Audited (`organization.created`, mode `approved_request`, the \
+             approving administrator its actor; 503 `AUDIT_UNAVAILABLE` where the edition \
+             guarantees the audit and the event is not kept). If a step fails the request \
+             stays pending and approving again \
              finishes the same organization; approving one already approved answers it as it \
              is. `reject` closes it with a `reason` the person who asked will read. A decided \
              or withdrawn request answers `REQUEST_NOT_PENDING`. Answers 200 with the request \
@@ -2901,6 +2918,7 @@ pub fn register_routes(
             .error_403(openapi)
             .error_404(openapi)
             .error_500(openapi)
+            .error_503(openapi)
             .register(router, openapi);
 
     let router = OperationBuilder::get("/studio-organizations/v1/access-catalogue")

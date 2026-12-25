@@ -19,6 +19,12 @@ pub const ACCESS_GRANT_SET: &str = "access_grant.set";
 pub const ACCESS_GRANT_REMOVED: &str = "access_grant.removed";
 pub const ACCESS_CONFIG_SAVED: &str = "access_config.saved";
 pub const ORGANIZATION_ONBOARDED: &str = "organization.onboarded";
+pub const ORGANIZATION_CREATED: &str = "organization.created";
+
+/// How an organization came to be, as `organization.created` says it.
+pub const CREATED_OPEN: &str = "open";
+pub const CREATED_APPROVED_REQUEST: &str = "approved_request";
+pub const CREATED_ONBOARDING: &str = "onboarding";
 
 inventory::submit! {
     crate::audit::AuditAction {
@@ -155,5 +161,26 @@ mod tests {
                 ("bob".to_owned(), None)
             ]
         );
+    }
+}
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: GEAR,
+        action: ORGANIZATION_CREATED,
+        gate: crate::audit::Gate::Gated,
+        routes: &[
+            "POST /studio-organizations/v1/organizations",
+            "POST /studio-organizations/v1/organization-requests/{id}/decision",
+            "POST /studio-organizations/v1/organization-onboardings",
+        ],
+        detail: &[
+            "mode",
+            "organization_id",
+            "resumed",
+            "requested_by",
+            "vendor_organization_id",
+        ],
+        summary: "An organization was created: by its owner where creation is open, by a platform administrator approving a request, or by an onboarding. Kept in the new organization's trail, the caller its actor.",
     }
 }
