@@ -12,6 +12,7 @@ mod claims;
 mod contents;
 mod edition; // GET /studio-kits/v1/edition: the deployment's edition and its kit set (#1222)
 mod events;
+mod function_gears; // a linked kit's function answered by its gear beside Studio, by the deployment's choice (ADR-0077 Amendment 6)
 mod gate;
 mod gdl;
 mod inbox;
@@ -89,6 +90,7 @@ pub struct StudioKitsGear {
     installer: OnceLock<Arc<KitInstaller>>,
     access: OnceLock<crate::org_scope::OrgAccess>,
     kit_functions: OnceLock<runtime::Started>,
+    function_gears: OnceLock<function_gears::FunctionGears>,
 }
 
 #[async_trait]
@@ -186,6 +188,11 @@ impl Gear for StudioKitsGear {
             hub: ctx.client_hub(),
             access: access.clone(),
         })?;
+        // The kits whose function a gear beside Studio answers, as this
+        // deployment chooses (ADR-0077 Amendment 6); none unless it names any.
+        let function_gears = function_gears::FunctionGears::from_env()?;
+        let started: Vec<&str> = kit_functions.0.iter().map(|(kit, _)| *kit).collect();
+        function_gears.check(&started, &crate::kit_gears_host::host())?;
         // The kit-rename sweep (ADR-0071 §8): every installation and every
         // organization's model moved off the retired slugs, once after start.
         crate::model_sweep::register(Arc::new(sweep::KitRenameSweep(Arc::clone(&installer))));
@@ -203,6 +210,9 @@ impl Gear for StudioKitsGear {
             .map_err(|_| anyhow::anyhow!("studio-kits already initialized"))?;
         self.kit_functions
             .set(kit_functions)
+            .map_err(|_| anyhow::anyhow!("studio-kits already initialized"))?;
+        self.function_gears
+            .set(function_gears)
             .map_err(|_| anyhow::anyhow!("studio-kits already initialized"))?;
         Ok(())
     }
@@ -242,12 +252,33 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
             .kit_functions
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-kits not initialized"))?;
+        let function_gears = self
+            .function_gears
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("studio-kits not initialized"))?;
         let mut router =
             rest::register_routes(router, openapi, service, Arc::clone(&installer), access);
-        router = kit_gears::register_kit_gears_route(router, openapi, installer, ctx.client_hub());
-        // Each kit function's routes, held to what its kit.json claims.
+        router = kit_gears::register_kit_gears_route(
+            router,
+            openapi,
+            installer,
+            ctx.client_hub(),
+            function_gears.clone(),
+        );
+        // Each kit function's routes, held to what its kit.json claims; a kit
+        // the deployment routes to its gear keeps them, forwarded there.
         for (kit, routes) in &kit_functions.0 {
-            router = runtime::mount(kit, routes.as_ref(), router, openapi)?;
+            router = match function_gears.gear_of(kit) {
+                None => runtime::mount(kit, routes.as_ref(), router, openapi)?,
+                Some(gear) => {
+                    let own = runtime::mount(kit, routes.as_ref(), Router::new(), openapi)?;
+                    router.merge(function_gears::forward_to(
+                        own,
+                        gear,
+                        function_gears.gateway_url(),
+                    )?)
+                }
+            };
         }
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): its own routes' and the kit functions' alike.
