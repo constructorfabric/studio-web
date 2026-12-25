@@ -91,6 +91,27 @@ The requests are kept on the organization (the metadata document
 `cf.studio.theia.transfers.v1`, written only by the IDE kit's gear) for the
 limits' retention.
 
+## A build output
+
+Where the edition also guarantees `build-protection` (#1306), a file of a
+build's outputs (a CI artifact, or one file of a release) is held the same
+way ([build protection](build-protection.md)):
+
+1. **Ask.** `POST /studio-theia/v1/transfers/downloads {project_id,
+   output_id, asset?, reason?}` or MCP `ide_download_request` with
+   `output_id`. Studio does not read the file here: the request names the
+   output and file, with no size, hash or preview. A pending request for the
+   same file is `TRANSFER_REPEATED`; the daily count applies.
+2. **Review.** In the same Inbox block and with the same tools as a session's
+   file; it says "Build output" and how many times the person had it.
+3. **Download once.** `GET /studio-artifact-ingest/v1/outputs/{output_id}/download`
+   or `/content` (with the release's file) takes the person's approved,
+   unserved request for that file through the port
+   `studio_kit_ports::transfers::TransferApprovals`, marks it served
+   (gated `file_transfer.downloaded`) and lets the download go; without one
+   it stays `DOWNLOAD_NEEDS_APPROVAL`. The IDE's content route answers
+   `TRANSFER_FROM_BUILD_OUTPUTS` for such a request.
+
 ## The reviewer's preview
 
 When a person asks for a text file (UTF-8, no NUL byte in its first 8 KiB),

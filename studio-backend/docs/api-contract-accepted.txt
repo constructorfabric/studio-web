@@ -1237,7 +1237,9 @@ request	POST /studio-theia/v1/agent-tool-calls	calls.tool	String	required
 request	POST /studio-theia/v1/agent-tool-calls	workspace_id	Uuid	required
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	required
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	params	Value	optional
-request	POST /studio-theia/v1/transfers/downloads	path	String	required
+request	POST /studio-theia/v1/transfers/downloads	asset	String	optional
+request	POST /studio-theia/v1/transfers/downloads	output_id	String	optional
+request	POST /studio-theia/v1/transfers/downloads	path	String	optional
 request	POST /studio-theia/v1/transfers/downloads	project_id	Uuid	required
 request	POST /studio-theia/v1/transfers/downloads	reason	String	optional
 request	POST /studio-theia/v1/transfers/downloads/{}/decision	action	String	required
@@ -7734,6 +7736,7 @@ response	GET /studio-theia/v1/transfer-limits	narrowing.max_file_bytes	u64	optio
 response	GET /studio-theia/v1/transfer-limits	organization_id	Uuid	always
 response	GET /studio-theia/v1/transfers/downloads	items	Vec<{}>	always
 response	GET /studio-theia/v1/transfers/downloads	items.already_downloaded	u32	always
+response	GET /studio-theia/v1/transfers/downloads	items.asset	String	optional
 response	GET /studio-theia/v1/transfers/downloads	items.bytes	u64	always
 response	GET /studio-theia/v1/transfers/downloads	items.decided_at	String	optional
 response	GET /studio-theia/v1/transfers/downloads	items.decided_by	Uuid	optional
@@ -7741,6 +7744,7 @@ response	GET /studio-theia/v1/transfers/downloads	items.expires_at	String	option
 response	GET /studio-theia/v1/transfers/downloads	items.id	Uuid	always
 response	GET /studio-theia/v1/transfers/downloads	items.note	String	optional
 response	GET /studio-theia/v1/transfers/downloads	items.organization_id	Uuid	always
+response	GET /studio-theia/v1/transfers/downloads	items.output_id	String	optional
 response	GET /studio-theia/v1/transfers/downloads	items.path	String	always
 response	GET /studio-theia/v1/transfers/downloads	items.preview	String	always
 response	GET /studio-theia/v1/transfers/downloads	items.project_id	Uuid	always
@@ -11275,6 +11279,7 @@ response	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	alway
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command_id	Uuid	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	desktop_session_id	Uuid	always
 response	POST /studio-theia/v1/transfers/downloads	already_downloaded	u32	always
+response	POST /studio-theia/v1/transfers/downloads	asset	String	optional
 response	POST /studio-theia/v1/transfers/downloads	bytes	u64	always
 response	POST /studio-theia/v1/transfers/downloads	decided_at	String	optional
 response	POST /studio-theia/v1/transfers/downloads	decided_by	Uuid	optional
@@ -11282,6 +11287,7 @@ response	POST /studio-theia/v1/transfers/downloads	expires_at	String	optional
 response	POST /studio-theia/v1/transfers/downloads	id	Uuid	always
 response	POST /studio-theia/v1/transfers/downloads	note	String	optional
 response	POST /studio-theia/v1/transfers/downloads	organization_id	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads	output_id	String	optional
 response	POST /studio-theia/v1/transfers/downloads	path	String	always
 response	POST /studio-theia/v1/transfers/downloads	preview	String	always
 response	POST /studio-theia/v1/transfers/downloads	project_id	Uuid	always
@@ -11292,6 +11298,7 @@ response	POST /studio-theia/v1/transfers/downloads	served_at	String	optional
 response	POST /studio-theia/v1/transfers/downloads	sha256	String	always
 response	POST /studio-theia/v1/transfers/downloads	state	String	always
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	already_downloaded	u32	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	asset	String	optional
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	bytes	u64	always
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	decided_at	String	optional
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	decided_by	Uuid	optional
@@ -11299,6 +11306,7 @@ response	POST /studio-theia/v1/transfers/downloads/{}/decision	expires_at	String
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	id	Uuid	always
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	note	String	optional
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	organization_id	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	output_id	String	optional
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	path	String	always
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	preview	String	always
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	project_id	Uuid	always

@@ -9,7 +9,9 @@
  *   A person who does not review, or has nothing to decide, sees nothing.
  * - Each request shows the file's path, size and SHA-256, the person's
  *   reason, when it was asked for, and how many times the person was already
- *   served the same content (a repeat needs a new approval).
+ *   served the same content (a repeat needs a new approval). A file of a
+ *   build's outputs, held by build protection, says which output and file;
+ *   Studio has not read it, so it has no size, hash or preview here.
  * - A text file's beginning (at most 256 KiB) is read on demand
  *   (`GET …/{download_id}/preview`), read-only: each read is in the
  *   organization's audit, and the gear serves it to the portal only. A binary
@@ -182,11 +184,18 @@ function Request({
     }
   };
 
+  const output = download.output_id ?? null;
   return (
     <li className={styles.item} data-ide-download={download.id}>
       <div className={styles.inline}>
-        <code className={styles.path}>{download.path}</code>
-        <Badge variant="secondary">{sizeText(download.bytes)}</Badge>
+        <code className={styles.path}>{output ? (download.asset ?? output) : download.path}</code>
+        {output ? (
+          <Badge variant="secondary" data-ide-download-output>
+            {t('build_output')}
+          </Badge>
+        ) : (
+          <Badge variant="secondary">{sizeText(download.bytes)}</Badge>
+        )}
         {download.already_downloaded > 0 ? (
           <Badge variant="warning" data-ide-download-repeat>
             {t.count('already_downloaded', download.already_downloaded)}
@@ -196,10 +205,21 @@ function Request({
         )}
       </div>
       <dl className={styles.facts}>
-        <dt>{t('sha256')}</dt>
-        <dd>
-          <code title={download.sha256}>{shortHash(download.sha256)}</code>
-        </dd>
+        {output ? (
+          <>
+            <dt>{t('output')}</dt>
+            <dd>
+              <code>{output}</code>
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt>{t('sha256')}</dt>
+            <dd>
+              <code title={download.sha256}>{shortHash(download.sha256)}</code>
+            </dd>
+          </>
+        )}
         <dt>{t('requested_at')}</dt>
         <dd>{when(download.requested_at, language)}</dd>
         <dt>{t('reason')}</dt>
@@ -223,7 +243,11 @@ function Request({
         )
       ) : (
         <p className={styles.muted}>
-          {download.preview === 'binary' ? t('preview_binary') : t('preview_not_kept')}
+          {output
+            ? t('preview_output')
+            : download.preview === 'binary'
+              ? t('preview_binary')
+              : t('preview_not_kept')}
         </p>
       )}
 

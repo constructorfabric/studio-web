@@ -344,6 +344,7 @@ pub mod spec_texts;
 pub mod status;
 pub mod synced;
 pub mod tasks;
+pub mod transfers;
 pub mod url_guard;
 
 /// This crate's version, the `<version>` of its release tag

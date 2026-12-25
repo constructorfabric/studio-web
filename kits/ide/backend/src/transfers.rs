@@ -54,6 +54,7 @@ use studio_kit_ports::records::{KitRecords, RecordConflict};
 use crate::sdk::SessionTarget;
 use crate::service::TheiaService;
 use crate::transfer_limits::{Narrowing, TransferLimits};
+use studio_kit_ports::transfers::{OutputFile, TransferApprovals};
 
 pub(crate) const GEAR: &str = "studio-theia";
 
@@ -173,6 +174,8 @@ pub const TRANSFER_ARCHIVE_REFUSED: &str = "TRANSFER_ARCHIVE_REFUSED";
 pub const TRANSFER_TOO_LARGE: &str = "TRANSFER_TOO_LARGE";
 /// Over the person's daily count or volume.
 pub const TRANSFER_LIMIT_REACHED: &str = "TRANSFER_LIMIT_REACHED";
+/// A request for a build's output, fetched from the build's outputs.
+pub const TRANSFER_FROM_BUILD_OUTPUTS: &str = "TRANSFER_FROM_BUILD_OUTPUTS";
 /// A request of the person's for the same content is still pending.
 pub const TRANSFER_REPEATED: &str = "TRANSFER_REPEATED";
 /// No such file in the workspace, or a path that leaves it.
@@ -290,6 +293,33 @@ pub struct DownloadRecord {
     /// Whether the reviewer can read its beginning.
     #[serde(default)]
     pub preview: PreviewState,
+    /// A file of a build's outputs rather than of a session (#1306): fetched
+    /// from the build's outputs once approved, never from here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<OutputSource>,
+}
+
+/// A file of a build's outputs: a CI artifact, or one file of a release.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputSource {
+    pub output_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+}
+
+impl DownloadRecord {
+    /// What a repeat is told by: a session file's content (its SHA-256), or
+    /// the build output's file.
+    pub(crate) fn key(&self) -> String {
+        match &self.output {
+            None => self.sha256.clone(),
+            Some(o) => output_key(&o.output_id, o.asset.as_deref()),
+        }
+    }
+}
+
+fn output_key(output_id: &str, asset: Option<&str>) -> String {
+    format!("output:{output_id}/{}", asset.unwrap_or(""))
 }
 
 /// Whether a request's beginning is kept for its reviewer
@@ -340,16 +370,17 @@ impl Ledger {
     }
 
     /// How many times `person` was served content `sha256`.
-    fn served(&self, person: Uuid, sha256: &str) -> usize {
+    fn served(&self, person: Uuid, key: &str) -> usize {
         self.downloads
             .iter()
             .filter(|d| {
-                d.requested_by == person && d.sha256 == sha256 && d.state == DownloadState::Served
+                d.requested_by == person && d.state == DownloadState::Served && d.key() == key
             })
             .count()
     }
 
-    /// Why `person` may not ask for `bytes` of content `sha256` now, or
+    /// Why `person` may not ask for `bytes` of content `key` (a session
+    /// file's SHA-256, a build output's file: [`DownloadRecord::key`]) now, or
     /// `None`: a pending request for the same content, then the daily count,
     /// then the daily volume. Content served before may be asked for again:
     /// it needs a new approval, and the reviewer sees how many times it was
@@ -367,7 +398,7 @@ impl Ledger {
                 .iter()
                 .filter(move |d| d.requested_by == person)
         };
-        if mine().any(|d| d.sha256 == sha256 && d.state == DownloadState::Pending) {
+        if mine().any(|d| d.state == DownloadState::Pending && d.key() == sha256) {
             return Some(TRANSFER_REPEATED);
         }
         let today = || mine().filter(move |d| d.requested_at > now - DAY_SECS);
@@ -430,8 +461,17 @@ pub struct TransferRoutes {
 #[toolkit_macros::api_dto(request)]
 pub struct RequestDownloadRequest {
     pub project_id: Uuid,
-    /// The file, relative to the workspace's root.
-    pub path: String,
+    /// A file of the caller's live IDE session, relative to the workspace's
+    /// root; or else `output_id`.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// A build's output (#1306): a CI artifact, or with `asset` one file of a
+    /// release. Fetched from the build's outputs once approved.
+    #[serde(default)]
+    pub output_id: Option<String>,
+    /// The release's file, for a release's output.
+    #[serde(default)]
+    pub asset: Option<String>,
     /// Why, for the reviewer.
     #[serde(default)]
     pub reason: Option<String>,
@@ -474,6 +514,11 @@ pub struct DownloadDto {
     /// `kept` (a text file: its reviewer can read its beginning), `binary`
     /// or `not_kept`.
     pub preview: String,
+    /// For a file of a build's outputs (#1306): the output, fetched from the
+    /// build's outputs once approved; absent for a session's file.
+    pub output_id: Option<String>,
+    /// The release's file, for a release's output.
+    pub asset: Option<String>,
 }
 
 /// Download requests.
@@ -510,9 +555,11 @@ pub(crate) fn dto(
                 .and_then(|t| rfc3339(t.saturating_add(limits.approval_secs()))),
             _ => None,
         },
-        already_downloaded: u32::try_from(ledger.served(d.requested_by, &d.sha256))
+        already_downloaded: u32::try_from(ledger.served(d.requested_by, &d.key()))
             .unwrap_or(u32::MAX),
         preview: d.preview.as_str().to_owned(),
+        output_id: d.output.as_ref().map(|o| o.output_id.clone()),
+        asset: d.output.as_ref().and_then(|o| o.asset.clone()),
     }
 }
 
@@ -772,7 +819,10 @@ async fn request_download(
     Extension(routes): Extension<TransferRoutes>,
     Json(body): Json<RequestDownloadRequest>,
 ) -> ApiResult<(StatusCode, Json<DownloadDto>)> {
-    let path = clean_path(&body.path).ok_or_else(|| {
+    if body.output_id.is_some() {
+        return request_output(ctx, routes, body).await;
+    }
+    let path = clean_path(body.path.as_deref().unwrap_or("")).ok_or_else(|| {
         TransferError::invalid_argument()
             .with_field_violation("path", "a path inside the workspace", "INVALID")
             .create()
@@ -848,11 +898,26 @@ async fn request_download(
         note: None,
         served_at: None,
         preview,
+        output: None,
     };
+    file_request(&routes, &ctx, &at, record).await
+}
+
+/// File `record` in the organization's ledger, refused where the person's
+/// pending request or daily limits say so, and note it.
+async fn file_request(
+    routes: &TransferRoutes,
+    ctx: &SecurityContext,
+    at: &Reached,
+    record: DownloadRecord,
+) -> ApiResult<(StatusCode, Json<DownloadDto>)> {
+    let org = at.tenant();
+    let records = records(&routes.hub)?;
     let ceiling = routes.ceiling;
-    let outcome = update(records.as_ref(), &at, ceiling, |ledger| {
+    let (person, key, size) = (record.requested_by, record.key(), record.bytes);
+    let outcome = update(records.as_ref(), at, ceiling, |ledger| {
         let limits = ledger.limits(ceiling);
-        if let Some(code) = ledger.refusal_for(person, &sha256, size, now_secs(), limits) {
+        if let Some(code) = ledger.refusal_for(person, &key, size, now_secs(), limits) {
             return Ok(Err(code));
         }
         ledger.downloads.push(record.clone());
@@ -862,23 +927,164 @@ async fn request_download(
     let answer = match outcome {
         Ok(answer) => answer,
         Err(code) => {
-            crate::transfer_previews::forget(records.as_ref(), &at, id).await;
-            return Err(
-                refused(&routes, &ctx, org, body.project_id, &path, None, code, size).await,
-            );
+            crate::transfer_previews::forget(records.as_ref(), at, record.id).await;
+            return Err(refused(
+                routes,
+                ctx,
+                org,
+                record.project_id,
+                &record.path,
+                None,
+                code,
+                size,
+            )
+            .await);
         }
     };
-    let event = AuditEvent::new(&ctx, org, GEAR, DOWNLOAD_REQUESTED)
-        .on(path)
+    let event = AuditEvent::new(ctx, org, GEAR, DOWNLOAD_REQUESTED)
+        .on(record.path.clone())
         .with(json!({
             "download_id": record.id,
             "project_id": record.project_id,
             "bytes": size,
-            "sha256": sha256,
+            "sha256": (!record.sha256.is_empty()).then_some(&record.sha256),
             "already_downloaded": answer.already_downloaded,
         }));
-    routes.audit.note(&ctx, event).await;
+    routes.audit.note(ctx, event).await;
     Ok((StatusCode::ACCEPTED, Json(answer)))
+}
+
+/// Ask to download a file of a build's outputs (#1306): the reviewer sees
+/// which output and file; once approved, the build's outputs serve it once
+/// ([`OutputApprovals`]). Studio does not read it here: its size and hash
+/// are the build's, and the build's outputs check it when it is fetched.
+async fn request_output(
+    ctx: SecurityContext,
+    routes: TransferRoutes,
+    body: RequestDownloadRequest,
+) -> ApiResult<(StatusCode, Json<DownloadDto>)> {
+    let clean = |v: Option<&str>| {
+        v.map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(|v| v.chars().take(500).collect::<String>())
+    };
+    let Some(output_id) = clean(body.output_id.as_deref()) else {
+        return Err(TransferError::invalid_argument()
+            .with_field_violation("output_id", "a build output's id", "INVALID")
+            .create());
+    };
+    let asset = clean(body.asset.as_deref());
+    let at = studio_kit_ports::reach::reach_organization_of(&routes.hub, &ctx, body.project_id)
+        .await
+        .map_err(|e| not_reached(e, body.project_id))?;
+    if !may(&routes, &ctx, at.tenant(), REQUEST_PRIVILEGE, false).await? {
+        return Err(denied(TRANSFER_REQUEST_DENIED));
+    }
+    let path = match &asset {
+        Some(asset) => format!("build output {output_id}: {asset}"),
+        None => format!("build output {output_id}"),
+    };
+    let record = DownloadRecord {
+        id: Uuid::new_v4(),
+        project_id: body.project_id,
+        path,
+        bytes: 0,
+        sha256: String::new(),
+        requested_by: ctx.subject_id(),
+        requested_at: now_secs(),
+        reason: body
+            .reason
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .map(|r| r.chars().take(2000).collect()),
+        state: DownloadState::Pending,
+        decided_by: None,
+        decided_at: None,
+        note: None,
+        served_at: None,
+        preview: PreviewState::Binary,
+        output: Some(OutputSource { output_id, asset }),
+    };
+    file_request(&routes, &ctx, &at, record).await
+}
+
+/// The build outputs' question (`studio_kit_ports::transfers`): an approved
+/// request of the caller's for one file of a build's outputs, taken once.
+pub struct OutputApprovals {
+    pub routes: TransferRoutes,
+}
+
+#[async_trait::async_trait]
+impl TransferApprovals for OutputApprovals {
+    async fn take_output(&self, ctx: &SecurityContext, file: &OutputFile) -> anyhow::Result<bool> {
+        let routes = &self.routes;
+        let at = studio_kit_ports::reach::reach_organization_of(&routes.hub, ctx, file.project_id)
+            .await
+            .map_err(|e| anyhow::anyhow!("the project's organization is not reached: {e:?}"))?;
+        let records = records(&routes.hub).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let (ledger, _) = load(records.as_ref(), &at)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let me = ctx.subject_id();
+        let now = now_secs();
+        let valid = ledger.limits(routes.ceiling).approval_secs();
+        let wanted = output_key(&file.output_id, file.asset.as_deref());
+        let found = ledger.downloads.iter().find(|d| {
+            d.requested_by == me
+                && d.project_id == file.project_id
+                && d.state == DownloadState::Approved
+                && d.output.is_some()
+                && d.key() == wanted
+                && d.decided_at.is_some_and(|t| now <= t.saturating_add(valid))
+        });
+        let Some(found) = found.cloned() else {
+            return Ok(false);
+        };
+        let detail = json!({
+            "download_id": found.id,
+            "project_id": found.project_id,
+            "bytes": found.bytes,
+            "sha256": null,
+            "approved_by": found.decided_by,
+        });
+        let event = AuditEvent::new(ctx, at.tenant(), GEAR, DOWNLOADED)
+            .on(found.path.clone())
+            .with(detail.clone());
+        // Gated: where the audit cannot keep it, the download is held.
+        let attempt = routes
+            .audit
+            .attempt(ctx, event)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let id = found.id;
+        let marked = update(records.as_ref(), &at, routes.ceiling, |ledger| {
+            match ledger.downloads.iter_mut().find(|d| d.id == id) {
+                Some(d) if d.state == DownloadState::Approved => {
+                    d.state = DownloadState::Served;
+                    d.served_at = Some(now_secs());
+                    Ok(true)
+                }
+                // Taken by a download racing this one.
+                _ => Ok(false),
+            }
+        })
+        .await;
+        match marked {
+            Ok(true) => {
+                attempt.done(detail).await;
+                Ok(true)
+            }
+            Ok(false) => {
+                attempt.failed("served already".to_owned()).await;
+                Ok(false)
+            }
+            Err(e) => {
+                attempt.failed(e.to_string()).await;
+                Err(anyhow::anyhow!("{e}"))
+            }
+        }
+    }
 }
 
 async fn list_downloads(
@@ -984,7 +1190,7 @@ async fn decide_download(
         "requested_by": found.requested_by,
         "bytes": found.bytes,
         "sha256": found.sha256,
-        "already_downloaded": ledger.served(found.requested_by, &found.sha256),
+        "already_downloaded": ledger.served(found.requested_by, &found.key()),
     });
     let event = AuditEvent::new(&ctx, at.tenant(), GEAR, action)
         .on(found.path.clone())
@@ -1065,6 +1271,13 @@ async fn get_download_content(
                 .create()
         })?;
     let subject = format!("download:{download_id}");
+    if found.output.is_some() {
+        return Err(precondition(
+            subject,
+            "a build's output is fetched from the build's outputs once approved, not from here",
+            TRANSFER_FROM_BUILD_OUTPUTS,
+        ));
+    }
     let now = now_secs();
     let limits = ledger.limits(routes.ceiling);
     match found.state {
@@ -1270,17 +1483,24 @@ async fn inbox_downloads(
             id: d.id.to_string(),
             title: format!("Review a download out of an IDE session: {}", d.path),
             project_id: d.project_id.to_string(),
-            detail: format!(
-                "{} bytes, sha256 {}, already downloaded {} times{}",
-                d.bytes,
-                d.sha256,
-                ledger.served(d.requested_by, &d.sha256),
-                if d.preview == PreviewState::Kept {
-                    ", its beginning can be read"
-                } else {
-                    ""
-                }
-            ),
+            detail: if d.output.is_some() {
+                format!(
+                    "a build's output, already downloaded {} times",
+                    ledger.served(d.requested_by, &d.key())
+                )
+            } else {
+                format!(
+                    "{} bytes, sha256 {}, already downloaded {} times{}",
+                    d.bytes,
+                    d.sha256,
+                    ledger.served(d.requested_by, &d.key()),
+                    if d.preview == PreviewState::Kept {
+                        ", its beginning can be read"
+                    } else {
+                        ""
+                    }
+                )
+            },
             overdue: false,
         })
         .collect();
@@ -1309,7 +1529,10 @@ pub fn register_routes(
              same content is still pending; content served before may be asked for again, \
              and the reviewer sees `already_downloaded`), `TRANSFER_REQUEST_DENIED` (no \
              `session.open`); 404 `TRANSFER_FILE_NOT_FOUND`. Each request and refusal is in \
-             the organization's audit.",
+             the organization's audit. With `output_id` (and `asset` for a release's file) \
+             instead of `path`, asks for a file of a build's outputs where build protection \
+             holds them (#1306): reviewed the same way, then fetched once from the build's \
+             outputs.",
         )
         .tag("StudioTheia")
         .authenticated()
@@ -1548,6 +1771,7 @@ mod tests {
             note: None,
             served_at: None,
             preview: PreviewState::Binary,
+            output: None,
         }
     }
 
@@ -1610,6 +1834,30 @@ mod tests {
             ledger.refusal_for(me, "h4", 6, now + DAY_SECS, narrowed),
             Some(TRANSFER_LIMIT_REACHED)
         );
+    }
+
+    #[test]
+    fn a_build_output_is_told_apart_by_its_output_and_file() {
+        let limits = TransferLimits::default();
+        let me = Uuid::new_v4();
+        let now = 1_000_000;
+        let mut pending = record(me, "", 0, now - 5, DownloadState::Pending);
+        pending.output = Some(OutputSource {
+            output_id: "run-1".into(),
+            asset: Some("app.apk".into()),
+        });
+        assert_eq!(pending.key(), output_key("run-1", Some("app.apk")));
+        let mut ledger = Ledger::default();
+        ledger.downloads.push(pending);
+        let same = output_key("run-1", Some("app.apk"));
+        let other = output_key("run-1", Some("app.ipa"));
+        assert_eq!(
+            ledger.refusal_for(me, &same, 0, now, limits),
+            Some(TRANSFER_REPEATED)
+        );
+        assert_eq!(ledger.refusal_for(me, &other, 0, now, limits), None);
+        // A session file with no hash is not that output.
+        assert_eq!(ledger.refusal_for(me, "", 0, now, limits), None);
     }
 
     #[test]

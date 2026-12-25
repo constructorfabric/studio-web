@@ -58,7 +58,7 @@ repositories it cloned.
 | Images a CI runner pushed (ADR-0097 D, rootless runners) | Refused with `BUILD_RUNNER_IMAGES_UNCHECKED`: Studio did not see them built and cannot check them. | Hard |
 | The Dockerfile | Gets the build argument `GENERATE_SOURCEMAP=false`. Only a Dockerfile that declares it reads it. | Best-effort |
 | A deploy | Refused with `DEPLOY_RUNTIME_UNPROTECTED` before anything is installed when the rendered chart starts Node's inspector (`--inspect…` in a command, arguments or `NODE_OPTIONS`), opens port 9229, sets `NODE_ENV=development` or `GENERATE_SOURCEMAP=true`, or turns on nginx's `autoindex`. Noted as `deployment.protection_refused`. | Hard for what the chart says. A server that does any of it of its own accord is not seen. |
-| A build output (CI artifact, release file) | `/studio-artifact-ingest/v1/outputs/{output_id}/download` and `/content` answer 400 `DOWNLOAD_NEEDS_APPROVAL`, noted as `build_output_download.refused`. The approval path is #1305's. Until it exists, every output download is held. Listing outputs stays open. | Hard |
+| A build output (CI artifact, release file) | `/studio-artifact-ingest/v1/outputs/{output_id}/download` and `/content` answer 400 `DOWNLOAD_NEEDS_APPROVAL`, noted as `build_output_download.refused`, unless the caller has an approved, unserved transfer request for that file ([file transfers](file-transfers.md#a-build-output)); that approval is taken, so the file goes once. Listing outputs stays open. | Hard |
 
 A refused image is never pushed. A build script that build protection does
 not recognise fails the build instead of running unprotected.
@@ -89,5 +89,7 @@ not recognise fails the build instead of running unprotected.
 - Under protection nothing is pushed before the check.
 - Deploys are refused, not rewritten: no Helm post-renderer.
 - Output downloads are approved per file, through the transfers' approval
-  flow (#1305). `artifact_ingest/download_gate.rs` asks a `DownloadApproval`,
-  which holds every download until that flow answers it.
+  flow (#1305). `artifact_ingest/download_gate.rs` asks a `DownloadApproval`:
+  the IDE kit's reviewed transfers, over the port
+  `studio_kit_ports::transfers::TransferApprovals`; where no kit publishes it,
+  every download is held.

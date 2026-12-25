@@ -23,5 +23,8 @@
   "decline_note_hint": "The person who asked reads this.",
   "deciding": "Sending…",
   "reading": "Reading…",
-  "retry": "Retry"
+  "retry": "Retry",
+  "build_output": "Build output",
+  "output": "Output",
+  "preview_output": "A file of a build's outputs: Studio has not read it, so there is no size, hash or preview. Approved, it is downloaded once from the build's outputs."
 }

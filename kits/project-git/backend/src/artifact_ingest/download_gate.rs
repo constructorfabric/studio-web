@@ -4,10 +4,14 @@
 //! the download.
 //!
 //! Whether a download may go is a [`DownloadApproval`]'s answer: the
-//! approval path is Glasshouse's transfers (#1305: downloads approved by a
-//! reviewer, per file), wired in where the branches combine by answering
-//! "an approved request exists" from [`approval`]. Until then the answer is
-//! [`Hold`]: every download of an output is refused with
+//! approval path is Glasshouse's reviewed transfers (#1305), the same
+//! requests and reviewers as a file out of an IDE session. The person asks
+//! (`POST /studio-theia/v1/transfers/downloads` with `output_id` and, for a
+//! release's file, `asset`; MCP `ide_download_request`), a reviewer approves
+//! it in the Inbox, and the download here takes that approval, once, per file
+//! ([`Reviewed`], over `studio_kit_ports::transfers::TransferApprovals`,
+//! which the IDE kit publishes). Without an approved request, or where no
+//! kit answers, every download of an output is refused with
 //! [`DOWNLOAD_NEEDS_APPROVAL`] and the refusal is noted in the organization's
 //! audit: an output can carry the project's source (a source archive, a
 //! bundle with its source maps), and nothing here can tell. Listing the
@@ -18,6 +22,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::json;
 use studio_kit_ports::audit::{Audit, AuditAction, AuditEvent, Gate, Outcome};
+use studio_kit_ports::transfers::{OutputFile, TransferApprovals};
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -75,10 +80,35 @@ impl DownloadApproval for Hold {
     }
 }
 
-/// The approval this deployment asks: [`Hold`], until the transfers'
-/// approvals answer it.
-pub fn approval(_hub: Option<&Arc<ClientHub>>) -> Arc<dyn DownloadApproval> {
-    Arc::new(Hold)
+/// A download is approved when the caller has an approved, unserved
+/// transfer request for that file: taken here, so it goes once.
+pub struct Reviewed(pub Arc<dyn TransferApprovals>);
+
+#[async_trait]
+impl DownloadApproval for Reviewed {
+    async fn approved(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        output_id: &str,
+        asset: Option<&str>,
+    ) -> anyhow::Result<bool> {
+        let file = OutputFile {
+            project_id: project,
+            output_id: output_id.to_owned(),
+            asset: asset.map(str::to_owned),
+        };
+        self.0.take_output(ctx, &file).await
+    }
+}
+
+/// The approval this deployment asks: the reviewed transfers' where a kit
+/// publishes them, else [`Hold`].
+pub fn approval(hub: Option<&Arc<ClientHub>>) -> Arc<dyn DownloadApproval> {
+    match hub.and_then(|h| h.get::<dyn TransferApprovals>().ok()) {
+        Some(transfers) => Arc::new(Reviewed(transfers)),
+        None => Arc::new(Hold),
+    }
 }
 
 /// Refused, and noted, where the edition guarantees build protection and
@@ -113,6 +143,9 @@ pub(super) async fn check(
         Audit::new(hub.clone()).note(ctx, event).await;
     }
     Err(BuildRefusal::NeedsApproval(format!(
-        "build protection holds the download of output {output_id} until a reviewer approves it"
+        "build protection holds the download of output {output_id} until a reviewer approves it: \
+         ask with POST /studio-theia/v1/transfers/downloads (`project_id`, `output_id`, and \
+         `asset` for a release's file) or the MCP tool `ide_download_request`, then download \
+         it once approved"
     )))
 }

@@ -35,6 +35,9 @@ export interface Download {
   /** How many times the person was already served the same content. */
   already_downloaded: number;
   preview: PreviewState;
+  /** Set for a file of a build's outputs (a CI artifact, or a release's `asset`); absent for a session's file. */
+  output_id?: string | null;
+  asset?: string | null;
 }
 
 export interface DownloadList {

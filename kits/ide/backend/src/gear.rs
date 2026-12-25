@@ -184,6 +184,14 @@ impl RestApiCapability for StudioTheiaGear {
             ceiling: transfers_cfg.transfers,
             preview_clients: transfers_cfg.transfer_preview_clients.into(),
         };
+        // The build outputs ask the same reviewed requests before a build's
+        // output leaves under build protection (#1306).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::transfers::TransferApprovals>(Arc::new(
+                crate::transfers::OutputApprovals {
+                    routes: transfer_routes.clone(),
+                },
+            ));
         let router = rest::register_routes(router, openapi, &path, service, client, agent_guard);
         let router = crate::boundary::register_routes(router, openapi, boundary_routes);
         let router =

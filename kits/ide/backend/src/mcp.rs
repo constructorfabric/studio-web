@@ -90,17 +90,24 @@ pub fn tools() -> Vec<Tool> {
                 approves or declines; content you downloaded before needs a new approval, and \
                 the reviewer sees how many times. Once approved, you fetch it once, while the \
                 approval holds, from the project's IDE page in Studio; the file never comes \
-                back through this tool.",
+                back through this tool. With `output_id` (and `asset` for a release's file) \
+                instead of `path`, asks for a file of a build's outputs held by build \
+                protection: reviewed the same way, then downloaded once from the build's \
+                outputs.",
             input_schema: || {
                 object(
                     json!({
                         "project_id": project_id(),
                         "path": { "type": "string",
-                            "description": "The file, relative to the workspace's root." },
+                            "description": "A file of your live session, relative to the workspace's root; or else `output_id`." },
+                        "output_id": { "type": "string",
+                            "description": "A build's output (a CI artifact, or a release with `asset`)." },
+                        "asset": { "type": "string",
+                            "description": "The release's file, for a release's output." },
                         "reason": { "type": "string", "maxLength": 2000,
                             "description": "Why, for the reviewer." },
                     }),
-                    &["project_id", "path"],
+                    &["project_id"],
                 )
             },
             effect: Effect::Write,

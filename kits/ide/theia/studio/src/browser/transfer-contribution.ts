@@ -39,6 +39,8 @@ const EXPLORER_CONTEXT_MENU = ['navigator-context-menu', 'navigation'];
 const DOWNLOADS = '/studio-theia/v1/transfers/downloads';
 
 interface DownloadItem {
+    /** Set for a build's output: fetched from the build's outputs. */
+    readonly output_id?: string | null;
     readonly id: string;
     readonly path: string;
     readonly state: string;
@@ -133,7 +135,8 @@ export class TransferContribution implements CommandContribution, MenuContributi
                 throw await StudioApiError.from(res);
             }
             const body = await res.json() as { items?: DownloadItem[] };
-            const items = body.items ?? [];
+            // A build's output is downloaded from the build's outputs, not here.
+            const items = (body.items ?? []).filter(item => !item.output_id);
             if (!items.length) {
                 void this.messages.info('No approved download is waiting for you.');
                 return;
