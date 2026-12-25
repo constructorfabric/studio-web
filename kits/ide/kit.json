@@ -15,10 +15,26 @@
       "gear": "studio-theia",
       "mcp_tools": [
         "ide_agent_ask",
-        "ide_agent_wait"
+        "ide_agent_wait",
+        "ide_download_request",
+        "ide_downloads",
+        "ide_download_decide"
       ]
     }
   ],
+  "inbox": [
+    {
+      "id": "downloads-awaiting-review",
+      "label": "Downloads out of IDE sessions waiting for your review",
+      "kind": "endpoint",
+      "path": "/studio-theia/v1/inbox/downloads-awaiting-review"
+    }
+  ],
+  "permissions": {
+    "reads": [
+      "GET /studio-theia/v1/inbox/downloads-awaiting-review"
+    ]
+  },
   "screens": [
     {
       "kind": "tab",

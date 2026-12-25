@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 254,
+  "open_violations": 258,
   "operations": [
     {
       "method": "DELETE",
@@ -5630,6 +5630,52 @@
     },
     {
       "method": "GET",
+      "path": "/studio-theia/v1/inbox/downloads-awaiting-review",
+      "operation_id": "studio_theia.inbox_downloads",
+      "tag": "StudioTheia",
+      "summary": "Downloads out of IDE sessions waiting for the caller's review, for the Inbox",
+      "authenticated": true,
+      "responses": [
+        "DownloadInboxListDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-theia/v1/transfers/downloads",
+      "operation_id": "studio_theia.list_downloads",
+      "tag": "StudioTheia",
+      "summary": "Download requests out of an organization's IDE sessions",
+      "authenticated": true,
+      "responses": [
+        "DownloadListDto"
+      ],
+      "errors": [
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-theia/v1/transfers/downloads/{download_id}/content",
+      "operation_id": "studio_theia.get_download_content",
+      "tag": "StudioTheia",
+      "summary": "Fetch an approved download, once",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-theia/v1/workspaces/{workspace_id}/operations",
       "operation_id": "studio_theia.get_operation_deltas",
       "tag": "StudioTheia",
@@ -9839,6 +9885,44 @@
       "authenticated": true,
       "errors": [
         "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-theia/v1/transfers/downloads",
+      "operation_id": "studio_theia.request_download",
+      "tag": "StudioTheia",
+      "summary": "Ask to download a file out of the project's IDE session",
+      "authenticated": true,
+      "request": "RequestDownloadRequest",
+      "responses": [
+        "DownloadDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-theia/v1/transfers/downloads/{download_id}/decision",
+      "operation_id": "studio_theia.decide_download",
+      "tag": "StudioTheia",
+      "summary": "Approve or decline a download out of an IDE session",
+      "authenticated": true,
+      "request": "DecideDownloadRequest",
+      "responses": [
+        "DownloadDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "404",
         "500"
       ]

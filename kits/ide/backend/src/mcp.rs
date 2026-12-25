@@ -81,6 +81,77 @@ pub fn tools() -> Vec<Tool> {
             experimental: true,
             run: Run::Custom(ide_agent_wait),
         },
+        Tool {
+            name: "ide_download_request",
+            description: "Ask to download one file out of your live IDE session on the project \
+                (#1305). Studio reads and checks it (no directory, no archive, at most 20 MiB, \
+                20 downloads and 50 MiB a person a day, never the same content twice) and files a \
+                request an organization's reviewer approves or declines. Once approved, you \
+                fetch it once, within a day, from the project's IDE page in Studio; the file \
+                never comes back through this tool.",
+            input_schema: || {
+                object(
+                    json!({
+                        "project_id": project_id(),
+                        "path": { "type": "string",
+                            "description": "The file, relative to the workspace's root." },
+                        "reason": { "type": "string", "maxLength": 2000,
+                            "description": "Why, for the reviewer." },
+                    }),
+                    &["project_id", "path"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-theia/v1/transfers/downloads",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "ide_downloads",
+            description: "Download requests out of the organization's IDE sessions: every one \
+                for a reviewer (`transfer.review`), your own otherwise. `state`: `pending`, \
+                `approved`, `declined` or `served`.",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string",
+                            "description": "The organization; yours when absent." },
+                        "state": { "type": "string",
+                            "enum": ["pending", "approved", "declined", "served"] },
+                    }),
+                    &[],
+                )
+            },
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-theia/v1/transfers/downloads"),
+        },
+        Tool {
+            name: "ide_download_decide",
+            description: "Approve or decline a pending download out of an IDE session, as the \
+                organization's reviewer (`transfer.review`); never your own. A decline says why \
+                (`note`).",
+            input_schema: || {
+                object(
+                    json!({
+                        "download_id": { "type": "string" },
+                        "action": { "type": "string", "enum": ["approve", "decline"] },
+                        "note": { "type": "string", "maxLength": 2000 },
+                        "organization_id": { "type": "string",
+                            "description": "The organization; yours when absent." },
+                    }),
+                    &["download_id", "action"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-theia/v1/transfers/downloads/{download_id}/decision",
+                query: &["organization_id"],
+            },
+        },
     ]
 }
 

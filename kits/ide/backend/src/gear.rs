@@ -168,9 +168,16 @@ impl RestApiCapability for StudioTheiaGear {
             hub: ctx.client_hub(),
             answered: Default::default(),
         };
+        let transfer_routes = crate::transfers::TransferRoutes {
+            hub: ctx.client_hub(),
+            authority: boundary_routes.authority.clone(),
+            audit: studio_kit_ports::audit::Audit::new(ctx.client_hub()),
+            service: service.clone(),
+        };
         let router = rest::register_routes(router, openapi, &path, service, client, agent_guard);
+        let router = crate::boundary::register_routes(router, openapi, boundary_routes);
         Ok(studio_kit_ports::gate::gate_api(
-            crate::boundary::register_routes(router, openapi, boundary_routes),
+            crate::transfers::register_routes(router, openapi, transfer_routes),
         ))
     }
 }

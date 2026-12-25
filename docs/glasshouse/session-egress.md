@@ -107,9 +107,10 @@ Known open (tracked separately):
   ([vm-sessions §13.4](../design/vm-sessions.md#134-inside-the-guest)). Nobody
   has run either against a live cloud or cluster yet. A Windows guest has no
   nftables layer.
-- **Other channels** out of a session: IDE download and upload (#1305), the
-  clipboard and the browser ([Construct Browser](construct-browser.md)),
-  terminal port forwarding. Not network egress, reviewed under #1305 and the
-  browser track (#1315).
+- **Other channels** out of a session: IDE download and upload are held by
+  the backend's IDE proxy and reviewed ([file transfers](file-transfers.md),
+  #1305); the clipboard, the editor's own channel and the browser
+  ([Construct Browser](construct-browser.md)) and terminal port forwarding are
+  not network egress and stay with the browser track (#1315).
 - **Gitea over plain HTTP in the cluster.** The session's Git traffic to the
   in-cluster Service is not TLS; it stays on the cluster network.
