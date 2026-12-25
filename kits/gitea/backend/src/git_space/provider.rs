@@ -202,4 +202,19 @@ impl GitSpaceProvider for GiteaSpaces {
                 owner,
             }))
     }
+
+    async fn person_token(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+    ) -> anyhow::Result<Option<String>> {
+        self.0.person_token(reached).await
+    }
+
+    async fn person_of(&self, _org: Uuid, account: i64) -> anyhow::Result<Option<Uuid>> {
+        self.0.person_of(account).await
+    }
+
+    async fn forget_person(&self, org: Uuid, person: Uuid) -> anyhow::Result<()> {
+        self.0.forget_person(org, person).await
+    }
 }

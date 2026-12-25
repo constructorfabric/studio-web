@@ -734,6 +734,53 @@ impl SessionService {
             .map_err(|_| anyhow!("secret '{token_ref}' is not valid UTF-8"))
     }
 
+    /// The person's own token for the Git space of the project's
+    /// organization (#1330), with the secret reference of the space's
+    /// connection it stands in for, so the installation Git names the person
+    /// on what they push. Only for a one-person session, whose container
+    /// carries nobody else's work, and only once the person is checked to
+    /// reach the workspace; `None` otherwise, or when the providing kit has no
+    /// personal accounts, and the space's own token is used as before.
+    pub async fn person_git_token(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+    ) -> Option<(String, String)> {
+        let runtime = crate::ide_runtime::resolve(self.cfg.ide.as_deref()).ok()?;
+        let one_person =
+            self.driver.per_person() || !runtime.can(crate::ide_runtime::Capability::SharedSession);
+        if !one_person || !self.may_reach(ctx, workspace_id).await {
+            return None;
+        }
+        let hub = self.hub.read().await.clone()?;
+        let provider = hub
+            .get::<dyn studio_kit_ports::git_space::GitSpaceProvider>()
+            .ok()?;
+        let am = self.account_management.read().await.clone()?;
+        let org = crate::org_scope::org_of(am.as_ref(), ctx, workspace_id).await;
+        let space = provider.space_of(org).await.ok()??;
+        let in_org = crate::org_scope::acting_in_org(ctx, org).ok()?;
+        let (_, connection) = crate::connectors::sdk::connection_by_id(
+            am.as_ref(),
+            &in_org,
+            workspace_id,
+            space.connection_id,
+        )
+        .await?;
+        let reached = crate::tasks::core_reached(ctx, org).ok()?;
+        match provider.person_token(&reached).await {
+            Ok(token) => token.map(|t| (connection.secret_ref, t)),
+            Err(e) => {
+                tracing::warn!(
+                    workspace_id = %workspace_id,
+                    "studio-session: the person's own Git space token is unavailable ({e:#}) — \
+                     the space's token is used"
+                );
+                None
+            }
+        }
+    }
+
     /// Where a session's agents reach their models: the model proxy's route
     /// under the gateway as the container sees it (ADR-0030), on this
     /// session's workspace, as the kit that proxies model calls names it

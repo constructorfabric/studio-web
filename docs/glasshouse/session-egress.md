@@ -88,15 +88,42 @@ Studio's Git space event endpoint
 push to a repository of the organization's space is noted in the
 organization's audit as `repository.pushed`: the repository, the ref, the
 commit range (`before`..`after`), the number of commits, whether it was
-forced, and the Gitea account that pushed (`pusher_id`, `pusher`).
-Server-side: a session cannot skip it, since the hook is Gitea's.
+forced, Gitea's id of the account that pushed (`pusher_id`) and the Studio
+person linked to that account (`person`, also the event's actor).
+Server-side: a session cannot skip it, since the hook is Gitea's. It records
+every push, from a session or not: the hook cannot tell where a push came
+from.
 
-What it does not say yet: **which Studio person** pushed when the push used
-the organization's service account (a session's clones of the space carry
-its token); Gitea then names the service account. Telling people apart needs
-a Gitea account (or a per-person token) for each person, or pushes through a
-Studio-side Git proxy. It records every push, from a session or not: the hook
-cannot tell where a push came from.
+### Each person pushes as themselves
+
+Each Studio person who works in an organization's space gets their own Gitea
+account (`studio-<subject id>`, restricted, made by the Gitea kit through
+Gitea's admin API on first need), linked to them in the Git space ledger
+(the person, the account and its Gitea id, and the spaces it is in). A
+session of one person clones and pushes the project's sources in the space
+with a token of that person's account instead of the space's service account
+(`GitSpaceProvider::person_token`, asked by studio-session at launch after
+it checked the person reaches the project; it reaches the container through
+`STUDIO_SOURCES` and `git-credentials.mjs` as every source token does).
+The account is put in the space's `studio-people` team (write on every
+repository, no repository of its own to make). Gitea's tokens do not expire,
+so each new token deletes the person's session tokens older than a day.
+When a person leaves an organization (or the organization is emptied), their
+account leaves that space's team, and once it is in no space its session
+tokens are deleted (`GitSpaceProvider::forget_person`, from studio-user).
+
+Not yet:
+
+- **Shared sessions.** A Theia session on Kubernetes is shared by everyone
+  who opens the workspace, so its container still carries the space's
+  service account token, and those pushes name no person. A person's token
+  per window (the credential helper asking the window's IDE backend for its
+  person's token) is what is left.
+- **Per-project access.** The people team gives write on every repository
+  of the space; a person's Gitea rights do not yet follow their access to
+  each project, only their membership of the organization.
+- **Token lifetime** is kept by Studio (a day, enforced when the next token
+  is made and when the person leaves), not by Gitea.
 
 ## The backend refuses a session it cannot confine
 
@@ -193,7 +220,7 @@ Known open (tracked separately):
   group, the KubeVirt policy) open only the session API port and not the
   backend's API port is the `vm-sessions` kit's configuration; nothing checks
   it at launch yet.
-- **Who pushed**: a push with the organization's service account is audited
-  under that account, not the person (see above).
+- **Who pushed** in a shared session: a push with the space's service
+  account names no person (see above).
 - **Gitea over plain HTTP in the cluster.** The session's Git traffic to the
   in-cluster Service is not TLS; it stays on the cluster network.

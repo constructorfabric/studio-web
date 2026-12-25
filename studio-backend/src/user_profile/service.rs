@@ -2725,7 +2725,31 @@ impl IdentityService {
                 }),
             None => 0,
         };
+        self.forget_git_account(org_id, user_id).await;
         Ok(Ok(removed))
+    }
+
+    /// The person's own account in the organization's Git space loses its
+    /// access there, and its tokens once it is in no space (#1330), as the
+    /// kit providing Git spaces does it. Best-effort, after the membership.
+    async fn forget_git_account(&self, org_id: Uuid, user_id: &str) {
+        let Ok(person) = Uuid::parse_str(user_id) else {
+            return;
+        };
+        let Some(provider) = self.hub().and_then(|hub| {
+            hub.get::<dyn studio_kit_ports::git_space::GitSpaceProvider>()
+                .ok()
+        }) else {
+            return;
+        };
+        if let Err(error) = provider.forget_person(org_id, person).await {
+            tracing::warn!(
+                user = %user_id,
+                organization = %org_id,
+                "studio-user: left the organization but their Git space account keeps its \
+                 access: {error:#}"
+            );
+        }
     }
 
     /// Remove a person's membership in an organization.
@@ -2746,6 +2770,7 @@ impl IdentityService {
         for member in self.store.memberships_in_org(&org).await? {
             self.store.delete_membership(&member.user_id, &org).await?;
             evicted.people += 1;
+            self.forget_git_account(org_id, &member.user_id).await;
             if let Some(connectors) = self.connectors.get().and_then(Connectors::get) {
                 match connectors
                     .delete_personal_of(ctx, org_id, self, &member.user_id)

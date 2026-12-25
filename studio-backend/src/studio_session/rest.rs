@@ -367,6 +367,17 @@ async fn create_session(
     // caller's tenant.
     // The project's own sources' tokens are its organization's connections.
     let in_org = svc.in_project_org(&ctx, req.workspace_id).await;
+    // The person's own token where a source is in the organization's Git
+    // space and the session is theirs alone (#1330): the installation Git
+    // then names them on their pushes.
+    let personal = if planned
+        .iter()
+        .any(|r| r.from_project && r.token_ref.is_some())
+    {
+        svc.person_git_token(&ctx, req.workspace_id).await
+    } else {
+        None
+    };
     let mut repos = Vec::with_capacity(planned.len());
     // What the launch says on the project's Sources tab, by clone URL.
     let mut clones = Vec::new();
@@ -386,6 +397,14 @@ async fn create_session(
         // repositories clone fine without it, and a private one fails later
         // with git's own message in the session log.
         let token = match r.token_ref.as_deref().filter(|t| !t.trim().is_empty()) {
+            Some(token_ref)
+                if r.from_project
+                    && personal
+                        .as_ref()
+                        .is_some_and(|(space_ref, _)| space_ref == token_ref.trim()) =>
+            {
+                personal.as_ref().map(|(_, t)| t.clone())
+            }
             Some(token_ref) => match svc
                 .resolve_git_token(
                     if r.from_project { &in_org } else { &ctx },
