@@ -387,6 +387,9 @@ pub struct SessionService {
     /// reaper's other witness, and the one that sees every Kubernetes session
     /// whatever its IDE (see `presence.rs`).
     presence: Arc<BrowserPresence>,
+    /// Each shared session's people on the IDE proxy, and the people cut off
+    /// one (#1311, `persons.rs`).
+    persons: Arc<super::persons::PersonConnections>,
     /// One launch at a time per session id. The portal starts a project's
     /// session in the background when the project is opened, and the person
     /// may click Open IDE before that answer is back: two creates racing for
@@ -432,6 +435,7 @@ impl SessionService {
             pull_notify: tokio::sync::Notify::new(),
             activity,
             presence: Arc::new(BrowserPresence::since(now_secs())),
+            persons: Arc::default(),
             launching: std::sync::Mutex::new(HashMap::new()),
             #[cfg(test)]
             admission: std::sync::Mutex::new(None),
@@ -441,6 +445,52 @@ impl SessionService {
     /// What the IDE proxy records of each session's browsers.
     pub fn presence(&self) -> &Arc<BrowserPresence> {
         &self.presence
+    }
+
+    /// Each shared session's people on the IDE proxy (`persons.rs`).
+    pub fn persons(&self) -> &Arc<super::persons::PersonConnections> {
+        &self.persons
+    }
+
+    /// The person ticket for the caller on `session` (`persons.rs`): for a
+    /// shared session behind the IDE proxy, to a caller holding
+    /// `session.open` in its project; `None` otherwise (a personal session's
+    /// gate token is its owner's alone). Handing one admits the caller back
+    /// onto a session they were cut off: their access was checked just now.
+    pub async fn person_ticket(&self, ctx: &SecurityContext, session: &Session) -> Option<String> {
+        if session.owner.is_some()
+            || session.session_token.is_empty()
+            || !matches!(session.address, SessionAddress::Service { .. })
+        {
+            return None;
+        }
+        if !self.may_open_in(ctx, session.workspace_id).await {
+            return None;
+        }
+        let person = ctx.subject_id();
+        self.persons.admit(session.id, person);
+        Some(super::persons::mint(
+            &session.session_token,
+            session.id,
+            person,
+        ))
+    }
+
+    /// May `person` connect to a session of `workspace_id` now: do they
+    /// reach it and hold `session.open` in it? Asked by the IDE proxy on each
+    /// websocket upgrade to a shared session, as the person, the way a signed
+    /// person's context is built for a run (`org_scope`).
+    pub async fn person_may_connect(&self, person: Uuid, workspace_id: Uuid) -> bool {
+        let Ok(ctx) = SecurityContext::builder()
+            .subject_id(person)
+            .subject_type("user")
+            .subject_tenant_id(workspace_id)
+            .token_scopes(vec!["*".to_owned()])
+            .build()
+        else {
+            return false;
+        };
+        self.may_reach(&ctx, workspace_id).await && self.may_open_in(&ctx, workspace_id).await
     }
 
     /// How long the IDE proxy lets a spliced websocket go without a byte
@@ -559,6 +609,7 @@ impl SessionService {
     /// listing that is still inside its TTL does not resurrect it.
     async fn cache_forget(&self, id: Uuid) {
         self.sessions.write().await.by_id.remove(&id);
+        self.persons.forget(id);
     }
 
     pub async fn set_credstore(&self, client: Arc<dyn CredStoreClientV1>) {
@@ -1937,9 +1988,10 @@ impl SessionService {
     /// check the REST API does is impossible here — the per-session gate token
     /// (256-bit, handed only to the owner by the create call, enforced by the
     /// session container's own entry gate) is the capability instead. This
-    /// returns just the driver address to proxy to.
-    pub async fn proxy_target(&self, id: Uuid) -> Option<SessionAddress> {
-        self.snapshot().await.get(&id).map(|s| s.address.clone())
+    /// returns the session to proxy to; a shared one also asks for a person
+    /// ticket (`persons.rs`).
+    pub async fn proxy_session(&self, id: Uuid) -> Option<Session> {
+        self.snapshot().await.get(&id).cloned()
     }
 
     /// Resolve the internal IDE control endpoint for the caller's live
@@ -2063,10 +2115,12 @@ impl SessionService {
         Ok(ended)
     }
 
-    /// End the sessions of `projects` somebody who lost access there may
-    /// still be in (#1311): their own (owner one of `subjects`) and every
-    /// shared one, whose gate token cannot be taken from one person alone.
-    /// Listed fresh from the runtime, as [`Self::end_all_of`] does.
+    /// Take `projects` away from somebody who lost access there (#1311):
+    /// their own sessions (owner one of `subjects`) end; on every shared one
+    /// they are cut off — their IDE connections through the proxy close and
+    /// their ticket is refused there — while everybody else stays
+    /// (`persons.rs`). Listed fresh from the runtime, as [`Self::end_all_of`]
+    /// does. `shared` counts the shared sessions they were cut off.
     pub async fn end_reached_by(
         &self,
         subjects: &[String],
@@ -2076,12 +2130,25 @@ impl SessionService {
         if projects.is_empty() {
             return Ok(ended);
         }
+        let people: Vec<Uuid> = subjects
+            .iter()
+            .filter_map(|s| Uuid::parse_str(s).ok())
+            .collect();
         for session in self.refresh().await?.into_values() {
             if !projects.contains(&session.workspace_id) {
                 continue;
             }
             match session.owner.as_deref() {
-                None => ended.shared += 1,
+                None => {
+                    let closed = self.persons.cut_off(session.id, &people);
+                    tracing::info!(
+                        session = %session.id,
+                        connections = closed,
+                        "studio-session: a person lost access; cut off the shared session"
+                    );
+                    ended.shared += 1;
+                    continue;
+                }
                 Some(owner) if subjects.iter().any(|s| s == owner) => ended.own += 1,
                 Some(_) => continue,
             }
@@ -2869,7 +2936,7 @@ mod tests {
         // answer for a session another replica had launched.
         let id = from_one[0].id;
         assert!(two.get(&ctx(), id).await.is_some());
-        assert!(two.proxy_target(id).await.is_some());
+        assert!(two.proxy_session(id).await.is_some());
     }
 
     /// A deleted project leaves nothing running: its shared session and every

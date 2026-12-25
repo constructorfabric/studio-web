@@ -17,6 +17,7 @@ pub mod gear;
 pub mod k8s;
 pub mod launch_sources;
 pub mod metering;
+pub mod persons;
 pub mod presence;
 pub mod proxy;
 pub mod ready_task;

@@ -6,8 +6,11 @@ developers, and granting, changing or revoking each person's access to the
 projects shared with it. Issue #1311 (Glasshouse workstream 4). ADR-0051
 covers the other direction, a person asking for an organization.
 
-The vendor's administrator is a platform administrator of the installation.
-Every step is a REST route of the core, the portal's screens call it, and an
+The vendor's administrator is a platform administrator of the installation,
+or an administrator of the vendor's own organization when it is flagged a
+vendor (`PUT /studio-organizations/v1/vendor`, a platform administrator's
+call): such an organization's holders of `organization.onboard` onboard its
+customers' organizations themselves. Every step is a REST route of the core, the portal's screens call it, and an
 agent calls the same route through Studio's MCP server ([mcp.md](../mcp.md),
 "An organization's people").
 
@@ -25,7 +28,8 @@ agent calls the same route through Studio's MCP server ([mcp.md](../mcp.md),
 
 ### 1. The organization and its first owner
 
-`organization-onboardings` is a platform administrator's, whatever the
+`organization-onboardings` is a platform administrator's, and a vendor
+organization's holder of `organization.onboard` (below), whatever the
 installation's `organizations.selfService` says (`off` is the usual setting
 for Glasshouse). It creates the organization under the platform root, puts it
 on the `roles` access model (the default; `access_model: tenant` keeps the
@@ -42,7 +46,34 @@ owner, a first owner's invitation is refused.
 
 The token comes back once. The portal shows it with a Copy button until the
 administrator closes the card. A failure after the organization exists names
-it; calling again with its `organization_id` finishes the onboarding.
+it; a platform administrator calling again with its `organization_id`
+finishes the onboarding.
+
+#### By the vendor organization's administrator
+
+With `vendor_organization_id` naming an organization flagged a vendor, the
+caller needs `organization.onboard` there: a core privilege the seeded ladder
+gives the `admin` role (the owner holds every privilege). An organization
+seeded before this privilege existed keeps its ladder, so there its owner
+holds it until the owner adds it to a role. Elsewhere the privilege does
+nothing. The route answers 403 `VENDOR_ONBOARD_REQUIRED` to anybody else.
+
+What the vendor's administrator gets from it, exactly:
+
+- the organization created (as Studio: the tenant and its access model are
+  written by the core, not as the caller), and its id;
+- the first owner's invitation, sent with the caller as its inviter, and its
+  one-time token in the answer;
+- the event in both organizations' audit trails (`organization.onboarded`,
+  with `vendor_organization_id`), and `invitation.sent` in the new one.
+
+Nothing else: no membership, no grant, no role in the new organization, so
+no reading of its people, projects or settings, and no withdrawing of the
+invitation they sent. The first owner's invitation is refused once the
+organization has anybody in it. A vendor's administrator does not resume:
+naming an organization that exists is refused, because otherwise one could
+invite an owner into any organization left without one; a half-made
+organization is finished by a platform administrator.
 
 The owner is the company's administrator: it accepts the vendor's shares into
 its organization (ADR-0086) and manages its people. The vendor's
@@ -83,21 +114,32 @@ before.
 
 A session keeps working on its gate token, whatever the person's access says
 afterwards, and the IDE's WebSocket stays open. So a change that takes access
-away ends sessions at once:
+away reaches running sessions at once: the person's own sessions end, and
+from a shared session only that person is disconnected.
 
-| Change | Sessions ended |
+| Change | Sessions reached |
 |---|---|
-| A grant removed (`DELETE access-grants`) | the person's own sessions where the grant applied (that project, or every project of the organization for an organization grant), and the shared sessions there |
+| A grant removed (`DELETE access-grants`) | where the grant applied (that project, or every project of the organization for an organization grant): the person's own sessions end; they are cut off the shared ones |
 | A grant's role replaced by another (`PUT access-grants` over an existing grant) | the same |
 | The access editor saved (`PUT access-config`) | for each person whose grant was removed or changed, the same |
-| A membership suspended, or given a lower role (`PUT memberships`) | the person's own sessions in every project of the organization, and the shared ones there |
+| A membership suspended, or given a lower role (`PUT memberships`) | in every project of the organization: the person's own sessions end; they are cut off the shared ones |
 | A membership ended: removed, or the person left (`DELETE memberships`) | the same |
 
-A shared session's gate token is held by everybody who opened it and cannot be
-taken from one person alone, so a shared session of a project a person lost
-ends for everybody; the others reopen it at their next open, and are checked
-again. A one-person session (a runtime that runs one per person, such as the
-VM sessions) ends only for its owner.
+A shared session (one for the project's people) has one gate token, held by
+everybody it was handed to, so the IDE proxy tells its people apart itself
+(`studio_session/persons.rs`). The session's URL, as an authenticated read
+hands it to a person holding `session.open` in the project, carries a person
+ticket (`studio_person`: the person's id under an HMAC keyed by the session's
+gate token); the proxy keeps it in an HttpOnly cookie of its own and serves a
+shared session only to a request carrying a good one (403
+`PERSON_TICKET_REQUIRED`). Each open WebSocket is kept under its person.
+Cutting a person off closes their WebSockets and refuses their ticket on that
+session (403 `PERSON_CUT_OFF`), while the others keep working; every
+WebSocket upgrade also asks again whether the person reaches the project and
+holds `session.open` there, so a reconnect after a backend restart is refused
+too. Handing the person a new URL, after their access is given back, admits
+them again. A one-person session (a runtime that runs one per person, such as
+the VM sessions) ends for its owner.
 
 Granting access, or a higher role, ends nothing. A team grant is not
 resolved to people, so changing one ends no sessions; the organization's
@@ -118,7 +160,7 @@ or a name.
 
 | Action | Gear | Written by |
 |---|---|---|
-| `organization.onboarded` | studio-organizations | `POST organization-onboardings` |
+| `organization.onboarded` | studio-organizations | `POST organization-onboardings`; on a vendor organization's onboarding, in its trail too |
 | `invitation.sent` | studio-user | `POST .../invitations`, and the first owner's invitation |
 | `invitation.withdrawn` | studio-user | `DELETE .../invitations/{invitation_id}` |
 | `invitation.accepted` | studio-user | `POST /me/invitations/accept` |
@@ -142,7 +184,9 @@ the vendor-code kit's own audit (ADR-0086).
   the access view), `user_profile/invitations.rs` (`validate_role_for`),
   `user_profile/rest.rs`, `user_profile/people_mcp.rs`.
 - `studio-backend/src/studio_session/service.rs` (`end_reached_by`, the
-  `session.open` check), `studio_session/sdk.rs`
+  `session.open` check, `person_ticket`, `person_may_connect`),
+  `studio_session/persons.rs` (tickets, the per-person connection registry),
+  `studio_session/proxy.rs` (the check on each request), `studio_session/sdk.rs`
   (`ProjectSessionsClientV1::end_sessions_reached_by`).
 - `studio-backend/crates/studio-kit-ports/src/org.rs`
   (`OrgAuthority::may_use_in_project`).
@@ -151,10 +195,20 @@ the vendor-code kit's own audit (ADR-0086).
 
 ## Not yet
 
-- A shared session cannot be closed for one person only; it restarts for
-  everybody in the project.
-- A vendor's administrator who is not a platform administrator (a vendor
-  organization's own administrator onboarding its companies) has no route:
-  onboarding is the installation's.
+- The proxy refuses a cut-off person's HTTP requests and new WebSockets,
+  and closes their open WebSockets; a request already in flight finishes. A
+  shared session the browser opens directly, not through the proxy (a Docker
+  session's loopback port, a development setup), is not reached: nobody is
+  cut off it.
+- Who is cut off is kept in the backend's memory (one replica while sessions
+  are on); after a restart only the check on each WebSocket upgrade refuses
+  the person, while their plain HTTP requests (static assets) pass until the
+  IDE's socket is refused.
+- A browser that opened a shared session before this change carries no
+  ticket: its next request is refused, and reopening the IDE from Studio
+  hands it one.
+- The portal has no screen for a vendor organization's administrator to
+  onboard (the admin screen is a platform administrator's); REST and MCP have
+  it.
 - The access view lists every project of the organization; it does not mark
   which came from a share (the vendor-code kit knows, `project_share_invitations`).

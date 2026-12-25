@@ -119,12 +119,11 @@ pub trait ProjectSessionsClientV1: Send + Sync {
     /// already been authorized for the project's deletion. Answers how many.
     async fn end_project_sessions(&self, project_id: Uuid) -> anyhow::Result<usize>;
 
-    /// End the sessions of `projects` a person whose access there was taken
-    /// away or narrowed may still be in (#1311): their own (a session whose
-    /// owner is one of `subjects`, the person and each of their sign-ins),
-    /// and every shared one, whose gate token any person who opened it holds
-    /// and which cannot be taken from one of them alone. The others reopen a
-    /// shared session at their next open, checked again. The caller was
+    /// Take `projects` away from a person whose access there was taken away
+    /// or narrowed (#1311): their own sessions end (a session whose owner is
+    /// one of `subjects`, the person and each of their sign-ins); on every
+    /// shared one only they are disconnected, and refused back, through the
+    /// IDE proxy, the session running on for everybody else. The caller was
     /// authorized for the change. Provided as ending nothing.
     async fn end_sessions_reached_by(
         &self,
@@ -136,12 +135,14 @@ pub trait ProjectSessionsClientV1: Send + Sync {
     }
 }
 
-/// How many sessions a change of access ended.
+/// What a change of access did to sessions: how many of the person's own
+/// it ended, and how many shared ones it cut them off.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SessionsEnded {
     /// The person's own sessions.
     pub own: usize,
-    /// Shared sessions of the projects concerned.
+    /// Shared sessions of the projects concerned the person was cut off:
+    /// their connections closed, the session left running for the others.
     pub shared: usize,
 }
 

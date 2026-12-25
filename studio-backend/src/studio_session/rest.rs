@@ -233,15 +233,29 @@ pub struct SessionListDto {
     pub items: Vec<SessionDto>,
 }
 
-fn to_dto(svc: &SessionService, s: Session) -> SessionDto {
+/// The session as `ctx` reads it: a shared session's URL carries the
+/// caller's person ticket (`persons.rs`), which the IDE proxy asks for.
+async fn dto_for(svc: &SessionService, ctx: &SecurityContext, s: Session) -> SessionDto {
+    let ticket = svc.person_ticket(ctx, &s).await;
+    to_dto(svc, s, ticket)
+}
+
+fn to_dto(svc: &SessionService, s: Session, ticket: Option<String>) -> SessionDto {
     // The gate token travels once, in the URL the portal embeds: the
     // in-container proxy swaps it for an HttpOnly cookie and redirects to
-    // the clean path. Only callers who may read the session get it here.
-    let url = if s.session_token.is_empty() {
+    // the clean path. Only callers who may read the session get it here. A
+    // shared session's URL also names the person it is handed to: the IDE
+    // proxy keeps that ticket in a cookie of its own and closes only that
+    // person's connections when their access goes (#1311).
+    let mut url = if s.session_token.is_empty() {
         svc.session_url(&s)
     } else {
         format!("{}?token={}", svc.session_url(&s), s.session_token)
     };
+    if let Some(ticket) = ticket {
+        let sep = if url.contains('?') { '&' } else { '?' };
+        url = format!("{url}{sep}{}={ticket}", super::persons::TICKET_PARAM);
+    }
     SessionDto {
         size: s.size.map(|size| size.id),
         driver: svc.driver_name().to_owned(),
@@ -552,7 +566,7 @@ async fn create_session(
     } else {
         None
     };
-    let mut dto = to_dto(svc, session);
+    let mut dto = dto_for(svc, &ctx, session).await;
     dto.ready_run_id = ready_run_id.map(|id| id.to_string());
     Ok((status, Json(dto)))
 }
@@ -591,12 +605,10 @@ async fn list_sessions(
     let Some(svc) = sessions.service.as_ref() else {
         return Ok(Json(SessionListDto { items: Vec::new() }));
     };
-    let items = svc
-        .list(&ctx)
-        .await
-        .into_iter()
-        .map(|s| to_dto(svc, s))
-        .collect();
+    let mut items = Vec::new();
+    for s in svc.list(&ctx).await {
+        items.push(dto_for(svc, &ctx, s).await);
+    }
     Ok(Json(SessionListDto { items }))
 }
 
@@ -611,7 +623,7 @@ async fn get_session(
             .with_resource(id.to_string())
             .create()
     })?;
-    let mut dto = to_dto(svc, session);
+    let mut dto = dto_for(svc, &ctx, session).await;
     if dto.state == "starting" {
         dto.stage = svc.launch_stage(id).await.map(|s| s.as_str().to_owned());
     }
@@ -765,7 +777,11 @@ pub fn register_routes(
                 "Proxies the browser to a Kubernetes session's Service, HTTP and \
                  the WebSocket upgrade alike. A session Pod has no ingress of its \
                  own; the session container's own gate token is the credential, \
-                 which is why this route is anonymous to the platform.",
+                 which is why this route is anonymous to the platform. A shared \
+                 session also needs the person ticket its URL carries \
+                 (`studio_person`, kept in a cookie): 403 `PERSON_TICKET_REQUIRED` \
+                 without one, `PERSON_CUT_OFF` for a person whose access went \
+                 (#1311).",
             )
             .tag("StudioSessions")
             .anonymous()
