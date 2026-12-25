@@ -127,8 +127,9 @@ A request's `preview` says `kept`, `binary` or `not_kept`. With `kept`, a
 reviewer (`transfer.review`, never of their own request) reads it,
 read-only, **in the portal only**: the "Downloads to review" block in the
 Inbox (the IDE kit's `ide-transfers-mfe`, in the shell's
-`organization.inbox.content` slot), which calls `GET
-.../downloads/{download_id}/preview`. Reading it is gated
+`organization.inbox.content` slot). Each reading takes two calls: `POST
+.../downloads/{download_id}/preview-ticket`, then `GET
+.../downloads/{download_id}/preview?ticket=...`. Reading it is gated
 (`file_transfer.previewed`, with how many bytes were shown): where the audit
 cannot keep the event, nothing is shown. A binary file has no preview; its
 reviewer sees its path, size, hash and reason.
@@ -144,7 +145,24 @@ refuses with `403 TRANSFER_PREVIEW_PORTAL_ONLY`:
   as `studio-desktop`, a service with its own client: all refused, whatever
   the request says about itself;
 - a call the MCP server makes for a tool (it marks each one as MCP's), even
-  with a portal token pasted into an agent.
+  with a portal token pasted into an agent;
+- a token that names no sign-in session (no `sid`, no `session_state`): a
+  service's;
+- a call without the browser's fetch metadata: `Sec-Fetch-Site` must say
+  `same-origin` or `same-site`. Every current browser sends it on the
+  portal's calls; a script sends it only if it is written to. It turns away
+  the plain script, nothing more.
+
+The ticket makes each reading one the portal asked for a moment before. It
+is random, kept only as its SHA-256 in the previews document, good for 60
+seconds and for one reading, and bound to the reviewer, the request and the
+sign-in session the token names. The reading spends it in the same versioned
+write that finds it, so two readings cannot share one. A ticket read by
+another person, for another request or with a token of another session is
+refused with `403 TRANSFER_PREVIEW_TICKET` (as is no ticket, an unknown one,
+a spent one or an expired one) and stays unused. A captured preview URL or a
+captured ticket is therefore worth nothing once read, or after a minute, or
+in another session.
 
 ## Limits
 
@@ -202,11 +220,16 @@ the alert rules to take up.
   registers no transfer paths. Use Theia where transfers are reviewed.
 - **Binary files under review.** A reviewer reads the beginning of a text
   file, but of a binary file only its path, size, hash and reason.
-- **A portal token outside the portal.** The preview route knows the client
-  a token was issued to, not the program holding it. A reviewer who copies
-  their portal token out of the browser, or mints one for `studio-portal`
-  with a password (the realm allows the password grant for that client),
-  can call the route from a script; the read is still in the audit under
-  their name. Turning off direct access grants on `studio-portal` in a
-  Glasshouse realm narrows this to a token copied from the browser; only a
-  browser that holds the page (#1315) closes it.
+- **A portal token outside the portal.** The preview's checks know the
+  client a token was issued to and its sign-in session, not the program
+  holding it. A token Keycloak mints for `studio-portal` with a password
+  (the realm allows the password grant for that client) carries the same
+  claims as the browser's: `azp`, a `sid` of its own session, `auth_time`,
+  `acr`. Nothing in it tells the two apart, and the fetch-metadata headers
+  are the caller's to send. So a reviewer who copies their portal token out
+  of the browser, or mints one with their password, and whose script sends
+  `Sec-Fetch-Site: same-origin`, can ask for a ticket and read, one ticket
+  per reading; each reading is still in the audit under their name, and only
+  their own reviews are open to them. Turning off direct access grants on
+  `studio-portal` in a Glasshouse realm narrows this to a token copied from
+  the browser; only a browser that holds the page (#1315) closes it.

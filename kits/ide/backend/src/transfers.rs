@@ -416,11 +416,11 @@ impl Ledger {
     }
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     OffsetDateTime::now_utc().unix_timestamp()
 }
 
-fn rfc3339(secs: i64) -> Option<String> {
+pub(crate) fn rfc3339(secs: i64) -> Option<String> {
     OffsetDateTime::from_unix_timestamp(secs)
         .ok()?
         .format(&time::format_description::well_known::Rfc3339)

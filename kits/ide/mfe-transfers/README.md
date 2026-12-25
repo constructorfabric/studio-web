@@ -19,7 +19,8 @@ drawn only where the IDE kit is installed and only for a reviewer
 
 - `src/api/TransfersApiService.ts` — `studio-theia`'s
   `GET /studio-theia/v1/transfers/downloads?review=true`,
-  `GET …/downloads/{download_id}/preview` and
+  `POST …/downloads/{download_id}/preview-ticket`, then
+  `GET …/downloads/{download_id}/preview?ticket=…` (one ticket per reading), and
   `POST …/downloads/{download_id}/decision`.
 - `src/model/downloads.ts` — sizes, the request's lines and the decline's
   check, with no IO.

@@ -11317,6 +11317,8 @@ response	POST /studio-theia/v1/transfers/downloads/{}/decision	requested_by	Uuid
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	served_at	String	optional
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	sha256	String	always
 response	POST /studio-theia/v1/transfers/downloads/{}/decision	state	String	always
+response	POST /studio-theia/v1/transfers/downloads/{}/preview-ticket	expires_at	String	optional
+response	POST /studio-theia/v1/transfers/downloads/{}/preview-ticket	ticket	String	always
 response	POST /studio-theia/v1/workspaces/{}/documents/open	opened	bool	always
 response	POST /studio-user/v1/grants/backfill	failed	u32	always
 response	POST /studio-user/v1/grants/backfill	organizations	u32	always
@@ -13656,6 +13658,7 @@ route	POST /studio-theia/v1/desktop-sessions/{}/commands
 route	POST /studio-theia/v1/desktop-sessions/{}/events
 route	POST /studio-theia/v1/transfers/downloads
 route	POST /studio-theia/v1/transfers/downloads/{}/decision
+route	POST /studio-theia/v1/transfers/downloads/{}/preview-ticket
 route	POST /studio-theia/v1/workspaces/{}/documents/open
 route	POST /studio-theia/v1/workspaces/{}/open
 route	POST /studio-theia/v1/workspaces/{}/operations

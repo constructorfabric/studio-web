@@ -39,7 +39,8 @@
       "GET /studio-theia/v1/transfers/downloads/{download_id}/preview"
     ],
     "writes": [
-      "POST /studio-theia/v1/transfers/downloads/{download_id}/decision"
+      "POST /studio-theia/v1/transfers/downloads/{download_id}/decision",
+      "POST /studio-theia/v1/transfers/downloads/{download_id}/preview-ticket"
     ]
   },
   "screens": [

@@ -55,6 +55,13 @@ export interface DownloadPreview {
   truncated: boolean;
 }
 
+/** A ticket for one reading of a preview (`PreviewTicketDto`): good for a minute, for this reviewer, request and sign-in session. */
+export interface PreviewTicket {
+  ticket: string;
+  /** RFC 3339. */
+  expires_at: string | null;
+}
+
 export type DecisionAction = 'approve' | 'decline';
 
 export interface DecisionBody {
@@ -79,13 +86,21 @@ export class TransfersApiService extends BaseApiService {
     ({ organizationId }) => `${DOWNLOADS}?${q({ organization_id: organizationId, review: 'true' })}`
   );
 
-  /** A pending text file's beginning; each read is in the organization's audit. Read with `staleTime: 0`. */
+  /** A ticket for one reading of a pending text file's beginning: ask right before `preview`. */
+  previewTicket(organizationId: string, downloadId: string) {
+    return this.protocol(RestEndpointProtocol).mutation<PreviewTicket, void>(
+      'POST',
+      `${DOWNLOADS}/${encodeURIComponent(downloadId)}/preview-ticket?${q({ organization_id: organizationId })}`
+    );
+  }
+
+  /** A pending text file's beginning, with a ticket the read spends; each read is in the organization's audit. Read with `staleTime: 0`. */
   readonly preview = this.protocol(RestEndpointProtocol).queryWith<
     DownloadPreview,
-    { organizationId: string; downloadId: string }
+    { organizationId: string; downloadId: string; ticket: string }
   >(
-    ({ organizationId, downloadId }) =>
-      `${DOWNLOADS}/${encodeURIComponent(downloadId)}/preview?${q({ organization_id: organizationId })}`
+    ({ organizationId, downloadId, ticket }) =>
+      `${DOWNLOADS}/${encodeURIComponent(downloadId)}/preview?${q({ organization_id: organizationId, ticket })}`
   );
 
   /** Approve or decline (with a note) a pending request. */

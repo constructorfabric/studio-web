@@ -10047,6 +10047,24 @@
     },
     {
       "method": "POST",
+      "path": "/studio-theia/v1/transfers/downloads/{download_id}/preview-ticket",
+      "operation_id": "studio_theia.create_download_preview_ticket",
+      "tag": "StudioTheia",
+      "summary": "A ticket for one reading of a pending download's beginning",
+      "authenticated": true,
+      "responses": [
+        "PreviewTicketDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-theia/v1/workspaces/{workspace_id}/documents/open",
       "operation_id": "studio_theia.open_document",
       "tag": "StudioTheia",
