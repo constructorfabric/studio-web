@@ -572,6 +572,9 @@ struct ListQuery {
     /// for a caller who does not review.
     #[serde(default)]
     review: bool,
+    /// Only the caller's own requests, a reviewer's too.
+    #[serde(default)]
+    mine: bool,
 }
 
 /// `?organization_id=`.
@@ -1106,7 +1109,7 @@ async fn list_downloads(
     let mut items: Vec<DownloadDto> = ledger
         .downloads
         .iter()
-        .filter(|d| reviewer || d.requested_by == me)
+        .filter(|d| (reviewer && !query.mine) || d.requested_by == me)
         .filter(|d| {
             !query.review || (reviewer && d.requested_by != me && d.state == DownloadState::Pending)
         })
@@ -1559,7 +1562,8 @@ pub fn register_routes(
              else their own. Newest first. `?state=` is `pending`, `approved`, `declined` or \
              `served`; `?organization_id=` the caller's own when absent. `?review=true`: \
              only what the caller may decide (others' pending requests; none for a caller \
-             who does not review), as the portal's Inbox shows them.",
+             who does not review), as the portal's Inbox shows them. `?mine=true`: only \
+             the caller's own requests, a reviewer's too.",
         )
         .tag("StudioTheia")
         .authenticated()
@@ -1575,6 +1579,7 @@ pub fn register_routes(
             false,
             "`true`: only others' pending requests the caller may decide",
         )
+        .query_param("mine", false, "`true`: only the caller's own requests")
         .handler(list_downloads)
         .json_response_with_schema::<DownloadListDto>(openapi, StatusCode::OK, "The requests")
         .error_401(openapi)

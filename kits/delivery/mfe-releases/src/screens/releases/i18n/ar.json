@@ -663,5 +663,22 @@
   "settings_build_on_choice_hint": "تُختار البيئة في علامة تبويب البناء مع أجزاء الخطة.",
   "settings_build_open": "فتح البناء",
   "settings_build_read_failed": "تعذّرت قراءة إعدادات بناء المشروع.",
-  "settings_build_save_failed": "تعذّر تغيير مكان بناء المشروع. {reason}"
+  "settings_build_save_failed": "تعذّر تغيير مكان بناء المشروع. {reason}",
+  "build_outputs_title": "الملفات التي أنتجتها عمليات البناء",
+  "build_outputs_about": "لا يخرج الملف إلا عبر تنزيل تتم مراجعته: اطلبه، ويوافق مراجِع المؤسسة على الطلب أو يرفضه.",
+  "build_output_artifact": "أثر CI",
+  "build_output_release": "ملف إصدار",
+  "build_output_state_pending": "بانتظار المراجعة",
+  "build_output_state_approved": "تمت الموافقة",
+  "build_output_state_declined": "مرفوض",
+  "build_output_state_served": "تم التنزيل",
+  "build_output_request": "طلب التنزيل",
+  "build_output_reason": "لماذا تحتاجه (للمراجِع)",
+  "build_output_send": "إرسال الطلب",
+  "build_output_sending": "جارٍ الإرسال…",
+  "build_output_cancel": "إلغاء",
+  "build_output_waiting": "يقرّر مراجِع المؤسسة ذلك في صندوق الوارد.",
+  "build_output_download": "تنزيل",
+  "build_output_expires": "تمت الموافقة على تنزيل واحد حتى {when}.",
+  "build_output_declined_note": "ملاحظة المراجِع: {note}"
 }

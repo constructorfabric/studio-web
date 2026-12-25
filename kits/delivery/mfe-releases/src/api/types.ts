@@ -1051,3 +1051,69 @@ export interface ProjectArchiveState {
   /** Read only: every write refused with `PROJECT_ARCHIVED` until restored. Absent from a server before archiving. */
   archived?: boolean;
 }
+
+/* ── Build outputs and their reviewed downloads (#1306) ── */
+
+/** One file of a release (`OutputAssetDto`, studio-artifact-ingest). */
+export interface BuildOutputAsset {
+  /** What `asset` names in a download request. */
+  id: string;
+  name: string;
+  size: number | null;
+  content_type: string | null;
+  download_count: number | null;
+}
+
+/** What a build produced (`OutputDto`): a file a CI run kept, or a release with its files. */
+export interface BuildOutput {
+  id: string;
+  kind: 'build_artifact' | 'release' | string;
+  repo?: string | null;
+  repo_full_path?: string | null;
+  title: string;
+  size_in_bytes?: number | null;
+  /** The provider no longer keeps the artifact. */
+  expired: boolean;
+  run?: string | null;
+  branch?: string | null;
+  sha?: string | null;
+  tag?: string | null;
+  draft: boolean;
+  prerelease: boolean;
+  url?: string | null;
+  assets: BuildOutputAsset[];
+  created_at?: string | null;
+  expires_at?: string | null;
+}
+
+/** `GET /studio-artifact-ingest/v1/outputs`. */
+export interface BuildOutputList {
+  items: BuildOutput[];
+  total?: number;
+}
+
+/** The caller's download request (`DownloadDto`, studio-theia), as this screen reads it. */
+export interface OutputDownloadRequest {
+  id: string;
+  project_id: string;
+  /** `pending`, `approved`, `declined` or `served`. */
+  state: 'pending' | 'approved' | 'declined' | 'served';
+  output_id?: string | null;
+  asset?: string | null;
+  /** The reviewer's note, a decline's reason. */
+  note: string | null;
+  /** RFC 3339: until when an approved one may be fetched. */
+  expires_at: string | null;
+}
+
+/** `GET /studio-theia/v1/transfers/downloads`. */
+export interface OutputDownloadRequestList {
+  items: OutputDownloadRequest[];
+}
+
+/** The deployment's edition, as far as this screen reads it (`GET /studio-kits/v1/edition`). */
+export interface EditionGuarantees {
+  edition: string;
+  /** What the core guarantees here, such as `transfers-reviewed`. */
+  guarantees: string[];
+}

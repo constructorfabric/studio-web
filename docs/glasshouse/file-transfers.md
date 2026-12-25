@@ -97,9 +97,16 @@ Where the edition also guarantees `build-protection` (#1306), a file of a
 build's outputs (a CI artifact, or one file of a release) is held the same
 way ([build protection](build-protection.md)):
 
-1. **Ask.** `POST /studio-theia/v1/transfers/downloads {project_id,
+1. **Ask.** In the portal, Project › Releases › "Files the builds made"
+   (the delivery kit's Releases screen, drawn only where the edition
+   guarantees `transfers-reviewed`) lists the project's CI artifacts and
+   release files, each with Request download and an optional reason, and
+   the person's newest request for it: waiting, approved (Download, once),
+   declined with the reviewer's note, or downloaded. Underneath, and for an
+   agent: `POST /studio-theia/v1/transfers/downloads {project_id,
    output_id, asset?, reason?}` or MCP `ide_download_request` with
-   `output_id`. Studio does not read the file here: the request names the
+   `output_id`; `GET /studio-theia/v1/transfers/downloads?mine=true` lists
+   the caller's own requests, a reviewer's too. Studio does not read the file here: the request names the
    output and file, with no size, hash or preview. A pending request for the
    same file is `TRANSFER_REPEATED`; the daily count applies.
 2. **Review.** In the same Inbox block and with the same tools as a session's
