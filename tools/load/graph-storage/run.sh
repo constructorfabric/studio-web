@@ -49,6 +49,14 @@ if [ -n "$repo" ]; then
   case "$results/" in "$repo"/*) echo "RESULTS_DIR is inside the repository; pick one outside it" >&2; exit 2 ;; esac
 fi
 
+# SEED_ENV: the seed.env a `seed` run wrote (WORKSPACE_ID, PROJECT_ID,
+# PROJECT_IDS); values already set in the environment win.
+if [ -n "${SEED_ENV:-}" ] && [ -r "$SEED_ENV" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in WORKSPACE_ID|PROJECT_ID|PROJECT_IDS) [ -z "${!k:-}" ] && export "$k=$v" ;; esac
+  done <"$SEED_ENV"
+fi
+
 IMAGE="${K6_IMAGE:-grafana/k6:latest}"
 COOLDOWN="${COOLDOWN:-60}"
 token_abs="$(cd "$(dirname "$TOKEN_FILE")" && pwd)/$(basename "$TOKEN_FILE")"
@@ -59,7 +67,7 @@ DEFAULT_HOT="dm.types,dm.objects,dm.query,dm.query_projects,dm.objects_graph,dm.
 k6env=()
 for v in BASE_URL API_PREFIX ORG_ID WORKSPACE_ID PROJECT_ID PROJECT_IDS RATE STEPS DURATION RAMP \
          P95_MS MAX_ERROR_RATE THINK_MS ALLOW_WRITES HTTP_TIMEOUT MAX_VUS DM_TYPE DM_PROJECT_TYPE \
-         DM_INCLUDE SEARCH_TEXT AUTHOR_DOC_TYPE GLASSHOUSE_AUDIT CLEANUP_ALL; do
+         DM_INCLUDE SEARCH_TEXT AUTHOR_DOC_TYPE GLASSHOUSE_AUDIT CLEANUP_ALL SEED_PROJECTS SEED_DOCS; do
   if [ -n "${!v:-}" ]; then k6env+=(-e "$v=${!v}"); fi
 done
 
@@ -84,7 +92,29 @@ stop_sampler() {
 # k6 exit codes: 0 fine, 99 a threshold crossed (abortOnFail: the scenario
 # was stopped), 108 the script aborted (preflight refused, or a 401), 105 an
 # init error.
+# TOKEN_CMD: a command that writes a fresh token to TOKEN_FILE. It runs,
+# silenced, before every k6 run and once more when a run is refused with a
+# 401, which is then retried once.
+refresh_token() {
+  [ -n "${TOKEN_CMD:-}" ] || return 0
+  bash -c "$TOKEN_CMD" >/dev/null 2>&1 || { log "TOKEN_CMD failed"; return 1; }
+}
+
 run_one() { # <script> <summary-name> [k6 args...]
+  local script="$1" name="$2"; shift 2
+  refresh_token || { stop_sampler; exit 4; }
+  k6_once "$script" "$name" "$@"
+  local rc=$?
+  if [ "$rc" = 108 ] && [ -n "${TOKEN_CMD:-}" ] && grep -q '401 on\|token is refused' "$results/$name.log"; then
+    log "<< $name: refused with a 401; renewing the token and trying once more"
+    refresh_token || { stop_sampler; exit 4; }
+    k6_once "$script" "$name" "$@"
+    rc=$?
+  fi
+  report "$name" "$rc"
+}
+
+k6_once() {
   local script="$1" name="$2"; shift 2
   local raw=()
   [ "${RAW:-1}" = "1" ] && raw=(--out "csv=/results/$name.csv.gz")
@@ -97,7 +127,11 @@ run_one() { # <script> <summary-name> [k6 args...]
     "$IMAGE" run --no-usage-report --quiet "${raw[@]}" \
       -e TOKEN_FILE=/run/secrets/studio-token -e RUN_ID="$RUN_ID" -e SUMMARY_DIR=/results \
       "${k6env[@]}" "$@" "/scripts/scenarios/$script.js" 2>&1 | tee "$results/$name.log"
-  local rc=${PIPESTATUS[0]}
+  return "${PIPESTATUS[0]}"
+}
+
+report() { # <name> <rc>
+  local name="$1" rc="$2"
   case "$rc" in
     0) log "<< $name: done" ;;
     99)
@@ -132,7 +166,7 @@ case "$scenario" in
     rc=0
     RAW=0
     k6env+=(-e ORG_ID=dry -e WORKSPACE_ID=dry -e PROJECT_ID=dry -e ALLOW_WRITES=1)
-    for s in studio-browse studio-author glasshouse-session graph-hot cleanup; do
+    for s in studio-browse studio-author glasshouse-session graph-hot seed cleanup; do
       if docker run --rm -i -v "$here:/scripts:ro" "$IMAGE" inspect -e BASE_URL="$BASE_URL" -e TOKEN=dry-run \
            -e ORG_ID=dry -e WORKSPACE_ID=dry -e PROJECT_ID=dry "/scripts/scenarios/$s.js" >/dev/null; then
         log "inspect $s: ok"
@@ -141,7 +175,7 @@ case "$scenario" in
     done
     exit $rc
     ;;
-  studio-browse|glasshouse-session|studio-author|cleanup)
+  studio-browse|glasshouse-session|studio-author|cleanup|seed)
     start_sampler; health
     run_one "$scenario" "$scenario" "$@"
     stop_sampler
