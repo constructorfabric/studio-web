@@ -1345,7 +1345,15 @@ async fn record(
     outcome: studio_kit_ports::builds::BuildOutcome,
 ) -> anyhow::Result<()> {
     let builds = super::build_records::OrgBuilds::of(hub, org)?;
-    builds.record(ctx, &project.to_string(), &outcome).await
+    builds.record(ctx, &project.to_string(), &outcome).await?;
+    // Every way a build ends comes through here: its end is noted in the
+    // organization's audit once it is kept (#1308).
+    if let Some(event) = crate::service::audit_trail::build_finished(ctx, project, &outcome) {
+        studio_kit_ports::audit::Audit::new(hub.clone())
+            .note(ctx, event)
+            .await;
+    }
+    Ok(())
 }
 
 #[async_trait]
