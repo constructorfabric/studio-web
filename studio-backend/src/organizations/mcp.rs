@@ -262,5 +262,110 @@ pub fn tools() -> Vec<Tool> {
                 query: &["project_id"],
             },
         },
+        Tool {
+            name: "organization_onboard",
+            description: "Create an organization for somebody else, a company the installation \
+                works for, and invite its first owner by e-mail (#1311). A platform \
+                administrator, or a vendor organization's administrator (holding \
+                `organization.onboard` in the organization `vendor_organization_id` names, which \
+                is flagged a vendor), whatever the installation's self-service says; the caller \
+                gets no membership of what they make. The \
+                organization goes on `access_model` `roles` by default: each of its people \
+                reaches a project only by a grant there (`organization_access_grant_set`). \
+                Answers the organization and the invitation with its one-time `token`: hand it \
+                to the person, who accepts it signed in with that address (`invitation_accept`) \
+                and becomes the owner. Invite its developers next (`organization_invite`). A \
+                failure past the creation names the organization: a platform administrator calls \
+                again with its `organization_id` to finish. Ask your person first.",
+            input_schema: || {
+                object(
+                    json!({
+                        "name": { "type": "string", "maxLength": 200 },
+                        "first_owner_email": { "type": "string", "format": "email" },
+                        "access_model": { "type": "string", "enum": ["roles", "tenant"] },
+                        "organization_id": { "type": "string", "format": "uuid",
+                            "description": "An earlier call's organization, to finish it." },
+                        "vendor_organization_id": { "type": "string", "format": "uuid",
+                            "description": "The vendor organization you onboard for; leave out as a platform administrator." }
+                    }),
+                    &["name", "first_owner_email"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-organizations/v1/organization-onboardings",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "organization_access_grant_set",
+            description: "Give a person a role on a whole organization or on one of its projects, \
+                or change the role they hold there (#1311): what they reach on the `roles` \
+                model. `role_key` is a role the organization defines (`admin`, `editor`, \
+                `viewer`, ...; `editor` and up open IDE sessions); never `owner`. A role \
+                replaced by another ends their own running sessions where it applied and \
+                disconnects them from the shared ones there. Audited. Read who reaches what first \
+                (`organization_access`). Whoever administers access, or a platform \
+                administrator. Ask your person first.",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string", "format": "uuid" },
+                        "subject_type": { "type": "string", "enum": ["member"] },
+                        "subject_id": { "type": "string",
+                            "description": "The person's user id, from `organization_access` or `organization_members`." },
+                        "subject_name": { "type": "string" },
+                        "role_key": { "type": "string" },
+                        "scope_type": { "type": "string", "enum": ["org", "project"] },
+                        "scope_id": { "type": "string", "format": "uuid",
+                            "description": "The project, for a `project` grant." },
+                        "scope_name": { "type": "string" }
+                    }),
+                    &[
+                        "organization_id",
+                        "subject_type",
+                        "subject_id",
+                        "role_key",
+                        "scope_type",
+                    ],
+                )
+            },
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-organizations/v1/access-grants",
+                query: &["organization_id"],
+            },
+        },
+        Tool {
+            name: "organization_access_grant_remove",
+            description: "Take a person's role on a whole organization or on one of its projects \
+                away (#1311). Their own running IDE sessions where it applied end at once; \
+                from the shared ones there only they are disconnected and refused back, the \
+                others keep working. Audited. An owner's \
+                grant is refused: ownership changes with the membership \
+                (`organization_member_set`). Ask your person first.",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string", "format": "uuid" },
+                        "subject_type": { "type": "string", "enum": ["member"] },
+                        "subject_id": { "type": "string" },
+                        "scope_type": { "type": "string", "enum": ["org", "project"] },
+                        "scope_id": { "type": "string", "format": "uuid" }
+                    }),
+                    &[
+                        "organization_id",
+                        "subject_type",
+                        "subject_id",
+                        "scope_type",
+                    ],
+                )
+            },
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Delete("/studio-organizations/v1/access-grants"),
+        },
     ]
 }

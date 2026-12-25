@@ -27,7 +27,8 @@
 //! runs, in words of the core's ([`GUARANTEES`]), never a kit's slug: `audit`,
 //! a gated action whose audit event is not kept is refused, and the start
 //! fails with no audit recorder; `model-guard` (#1223), a model request with
-//! no guard registered to check it is refused; `opencode-only`, no agent
+//! no guard registered to check it is refused, and the start fails with no
+//! guard (`kit_registry::model_guard_boot_check`); `opencode-only`, no agent
 //! harness but OpenCode is driven from Studio (ADR-0094 amendment);
 //! `session-egress-closed` (#1224), a session launches only on a runtime that
 //! confines its egress to the installation's allow-list; `ide-boundary`

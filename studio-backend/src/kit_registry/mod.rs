@@ -218,6 +218,31 @@ impl Gear for StudioKitsGear {
     }
 }
 
+/// The start's check for `model-guard` (#1223), beside the audit's: where
+/// `edition` guarantees it, a `ModelRequestGuard` is on `hub` once every gear
+/// has initialised, or the deployment does not start, saying why. The guard
+/// is a kit's (the edition's file requires the kit that registers it); the
+/// core names none.
+pub(crate) fn model_guard_boot_check(
+    hub: &toolkit::client_hub::ClientHub,
+    edition: &str,
+    guaranteed: bool,
+) -> anyhow::Result<()> {
+    if !guaranteed
+        || hub
+            .get::<dyn studio_kit_ports::model_guard::ModelRequestGuard>()
+            .is_ok()
+    {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "the {edition} edition guarantees `model-guard` (`guarantees` in editions/{edition}.json, \
+         #1223), and no model request guard is registered once every gear has started: the kit \
+         that provides it (the edition's file lists it among its required kits) is not linked, \
+         is switched off, or did not register its guard. The deployment does not start."
+    )
+}
+
 #[async_trait]
 impl toolkit::contracts::RestApiCapability for StudioKitsGear {
     fn register_rest(
@@ -232,6 +257,13 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
             &ctx.client_hub(),
             &crate::composition::edition(),
             crate::composition::guaranteed(studio_kit_ports::audit::GUARANTEE),
+        )?;
+        // Under `model-guard` (#1223) the start needs a guard too: an
+        // installation must not run with model requests nobody checks.
+        model_guard_boot_check(
+            &ctx.client_hub(),
+            &crate::composition::edition(),
+            crate::composition::guaranteed(studio_kit_ports::model_guard::GUARANTEE),
         )?;
         let service = self
             .service

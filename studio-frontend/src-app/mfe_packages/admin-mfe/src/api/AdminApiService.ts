@@ -101,6 +101,13 @@ export interface MembershipBody {
   directory?: MemberDirectory;
 }
 
+/** An organization onboarded for a company, and its first owner's invitation. */
+export interface OnboardedOrganization {
+  organization: { id: string; name: string };
+  access_model: string;
+  invitation: { id: string; email: string; role: string; expires_at_epoch_ms: number; token: string };
+}
+
 export class AdminApiService extends BaseApiService {
   constructor() {
     const restProtocol = new RestProtocol({ timeout: 30000 });
@@ -119,6 +126,13 @@ export class AdminApiService extends BaseApiService {
     { id: string; name: string },
     { name: string; parent_id: string; tenant_type: string }
   >('POST', '/account-management/v1/tenants');
+
+  /** A platform administrator creates an organization for a company and
+   *  invites its first owner (#1311); the token comes back once. */
+  readonly onboardOrganization = this.protocol(RestEndpointProtocol).mutation<
+    OnboardedOrganization,
+    { name: string; first_owner_email: string; access_model?: 'roles' | 'tenant' }
+  >('POST', '/studio-organizations/v1/organization-onboardings');
 
   /** Rename: `name` is the only mutable field (RFC 7396 merge patch). */
   renameTenant(tenantId: string) {

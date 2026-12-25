@@ -9,7 +9,10 @@ backend:
   # The edition only (ADR-0079 §5): STUDIO_EDITION=glasshouse. Its kits, and
   # the level of each, are the edition's file in the image
   # (studio-backend/editions/glasshouse.json); a deployment only switches a
-  # default or optional kit off (backend.kits.disabled).
+  # default or optional kit off (backend.kits.disabled). The edition
+  # guarantees `model-guard` and requires `vendor-code`, whose guard checks
+  # every model request, with the kits it stands on: switching one of them
+  # off stops the backend, and so does a start without a registered guard.
   kits:
     edition: glasshouse
   # The installation Git (ADR-0087), which the vendor-code kit works in: the

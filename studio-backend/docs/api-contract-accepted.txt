@@ -1010,6 +1010,11 @@ request	POST /studio-notify/v1/messages	text	String	required
 request	POST /studio-notify/v1/messages	title	String	optional
 request	POST /studio-notify/v1/messages	topic	String	optional
 request	POST /studio-notify/v1/messages	workspace_id	Uuid	optional
+request	POST /studio-organizations/v1/organization-onboardings	access_model	String	optional
+request	POST /studio-organizations/v1/organization-onboardings	first_owner_email	String	required
+request	POST /studio-organizations/v1/organization-onboardings	name	String	required
+request	POST /studio-organizations/v1/organization-onboardings	organization_id	String	optional
+request	POST /studio-organizations/v1/organization-onboardings	vendor_organization_id	String	optional
 request	POST /studio-organizations/v1/organization-requests	name	String	required
 request	POST /studio-organizations/v1/organization-requests	note	String	optional
 request	POST /studio-organizations/v1/organization-requests/{}/decision	decision	String	required
@@ -7883,6 +7888,30 @@ response	GET /studio-user/v1/me/work-signals	projects.unread.detail	String	alway
 response	GET /studio-user/v1/me/work-signals	projects.unread.part	String	always
 response	GET /studio-user/v1/me/work-signals	projects.unread.provider	String	always
 response	GET /studio-user/v1/me/work-signals	providers	Vec<String>	always
+response	GET /studio-user/v1/organization-access	invitations	Vec<{}>	always
+response	GET /studio-user/v1/organization-access	invitations.accepted_at_epoch_ms	i64	optional
+response	GET /studio-user/v1/organization-access	invitations.email	String	always
+response	GET /studio-user/v1/organization-access	invitations.expires_at_epoch_ms	i64	always
+response	GET /studio-user/v1/organization-access	invitations.id	String	always
+response	GET /studio-user/v1/organization-access	invitations.org_id	String	always
+response	GET /studio-user/v1/organization-access	invitations.role	String	always
+response	GET /studio-user/v1/organization-access	model	String	always
+response	GET /studio-user/v1/organization-access	organization_id	String	always
+response	GET /studio-user/v1/organization-access	people	Vec<{}>	always
+response	GET /studio-user/v1/organization-access	people.display_name	String	optional
+response	GET /studio-user/v1/organization-access	people.projects	Vec<{}>	always
+response	GET /studio-user/v1/organization-access	people.projects.project_id	String	always
+response	GET /studio-user/v1/organization-access	people.projects.role	String	optional
+response	GET /studio-user/v1/organization-access	people.projects.session_open	bool	always
+response	GET /studio-user/v1/organization-access	people.projects.via	String	always
+response	GET /studio-user/v1/organization-access	people.role	String	always
+response	GET /studio-user/v1/organization-access	people.status	String	always
+response	GET /studio-user/v1/organization-access	people.user_id	String	always
+response	GET /studio-user/v1/organization-access	projects	Vec<{}>	always
+response	GET /studio-user/v1/organization-access	projects.name	String	always
+response	GET /studio-user/v1/organization-access	projects.project_id	String	always
+response	GET /studio-user/v1/organization-access	projects.workspace_id	String	always
+response	GET /studio-user/v1/organization-access	projects.workspace_name	String	always
 response	GET /studio-user/v1/organizations/{}/invitations	items	Vec<{}>	always
 response	GET /studio-user/v1/organizations/{}/invitations	items.accepted_at_epoch_ms	i64	optional
 response	GET /studio-user/v1/organizations/{}/invitations	items.email	String	always
@@ -10718,6 +10747,16 @@ response	POST /studio-mcp/v1/messages	jsonrpc	String	always
 response	POST /studio-mcp/v1/messages	result	Value	optional
 response	POST /studio-notify/v1/messages	poll	String	always
 response	POST /studio-notify/v1/messages	run_id	Uuid	always
+response	POST /studio-organizations/v1/organization-onboardings	access_model	String	always
+response	POST /studio-organizations/v1/organization-onboardings	invitation	{}	always
+response	POST /studio-organizations/v1/organization-onboardings	invitation.email	String	always
+response	POST /studio-organizations/v1/organization-onboardings	invitation.expires_at_epoch_ms	i64	always
+response	POST /studio-organizations/v1/organization-onboardings	invitation.id	String	always
+response	POST /studio-organizations/v1/organization-onboardings	invitation.role	String	always
+response	POST /studio-organizations/v1/organization-onboardings	invitation.token	String	always
+response	POST /studio-organizations/v1/organization-onboardings	organization	{}	always
+response	POST /studio-organizations/v1/organization-onboardings	organization.id	String	always
+response	POST /studio-organizations/v1/organization-onboardings	organization.name	String	always
 response	POST /studio-organizations/v1/organization-requests	created_at_ms	i64	always
 response	POST /studio-organizations/v1/organization-requests	decided_at_ms	i64	optional
 response	POST /studio-organizations/v1/organization-requests	id	String	always
@@ -13263,6 +13302,7 @@ route	GET /studio-user/v1/me/search
 route	GET /studio-user/v1/me/terms
 route	GET /studio-user/v1/me/ui-preferences
 route	GET /studio-user/v1/me/work-signals
+route	GET /studio-user/v1/organization-access
 route	GET /studio-user/v1/organizations/{}/invitations
 route	GET /studio-user/v1/organizations/{}/members
 route	GET /studio-user/v1/organizations/{}/members/{}/identities
@@ -13430,6 +13470,7 @@ route	POST /studio-llm/v1/workspaces/{}/chat/completions
 route	POST /studio-llm/v1/workspaces/{}/providers/{}/{}
 route	POST /studio-mcp/v1/messages
 route	POST /studio-notify/v1/messages
+route	POST /studio-organizations/v1/organization-onboardings
 route	POST /studio-organizations/v1/organization-requests
 route	POST /studio-organizations/v1/organization-requests/{}/cancel
 route	POST /studio-organizations/v1/organization-requests/{}/decision

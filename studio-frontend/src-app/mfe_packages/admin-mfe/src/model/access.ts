@@ -79,6 +79,10 @@ const PRIVILEGE_LABELS: Record<string, { group: string; label: string }> = {
   "people.manage": { group: "People & Team", label: "Manage memberships and roles" },
 
   "access.manage": { group: "Administration", label: "Manage roles and grants" },
+  "organization.onboard": {
+    group: "Administration",
+    label: "Onboard customer organizations (a vendor organization)",
+  },
 
   "connector.view": { group: "Connections", label: "View connections" },
   "connector.manage": { group: "Connections", label: "Manage connections" },
