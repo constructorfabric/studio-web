@@ -20,6 +20,10 @@ status line. Items 8–11 come from the experimental domain-model query
 Studio that wants the graph to answer a screen's question rather than hand
 back a region for us to sift.*
 
+*2026-12-25: the prioritized list of work for the gear, from a load review,
+is [`graph-storage-roadmap.md`](graph-storage-roadmap.md); it links the items
+below as Req N.*
+
 Nothing here is a bug report. Each item is a capability that is *almost* there:
 the mechanism exists, and something small keeps us from using it.
 
