@@ -213,19 +213,11 @@
       "GET /studio-components-catalog/v1/registry/gear-repository",
       "GET /studio-tasks/v1/runs/{id}",
       "GET /studio-kits/v1/catalog",
-      "GET /studio-product/v1/gearbox",
-      "GET /studio-product/v1/projects/{project_id}/product",
       "GET /studio-connector/v1/connections",
       "POST /studio-connector/v1/connections/{id}/test",
       "GET /studio-user/v1/me",
       "GET /studio-user/v1/me/colleagues",
-      "GET /studio-user/v1/organizations/{org_id}/members",
-      "GET /studio-documents/v1/workspaces/{workspace_id}/capabilities",
-      "GET /studio-documents/v1/project-domain-model",
-      "GET /studio-documents/v1/project-domain-model/glossary",
-      "GET /studio-spec-mapping/v1/plan",
-      "GET /studio-spec-mapping/v1/capabilities",
-      "POST /studio-spec-mapping/v1/conformance"
+      "GET /studio-user/v1/organizations/{org_id}/members"
     ],
     "writes": [
       "POST /studio-components-catalog/v1/sync",
