@@ -161,6 +161,7 @@ or a name.
 | Action | Gear | Written by |
 |---|---|---|
 | `organization.onboarded` | studio-organizations | `POST organization-onboardings`; on a vendor organization's onboarding, in its trail too |
+| `organization.created` | studio-organizations | every creation, in the new organization's trail with the caller as actor: `POST organizations` (mode `open`), an approved request (`approved_request`), `POST organization-onboardings` (`onboarding`) |
 | `invitation.sent` | studio-user | `POST .../invitations`, and the first owner's invitation |
 | `invitation.withdrawn` | studio-user | `DELETE .../invitations/{invitation_id}` |
 | `invitation.accepted` | studio-user | `POST /me/invitations/accept` |

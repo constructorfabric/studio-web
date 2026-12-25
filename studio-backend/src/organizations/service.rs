@@ -73,6 +73,9 @@ pub enum Step {
     /// person, or account-management refused the tenant (#1331). Nothing
     /// was written.
     Refused,
+    /// The edition guarantees the audit and `organization.created` was not
+    /// kept: nothing was written. The error is a [`crate::audit::AuditUnavailable`].
+    Audit,
     Tenant,
     /// The membership and the owner grant: one call into studio-user.
     Membership,
@@ -222,6 +225,9 @@ pub enum ApprovalError {
     BadName(anyhow::Error),
     /// Something failed past the first write. Approving again finishes it.
     Failed(anyhow::Error),
+    /// The edition guarantees the audit and `organization.created` was not
+    /// kept: nothing was written.
+    Audit(crate::audit::AuditUnavailable),
 }
 
 impl OrganizationService {
@@ -334,6 +340,30 @@ impl OrganizationService {
         }
         let name = clean_name(name.unwrap_or(&request.name)).map_err(ApprovalError::BadName)?;
 
+        // `organization.created`, in the new organization's trail, the
+        // approving administrator its actor; gated where the edition
+        // guarantees the audit.
+        let (attempt, detail) = self
+            .attempt_created(
+                ctx,
+                id,
+                super::access_audit::CREATED_APPROVED_REQUEST,
+                serde_json::json!({ "requested_by": request.requested_by }),
+            )
+            .await
+            .map_err(ApprovalError::Audit)?;
+        let made = self.approve_steps(ctx, requests, id, name).await;
+        Self::close_created(attempt, detail, &made).await;
+        made
+    }
+
+    async fn approve_steps(
+        &self,
+        ctx: &SecurityContext,
+        requests: &Arc<dyn OrganizationRequests>,
+        id: Uuid,
+        name: String,
+    ) -> Result<OrganizationRequest, ApprovalError> {
         match self.am.get_tenant(ctx, id).await {
             Ok(tenant) => {
                 if tenant.tenant_type.as_deref() != Some(ORGANIZATION_TENANT_TYPE) {
@@ -638,6 +668,48 @@ impl OrganizationService {
         audit.attempt(ctx, event).await.map(Some)
     }
 
+    /// Write `organization.created`'s attempt in the new organization `org`,
+    /// ahead of its creation, the caller its actor. `mode` is one of
+    /// `access_audit::CREATED_*`; `extra` adds ids, never a name or an
+    /// address.
+    async fn attempt_created(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        mode: &str,
+        extra: serde_json::Value,
+    ) -> Result<(Option<crate::audit::Attempt>, serde_json::Value), crate::audit::AuditUnavailable>
+    {
+        let mut detail = serde_json::json!({ "mode": mode, "organization_id": org });
+        if let (Some(into), Some(from)) = (detail.as_object_mut(), extra.as_object()) {
+            into.extend(from.clone());
+        }
+        let attempt = self
+            .attempt_access(
+                ctx,
+                org,
+                super::access_audit::ORGANIZATION_CREATED,
+                &org.to_string(),
+                detail.clone(),
+            )
+            .await?;
+        Ok((attempt, detail))
+    }
+
+    /// Close `organization.created`'s attempt with how the creation went.
+    async fn close_created<T, E>(
+        attempt: Option<crate::audit::Attempt>,
+        detail: serde_json::Value,
+        made: &Result<T, E>,
+    ) {
+        if let Some(attempt) = attempt {
+            match made {
+                Ok(_) => attempt.done(detail).await,
+                Err(_) => attempt.failed("the organization was not finished").await,
+            }
+        }
+    }
+
     /// A person's access in `org` was taken away or narrowed, on `project`
     /// or the whole organization: their sessions there end (#1311). A
     /// failure is logged: the change is made and stands.
@@ -746,9 +818,27 @@ impl OrganizationService {
                 }
             }
         }
+        let mut extra = serde_json::json!({ "resumed": resume.is_some() });
+        if let Some(vendor) = vendor {
+            extra["vendor_organization_id"] = serde_json::json!(vendor);
+        }
+        let (created, created_detail) = match self
+            .attempt_created(ctx, id, super::access_audit::CREATED_ONBOARDING, extra)
+            .await
+        {
+            Ok(kept) => kept,
+            Err(e) => {
+                for kept in attempts {
+                    kept.failed("the audit of the creation is unavailable")
+                        .await;
+                }
+                return Err(OnboardError::Audit(e));
+            }
+        };
         let made = self
             .onboard_steps(ctx, id, &name, first_owner_email, access_model, vendor)
             .await;
+        Self::close_created(created, created_detail, &made).await;
         for attempt in attempts {
             match &made {
                 Ok(done) => {
@@ -990,11 +1080,35 @@ impl OrganizationService {
         let name = clean_name(name).map_err(|e| (Step::Name, e, None))?;
         let subject = ctx.subject_id().to_string();
 
-        if let Some(id) = resume {
-            return self.resume(ctx, &subject, id).await;
-        }
+        // `organization.created`, in the new organization's trail, the
+        // caller its actor; gated where the edition guarantees the audit.
+        let id = resume.unwrap_or_else(Uuid::new_v4);
+        let (attempt, detail) = self
+            .attempt_created(
+                ctx,
+                id,
+                super::access_audit::CREATED_OPEN,
+                serde_json::json!({ "resumed": resume.is_some() }),
+            )
+            .await
+            .map_err(|e| (Step::Audit, anyhow::Error::new(e), None))?;
+        let made = match resume {
+            Some(id) => self.resume(ctx, &subject, id).await,
+            None => self.create_new(ctx, &subject, id, name).await,
+        };
+        Self::close_created(attempt, detail, &made).await;
+        made
+    }
+
+    async fn create_new(
+        &self,
+        ctx: &SecurityContext,
+        subject: &str,
+        id: Uuid,
+        name: String,
+    ) -> Result<Organization, (Step, anyhow::Error, Option<Uuid>)> {
+        let subject = subject.to_owned();
         let org = {
-            let id = Uuid::new_v4();
             let request = CreateTenantRequest::new(
                 id,
                 self.platform_root,
