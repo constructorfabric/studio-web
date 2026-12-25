@@ -459,11 +459,9 @@ impl RestApiCapability for StudioOrganizationsGear {
             .as_ref()
             .map(|overview| Arc::new(metrics::Metrics::new(Arc::clone(overview))));
         // `?organization_id=` resolves through it.
-        let access = sources.as_ref().map(|sources| {
-            crate::org_scope::OrgAccess(Arc::new(
-                crate::studio_session::sdk::TenantMembership::new(Arc::clone(&sources.am)),
-            ))
-        });
+        let access = sources
+            .as_ref()
+            .map(|sources| crate::org_scope::OrgAccess::membership(Arc::clone(&sources.am)));
         // A tenant's project types, kept as domain objects (ADR-0066 §8a).
         let project_types = ctx
             .client_hub()

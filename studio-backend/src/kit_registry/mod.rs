@@ -133,9 +133,7 @@ impl Gear for StudioKitsGear {
             .add_source(Arc::new(shelf_bundles::ShelfBundles::new(
                 Arc::clone(&installer) as Arc<dyn shelf_bundles::ShelfLookup>,
             )));
-        let access = crate::org_scope::OrgAccess(Arc::new(
-            crate::studio_session::sdk::TenantMembership::new(account_management),
-        ));
+        let access = crate::org_scope::OrgAccess::membership(account_management);
         // The kits a new project asked for, for its creation run
         // (studio-organizations, `organizations.project_create`).
         ctx.client_hub()
