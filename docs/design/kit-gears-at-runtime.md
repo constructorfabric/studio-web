@@ -332,7 +332,11 @@ sequenceDiagram
   (Studio records the desired digest; the compose script reads it and starts
   the container). Studio never runs compose. Amendment 3 puts the pilot on
   Dev: `kubernetes` comes first, and `external` is deferred, dropped unless a
-  future stand needs it.
+  future stand needs it. *Proposed* (Amendment 5): `external` stays, for an
+  installation whose cluster only a GitOps controller changes. Studio records
+  the desired digest, the operator deploys it, and the kit's contributions go
+  live when the gear reports that digest. A deployment may name a mirror of
+  the image, never another digest.
 - **Rollback**: a gear's migrations are expand-only within a kit minor; a
   rollback across minors is refused (`KIT_ROLLBACK_ACROSS_MIGRATION`).
 - **Health and logs**: the run shows in Background work (studio-tasks);
