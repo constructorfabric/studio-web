@@ -13,7 +13,8 @@
  *   build's outputs, held by build protection, says which output and file;
  *   Studio has not read it, so it has no size, hash or preview here.
  * - A text file's beginning (at most 256 KiB) is read on demand
- *   (`GET …/{download_id}/preview`), read-only: each read is in the
+ *   (`POST …/{download_id}/preview-ticket`, then `GET …/{download_id}/preview`
+ *   with the ticket, which the read spends), read-only: each read is in the
  *   organization's audit, and the gear serves it to the portal only. A binary
  *   file has none: its path, size, hash and reason are all there is.
  * - Approve answers at once; Decline asks for a note first
@@ -162,7 +163,9 @@ function Request({
     setReading(true);
     setPreviewError(null);
     try {
-      setPreview(await api.preview({ organizationId, downloadId: download.id }).fetch({ staleTime: 0 }));
+      // One reading, one ticket: the gear binds it to this reviewer, request and sign-in session.
+      const { ticket } = await api.previewTicket(organizationId, download.id).fetch(undefined);
+      setPreview(await api.preview({ organizationId, downloadId: download.id, ticket }).fetch({ staleTime: 0 }));
     } catch (e) {
       setPreviewError(errText(e));
     } finally {
