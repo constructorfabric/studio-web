@@ -191,3 +191,10 @@ pub const OPENCODE_ONLY: &str = "opencode-only";
 /// and cannot be read (none configured, an unreadable one, an organization's
 /// narrowing that cannot be read) gets the strictest one, never none.
 pub const IDE_BOUNDARY: &str = "ide-boundary";
+
+/// The word an edition's file says, in `guarantees`, when files leave an IDE
+/// session only as a reviewer approved (#1305): the core's IDE proxy refuses
+/// the IDE's own download paths and records its upload paths in the audit
+/// ([`crate::ide::IdeTransferPaths`]), and the IDE kit serves a download
+/// only once, after an organization's reviewer approved it.
+pub const TRANSFERS_REVIEWED: &str = "transfers-reviewed";

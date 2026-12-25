@@ -1928,10 +1928,11 @@ impl SessionService {
     /// iframe and cannot carry the caller's platform token, so the tenant
     /// check the REST API does is impossible here — the per-session gate token
     /// (256-bit, handed only to the owner by the create call, enforced by the
-    /// session container's own entry gate) is the capability instead. This
-    /// returns just the driver address to proxy to.
-    pub async fn proxy_target(&self, id: Uuid) -> Option<SessionAddress> {
-        self.snapshot().await.get(&id).map(|s| s.address.clone())
+    /// session container's own entry gate) is the capability instead. Answers
+    /// the session as the runtime last listed it: its address to proxy to,
+    /// and what the proxy holds a transfer to (#1305).
+    pub async fn proxied(&self, id: Uuid) -> Option<Session> {
+        self.snapshot().await.get(&id).cloned()
     }
 
     /// Resolve the internal IDE control endpoint for the caller's live
@@ -2799,7 +2800,7 @@ mod tests {
         // answer for a session another replica had launched.
         let id = from_one[0].id;
         assert!(two.get(&ctx(), id).await.is_some());
-        assert!(two.proxy_target(id).await.is_some());
+        assert!(two.proxied(id).await.is_some());
     }
 
     /// A deleted project leaves nothing running: its shared session and every

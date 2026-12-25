@@ -34,6 +34,7 @@
     "audit",
     "opencode-only",
     "session-egress-closed",
-    "ide-boundary"
+    "ide-boundary",
+    "transfers-reviewed"
   ]
 }
