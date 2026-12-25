@@ -13,7 +13,9 @@
  * row's Open switches the shell to it. The list is `OrganizationsGrid`.
  * Whether each organization is a vendor (ADR-0073 Amendment 4) is shown on
  * its row and its card; a platform administrator sets it there, and when
- * creating one.
+ * creating one. With a first owner's address, the organization is made for a
+ * company (#1311): on role-based access, its first owner invited by e-mail,
+ * the one-time token shown here to hand over.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -28,7 +30,7 @@ import {
   useOrganization,
   type Tenant,
 } from '@constructor-studio/mfe-shared';
-import { AdminApiService } from '../../api/AdminApiService';
+import { AdminApiService, type OnboardedOrganization } from '../../api/AdminApiService';
 import type { Conversion } from '../../api/types';
 import { PLATFORM_ROOT_TENANT_ID } from '../../model/members';
 import { ErrorLine, Header, errText, useAdmin, useConfirm } from './common';
@@ -230,9 +232,12 @@ function CreateOrganization({
   const { t } = useAdmin();
   const cache = useQueryCache();
   const [name, setName] = useState('');
+  const [owner, setOwner] = useState('');
   const [vendor, setVendor] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The company's organization just made, its invitation shown once. */
+  const [onboarded, setOnboarded] = useState<OnboardedOrganization | null>(null);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -240,20 +245,36 @@ function CreateOrganization({
     setError(null);
     const api = apiRegistry.getService(AdminApiService);
     let created: { id: string } | null = null;
+    const firstOwner = owner.trim();
     try {
-      created = await api.createTenant.fetch({
-        name: name.trim(),
-        parent_id: parentId,
-        tenant_type: TENANT_TYPES.organization,
-      });
+      let made: OnboardedOrganization | null = null;
+      if (firstOwner) {
+        // Through studio-organizations: the tenant, role-based access and the
+        // first owner's invitation, audited, whatever self-service says.
+        made = await api.onboardOrganization.fetch({ name: name.trim(), first_owner_email: firstOwner });
+        created = { id: made.organization.id };
+      } else {
+        created = await api.createTenant.fetch({
+          name: name.trim(),
+          parent_id: parentId,
+          tenant_type: TENANT_TYPES.organization,
+        });
+      }
       if (vendor) {
         await api.setVendor(created.id).fetch({ vendor: true });
         // The shell's tabs read the flag too (Shared with): read it again.
         invalidateOrganizationVendor(cache, created.id);
       }
       setName('');
+      setOwner('');
       setVendor(false);
-      onDone();
+      if (made) {
+        // The token is shown once: keep the card open until it is copied.
+        setOnboarded(made);
+        onCreated();
+      } else {
+        onDone();
+      }
     } catch (err) {
       if (created) {
         // Created, not marked: say so, and let the list show it.
@@ -267,6 +288,44 @@ function CreateOrganization({
       setBusy(false);
     }
   };
+
+  if (onboarded) {
+    return (
+      <Card data-org-onboarded={onboarded.organization.id}>
+        <CardContent className={styles.cardBody}>
+          <h3 className={styles.subtitle}>{t('org_onboarded_title', { name: onboarded.organization.name })}</h3>
+          <p className={styles.muted}>{t('org_onboarded_about', { email: onboarded.invitation.email })}</p>
+          <ul className={styles.rows}>
+            <li>
+              <div className={styles.grow}>
+                <div className={styles.sub}>{t('org_onboarded_token')}</div>
+                <code className={styles.mono} data-org-onboarded-token>
+                  {onboarded.invitation.token}
+                </code>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void navigator.clipboard?.writeText(onboarded.invitation.token)}
+              >
+                {t('copy')}
+              </Button>
+            </li>
+          </ul>
+          <div className={styles.inline}>
+            <Button
+              onClick={() => {
+                setOnboarded(null);
+                onDone();
+              }}
+            >
+              {t('org_onboarded_done')}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card data-org-create>
@@ -282,6 +341,15 @@ function CreateOrganization({
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
+          <Input
+            className={styles.search}
+            type="email"
+            aria-label={t('org_create_owner')}
+            placeholder={t('org_create_owner_placeholder')}
+            value={owner}
+            onChange={(e) => setOwner(e.target.value)}
+            data-org-create-owner
+          />
           <label className={styles.check}>
             <Checkbox checked={vendor} onCheckedChange={(v) => setVendor(v === true)} data-org-create-vendor />
             {t('org_create_vendor')}
@@ -291,6 +359,7 @@ function CreateOrganization({
           </Button>
         </form>
         <p className={styles.muted}>{t('org_create_hint')}</p>
+        <p className={styles.muted}>{t('org_create_owner_hint')}</p>
         {error && <ErrorLine>{error}</ErrorLine>}
       </CardContent>
     </Card>
