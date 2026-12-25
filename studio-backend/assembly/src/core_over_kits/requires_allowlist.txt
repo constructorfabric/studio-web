@@ -14,16 +14,20 @@
 # stays where a `requires` would be wrong today (a cycle, a kit an
 # organization may remove, a read that only enriches), until the read moves
 # to the model's `/query` (ADR-0079). When you remove a read, remove its line.
-components -> project-product  # ADR-0079 Amendment 4: the catalogue and the product declare no requires on each other; without the product it loses only the gear scaffolds and declarations
-components -> project-specs  # capabilities and glossary only enrich component suggestions; move to /query
-components -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); the plan only enriches suggestions
-gears-matcher -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); the matcher works without its plan
-project-domain-model -> project-git  # claims `finding`, a type stored in artifact-ingest's graph; a store, not a screen dependency; moves to the model
-project-domain-model -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); capabilities and findings degrade without it
-project-lifecycle -> project-specs  # its types (lifecycle-stage, delivery-scope…) are stored by the documents gear; a store, not a dependency on Specs; moves to the model
-project-product -> components  # ADR-0079 Amendment 4: the product and the catalogue declare no requires on each other; without the catalogue its Components tab and the registry's answer are empty
-project-product -> delivery  # infra plans only enrich the product's infra view; gears-project requires both
-project-product -> project-specs  # ADR-0079 Amendment 4: the product and Specs declare no requires on each other; without Specs it loses only the specification texts (capabilities, glossary)
-project-product -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); the product reads its plan only for the spec_mapping strategy
-project-tests -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); conformance only enriches the tests view
-spec-mapping -> project-git  # claims `mapping-decision`, a type stored in artifact-ingest's graph; a store, not a screen dependency; moves to the model
+#
+# `POST /studio-domain-model/v1/query` (and the MCP tool `domain_model_query`)
+# reads the objects of a type in the organization's model, authorized per
+# type, from the read model (ADR-0066). It can take over a read only where the
+# data is kept as model objects. None of the reads below is, yet: each line
+# says what is computed per request, or which gear declares the type, and so
+# what has to change before its line can go.
+gears-matcher -> spec-mapping  # GET /studio-spec-mapping/v1/plan: spec-mapping is organization-removable (ADR-0074) and the matcher works without its plan; the plan is computed per request (specs x catalogue x decisions), not kept as model objects, so /query has nothing to read until the plan is a derived view (`studio_kit_ports::derived`) of a spec-mapping type
+project-domain-model -> project-git  # claims `finding` on studio-artifact-ingest, which declares the type and writes the detectors' verdicts (`spec_finding` nodes, kept in the model as `finding`); a store, not a screen dependency; goes when a gear of this kit's writes them through the objects port (`OrgObjects`, `KeptByGear`) and the stored nodes are moved, or the owner gives the claim to project-git
+project-domain-model -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); findings, plan, capabilities and requirements (and the claimed tools `project_capabilities`, `project_requirements`) are computed per request by studio-spec-mapping from the specs and the catalogue, not kept as model objects; the screens degrade without it (`kitAbsent`)
+project-lifecycle -> project-specs  # claims `lifecycle-stage`, `delivery-scope`, `delivery-limit`, `delivery-scope-version` on studio-documents, which declares and writes them (the process catalogue's overlay, the delivery scope records), not a screen read (its screens read the model through /query already); goes when this kit's own function writes them (through `KitObjects` or `/mutate`) and studio-documents stops declaring them
+project-product -> components  # ADR-0079 Amendment 4: the product and the catalogue declare no requires on each other; without the catalogue its Components tab and the registry's answer are empty. Not /query yet: it claims `project-component`, `project-component-view` and the refresh route on studio-components-catalog, and reads the catalogue's listings (components, profiles, sources, screen previews, registry), which merge several sources per request; only `project-components` (a derived view, gear-held objects) could be a /query read today
+project-product -> delivery  # GET /studio-environments/v1/infra-plans only enriches the product's infra view (gears-project requires both); an infra plan is computed per request from the product and the environments, not kept as model objects
+project-product -> project-specs  # ADR-0079 Amendment 4: the product and Specs declare no requires on each other; without Specs it loses only the specification texts. Not /query yet: the spec model and the glossary are computed per request from the documents' facts, and the capability vocabulary is the built-in list in code overlaid with the `capability` objects, so a /query of `capability` misses the built-ins
+project-product -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); the product reads its plan, capabilities, requirements and conformance only for the spec_mapping strategy, each computed per request by studio-spec-mapping, not kept as model objects
+project-tests -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); conformance only enriches the tests view; capabilities and conformance are computed per request by studio-spec-mapping, not kept as model objects
+spec-mapping -> project-git  # claims `mapping-decision` on studio-artifact-ingest, which declares the type and stores the decisions behind `spec_needs::MappingDecisionStore` (`mapping_decision` nodes, kept in the model as `mapping-decision`); a store, not a screen dependency; goes when studio-spec-mapping keeps them itself through the objects port (`OrgObjects`, `KeptByGear`) and the stored decisions are moved
