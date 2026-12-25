@@ -270,7 +270,7 @@ impl IdentityService {
         let for_vendor = match vendor {
             Some(vendor) if !platform => {
                 let flagged =
-                    crate::organizations::vendor::read(&self.account_management(), vendor).await?;
+                    crate::organizations::is_vendor(&self.account_management(), vendor).await?;
                 if !flagged
                     || !<Self as crate::user_profile::OrgAuthority>::may_administer(
                         self,

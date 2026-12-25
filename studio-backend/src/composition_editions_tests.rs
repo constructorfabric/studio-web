@@ -380,9 +380,10 @@ fn an_optional_kit_is_opt_in_and_a_default_one_is_not() {
     assert_eq!(kit_level("vendor-code"), None);
     assert!(is_opt_in("mna"));
     assert!(!is_opt_in("assistant"));
-    // Glasshouse's own, outside Studio: required where it is listed, so a
-    // base kit (#1223: it brings the model guard).
-    assert!(!is_opt_in("vendor-code"));
+    // Glasshouse's own, outside Studio: required there (#1223: it brings
+    // the model guard), but that is Glasshouse's guarantee, so in Studio,
+    // where it does not run, it stays opt-in.
+    assert!(is_opt_in("vendor-code"));
     let _glasshouse = edition_for_test(EDITION_GLASSHOUSE);
     assert_eq!(kit_level("assistant"), Some(KitLevel::Required));
     assert_eq!(kit_level("vendor-code"), Some(KitLevel::Required));

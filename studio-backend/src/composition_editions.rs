@@ -456,17 +456,18 @@ pub fn kit_level(slug: &str) -> Option<KitLevel> {
 /// somebody installs it (ADR-0068 §7): the deployment's edition lists it as
 /// `optional`. A kit outside the deployment's edition (it does not run) keeps
 /// what the editions that list it say: opt-in unless one lists it as
-/// `required` or `default`, so its installation records read as they did
-/// while it was its `kit.json`'s `opt_in`.
+/// `default`, so its installation records read as they did while it was its
+/// `kit.json`'s `opt_in`. Another edition's `required` does not carry: it is
+/// that edition's guarantee (Glasshouse requires vendor-code for its model
+/// guard, #1223), and a kit that does not run here is no base kit here, nor
+/// does it hold the kits it needs installed.
 pub fn is_opt_in(slug: &str) -> bool {
     match kit_level(slug) {
         Some(level) => level == KitLevel::Optional,
-        None => !edition_manifests().unwrap_or_default().iter().any(|m| {
-            matches!(
-                m.level_of(slug),
-                Some(KitLevel::Required | KitLevel::Default)
-            )
-        }),
+        None => !edition_manifests()
+            .unwrap_or_default()
+            .iter()
+            .any(|m| m.level_of(slug) == Some(KitLevel::Default)),
     }
 }
 

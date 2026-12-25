@@ -47,7 +47,6 @@ mod mcp;
 pub(crate) mod metering_port;
 mod metrics;
 mod overview;
-/// Whether an organization is a vendor (ADR-0073 Amendment 4).
 pub mod platform_contributors; // who contributes to the platform's gear repositories
 pub(crate) mod project_create;
 mod project_create_rest;
@@ -55,6 +54,7 @@ mod project_create_rest;
 pub mod project_settings;
 mod project_settings_rest;
 pub mod project_types;
+/// Whether an organization is a vendor (ADR-0073 Amendment 4).
 pub mod vendor;
 /// The archive row only this gear writes, for the PDP's gear-held list.
 pub use archive::ARCHIVE_METADATA_TYPE;
@@ -65,7 +65,8 @@ pub use ci::CI_METADATA_TYPE;
 pub use logo::LOGO_METADATA_TYPE;
 /// The subject the organization gear acts as (its project creation run, the logo).
 pub use logo::SERVICE_SUBJECT_ID;
-/// The vendor flag only this gear writes, for the PDP's gear-held list.
+/// The platform contributors list only this gear writes, for the PDP's
+/// gear-held list.
 pub use platform_contributors::PLATFORM_CONTRIBUTORS_METADATA_TYPE;
 /// A project's configuration and its version as the caller reads it; `None`
 /// when it was never written.
@@ -73,10 +74,14 @@ pub(crate) use project_settings::config as project_config;
 /// A project's settings as the caller reads them: refused when the caller
 /// reaches no project of that id.
 pub use project_settings::read as project_settings_as;
+/// The vendor flag only this gear writes, for the PDP's gear-held list.
 pub use vendor::VENDOR_METADATA_TYPE;
 /// Whether a proof admits an organization's space: its subject reaches it,
 /// or the proof is of a vendor organization (ADR-0079 Amendment 3).
 pub use vendor::admits as vendor_admits;
+/// Whether an organization is flagged a vendor, for the gears that act on
+/// a vendor's behalf (onboarding's first-owner invitation).
+pub use vendor::read as is_vendor;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // Where a project stands.
 inventory::submit! {
