@@ -223,6 +223,22 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
             &crate::composition::edition(),
             crate::composition::guaranteed(studio_kit_ports::audit::GUARANTEE),
         )?;
+        // Under `model-guard` (#1223) a missing guard does not stop the start:
+        // the proxy refuses every model request instead. Say so once here.
+        if crate::composition::guaranteed(studio_kit_ports::model_guard::GUARANTEE)
+            && ctx
+                .client_hub()
+                .get::<dyn studio_kit_ports::model_guard::ModelRequestGuard>()
+                .is_err()
+        {
+            tracing::warn!(
+                edition = %crate::composition::edition(),
+                "the edition guarantees `model-guard` and no model request guard is registered \
+                 once every gear has started: every model request is refused \
+                 ({}) until a kit that guards them runs",
+                studio_kit_ports::model_guard::GUARD_MISSING
+            );
+        }
         let service = self
             .service
             .get()

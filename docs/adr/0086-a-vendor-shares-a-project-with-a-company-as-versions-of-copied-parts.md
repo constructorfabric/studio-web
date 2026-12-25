@@ -583,10 +583,12 @@ be stricter.
    reaches it within that.
 5. **Audit.** Both settings are gated (`project_share.models_set`, `.models_narrowed`): where
    the edition guarantees the audit and the attempt is not kept, nothing changes.
-6. **Not the edition's guarantee.** Glasshouse does not list `model-guard` among its
-   guarantees: the kit is optional there, and the guarantee refuses every request when no
-   guard is registered, which a deployment without the kit would meet. While the kit runs,
-   its guard is registered with the gear, so every request is checked.
+6. **The edition's guarantee.** Glasshouse lists `model-guard` among its guarantees
+   (#1223): an installation must not send a model request nobody checked. The kit is
+   optional there, which still runs its gear and so registers its guard; only installing it
+   in an organization is left to that organization. A deployment that switches the kit off
+   starts with a warning that no guard is registered, and the proxy refuses every model
+   request (`MODEL_GUARD_MISSING`, 503) instead of sending it unguarded.
 
 Not yet: a screen for either list (the vendor's Shared with, the company's invitation
 block); both are REST and MCP today. Code: `kits/vendor-code/backend/src/model_rules.rs`,

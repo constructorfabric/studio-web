@@ -32,6 +32,7 @@
   },
   "guarantees": [
     "audit",
+    "model-guard",
     "opencode-only",
     "session-egress-closed",
     "ide-boundary"
