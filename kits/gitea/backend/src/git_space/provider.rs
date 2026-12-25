@@ -215,6 +215,21 @@ impl GitSpaceProvider for GiteaSpaces {
         self.0.end_session_tokens(person, session).await
     }
 
+    async fn admit_to_project(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+        project: Uuid,
+        repositories: &[String],
+    ) -> anyhow::Result<()> {
+        self.0
+            .admit_to_project(reached, project, repositories)
+            .await
+    }
+
+    async fn leave_projects(&self, person: Uuid, projects: &[Uuid]) -> anyhow::Result<()> {
+        self.0.leave_projects(person, projects).await
+    }
+
     async fn person_of(&self, _org: Uuid, account: i64) -> anyhow::Result<Option<Uuid>> {
         self.0.person_of(account).await
     }

@@ -1,4 +1,5 @@
 import { ContainerModule } from '@theia/core/shared/inversify';
+import { rebindShellTerminalServer } from './git-token-terminal';
 import { StudioContribution } from './studio-contribution';
 import { ApplicationShell, bindViewContribution, FrontendApplicationContribution, LabelProviderContribution, OpenHandler, SaveableService, WidgetFactory, WebSocketConnectionProvider } from '@theia/core/lib/browser';
 import { TabBarToolbarContribution } from '@theia/core/lib/browser/shell/tab-bar-toolbar';
@@ -180,6 +181,8 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
     bind(FrontendApplicationContribution).toService(StudioModeLayout);
     if (!environment.electron.is()) {
         rebind(TerminalFrontendContribution).to(GlasshouseTerminalContribution).inSingletonScope();
+        // A session's terminals push to the installation Git as their window's person (#1330).
+        rebindShellTerminalServer(rebind);
         bind(GlasshouseWorkbench).toSelf().inSingletonScope();
         bind(FrontendApplicationContribution).toService(GlasshouseWorkbench);
         bind(CommandContribution).toService(GlasshouseWorkbench);

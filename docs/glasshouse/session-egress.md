@@ -105,24 +105,43 @@ with a token of that person's account instead of the space's service account
 (`GitSpaceProvider::person_token`, asked by studio-session at launch after
 it checked the person reaches the project; it reaches the container through
 `STUDIO_SOURCES` and `git-credentials.mjs` as every source token does).
-The account is put in the space's `studio-people` team (write on every
-repository, no repository of its own to make). Gitea's tokens do not expire,
-so each new token deletes the person's session tokens older than a day.
-When a person leaves an organization (or the organization is emptied), their
-account leaves that space's team, and once it is in no space its session
-tokens are deleted (`GitSpaceProvider::forget_person`, from studio-user).
+Gitea's tokens do not expire, so each new token deletes the person's session
+tokens older than a day.
+
+**Rights follow each project.** Before a token is made, the account is put
+in the project's team in the space (`studio-p-<project id>`, made on first
+need with no repository of its own to make and none but those it is given),
+and the team is given the project's repositories in the space: those of the
+project's sources that lend the space's connection
+(`GitSpaceProvider::admit_to_project`, noted as
+`git_project_access.granted` the first time). The ledger keeps which
+projects' teams each account is in. When a person's access to a project is
+taken away or narrowed (studio-organizations' access change, which ends or
+cuts off their sessions there), their account leaves those projects' teams
+(`GitSpaceProvider::leave_projects`, best-effort; the access change is what
+the audit keeps) and the tokens shared sessions of those projects handed
+them are deleted. The space-wide `studio-people` team of before (write on
+every repository) takes nobody new; an account still in it is taken out the
+next time a token is made for it. When a person leaves an organization (or
+the organization is emptied), their account leaves that space's teams, and
+once it is in no space its session tokens are deleted
+(`GitSpaceProvider::forget_person`, from studio-user).
 
 In a **shared session** (a Theia session on Kubernetes, which everyone who
 opens the workspace works in), the container is launched with the space's
 token, and the space's sources are marked `person` in `STUDIO_SOURCES`. Each
-IDE window gets a private handle in its plugin host's environment
-(`STUDIO_GIT_TOKEN_URL`, `STUDIO_GIT_TOKEN_KEY`; `git-token-broker.ts`); the
+IDE window gets a private handle (`STUDIO_GIT_TOKEN_URL`,
+`STUDIO_GIT_TOKEN_KEY`; `git-token-broker.ts`) in its plugin host's
+environment, which the Git view and the agents run git from, and in the
+environment of every terminal it opens (the window adds it to each terminal
+it asks Theia's shared terminal server for, `git-token-terminal.ts`). The
 credential helper trades it on loopback with the IDE backend, which calls
 `POST /studio-session/v1/sessions/{id}/git-token` with that window's
 person's bearer. Studio checks the person reaches the session and its
-project, hands their own token (reused for an hour) and notes
-`git_token.issued`. The route is on the session API allow-list. A git run
-without a handle, or without an answer, uses the token the session was
+project, opens its sessions and is not cut off it, hands their own token
+(reused for an hour) and notes `git_token.issued`. The route is on the
+session API allow-list. A git run without a handle (a task Theia runs
+outside a terminal), or without an answer, uses the token the session was
 launched with.
 
 When a session ends (stopped, reaped, or its project deleted), the tokens
@@ -130,18 +149,16 @@ made for it are deleted, best-effort (`GitSpaceProvider::end_session_tokens`).
 
 Not yet:
 
-- **Terminals of a shared session.** The handle is in the plugin host's
-  environment, so the Git view and the agents push as their window's
-  person; git in a Theia terminal still gets the space's token, as the
-  terminals are spawned by the shared IDE backend.
-- **Per-project access.** The people team gives write on every repository
-  of the space; a person's Gitea rights do not yet follow their access to
-  each project, only their membership of the organization. A team (or
-  collaborators) per project, synced on project grants, is left.
+- **A project's repositories are given, not taken.** A repository taken out
+  of a project's sources stays in the project's team until somebody removes
+  it in Gitea.
+- **Access given back is applied lazily.** A person whose access to a
+  project is given (back) gets the project's repositories with their next
+  token, not at the grant.
 - **Token lifetime** is kept by Studio (a day at most, a session's end, a
-  person leaving), not by Gitea. Which tokens were handed out in a session is
-  kept per process; after a backend restart, a session's tokens go at the
-  day's end instead.
+  person leaving or cut off), not by Gitea. Which tokens were handed out in a
+  session is kept per process; after a backend restart, a session's tokens go
+  at the day's end instead.
 
 ## The backend refuses a session it cannot confine
 

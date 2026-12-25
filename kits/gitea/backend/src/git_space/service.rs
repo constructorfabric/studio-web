@@ -240,6 +240,20 @@ inventory::submit! {
     }
 }
 
+/// A person was put in a project's team in the installation Git (#1330).
+pub const PROJECT_ADMITTED: &str = "git_project_access.granted";
+
+inventory::submit! {
+    AuditAction {
+        gear: RUNNER_GEAR,
+        action: PROJECT_ADMITTED,
+        gate: Gate::Noted,
+        routes: &[],
+        detail: &["repositories"],
+        summary: "A person's own installation Git account was given write on a project's repositories, as they work in it.",
+    }
+}
+
 pub struct GitSpaceService {
     backing: Arc<dyn Backing>,
     authority: Arc<dyn Authority>,
@@ -706,8 +720,11 @@ impl GitSpaceService {
         let access = self.backing.admin_access(&installation).await?;
         let gitea = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
         let account = self.person_account(&gitea, &ledger, person).await?;
-        let team = gitea.members_team(&gitea_org, model::PEOPLE_TEAM).await?;
-        gitea.add_member(team.id, &account.login).await?;
+        // Rights follow each project (`admit_to_project`); the space-wide
+        // team of before goes from under them.
+        if let Some(team) = gitea.team_named(&gitea_org, model::PEOPLE_TEAM).await? {
+            gitea.remove_member(team.id, &account.login).await?;
+        }
         let login = account.login.clone();
         self.link_person(account, Some(org), None).await?;
         let password = one_time_password();
@@ -722,6 +739,120 @@ impl GitSpaceService {
         Ok(Some(
             gitea.new_person_token(&login, &password, now, &tag).await?,
         ))
+    }
+
+    /// The caller works in project `project` (#1330): their own account is
+    /// put in the project's team, which is given the repositories of the
+    /// space among `repositories` (clone URLs). The core asks it after it
+    /// checked the person reaches the project and opens its sessions.
+    pub async fn admit_to_project(
+        &self,
+        reached: &Reached,
+        project: Uuid,
+        repositories: &[String],
+    ) -> anyhow::Result<()> {
+        let caller = reached.caller();
+        if caller.subject_type().is_some_and(|t| t != "user") {
+            return Ok(());
+        }
+        let person = caller.subject_id();
+        let org = reached.tenant();
+        let (ledger, _) = self.backing.load().await?;
+        let Some(gitea_org) = ledger
+            .request(org)
+            .filter(|r| r.status == STATUS_READY)
+            .and_then(|r| r.progress.gitea_org.clone())
+        else {
+            return Ok(());
+        };
+        let Some(installation) = ledger.settings.installation.clone() else {
+            return Ok(());
+        };
+        let repos: Vec<String> = repositories
+            .iter()
+            .filter_map(|url| model::space_repository(url, &gitea_org))
+            .collect();
+        let access = self.backing.admin_access(&installation).await?;
+        let gitea = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
+        let account = self.person_account(&gitea, &ledger, person).await?;
+        let team = gitea
+            .project_team(&gitea_org, &model::project_team(project))
+            .await?;
+        for repo in &repos {
+            gitea.add_team_repo(team.id, &gitea_org, repo).await?;
+        }
+        gitea.add_member(team.id, &account.login).await?;
+        let seat = model::ProjectSeat { project, org };
+        let new = !account.projects.contains(&seat);
+        self.link_person(account, Some(org), None).await?;
+        self.mutate(|ledger| {
+            if let Some(link) = ledger.people.iter_mut().find(|p| p.person == person)
+                && !link.projects.contains(&seat)
+            {
+                link.projects.push(seat);
+            }
+            Ok(())
+        })
+        .await
+        .map_err(denied_error)?;
+        if new && let Some(audit) = &self.audit {
+            audit
+                .note(
+                    caller,
+                    AuditEvent::in_reached(reached, RUNNER_GEAR, PROJECT_ADMITTED)
+                        .on(project.to_string())
+                        .with(serde_json::json!({ "repositories": repos.len() })),
+                )
+                .await;
+        }
+        Ok(())
+    }
+
+    /// `person` no longer works in `projects` (#1330): their account leaves
+    /// those projects' teams. Asked by the core when their access there was
+    /// taken away or narrowed; the core's access change is what the audit
+    /// keeps.
+    pub async fn leave_projects(&self, person: Uuid, projects: &[Uuid]) -> anyhow::Result<()> {
+        let (ledger, _) = self.backing.load().await?;
+        let Some(link) = ledger.person(person).cloned() else {
+            return Ok(());
+        };
+        let seats: Vec<model::ProjectSeat> = link
+            .projects
+            .iter()
+            .filter(|s| projects.contains(&s.project))
+            .copied()
+            .collect();
+        if seats.is_empty() {
+            return Ok(());
+        }
+        let Some(installation) = ledger.settings.installation.clone() else {
+            return Ok(());
+        };
+        let access = self.backing.admin_access(&installation).await?;
+        let gitea = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
+        for seat in &seats {
+            let Some(gitea_org) = ledger
+                .request(seat.org)
+                .and_then(|r| r.progress.gitea_org.clone())
+            else {
+                continue;
+            };
+            if let Some(team) = gitea
+                .team_named(&gitea_org, &model::project_team(seat.project))
+                .await?
+            {
+                gitea.remove_member(team.id, &link.login).await?;
+            }
+        }
+        self.mutate(|ledger| {
+            if let Some(link) = ledger.people.iter_mut().find(|p| p.person == person) {
+                link.projects.retain(|s| !seats.contains(s));
+            }
+            Ok(())
+        })
+        .await
+        .map_err(denied_error)
     }
 
     /// IDE session `session` ended: `person`'s tokens made for it go.
@@ -768,9 +899,18 @@ impl GitSpaceService {
         if let Some(gitea_org) = ledger
             .request(org)
             .and_then(|r| r.progress.gitea_org.clone())
-            && let Some(team) = gitea.team_named(&gitea_org, model::PEOPLE_TEAM).await?
         {
-            gitea.remove_member(team.id, &link.login).await?;
+            if let Some(team) = gitea.team_named(&gitea_org, model::PEOPLE_TEAM).await? {
+                gitea.remove_member(team.id, &link.login).await?;
+            }
+            for seat in link.projects.iter().filter(|s| s.org == org) {
+                if let Some(team) = gitea
+                    .team_named(&gitea_org, &model::project_team(seat.project))
+                    .await?
+                {
+                    gitea.remove_member(team.id, &link.login).await?;
+                }
+            }
         }
         let login = link.login.clone();
         let left = self.link_person(link, None, Some(org)).await?;
@@ -829,6 +969,7 @@ impl GitSpaceService {
             login,
             gitea_id: user.id,
             orgs: linked.map(|l| l.orgs.clone()).unwrap_or_default(),
+            projects: linked.map(|l| l.projects.clone()).unwrap_or_default(),
             linked_at: now(),
         })
     }
@@ -845,6 +986,7 @@ impl GitSpaceService {
             let mut link = account.clone();
             if let Some(kept) = ledger.person(link.person) {
                 link.orgs = kept.orgs.clone();
+                link.projects = kept.projects.clone();
             }
             if let Some(org) = add
                 && !link.orgs.contains(&org)
@@ -853,6 +995,7 @@ impl GitSpaceService {
             }
             if let Some(org) = remove {
                 link.orgs.retain(|o| *o != org);
+                link.projects.retain(|s| s.org != org);
             }
             let left = link.orgs.clone();
             ledger.people.retain(|p| p.person != link.person);

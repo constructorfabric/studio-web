@@ -362,14 +362,16 @@ impl GiteaAdmin {
         }
     }
 
-    /// The organization's team of Studio's people (#1330): write on every
-    /// repository, no repository of its own to make. Made on first need.
-    pub async fn members_team(&self, org: &str, name: &str) -> anyhow::Result<GtTeam> {
+    /// A project's team (#1330): write on the repositories it is given
+    /// ([`Self::add_team_repo`]) and no other, no repository of its own to
+    /// make. Made on first need.
+    pub async fn project_team(&self, org: &str, name: &str) -> anyhow::Result<GtTeam> {
         if let Some(team) = self.team_named(org, name).await? {
             return Ok(team);
         }
         let mut body = team_body(name);
-        body["description"] = Value::from("Studio's people: write on every repository");
+        body["description"] = Value::from("A Studio project's people: write on its repositories");
+        body["includes_all_repositories"] = Value::from(false);
         body["can_create_org_repo"] = Value::from(false);
         match self
             .create(&format!("/orgs/{}/teams", seg(org)), body)
@@ -381,6 +383,22 @@ impl GiteaAdmin {
                 anyhow::anyhow!("Gitea did not make the team `{name}` and lists none")
             }),
         }
+    }
+
+    /// Give team `id` repository `repo` of `org`; giving it twice changes
+    /// nothing.
+    pub async fn add_team_repo(&self, team: i64, org: &str, repo: &str) -> anyhow::Result<()> {
+        let res = self
+            .req(
+                Method::PUT,
+                &format!("/teams/{team}/repos/{}/{}", seg(org), seg(repo)),
+            )
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            return Err(Self::fail(res).await);
+        }
+        Ok(())
     }
 
     /// Add `user` to team `id`; adding a member twice changes nothing.

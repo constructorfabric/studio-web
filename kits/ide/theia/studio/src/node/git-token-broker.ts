@@ -5,6 +5,7 @@ import { BackendApplicationContribution } from '@theia/core/lib/node/backend-app
 import { ConnectionContainerModule } from '@theia/core/lib/node/messaging/connection-container-module';
 import { PluginHostEnvironmentVariable } from '@theia/plugin-ext/lib/common/plugin-protocol';
 import { OpenCodeConnection } from './open-code-relay';
+import { GitTokenTerminal, gitTokenTerminalPath } from '../common/git-token-terminal';
 
 /**
  * A window's person's own token for the organization's Git space, in a shared session (#1330).
@@ -13,10 +14,11 @@ import { OpenCodeConnection } from './open-code-relay';
  * token it was launched with is the space's, and the installation Git would
  * name the space's account on everybody's pushes. Each window instead gets a
  * private handle in its plugin host's environment (which the Git view and
- * the agents run git from); the session's credential helper trades it here,
+ * the agents run git from, and which the window's terminals are opened
+ * with: `browser/git-token-terminal.ts`); the session's credential helper trades it here,
  * on loopback, and this broker asks Studio for that window's person's own
  * short-lived token with the person's bearer. A git run without a handle
- * (a terminal, a personal session) keeps the token it was launched with.
+ * keeps the token the session was launched with.
  */
 export class GitTokenBroker implements BackendApplicationContribution {
     private readonly members = new Map<string, () => string>();
@@ -131,11 +133,13 @@ export class GitTokenConnection implements PluginHostEnvironmentVariable {
     constructor(private readonly broker: GitTokenBroker, private readonly person: OpenCodeConnection) {}
 
     process(env: NodeJS.ProcessEnv): void {
+        Object.assign(env, this.environment());
+    }
+
+    /** This window's handle, for its plugin host and its terminals; nothing while the broker is off. */
+    environment(): Record<string, string> {
         const address = this.broker.register(this.key, () => this.person.bearer());
-        if (address) {
-            env.STUDIO_GIT_TOKEN_URL = address;
-            env.STUDIO_GIT_TOKEN_KEY = this.key;
-        }
+        return address ? { STUDIO_GIT_TOKEN_URL: address, STUDIO_GIT_TOKEN_KEY: this.key } : {};
     }
 
     dispose(): void {
@@ -143,9 +147,12 @@ export class GitTokenConnection implements PluginHostEnvironmentVariable {
     }
 }
 
-export const gitTokenConnectionModule = ConnectionContainerModule.create(({ bind }) => {
+export const gitTokenConnectionModule = ConnectionContainerModule.create(({ bind, bindBackendService }) => {
     bind(GitTokenConnection).toDynamicValue(ctx => new GitTokenConnection(
         ctx.container.get(GitTokenBroker), ctx.container.get(OpenCodeConnection),
     )).inSingletonScope().onDeactivation(connection => connection.dispose());
     bind(PluginHostEnvironmentVariable).toService(GitTokenConnection);
+    bindBackendService<GitTokenTerminal>(gitTokenTerminalPath, GitTokenConnection, connection => ({
+        terminalEnv: async () => connection.environment(),
+    }));
 });

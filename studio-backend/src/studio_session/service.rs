@@ -634,6 +634,54 @@ impl SessionService {
             Err(_) => None,
         }
         .unwrap_or_default();
+        self.drop_git_tokens(id, people).await;
+    }
+
+    /// `people` were cut off shared session `id`: the Git space tokens it
+    /// handed them go (#1330), best-effort and in the background.
+    async fn end_people_git_tokens(&self, id: Uuid, people: &[Uuid]) {
+        let gone: Vec<Uuid> = match self.git_tokens.lock() {
+            Ok(mut tokens) => tokens.get_mut(&id).map(|m| {
+                people
+                    .iter()
+                    .filter(|p| m.remove(p).is_some())
+                    .copied()
+                    .collect()
+            }),
+            Err(_) => None,
+        }
+        .unwrap_or_default();
+        self.drop_git_tokens(id, gone).await;
+    }
+
+    /// `people`'s access to `projects` went: their own Git space accounts
+    /// lose those projects' repositories (#1330), best-effort and in the
+    /// background.
+    async fn leave_git_projects(&self, people: &[Uuid], projects: &[Uuid]) {
+        if people.is_empty() || projects.is_empty() {
+            return;
+        }
+        let Some(hub) = self.hub.read().await.clone() else {
+            return;
+        };
+        let Ok(provider) = hub.get::<dyn studio_kit_ports::git_space::GitSpaceProvider>() else {
+            return;
+        };
+        let (people, projects) = (people.to_vec(), projects.to_vec());
+        tokio::spawn(async move {
+            for person in people {
+                if let Err(e) = provider.leave_projects(person, &projects).await {
+                    tracing::warn!(
+                        "studio-session: a person whose access went keeps a project's \
+                         repositories in the Git space: {e:#}"
+                    );
+                }
+            }
+        });
+    }
+
+    /// Delete `people`'s Git space tokens made for session `id`.
+    async fn drop_git_tokens(&self, id: Uuid, people: Vec<Uuid>) {
         if people.is_empty() {
             return;
         }
@@ -866,11 +914,14 @@ impl SessionService {
     /// The person's own token for the Git space of the project's
     /// organization in session `session` (#1330), made by the providing kit
     /// and reused for an hour; the caller checked the person reaches the
-    /// workspace.
+    /// workspace. Before it is made, the person's account is given the
+    /// project's repositories in the space (those of its sources that lend
+    /// the space's connection, `space_ref`), and no other project's.
     async fn person_space_token(
         &self,
         ctx: &SecurityContext,
-        org: Uuid,
+        (org, space_ref): (Uuid, &str),
+        workspace_id: Uuid,
         session: Uuid,
     ) -> Option<String> {
         let person = ctx.subject_id();
@@ -886,6 +937,24 @@ impl SessionService {
             .get::<dyn studio_kit_ports::git_space::GitSpaceProvider>()
             .ok()?;
         let reached = crate::tasks::core_reached(ctx, org).ok()?;
+        let repositories: Vec<String> = self
+            .project_git_sources(ctx, workspace_id)
+            .await
+            .into_iter()
+            .filter(|s| s.token_ref.as_deref().map(str::trim) == Some(space_ref))
+            .map(|s| s.url)
+            .collect();
+        if let Err(e) = provider
+            .admit_to_project(&reached, workspace_id, &repositories)
+            .await
+        {
+            tracing::warn!(
+                project = %workspace_id,
+                "studio-session: the person's Git space account was not given the project's \
+                 repositories ({e:#}) — the space's token is used"
+            );
+            return None;
+        }
         match provider.person_token(&reached, session).await {
             Ok(Some(token)) => {
                 if let Ok(mut tokens) = self.git_tokens.lock() {
@@ -930,7 +999,9 @@ impl SessionService {
         }
         let owner = ctx.subject_id().to_string();
         let session = session_id_for_owner(workspace_id, Some(&owner));
-        let token = self.person_space_token(ctx, org, session).await;
+        let token = self
+            .person_space_token(ctx, (org, &space_ref), workspace_id, session)
+            .await;
         Some((space_ref, token))
     }
 
@@ -956,8 +1027,10 @@ impl SessionService {
         {
             return None;
         }
-        let (_, org) = self.git_space_ref(ctx, session.workspace_id).await?;
-        let token = self.person_space_token(ctx, org, session_id).await?;
+        let (space_ref, org) = self.git_space_ref(ctx, session.workspace_id).await?;
+        let token = self
+            .person_space_token(ctx, (org, &space_ref), session.workspace_id, session_id)
+            .await?;
         Some((token, org))
     }
 
@@ -2312,6 +2385,7 @@ impl SessionService {
             .iter()
             .filter_map(|s| Uuid::parse_str(s).ok())
             .collect();
+        self.leave_git_projects(&people, projects).await;
         for session in self.refresh().await?.into_values() {
             if !projects.contains(&session.workspace_id) {
                 continue;
@@ -2319,6 +2393,7 @@ impl SessionService {
             match session.owner.as_deref() {
                 None => {
                     let closed = self.persons.cut_off(session.id, &people);
+                    self.end_people_git_tokens(session.id, &people).await;
                     tracing::info!(
                         session = %session.id,
                         connections = closed,

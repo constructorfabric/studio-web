@@ -269,6 +269,27 @@ pub trait GitSpaceProvider: Send + Sync + 'static {
         Ok(None)
     }
 
+    /// The caller works in project `project` of the tenant `reached` proves:
+    /// their own account gets write on the repositories of the space among
+    /// `repositories` (the project's clone URLs), and on no other project's.
+    /// The core asks it, after it checked the person reaches the project and
+    /// opens its sessions, before [`Self::person_token`].
+    async fn admit_to_project(
+        &self,
+        _reached: &Reached,
+        _project: Uuid,
+        _repositories: &[String],
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// `person`'s access to `projects` was taken away or narrowed: their own
+    /// account loses those projects' repositories. Best-effort, asked by the
+    /// core.
+    async fn leave_projects(&self, _person: Uuid, _projects: &[Uuid]) -> anyhow::Result<()> {
+        Ok(())
+    }
+
     /// IDE session `session` ended: the tokens [`Self::person_token`] made
     /// for `person` in it go. Best-effort, asked by the core.
     async fn end_session_tokens(&self, _person: Uuid, _session: Uuid) -> anyhow::Result<()> {
