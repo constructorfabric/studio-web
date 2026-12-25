@@ -1184,7 +1184,7 @@ async fn list_edges(
         .map(str::to_owned);
     let key = (ctx.subject_tenant_id(), ctx.subject_id(), scope.clone());
     let edges = edges_kept()
-        .get_or_read(key, || ordered_edges(&svc, &ctx, scope.as_deref()))
+        .get_or_read(key, || ordered_edges(svc, &ctx, scope.as_deref()))
         .await
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let total = u32::try_from(edges.len()).unwrap_or(u32::MAX);

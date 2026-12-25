@@ -376,7 +376,7 @@ impl RestApiCapability for StudioDomainModelGear {
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()
             .ok()
-            .map(|am| crate::org_scope::OrgAccess::membership(am));
+            .map(crate::org_scope::OrgAccess::membership);
         Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router, openapi, service, authority, access,
         )))
