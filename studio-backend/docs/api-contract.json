@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 255,
+  "open_violations": 259,
   "operations": [
     {
       "method": "DELETE",
@@ -940,6 +940,23 @@
       "authenticated": true,
       "responses": [
         "AuditAlertListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-audit/v1/events",
+      "operation_id": "studio_audit.list_events",
+      "tag": "StudioAudit",
+      "summary": "Read the organization's audit: one session's events, one person's",
+      "authenticated": true,
+      "responses": [
+        "AuditChainEventListDto"
       ],
       "errors": [
         "400",
@@ -5630,6 +5647,87 @@
     },
     {
       "method": "GET",
+      "path": "/studio-theia/v1/inbox/downloads-awaiting-review",
+      "operation_id": "studio_theia.inbox_downloads",
+      "tag": "StudioTheia",
+      "summary": "Downloads out of IDE sessions waiting for the caller's review, for the Inbox",
+      "authenticated": true,
+      "responses": [
+        "DownloadInboxListDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-theia/v1/transfer-limits",
+      "operation_id": "studio_theia.get_transfer_limits",
+      "tag": "StudioTheia",
+      "summary": "Read an organization's limits of downloads out of IDE sessions",
+      "authenticated": true,
+      "responses": [
+        "TransferLimitsDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-theia/v1/transfers/downloads",
+      "operation_id": "studio_theia.list_downloads",
+      "tag": "StudioTheia",
+      "summary": "Download requests out of an organization's IDE sessions",
+      "authenticated": true,
+      "responses": [
+        "DownloadListDto"
+      ],
+      "errors": [
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-theia/v1/transfers/downloads/{download_id}/content",
+      "operation_id": "studio_theia.get_download_content",
+      "tag": "StudioTheia",
+      "summary": "Fetch an approved download, once",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-theia/v1/transfers/downloads/{download_id}/preview",
+      "operation_id": "studio_theia.get_download_preview",
+      "tag": "StudioTheia",
+      "summary": "Read the beginning of a pending download's text file, to decide it",
+      "authenticated": true,
+      "responses": [
+        "DownloadPreviewDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-theia/v1/workspaces/{workspace_id}/operations",
       "operation_id": "studio_theia.get_operation_deltas",
       "tag": "StudioTheia",
@@ -6008,6 +6106,23 @@
         "400",
         "401",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/organization-access",
+      "operation_id": "studio_user.get_organization_access",
+      "tag": "StudioUser",
+      "summary": "Who reaches what in an organization",
+      "authenticated": true,
+      "responses": [
+        "OrganizationAccessDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "500"
       ]
     },
@@ -8964,6 +9079,24 @@
     },
     {
       "method": "POST",
+      "path": "/studio-organizations/v1/organization-onboardings",
+      "operation_id": "studio_organizations.create_organization_onboarding",
+      "tag": "StudioOrganizations",
+      "summary": "Create an organization for somebody else and invite its first owner",
+      "authenticated": true,
+      "request": "OnboardOrganizationRequest",
+      "responses": [
+        "OnboardedOrganizationDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-organizations/v1/organization-requests",
       "operation_id": "studio_organizations.create_organization_request",
       "tag": "StudioOrganizations",
@@ -9830,6 +9963,21 @@
     },
     {
       "method": "POST",
+      "path": "/studio-theia/v1/agent-tool-calls",
+      "operation_id": "studio_theia.create_agent_tool_calls",
+      "tag": "StudioTheia",
+      "summary": "Record the tool calls of the session's agent",
+      "authenticated": true,
+      "request": "AgentToolCallsRequest",
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-theia/v1/desktop-sessions/{desktop_session_id}/commands",
       "operation_id": "studio_theia.send_desktop_command",
       "tag": "StudioTheia",
@@ -9855,6 +10003,44 @@
       "authenticated": true,
       "errors": [
         "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-theia/v1/transfers/downloads",
+      "operation_id": "studio_theia.request_download",
+      "tag": "StudioTheia",
+      "summary": "Ask to download a file out of the project's IDE session",
+      "authenticated": true,
+      "request": "RequestDownloadRequest",
+      "responses": [
+        "DownloadDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-theia/v1/transfers/downloads/{download_id}/decision",
+      "operation_id": "studio_theia.decide_download",
+      "tag": "StudioTheia",
+      "summary": "Approve or decline a download out of an IDE session",
+      "authenticated": true,
+      "request": "DecideDownloadRequest",
+      "responses": [
+        "DownloadDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "404",
         "500"
       ]
@@ -11562,6 +11748,25 @@
     },
     {
       "method": "PUT",
+      "path": "/studio-theia/v1/transfer-limits",
+      "operation_id": "studio_theia.update_transfer_limits",
+      "tag": "StudioTheia",
+      "summary": "Tighten an organization's limits of downloads out of IDE sessions",
+      "authenticated": true,
+      "request": "UpdateTransferLimitsRequest",
+      "responses": [
+        "TransferLimitsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
       "path": "/studio-usage/v1/budgets",
       "operation_id": "studio_usage.update_budgets",
       "tag": "",
@@ -11779,6 +11984,25 @@
       "summary": "Change what a share's next version copies",
       "authenticated": true,
       "request": "ProjectShareSelectRequest",
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/runtime-paths",
+      "operation_id": "studio_vendor_code.update_share_runtime_paths",
+      "tag": "StudioVendorCode",
+      "summary": "Set which of the vendor's files may ship in a running product",
+      "authenticated": true,
+      "request": "ProjectShareRuntimePathsRequest",
       "responses": [
         "ProjectShareDto"
       ],

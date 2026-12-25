@@ -948,6 +948,14 @@ impl SessionService {
         if !session.is_for(ctx) || !self.may_reach(ctx, session.workspace_id).await {
             return None;
         }
+        // A shared session's person must still open the project's sessions,
+        // and not be one cut off this session (#1311), as the IDE proxy asks.
+        if session.owner.is_none()
+            && (self.persons.is_cut_off(session_id, ctx.subject_id())
+                || !self.may_open_in(ctx, session.workspace_id).await)
+        {
+            return None;
+        }
         let (_, org) = self.git_space_ref(ctx, session.workspace_id).await?;
         let token = self.person_space_token(ctx, org, session_id).await?;
         Some((token, org))

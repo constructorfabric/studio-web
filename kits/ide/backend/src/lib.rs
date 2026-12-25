@@ -44,14 +44,21 @@ inventory::submit! {
 
 // What an IDE session calls of this kit's gear through its `/studio-api`
 // bridge where the edition guarantees closed session egress (#1330): the
-// IDE's events for the organization's audit, and the OpenCode guard's
-// refusals (both relayed by the session's Theia node).
+// IDE's events for the organization's audit, the OpenCode guard's refusals
+// and tool calls (relayed by the session's Theia node), and the reviewed
+// downloads the IDE asks for and fetches. Uploads go through the IDE proxy,
+// not this bridge.
 inventory::submit! {
     studio_kit_ports::session_api::SessionApiRoutes {
         kit: Some("ide"),
         routes: &[
             "POST /studio-theia/v1/events",
             "POST /studio-theia/v1/agent-refusals",
+            "POST /studio-theia/v1/agent-tool-calls",
+            // Reviewed downloads (#1305): ask, list the approved, fetch one.
+            "POST /studio-theia/v1/transfers/downloads",
+            "GET /studio-theia/v1/transfers/downloads",
+            "GET /studio-theia/v1/transfers/downloads/{download_id}/content",
         ],
     }
 }
