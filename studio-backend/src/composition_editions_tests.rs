@@ -65,7 +65,8 @@ fn glasshouse_requires_the_kit_its_protection_goes_through() {
             studio_kit_ports::audit::GUARANTEE,
             studio_kit_ports::composition::OPENCODE_ONLY,
             studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
-            studio_kit_ports::composition::IDE_BOUNDARY
+            studio_kit_ports::composition::IDE_BOUNDARY,
+            studio_kit_ports::composition::BUILD_PROTECTION
         ]
     );
 }
@@ -114,7 +115,8 @@ fn the_guarantees_are_read_and_absent_is_none() {
             studio_kit_ports::model_guard::GUARANTEE,
             studio_kit_ports::composition::OPENCODE_ONLY,
             studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
-            studio_kit_ports::composition::IDE_BOUNDARY
+            studio_kit_ports::composition::IDE_BOUNDARY,
+            studio_kit_ports::composition::BUILD_PROTECTION
         ]
     );
 }

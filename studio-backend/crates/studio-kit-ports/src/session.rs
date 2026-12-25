@@ -363,6 +363,26 @@ pub type DriverConfig = (serde_json::Value, Option<(String, String)>);
 /// the vendor's. Asked as the person launching, for the session's
 /// `workspace_id` and the repository it opens (`repository_url`, as the
 /// workspace's root names it). Only revisions, never content.
+/// The entry of [`SessionCodeOrigin::origin_env`] that names the revisions of
+/// a vendor's code imported into the repository, comma-separated.
+pub const VENDOR_REVISION_ENV: &str = "STUDIO_VENDOR_REVISION";
+
+/// The revisions [`VENDOR_REVISION_ENV`] names among `entries`, as a
+/// [`SessionCodeOrigin`] answered them: what another reader of the vendor's
+/// code (a build's log masking, #1306) takes from the same answer. Only
+/// commit ids pass: anything else in the entry is dropped.
+pub fn vendor_revisions(entries: &[String]) -> Vec<String> {
+    let prefix = format!("{VENDOR_REVISION_ENV}=");
+    entries
+        .iter()
+        .filter_map(|e| e.strip_prefix(&prefix))
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .filter(|r| r.len() >= 7 && r.len() <= 64 && r.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
 #[async_trait]
 pub trait SessionCodeOrigin: Send + Sync {
     async fn origin_env(
