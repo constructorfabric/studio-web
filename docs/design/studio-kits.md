@@ -1998,6 +1998,22 @@ Dev; 8 needs 5; 9 needs 8.
    2). Touches the new
    repository; in this one, `docs/kits-in-their-own-repository.md` (a kit
    with a gear). MCP: `kit_platform_shelf_preview` reads it.
+
+   *Changed* (ADR-0077 Amendment 6): the pilot is the built-in kit
+   `project-lifecycle`'s own gear `phase` (`kit-project-lifecycle-phase`),
+   not a second kit, and a deployment chooses, kit by kit, whether a linked
+   kit's function answers in process (the default) or through its gear
+   (`STUDIO_KIT_FUNCTION_GEARS`, the chart's `backend.kitGears.functions`).
+   **Partly done** (2026-12-25): the gear's binary is
+   `kits/project-lifecycle/gear` (the kit's handlers under
+   `/kit-project-lifecycle-phase/v1/`, on `oop::run` and the remote ports,
+   with an example configuration), built and checked in this workspace
+   until the kit's repository exists. studio-kits forwards a routed kit's
+   own routes, and with them its MCP tools, to the gear through the gateway
+   (`kit_registry/function_gears.rs`), refuses at start a pair it cannot
+   serve, and `kit_gears` answers the pairs. Left: the image workflow and
+   the repository (owner's call); the gear's `k8s-auth` build; nothing runs
+   it before step 6.
 5. *Install and remove a platform kit gear.* A platform shelf add or base
    install of a kit with `run_gears` starts the run `kit_gear.deploy`
    (decision 7's deployer, its `kubernetes` driver from step 7), waits for
