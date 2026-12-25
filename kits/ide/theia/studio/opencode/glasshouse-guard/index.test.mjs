@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import guard from './index.js';
-import { effectiveLists, launchPolicy } from './lists.js';
+import { effectiveLists, launchPolicy, toolAllowed } from './lists.js';
 
 const workspace = mkdtempSync(join(tmpdir(), 'glasshouse-guard-'));
 after(() => rmSync(workspace, { recursive: true, force: true }));
@@ -112,9 +112,10 @@ test('the refusal stands when the relay is unreachable or absent', async () => {
 });
 
 test('a tool outside the policy is refused, whatever else allows it (#1303)', async () => {
-    const hooks = await hooksWith({ tools: ['read', 'grep', 'mcp_*'] });
+    const hooks = await hooksWith({ tools: ['read', 'grep', 'mcp:spec_graph_*'] });
     assert.doesNotThrow(() => hooks['tool.execute.before']({ tool: 'read', input: { path: 'src/a.ts' } }));
-    assert.doesNotThrow(() => hooks['tool.execute.before']({ tool: 'mcp_search', input: {} }));
+    assert.doesNotThrow(() => hooks['tool.execute.before']({ tool: 'studio_spec_graph_node', input: {} }));
+    assert.throws(() => hooks['tool.execute.before']({ tool: 'studio_deploy_request', input: {} }), /not allowed/);
     assert.throws(() => hooks['tool.execute.before']({ tool: 'bash', input: { command: 'npm test' } }), /not allowed/);
     // No list: no limit of its own.
     const open = await hooksWith({});
@@ -132,4 +133,13 @@ test("the agent's configuration never widens the launch's policy (#1303)", () =>
     assert.equal(launchPolicy('off'), undefined);
     assert.equal(launchPolicy('{not json'), undefined);
     assert.equal(effectiveLists({ shellAllow: ['x'] }, undefined).shellAllow[0], 'x');
+});
+
+test("Studio's MCP tools are given only by mcp: entries (#1303)", () => {
+    assert.equal(toolAllowed(['*'], 'studio_deploy_request'), false);
+    assert.equal(toolAllowed(['mcp:@read'], 'studio_deployments'), true);
+    assert.equal(toolAllowed(['mcp:@read:spec_*'], 'studio_deployments'), false);
+    assert.equal(toolAllowed(['mcp:deploy_*'], 'studio_deploy_request'), true);
+    assert.equal(toolAllowed(['mcp:@read'], 'read'), false);
+    assert.equal(toolAllowed(undefined, 'anything'), true);
 });

@@ -733,8 +733,18 @@ RUN rm -rf /app/node_modules/@openai/codex-sdk \
 # IDE's environment, which nothing in the session sets).
 COPY --chown=root:root studio/opencode/glasshouse-guard/index.js studio/opencode/glasshouse-guard/lists.js /opt/glasshouse-guard/
 RUN chmod 0555 /opt/glasshouse-guard && chmod 0444 /opt/glasshouse-guard/index.js /opt/glasshouse-guard/lists.js
+# OpenCode through a root-owned wrapper (docker/glasshouse-opencode.sh): under
+# the boundary it reads its global configuration from an empty directory the
+# session's user cannot write, not from ~/.config/opencode (#1303).
+COPY --chown=root:root docker/glasshouse-opencode.sh /opt/glasshouse-opencode/opencode
+RUN chmod 0555 /opt/glasshouse-opencode/opencode \
+    && mkdir -p /opt/glasshouse-opencode/config/opencode \
+    && chmod 0555 /opt/glasshouse-opencode /opt/glasshouse-opencode/config /opt/glasshouse-opencode/config/opencode \
+    && /opt/glasshouse-opencode/opencode --version
 USER node
-ENV STUDIO_GLASSHOUSE_GUARD=/opt/glasshouse-guard
+ENV STUDIO_GLASSHOUSE_GUARD=/opt/glasshouse-guard \
+    OPENCHAMBER_OPENCODE_PATH=/opt/glasshouse-opencode/opencode \
+    STUDIO_OPENCODE_SEALED_CONFIG=/opt/glasshouse-opencode/config
 # Says it to the IDE: agent runs (ADR-0082's Codex path, behind ide_agent_ask)
 # are refused here with AGENT_NOT_ALLOWED_IN_GLASSHOUSE (agent-runs.ts).
 ENV STUDIO_SESSION_AGENTS=opencode

@@ -99,9 +99,13 @@ export function audit(event: Record<string, unknown>, env: NodeJS.ProcessEnv = p
  * after or beside the one the IDE backend writes: under the boundary they are
  * taken out of the agent's environment, so only that one applies (#1303).
  */
-export const AGENT_CONFIG_OVERRIDE_ENV = ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_DIR', 'OPENCODE_PERMISSION'] as const;
+export const AGENT_CONFIG_OVERRIDE_ENV = ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_DIR', 'OPENCODE_PERMISSION', 'OPENCODE_TEST_HOME'] as const;
 
-/** Takes {@link AGENT_CONFIG_OVERRIDE_ENV} out of `env`; answers the names it took. */
+/**
+ * Takes {@link AGENT_CONFIG_OVERRIDE_ENV} out of `env` and keeps the workspace's configuration unread:
+ * OpenCode 2 reads `OPENCODE_CONFIG_PROJECT_DISABLE` before `OPENCODE_DISABLE_PROJECT_CONFIG`, so both
+ * are set. Answers the names it took.
+ */
 export function lockAgentEnv(env: NodeJS.ProcessEnv): string[] {
     const taken: string[] = [];
     for (const name of AGENT_CONFIG_OVERRIDE_ENV) {
@@ -110,7 +114,36 @@ export function lockAgentEnv(env: NodeJS.ProcessEnv): string[] {
             delete env[name];
         }
     }
+    if (env.OPENCODE_CONFIG_PROJECT_DISABLE !== undefined && env.OPENCODE_CONFIG_PROJECT_DISABLE !== '1') {
+        taken.push('OPENCODE_CONFIG_PROJECT_DISABLE');
+    }
+    env.OPENCODE_DISABLE_PROJECT_CONFIG = '1';
+    env.OPENCODE_CONFIG_PROJECT_DISABLE = '1';
     return taken;
+}
+
+/**
+ * The directory OpenCode reads its global configuration from under the boundary (#1303), in place of
+ * the person's `~/.config`: the image's, which the session's user cannot write
+ * (`STUDIO_OPENCODE_SEALED_CONFIG`, holding an empty `opencode/`). Without one (an image from before),
+ * an empty one the IDE backend prepares in its own state directory: not the person's, though the
+ * session's user can write it, so the detection of {@link agentConfigOverrides} stays.
+ */
+export function sealedConfigHome(env: NodeJS.ProcessEnv = process.env): string {
+    const sealed = env.STUDIO_OPENCODE_SEALED_CONFIG?.trim();
+    if (sealed && path.isAbsolute(sealed) && fs.existsSync(path.join(sealed, 'opencode'))) {
+        return sealed;
+    }
+    const own = path.join(stateDir(env), 'opencode-config');
+    try {
+        fs.mkdirSync(path.join(own, 'opencode'), { recursive: true });
+        for (const name of ['opencode.json', 'opencode.jsonc']) {
+            fs.rmSync(path.join(own, 'opencode', name), { force: true });
+        }
+    } catch (error) {
+        console.warn('[studio] Could not prepare the agent\'s configuration directory', error);
+    }
+    return own;
 }
 
 /**

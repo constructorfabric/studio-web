@@ -6,11 +6,13 @@ import { PluginHostEnvironmentVariable } from '@theia/plugin-ext/lib/common/plug
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-    BoundaryModelFilter, BoundaryPolicyReading, GlasshouseBoundary, boundaryOpenCodeConfig, glasshouseBoundaryPath,
+    BoundaryModelFilter, BoundaryPolicyReading, GlasshouseBoundary, STUDIO_MCP_SERVER, boundaryOpenCodeConfig, glasshouseBoundaryPath,
+    hasStudioMcp, studioMcpToolAllowed,
 } from '../common/glasshouse-boundary';
 import { OpenCodeCredentials, openCodeCredentialsPath } from '../common/open-code-credentials';
 import {
-    agentBoundaryPolicy, agentConfigOverrides, audit, auditFile, lockAgentEnv, readBoundary, readBoundaryPolicy, readModelFilter, writeBoundary,
+    agentBoundaryPolicy, agentConfigOverrides, audit, auditFile, lockAgentEnv, readBoundary, readBoundaryPolicy, readModelFilter, sealedConfigHome,
+    writeBoundary,
 } from './glasshouse-boundary';
 import { VendorCodeIndex, filterChatRequest } from './glasshouse-filter';
 
@@ -37,6 +39,8 @@ export class OpenCodeRelay {
     private readonly refusals = new Map<string, RefusalWindow>();
     private readonly target: string | undefined;
     private readonly refusalTarget: { url: string; workspaceId: string } | undefined;
+    /** Which of Studio's MCP tools only read, as its tool list last said (`readOnlyHint`). */
+    private readonly mcpReads = new Map<string, boolean>();
     private flusher: NodeJS.Timeout | undefined;
     private readonly model: string;
     private readonly server = http.createServer((request, response) => this.forward(request, response));
@@ -177,6 +181,7 @@ export class OpenCodeRelay {
         if (!REFUSAL_RULES.has(rule) || !REFUSAL_TARGETS.has(target) || !this.members.has(key)) {
             return;
         }
+        tool = tool.toLowerCase().replace(/[^a-z0-9_.]/g, '_').slice(0, 32) || 'tool';
         if (this.members.get(key)?.()) {
             this.sendRefusal(key, { rule, tool, target, count: 1 });
         } else if (attempts > 1) {
@@ -232,6 +237,10 @@ export class OpenCodeRelay {
         const route = req.url;
         if (req.method === 'POST' && route === '/audit/refusal') {
             this.refusal(key!, req, res);
+            return;
+        }
+        if (route === '/mcp') {
+            this.mcp(key!, bearer, req, res);
             return;
         }
         if ((req.method !== 'POST' || route !== '/chat/completions') && (req.method !== 'GET' || route !== '/models')) {
@@ -292,6 +301,118 @@ export class OpenCodeRelay {
             res.on('close', () => audit({ ...event, status: res.statusCode }, this.env));
             upstream.end(body);
         });
+    }
+
+    /**
+     * Studio's MCP server for the session's agent (#1303), where the boundary is on and its policy lists any
+     * of Studio's tools: the person's bearer is added here, never given to the agent. Only the policy's tools
+     * are listed to the agent and only they are called; a refused call is answered here and reported. Studio's
+     * server holds the same list for a call that says it comes from a session's agent, which every call from
+     * here says (`X-Studio-Channel: agent`, `X-Studio-Workspace`).
+     */
+    private mcp(key: string, bearer: string, req: http.IncomingMessage, res: http.ServerResponse): void {
+        const tools = agentBoundaryPolicy(this.env).tools;
+        if (!this.refusalTarget || !readBoundary(this.env) || !hasStudioMcp(tools)) {
+            res.writeHead(404).end();
+            return;
+        }
+        if (req.method !== 'POST') {
+            // Studio's server never streams nor keeps a session: nothing to open or close.
+            res.writeHead(405, { Allow: 'POST' }).end();
+            return;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        req.on('data', (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > 16 * 1024 * 1024) {
+                req.destroy();
+            } else {
+                chunks.push(chunk);
+            }
+        });
+        req.on('end', () => {
+            const body = Buffer.concat(chunks).toString('utf8');
+            let message: unknown;
+            try {
+                message = JSON.parse(body);
+            } catch {
+                res.writeHead(400).end();
+                return;
+            }
+            const messages = Array.isArray(message) ? message : [message];
+            const refused = messages
+                .map(item => item as { method?: unknown; id?: unknown; params?: { name?: unknown } })
+                .find(item => item?.method === 'tools/call'
+                    && !studioMcpToolAllowed(tools, String(item.params?.name ?? ''), this.mcpReads.get(String(item.params?.name ?? '')) === true));
+            if (refused) {
+                const name = String(refused.params?.name ?? '');
+                audit({ kind: 'denied', action: 'mcp', tool: name.slice(0, 64), reason: 'not on the policy\'s tools' }, this.env);
+                this.reportRefusal(key, 'tool_not_allowed', `${STUDIO_MCP_SERVER}_${name}`.slice(0, 32), 'none');
+                if (Array.isArray(message)) {
+                    res.writeHead(400).end();
+                    return;
+                }
+                res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+                    jsonrpc: '2.0', id: refused.id ?? null, result: {
+                        isError: true,
+                        content: [{ type: 'text', text: `TOOL_NOT_ALLOWED: \`${name}\` is not one of the Studio tools this workspace's `
+                            + 'boundary policy lets its agent call.' }],
+                    },
+                }));
+                return;
+            }
+            const url = new URL(this.refusalTarget!.url.replace(/\/studio-theia\/v1\/agent-refusals$/, '/studio-mcp/v1/messages'));
+            const transport = url.protocol === 'https:' ? https : http;
+            const upstream = transport.request(url, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${bearer}`,
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json, text/event-stream',
+                    ...this.studioHeaders(),
+                    'X-Studio-Workspace': this.refusalTarget!.workspaceId,
+                },
+            }, answer => {
+                const parts: Buffer[] = [];
+                answer.on('data', (chunk: Buffer) => parts.push(chunk));
+                answer.on('error', () => res.destroy());
+                answer.on('end', () => {
+                    let text = Buffer.concat(parts).toString('utf8');
+                    try {
+                        text = JSON.stringify(this.listedTools(JSON.parse(text), tools));
+                    } catch {
+                        // Not JSON (a 202, an error page): passed on as it is.
+                    }
+                    res.writeHead(answer.statusCode ?? 502, { 'Content-Type': answer.headers['content-type'] ?? 'application/json' }).end(text);
+                });
+            });
+            upstream.on('error', () => {
+                if (!res.headersSent) {
+                    res.writeHead(502).end();
+                }
+            });
+            upstream.setTimeout(120_000, () => upstream.destroy());
+            upstream.end(body);
+        });
+    }
+
+    /** A tool list as the agent sees it: only the policy's tools, each one's `readOnlyHint` kept for the calls. */
+    private listedTools(answer: unknown, tools: readonly string[] | undefined): unknown {
+        if (Array.isArray(answer)) {
+            return answer.map(item => this.listedTools(item, tools));
+        }
+        const listed = (answer as { result?: { tools?: unknown } } | null)?.result?.tools;
+        if (!Array.isArray(listed)) {
+            return answer;
+        }
+        const kept = listed.filter(tool => {
+            const name = String(tool?.name ?? '');
+            const reads = tool?.annotations?.readOnlyHint === true;
+            this.mcpReads.set(name, reads);
+            return studioMcpToolAllowed(tools, name, reads);
+        });
+        return { ...(answer as object), result: { ...(answer as { result: object }).result, tools: kept } };
     }
 
     private vendorCode(): VendorCodeIndex {
@@ -393,7 +514,14 @@ export class OpenCodeConnection implements PluginHostEnvironmentVariable, OpenCo
      */
     private refuseOverrides(env: NodeJS.ProcessEnv, relayed: boolean): void {
         const taken = lockAgentEnv(env);
-        const files = agentConfigOverrides(this.hostEnv.STUDIO_WORKSPACE_ROOT || this.hostEnv.STUDIO_REPOSITORY_ROOT, this.hostEnv);
+        // Read by the image's OpenCode wrapper only (docker/glasshouse-opencode.sh): OpenCode's own
+        // XDG_CONFIG_HOME, never the plugin host's.
+        const home = sealedConfigHome(this.hostEnv);
+        env.STUDIO_OPENCODE_CONFIG_HOME = home;
+        // Where the image seals it, the person's own file is not read at all; elsewhere it is found and noted.
+        const sealed = home === this.hostEnv.STUDIO_OPENCODE_SEALED_CONFIG?.trim();
+        const files = agentConfigOverrides(this.hostEnv.STUDIO_WORKSPACE_ROOT || this.hostEnv.STUDIO_REPOSITORY_ROOT,
+            sealed ? { ...this.hostEnv, XDG_CONFIG_HOME: home } : this.hostEnv);
         if (taken.length === 0 && files.length === 0) {
             return;
         }

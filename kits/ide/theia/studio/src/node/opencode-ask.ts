@@ -17,7 +17,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { BoundaryPolicy, boundaryOpenCodeConfig } from '../common/glasshouse-boundary';
 import type { AgentStep } from './agent-runs';
-import { agentBoundaryPolicy, auditFile, lockAgentEnv } from './glasshouse-boundary';
+import { agentBoundaryPolicy, auditFile, lockAgentEnv, sealedConfigHome } from './glasshouse-boundary';
 
 /** The slice of the relay a turn uses: a key for the caller's token, and where the relay listens. */
 export interface OpenCodeRelayLink {
@@ -69,7 +69,8 @@ export function readOnlyTurnConfig(
     policy: BoundaryPolicy,
     options: { guard: string; workspace: string; audit: string; relay?: string }
 ): Record<string, unknown> {
-    const boundary = boundaryOpenCodeConfig({ ...policy, shellAllow: [] }, options);
+    // No shell, and none of Studio's MCP tools: an outside client's turn only reads the workspace.
+    const boundary = boundaryOpenCodeConfig({ ...policy, shellAllow: [], tools: policy.tools?.filter(tool => !tool.startsWith('mcp:')) }, options);
     const deny = (action: string, resource = '*') => ({ action, resource, effect: 'deny' as const });
     return {
         ...JSON.parse(relayConfig),
@@ -170,8 +171,11 @@ export class OpenCodeAsk {
                 // Otherwise a repository's own file could lift a policy or switch the guard off.
                 OPENCODE_DISABLE_PROJECT_CONFIG: '1',
             };
-            // Nothing points the turn at a configuration of its own (#1303).
+            // Nothing points the turn at a configuration of its own (#1303), and it reads no global one
+            // the session's user can write: this process only.
             lockAgentEnv(env);
+            env.XDG_CONFIG_HOME = sealedConfigHome(this.env);
+            env.STUDIO_OPENCODE_CONFIG_HOME = env.XDG_CONFIG_HOME;
             // The caller's token stays with the relay: no OpenAI-style key reaches the program.
             delete env.OPENAI_API_KEY;
             delete env.ANTHROPIC_API_KEY;

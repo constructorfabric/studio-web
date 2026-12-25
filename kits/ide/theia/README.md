@@ -93,7 +93,7 @@ file kind, no terminal.
 | `protectedPaths` | none | Workspace files the agent cannot change, `*` globs. |
 | `textFiles` | none | Extensions "text files only" shows, such as `["txt", "md", "csv"]`. |
 | `terminal` | `false` | The terminal stays available while the boundary is on. |
-| `tools` | no limit | The agent's tools it may call, `*` globs over the tool's name; the guard refuses any other (#1303). |
+| `tools` | no limit | The agent's tools it may call: OpenCode's own as `*` globs over the name, Studio's MCP tools as `mcp:<glob>`, `mcp:@read` or `mcp:@read:<glob>`; the guard refuses any other (#1303, docs/glasshouse/ide-boundary-policy.md). |
 | `deployTargets` | no limit | Environments deploys may go to, `*` globs over the name; the delivery kit enforces it, the IDE only carries it (#1303). |
 
 A session launched without the variable, by a backend from before #1146, gets

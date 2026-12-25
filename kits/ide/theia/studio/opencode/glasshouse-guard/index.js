@@ -22,7 +22,7 @@
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 // Beside this file, not exported from it: OpenCode reads this module's exports as the plugin.
-import { effectiveLists, launchPolicy } from "./lists.js";
+import { effectiveLists, launchPolicy, toolAllowed } from "./lists.js";
 
 const PREFIX = "Glasshouse boundary: ";
 const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
@@ -51,7 +51,6 @@ export default {
     const allowed = lists.shellAllow;
     const shellAllow = allowed.map(glob);
     const toolsAllowed = lists.tools;
-    const tools = toolsAllowed?.map(glob);
     const toolsText = toolsAllowed === undefined ? undefined : toolsAllowed.length === 0
       ? "no tools are allowed in this workspace"
       : `allowed tools: ${toolsAllowed.slice(0, 40).join(", ")}${toolsAllowed.length > 40 ? ", ..." : ""}`;
@@ -142,7 +141,7 @@ export default {
 
     await ctx.tool.hook("execute.before", (event) => {
       // Only the policy's tools, whichever configuration enabled the others (#1303).
-      if (tools && !tools.some((pattern) => pattern.test(String(event.tool)))) {
+      if (!toolAllowed(toolsAllowed, String(event.tool))) {
         const reason = `the tool "${event.tool}" is not allowed in this workspace; ${toolsText}.`;
         audit({ kind: "denied", action: event.tool, reason });
         report("tool_not_allowed", event.tool, "none");
