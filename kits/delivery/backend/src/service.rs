@@ -392,6 +392,11 @@ impl Config {
 #[path = "audit_trail.rs"]
 mod audit_trail;
 
+// A build's log masked under build protection, and the protection's
+// refusals in the audit (#1306).
+#[path = "service_protection.rs"]
+pub(crate) mod protection_service;
+
 pub struct EnvironmentService {
     store: Store,
     hub: Arc<ClientHub>,

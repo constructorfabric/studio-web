@@ -1658,11 +1658,11 @@ impl BuildTask {
                     .insert(0, ("org.opencontainers.image.source".into(), source));
             }
         }
-        let manifest = with_own_sources(
+        let manifest = super::protection_image::job_protected(with_own_sources(
             with_clone_url(job_manifest(&labelled, git_secret), &url),
             &p.build_id,
             &clones,
-        );
+        ));
         let jobs: kube::Api<Job> = kube::Api::namespaced(client.clone(), &build_ns);
         jobs.patch(
             &job,
@@ -2135,6 +2135,19 @@ impl WatchTask {
                         Ok(_) => "built and published".to_owned(),
                         Err((step, why)) => format!("failed in {step}: {}", tail(why, 300)),
                     };
+                    if let Err((_, why)) = &outcome
+                        && let Some(code) = super::service::protection_service::protection_code(why)
+                    {
+                        super::service::protection_service::note_refused(
+                            &self.hub,
+                            &ctx.security,
+                            p.organization_id,
+                            super::service::protection_service::BUILD_PROTECTION_REFUSED,
+                            ("build_id", &p.build_id),
+                            code,
+                        )
+                        .await;
+                    }
                     self.finish(ctx, &client, p, outcome).await?;
                     return Ok(said);
                 }
@@ -2924,7 +2937,7 @@ fn failure_text(text: &str) -> String {
 /// log's last 2 KiB, which the tool's own output fills, and the start of the
 /// error -- the gear it names -- falls out of it.
 pub fn say_failure(e: &anyhow::Error) {
-    let text = format!("{e:#}");
+    let text = super::protection_image::masked_failure(&format!("{e:#}"));
     let mut end = text.len().min(4000);
     while !text.is_char_boundary(end) {
         end -= 1;
@@ -3712,6 +3725,9 @@ pub fn digest_of(metadata: &str) -> Option<String> {
 /// the manifest left where Studio reads it.
 pub fn publish(work: &Path, prefix: &str, registry_config: &Path) -> anyhow::Result<String> {
     let prepared: Prepared = serde_json::from_slice(&std::fs::read(work.join("build.json"))?)?;
+    // Under build protection nothing is published of an image that carries
+    // the project's source or a source map (#1306).
+    super::protection_image::check_built_images(work, &prepared.apps)?;
     let short: String = prepared.commit.chars().take(12).collect();
     let tag = format!("sha-{short}");
     let mut images = Vec::new();
