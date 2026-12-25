@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::protection_deploy::findings;
-use crate::protection_image::{Finding, TreeIndex, protect_job, protected_script, scan_tar};
+use crate::protection_image::{
+    Finding, IMPORTS_ENV, TreeIndex, VendorImportRef, protect_job, protected_script, scan_tar,
+};
 
 const VENDOR: &str = "export function priceWithDiscount(order: Order): number {\n  \
                       const base = order.items.reduce((s, i) => s + i.price, 0);\n  \
@@ -218,26 +220,42 @@ fn job() -> serde_json::Value {
     crate::build::job_manifest(&payload, false)
 }
 
-/// The build step's script is one the protection knows: each image's
-/// filesystem exported, no source maps asked for, no log text kept.
+/// The build step's script is one the protection knows: each image
+/// exported as an OCI layout and pushed by nobody, no source maps asked
+/// for, no log text kept; `prepare` is told the vendor's imports.
 #[test]
 fn the_build_script_is_protected() {
-    let job = protect_job(job(), "/work");
+    let imports = vec![VendorImportRef {
+        home: true,
+        repository: "acme/shop".into(),
+        revisions: vec!["0123456789abcdef".into()],
+        runtime_paths: vec!["public/*".into()],
+    }];
+    let job = protect_job(job(), "/work", &imports);
     let init = job["spec"]["template"]["spec"]["initContainers"]
         .as_array()
         .unwrap();
     let build = init.iter().find(|c| c["name"] == "build").unwrap();
     let script = build["command"][2].as_str().unwrap();
-    assert!(
-        script.contains("type=tar,dest=/work/rootfs/$app.tar"),
-        "{script}"
-    );
+    assert!(script.contains("type=oci,"), "{script}");
+    assert!(script.contains("dest=/work/images/$app"), "{script}");
+    assert!(!script.contains("push=true"), "{script}");
     assert!(
         script.contains("build-arg:GENERATE_SOURCEMAP=false"),
         "{script}"
     );
     assert!(script.contains("/dev/termination-log"), "{script}");
     assert_eq!(build["terminationMessagePolicy"], "File");
+    let prepare = init.iter().find(|c| c["name"] == "prepare").unwrap();
+    let told = prepare["env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == IMPORTS_ENV)
+        .and_then(|e| e["value"].as_str())
+        .unwrap();
+    let back: Vec<VendorImportRef> = serde_json::from_str(told).unwrap();
+    assert_eq!(back, imports);
     for c in init.iter().chain(
         job["spec"]["template"]["spec"]["containers"]
             .as_array()
@@ -309,4 +327,16 @@ spec:
           ports: [{ containerPort: 8080 }]
 "#;
     assert!(findings(rendered).is_empty());
+}
+
+/// The vendor's index goes from `prepare` to `publish` as a file.
+#[test]
+fn the_vendor_index_survives_its_file() {
+    let index = tree();
+    let back: TreeIndex = serde_json::from_slice(&serde_json::to_vec(&index).unwrap()).unwrap();
+    let image = tar(&[("app/src/price.ts", b'0', VENDOR.as_bytes())]);
+    assert_eq!(
+        scan_tar(&image[..], &back).unwrap(),
+        vec![Finding::Source("app/src/price.ts".into())]
+    );
 }

@@ -127,6 +127,7 @@ mod preview; // a build tried in a namespace of its own, removed when it expires
 mod protection; // Glasshouse build protection: protected code and its masking (#1306)
 mod protection_deploy; // what a protected deploy may not turn on (#1306)
 mod protection_image; // the build Job's side of build protection (#1306)
+mod protection_push; // a checked image pushed from its OCI layout (#1306)
 mod readiness;
 mod realm; // the Keycloak realm a product's own Keycloak imports // what a build or a deploy checks before it is queued
 mod records; // the gear's own tables (ADR-0062)

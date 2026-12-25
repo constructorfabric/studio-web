@@ -179,6 +179,11 @@ pub struct BuildPayload {
     /// credentials. Empty for a build of the home repository alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub own_sources: Vec<OwnSource>,
+    /// The vendor's code imported into the build's repositories, read when
+    /// the build was queued, which build protection checks the images for
+    /// (#1306). Empty when there is none, or protection is off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vendor_imports: Vec<super::protection_image::VendorImportRef>,
 }
 
 /// One more repository of the project an own build clones (ADR-0054 §7).
@@ -1658,11 +1663,14 @@ impl BuildTask {
                     .insert(0, ("org.opencontainers.image.source".into(), source));
             }
         }
-        let manifest = super::protection_image::job_protected(with_own_sources(
-            with_clone_url(job_manifest(&labelled, git_secret), &url),
-            &p.build_id,
-            &clones,
-        ));
+        let manifest = super::protection_image::job_protected(
+            with_own_sources(
+                with_clone_url(job_manifest(&labelled, git_secret), &url),
+                &p.build_id,
+                &clones,
+            ),
+            &p.vendor_imports,
+        );
         let jobs: kube::Api<Job> = kube::Api::namespaced(client.clone(), &build_ns);
         jobs.patch(
             &job,
@@ -3725,9 +3733,10 @@ pub fn digest_of(metadata: &str) -> Option<String> {
 /// the manifest left where Studio reads it.
 pub fn publish(work: &Path, prefix: &str, registry_config: &Path) -> anyhow::Result<String> {
     let prepared: Prepared = serde_json::from_slice(&std::fs::read(work.join("build.json"))?)?;
-    // Under build protection nothing is published of an image that carries
-    // the project's source or a source map (#1306).
-    super::protection_image::check_built_images(work, &prepared.apps)?;
+    // Under build protection an image is pushed only once checked: nothing
+    // of one that carries the vendor's code or a source map reaches the
+    // registry (#1306).
+    super::protection_image::check_and_push(work, prefix, registry_config, &prepared.apps)?;
     let short: String = prepared.commit.chars().take(12).collect();
     let tag = format!("sha-{short}");
     let mut images = Vec::new();
@@ -3898,6 +3907,7 @@ mod tests {
             environment_id: None,
             build_resources: BuildResources::default(),
             own_sources: Vec::new(),
+            vendor_imports: Vec::new(),
         }
     }
 

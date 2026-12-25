@@ -9,10 +9,10 @@
 //!   (`kits/ide/theia/studio/src/node/glasshouse-answers.ts`): every line of
 //!   a code file, normalized, is known by its fingerprint, and any line of a
 //!   text that is one of them is withheld; secrets are removed first;
-//! - `protection_image`: the build Job's side -- the Job told it is
-//!   protected, its own failures masked, each built image's filesystem
-//!   checked for the source tree and source maps before anything is
-//!   published;
+//! - `protection_image` and `protection_push`: the build Job's side -- the
+//!   Job told it is protected and which vendor's code to look for, its own
+//!   failures masked, each image checked layer by layer for the vendor's
+//!   files and for source maps, and pushed only once every image passed;
 //! - `protection_deploy`: what a deploy may not turn on (a debugger,
 //!   source maps, a directory listing), read off the rendered chart;
 //! - `service::protection_service` (`service_protection.rs`): the server's side -- a build's log masked

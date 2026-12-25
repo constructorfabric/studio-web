@@ -3397,6 +3397,7 @@ dependencies = [
  "cf-gears-types-registry",
  "clap",
  "delivery-kit",
+ "flate2",
  "futures-util",
  "gts",
  "hex",

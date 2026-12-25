@@ -32,7 +32,11 @@ use uuid::Uuid;
 use crate::protection::{self, MAX_FILE, MAX_FILES, ProtectedLines};
 use crate::ttl_cache::TtlCache;
 
-use super::{BuildLog, EnvironmentService, Result};
+use super::{BuildLog, EnvironmentService, Refusal, Result};
+
+/// The code a build is refused with when build protection cannot read the
+/// vendor's code it would check the images for.
+pub(crate) const PROTECTION_UNAVAILABLE: &str = "BUILD_PROTECTION_UNAVAILABLE";
 
 const GEAR: &str = "studio-environments";
 
@@ -130,6 +134,75 @@ impl EnvironmentService {
             Audit::new(self.hub.clone()).note(ctx, event).await;
         }
         Ok(log)
+    }
+
+    /// The vendor's code imported into the build's repositories (`repo` and
+    /// an own build's `own`), as the vendor-code kit answers for the
+    /// project's workspace: what the build's images are checked for under
+    /// build protection, with the files the vendor lets ship. Empty where
+    /// protection is off or no kit answers; a refusal when the answer cannot
+    /// be had (fails closed).
+    pub(crate) async fn vendor_imports(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        repo: &crate::build::RepoRef,
+        own: &[crate::build::OwnSource],
+    ) -> Result<Vec<crate::protection_image::VendorImportRef>> {
+        if !protection::guaranteed() {
+            return Ok(Vec::new());
+        }
+        let Ok(port) = self
+            .hub
+            .get::<dyn studio_kit_ports::session::VendorCodeImports>()
+        else {
+            return Ok(Vec::new());
+        };
+        let unavailable = |why: String| {
+            Refusal::Unavailable(format!(
+                "{PROTECTION_UNAVAILABLE}: build protection cannot read the vendor's code in \
+                 this project ({why}), so the build does not start"
+            ))
+        };
+        let workspace = self
+            .store
+            .am()
+            .get_tenant(ctx, project)
+            .await
+            .map_err(|e| unavailable(format!("{e}")))?
+            .parent_id
+            .map(|p| p.0)
+            .ok_or_else(|| unavailable("the project has no workspace".into()))?;
+        let sources = self
+            .project_sources(ctx, project)
+            .await
+            .map_err(unavailable)?
+            .unwrap_or_default();
+        let home_url = sources
+            .iter()
+            .find(|s| s.full_path.eq_ignore_ascii_case(&repo.repo))
+            .map(|s| s.clone_url.clone())
+            .ok_or_else(|| unavailable(format!("{} is not one of its sources", repo.repo)))?;
+        let mut out = Vec::new();
+        let all = std::iter::once((true, repo.repo.as_str(), home_url.as_str())).chain(
+            own.iter()
+                .map(|o| (false, o.full_path.as_str(), o.clone_url.as_str())),
+        );
+        for (home, full_path, url) in all {
+            let import = port
+                .import_of(ctx, workspace, url)
+                .await
+                .map_err(|e| unavailable(format!("{e:#}")))?;
+            if !import.revisions.is_empty() {
+                out.push(crate::protection_image::VendorImportRef {
+                    home,
+                    repository: full_path.to_owned(),
+                    revisions: import.revisions.clone(),
+                    runtime_paths: import.runtime_paths.clone(),
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// Each of the project's sources with its checkout on this server and
