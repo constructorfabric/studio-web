@@ -20,6 +20,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::{RemoveError, Remover, STRUCTURE_PRIVILEGE};
+use crate::organizations::creation::Creation;
 use crate::organizations::sdk::{
     ORGANIZATION_TENANT_TYPE, PROJECT_TENANT_TYPE, WORKSPACE_TENANT_TYPE,
 };
@@ -56,6 +57,11 @@ fn tenant(id: Uuid, parent: Option<Uuid>, tenant_type: &str) -> Tenant {
 struct Tree {
     tenants: Mutex<HashMap<Uuid, (Option<Uuid>, &'static str)>>,
     deleted: Mutex<Vec<Uuid>>,
+    /// Each tenant created: who asked (their subject type) and its parent.
+    created: Mutex<Vec<(Option<String>, Option<Uuid>)>>,
+    /// Refuse a person's `create_tenant` under the root, as the root-home
+    /// rule of the PDP does (#1331).
+    root_for_services_only: bool,
 }
 
 impl Tree {
@@ -73,6 +79,8 @@ impl Tree {
         Arc::new(Self {
             tenants: Mutex::new(tenants),
             deleted: Mutex::new(Vec::new()),
+            created: Mutex::new(Vec::new()),
+            root_for_services_only: true,
         })
     }
 
@@ -93,10 +101,24 @@ fn missing() -> CanonicalError {
 impl AccountManagementClient for Tree {
     async fn create_tenant(
         &self,
-        _: &SecurityContext,
-        _: CreateTenantRequest,
+        ctx: &SecurityContext,
+        req: CreateTenantRequest,
     ) -> Result<Tenant, CanonicalError> {
-        unimplemented!()
+        let asker = ctx.subject_type().map(str::to_owned);
+        if self.root_for_services_only && asker.as_deref() != Some("service") {
+            return Err(
+                crate::organizations::rest::OrganizationError::permission_denied()
+                    .with_reason("ROOT_NOT_REACHED")
+                    .create(),
+            );
+        }
+        let parent = req.parent_id;
+        self.created.lock().unwrap().push((asker, Some(parent)));
+        self.tenants
+            .lock()
+            .unwrap()
+            .insert(req.child_id, (Some(parent), ORGANIZATION_TENANT_TYPE));
+        Ok(tenant(req.child_id, Some(parent), ORGANIZATION_TENANT_TYPE))
     }
     async fn get_tenant(&self, _: &SecurityContext, id: Uuid) -> Result<Tenant, CanonicalError> {
         let tenants = self.tenants.lock().unwrap();
@@ -680,7 +702,10 @@ async fn a_creation_is_resumed_by_its_creator_alone_and_only_on_an_organization(
         (&ctx(), WS),
         (&ctx(), Uuid::from_u128(0xdead)),
     ] {
-        let Err((step, _, named)) = organizations.create(caller, "Acme", Some(tenant)).await else {
+        let Err((step, _, named)) = organizations
+            .create(caller, "Acme", Some(tenant), Creation::Open)
+            .await
+        else {
             panic!("a resume of {tenant} was let through");
         };
         assert_eq!((step, named), (Step::Resume, None), "{tenant}");
@@ -688,9 +713,112 @@ async fn a_creation_is_resumed_by_its_creator_alone_and_only_on_an_organization(
     assert!(recorder.finished.lock().unwrap().is_empty());
 
     let finished = organizations
-        .create(&ctx(), "Acme", Some(ORG))
+        .create(&ctx(), "Acme", Some(ORG), Creation::Open)
         .await
         .expect("the creator finishes it");
     assert_eq!(finished.id, ORG);
     assert_eq!(*recorder.finished.lock().unwrap(), vec![ORG]);
+}
+
+/// studio-user as a creation finds it: the membership's subject, and the
+/// context the owner grant was written with.
+#[derive(Default)]
+struct Recorded(Mutex<Vec<(String, Option<String>, Uuid)>>);
+
+#[async_trait]
+impl crate::user_profile::AssignmentRecorder for Recorded {
+    async fn record_assignment(
+        &self,
+        _: &SecurityContext,
+        _: &str,
+        _: Uuid,
+        _: &str,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> anyhow::Result<()> {
+        unimplemented!()
+    }
+    async fn record_creation(
+        &self,
+        ctx: &SecurityContext,
+        subject: &str,
+        org: Uuid,
+    ) -> anyhow::Result<()> {
+        self.0.lock().unwrap().push((
+            subject.to_owned(),
+            ctx.subject_type().map(str::to_owned),
+            org,
+        ));
+        Ok(())
+    }
+}
+
+/// #1331: in `open` mode a person whose home is the platform root, which the
+/// PDP lets only a platform administrator and a service reach, creates an
+/// organization they own: the gear decides, the tenant and the owner grant
+/// are written as Studio, the caller is the owner. Anywhere creation is not
+/// `open`, and for a caller who is not a person, it is refused with nothing
+/// written.
+#[tokio::test]
+async fn in_open_mode_a_person_creates_an_organization_they_own() {
+    use crate::organizations::service::Step;
+    let root = Uuid::nil();
+    let tree = Tree::new(false);
+    let recorder = Arc::new(Recorded::default());
+    let organizations = OrganizationService::new(
+        tree.clone(),
+        recorder.clone(),
+        Arc::<Evictions>::default(),
+        Arc::new(Authority {
+            administers: Vec::new(),
+            owns: false,
+        }),
+        None,
+        None,
+        root,
+    );
+    let person = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(0xF1))
+        .subject_type("user")
+        .subject_tenant_id(root)
+        .build()
+        .expect("security context");
+
+    let made = organizations
+        .create(&person, " Acme ", None, Creation::Open)
+        .await
+        .expect("an open installation lets a person create one");
+    assert_eq!(made.name, "Acme");
+    assert_eq!(
+        *tree.created.lock().unwrap(),
+        vec![(Some("service".to_owned()), Some(root))]
+    );
+    assert_eq!(
+        *recorder.0.lock().unwrap(),
+        vec![(
+            person.subject_id().to_string(),
+            Some("service".to_owned()),
+            made.id
+        )]
+    );
+
+    let service = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(0xF2))
+        .subject_type("service")
+        .subject_tenant_id(root)
+        .build()
+        .expect("security context");
+    for (caller, creation) in [
+        (&person, Creation::Request),
+        (&person, Creation::Off),
+        (&service, Creation::Open),
+    ] {
+        let Err((step, _, named)) = organizations.create(caller, "Acme", None, creation).await
+        else {
+            panic!("{creation:?} let a creation through");
+        };
+        assert_eq!((step, named), (Step::Refused, None), "{creation:?}");
+    }
+    assert_eq!(tree.created.lock().unwrap().len(), 1);
+    assert_eq!(recorder.0.lock().unwrap().len(), 1);
 }

@@ -1011,7 +1011,7 @@ async fn create_organization(
         })?),
     };
 
-    match service.create(&ctx, &req.name, resume).await {
+    match service.create(&ctx, &req.name, resume, creation.mode).await {
         Ok(org) => Ok((
             StatusCode::CREATED,
             Json(OrganizationDto {
@@ -1020,9 +1020,16 @@ async fn create_organization(
             }),
         )),
         // A rejected name is the caller's problem and nothing was created.
-        Err((Step::Tenant, error, None)) => Err(OrganizationError::invalid_argument()
+        Err((Step::Name, error, _)) => Err(OrganizationError::invalid_argument()
             .with_constraint(format!("{error:#}"))
             .create()),
+        // The caller may not (#1331): nothing was created.
+        Err((Step::Refused, error, _)) => {
+            tracing::info!(error = %format!("{error:#}"), "studio-organizations: an organization creation was refused");
+            Err(OrganizationError::permission_denied()
+                .with_reason("ORGANIZATION_CREATION_REFUSED")
+                .create())
+        }
         // Not a creation of the caller's to finish: nothing was written.
         Err((Step::Resume, error, _)) => {
             tracing::info!(error = %format!("{error:#}"), "studio-organizations: a creation resume was refused");
@@ -1037,7 +1044,7 @@ async fn create_organization(
             "the organization was created as {id} but {} could not be written: {error:#}. \
              Repeat this request with organization_id={id} to finish it.",
             match step {
-                Step::Tenant | Step::Resume => "its record",
+                Step::Name | Step::Refused | Step::Tenant | Step::Resume => "its record",
                 Step::Membership => "your membership of it and your owner grant on it",
             }
         ))
@@ -2714,8 +2721,11 @@ pub fn register_routes(
         .operation_id("studio_organizations.create_organization")
         .summary("Create an organization and own it")
         .description(
-            "Anyone who can sign in may create an organization and becomes its owner \
-             (ADR-0018 §2). Creating one writes three things — the tenant, the caller's owner \
+            "Where `organization_creation` is `open`, anyone who can sign in may create an \
+             organization and becomes its owner (ADR-0018 §2); otherwise, or for a caller who \
+             is not a signed-in person, 403 `SELF_SERVICE_DISABLED` or \
+             `ORGANIZATION_CREATION_REFUSED` (#1331). The gear decides, then writes the tenant \
+             and the owner grant as Studio. Creating one writes three things — the tenant, the caller's owner \
              membership, and the owner grant the authorization policy reads — and there is no \
              transaction across the two systems that hold them. If a later write fails the \
              response names the organization it created; repeating the request with that \

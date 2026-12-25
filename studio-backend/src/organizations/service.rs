@@ -33,6 +33,7 @@ use std::sync::Arc;
 use account_management_sdk::{AccountManagementClient, CreateTenantRequest};
 use anyhow::{Result, anyhow};
 use gts::GtsTypeId;
+use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -65,6 +66,13 @@ pub struct Organization {
 /// How far a failed attempt got, so the error can say what to repeat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
+    /// The submitted name is no name. Nothing was written.
+    Name,
+    /// The caller may not create an organization of their own: the
+    /// installation's creation is not `open`, the caller is not a signed-in
+    /// person, or account-management refused the tenant (#1331). Nothing
+    /// was written.
+    Refused,
     Tenant,
     /// The membership and the owner grant: one call into studio-user.
     Membership,
@@ -72,6 +80,40 @@ pub enum Step {
     /// organization they reach, or no creation of theirs is left unfinished
     /// there. Nothing was written.
     Resume,
+}
+
+/// May the caller create an organization of their own (#1331)? The
+/// installation's creation is `open`, and the caller is a signed-in person:
+/// not a service, and not the nil subject.
+pub(crate) fn may_create_own(
+    ctx: &SecurityContext,
+    creation: super::creation::Creation,
+) -> Result<()> {
+    if creation != super::creation::Creation::Open {
+        return Err(anyhow!(
+            "this installation does not let people create organizations (organization_creation \
+             is {})",
+            creation.as_str()
+        ));
+    }
+    if ctx.subject_id().is_nil() || ctx.subject_type() == Some("service") {
+        return Err(anyhow!(
+            "only a signed-in person creates an organization of their own"
+        ));
+    }
+    Ok(())
+}
+
+/// Studio's own context in `tenant`, for the writes the gear decided the
+/// caller may have made (#1331).
+fn as_studio(tenant: Uuid) -> Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(super::logo::SERVICE_SUBJECT_ID)
+        .subject_type("service")
+        .subject_tenant_id(tenant)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow!("cannot build Studio's context: {e}"))
 }
 
 /// Trim a submitted name and refuse the ones that are not names.
@@ -930,13 +972,22 @@ impl OrganizationService {
     /// `resume` carries the id from a previous attempt's error. With it, the
     /// creation the caller started there is finished ([`Self::resume`]);
     /// without it, a fresh organization is created.
+    ///
+    /// The gear decides who may (#1331): `creation` is `open` and the caller
+    /// is a signed-in person. The tenant is then created under the platform
+    /// root, and the owner grant written, as Studio: the root counts only
+    /// for a platform administrator and a service in the PDP, so the
+    /// caller's own context is refused there. The caller stays the owner (the
+    /// membership names their subject) and the actor of what they asked.
     pub async fn create(
         &self,
         ctx: &SecurityContext,
         name: &str,
         resume: Option<Uuid>,
+        creation: super::creation::Creation,
     ) -> Result<Organization, (Step, anyhow::Error, Option<Uuid>)> {
-        let name = clean_name(name).map_err(|e| (Step::Tenant, e, None))?;
+        may_create_own(ctx, creation).map_err(|e| (Step::Refused, e, None))?;
+        let name = clean_name(name).map_err(|e| (Step::Name, e, None))?;
         let subject = ctx.subject_id().to_string();
 
         if let Some(id) = resume {
@@ -950,20 +1001,32 @@ impl OrganizationService {
                 name.clone(),
                 GtsTypeId::new(ORGANIZATION_TENANT_TYPE),
             );
-            self.am.create_tenant(ctx, request).await.map_err(|e| {
-                (
-                    Step::Tenant,
-                    anyhow!("cannot create organization: {e}"),
-                    None,
-                )
-            })?;
+            let studio = as_studio(self.platform_root).map_err(|e| (Step::Tenant, e, None))?;
+            self.am
+                .create_tenant(&studio, request)
+                .await
+                .map_err(|e| match e {
+                    CanonicalError::PermissionDenied { .. } => (
+                        Step::Refused,
+                        anyhow!("cannot create organization: {e}"),
+                        None,
+                    ),
+                    e => (
+                        Step::Tenant,
+                        anyhow!("cannot create organization: {e}"),
+                        None,
+                    ),
+                })?;
             Organization { id, name }
         };
 
         // The membership, and the owner grant the PDP reads, in one call:
-        // studio-user writes both, the membership first (ADR-0040 §2).
+        // studio-user writes both, the membership first (ADR-0040 §2). The
+        // grant is written as Studio in the organization: the caller is
+        // named by `subject`.
+        let studio = as_studio(org.id).map_err(|e| (Step::Membership, e, Some(org.id)))?;
         self.memberships
-            .record_creation(ctx, &subject, org.id)
+            .record_creation(&studio, &subject, org.id)
             .await
             .map_err(|e| (Step::Membership, e, Some(org.id)))?;
 
@@ -992,7 +1055,10 @@ impl OrganizationService {
         if tenant.tenant_type.as_deref() != Some(ORGANIZATION_TENANT_TYPE) {
             return Err(refused(format!("{id} is not an organization")));
         }
-        match self.memberships.resume_creation(ctx, subject, id).await {
+        // The caller reaches it (read above as them); the grant left is
+        // written as Studio, as a creation writes it.
+        let studio = as_studio(id).map_err(|e| (Step::Membership, e, Some(id)))?;
+        match self.memberships.resume_creation(&studio, subject, id).await {
             Ok(true) => {}
             Ok(false) => {
                 return Err(refused(format!(
