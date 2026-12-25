@@ -198,3 +198,10 @@ pub const IDE_BOUNDARY: &str = "ide-boundary";
 /// refused, and a deploy that would turn on a debugger, a source map or a
 /// directory listing is refused. Where it is not said, builds run as before.
 pub const BUILD_PROTECTION: &str = "build-protection";
+
+/// The word an edition's file says, in `guarantees`, when files leave an IDE
+/// session only as a reviewer approved (#1305): the core's IDE proxy refuses
+/// the IDE's own download paths and records its upload paths in the audit
+/// ([`crate::ide::IdeTransferPaths`]), and the IDE kit serves a download
+/// only once, after an organization's reviewer approved it.
+pub const TRANSFERS_REVIEWED: &str = "transfers-reviewed";

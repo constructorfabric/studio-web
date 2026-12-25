@@ -81,6 +81,133 @@ pub fn tools() -> Vec<Tool> {
             experimental: true,
             run: Run::Custom(ide_agent_wait),
         },
+        Tool {
+            name: "ide_download_request",
+            description: "Ask to download one file out of your live IDE session on the project \
+                (#1305). Studio reads and checks it (no directory, no archive, within the \
+                organization's limits, see `ide_transfer_limits`; not while a request of yours \
+                for the same content is pending) and files a request an organization's reviewer \
+                approves or declines; content you downloaded before needs a new approval, and \
+                the reviewer sees how many times. Once approved, you fetch it once, while the \
+                approval holds, from the project's IDE page in Studio; the file never comes \
+                back through this tool.",
+            input_schema: || {
+                object(
+                    json!({
+                        "project_id": project_id(),
+                        "path": { "type": "string",
+                            "description": "The file, relative to the workspace's root." },
+                        "reason": { "type": "string", "maxLength": 2000,
+                            "description": "Why, for the reviewer." },
+                    }),
+                    &["project_id", "path"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-theia/v1/transfers/downloads",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "ide_downloads",
+            description: "Download requests out of the organization's IDE sessions: every one \
+                for a reviewer (`transfer.review`), your own otherwise. `state`: `pending`, \
+                `approved`, `declined` or `served`.",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string",
+                            "description": "The organization; yours when absent." },
+                        "state": { "type": "string",
+                            "enum": ["pending", "approved", "declined", "served"] },
+                    }),
+                    &[],
+                )
+            },
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-theia/v1/transfers/downloads"),
+        },
+        Tool {
+            name: "ide_download_decide",
+            description: "Approve or decline a pending download out of an IDE session, as the \
+                organization's reviewer (`transfer.review`); never your own. A decline says why \
+                (`note`). `ide_downloads` shows `already_downloaded` (how many times the person \
+                had the same content); a text file's beginning (`preview` `kept`) is read in \
+                the portal's Inbox only, never through MCP.",
+            input_schema: || {
+                object(
+                    json!({
+                        "download_id": { "type": "string" },
+                        "action": { "type": "string", "enum": ["approve", "decline"] },
+                        "note": { "type": "string", "maxLength": 2000 },
+                        "organization_id": { "type": "string",
+                            "description": "The organization; yours when absent." },
+                    }),
+                    &["download_id", "action"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-theia/v1/transfers/downloads/{download_id}/decision",
+                query: &["organization_id"],
+            },
+        },
+        Tool {
+            name: "ide_transfer_limits",
+            description: "The limits of downloads out of the organization's IDE sessions: the \
+                installation's (the ceiling), what the organization's administrators tightened, \
+                and what applies (the largest file, requests and bytes a person in 24 hours, how \
+                many hours an approval holds, how many days requests are kept).",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string",
+                            "description": "The organization; yours when absent." },
+                    }),
+                    &[],
+                )
+            },
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-theia/v1/transfer-limits"),
+        },
+        Tool {
+            name: "ide_transfer_limits_set",
+            description: "Tighten the limits of downloads out of the organization's IDE \
+                sessions, as its administrator (`access.manage`). Each value at most the \
+                installation's; one left out keeps it. A null `narrowing` drops the tightening.",
+            input_schema: || {
+                let value = json!({ "type": "integer", "minimum": 0 });
+                object(
+                    json!({
+                        "organization_id": { "type": "string",
+                            "description": "The organization; yours when absent." },
+                        "narrowing": {
+                            "type": ["object", "null"],
+                            "properties": {
+                                "max_file_bytes": value,
+                                "daily_count": value,
+                                "daily_bytes": value,
+                                "approval_hours": value,
+                                "keep_days": value,
+                            },
+                            "additionalProperties": false,
+                        },
+                    }),
+                    &["narrowing"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-theia/v1/transfer-limits",
+                query: &[],
+            },
+        },
     ]
 }
 

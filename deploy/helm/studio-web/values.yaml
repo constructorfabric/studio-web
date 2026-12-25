@@ -708,6 +708,16 @@ backend:
     #                   name, enforced by delivery (left out: any; #1303)
     # No value may hold a `'`.
     boundary: {}
+    # The ceiling of reviewed downloads out of a session (#1305,
+    # docs/glasshouse/file-transfers.md), where the edition guarantees
+    # `transfers-reviewed`. An organization may only tighten each value
+    # (PUT /studio-theia/v1/transfer-limits). Each a whole number.
+    transfers:
+      maxFileBytes: 20971520     # the largest file one download carries
+      dailyCount: 20             # requests one person may make in 24 hours
+      dailyBytes: 52428800       # bytes one person may ask for in 24 hours
+      approvalHours: 24          # how long an approval may be fetched
+      keepDays: 30               # how long a request is kept
 
 # The one frontend (studio-frontend/: the FrontX shell and its kits, ADR-0069),
 # served at the root of `global.hostname` and of every `global.customDomains`

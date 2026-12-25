@@ -1,0 +1,28 @@
+# This micro-frontend's passport: everything a tool that assembles a product
+# from FrontX packages (Gearbox, Constructor Studio) needs to know about it, in
+# one file. It restates what package.json and mfe.json say, and those tools
+# check that they agree, so keep them in step when either changes.
+#
+# The IDE kit's reviewed downloads (#1305): the "Downloads to review" block in
+# the Inbox, above its list (the shell's `organization.inbox.content` slot),
+# where a reviewer reads a pending download's path, size, hash, reason, how
+# many times its person already had it and, for a text file, its beginning,
+# and approves or declines it. It has no screen of its own.
+gdl_version = "1.5"
+
+mfe(
+    name = "@constructor-studio/ide-transfers-mfe",
+    version = "0.1.0-alpha.0",
+
+    # The backend gears its block calls, by gear id.
+    requires = ["studio-theia"],
+
+    screens = [],
+    mounts = [],
+
+    frontx = "0.2.0-alpha.15",
+
+    roles = [],
+
+    preview = [],
+)

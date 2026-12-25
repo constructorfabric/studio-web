@@ -33,6 +33,21 @@ pub struct StudioTheiaConfig {
     /// Request timeout (seconds) for a single control call.
     #[serde(default = "default_request_timeout_secs")]
     pub request_timeout_secs: u64,
+
+    /// The installation's ceiling of reviewed downloads out of a session
+    /// (#1305); an organization may only tighten it.
+    #[serde(default)]
+    pub transfers: crate::transfer_limits::TransferLimits,
+
+    /// The OAuth clients whose tokens may read a pending download's text
+    /// (#1305): the portal's only. Tokens of the MCP client (`studio-mcp`),
+    /// the desktop app and services are refused.
+    #[serde(default = "default_transfer_preview_clients")]
+    pub transfer_preview_clients: Vec<String>,
+}
+
+fn default_transfer_preview_clients() -> Vec<String> {
+    vec!["studio-portal".to_owned()]
 }
 
 impl Default for StudioTheiaConfig {
@@ -43,6 +58,8 @@ impl Default for StudioTheiaConfig {
             s2s_token_env: default_s2s_token_env(),
             control_port: default_control_port(),
             request_timeout_secs: default_request_timeout_secs(),
+            transfers: crate::transfer_limits::TransferLimits::default(),
+            transfer_preview_clients: default_transfer_preview_clients(),
         }
     }
 }

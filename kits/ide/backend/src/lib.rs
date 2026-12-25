@@ -69,6 +69,15 @@ pub mod sdk;
 pub mod service;
 #[cfg(feature = "theia-bridge")]
 pub mod sink;
+/// The limits of reviewed downloads: the installation's, an organization's.
+#[cfg(feature = "theia-bridge")]
+pub mod transfer_limits;
+/// What a reviewer may read of a pending download.
+#[cfg(feature = "theia-bridge")]
+pub mod transfer_previews;
+/// Reviewed downloads out of an IDE session (#1305).
+#[cfg(feature = "theia-bridge")]
+pub mod transfers;
 
 // The coding agent in a project's IDE session, for an agent outside Studio
 // (ADR-0082). Only where the bridge is linked: there is no agent to reach

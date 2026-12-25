@@ -65,6 +65,7 @@ export const CAPABILITIES = [
   'desktop',
   'frame_channel',
   'agent',
+  'transfers',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];

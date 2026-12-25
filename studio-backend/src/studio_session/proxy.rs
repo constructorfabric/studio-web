@@ -184,6 +184,30 @@ async fn proxy(
         }
         person = Some(who);
     }
+    // Where transfers are reviewed (#1305), the IDE's own download paths are
+    // refused here and its upload paths recorded: outside the session, where
+    // its user cannot undo it.
+    let mut upload = None;
+    if super::transfers::reviewed() {
+        let declared = req
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok());
+        let audit = crate::audit::Audit::new(std::sync::Arc::clone(&sessions.hub));
+        let method = req.method().clone();
+        let (parts, body) = req.into_parts();
+        let body =
+            match super::transfers::hold(&audit, &session, &method, &rest, declared, body).await {
+                super::transfers::Verdict::Pass(body) => body,
+                super::transfers::Verdict::Refused(answer) => return answer,
+                super::transfers::Verdict::Upload(held, body) => {
+                    upload = Some(held);
+                    body
+                }
+            };
+        req = Request::from_parts(parts, body);
+    }
     // A browser is on this session: the reaper does not stop it as idle.
     let presence = std::sync::Arc::clone(svc.presence());
     presence.touch(id, super::service::now_secs());
@@ -249,7 +273,14 @@ async fn proxy(
     }
     let forwarded = Request::from_parts(parts, body);
 
-    let mut upstream_resp = match upstream_client().request(forwarded).await {
+    let answered = upstream_client().request(forwarded).await;
+    if let Some(upload) = upload {
+        let status = answered
+            .as_ref()
+            .map_or(StatusCode::BAD_GATEWAY, hyper::Response::status);
+        upload.close(status).await;
+    }
+    let mut upstream_resp = match answered {
         Ok(r) => r.map(Body::new),
         Err(_e) => {
             // Do not log the URI: the first IDE navigation carries the

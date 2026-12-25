@@ -1988,8 +1988,9 @@ impl SessionService {
     /// check the REST API does is impossible here — the per-session gate token
     /// (256-bit, handed only to the owner by the create call, enforced by the
     /// session container's own entry gate) is the capability instead. This
-    /// returns the session to proxy to; a shared one also asks for a person
-    /// ticket (`persons.rs`).
+    /// returns the session to proxy to, as the runtime last listed it: its
+    /// address, what the proxy holds a transfer to (#1305), and a shared one
+    /// also asks for a person ticket (`persons.rs`).
     pub async fn proxy_session(&self, id: Uuid) -> Option<Session> {
         self.snapshot().await.get(&id).cloned()
     }

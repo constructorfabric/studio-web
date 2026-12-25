@@ -1237,6 +1237,11 @@ request	POST /studio-theia/v1/agent-tool-calls	calls.tool	String	required
 request	POST /studio-theia/v1/agent-tool-calls	workspace_id	Uuid	required
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	required
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	params	Value	optional
+request	POST /studio-theia/v1/transfers/downloads	path	String	required
+request	POST /studio-theia/v1/transfers/downloads	project_id	Uuid	required
+request	POST /studio-theia/v1/transfers/downloads	reason	String	optional
+request	POST /studio-theia/v1/transfers/downloads/{}/decision	action	String	required
+request	POST /studio-theia/v1/transfers/downloads/{}/decision	note	String	optional
 request	POST /studio-theia/v1/workspaces/{}/documents/open	content	String	optional
 request	POST /studio-theia/v1/workspaces/{}/documents/open	document_id	String	required
 request	POST /studio-theia/v1/workspaces/{}/documents/open	title	String	optional
@@ -1698,6 +1703,13 @@ request	PUT /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
 request	PUT /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
 request	PUT /studio-theia/v1/boundary-policy	narrowing.tools	Vec<String>	optional
 request	PUT /studio-theia/v1/boundary-policy	organization_id	Uuid	optional
+request	PUT /studio-theia/v1/transfer-limits	narrowing	{}	optional
+request	PUT /studio-theia/v1/transfer-limits	narrowing.approval_hours	u64	optional
+request	PUT /studio-theia/v1/transfer-limits	narrowing.daily_bytes	u64	optional
+request	PUT /studio-theia/v1/transfer-limits	narrowing.daily_count	u64	optional
+request	PUT /studio-theia/v1/transfer-limits	narrowing.keep_days	u64	optional
+request	PUT /studio-theia/v1/transfer-limits	narrowing.max_file_bytes	u64	optional
+request	PUT /studio-theia/v1/transfer-limits	organization_id	Uuid	optional
 request	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	required
 request	PUT /studio-usage/v1/budgets	budgets.monthly	f64	required
 request	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -7694,6 +7706,55 @@ response	GET /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
 response	GET /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
 response	GET /studio-theia/v1/boundary-policy	narrowing.tools	Vec<String>	optional
 response	GET /studio-theia/v1/boundary-policy	organization_id	Uuid	always
+response	GET /studio-theia/v1/inbox/downloads-awaiting-review	items	Vec<{}>	always
+response	GET /studio-theia/v1/inbox/downloads-awaiting-review	items.detail	String	always
+response	GET /studio-theia/v1/inbox/downloads-awaiting-review	items.id	String	always
+response	GET /studio-theia/v1/inbox/downloads-awaiting-review	items.overdue	bool	always
+response	GET /studio-theia/v1/inbox/downloads-awaiting-review	items.project_id	String	always
+response	GET /studio-theia/v1/inbox/downloads-awaiting-review	items.title	String	always
+response	GET /studio-theia/v1/inbox/downloads-awaiting-review	total	u32	always
+response	GET /studio-theia/v1/transfer-limits	ceiling	{}	always
+response	GET /studio-theia/v1/transfer-limits	ceiling.approval_hours	u64	optional
+response	GET /studio-theia/v1/transfer-limits	ceiling.daily_bytes	u64	optional
+response	GET /studio-theia/v1/transfer-limits	ceiling.daily_count	u64	optional
+response	GET /studio-theia/v1/transfer-limits	ceiling.keep_days	u64	optional
+response	GET /studio-theia/v1/transfer-limits	ceiling.max_file_bytes	u64	optional
+response	GET /studio-theia/v1/transfer-limits	effective	{}	always
+response	GET /studio-theia/v1/transfer-limits	effective.approval_hours	u64	optional
+response	GET /studio-theia/v1/transfer-limits	effective.daily_bytes	u64	optional
+response	GET /studio-theia/v1/transfer-limits	effective.daily_count	u64	optional
+response	GET /studio-theia/v1/transfer-limits	effective.keep_days	u64	optional
+response	GET /studio-theia/v1/transfer-limits	effective.max_file_bytes	u64	optional
+response	GET /studio-theia/v1/transfer-limits	narrowing	{}	optional
+response	GET /studio-theia/v1/transfer-limits	narrowing.approval_hours	u64	optional
+response	GET /studio-theia/v1/transfer-limits	narrowing.daily_bytes	u64	optional
+response	GET /studio-theia/v1/transfer-limits	narrowing.daily_count	u64	optional
+response	GET /studio-theia/v1/transfer-limits	narrowing.keep_days	u64	optional
+response	GET /studio-theia/v1/transfer-limits	narrowing.max_file_bytes	u64	optional
+response	GET /studio-theia/v1/transfer-limits	organization_id	Uuid	always
+response	GET /studio-theia/v1/transfers/downloads	items	Vec<{}>	always
+response	GET /studio-theia/v1/transfers/downloads	items.already_downloaded	u32	always
+response	GET /studio-theia/v1/transfers/downloads	items.bytes	u64	always
+response	GET /studio-theia/v1/transfers/downloads	items.decided_at	String	optional
+response	GET /studio-theia/v1/transfers/downloads	items.decided_by	Uuid	optional
+response	GET /studio-theia/v1/transfers/downloads	items.expires_at	String	optional
+response	GET /studio-theia/v1/transfers/downloads	items.id	Uuid	always
+response	GET /studio-theia/v1/transfers/downloads	items.note	String	optional
+response	GET /studio-theia/v1/transfers/downloads	items.organization_id	Uuid	always
+response	GET /studio-theia/v1/transfers/downloads	items.path	String	always
+response	GET /studio-theia/v1/transfers/downloads	items.preview	String	always
+response	GET /studio-theia/v1/transfers/downloads	items.project_id	Uuid	always
+response	GET /studio-theia/v1/transfers/downloads	items.reason	String	optional
+response	GET /studio-theia/v1/transfers/downloads	items.requested_at	String	optional
+response	GET /studio-theia/v1/transfers/downloads	items.requested_by	Uuid	always
+response	GET /studio-theia/v1/transfers/downloads	items.served_at	String	optional
+response	GET /studio-theia/v1/transfers/downloads	items.sha256	String	always
+response	GET /studio-theia/v1/transfers/downloads	items.state	String	always
+response	GET /studio-theia/v1/transfers/downloads/{}/preview	bytes	u64	always
+response	GET /studio-theia/v1/transfers/downloads/{}/preview	download_id	Uuid	always
+response	GET /studio-theia/v1/transfers/downloads/{}/preview	path	String	always
+response	GET /studio-theia/v1/transfers/downloads/{}/preview	text	String	always
+response	GET /studio-theia/v1/transfers/downloads/{}/preview	truncated	bool	always
 response	GET /studio-usage/v1/budget-status	currency	String	always
 response	GET /studio-usage/v1/budget-status	from	String	always
 response	GET /studio-usage/v1/budget-status	include_personal	bool	always
@@ -11213,6 +11274,40 @@ response	POST /studio-theia/v1/agent-runs	withheld	u32	optional
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command_id	Uuid	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	desktop_session_id	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads	already_downloaded	u32	always
+response	POST /studio-theia/v1/transfers/downloads	bytes	u64	always
+response	POST /studio-theia/v1/transfers/downloads	decided_at	String	optional
+response	POST /studio-theia/v1/transfers/downloads	decided_by	Uuid	optional
+response	POST /studio-theia/v1/transfers/downloads	expires_at	String	optional
+response	POST /studio-theia/v1/transfers/downloads	id	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads	note	String	optional
+response	POST /studio-theia/v1/transfers/downloads	organization_id	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads	path	String	always
+response	POST /studio-theia/v1/transfers/downloads	preview	String	always
+response	POST /studio-theia/v1/transfers/downloads	project_id	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads	reason	String	optional
+response	POST /studio-theia/v1/transfers/downloads	requested_at	String	optional
+response	POST /studio-theia/v1/transfers/downloads	requested_by	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads	served_at	String	optional
+response	POST /studio-theia/v1/transfers/downloads	sha256	String	always
+response	POST /studio-theia/v1/transfers/downloads	state	String	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	already_downloaded	u32	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	bytes	u64	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	decided_at	String	optional
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	decided_by	Uuid	optional
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	expires_at	String	optional
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	id	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	note	String	optional
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	organization_id	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	path	String	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	preview	String	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	project_id	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	reason	String	optional
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	requested_at	String	optional
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	requested_by	Uuid	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	served_at	String	optional
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	sha256	String	always
+response	POST /studio-theia/v1/transfers/downloads/{}/decision	state	String	always
 response	POST /studio-theia/v1/workspaces/{}/documents/open	opened	bool	always
 response	POST /studio-user/v1/grants/backfill	failed	u32	always
 response	POST /studio-user/v1/grants/backfill	organizations	u32	always
@@ -12641,6 +12736,25 @@ response	PUT /studio-theia/v1/boundary-policy	narrowing.terminal	bool	optional
 response	PUT /studio-theia/v1/boundary-policy	narrowing.text_files	Vec<String>	optional
 response	PUT /studio-theia/v1/boundary-policy	narrowing.tools	Vec<String>	optional
 response	PUT /studio-theia/v1/boundary-policy	organization_id	Uuid	always
+response	PUT /studio-theia/v1/transfer-limits	ceiling	{}	always
+response	PUT /studio-theia/v1/transfer-limits	ceiling.approval_hours	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	ceiling.daily_bytes	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	ceiling.daily_count	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	ceiling.keep_days	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	ceiling.max_file_bytes	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	effective	{}	always
+response	PUT /studio-theia/v1/transfer-limits	effective.approval_hours	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	effective.daily_bytes	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	effective.daily_count	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	effective.keep_days	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	effective.max_file_bytes	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	narrowing	{}	optional
+response	PUT /studio-theia/v1/transfer-limits	narrowing.approval_hours	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	narrowing.daily_bytes	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	narrowing.daily_count	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	narrowing.keep_days	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	narrowing.max_file_bytes	u64	optional
+response	PUT /studio-theia/v1/transfer-limits	organization_id	Uuid	always
 response	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	always
 response	PUT /studio-usage/v1/budgets	budgets.monthly	f64	always
 response	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -13277,6 +13391,11 @@ route	GET /studio-tasks/v1/runs/{}
 route	GET /studio-tasks/v1/task-types
 route	GET /studio-theia/v1/agent-runs/{}
 route	GET /studio-theia/v1/boundary-policy
+route	GET /studio-theia/v1/inbox/downloads-awaiting-review
+route	GET /studio-theia/v1/transfer-limits
+route	GET /studio-theia/v1/transfers/downloads
+route	GET /studio-theia/v1/transfers/downloads/{}/content
+route	GET /studio-theia/v1/transfers/downloads/{}/preview
 route	GET /studio-theia/v1/workspaces/{}/operations
 route	GET /studio-theia/v1/workspaces/{}/repositories
 route	GET /studio-theia/v1/workspaces/{}/session
@@ -13525,6 +13644,8 @@ route	POST /studio-theia/v1/agent-runs
 route	POST /studio-theia/v1/agent-tool-calls
 route	POST /studio-theia/v1/desktop-sessions/{}/commands
 route	POST /studio-theia/v1/desktop-sessions/{}/events
+route	POST /studio-theia/v1/transfers/downloads
+route	POST /studio-theia/v1/transfers/downloads/{}/decision
 route	POST /studio-theia/v1/workspaces/{}/documents/open
 route	POST /studio-theia/v1/workspaces/{}/open
 route	POST /studio-theia/v1/workspaces/{}/operations
@@ -13621,6 +13742,7 @@ route	PUT /studio-spec-graph/v1/profile
 route	PUT /studio-spec-graph/v1/project
 route	PUT /studio-spec-graph/v1/rules
 route	PUT /studio-theia/v1/boundary-policy
+route	PUT /studio-theia/v1/transfer-limits
 route	PUT /studio-usage/v1/budgets
 route	PUT /studio-usage/v1/prices
 route	PUT /studio-user/v1/capacity/allocations
