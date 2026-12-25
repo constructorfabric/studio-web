@@ -995,7 +995,7 @@ is tried again only when its registration changes.
 | `project.frame` | `…shell.slots.project_frame.v1` | every section of the project frame, drawing nothing; not in an archived project (the Git kit's first import and sync of the sources) |
 | `project.files.content` | `…shell.slots.project_files_content.v1` | above the Git kit's Artifacts list (the Specs kit's Upload documents, which shares the project's own documents with the list through `useShareProjectDocuments`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
-| `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox, above its list (Vendor code's "Invitations from vendors") |
+| `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox, above its list (Vendor code's "Invitations from vendors", the IDE kit's "Downloads to review") |
 | `organization.workspaces.content` | `…shell.slots.organization_workspaces_content.v1` | Organization › Workspaces, above the list, drawn with no workspace too (Vendor code's "Invitations from vendors") |
 | `workspace.projects.content` | `…shell.slots.workspace_projects_content.v1` | a workspace's Projects, above the project list (Vendor code's "Invitations from vendors") |
 | `admin.profile.connections` | `…shell.slots.admin_profile_connections.v1` | Profile › Your connections, before each organization's (the assistant's model keys) |
@@ -1998,6 +1998,22 @@ Dev; 8 needs 5; 9 needs 8.
    2). Touches the new
    repository; in this one, `docs/kits-in-their-own-repository.md` (a kit
    with a gear). MCP: `kit_platform_shelf_preview` reads it.
+
+   *Changed* (ADR-0077 Amendment 6): the pilot is the built-in kit
+   `project-lifecycle`'s own gear `phase` (`kit-project-lifecycle-phase`),
+   not a second kit, and a deployment chooses, kit by kit, whether a linked
+   kit's function answers in process (the default) or through its gear
+   (`STUDIO_KIT_FUNCTION_GEARS`, the chart's `backend.kitGears.functions`).
+   **Partly done** (2026-12-25): the gear's binary is
+   `kits/project-lifecycle/gear` (the kit's handlers under
+   `/kit-project-lifecycle-phase/v1/`, on `oop::run` and the remote ports,
+   with an example configuration), built and checked in this workspace
+   until the kit's repository exists. studio-kits forwards a routed kit's
+   own routes, and with them its MCP tools, to the gear through the gateway
+   (`kit_registry/function_gears.rs`), refuses at start a pair it cannot
+   serve, and `kit_gears` answers the pairs. Left: the image workflow and
+   the repository (owner's call); the gear's `k8s-auth` build; nothing runs
+   it before step 6.
 5. *Install and remove a platform kit gear.* A platform shelf add or base
    install of a kit with `run_gears` starts the run `kit_gear.deploy`
    (decision 7's deployer, its `kubernetes` driver from step 7), waits for
@@ -2511,16 +2527,16 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-identity` | studio-identity-directory (core) | 2 | 0 | `users/{identity_id}/assignment`, `memberships/backfill` | none |
 | `studio-documents` | studio-documents (project-specs) | 66 | 0 | the organization's and workspaces' types, stages and capabilities; `spec-pipeline/settings` | `review-brief`, `documents/{id}/validate`, the two `document-bindings/classify`, the two `glossary/distinct` |
 | `studio-domain-model` | studio-domain-model (core) | 12 | 0 | types, fields and tabs changed; `model/import`, `model/revert` | `query` |
-| `studio-artifact-ingest` | studio-artifact-ingest (project-git) | 8 | 0 | `sources/detach` | `search` |
+| `studio-artifact-ingest` | studio-artifact-ingest (project-git) | 8 | 1: `artifact_output.downloaded` noted, a build output's download (#1310) | `sources/detach` | `search` |
 | `studio-components-catalog` | studio-components-catalog (core; `components` claims it) | 25 | 0 | the registry's lifecycle moves (`component.registry`), the gear repository set and removed | lookups sent as `POST`, listed in step 4 |
 | `studio-product` | studio-product (project-product) | 28 | 0 | none | plans and previews sent as `POST`, listed in step 4 |
 | `studio-session` and the dynamic session route | studio-session (core) | 5 | 0 | none (sessions opened and closed are noted) | none |
 | `studio-tasks`, `studio-scheduler` | core | 2, 4 | 0 | none | none |
 | `studio-presence` | studio-presence (core) | 3 | 0 | none | all three (presence is no action) |
-| `studio-mcp`, `studio-notify` | core | 1, 1 | 0 | none | `studio-mcp/v1/messages` (the route a tool calls records) |
-| `studio-environments` | studio-environments (`delivery`) | 31 | 6 (#1308): `environment.saved`, `environment.removed`, `environment_bindings.saved`, `deployment.requested`, `deployment.decided` gated; `build.requested` noted | environments created, changed and removed; `push-tokens`; `config-secrets` set and removed; `deployments/{id}/decisions`; a deploy or promotion into a protected environment; `open-clusters`; `namespace-assignments` | `builds/plan`, `environments/{id}/test`, `project-environments/{id}/test` |
-| `studio-llm` | studio-llm-proxy (`assistant`) | 4 | 0 | the four model routes, as `model.called` (D11) | none |
-| `studio-theia` and the dynamic IDE route | studio-theia (`ide`) | 9 | 2: `ide_agent.asked`, `ide_agent.refused` (the Glasshouse guard's refusals, through the session's relay, #1294) | none | `desktop-sessions/{id}/events` (the bridge's ingress; its audit entries are recorded by the sink, D10) |
+| `studio-mcp`, `studio-notify` | core | 1, 1 | 2 noted (#1303): `mcp.session_agent_call`, `mcp.session_agent_refused` (a session agent's calls through the IDE's relay) | none | `studio-mcp/v1/messages` (the route a tool calls records) |
+| `studio-environments` | studio-environments (`delivery`) | 31 | 9 (#1308, #1303): `environment.saved`, `environment.removed`, `environment_bindings.saved`, `deployment.requested`, `deployment.decided` gated; `build.requested` noted, and each build's and deploy's end in its run, `build.finished` and `deployment.finished`, noted; and `deploy_target.refused` noted (#1303) | environments created, changed and removed; `push-tokens`; `config-secrets` set and removed; `deployments/{id}/decisions`; a deploy or promotion into a protected environment; `open-clusters`; `namespace-assignments` | `builds/plan`, `environments/{id}/test`, `project-environments/{id}/test` |
+| `studio-llm` | studio-llm-proxy (`assistant`) | 4 | 2: `model_request.checked` noted; `model.called` on the four model routes and Studio's own completions (D11: route, provider, model, size; the answer's status and duration; no transcript yet), kept before the call and refused if not kept only where the edition guarantees the audit, written beside the call with no wait elsewhere | none | none |
+| `studio-theia` and the dynamic IDE route | studio-theia (`ide`) | 9 | 5: `ide_agent.asked`, `ide_agent.answered`, `ide_agent.refused` (the Glasshouse guard's refusals, through the session's relay, #1294), and the agent's tool calls through the same relay, folded per minute per tool and status: `file.read` for a read, `ide_agent.tool_called` for any other, each with a count and the full paths of the files worked on (at most 20 distinct per event, `paths_truncated` beyond; [ADR-0092 Amendment 1](../adr/0092-the-core-guarantees-the-audit-and-the-audit-kit-keeps-it.md#amendment-1-file-paths-in-an-events-detail)), never content (D11, #1308) | none | `desktop-sessions/{id}/events` (the bridge's ingress; its audit entries are recorded by the sink, D10) |
 | `studio-vendor-code` | studio-vendor-code (`vendor-code`) | 10 | 10: `project_share.started`, `.selection_changed`, `.version_published`, `.revoked`, `.accepted`, `.declined`, Share project's `.project_shared` and `.company_project` (ADR-0086 Amendment 1), noted, and the share's models, `.models_set` and `.models_narrowed` (Amendment 5), gated | `snapshots` (code published into a company's repository) | none |
 | `studio-git` | studio-git (`project-git`) | 2 | 0 | `git-receive-pack` (a push into Studio's remote) | `git-upload-pack` (a fetch) |
 | `studio-usage` | studio-usage (`org-costs`) | 2 | 0 | `prices` | none |

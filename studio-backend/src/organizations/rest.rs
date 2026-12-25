@@ -37,6 +37,52 @@ pub struct CreateOrganizationRequest {
     pub organization_id: Option<String>,
 }
 
+/// An organization a platform administrator, or a vendor organization's
+/// administrator, creates for somebody else (#1311).
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct OnboardOrganizationRequest {
+    /// Free text. Not unique.
+    pub name: String,
+    /// The address of its first owner: invited, and the owner once they
+    /// accept with that address verified by the identity provider.
+    pub first_owner_email: String,
+    /// `roles` (default: grants decide who reaches each project) or
+    /// `tenant` (every member reaches every project).
+    #[serde(default)]
+    pub access_model: Option<String>,
+    /// The id an earlier call reported, to finish what it started.
+    #[serde(default)]
+    pub organization_id: Option<String>,
+    /// The vendor organization the caller onboards for, holding
+    /// `organization.onboard` there; absent for a platform administrator.
+    #[serde(default)]
+    pub vendor_organization_id: Option<String>,
+}
+
+/// The first owner's invitation; its token is shown once.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct FirstOwnerInvitationDto {
+    pub id: String,
+    pub email: String,
+    pub role: String,
+    pub expires_at_epoch_ms: i64,
+    /// Shown once and never again: hand it to the person. They accept it
+    /// signed in with the address (`POST /studio-user/v1/me/invitations/accept`),
+    /// or find it waiting for them without it.
+    pub token: String,
+}
+
+/// An onboarded organization.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct OnboardedOrganizationDto {
+    pub organization: OrganizationDto,
+    pub access_model: String,
+    pub invitation: FirstOwnerInvitationDto,
+}
+
 /// How a person without an organization comes by one here, and how many
 /// they may make (ADR-0051 §2).
 #[derive(Clone, Copy, Debug, Default)]
@@ -482,6 +528,11 @@ fn grant_org(raw: Option<&str>) -> ApiResult<Uuid> {
 }
 
 fn change_refused(error: super::access_grants::ChangeError) -> CanonicalError {
+    if let super::access_grants::ChangeError::Internal(e) = &error
+        && let Some(unavailable) = e.downcast_ref::<crate::audit::AuditUnavailable>()
+    {
+        return audit_unavailable(unavailable);
+    }
     match error {
         super::access_grants::ChangeError::Invalid(why) => OrganizationError::invalid_argument()
             .with_constraint(why)
@@ -549,6 +600,113 @@ async fn save_access_config(
     Ok(Json(AccessConfigDto { document, version }))
 }
 
+/// A gated change whose audit attempt was not kept (ADR-0092 D5): 503.
+fn audit_unavailable(unavailable: &crate::audit::AuditUnavailable) -> CanonicalError {
+    CanonicalError::service_unavailable()
+        .with_detail(unavailable.detail())
+        .create()
+}
+
+/// The project a grant key covers, `None` for the whole organization.
+fn grant_project(key: &super::access_grants::GrantKey) -> Option<Uuid> {
+    (key.scope_type == "project")
+        .then(|| {
+            key.scope_id
+                .as_deref()
+                .and_then(|id| Uuid::parse_str(id.trim()).ok())
+        })
+        .flatten()
+}
+
+async fn onboard_organization(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Option<Arc<OrganizationService>>>,
+    Json(req): Json<OnboardOrganizationRequest>,
+) -> ApiResult<(StatusCode, JsonBody<OnboardedOrganizationDto>)> {
+    let service = configured(service)?;
+    let resume = match req.organization_id.as_deref() {
+        None => None,
+        Some(raw) => Some(Uuid::parse_str(raw).map_err(|_| {
+            OrganizationError::invalid_argument()
+                .with_constraint("organization_id must be a uuid")
+                .create()
+        })?),
+    };
+    let vendor = match req.vendor_organization_id.as_deref() {
+        None => None,
+        Some(raw) => Some(Uuid::parse_str(raw).map_err(|_| {
+            OrganizationError::invalid_argument()
+                .with_constraint("vendor_organization_id must be a uuid")
+                .create()
+        })?),
+    };
+    let model = req.access_model.as_deref().unwrap_or("roles");
+    let request = super::service::OnboardRequest {
+        name: &req.name,
+        first_owner_email: &req.first_owner_email,
+        access_model: model,
+        resume,
+        vendor,
+    };
+    // Who finishes a half-made one: a vendor's administrator onboards new
+    // organizations only.
+    let finish = if vendor.is_some() {
+        "A platform administrator finishes it"
+    } else {
+        "Repeat this request with its organization_id to finish it"
+    };
+    match service.onboard(&ctx, request).await {
+        Ok(done) => Ok((
+            StatusCode::CREATED,
+            Json(OnboardedOrganizationDto {
+                organization: OrganizationDto {
+                    id: done.organization.id.to_string(),
+                    name: done.organization.name,
+                },
+                access_model: done.access_model,
+                invitation: FirstOwnerInvitationDto {
+                    id: done.invitation.id,
+                    email: done.invitation.email,
+                    role: done.invitation.role,
+                    expires_at_epoch_ms: done.invitation.expires_at_epoch_ms,
+                    token: done.invitation.token,
+                },
+            }),
+        )),
+        Err(super::service::OnboardError::Forbidden) => Err(OrganizationError::permission_denied()
+            .with_reason(if vendor.is_some() {
+                "VENDOR_ONBOARD_REQUIRED"
+            } else {
+                "PLATFORM_ADMIN_REQUIRED"
+            })
+            .create()),
+        Err(super::service::OnboardError::Invalid(e)) => Err(OrganizationError::invalid_argument()
+            .with_constraint(format!("{e:#}"))
+            .create()),
+        Err(super::service::OnboardError::Audit(unavailable)) => {
+            Err(audit_unavailable(&unavailable))
+        }
+        Err(super::service::OnboardError::Invitation { id, error }) => {
+            Err(OrganizationError::invalid_argument()
+                .with_constraint(format!(
+                    "the organization was created as {id} but its first owner could not be \
+                     invited: {error:#}. {finish} (organization_id={id}), with a good address."
+                ))
+                .create())
+        }
+        Err(super::service::OnboardError::Failed { id, step, error }) => {
+            if let Some(unavailable) = error.downcast_ref::<crate::audit::AuditUnavailable>() {
+                return Err(audit_unavailable(unavailable));
+            }
+            Err(CanonicalError::internal(format!(
+                "the organization {id} is not finished: its {step} could not be written: \
+                 {error:#}. {finish} (organization_id={id})."
+            ))
+            .create())
+        }
+    }
+}
+
 async fn put_access_grant(
     Extension(ctx): Extension<SecurityContext>,
     Extension(service): Extension<Option<Arc<OrganizationService>>>,
@@ -579,12 +737,68 @@ async fn put_access_grant(
         subject_name: request.subject_name.filter(|n| !n.trim().is_empty()),
         scope_name: request.scope_name.filter(|n| !n.trim().is_empty()),
     };
-    let written = service
+    let project = grant_project(&grant.key);
+    let attempt = service
+        .attempt_access(
+            &ctx,
+            org,
+            super::access_audit::ACCESS_GRANT_SET,
+            &grant.key.subject_id,
+            serde_json::json!({
+                "subject_type": grant.key.subject_type,
+                "scope_type": grant.key.scope_type,
+                "scope_id": project,
+                "role": grant.role_key,
+            }),
+        )
+        .await
+        .map_err(|e| audit_unavailable(&e))?;
+    // The role the subject held there before, to tell a change from a grant.
+    let previous: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let made = service
         .change_access(&ctx, org, &|doc| {
+            let before = super::access_grants::role_of(doc, &grant.key);
+            if let Ok(mut slot) = previous.lock() {
+                *slot = before;
+            }
             super::access_grants::put(doc, org, &grant)
         })
-        .await
-        .map_err(change_refused)?;
+        .await;
+    let previous = previous.into_inner().ok().flatten();
+    // A role replaced by another ends the sessions it applied to: the new
+    // one may give less, and a session does not ask again (#1311).
+    let ended = match (&made, &previous) {
+        (Ok(_), Some(before))
+            if *before != grant.role_key && grant.key.subject_type == "member" =>
+        {
+            service
+                .narrowed(&ctx, org, &grant.key.subject_id, project)
+                .await
+        }
+        _ => crate::studio_session::sdk::SessionsEnded::default(),
+    };
+    if let Some(attempt) = attempt {
+        match &made {
+            Ok(_) => {
+                attempt
+                    .done(serde_json::json!({
+                        "subject_type": grant.key.subject_type,
+                        "scope_type": grant.key.scope_type,
+                        "scope_id": project,
+                        "role": grant.role_key,
+                        "previous_role": previous,
+                        "sessions_ended_own": ended.own,
+                        "shared_sessions_cut_off": ended.shared,
+                    }))
+                    .await;
+            }
+            Err(super::access_grants::ChangeError::Invalid(why)) => {
+                attempt.refused(why.clone()).await;
+            }
+            Err(_) => attempt.failed("the grant was not written").await,
+        }
+    }
+    let written = made.map_err(change_refused)?;
     let text = |name: &str| written[name].as_str().unwrap_or_default().to_owned();
     Ok(Json(AccessGrantDto {
         id: text("id"),
@@ -621,10 +835,52 @@ async fn delete_access_grant(
             .with_constraint(format!("{e:#}"))
             .create()
     })?;
-    service
-        .change_access(&ctx, org, &|doc| super::access_grants::remove(doc, &key))
+    let project = grant_project(&key);
+    let attempt = service
+        .attempt_access(
+            &ctx,
+            org,
+            super::access_audit::ACCESS_GRANT_REMOVED,
+            &key.subject_id,
+            serde_json::json!({
+                "subject_type": key.subject_type,
+                "scope_type": key.scope_type,
+                "scope_id": project,
+            }),
+        )
         .await
-        .map_err(change_refused)?;
+        .map_err(|e| audit_unavailable(&e))?;
+    let made = service
+        .change_access(&ctx, org, &|doc| super::access_grants::remove(doc, &key))
+        .await;
+    // Taken away: the sessions it applied to end now, not when they idle out.
+    let ended = match &made {
+        Ok(true) if key.subject_type == "member" => {
+            service.narrowed(&ctx, org, &key.subject_id, project).await
+        }
+        _ => crate::studio_session::sdk::SessionsEnded::default(),
+    };
+    if let Some(attempt) = attempt {
+        match &made {
+            Ok(removed) => {
+                attempt
+                    .done(serde_json::json!({
+                        "subject_type": key.subject_type,
+                        "scope_type": key.scope_type,
+                        "scope_id": project,
+                        "removed": removed,
+                        "sessions_ended_own": ended.own,
+                        "shared_sessions_cut_off": ended.shared,
+                    }))
+                    .await;
+            }
+            Err(super::access_grants::ChangeError::Invalid(why)) => {
+                attempt.refused(why.clone()).await;
+            }
+            Err(_) => attempt.failed("the grant was not removed").await,
+        }
+    }
+    made.map_err(change_refused)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -755,7 +1011,7 @@ async fn create_organization(
         })?),
     };
 
-    match service.create(&ctx, &req.name, resume).await {
+    match service.create(&ctx, &req.name, resume, creation.mode).await {
         Ok(org) => Ok((
             StatusCode::CREATED,
             Json(OrganizationDto {
@@ -764,9 +1020,24 @@ async fn create_organization(
             }),
         )),
         // A rejected name is the caller's problem and nothing was created.
-        Err((Step::Tenant, error, None)) => Err(OrganizationError::invalid_argument()
+        Err((Step::Name, error, _)) => Err(OrganizationError::invalid_argument()
             .with_constraint(format!("{error:#}"))
             .create()),
+        // The audit is guaranteed and the creation's event was not kept:
+        // nothing was created (ADR-0092).
+        Err((Step::Audit, error, _)) => {
+            match error.downcast_ref::<crate::audit::AuditUnavailable>() {
+                Some(unavailable) => Err(audit_unavailable(unavailable)),
+                None => Err(CanonicalError::internal(format!("{error:#}")).create()),
+            }
+        }
+        // The caller may not (#1331): nothing was created.
+        Err((Step::Refused, error, _)) => {
+            tracing::info!(error = %format!("{error:#}"), "studio-organizations: an organization creation was refused");
+            Err(OrganizationError::permission_denied()
+                .with_reason("ORGANIZATION_CREATION_REFUSED")
+                .create())
+        }
         // Not a creation of the caller's to finish: nothing was written.
         Err((Step::Resume, error, _)) => {
             tracing::info!(error = %format!("{error:#}"), "studio-organizations: a creation resume was refused");
@@ -781,7 +1052,9 @@ async fn create_organization(
             "the organization was created as {id} but {} could not be written: {error:#}. \
              Repeat this request with organization_id={id} to finish it.",
             match step {
-                Step::Tenant | Step::Resume => "its record",
+                Step::Name | Step::Refused | Step::Audit | Step::Tenant | Step::Resume => {
+                    "its record"
+                }
                 Step::Membership => "your membership of it and your owner grant on it",
             }
         ))
@@ -977,6 +1250,7 @@ async fn decide_organization_request(
                 "the approval did not finish: {error:#}. Approving again finishes it."
             ))
             .create()),
+            Err(ApprovalError::Audit(unavailable)) => Err(audit_unavailable(&unavailable)),
         },
         "reject" => {
             let reason = crate::user_profile::clean_request_reason(req.reason.as_deref()).map_err(
@@ -2268,7 +2542,7 @@ pub fn register_routes(
     let router = OperationBuilder::put("/studio-organizations/v1/access-config")
         .operation_id("studio_organizations.update_access_config")
         .summary("Save an organization's access settings at a known version")
-        .description("Saves roles and grants for an access administrator. A concurrent change returns a conflict. Ownership grants follow membership.")
+        .description("Saves roles and grants for an access administrator. A concurrent change returns a conflict. Ownership grants follow membership. Audited (`access_config.saved`); each person whose grant was removed or changed has their own running sessions where it applied ended, and is disconnected from the shared ones there, which run on for the others (#1311).")
         .tag("StudioOrganizations")
         .authenticated()
         .require_license_features::<License>([])
@@ -2294,7 +2568,10 @@ pub fn register_routes(
              optimistic lock) and a write that lost the race reads again. Replaces the role the \
              subject held on that scope. Whoever administers access (`access.manage`, or the \
              owner) may; the PDP decides the write again. Never the `owner` role, which \
-             follows an owner membership. Publishes `tenant.access_changed`.",
+             follows an owner membership. Publishes `tenant.access_changed`. Audited \
+             (`access_grant.set`); a role replaced by another ends the person's own running \
+             sessions where the grant applied and disconnects them from the shared ones there \
+             (#1311).",
         )
         .tag("StudioOrganizations")
         .authenticated()
@@ -2316,7 +2593,9 @@ pub fn register_routes(
             "Removes the grant naming `subject_type`/`subject_id` on `scope_type` (and \
              `scope_id` for a project), and nothing else. Who may is who may put one; an owner \
              grant is refused. 204, also when there was no such grant. Publishes \
-             `tenant.access_changed`.",
+             `tenant.access_changed`. Audited (`access_grant.removed`); the person's own running \
+             sessions where the grant applied end at once, and they are disconnected from the \
+             shared ones there, which run on for the others (#1311).",
         )
         .tag("StudioOrganizations")
         .authenticated()
@@ -2453,8 +2732,13 @@ pub fn register_routes(
         .operation_id("studio_organizations.create_organization")
         .summary("Create an organization and own it")
         .description(
-            "Anyone who can sign in may create an organization and becomes its owner \
-             (ADR-0018 §2). Creating one writes three things — the tenant, the caller's owner \
+            "Where `organization_creation` is `open`, anyone who can sign in may create an \
+             organization and becomes its owner (ADR-0018 §2); otherwise, or for a caller who \
+             is not a signed-in person, 403 `SELF_SERVICE_DISABLED` or \
+             `ORGANIZATION_CREATION_REFUSED` (#1331). The gear decides, then writes the tenant \
+             and the owner grant as Studio. Audited (`organization.created`, mode `open`, in \
+             the new organization's trail); 503 `AUDIT_UNAVAILABLE` where the edition \
+             guarantees the audit and the event is not kept. Creating one writes three things — the tenant, the caller's owner \
              membership, and the owner grant the authorization policy reads — and there is no \
              transaction across the two systems that hold them. If a later write fails the \
              response names the organization it created; repeating the request with that \
@@ -2478,6 +2762,44 @@ pub fn register_routes(
         .error_401(openapi)
         .error_403(openapi)
         .error_500(openapi)
+        .error_503(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::post("/studio-organizations/v1/organization-onboardings")
+        .operation_id("studio_organizations.create_organization_onboarding")
+        .summary("Create an organization for somebody else and invite its first owner")
+        .description(
+            "A platform administrator, or, with `vendor_organization_id` naming an organization \
+             flagged a vendor (`PUT /studio-organizations/v1/vendor`), a person holding \
+             `organization.onboard` there (its owner and administrators by default; 403 \
+             `VENDOR_ONBOARD_REQUIRED` otherwise), whatever the installation's self-service says \
+             (#1311): creates the organization, puts it on `access_model` (`roles` by default: \
+             each person reaches a project only by a grant there, `PUT \
+             /studio-organizations/v1/access-grants`), and invites `first_owner_email` as its \
+             owner (ADR-0011 §4). The caller gets no membership. The token comes back once; \
+             the person accepts it signed in with that address verified, and becomes the \
+             owner. Invite the organization's people next (`POST \
+             /studio-user/v1/organizations/{org_id}/invitations`). Audited \
+             (`organization.onboarded`, in the vendor's trail too; `invitation.sent`). A \
+             failure past the creation names the organization; a platform administrator \
+             repeating with its `organization_id` finishes it (a vendor's administrator onboards \
+             new organizations only). Answers 201.",
+        )
+        .tag("StudioOrganizations")
+        .authenticated()
+        .require_license_features::<License>([])
+        .json_request::<OnboardOrganizationRequest>(openapi, "The organization and its first owner")
+        .handler(onboard_organization)
+        .json_response_with_schema::<OnboardedOrganizationDto>(
+            openapi,
+            StatusCode::CREATED,
+            "The organization and the first owner's invitation",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-organizations/v1/organization-requests")
@@ -2571,7 +2893,10 @@ pub fn register_routes(
                 "Platform administrators only. `approve` creates the organization with the \
              request's id — optionally under a corrected `name` — and makes the person who \
              asked its owner, the membership with source `request` and the owner grant \
-             (ADR-0051 §4). If a step fails the request stays pending and approving again \
+             (ADR-0051 §4). Audited (`organization.created`, mode `approved_request`, the \
+             approving administrator its actor; 503 `AUDIT_UNAVAILABLE` where the edition \
+             guarantees the audit and the event is not kept). If a step fails the request \
+             stays pending and approving again \
              finishes the same organization; approving one already approved answers it as it \
              is. `reject` closes it with a `reason` the person who asked will read. A decided \
              or withdrawn request answers `REQUEST_NOT_PENDING`. Answers 200 with the request \
@@ -2593,6 +2918,7 @@ pub fn register_routes(
             .error_403(openapi)
             .error_404(openapi)
             .error_500(openapi)
+            .error_503(openapi)
             .register(router, openapi);
 
     let router = OperationBuilder::get("/studio-organizations/v1/access-catalogue")

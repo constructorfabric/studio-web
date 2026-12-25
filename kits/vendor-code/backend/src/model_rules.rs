@@ -154,3 +154,41 @@ pub fn installation_default() -> &'static [String] {
 #[cfg(test)]
 #[path = "model_rules_tests.rs"]
 mod tests;
+
+/// The vendor's runtime paths (#1306): `*` globs on repository paths
+/// (`public/*`, `*/static/*`), each relative, without `..`, of the
+/// characters a path holds. Kept in the order given, each once.
+pub fn checked_paths(entries: Vec<String>) -> Result<Vec<String>, BadList> {
+    if entries.len() > MAX_ENTRIES {
+        return Err(BadList(format!("at most {MAX_ENTRIES} entries")));
+    }
+    let mut kept: Vec<String> = Vec::with_capacity(entries.len());
+    for raw in entries {
+        let e = raw.trim().trim_start_matches("./").to_owned();
+        if e.is_empty() {
+            return Err(BadList("an entry is empty".into()));
+        }
+        if e.len() > MAX_ENTRY {
+            return Err(BadList(format!(
+                "`{e}` is longer than {MAX_ENTRY} characters"
+            )));
+        }
+        if e.starts_with('/') || e.split('/').any(|seg| seg == "..") {
+            return Err(BadList(format!(
+                "`{e}` must be a path inside the repository"
+            )));
+        }
+        if !e
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-@/*+ ".contains(c))
+        {
+            return Err(BadList(format!(
+                "`{e}` may hold letters, digits, spaces and . _ - @ / * + only"
+            )));
+        }
+        if !kept.contains(&e) {
+            kept.push(e);
+        }
+    }
+    Ok(kept)
+}

@@ -126,11 +126,20 @@ export function shouldIncludeCredentials(
  */
 export const STUDIO_CHANNEL_HEADER = 'X-Studio-Channel';
 export const STUDIO_CHANNEL_UI = 'ui';
+/**
+ * The header a client names itself with (ADR-0094 D8): the portal says
+ * `portal`. A label for the audit's trail, never proof.
+ */
+export const STUDIO_CLIENT_HEADER = 'X-Studio-Client';
+export const STUDIO_CLIENT_PORTAL = 'portal';
 
 /** The request, saying it comes from the portal when it goes to Studio's own origin. */
 function withChannel(ctx: RestRequestContext, options: AuthTransportOptions): RestRequestContext {
   if (!shouldIncludeCredentials(ctx.url, options.allowedCookieOrigins)) return ctx;
-  return { ...ctx, headers: { ...ctx.headers, [STUDIO_CHANNEL_HEADER]: STUDIO_CHANNEL_UI } };
+  return {
+    ...ctx,
+    headers: { ...ctx.headers, [STUDIO_CHANNEL_HEADER]: STUDIO_CHANNEL_UI, [STUDIO_CLIENT_HEADER]: STUDIO_CLIENT_PORTAL },
+  };
 }
 
 // ---------------------------------------------------------------------------

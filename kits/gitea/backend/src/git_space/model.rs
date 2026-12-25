@@ -30,9 +30,44 @@ pub struct Ledger {
     pub settings: Settings,
     #[serde(default)]
     pub requests: Vec<GitSpaceRequest>,
+    /// Studio's people and their own Gitea accounts (#1330): the link a
+    /// push's pusher is read back through.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<PersonAccount>,
+}
+
+/// A Studio person's own Gitea account.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonAccount {
+    /// The person's subject id.
+    pub person: Uuid,
+    /// The Gitea user ([`person_login`]).
+    pub login: String,
+    /// Gitea's id of the user, which its events name.
+    pub gitea_id: i64,
+    /// The organizations whose space it works in.
+    #[serde(default)]
+    pub orgs: Vec<Uuid>,
+    /// The projects whose team it is in, each with its organization.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<ProjectSeat>,
+    /// RFC 3339.
+    pub linked_at: String,
+}
+
+/// A person's account's place in one project's team (#1330).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectSeat {
+    pub project: Uuid,
+    pub org: Uuid,
 }
 
 impl Ledger {
+    /// The person's own account, when linked.
+    pub fn person(&self, person: Uuid) -> Option<&PersonAccount> {
+        self.people.iter().find(|p| p.person == person)
+    }
+
     pub fn request(&self, org: Uuid) -> Option<&GitSpaceRequest> {
         self.requests.iter().find(|r| r.organization_id == org)
     }
@@ -273,6 +308,66 @@ pub const MAX_CANDIDATES: u32 = 20;
 /// The service user of the Git space in the Gitea organization `org`.
 pub fn service_user_base(gitea_org: &str) -> String {
     format!("{gitea_org}-studio")
+}
+
+/// The Gitea user of Studio person `person`: one per person, whatever the
+/// organization (39 characters, under Gitea's 40).
+pub fn person_login(person: Uuid) -> String {
+    format!("studio-{}", person.simple())
+}
+
+/// What marks a Gitea user as Studio person `person`'s.
+pub fn person_marker(person: Uuid) -> String {
+    format!("Studio person {person}")
+}
+
+/// The team of an organization's space Studio's people were put in before
+/// their rights followed each project (#1330): write on every repository.
+/// Nobody is put in it now, and a person is taken out of it when their next
+/// token is made.
+pub const PEOPLE_TEAM: &str = "studio-people";
+
+/// The team of a project's people in its organization's space (#1330).
+pub fn project_team(project: Uuid) -> String {
+    format!("studio-p-{}", project.simple())
+}
+
+/// The repository of Gitea organization `gitea_org` clone URL `url` names:
+/// its last two path segments, the first being the organization.
+pub fn space_repository(url: &str, gitea_org: &str) -> Option<String> {
+    let path = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    let mut segments = path.trim_end_matches('/').rsplit('/');
+    let repo = segments.next()?.trim_end_matches(".git");
+    let owner = segments.next()?;
+    (owner.eq_ignore_ascii_case(gitea_org)
+        && !repo.is_empty()
+        && repo
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+    .then(|| repo.to_owned())
+}
+
+#[cfg(test)]
+mod space_repository_tests {
+    use super::space_repository;
+
+    #[test]
+    fn a_clone_url_names_its_repository_in_the_space() {
+        assert_eq!(
+            space_repository("https://git.example/acme/app.git", "acme").as_deref(),
+            Some("app")
+        );
+        assert_eq!(
+            space_repository("http://gitea:3000/ACME/app", "acme").as_deref(),
+            Some("app")
+        );
+        assert_eq!(
+            space_repository("https://git.example/other/app.git", "acme"),
+            None
+        );
+        assert_eq!(space_repository("https://git.example/acme/", "acme"), None);
+    }
 }
 
 /// What marks a Gitea organization or user as this Studio organization's, so

@@ -252,6 +252,21 @@ async fn a_gears_write_keeps_the_fields_it_does_not_write_and_links_need_both_en
         model.relations(&ctx, &["cites"]).await.unwrap(),
         vec![("cites".to_owned(), "d1".to_owned(), "d2".to_owned())]
     );
+    // Narrowed to a set, a relation with an end outside it is not read.
+    assert_eq!(
+        model
+            .relations_among(&ctx, &["cites"], &["d1".into(), "d2".into()])
+            .await
+            .unwrap(),
+        vec![("cites".to_owned(), "d1".to_owned(), "d2".to_owned())]
+    );
+    assert!(
+        model
+            .relations_among(&ctx, &["cites"], &["d1".into()])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     assert_eq!(
         model

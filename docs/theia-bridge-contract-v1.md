@@ -99,6 +99,14 @@ base64 `content`. The node stages the files in a temporary directory and
 invokes the same CFS installer in copy mode. Official kits use the existing
 slug and version request.
 
+`readFile({path, maxBytes})` (capability `transfers`, #1305) hands the backend
+one regular workspace file for a download a reviewer approves: `{kind: "file",
+size, contentBase64}`, or `{kind}` of `directory`, `too_large` (with `size`),
+`missing`, `not_a_file` or `outside` (a path, relative to the workspace root or
+absolute, that leaves it through `..` or a link). At most 25 MiB whatever is
+asked. The backend hashes and checks the bytes itself
+(`kits/ide/backend/src/transfers.rs`, [file transfers](glasshouse/file-transfers.md)).
+
 The delta methods matter for reliability: they are already sequence-cursored, so
 the push events in §3 are an optimization and `getOperationDeltas`/`getAuditDeltas`
 are the **authoritative backfill** studio-theia calls on (re)connect to close any

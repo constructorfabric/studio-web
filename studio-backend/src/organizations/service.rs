@@ -33,6 +33,7 @@ use std::sync::Arc;
 use account_management_sdk::{AccountManagementClient, CreateTenantRequest};
 use anyhow::{Result, anyhow};
 use gts::GtsTypeId;
+use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -65,6 +66,16 @@ pub struct Organization {
 /// How far a failed attempt got, so the error can say what to repeat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
+    /// The submitted name is no name. Nothing was written.
+    Name,
+    /// The caller may not create an organization of their own: the
+    /// installation's creation is not `open`, the caller is not a signed-in
+    /// person, or account-management refused the tenant (#1331). Nothing
+    /// was written.
+    Refused,
+    /// The edition guarantees the audit and `organization.created` was not
+    /// kept: nothing was written. The error is a [`crate::audit::AuditUnavailable`].
+    Audit,
     Tenant,
     /// The membership and the owner grant: one call into studio-user.
     Membership,
@@ -72,6 +83,40 @@ pub enum Step {
     /// organization they reach, or no creation of theirs is left unfinished
     /// there. Nothing was written.
     Resume,
+}
+
+/// May the caller create an organization of their own (#1331)? The
+/// installation's creation is `open`, and the caller is a signed-in person:
+/// not a service, and not the nil subject.
+pub(crate) fn may_create_own(
+    ctx: &SecurityContext,
+    creation: super::creation::Creation,
+) -> Result<()> {
+    if creation != super::creation::Creation::Open {
+        return Err(anyhow!(
+            "this installation does not let people create organizations (organization_creation \
+             is {})",
+            creation.as_str()
+        ));
+    }
+    if ctx.subject_id().is_nil() || ctx.subject_type() == Some("service") {
+        return Err(anyhow!(
+            "only a signed-in person creates an organization of their own"
+        ));
+    }
+    Ok(())
+}
+
+/// Studio's own context in `tenant`, for the writes the gear decided the
+/// caller may have made (#1331).
+fn as_studio(tenant: Uuid) -> Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(super::logo::SERVICE_SUBJECT_ID)
+        .subject_type("service")
+        .subject_tenant_id(tenant)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow!("cannot build Studio's context: {e}"))
 }
 
 /// Trim a submitted name and refuse the ones that are not names.
@@ -115,6 +160,18 @@ pub enum CiChange {
     KitMissing(String),
 }
 
+/// What [`OrganizationService::onboard`] is asked.
+#[derive(Clone, Copy, Debug)]
+pub struct OnboardRequest<'a> {
+    pub name: &'a str,
+    pub first_owner_email: &'a str,
+    pub access_model: &'a str,
+    pub resume: Option<Uuid>,
+    /// The vendor organization the caller onboards for; `None` for a platform
+    /// administrator's onboarding.
+    pub vendor: Option<Uuid>,
+}
+
 pub struct OrganizationService {
     am: Arc<dyn AccountManagementClient>,
     memberships: Arc<dyn AssignmentRecorder>,
@@ -131,6 +188,34 @@ pub struct OrganizationService {
     hub: Option<Arc<toolkit::client_hub::ClientHub>>,
 }
 
+/// An organization onboarded for somebody else, and its first owner's
+/// invitation.
+pub struct Onboarded {
+    pub organization: Organization,
+    pub access_model: String,
+    pub invitation: crate::user_profile::FirstOwnerInvitation,
+}
+
+/// Why an onboarding did not finish.
+#[derive(Debug)]
+pub enum OnboardError {
+    /// Not a platform administrator.
+    Forbidden,
+    /// A bad name or model; nothing was written.
+    Invalid(anyhow::Error),
+    /// The audit could not keep the attempt; nothing was written.
+    Audit(crate::audit::AuditUnavailable),
+    /// The first owner could not be invited (a bad address, an owner there
+    /// already). The organization exists: repeat with its id.
+    Invitation { id: Uuid, error: anyhow::Error },
+    /// A step failed past the first write. Repeating with `id` finishes it.
+    Failed {
+        id: Uuid,
+        step: &'static str,
+        error: anyhow::Error,
+    },
+}
+
 /// Why an approval did not finish.
 #[derive(Debug)]
 pub enum ApprovalError {
@@ -140,6 +225,9 @@ pub enum ApprovalError {
     BadName(anyhow::Error),
     /// Something failed past the first write. Approving again finishes it.
     Failed(anyhow::Error),
+    /// The edition guarantees the audit and `organization.created` was not
+    /// kept: nothing was written.
+    Audit(crate::audit::AuditUnavailable),
 }
 
 impl OrganizationService {
@@ -252,6 +340,30 @@ impl OrganizationService {
         }
         let name = clean_name(name.unwrap_or(&request.name)).map_err(ApprovalError::BadName)?;
 
+        // `organization.created`, in the new organization's trail, the
+        // approving administrator its actor; gated where the edition
+        // guarantees the audit.
+        let (attempt, detail) = self
+            .attempt_created(
+                ctx,
+                id,
+                super::access_audit::CREATED_APPROVED_REQUEST,
+                serde_json::json!({ "requested_by": request.requested_by }),
+            )
+            .await
+            .map_err(ApprovalError::Audit)?;
+        let made = self.approve_steps(ctx, requests, id, name).await;
+        Self::close_created(attempt, detail, &made).await;
+        made
+    }
+
+    async fn approve_steps(
+        &self,
+        ctx: &SecurityContext,
+        requests: &Arc<dyn OrganizationRequests>,
+        id: Uuid,
+        name: String,
+    ) -> Result<OrganizationRequest, ApprovalError> {
         match self.am.get_tenant(ctx, id).await {
             Ok(tenant) => {
                 if tenant.tenant_type.as_deref() != Some(ORGANIZATION_TENANT_TYPE) {
@@ -477,9 +589,50 @@ impl OrganizationService {
         draft: serde_json::Value,
     ) -> Result<(serde_json::Value, i64), super::access_grants::ChangeError> {
         self.require_access_organization(ctx, org).await?;
+        let (prior, _) = super::access_grants::read_document(self.am.as_ref(), ctx, org).await?;
+        let grants = draft
+            .get("grants")
+            .and_then(serde_json::Value::as_array)
+            .map_or(0, Vec::len);
+        let attempt = self
+            .attempt_access(
+                ctx,
+                org,
+                super::access_audit::ACCESS_CONFIG_SAVED,
+                &org.to_string(),
+                serde_json::json!({ "model": draft.get("model"), "grants": grants }),
+            )
+            .await
+            .map_err(|e| super::access_grants::ChangeError::Internal(e.into()))?;
         let saved =
-            super::access_grants::save_document(self.am.as_ref(), ctx, org, expected, draft)
-                .await?;
+            super::access_grants::save_document(self.am.as_ref(), ctx, org, expected, draft).await;
+        let mut ended = crate::studio_session::sdk::SessionsEnded::default();
+        let mut narrowed = 0;
+        if let Ok((next, _)) = &saved {
+            for (person, project) in super::access_audit::narrowed_by(&prior, next) {
+                narrowed += 1;
+                let e = self.narrowed(ctx, org, &person, project).await;
+                ended.own += e.own;
+                ended.shared += e.shared;
+            }
+        }
+        if let Some(attempt) = attempt {
+            match &saved {
+                Ok((next, _)) => {
+                    attempt
+                        .done(serde_json::json!({
+                            "model": next.get("model"),
+                            "grants": grants,
+                            "narrowed": narrowed,
+                            "sessions_ended_own": ended.own,
+                            "shared_sessions_cut_off": ended.shared,
+                        }))
+                        .await;
+                }
+                Err(_) => attempt.failed("the access config was not saved").await,
+            }
+        }
+        let saved = saved?;
         self.announce(
             ctx,
             org,
@@ -488,6 +641,349 @@ impl OrganizationService {
         )
         .await;
         Ok(saved)
+    }
+
+    /// The audit handle: the recorder on the hub; none in a test without one.
+    fn audit(&self) -> Option<crate::audit::Audit> {
+        self.hub.clone().map(crate::audit::Audit::new)
+    }
+
+    /// Write an access change's attempt in organization `org`, ahead of it
+    /// (ADR-0092 D6). Where the edition guarantees the audit and the attempt
+    /// is not kept, the change is refused.
+    pub async fn attempt_access(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        action: &str,
+        subject: &str,
+        detail: serde_json::Value,
+    ) -> Result<Option<crate::audit::Attempt>, crate::audit::AuditUnavailable> {
+        let Some(audit) = self.audit() else {
+            return Ok(None);
+        };
+        let event = crate::audit::AuditEvent::new(ctx, org, super::access_audit::GEAR, action)
+            .on(subject.to_owned())
+            .with(detail);
+        audit.attempt(ctx, event).await.map(Some)
+    }
+
+    /// Write `organization.created`'s attempt in the new organization `org`,
+    /// ahead of its creation, the caller its actor. `mode` is one of
+    /// `access_audit::CREATED_*`; `extra` adds ids, never a name or an
+    /// address.
+    async fn attempt_created(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        mode: &str,
+        extra: serde_json::Value,
+    ) -> Result<(Option<crate::audit::Attempt>, serde_json::Value), crate::audit::AuditUnavailable>
+    {
+        let mut detail = serde_json::json!({ "mode": mode, "organization_id": org });
+        if let (Some(into), Some(from)) = (detail.as_object_mut(), extra.as_object()) {
+            into.extend(from.clone());
+        }
+        let attempt = self
+            .attempt_access(
+                ctx,
+                org,
+                super::access_audit::ORGANIZATION_CREATED,
+                &org.to_string(),
+                detail.clone(),
+            )
+            .await?;
+        Ok((attempt, detail))
+    }
+
+    /// Close `organization.created`'s attempt with how the creation went.
+    async fn close_created<T, E>(
+        attempt: Option<crate::audit::Attempt>,
+        detail: serde_json::Value,
+        made: &Result<T, E>,
+    ) {
+        if let Some(attempt) = attempt {
+            match made {
+                Ok(_) => attempt.done(detail).await,
+                Err(_) => attempt.failed("the organization was not finished").await,
+            }
+        }
+    }
+
+    /// A person's access in `org` was taken away or narrowed, on `project`
+    /// or the whole organization: their sessions there end (#1311). A
+    /// failure is logged: the change is made and stands.
+    pub async fn narrowed(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        person: &str,
+        project: Option<Uuid>,
+    ) -> crate::studio_session::sdk::SessionsEnded {
+        match self
+            .memberships
+            .access_narrowed(ctx, person, org, project.map(|p| vec![p]))
+            .await
+        {
+            Ok(ended) => ended,
+            Err(error) => {
+                tracing::warn!(
+                    %person,
+                    organization = %org,
+                    error = %format!("{error:#}"),
+                    "studio-organizations: the access was changed and the person's sessions could not be ended"
+                );
+                crate::studio_session::sdk::SessionsEnded::default()
+            }
+        }
+    }
+
+    /// Onboard an organization for somebody else (#1311): create it, put it
+    /// on `access_model`, and invite its first owner by address, whatever the
+    /// installation's self-service says. The caller gets no membership of it.
+    ///
+    /// Who may: a platform administrator (`vendor` `None`), or, with `vendor`
+    /// naming an organization flagged a vendor ([`super::vendor`]), somebody
+    /// holding `organization.onboard` there (its owner, and its administrators
+    /// by the seeded ladder). On that path the tenant and its access model
+    /// are written as Studio, the caller being no member of what they make,
+    /// and the event is kept in both organizations' trails.
+    ///
+    /// `resume` names an organization an earlier call created and did not
+    /// finish; the tenant is then found, not made again. Only a platform
+    /// administrator resumes one that exists: a vendor's administrator naming
+    /// an existing organization could otherwise invite an owner into any
+    /// organization left without one.
+    pub async fn onboard(
+        &self,
+        ctx: &SecurityContext,
+        request: OnboardRequest<'_>,
+    ) -> Result<Onboarded, OnboardError> {
+        let OnboardRequest {
+            name,
+            first_owner_email,
+            access_model,
+            resume,
+            vendor,
+        } = request;
+        match vendor {
+            None => {
+                if !self.authority.may_administer_platform(ctx).await {
+                    return Err(OnboardError::Forbidden);
+                }
+            }
+            Some(vendor) => {
+                if !self.may_onboard_for(ctx, vendor).await {
+                    return Err(OnboardError::Forbidden);
+                }
+            }
+        }
+        let name = clean_name(name).map_err(OnboardError::Invalid)?;
+        if !matches!(access_model, "roles" | "tenant") {
+            return Err(OnboardError::Invalid(anyhow!(
+                "access_model must be roles or tenant"
+            )));
+        }
+        let id = resume.unwrap_or_else(Uuid::new_v4);
+        if vendor.is_some() && resume.is_some() && self.am.get_tenant(ctx, id).await.is_ok() {
+            return Err(OnboardError::Invalid(anyhow!(
+                "organization {id} exists: a vendor's administrator onboards new organizations \
+                 only; a platform administrator finishes one that was left unfinished"
+            )));
+        }
+        let mut detail = serde_json::json!({ "organization_id": id, "access_model": access_model });
+        if let Some(vendor) = vendor {
+            detail["vendor_organization_id"] = serde_json::json!(vendor);
+        }
+        let mut attempts = Vec::new();
+        for org in std::iter::once(id).chain(vendor) {
+            let attempt = self
+                .attempt_access(
+                    ctx,
+                    org,
+                    super::access_audit::ORGANIZATION_ONBOARDED,
+                    &id.to_string(),
+                    detail.clone(),
+                )
+                .await;
+            match attempt {
+                Ok(Some(attempt)) => attempts.push(attempt),
+                Ok(None) => {}
+                Err(e) => {
+                    for kept in attempts {
+                        kept.failed("the audit of the other organization is unavailable")
+                            .await;
+                    }
+                    return Err(OnboardError::Audit(e));
+                }
+            }
+        }
+        let mut extra = serde_json::json!({ "resumed": resume.is_some() });
+        if let Some(vendor) = vendor {
+            extra["vendor_organization_id"] = serde_json::json!(vendor);
+        }
+        let (created, created_detail) = match self
+            .attempt_created(ctx, id, super::access_audit::CREATED_ONBOARDING, extra)
+            .await
+        {
+            Ok(kept) => kept,
+            Err(e) => {
+                for kept in attempts {
+                    kept.failed("the audit of the creation is unavailable")
+                        .await;
+                }
+                return Err(OnboardError::Audit(e));
+            }
+        };
+        let made = self
+            .onboard_steps(ctx, id, &name, first_owner_email, access_model, vendor)
+            .await;
+        Self::close_created(created, created_detail, &made).await;
+        for attempt in attempts {
+            match &made {
+                Ok(done) => {
+                    let mut done_detail = detail.clone();
+                    done_detail["invitation_id"] = serde_json::json!(done.invitation.id);
+                    attempt.done(done_detail).await;
+                }
+                Err(_) => attempt.failed("the onboarding did not finish").await,
+            }
+        }
+        made
+    }
+
+    /// May the caller onboard organizations for `vendor`: it is flagged a
+    /// vendor, and the caller holds `organization.onboard` there.
+    async fn may_onboard_for(&self, ctx: &SecurityContext, vendor: Uuid) -> bool {
+        match super::vendor::read(&self.am, vendor).await {
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(error) => {
+                tracing::warn!(
+                    organization = %vendor,
+                    error = %format!("{error:#}"),
+                    "studio-organizations: cannot read whether the organization is a vendor; onboarding refused"
+                );
+                return false;
+            }
+        }
+        self.authority
+            .may_administer(ctx, vendor, crate::access_config::ORGANIZATION_ONBOARD)
+            .await
+    }
+
+    async fn onboard_steps(
+        &self,
+        caller: &SecurityContext,
+        id: Uuid,
+        name: &str,
+        first_owner_email: &str,
+        access_model: &str,
+        vendor: Option<Uuid>,
+    ) -> Result<Onboarded, OnboardError> {
+        // A vendor's administrator is no member of what they make: the
+        // tenant and its access model are written as Studio.
+        let service;
+        let ctx = match vendor {
+            None => caller,
+            Some(_) => {
+                service = super::project_create::service_ctx(self.platform_root).map_err(|e| {
+                    OnboardError::Failed {
+                        id,
+                        step: "tenant",
+                        error: anyhow!("{e:?}"),
+                    }
+                })?;
+                &service
+            }
+        };
+        let failed = |step: &'static str| {
+            move |e: anyhow::Error| OnboardError::Failed { id, step, error: e }
+        };
+        let name = match self.am.get_tenant(ctx, id).await {
+            Ok(tenant) => {
+                if tenant.tenant_type.as_deref() != Some(ORGANIZATION_TENANT_TYPE) {
+                    return Err(OnboardError::Invalid(anyhow!(
+                        "{id} exists and is not an organization"
+                    )));
+                }
+                tenant.name
+            }
+            Err(_) => {
+                let create = CreateTenantRequest::new(
+                    id,
+                    self.platform_root,
+                    name.to_owned(),
+                    GtsTypeId::new(ORGANIZATION_TENANT_TYPE),
+                );
+                self.am
+                    .create_tenant(ctx, create)
+                    .await
+                    .map_err(|e| anyhow!("cannot create organization {id}: {e}"))
+                    .map_err(failed("tenant"))?;
+                self.prepare_model(ctx, id).await;
+                name.to_owned()
+            }
+        };
+        let in_org;
+        let ctx = match vendor {
+            None => caller,
+            Some(_) => {
+                in_org =
+                    super::project_create::service_ctx(id).map_err(|e| OnboardError::Failed {
+                        id,
+                        step: "access model",
+                        error: anyhow!("{e:?}"),
+                    })?;
+                &in_org
+            }
+        };
+        if access_model == "roles" {
+            super::access_grants::change(self.am.as_ref(), ctx, id, &|doc| {
+                doc["model"] = serde_json::json!("roles");
+                let seeded = doc
+                    .get("roles")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|r| !r.is_empty());
+                if !seeded {
+                    doc["roles"] = crate::access_config::default_roles();
+                }
+                Ok(())
+            })
+            .await
+            .map_err(|e| match e {
+                super::access_grants::ChangeError::Internal(e) => e,
+                other => anyhow!("{other:?}"),
+            })
+            .map_err(failed("access model"))?;
+        }
+        let invitation = self
+            .memberships
+            .invite_first_owner(caller, id, first_owner_email, vendor)
+            .await
+            .map_err(|e| {
+                if e.downcast_ref::<crate::audit::AuditUnavailable>().is_some() {
+                    OnboardError::Failed {
+                        id,
+                        step: "invitation",
+                        error: e,
+                    }
+                } else {
+                    OnboardError::Invitation { id, error: e }
+                }
+            })?;
+        self.announce(
+            ctx,
+            id,
+            super::events::ACCESS_CHANGED,
+            serde_json::json!({}),
+        )
+        .await;
+        Ok(Onboarded {
+            organization: Organization { id, name },
+            access_model: access_model.to_owned(),
+            invitation,
+        })
     }
 
     /// Change one grant of `org`'s access config as the caller
@@ -566,40 +1062,85 @@ impl OrganizationService {
     /// `resume` carries the id from a previous attempt's error. With it, the
     /// creation the caller started there is finished ([`Self::resume`]);
     /// without it, a fresh organization is created.
+    ///
+    /// The gear decides who may (#1331): `creation` is `open` and the caller
+    /// is a signed-in person. The tenant is then created under the platform
+    /// root, and the owner grant written, as Studio: the root counts only
+    /// for a platform administrator and a service in the PDP, so the
+    /// caller's own context is refused there. The caller stays the owner (the
+    /// membership names their subject) and the actor of what they asked.
     pub async fn create(
         &self,
         ctx: &SecurityContext,
         name: &str,
         resume: Option<Uuid>,
+        creation: super::creation::Creation,
     ) -> Result<Organization, (Step, anyhow::Error, Option<Uuid>)> {
-        let name = clean_name(name).map_err(|e| (Step::Tenant, e, None))?;
+        may_create_own(ctx, creation).map_err(|e| (Step::Refused, e, None))?;
+        let name = clean_name(name).map_err(|e| (Step::Name, e, None))?;
         let subject = ctx.subject_id().to_string();
 
-        if let Some(id) = resume {
-            return self.resume(ctx, &subject, id).await;
-        }
+        // `organization.created`, in the new organization's trail, the
+        // caller its actor; gated where the edition guarantees the audit.
+        let id = resume.unwrap_or_else(Uuid::new_v4);
+        let (attempt, detail) = self
+            .attempt_created(
+                ctx,
+                id,
+                super::access_audit::CREATED_OPEN,
+                serde_json::json!({ "resumed": resume.is_some() }),
+            )
+            .await
+            .map_err(|e| (Step::Audit, anyhow::Error::new(e), None))?;
+        let made = match resume {
+            Some(id) => self.resume(ctx, &subject, id).await,
+            None => self.create_new(ctx, &subject, id, name).await,
+        };
+        Self::close_created(attempt, detail, &made).await;
+        made
+    }
+
+    async fn create_new(
+        &self,
+        ctx: &SecurityContext,
+        subject: &str,
+        id: Uuid,
+        name: String,
+    ) -> Result<Organization, (Step, anyhow::Error, Option<Uuid>)> {
+        let subject = subject.to_owned();
         let org = {
-            let id = Uuid::new_v4();
             let request = CreateTenantRequest::new(
                 id,
                 self.platform_root,
                 name.clone(),
                 GtsTypeId::new(ORGANIZATION_TENANT_TYPE),
             );
-            self.am.create_tenant(ctx, request).await.map_err(|e| {
-                (
-                    Step::Tenant,
-                    anyhow!("cannot create organization: {e}"),
-                    None,
-                )
-            })?;
+            let studio = as_studio(self.platform_root).map_err(|e| (Step::Tenant, e, None))?;
+            self.am
+                .create_tenant(&studio, request)
+                .await
+                .map_err(|e| match e {
+                    CanonicalError::PermissionDenied { .. } => (
+                        Step::Refused,
+                        anyhow!("cannot create organization: {e}"),
+                        None,
+                    ),
+                    e => (
+                        Step::Tenant,
+                        anyhow!("cannot create organization: {e}"),
+                        None,
+                    ),
+                })?;
             Organization { id, name }
         };
 
         // The membership, and the owner grant the PDP reads, in one call:
-        // studio-user writes both, the membership first (ADR-0040 §2).
+        // studio-user writes both, the membership first (ADR-0040 §2). The
+        // grant is written as Studio in the organization: the caller is
+        // named by `subject`.
+        let studio = as_studio(org.id).map_err(|e| (Step::Membership, e, Some(org.id)))?;
         self.memberships
-            .record_creation(ctx, &subject, org.id)
+            .record_creation(&studio, &subject, org.id)
             .await
             .map_err(|e| (Step::Membership, e, Some(org.id)))?;
 
@@ -628,7 +1169,10 @@ impl OrganizationService {
         if tenant.tenant_type.as_deref() != Some(ORGANIZATION_TENANT_TYPE) {
             return Err(refused(format!("{id} is not an organization")));
         }
-        match self.memberships.resume_creation(ctx, subject, id).await {
+        // The caller reaches it (read above as them); the grant left is
+        // written as Studio, as a creation writes it.
+        let studio = as_studio(id).map_err(|e| (Step::Membership, e, Some(id)))?;
+        match self.memberships.resume_creation(&studio, subject, id).await {
             Ok(true) => {}
             Ok(false) => {
                 return Err(refused(format!(

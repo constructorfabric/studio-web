@@ -2,6 +2,7 @@ import * as path from 'path';
 import * as express from '@theia/core/shared/express';
 import { ContainerModule } from '@theia/core/shared/inversify';
 import { mountStudioControlApi } from './studio-control-api';
+import { readWorkspaceFile } from './transfer-read';
 import { DesktopStudioContribution } from './desktop-studio-contribution';
 import { DesktopAssistantsContribution } from './desktop-assistants';
 import { DesktopKitsContribution } from './desktop-kits';
@@ -11,6 +12,7 @@ import { StudioEventForwarder, resolveForwarderConfig } from './studio-event-for
 import { BackendApplicationContribution } from '@theia/core/lib/node';
 import { ConnectionContainerModule } from '@theia/core/lib/node/messaging/connection-container-module';
 import { OpenCodeRelay, guardDirectory, openCodeConnectionModule } from './open-code-relay';
+import { GitTokenBroker, gitTokenConnectionModule } from './git-token-broker';
 import { AgentRuns, loadCodex } from './agent-runs';
 import { OpenCodeAsk } from './opencode-ask';
 import { ConnectionHandler, Disposable, DisposableCollection, RpcConnectionHandler } from '@theia/core/lib/common';
@@ -210,7 +212,8 @@ export class StudioRuntimeEndpoint implements StudioRuntimeService, BackendAppli
             openInEditor: request => this.openInEditor(request),
             notifyEditor: request => this.notifyEditor(request),
             openDocument: request => this.openDocument(request),
-            installKit: request => this.kitInstaller.install(request, this.repositoryRegistry)
+            installKit: request => this.kitInstaller.install(request, this.repositoryRegistry),
+            readFile: (relativePath, maxBytes) => readWorkspaceFile(this.workspaceRoot, relativePath, maxBytes)
         }, new AgentRuns(loadCodex, process.env, () => new Date(),
             // An outside client's turn on OpenCode (ADR-0094 D11, #1319), on the IDE chat's relay.
             this.openCodeRelay ? new OpenCodeAsk(this.openCodeRelay, () => guardDirectory()) : undefined));
@@ -807,6 +810,9 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(OpenCodeRelay).toDynamicValue(() => new OpenCodeRelay()).inSingletonScope();
     bind(BackendApplicationContribution).toService(OpenCodeRelay);
     bind(ConnectionContainerModule).toConstantValue(openCodeConnectionModule);
+    bind(GitTokenBroker).toDynamicValue(() => new GitTokenBroker()).inSingletonScope();
+    bind(BackendApplicationContribution).toService(GitTokenBroker);
+    bind(ConnectionContainerModule).toConstantValue(gitTokenConnectionModule);
     bind(BackendApplicationContribution).toService(StudioRuntimeConfigService);
     bind(BackendApplicationContribution).toService(StudioRuntimeEndpoint);
     bind(BackendApplicationContribution).toService(WorkspaceGraphServiceImpl);

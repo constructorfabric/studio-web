@@ -254,6 +254,25 @@ pub trait OrgObjects: Send + Sync + 'static {
         anyhow::bail!("relation reads are not offered here")
     }
 
+    /// [`Self::relations`] narrowed to the relations whose both ends are
+    /// among `ids`: what a project's graph reads, from its own objects'
+    /// edges rather than every relation of the organization. Defaulted to
+    /// the tenant's relations narrowed here.
+    async fn relations_among(
+        &self,
+        ctx: &SecurityContext,
+        names: &[&str],
+        ids: &[String],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        let among: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        Ok(self
+            .relations(ctx, names)
+            .await?
+            .into_iter()
+            .filter(|(_, from, to)| among.contains(from.as_str()) && among.contains(to.as_str()))
+            .collect())
+    }
+
     /// Objects of `entities` the text finds, best first, with their type.
     async fn search(
         &self,

@@ -168,9 +168,38 @@ impl RestApiCapability for StudioTheiaGear {
             hub: ctx.client_hub(),
             answered: Default::default(),
         };
+        // The installation's ceiling of reviewed downloads and the clients a
+        // pending download's text is shown to (#1305).
+        let transfers_cfg = ctx
+            .config_or_default::<StudioTheiaConfig>()
+            .unwrap_or_else(|e| {
+                warn!(error = %e, "studio-theia: unreadable config; transfer limits at their defaults");
+                StudioTheiaConfig::default()
+            });
+        let transfer_routes = crate::transfers::TransferRoutes {
+            hub: ctx.client_hub(),
+            authority: boundary_routes.authority.clone(),
+            audit: studio_kit_ports::audit::Audit::new(ctx.client_hub()),
+            service: service.clone(),
+            ceiling: transfers_cfg.transfers,
+            preview_clients: transfers_cfg.transfer_preview_clients.into(),
+        };
+        // The build outputs ask the same reviewed requests before a build's
+        // output leaves under build protection (#1306).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::transfers::TransferApprovals>(Arc::new(
+                crate::transfers::OutputApprovals {
+                    routes: transfer_routes.clone(),
+                },
+            ));
         let router = rest::register_routes(router, openapi, &path, service, client, agent_guard);
+        let router = crate::boundary::register_routes(router, openapi, boundary_routes);
+        let router =
+            crate::transfer_limits::register_routes(router, openapi, transfer_routes.clone());
+        let router =
+            crate::transfer_previews::register_routes(router, openapi, transfer_routes.clone());
         Ok(studio_kit_ports::gate::gate_api(
-            crate::boundary::register_routes(router, openapi, boundary_routes),
+            crate::transfers::register_routes(router, openapi, transfer_routes),
         ))
     }
 }

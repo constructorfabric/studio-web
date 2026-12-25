@@ -3397,6 +3397,7 @@ dependencies = [
  "cf-gears-types-registry",
  "clap",
  "delivery-kit",
+ "flate2",
  "futures-util",
  "gts",
  "hex",
@@ -4745,17 +4746,21 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "cf-gears-event-broker-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
  "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
+ "hex",
  "inventory",
  "reqwest 0.12.28",
  "secrecy",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "studio-kit-ports",
+ "time",
  "tokio",
  "tracing",
  "utoipa",
@@ -6880,6 +6885,19 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
+]
+
+[[package]]
+name = "project-lifecycle-kit-gear"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "project-lifecycle-kit",
+ "studio-kit-ports",
+ "tokio",
 ]
 
 [[package]]

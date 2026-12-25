@@ -21,6 +21,10 @@ until a release is cut.
   `…shell.slots.organization_workspaces_content.v1`). A kit contributes to it
   in its `mfe.json`, as to any slot; only a screen that draws the anchor
   needs the name.
+- `authShared` adds `X-Studio-Client: portal` beside `X-Studio-Channel: ui`
+  to a request to Studio's own origin, so the audit's trail names the client
+  (ADR-0094 D8, a label only). `STUDIO_CLIENT_HEADER` and
+  `STUDIO_CLIENT_PORTAL` name it.
 
 ## [0.2.0]
 

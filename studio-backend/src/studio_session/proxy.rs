@@ -26,6 +26,19 @@
 //! Theia's own static shell, the same bytes in every session and public in the
 //! npm package, and the session's gate still decides whether it is served.
 //!
+//! ## A shared session's people
+//!
+//! A shared session's gate token is every person's it was handed to, so a
+//! shared session is also served only to a request carrying a person ticket
+//! (`persons.rs`): `?studio_person=` on the first navigation, which this
+//! proxy turns into an HttpOnly cookie of its own, scoped to the session. A
+//! request without a good one is a 403 `PERSON_TICKET_REQUIRED`. Each
+//! websocket upgrade asks again whether the person reaches the project and
+//! holds `session.open` there, and each open websocket is kept under its
+//! person, so a person whose access goes is disconnected alone and refused
+//! back while the others keep working (#1311). A personal session is the
+//! owner's alone and passes on its gate token, as before.
+//!
 //! ## Connections
 //!
 //! Every request goes out on one pooled client ([`upstream_client`]), so a page
@@ -68,7 +81,7 @@ const HOP_BY_HOP: [&str; 8] = [
     "upgrade",
 ];
 
-fn strip_hop_by_hop(headers: &mut header::HeaderMap) {
+pub(super) fn strip_hop_by_hop(headers: &mut header::HeaderMap) {
     for name in HOP_BY_HOP {
         headers.remove(name);
     }
@@ -134,10 +147,67 @@ async fn proxy(
     }
     // Only Kubernetes (Service) sessions are proxied; a Docker (Loopback)
     // session is opened directly by the portal and never reaches here.
-    let (host, port) = match svc.proxy_target(id).await {
-        Some(SessionAddress::Service { host, port }) => (host, port),
-        _ => return (StatusCode::NOT_FOUND, "no such IDE session").into_response(),
+    let Some(session) = svc.proxy_session(id).await else {
+        return (StatusCode::NOT_FOUND, "no such IDE session").into_response();
     };
+    let (host, port) = match &session.address {
+        SessionAddress::Service { host, port } => (host.clone(), *port),
+        SessionAddress::Loopback { .. } => {
+            return (StatusCode::NOT_FOUND, "no such IDE session").into_response();
+        }
+    };
+    let is_upgrade = req.headers().contains_key(header::UPGRADE);
+    // A shared session: whose request is this (see the module's
+    // documentation)?
+    let mut person = None;
+    let mut set_cookie = None;
+    if session.owner.is_none() && !session.session_token.is_empty() {
+        let carried = super::persons::carried(id, req.uri().query(), req.headers());
+        let named = carried
+            .as_ref()
+            .and_then(|(ticket, _)| super::persons::verify(&session.session_token, id, ticket));
+        let Some(who) = named else {
+            return person_refused("PERSON_TICKET_REQUIRED");
+        };
+        if svc.persons().is_cut_off(id, who) {
+            return person_refused("PERSON_CUT_OFF");
+        }
+        if is_upgrade && !svc.person_may_connect(who, session.workspace_id).await {
+            svc.persons().cut_off(id, &[who]);
+            return person_refused("PERSON_CUT_OFF");
+        }
+        if let Some((ticket, true)) = carried {
+            set_cookie = Some(format!(
+                "{}={ticket}; Path=/; HttpOnly; SameSite=Lax",
+                super::persons::cookie_name(id)
+            ));
+        }
+        person = Some(who);
+    }
+    // Where transfers are reviewed (#1305), the IDE's own download paths are
+    // refused here and its upload paths recorded: outside the session, where
+    // its user cannot undo it.
+    let mut upload = None;
+    if super::transfers::reviewed() {
+        let declared = req
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok());
+        let audit = crate::audit::Audit::new(std::sync::Arc::clone(&sessions.hub));
+        let method = req.method().clone();
+        let (parts, body) = req.into_parts();
+        let body =
+            match super::transfers::hold(&audit, &session, &method, &rest, declared, body).await {
+                super::transfers::Verdict::Pass(body) => body,
+                super::transfers::Verdict::Refused(answer) => return answer,
+                super::transfers::Verdict::Upload(held, body) => {
+                    upload = Some(held);
+                    body
+                }
+            };
+        req = Request::from_parts(parts, body);
+    }
     // A browser is on this session: the reaper does not stop it as idle.
     let presence = std::sync::Arc::clone(svc.presence());
     presence.touch(id, super::service::now_secs());
@@ -146,6 +216,8 @@ async fn proxy(
     let query = req
         .uri()
         .query()
+        .map(super::persons::without_ticket)
+        .filter(|q| !q.is_empty())
         .map(|q| format!("?{q}"))
         .unwrap_or_default();
     // Resolve the Kubernetes Service explicitly before handing the request to
@@ -174,9 +246,6 @@ async fn proxy(
         }
     };
 
-    // Is this a WebSocket / protocol upgrade? Theia's IDE channel is a WS.
-    let is_upgrade = req.headers().contains_key(header::UPGRADE);
-
     // The client (browser-facing) upgrade future must be taken BEFORE the
     // request is consumed by the upstream call.
     let client_on_upgrade = if is_upgrade {
@@ -204,7 +273,14 @@ async fn proxy(
     }
     let forwarded = Request::from_parts(parts, body);
 
-    let mut upstream_resp = match upstream_client().request(forwarded).await {
+    let answered = upstream_client().request(forwarded).await;
+    if let Some(upload) = upload {
+        let status = answered
+            .as_ref()
+            .map_or(StatusCode::BAD_GATEWAY, hyper::Response::status);
+        upload.close(status).await;
+    }
+    let mut upstream_resp = match answered {
         Ok(r) => r.map(Body::new),
         Err(_e) => {
             // Do not log the URI: the first IDE navigation carries the
@@ -223,7 +299,12 @@ async fn proxy(
         // ways until both sides close, either fails, or the pair stalls.
         let upstream_on_upgrade = hyper::upgrade::on(&mut upstream_resp);
         if let Some(client_on_upgrade) = client_on_upgrade {
-            tokio::spawn(async move {
+            // A shared session's socket is kept under its person, so their
+            // access going closes it (`persons.rs`).
+            let persons = std::sync::Arc::clone(svc.persons());
+            let conn = persons.next_id();
+            let kept = std::sync::Arc::clone(&persons);
+            let task = tokio::spawn(async move {
                 match tokio::try_join!(client_on_upgrade, upstream_on_upgrade) {
                     Ok((client_io, upstream_io)) => {
                         let _attached = presence.attach(id, super::service::now_secs());
@@ -235,13 +316,20 @@ async fn proxy(
                     }
                     Err(e) => tracing::warn!("studio-session: IDE ws upgrade failed: {e}"),
                 }
+                if let Some(who) = person {
+                    kept.disconnected(id, who, conn);
+                }
             });
+            if let Some(who) = person {
+                persons.connected(id, who, conn, task.abort_handle());
+            }
         }
         // Hand the 101 (with the upstream's headers) back to the browser; the
         // spawned task owns the bytes from here.
         let mut resp = Response::builder().status(StatusCode::SWITCHING_PROTOCOLS);
         if let Some(h) = resp.headers_mut() {
             *h = upstream_resp.headers().clone();
+            append_cookie(h, set_cookie.as_deref());
         }
         return resp.body(Body::empty()).unwrap_or_else(|_| {
             (StatusCode::INTERNAL_SERVER_ERROR, "proxy 101 build failed").into_response()
@@ -250,7 +338,27 @@ async fn proxy(
 
     // Plain HTTP: strip hop-by-hop from the response and pass it through.
     strip_hop_by_hop(upstream_resp.headers_mut());
+    append_cookie(upstream_resp.headers_mut(), set_cookie.as_deref());
     upstream_resp.into_response()
+}
+
+/// 403 for a shared session's request whose person is not admitted.
+fn person_refused(reason: &'static str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        format!(
+            "{reason}: this shared IDE session is opened from Studio by a person who may open \
+             the project's sessions"
+        ),
+    )
+        .into_response()
+}
+
+/// Add the person cookie, beside the session gate's own.
+fn append_cookie(headers: &mut header::HeaderMap, cookie: Option<&str>) {
+    if let Some(value) = cookie.and_then(|c| header::HeaderValue::from_str(c).ok()) {
+        headers.append(header::SET_COOKIE, value);
+    }
 }
 
 /// Stamps the moment bytes last moved, in milliseconds since `start`.

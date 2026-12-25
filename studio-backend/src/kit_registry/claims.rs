@@ -123,6 +123,20 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "project_settings",
     "project_settings_set",
     "project_archive_set",
+    // An organization onboarded for a company, its people and what they
+    // reach (#1311): the core's.
+    "organization_onboard",
+    "organization_access_grant_set",
+    "organization_access_grant_remove",
+    "organization_access",
+    "organization_members",
+    "organization_invite",
+    "organization_invitations",
+    "organization_invitation_revoke",
+    "organization_member_set",
+    "organization_member_remove",
+    "me_invitations",
+    "invitation_accept",
     // A project's sources and the connections they are read through.
     "project_sources",
     "project_sources_set",

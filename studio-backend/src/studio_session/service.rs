@@ -62,6 +62,8 @@ pub(crate) fn rewrite_git_url(url: &str, rules: &str) -> String {
 const SESSION_LABEL: &str = "cf.studio.session";
 const WS_LABEL: &str = "cf.studio.workspace_id";
 const TENANT_LABEL: &str = "cf.studio.tenant_id";
+/// The member privilege opening a session needs on the roles model (#1311).
+const SESSION_OPEN: &str = "session.open";
 const PORT_LABEL: &str = "cf.studio.port";
 const LAUNCH_LABEL: &str = "cf.studio.launch_id";
 /// Who a session is, for an IDE that runs one person per session
@@ -107,6 +109,10 @@ pub struct RepoSpec {
     pub branch: Option<String>,
     /// Resolved PAT (kind = Git, private repos). Never persisted.
     pub token: Option<String>,
+    /// In the organization's Git space, in a shared session: the session's
+    /// credential helper asks each window's person's own token for it
+    /// (#1330), and falls back to `token`.
+    pub person_token: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -343,6 +349,10 @@ struct SessionCache {
     by_id: HashMap<Uuid, Session>,
 }
 
+/// A session's people's own Git space tokens: per person, the token and the
+/// second it was made.
+type PeopleGitTokens = HashMap<Uuid, (String, u64)>;
+
 pub struct SessionService {
     cfg: StudioSessionConfig,
     driver: Arc<dyn SessionDriver>,
@@ -385,6 +395,9 @@ pub struct SessionService {
     /// reaper's other witness, and the one that sees every Kubernetes session
     /// whatever its IDE (see `presence.rs`).
     presence: Arc<BrowserPresence>,
+    /// Each shared session's people on the IDE proxy, and the people cut off
+    /// one (#1311, `persons.rs`).
+    persons: Arc<super::persons::PersonConnections>,
     /// One launch at a time per session id. The portal starts a project's
     /// session in the background when the project is opened, and the person
     /// may click Open IDE before that answer is back: two creates racing for
@@ -394,6 +407,10 @@ pub struct SessionService {
     /// session and reuses it. Per process — the chart runs one replica while
     /// sessions are on.
     launching: std::sync::Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
+    /// The people's own Git space tokens handed out per session (#1330):
+    /// reused for an hour, and taken back when the session ends. Per process,
+    /// like `launching`.
+    git_tokens: std::sync::Mutex<HashMap<Uuid, PeopleGitTokens>>,
     /// The admission port a test counts with, in place of the hub's.
     #[cfg(test)]
     admission: std::sync::Mutex<Option<(crate::admission::Admission, Uuid)>>,
@@ -430,7 +447,9 @@ impl SessionService {
             pull_notify: tokio::sync::Notify::new(),
             activity,
             presence: Arc::new(BrowserPresence::since(now_secs())),
+            persons: Arc::default(),
             launching: std::sync::Mutex::new(HashMap::new()),
+            git_tokens: std::sync::Mutex::new(HashMap::new()),
             #[cfg(test)]
             admission: std::sync::Mutex::new(None),
         })
@@ -439,6 +458,52 @@ impl SessionService {
     /// What the IDE proxy records of each session's browsers.
     pub fn presence(&self) -> &Arc<BrowserPresence> {
         &self.presence
+    }
+
+    /// Each shared session's people on the IDE proxy (`persons.rs`).
+    pub fn persons(&self) -> &Arc<super::persons::PersonConnections> {
+        &self.persons
+    }
+
+    /// The person ticket for the caller on `session` (`persons.rs`): for a
+    /// shared session behind the IDE proxy, to a caller holding
+    /// `session.open` in its project; `None` otherwise (a personal session's
+    /// gate token is its owner's alone). Handing one admits the caller back
+    /// onto a session they were cut off: their access was checked just now.
+    pub async fn person_ticket(&self, ctx: &SecurityContext, session: &Session) -> Option<String> {
+        if session.owner.is_some()
+            || session.session_token.is_empty()
+            || !matches!(session.address, SessionAddress::Service { .. })
+        {
+            return None;
+        }
+        if !self.may_open_in(ctx, session.workspace_id).await {
+            return None;
+        }
+        let person = ctx.subject_id();
+        self.persons.admit(session.id, person);
+        Some(super::persons::mint(
+            &session.session_token,
+            session.id,
+            person,
+        ))
+    }
+
+    /// May `person` connect to a session of `workspace_id` now: do they
+    /// reach it and hold `session.open` in it? Asked by the IDE proxy on each
+    /// websocket upgrade to a shared session, as the person, the way a signed
+    /// person's context is built for a run (`org_scope`).
+    pub async fn person_may_connect(&self, person: Uuid, workspace_id: Uuid) -> bool {
+        let Ok(ctx) = SecurityContext::builder()
+            .subject_id(person)
+            .subject_type("user")
+            .subject_tenant_id(workspace_id)
+            .token_scopes(vec!["*".to_owned()])
+            .build()
+        else {
+            return false;
+        };
+        self.may_reach(&ctx, workspace_id).await && self.may_open_in(&ctx, workspace_id).await
     }
 
     /// How long the IDE proxy lets a spliced websocket go without a byte
@@ -557,6 +622,85 @@ impl SessionService {
     /// listing that is still inside its TTL does not resurrect it.
     async fn cache_forget(&self, id: Uuid) {
         self.sessions.write().await.by_id.remove(&id);
+        self.persons.forget(id);
+        self.end_git_tokens(id).await;
+    }
+
+    /// Session `id` ended: the people's own Git space tokens handed out for
+    /// it go too (#1330), best-effort and in the background.
+    async fn end_git_tokens(&self, id: Uuid) {
+        let people: Vec<Uuid> = match self.git_tokens.lock() {
+            Ok(mut tokens) => tokens.remove(&id).map(|m| m.into_keys().collect()),
+            Err(_) => None,
+        }
+        .unwrap_or_default();
+        self.drop_git_tokens(id, people).await;
+    }
+
+    /// `people` were cut off shared session `id`: the Git space tokens it
+    /// handed them go (#1330), best-effort and in the background.
+    async fn end_people_git_tokens(&self, id: Uuid, people: &[Uuid]) {
+        let gone: Vec<Uuid> = match self.git_tokens.lock() {
+            Ok(mut tokens) => tokens.get_mut(&id).map(|m| {
+                people
+                    .iter()
+                    .filter(|p| m.remove(p).is_some())
+                    .copied()
+                    .collect()
+            }),
+            Err(_) => None,
+        }
+        .unwrap_or_default();
+        self.drop_git_tokens(id, gone).await;
+    }
+
+    /// `people`'s access to `projects` went: their own Git space accounts
+    /// lose those projects' repositories (#1330), best-effort and in the
+    /// background.
+    async fn leave_git_projects(&self, people: &[Uuid], projects: &[Uuid]) {
+        if people.is_empty() || projects.is_empty() {
+            return;
+        }
+        let Some(hub) = self.hub.read().await.clone() else {
+            return;
+        };
+        let Ok(provider) = hub.get::<dyn studio_kit_ports::git_space::GitSpaceProvider>() else {
+            return;
+        };
+        let (people, projects) = (people.to_vec(), projects.to_vec());
+        tokio::spawn(async move {
+            for person in people {
+                if let Err(e) = provider.leave_projects(person, &projects).await {
+                    tracing::warn!(
+                        "studio-session: a person whose access went keeps a project's \
+                         repositories in the Git space: {e:#}"
+                    );
+                }
+            }
+        });
+    }
+
+    /// Delete `people`'s Git space tokens made for session `id`.
+    async fn drop_git_tokens(&self, id: Uuid, people: Vec<Uuid>) {
+        if people.is_empty() {
+            return;
+        }
+        let Some(hub) = self.hub.read().await.clone() else {
+            return;
+        };
+        let Ok(provider) = hub.get::<dyn studio_kit_ports::git_space::GitSpaceProvider>() else {
+            return;
+        };
+        tokio::spawn(async move {
+            for person in people {
+                if let Err(e) = provider.end_session_tokens(person, id).await {
+                    tracing::warn!(
+                        session = %id,
+                        "studio-session: a person's Git space token outlives its session: {e:#}"
+                    );
+                }
+            }
+        });
     }
 
     pub async fn set_credstore(&self, client: Arc<dyn CredStoreClientV1>) {
@@ -732,6 +876,162 @@ impl SessionService {
             .ok_or_else(|| anyhow!("secret '{token_ref}' not found or not accessible"))?;
         String::from_utf8(secret.value.as_bytes().to_vec())
             .map_err(|_| anyhow!("secret '{token_ref}' is not valid UTF-8"))
+    }
+
+    /// Whether a session here is one person's, as a launch decides it.
+    fn one_person_sessions(&self) -> bool {
+        self.driver.per_person()
+            || crate::ide_runtime::resolve(self.cfg.ide.as_deref())
+                .is_ok_and(|r| !r.can(crate::ide_runtime::Capability::SharedSession))
+    }
+
+    /// The secret reference of the connection of the Git space of the
+    /// project's organization, and the organization (#1330); `None` without
+    /// a providing kit or a ready space.
+    pub async fn git_space_ref(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+    ) -> Option<(String, Uuid)> {
+        let hub = self.hub.read().await.clone()?;
+        let provider = hub
+            .get::<dyn studio_kit_ports::git_space::GitSpaceProvider>()
+            .ok()?;
+        let am = self.account_management.read().await.clone()?;
+        let org = crate::org_scope::org_of(am.as_ref(), ctx, workspace_id).await;
+        let space = provider.space_of(org).await.ok()??;
+        let in_org = crate::org_scope::acting_in_org(ctx, org).ok()?;
+        let (_, connection) = crate::connectors::sdk::connection_by_id(
+            am.as_ref(),
+            &in_org,
+            workspace_id,
+            space.connection_id,
+        )
+        .await?;
+        Some((connection.secret_ref, org))
+    }
+
+    /// The person's own token for the Git space of the project's
+    /// organization in session `session` (#1330), made by the providing kit
+    /// and reused for an hour; the caller checked the person reaches the
+    /// workspace. Before it is made, the person's account is given the
+    /// project's repositories in the space (those of its sources that lend
+    /// the space's connection, `space_ref`), and no other project's.
+    async fn person_space_token(
+        &self,
+        ctx: &SecurityContext,
+        (org, space_ref): (Uuid, &str),
+        workspace_id: Uuid,
+        session: Uuid,
+    ) -> Option<String> {
+        let person = ctx.subject_id();
+        let now = now_secs();
+        if let Ok(tokens) = self.git_tokens.lock()
+            && let Some((token, made)) = tokens.get(&session).and_then(|m| m.get(&person))
+            && made + 3600 > now
+        {
+            return Some(token.clone());
+        }
+        let hub = self.hub.read().await.clone()?;
+        let provider = hub
+            .get::<dyn studio_kit_ports::git_space::GitSpaceProvider>()
+            .ok()?;
+        let reached = crate::tasks::core_reached(ctx, org).ok()?;
+        let repositories: Vec<String> = self
+            .project_git_sources(ctx, workspace_id)
+            .await
+            .into_iter()
+            .filter(|s| s.token_ref.as_deref().map(str::trim) == Some(space_ref))
+            .map(|s| s.url)
+            .collect();
+        if let Err(e) = provider
+            .admit_to_project(&reached, workspace_id, &repositories)
+            .await
+        {
+            tracing::warn!(
+                project = %workspace_id,
+                "studio-session: the person's Git space account was not given the project's \
+                 repositories ({e:#}) — the space's token is used"
+            );
+            return None;
+        }
+        match provider.person_token(&reached, session).await {
+            Ok(Some(token)) => {
+                if let Ok(mut tokens) = self.git_tokens.lock() {
+                    tokens
+                        .entry(session)
+                        .or_default()
+                        .insert(person, (token.clone(), now));
+                }
+                Some(token)
+            }
+            Ok(None) => None,
+            Err(e) => {
+                tracing::warn!(
+                    session = %session,
+                    "studio-session: the person's own Git space token is unavailable ({e:#}) — \
+                     the space's token is used"
+                );
+                None
+            }
+        }
+    }
+
+    /// At launch: the person's own token for the Git space of the project's
+    /// organization (#1330), with the secret reference of the space's
+    /// connection it stands in for, so the installation Git names the person
+    /// on what they push. Only for a one-person session, whose container
+    /// carries nobody else's work, and only once the person is checked to
+    /// reach the workspace. For a shared session, the space's reference
+    /// alone (no token): its sources are marked for the credential helper to
+    /// ask each window's person's token ([`Self::session_git_token`]).
+    pub async fn person_git_token(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+    ) -> Option<(String, Option<String>)> {
+        if !self.may_reach(ctx, workspace_id).await {
+            return None;
+        }
+        let (space_ref, org) = self.git_space_ref(ctx, workspace_id).await?;
+        if !self.one_person_sessions() {
+            return Some((space_ref, None));
+        }
+        let owner = ctx.subject_id().to_string();
+        let session = session_id_for_owner(workspace_id, Some(&owner));
+        let token = self
+            .person_space_token(ctx, (org, &space_ref), workspace_id, session)
+            .await;
+        Some((space_ref, token))
+    }
+
+    /// The window's person's own token for the Git space in session
+    /// `session_id` (#1330): asked by the session's credential helper
+    /// through its IDE backend with that person's bearer, with the
+    /// organization. `None` when the session is not theirs to reach or has
+    /// no space.
+    pub async fn session_git_token(
+        &self,
+        ctx: &SecurityContext,
+        session_id: Uuid,
+    ) -> Option<(String, Uuid)> {
+        let session = self.probe(session_id).await?;
+        if !session.is_for(ctx) || !self.may_reach(ctx, session.workspace_id).await {
+            return None;
+        }
+        // A shared session's person must still open the project's sessions,
+        // and not be one cut off this session (#1311), as the IDE proxy asks.
+        if session.owner.is_none()
+            && (self.persons.is_cut_off(session_id, ctx.subject_id())
+                || !self.may_open_in(ctx, session.workspace_id).await)
+        {
+            return None;
+        }
+        let (space_ref, org) = self.git_space_ref(ctx, session.workspace_id).await?;
+        let token = self
+            .person_space_token(ctx, (org, &space_ref), session.workspace_id, session_id)
+            .await?;
+        Some((token, org))
     }
 
     /// Where a session's agents reach their models: the model proxy's route
@@ -1109,6 +1409,12 @@ impl SessionService {
         if !self.may_reach(ctx, workspace_id).await {
             return Err(NotReachable { workspace_id }.into());
         }
+        // On the roles model a person opens a project's session only with
+        // `session.open` there (#1311), checked before a running shared
+        // session's gate token is handed out too.
+        if !self.may_open_in(ctx, workspace_id).await {
+            return Err(NotReachable { workspace_id }.into());
+        }
         // No IDE, so no code, until the organization's terms are accepted
         // (ADR-0081 §3). Nothing published, nothing pending: a deployment
         // that publishes no terms launches as before.
@@ -1399,6 +1705,7 @@ impl SessionService {
                     "url": rewrite_git_url(r.url.as_deref().unwrap_or("").trim(), &self.cfg.git_url_rewrites),
                     "branch": r.branch.as_deref().map(str::trim).filter(|b| !b.is_empty()),
                     "token": r.token,
+                    "person": r.person_token,
                 })
             })
             .collect();
@@ -1471,9 +1778,11 @@ impl SessionService {
 
         // Closed session egress (#1224): where the edition guarantees it, no
         // session starts on a runtime that does not confine it.
+        // The session's calls to Studio go through the session API listener
+        // there (#1330), so a launch without one is refused too.
         if studio_kit_ports::composition::guaranteed(
             studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
-        ) && !self.driver.egress_closed().await
+        ) && (self.cfg.session_api_bind.trim().is_empty() || !self.driver.egress_closed().await)
         {
             return Err(EgressNotClosed.into());
         }
@@ -1929,9 +2238,11 @@ impl SessionService {
     /// check the REST API does is impossible here — the per-session gate token
     /// (256-bit, handed only to the owner by the create call, enforced by the
     /// session container's own entry gate) is the capability instead. This
-    /// returns just the driver address to proxy to.
-    pub async fn proxy_target(&self, id: Uuid) -> Option<SessionAddress> {
-        self.snapshot().await.get(&id).map(|s| s.address.clone())
+    /// returns the session to proxy to, as the runtime last listed it: its
+    /// address, what the proxy holds a transfer to (#1305), and a shared one
+    /// also asks for a person ticket (`persons.rs`).
+    pub async fn proxy_session(&self, id: Uuid) -> Option<Session> {
+        self.snapshot().await.get(&id).cloned()
     }
 
     /// Resolve the internal IDE control endpoint for the caller's live
@@ -2053,6 +2364,85 @@ impl SessionService {
             ended += 1;
         }
         Ok(ended)
+    }
+
+    /// Take `projects` away from somebody who lost access there (#1311):
+    /// their own sessions (owner one of `subjects`) end; on every shared one
+    /// they are cut off — their IDE connections through the proxy close and
+    /// their ticket is refused there — while everybody else stays
+    /// (`persons.rs`). Listed fresh from the runtime, as [`Self::end_all_of`]
+    /// does. `shared` counts the shared sessions they were cut off.
+    pub async fn end_reached_by(
+        &self,
+        subjects: &[String],
+        projects: &[Uuid],
+    ) -> anyhow::Result<super::sdk::SessionsEnded> {
+        let mut ended = super::sdk::SessionsEnded::default();
+        if projects.is_empty() {
+            return Ok(ended);
+        }
+        let people: Vec<Uuid> = subjects
+            .iter()
+            .filter_map(|s| Uuid::parse_str(s).ok())
+            .collect();
+        self.leave_git_projects(&people, projects).await;
+        for session in self.refresh().await?.into_values() {
+            if !projects.contains(&session.workspace_id) {
+                continue;
+            }
+            match session.owner.as_deref() {
+                None => {
+                    let closed = self.persons.cut_off(session.id, &people);
+                    self.end_people_git_tokens(session.id, &people).await;
+                    tracing::info!(
+                        session = %session.id,
+                        connections = closed,
+                        "studio-session: a person lost access; cut off the shared session"
+                    );
+                    ended.shared += 1;
+                    continue;
+                }
+                Some(owner) if subjects.iter().any(|s| s == owner) => ended.own += 1,
+                Some(_) => continue,
+            }
+            self.driver.destroy(&session.handle).await?;
+            self.give_back(&session).await;
+            self.cache_forget(session.id).await;
+        }
+        Ok(ended)
+    }
+
+    /// May the caller open (or be handed) a session of `workspace_id`: do
+    /// they hold `session.open` there (#1311)? On the `tenant` model every
+    /// member does; on the roles model a grant on the organization or on
+    /// this project carries it. No identity port or no organization above
+    /// the workspace answers yes, as before the check.
+    async fn may_open_in(&self, ctx: &SecurityContext, workspace_id: Uuid) -> bool {
+        let Some(hub) = self.hub.read().await.as_ref().map(Arc::clone) else {
+            return true;
+        };
+        let Ok(authority) = hub.get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(
+            &toolkit::client_hub::ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
+        ) else {
+            return true;
+        };
+        let am = self
+            .account_management
+            .read()
+            .await
+            .as_ref()
+            .map(Arc::clone);
+        let Some(am) = am else {
+            return true;
+        };
+        let Some(org) =
+            crate::organizations::sdk::organization_of(am.as_ref(), ctx, workspace_id).await
+        else {
+            return true;
+        };
+        authority
+            .may_use_in_project(ctx, org, workspace_id, SESSION_OPEN)
+            .await
     }
 
     /// Next free port in the configured range (not used by known sessions).
@@ -2799,7 +3189,7 @@ mod tests {
         // answer for a session another replica had launched.
         let id = from_one[0].id;
         assert!(two.get(&ctx(), id).await.is_some());
-        assert!(two.proxy_target(id).await.is_some());
+        assert!(two.proxy_session(id).await.is_some());
     }
 
     /// A deleted project leaves nothing running: its shared session and every

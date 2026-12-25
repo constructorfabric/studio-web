@@ -263,6 +263,8 @@ impl EnvironmentService {
                 ),
             ));
         }
+        self.ensure_deploy_target(ctx, project, &env, "deploy_built_images")
+            .await?;
         let records = crate::build_records::OrgBuilds::of(&self.hub, org).map_err(|_| {
             Refusal::Unavailable("builds are not available in this deployment".into())
         })?;

@@ -15,10 +15,34 @@
       "gear": "studio-theia",
       "mcp_tools": [
         "ide_agent_ask",
-        "ide_agent_wait"
+        "ide_agent_wait",
+        "ide_download_request",
+        "ide_downloads",
+        "ide_download_decide",
+        "ide_transfer_limits",
+        "ide_transfer_limits_set"
       ]
     }
   ],
+  "inbox": [
+    {
+      "id": "downloads-awaiting-review",
+      "label": "Downloads out of IDE sessions waiting for your review",
+      "kind": "endpoint",
+      "path": "/studio-theia/v1/inbox/downloads-awaiting-review"
+    }
+  ],
+  "permissions": {
+    "reads": [
+      "GET /studio-theia/v1/inbox/downloads-awaiting-review",
+      "GET /studio-theia/v1/transfers/downloads",
+      "GET /studio-theia/v1/transfers/downloads/{download_id}/preview"
+    ],
+    "writes": [
+      "POST /studio-theia/v1/transfers/downloads/{download_id}/decision",
+      "POST /studio-theia/v1/transfers/downloads/{download_id}/preview-ticket"
+    ]
+  },
   "screens": [
     {
       "kind": "tab",

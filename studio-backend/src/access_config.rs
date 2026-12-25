@@ -55,7 +55,7 @@ pub const ROLE_ADMIN: &str = "admin";
 /// purpose: projects are account-management tenants (ADR-0010), so reaching one
 /// is membership rather than a privilege, and an entry that must be granted to
 /// everybody in order not to break them is worse than no entry.
-const CORE_PRIVILEGES: [(&str, u16, &[SeededRole]); 13] = {
+const CORE_PRIVILEGES: [(&str, u16, &[SeededRole]); 14] = {
     use SeededRole::{Admin, Editor, Viewer};
     [
         ("people.view", 100, &[Admin, Editor, Viewer]),
@@ -76,8 +76,16 @@ const CORE_PRIVILEGES: [(&str, u16, &[SeededRole]); 13] = {
         // Kits an organization installs for itself (ADR-0069 §4): administration
         // asked of studio-user.
         ("kit.manage", 1000, &[Admin]),
+        // Onboarding a customer organization for a vendor organization (#1311):
+        // meaningful only where the organization is flagged a vendor.
+        (ORGANIZATION_ONBOARD, 1100, &[Admin]),
     ]
 };
+
+/// Create a customer organization and invite its first owner, for an
+/// organization flagged a vendor (#1311). Its holder gets nothing in the
+/// organization they create.
+pub const ORGANIZATION_ONBOARD: &str = "organization.onboard";
 
 /// One privilege of the catalogue: the core's own, or one a switched-on kit
 /// declares.
@@ -363,6 +371,50 @@ impl AccessConfig {
                 && g.scope_type == SCOPE_ORG
                 && self.role_carries(&g.role_key, privilege)
         })
+    }
+
+    /// Does `subjects` hold `privilege` in project `project_id` by a grant
+    /// scoped to that project? Organization-wide grants are
+    /// [`Self::grants_privilege_to`]'s; this is the narrowing the PDP applies
+    /// to a project-scoped grant, asked of one project (#1311).
+    #[must_use]
+    pub fn grants_privilege_on_project_to(
+        &self,
+        subjects: &[String],
+        project_id: &str,
+        privilege: &str,
+    ) -> bool {
+        self.grants.iter().any(|g| {
+            g.subject_type == SUBJECT_MEMBER
+                && subjects.contains(&g.subject_id)
+                && g.scope_type == SCOPE_PROJECT
+                && g.scope_id.as_deref().map(str::trim) == Some(project_id)
+                && g.role_key != ROLE_OWNER
+                && self.role_carries(&g.role_key, privilege)
+        })
+    }
+
+    /// The role a member grant gives `subjects` on `project_id`, organization
+    /// grants first: what a screen shows as a person's access to one project.
+    /// `None` when no member grant places them there.
+    pub fn role_on_project(&self, subjects: &[String], project_id: &str) -> Option<(&str, &str)> {
+        let mine =
+            |g: &&GrantDef| g.subject_type == SUBJECT_MEMBER && subjects.contains(&g.subject_id);
+        self.grants
+            .iter()
+            .filter(mine)
+            .find(|g| g.scope_type == SCOPE_ORG)
+            .map(|g| (g.role_key.as_str(), SCOPE_ORG))
+            .or_else(|| {
+                self.grants
+                    .iter()
+                    .filter(mine)
+                    .find(|g| {
+                        g.scope_type == SCOPE_PROJECT
+                            && g.scope_id.as_deref().map(str::trim) == Some(project_id)
+                    })
+                    .map(|g| (g.role_key.as_str(), SCOPE_PROJECT))
+            })
     }
 
     /// The subjects a member grant places on `project_id`: every

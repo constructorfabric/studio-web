@@ -85,6 +85,10 @@
       "GET /studio-connector/v1/connections",
       "POST /studio-connector/v1/connections/{id}/test",
       "GET /studio-kits/v1/installed-kits",
+      "GET /studio-kits/v1/edition",
+      "GET /studio-artifact-ingest/v1/outputs",
+      "GET /studio-artifact-ingest/v1/outputs/{output_id}/download",
+      "GET /studio-theia/v1/transfers/downloads",
       "GET /studio-environments/v1/targets",
       "GET /studio-environments/v1/project-path",
       "GET /studio-environments/v1/config-secrets",
@@ -132,7 +136,8 @@
       "POST /studio-environments/v1/images/{image_id}/promotions",
       "PUT /studio-environments/v1/images/{image_id}/pin",
       "DELETE /studio-environments/v1/images/{image_id}/pin",
-      "DELETE /studio-environments/v1/images/{image_id}"
+      "DELETE /studio-environments/v1/images/{image_id}",
+      "POST /studio-theia/v1/transfers/downloads"
     ]
   },
   "gears": [

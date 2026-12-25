@@ -191,3 +191,17 @@ pub const OPENCODE_ONLY: &str = "opencode-only";
 /// and cannot be read (none configured, an unreadable one, an organization's
 /// narrowing that cannot be read) gets the strictest one, never none.
 pub const IDE_BOUNDARY: &str = "ide-boundary";
+
+/// The word an edition's file says, in `guarantees`, when the code a build
+/// reads is protected on its way out (#1306): a build's log is masked before
+/// it is shown, an image that carries the project's source or a source map is
+/// refused, and a deploy that would turn on a debugger, a source map or a
+/// directory listing is refused. Where it is not said, builds run as before.
+pub const BUILD_PROTECTION: &str = "build-protection";
+
+/// The word an edition's file says, in `guarantees`, when files leave an IDE
+/// session only as a reviewer approved (#1305): the core's IDE proxy refuses
+/// the IDE's own download paths and records its upload paths in the audit
+/// ([`crate::ide::IdeTransferPaths`]), and the IDE kit serves a download
+/// only once, after an organization's reviewer approved it.
+pub const TRANSFERS_REVIEWED: &str = "transfers-reviewed";

@@ -34,22 +34,22 @@
   "glasshouse": {
     "required": [
       "assistant",
-      "audit"
-    ],
-    "default": [
+      "audit",
       "delivery",
-      "dependency-map",
       "gitea",
       "ide",
-      "org-costs",
       "project-domain-model",
       "project-git",
       "project-specs",
+      "vendor-code"
+    ],
+    "default": [
+      "dependency-map",
+      "org-costs",
       "project-tests"
     ],
     "optional": [
       "spec-graph",
-      "vendor-code",
       "vm-sessions"
     ]
   }

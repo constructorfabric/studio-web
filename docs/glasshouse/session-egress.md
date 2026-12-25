@@ -14,7 +14,7 @@ In the Glasshouse edition (`deploy/helm/editions/glasshouse.yaml`,
 | Destination | Why | How the policy names it |
 |---|---|---|
 | The cluster's DNS | name resolution | the DNS Pods (`closed.dns`: namespace and labels, `kube-system` / `k8s-app: kube-dns` by default), port 53 |
-| The backend's API port | the session's `/studio-api` bridge, and the models: every agent reaches its model through studio-llm-proxy on the backend, never the provider directly | the backend Pods of this release |
+| The backend's session API port (`backend.sessions.apiPort`, 8091), not its API port | the session's `/studio-api` bridge, and the models: every agent reaches its model through studio-llm-proxy on the backend, never the provider directly. Only the allow-listed routes go on ([below](#what-a-session-reaches-of-studio)) | the backend Pods of this release |
 | The installation Git (ADR-0087) | the company's Git space: clone, fetch, push | its Pods in this namespace (`closed.installationGit`), the proxy's port 8080 |
 | Each entry of `closed.allow` | a package mirror, or another destination the installation decides on | its CIDRs or its Pods, with its ports |
 
@@ -27,6 +27,138 @@ the release serves) is handed to the session as its in-cluster Service
 (`http://gitea.<namespace>.svc.cluster.local/gitea/`): the backend rewrites
 the clone addresses it gives the session (`STUDIO_SESSION_GIT_URL_REWRITES`),
 so the session needs no route out to clone its sources.
+
+## What a session reaches of Studio
+
+Issue #1330. The session's gate forwards `/studio-api/<gear path>` to Studio
+with the person's bearer token, and the agent calls its model with the same
+token, so the network alone would let a session call any route the person
+may call: publishing a file through a connector to an outside repository
+(`POST /studio-connector/v1/connections/{id}/files`) among them, which gets
+around the closed network.
+
+In mode `closed` the chart gives the backend a second port, the **session
+API listener** (`backend.sessions.apiPort`, rendered as
+`STUDIO_SESSION_API_BIND`), hands sessions that port as their gateway
+(`STUDIO_SESSION_GATEWAY_URL`), and lets sessions reach that port only, not
+the API port. Where the edition guarantees `session-egress-closed` the
+listener (`studio-backend/src/studio_session/session_api.rs`) lets a request
+on to the API only when its method and route are on the **allow-list**;
+anything else is answered 403 with reason `SESSION_ROUTE_NOT_ALLOWED` and
+noted in the organization's audit as `session_route.refused` (the person
+the token proves, the session the gate names in `X-Studio-Session`, the
+method and the path; never the body). Elsewhere the listener forwards
+everything, and without the guarantee the chart does not start it. A launch
+where the edition guarantees closed egress and no listener is configured is
+refused like a runtime that does not confine the session.
+
+The allow-list is declared where the routes are served
+(`studio_kit_ports::session_api::SessionApiRoutes`): the core declares its
+own routes, each kit the routes of its gears a session needs, in its own
+crate. A kit's routes count only where the kit runs, and a kit runs only
+where the edition lists it, so the edition is the ceiling. Today:
+
+| Declared by | Routes | Why |
+|---|---|---|
+| core (`studio_session/session_api.rs`) | `GET /studio-user/v1/me`, `…/me/memberships`, `…/avatars/{subject}/{digest}`; `POST`/`DELETE /studio-presence/v1/me`; `GET /studio-organizations/v1/capabilities`, `…/logo`, `…/organization-requests`; `GET /account-management/v1/tenants/{id}` and `…/children`; `GET /studio-tasks/v1/runs/{run_id}`; `POST /studio-mcp/v1/messages`, `GET /studio-mcp/v1/oauth-protected-resource` | who the person is and their organizations, presence, the runs the IDE waits on, and Studio's MCP endpoint |
+| `assistant` | `studio-llm` model calls on the workspace (`…/workspaces/{id}/providers/{provider}/{*rest}`, `…/chat/completions`), and the model list and client configuration (not `/keys`) | the agent's model calls (OpenCode's relay), the IDE's chat |
+| `ide` | `POST /studio-theia/v1/events`, `POST /studio-theia/v1/agent-refusals` | the IDE's events and the OpenCode guard's refusals, for the audit |
+| `project-specs` | a Studio document read, saved and validated; the document bindings; a quality analysis started; `GET` the specification model and the verdicts | documents edited in the IDE stay in Studio |
+| `project-git` | `GET /studio-artifact-ingest/v1/nodes`, `…/edges`, `GET /studio-git/v1/sources` | the artifact graph and the sources the IDE shows |
+
+Left off on purpose: every connector route (file publishing, a share's pull
+request to the source's provider), file storage, `studio-llm` keys,
+mini-chat (it reaches a model outside the assistant's guard), the desktop's
+routes (`/studio-session/v1/desktop-sessions`, `/studio-events/v1/stream`,
+`/studio-theia/v1/desktop-sessions/…`), and the Desktop's Gearbox views
+(delivery, product, reports, components, kits). A kit that needs another
+route in a session adds it to its own declaration.
+
+The agent may call Studio's MCP tools: the MCP endpoint is on the list, and
+which tools a session's agent may call is decided at the tool, not by route.
+A tool's own requests go from the MCP gear to the API inside the backend and
+do not pass the listener.
+
+## Pushes to the installation Git are audited
+
+The organization's Git space has an organization webhook in Gitea
+(`push` among its events), signed with the organization's hook secret, to
+Studio's Git space event endpoint
+(`studio-backend/src/connectors/git_space/rest/events.rs`). Each verified
+push to a repository of the organization's space is noted in the
+organization's audit as `repository.pushed`: the repository, the ref, the
+commit range (`before`..`after`), the number of commits, whether it was
+forced, Gitea's id of the account that pushed (`pusher_id`) and the Studio
+person linked to that account (`person`, also the event's actor).
+Server-side: a session cannot skip it, since the hook is Gitea's. It records
+every push, from a session or not: the hook cannot tell where a push came
+from.
+
+### Each person pushes as themselves
+
+Each Studio person who works in an organization's space gets their own Gitea
+account (`studio-<subject id>`, restricted, made by the Gitea kit through
+Gitea's admin API on first need), linked to them in the Git space ledger
+(the person, the account and its Gitea id, and the spaces it is in). A
+session of one person clones and pushes the project's sources in the space
+with a token of that person's account instead of the space's service account
+(`GitSpaceProvider::person_token`, asked by studio-session at launch after
+it checked the person reaches the project; it reaches the container through
+`STUDIO_SOURCES` and `git-credentials.mjs` as every source token does).
+Gitea's tokens do not expire, so each new token deletes the person's session
+tokens older than a day.
+
+**Rights follow each project.** Before a token is made, the account is put
+in the project's team in the space (`studio-p-<project id>`, made on first
+need with no repository of its own to make and none but those it is given),
+and the team is given the project's repositories in the space: those of the
+project's sources that lend the space's connection
+(`GitSpaceProvider::admit_to_project`, noted as
+`git_project_access.granted` the first time). The ledger keeps which
+projects' teams each account is in. When a person's access to a project is
+taken away or narrowed (studio-organizations' access change, which ends or
+cuts off their sessions there), their account leaves those projects' teams
+(`GitSpaceProvider::leave_projects`, best-effort; the access change is what
+the audit keeps) and the tokens shared sessions of those projects handed
+them are deleted. The space-wide `studio-people` team of before (write on
+every repository) takes nobody new; an account still in it is taken out the
+next time a token is made for it. When a person leaves an organization (or
+the organization is emptied), their account leaves that space's teams, and
+once it is in no space its session tokens are deleted
+(`GitSpaceProvider::forget_person`, from studio-user).
+
+In a **shared session** (a Theia session on Kubernetes, which everyone who
+opens the workspace works in), the container is launched with the space's
+token, and the space's sources are marked `person` in `STUDIO_SOURCES`. Each
+IDE window gets a private handle (`STUDIO_GIT_TOKEN_URL`,
+`STUDIO_GIT_TOKEN_KEY`; `git-token-broker.ts`) in its plugin host's
+environment, which the Git view and the agents run git from, and in the
+environment of every terminal it opens (the window adds it to each terminal
+it asks Theia's shared terminal server for, `git-token-terminal.ts`). The
+credential helper trades it on loopback with the IDE backend, which calls
+`POST /studio-session/v1/sessions/{id}/git-token` with that window's
+person's bearer. Studio checks the person reaches the session and its
+project, opens its sessions and is not cut off it, hands their own token
+(reused for an hour) and notes `git_token.issued`. The route is on the
+session API allow-list. A git run without a handle (a task Theia runs
+outside a terminal), or without an answer, uses the token the session was
+launched with.
+
+When a session ends (stopped, reaped, or its project deleted), the tokens
+made for it are deleted, best-effort (`GitSpaceProvider::end_session_tokens`).
+
+Not yet:
+
+- **A project's repositories are given, not taken.** A repository taken out
+  of a project's sources stays in the project's team until somebody removes
+  it in Gitea.
+- **Access given back is applied lazily.** A person whose access to a
+  project is given (back) gets the project's repositories with their next
+  token, not at the grant.
+- **Token lifetime** is kept by Studio (a day at most, a session's end, a
+  person leaving or cut off), not by Gitea. Which tokens were handed out in a
+  session is kept per process; after a backend restart, a session's tokens go
+  at the day's end instead.
 
 ## The backend refuses a session it cannot confine
 
@@ -84,6 +216,13 @@ Closed by this change:
       Keycloak, the API server).
 - [ ] A session clones from, fetches from and pushes to the installation Git.
 - [ ] OpenCode reaches its model (through the backend).
+- [ ] From the IDE's terminal, `curl` to the backend's API port fails, and a
+      call through the session API port to a route off the allow-list (for
+      example `POST /cf/studio-connector/v1/connections/<id>/files`) answers
+      403 `SESSION_ROUTE_NOT_ALLOWED` and appears in the organization's audit
+      as `session_route.refused`.
+- [ ] A `git push` from a session appears in the organization's audit as
+      `repository.pushed` with its ref and commit range.
 - [ ] Deleting the policy, or changing its annotation, makes the next launch
       fail with "IDE sessions are off"; restoring it makes launches work.
 
@@ -107,9 +246,15 @@ Known open (tracked separately):
   ([vm-sessions §13.4](../design/vm-sessions.md#134-inside-the-guest)). Nobody
   has run either against a live cloud or cluster yet. A Windows guest has no
   nftables layer.
-- **Other channels** out of a session: IDE download and upload (#1305), the
-  clipboard and the browser ([Construct Browser](construct-browser.md)),
-  terminal port forwarding. Not network egress, reviewed under #1305 and the
-  browser track (#1315).
+- **Other channels** out of a session: IDE download and upload are held by
+  the backend's IDE proxy and reviewed ([file transfers](file-transfers.md),
+  #1305); the clipboard, the editor's own channel and the browser
+  ([Construct Browser](construct-browser.md)) and terminal port forwarding are
+  not network egress and stay with the browser track (#1315).
+- **VM sessions and the session API port** (#1330): a VM session is handed
+  the same gateway address, but whether its rules (the OpenStack security
+  group, the KubeVirt policy) open only the session API port and not the
+  backend's API port is the `vm-sessions` kit's configuration; nothing checks
+  it at launch yet.
 - **Gitea over plain HTTP in the cluster.** The session's Git traffic to the
   in-cluster Service is not TLS; it stays on the cluster network.

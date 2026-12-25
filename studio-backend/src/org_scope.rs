@@ -46,6 +46,72 @@ pub const PARAM_DOC: &str =
 #[derive(Clone)]
 pub struct OrgAccess(pub Arc<dyn WorkspaceAccess>);
 
+impl OrgAccess {
+    /// Membership as account-management answers it, read as the caller,
+    /// with a yes kept a few seconds ([`KeptReach`]).
+    pub fn membership(am: Arc<dyn account_management_sdk::AccountManagementClient>) -> Self {
+        Self(Arc::new(KeptReach::new(Arc::new(
+            crate::studio_session::sdk::TenantMembership::new(am),
+        ))))
+    }
+}
+
+/// How long [`KeptReach`] takes "this caller reaches this organization" as
+/// known: a few seconds, well inside [`REACH_FOR`], for which [`ScopeOrgs`]
+/// already trusts the same answer. A membership revoked shows within this
+/// long; one granted shows at once, as a no is never kept.
+const ORG_REACH_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The most answers [`KeptReach`] keeps before it drops the stale ones.
+const ORG_REACH_KEPT_MAX: usize = 10_000;
+
+/// `?organization_id=` asked account-management on every request, as the
+/// caller (`get_tenant`): a screen of a dozen concurrent requests read the
+/// same tenant a dozen times. This keeps a yes per caller (subject and home
+/// tenant) and organization for [`ORG_REACH_FOR`]; a no, or a read that
+/// failed, is asked again next time.
+pub struct KeptReach {
+    inner: Arc<dyn WorkspaceAccess>,
+    kept: std::sync::Mutex<std::collections::HashMap<(Uuid, Uuid, Uuid), std::time::Instant>>,
+}
+
+impl KeptReach {
+    pub fn new(inner: Arc<dyn WorkspaceAccess>) -> Self {
+        Self {
+            inner,
+            kept: std::sync::Mutex::default(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl WorkspaceAccess for KeptReach {
+    async fn may_reach(&self, ctx: &SecurityContext, id: Uuid) -> bool {
+        let key = (ctx.subject_id(), ctx.subject_tenant_id(), id);
+        let fresh = self
+            .kept
+            .lock()
+            .ok()
+            .and_then(|k| k.get(&key).copied())
+            .is_some_and(|at| at.elapsed() < ORG_REACH_FOR);
+        if fresh {
+            return true;
+        }
+        let ok = self.inner.may_reach(ctx, id).await;
+        if let Ok(mut kept) = self.kept.lock() {
+            if ok {
+                if kept.len() >= ORG_REACH_KEPT_MAX {
+                    kept.retain(|_, at| at.elapsed() < ORG_REACH_FOR);
+                }
+                kept.insert(key, std::time::Instant::now());
+            } else {
+                kept.remove(&key);
+            }
+        }
+        ok
+    }
+}
+
 #[derive(Debug, Default, serde::Deserialize)]
 struct OrganizationQuery {
     #[serde(default)]
@@ -790,6 +856,36 @@ mod tests {
             .bearer_token("t0ken".to_string())
             .build()
             .unwrap()
+    }
+
+    /// Answers from a list that can change, counting the reads.
+    struct Counted(std::sync::Mutex<(Vec<Uuid>, usize)>);
+
+    #[async_trait::async_trait]
+    impl WorkspaceAccess for Counted {
+        async fn may_reach(&self, _ctx: &SecurityContext, id: Uuid) -> bool {
+            let mut held = self.0.lock().unwrap();
+            held.1 += 1;
+            held.0.contains(&id)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_yes_is_kept_per_caller_and_a_no_is_asked_again() {
+        let org = Uuid::from_u128(0xc31d);
+        let inner = Arc::new(Counted(std::sync::Mutex::new((vec![org], 0))));
+        let kept = KeptReach::new(inner.clone());
+        assert!(kept.may_reach(&caller(1), org).await);
+        assert!(kept.may_reach(&caller(1), org).await);
+        assert_eq!(inner.0.lock().unwrap().1, 1, "the second yes is kept");
+        // Another caller is asked for itself.
+        assert!(kept.may_reach(&caller(2), org).await);
+        assert_eq!(inner.0.lock().unwrap().1, 2);
+        // A no is never kept: once granted, the next request reaches.
+        let other = Uuid::from_u128(0xc31e);
+        assert!(!kept.may_reach(&caller(1), other).await);
+        inner.0.lock().unwrap().0.push(other);
+        assert!(kept.may_reach(&caller(1), other).await);
     }
 
     #[test]

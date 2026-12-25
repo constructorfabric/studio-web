@@ -71,6 +71,26 @@ pub fn validate_role(raw: &str) -> Result<String> {
     }
 }
 
+/// The roles an invitation may carry when a platform administrator sends it:
+/// [`INVITABLE_ROLES`] and `owner`, for an organization's first owner
+/// (ADR-0011 §4: only a platform administrator appoints one; #1311: the
+/// vendor's administrator names a company's first administrator before that
+/// person has ever signed in). The acceptance is held to the same verified
+/// address as any other, so a forwarded e-mail still opens nothing.
+pub fn validate_role_for(raw: &str, names_owner: bool) -> Result<String> {
+    let role = raw.trim().to_lowercase();
+    if names_owner && role == crate::access_config::ROLE_OWNER {
+        return Ok(role);
+    }
+    validate_role(raw).map_err(|e| {
+        if role == crate::access_config::ROLE_OWNER {
+            anyhow!("only a platform administrator invites an owner: {e}")
+        } else {
+            e
+        }
+    })
+}
+
 /// A fresh secret and the digest to store beside it.
 ///
 /// The secret is returned once, to be handed to the invited person; only the

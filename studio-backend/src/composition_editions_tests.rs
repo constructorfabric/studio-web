@@ -52,7 +52,17 @@ fn glasshouse_requires_the_kit_its_protection_goes_through() {
     let required = required_kits_of(EDITION_GLASSHOUSE).unwrap();
     assert_eq!(
         required.iter().map(|r| r.slug.as_str()).collect::<Vec<_>>(),
-        ["assistant", "audit"]
+        [
+            "assistant",
+            "audit",
+            "vendor-code",
+            "delivery",
+            "gitea",
+            "ide",
+            "project-domain-model",
+            "project-git",
+            "project-specs"
+        ]
     );
     assert!(
         required
@@ -63,9 +73,12 @@ fn glasshouse_requires_the_kit_its_protection_goes_through() {
         edition_manifest(EDITION_GLASSHOUSE).unwrap().guarantees,
         [
             studio_kit_ports::audit::GUARANTEE,
+            studio_kit_ports::model_guard::GUARANTEE,
             studio_kit_ports::composition::OPENCODE_ONLY,
             studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
-            studio_kit_ports::composition::IDE_BOUNDARY
+            studio_kit_ports::composition::IDE_BOUNDARY,
+            studio_kit_ports::composition::BUILD_PROTECTION,
+            studio_kit_ports::composition::TRANSFERS_REVIEWED
         ]
     );
 }
@@ -114,7 +127,9 @@ fn the_guarantees_are_read_and_absent_is_none() {
             studio_kit_ports::model_guard::GUARANTEE,
             studio_kit_ports::composition::OPENCODE_ONLY,
             studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
-            studio_kit_ports::composition::IDE_BOUNDARY
+            studio_kit_ports::composition::IDE_BOUNDARY,
+            studio_kit_ports::composition::BUILD_PROTECTION,
+            studio_kit_ports::composition::TRANSFERS_REVIEWED
         ]
     );
 }
@@ -288,9 +303,10 @@ fn glasshouse_does_not_start_without_its_required_kit() {
     // With them, and in Studio without them, the start goes on.
     assert!(from_vendor(Some(&vendor(json!({ "edition": "glasshouse" })))).is_ok());
     assert!(
-        from_vendor(Some(&vendor(
-            json!({ "edition": "glasshouse", "enabled": ["ide", "assistant", "audit"] })
-        )))
+        from_vendor(Some(&vendor(json!({ "edition": "glasshouse", "enabled": [
+                "assistant", "audit", "vendor-code", "delivery", "gitea", "ide",
+                "project-domain-model", "project-git", "project-specs"
+            ] }))))
         .is_ok()
     );
     assert!(from_vendor(Some(&vendor(json!({ "disabled": ["assistant"] })))).is_ok());
@@ -302,11 +318,21 @@ fn glasshouse_does_not_start_without_its_required_kit() {
 fn a_deployment_narrows_its_edition_and_adds_nothing_to_it() {
     let _kits = repository_kits();
     let c = from_vendor(Some(&vendor(
-        json!({ "edition": "glasshouse", "disabled": ["org-costs", "vendor-code"] }),
+        json!({ "edition": "glasshouse", "disabled": ["org-costs", "vm-sessions"] }),
     )))
     .unwrap();
     assert!(!c.kit_on("org-costs"));
-    assert!(!c.kit_on("vendor-code"));
+    assert!(!c.kit_on("vm-sessions"));
+    // vendor-code is required there (#1223): switching it off stops the start.
+    let err = from_vendor(Some(&vendor(
+        json!({ "edition": "glasshouse", "disabled": ["vendor-code"] }),
+    )))
+    .unwrap_err()
+    .to_string();
+    assert!(
+        err.contains("vendor-code") && err.contains("requires"),
+        "{err}"
+    );
     assert!(c.kit_on("assistant"));
     let err = from_vendor(Some(&vendor(
         json!({ "edition": "glasshouse", "enabled": ["assistant", "org-reports"] }),
@@ -336,7 +362,7 @@ fn the_deployment_s_edition_says_which_kits_it_requires() {
             required_by_edition("assistant").as_deref(),
             Some("glasshouse")
         );
-        assert_eq!(required_by_edition("ide"), None);
+        assert_eq!(required_by_edition("dependency-map"), None);
     }
     let _required = required_kits_for_test(&["ide"]);
     assert_eq!(required_by_edition("ide").as_deref(), Some("studio"));
@@ -354,13 +380,17 @@ fn an_optional_kit_is_opt_in_and_a_default_one_is_not() {
     assert_eq!(kit_level("vendor-code"), None);
     assert!(is_opt_in("mna"));
     assert!(!is_opt_in("assistant"));
-    // Glasshouse's own, outside Studio: optional where it is listed.
+    // Glasshouse's own, outside Studio: required there (#1223: it brings
+    // the model guard), but that is Glasshouse's guarantee, so in Studio,
+    // where it does not run, it stays opt-in.
     assert!(is_opt_in("vendor-code"));
     let _glasshouse = edition_for_test(EDITION_GLASSHOUSE);
     assert_eq!(kit_level("assistant"), Some(KitLevel::Required));
-    assert_eq!(kit_level("vendor-code"), Some(KitLevel::Optional));
+    assert_eq!(kit_level("vendor-code"), Some(KitLevel::Required));
+    assert_eq!(kit_level("vm-sessions"), Some(KitLevel::Optional));
     assert_eq!(kit_level("org-reports"), None);
-    assert!(is_opt_in("vendor-code"));
+    assert!(!is_opt_in("vendor-code"));
+    assert!(is_opt_in("vm-sessions"));
     assert!(!is_opt_in("org-reports"), "Studio's default kit");
     assert!(is_opt_in("quotas"), "Studio's optional kit");
     assert_eq!(kit_editions("assistant"), ["studio", "glasshouse"]);

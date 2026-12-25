@@ -227,21 +227,58 @@ pub struct SessionIdeDto {
     pub capabilities: Vec<String>,
 }
 
+/// A window's person's own token for the organization's Git space (#1330).
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct SessionGitTokenDto {
+    /// The token, for HTTP Basic as the password. Short-lived: it goes when
+    /// the session ends, and at the latest a day after it was made.
+    pub token: String,
+}
+
+/// The audit action a handed-out Git space token writes.
+pub const GIT_TOKEN_ISSUED: &str = "git_token.issued";
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: "studio-session",
+        action: GIT_TOKEN_ISSUED,
+        gate: crate::audit::Gate::Noted,
+        routes: &["POST /studio-session/v1/sessions/{id}/git-token"],
+        detail: &[],
+        summary: "A person's own token for the organization's Git space was handed to their IDE window.",
+    }
+}
+
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct SessionListDto {
     pub items: Vec<SessionDto>,
 }
 
-fn to_dto(svc: &SessionService, s: Session) -> SessionDto {
+/// The session as `ctx` reads it: a shared session's URL carries the
+/// caller's person ticket (`persons.rs`), which the IDE proxy asks for.
+async fn dto_for(svc: &SessionService, ctx: &SecurityContext, s: Session) -> SessionDto {
+    let ticket = svc.person_ticket(ctx, &s).await;
+    to_dto(svc, s, ticket)
+}
+
+fn to_dto(svc: &SessionService, s: Session, ticket: Option<String>) -> SessionDto {
     // The gate token travels once, in the URL the portal embeds: the
     // in-container proxy swaps it for an HttpOnly cookie and redirects to
-    // the clean path. Only callers who may read the session get it here.
-    let url = if s.session_token.is_empty() {
+    // the clean path. Only callers who may read the session get it here. A
+    // shared session's URL also names the person it is handed to: the IDE
+    // proxy keeps that ticket in a cookie of its own and closes only that
+    // person's connections when their access goes (#1311).
+    let mut url = if s.session_token.is_empty() {
         svc.session_url(&s)
     } else {
         format!("{}?token={}", svc.session_url(&s), s.session_token)
     };
+    if let Some(ticket) = ticket {
+        let sep = if url.contains('?') { '&' } else { '?' };
+        url = format!("{url}{sep}{}={ticket}", super::persons::TICKET_PARAM);
+    }
     SessionDto {
         size: s.size.map(|size| size.id),
         driver: svc.driver_name().to_owned(),
@@ -367,6 +404,18 @@ async fn create_session(
     // caller's tenant.
     // The project's own sources' tokens are its organization's connections.
     let in_org = svc.in_project_org(&ctx, req.workspace_id).await;
+    // The person's own token where a source is in the organization's Git
+    // space and the session is theirs alone (#1330): the installation Git
+    // then names them on their pushes. In a shared session such a source is
+    // marked, and each window's credential helper asks its person's token.
+    let personal = if planned
+        .iter()
+        .any(|r| r.from_project && r.token_ref.is_some())
+    {
+        svc.person_git_token(&ctx, req.workspace_id).await
+    } else {
+        None
+    };
     let mut repos = Vec::with_capacity(planned.len());
     // What the launch says on the project's Sources tab, by clone URL.
     let mut clones = Vec::new();
@@ -385,7 +434,18 @@ async fn create_session(
         // A missing/inaccessible secret must not block the launch: public
         // repositories clone fine without it, and a private one fails later
         // with git's own message in the session log.
+        let in_space = r.from_project
+            && personal.as_ref().is_some_and(|(space_ref, _)| {
+                r.token_ref
+                    .as_deref()
+                    .is_some_and(|t| t.trim() == space_ref.as_str())
+            });
+        let own = personal
+            .as_ref()
+            .and_then(|(_, t)| t.clone())
+            .filter(|_| in_space);
         let token = match r.token_ref.as_deref().filter(|t| !t.trim().is_empty()) {
+            Some(_) if own.is_some() => own.clone(),
             Some(token_ref) => match svc
                 .resolve_git_token(
                     if r.from_project { &in_org } else { &ctx },
@@ -421,6 +481,8 @@ async fn create_session(
             target: r.target,
             branch: r.branch,
             token,
+            // A shared session's window asks its person's own token.
+            person_token: in_space && own.is_none(),
         });
     }
     // Workspace root repository (optional).
@@ -457,6 +519,7 @@ async fn create_session(
                 target: None,
                 branch: req.root_branch.clone(),
                 token,
+                person_token: false,
             })
         }
         None => None,
@@ -552,7 +615,7 @@ async fn create_session(
     } else {
         None
     };
-    let mut dto = to_dto(svc, session);
+    let mut dto = dto_for(svc, &ctx, session).await;
     dto.ready_run_id = ready_run_id.map(|id| id.to_string());
     Ok((status, Json(dto)))
 }
@@ -591,12 +654,10 @@ async fn list_sessions(
     let Some(svc) = sessions.service.as_ref() else {
         return Ok(Json(SessionListDto { items: Vec::new() }));
     };
-    let items = svc
-        .list(&ctx)
-        .await
-        .into_iter()
-        .map(|s| to_dto(svc, s))
-        .collect();
+    let mut items = Vec::new();
+    for s in svc.list(&ctx).await {
+        items.push(dto_for(svc, &ctx, s).await);
+    }
     Ok(Json(SessionListDto { items }))
 }
 
@@ -611,11 +672,32 @@ async fn get_session(
             .with_resource(id.to_string())
             .create()
     })?;
-    let mut dto = to_dto(svc, session);
+    let mut dto = dto_for(svc, &ctx, session).await;
     if dto.state == "starting" {
         dto.stage = svc.launch_stage(id).await.map(|s| s.as_str().to_owned());
     }
     Ok(Json(dto))
+}
+
+async fn session_git_token(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(sessions): Extension<Sessions>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<JsonBody<SessionGitTokenDto>> {
+    let svc = sessions.get()?;
+    let (token, org) = svc.session_git_token(&ctx, id).await.ok_or_else(|| {
+        StudioSessionError::not_found("No Git space token for this session")
+            .with_resource(id.to_string())
+            .create()
+    })?;
+    crate::audit::Audit::new(Arc::clone(&sessions.hub))
+        .note(
+            &ctx,
+            crate::audit::AuditEvent::new(&ctx, org, "studio-session", GIT_TOKEN_ISSUED)
+                .on(id.to_string()),
+        )
+        .await;
+    Ok(Json(SessionGitTokenDto { token }))
 }
 
 async fn delete_session(
@@ -715,6 +797,27 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
+    router = OperationBuilder::post("/studio-session/v1/sessions/{id}/git-token")
+        .operation_id("studio_session.session_git_token")
+        .summary("The caller's own token for the organization's Git space in a session")
+        .description(
+            "Hands the caller's own short-lived token for the Git space of the session's \
+             organization, for the session's credential helper, which asks it through the \
+             caller's IDE window: the installation Git then names the caller on their pushes. \
+             Only for a person who may reach the session; 404 when the session has no Git \
+             space or the providing kit has no personal accounts.",
+        )
+        .tag("StudioSessions")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("id", "Session id")
+        .handler(session_git_token)
+        .json_response_with_schema::<SessionGitTokenDto>(openapi, StatusCode::OK, "Token")
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
     router = OperationBuilder::delete("/studio-session/v1/sessions/{id}")
         .operation_id("studio_session.delete_session")
         .summary("Stop and remove an IDE session")
@@ -765,7 +868,11 @@ pub fn register_routes(
                 "Proxies the browser to a Kubernetes session's Service, HTTP and \
                  the WebSocket upgrade alike. A session Pod has no ingress of its \
                  own; the session container's own gate token is the credential, \
-                 which is why this route is anonymous to the platform.",
+                 which is why this route is anonymous to the platform. A shared \
+                 session also needs the person ticket its URL carries \
+                 (`studio_person`, kept in a cookie): 403 `PERSON_TICKET_REQUIRED` \
+                 without one, `PERSON_CUT_OFF` for a person whose access went \
+                 (#1311).",
             )
             .tag("StudioSessions")
             .anonymous()

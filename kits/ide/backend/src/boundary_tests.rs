@@ -47,3 +47,20 @@ fn a_narrowing_naming_an_unknown_field_is_refused_before_it_is_kept() {
     };
     assert!(checked_narrowing(&fields.to_policy()).is_err());
 }
+
+#[test]
+fn the_allow_lists_travel_as_the_ide_and_delivery_read_them() {
+    let fields = BoundaryPolicyFields {
+        tools: Some(vec!["read".into()]),
+        deploy_targets: Some(vec!["dev".into()]),
+        ..Default::default()
+    };
+    let policy = fields.to_policy();
+    assert_eq!(
+        policy,
+        json!({ "tools": ["read"], "deployTargets": ["dev"] })
+    );
+    let back = BoundaryPolicyFields::of_policy(&policy);
+    assert_eq!(back.tools, fields.tools);
+    assert_eq!(back.deploy_targets, fields.deploy_targets);
+}

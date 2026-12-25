@@ -763,6 +763,13 @@ fn build_problem(e: super::builds::BuildRefusal) -> CanonicalError {
         BuildRefusal::Provider(why) => StudioArtifactIngestError::failed_precondition()
             .with_precondition_violation("ci".to_owned(), why, "CI_REFUSED")
             .create(),
+        BuildRefusal::NeedsApproval(why) => StudioArtifactIngestError::failed_precondition()
+            .with_precondition_violation(
+                "output".to_owned(),
+                why,
+                super::download_gate::DOWNLOAD_NEEDS_APPROVAL,
+            )
+            .create(),
         BuildRefusal::Internal(e) => CanonicalError::internal(format!("{e:#}")).create(),
     }
 }
@@ -1145,57 +1152,99 @@ async fn list_nodes(
     }))
 }
 
+/// How long a caller's ordered relations of a scope are kept while it walks
+/// their pages. `GET /edges` pages by at most 200, and a client laying a
+/// graph out walks every page in a row: each page read the scope's nodes and
+/// relations again, so a graph of 10 000 relations read them 50 times. A
+/// relation written meanwhile shows within this long.
+const EDGES_KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The ordered relations `GET /edges` pages, per organization, caller and
+/// scope: the caller's own, as the scope's nodes are read as the caller.
+type EdgesKey = (Uuid, Uuid, Option<String>);
+
+fn edges_kept() -> &'static crate::flight_cache::FlightCache<EdgesKey, Vec<ArtifactEdgeDto>> {
+    static KEPT: std::sync::OnceLock<
+        crate::flight_cache::FlightCache<EdgesKey, Vec<ArtifactEdgeDto>>,
+    > = std::sync::OnceLock::new();
+    KEPT.get_or_init(|| crate::flight_cache::FlightCache::new(EDGES_KEPT_FOR))
+}
+
 async fn list_edges(
     Extension(ctx): Extension<SecurityContext>,
     Extension(ingest): Extension<Ingest>,
     Query(q): Query<EdgesQuery>,
 ) -> ApiResult<JsonBody<ArtifactEdgeListResponse>> {
     let svc = ingest.get()?;
-    let scope = q.scope.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    // When scoped, an edge is kept only if BOTH endpoints are in-scope nodes.
-    // Build that id set from the (scope-filtered) node list first; endpoints
-    // reference nodes by instance id.
-    let in_scope: Option<std::collections::HashSet<String>> = match scope {
-        Some(scope) => Some(
-            svc.list_in_scope(&ctx, None, scope)
-                .await
-                .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?
-                .into_iter()
-                .map(|n| n.instance_id)
-                .collect(),
-        ),
-        None => None,
-    };
-    let edges = svc
-        .list_relations(&ctx, scope)
+    let scope = q
+        .scope
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let key = (ctx.subject_tenant_id(), ctx.subject_id(), scope.clone());
+    let edges = edges_kept()
+        .get_or_read(key, || ordered_edges(svc, &ctx, scope.as_deref()))
         .await
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    let total = u32::try_from(edges.len()).unwrap_or(u32::MAX);
+    let start = q.page.offset().min(edges.len());
+    let end = start.saturating_add(q.page.limit()).min(edges.len());
+    let edges = edges[start..end]
+        .iter()
+        .map(|e| ArtifactEdgeDto {
+            type_id: e.type_id.clone(),
+            from: e.from.clone(),
+            to: e.to.clone(),
+        })
+        .collect();
+    Ok(Json(ArtifactEdgeListResponse { edges, total }))
+}
+
+/// Every relation `GET /edges` pages, in its order. Scoped, an edge is kept
+/// only if BOTH endpoints are in-scope nodes, and only those nodes' relations
+/// are read (endpoints reference nodes by instance id), not every relation of
+/// the organization.
+async fn ordered_edges(
+    svc: &IngestService,
+    ctx: &SecurityContext,
+    scope: Option<&str>,
+) -> anyhow::Result<Vec<ArtifactEdgeDto>> {
+    let edges = match scope {
+        Some(scope) => {
+            let in_scope: std::collections::HashSet<String> = svc
+                .list_in_scope(ctx, None, scope)
+                .await?
+                .into_iter()
+                .map(|n| n.instance_id)
+                .collect();
+            svc.list_relations_among(ctx, scope, &in_scope).await?
+        }
+        None => svc.list_relations(ctx, None).await?,
+    };
     let mut edges: Vec<ArtifactEdgeDto> = edges
         .into_iter()
-        .filter(|e| {
-            in_scope
-                .as_ref()
-                .map(|set| set.contains(&e.from) && set.contains(&e.to))
-                .unwrap_or(true)
-        })
         .map(|e| ArtifactEdgeDto {
             type_id: e.type_id,
             from: e.from,
             to: e.to,
         })
         .collect();
-    // Same reason `/nodes` sorts: the graph adapters return storage pages in no
-    // particular order, and paging an unordered sequence would let one page
-    // repeat an edge the previous page already carried. Endpoints plus type
-    // make a total order — a pair can be joined by more than one relation.
+    sort_edges(&mut edges);
+    Ok(edges)
+}
+
+/// Same reason `/nodes` sorts: the graph adapters return storage pages in no
+/// particular order, and paging an unordered sequence would let one page
+/// repeat an edge the previous page already carried. Endpoints plus type
+/// make a total order — a pair can be joined by more than one relation.
+fn sort_edges(edges: &mut [ArtifactEdgeDto]) {
     edges.sort_by(|a, b| {
         a.from
             .cmp(&b.from)
             .then_with(|| a.to.cmp(&b.to))
             .then_with(|| a.type_id.cmp(&b.type_id))
     });
-    let (edges, total) = page_of(edges, q.page);
-    Ok(Json(ArtifactEdgeListResponse { edges, total }))
 }
 
 async fn save_quality(
@@ -1486,6 +1535,20 @@ pub struct ActivityFeedListDto {
 }
 
 /// GET /studio-artifact-ingest/v1/source-activity — a week per repository.
+/// How long `/source-activity`'s answer is kept per caller, scope and
+/// window. A merge or a commit synced meanwhile shows within this long; the
+/// window's buckets are a day wide.
+const ACTIVITY_KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+type ActivityKey = (Uuid, Uuid, String, u32);
+type Activity = std::collections::BTreeMap<String, super::activity::RepoActivity>;
+
+fn activity_kept() -> &'static crate::flight_cache::FlightCache<ActivityKey, Activity> {
+    static KEPT: std::sync::OnceLock<crate::flight_cache::FlightCache<ActivityKey, Activity>> =
+        std::sync::OnceLock::new();
+    KEPT.get_or_init(|| crate::flight_cache::FlightCache::new(ACTIVITY_KEPT_FOR))
+}
+
 async fn source_activity(
     Extension(ctx): Extension<SecurityContext>,
     Extension(ingest): Extension<Ingest>,
@@ -1523,17 +1586,31 @@ async fn source_activity(
     // commits only the window's, where every pull request and commit of the
     // scope used to be read whole and folded here (`source-activity` at
     // 10 s on Dev, growing with every commit ever synced).
-    let items: Vec<RepoActivityDto> = service
-        .repo_activity(&ctx, scope, now, days as usize)
+    //
+    // Where the store cannot count (the domain model reads the scope's pull
+    // requests and commits whole), the answer is kept per caller, scope and
+    // window for [`ACTIVITY_KEPT_FOR`]: a project's dashboard asks it on
+    // every open, for every member looking.
+    let key = (
+        ctx.subject_tenant_id(),
+        ctx.subject_id(),
+        scope.to_owned(),
+        days,
+    );
+    let activity = activity_kept()
+        .get_or_read(key, || {
+            service.repo_activity(&ctx, scope, now, days as usize)
+        })
         .await
-        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?
-        .into_iter()
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    let items: Vec<RepoActivityDto> = activity
+        .iter()
         .map(|(repo, a)| RepoActivityDto {
-            repo,
+            repo: repo.clone(),
             open: a.open,
             merged: a.merged,
             commits: a.commits,
-            days: a.days,
+            days: a.days.clone(),
         })
         .collect();
     Ok(Json(SourceActivityListDto {
@@ -2311,6 +2388,52 @@ async fn list_outputs(
 }
 
 /// A provider-signed link to one output, for a member of its project.
+/// A member downloaded one of a project's build outputs (#1310): what the
+/// audit's repeated-downloads rule counts. Ids only, never the file.
+const OUTPUT_DOWNLOADED: &str = "artifact_output.downloaded";
+
+inventory::submit! {
+    studio_kit_ports::audit::AuditAction {
+        gear: "studio-artifact-ingest",
+        action: OUTPUT_DOWNLOADED,
+        gate: studio_kit_ports::audit::Gate::Noted,
+        routes: &[
+            "GET /studio-artifact-ingest/v1/outputs/{output_id}/download",
+            "GET /studio-artifact-ingest/v1/outputs/{output_id}/content",
+        ],
+        detail: &["output_id", "asset_id", "via"],
+        summary: "A member downloaded a build output of a project: a signed link handed out, \
+                  or the file streamed through Studio; never the file.",
+    }
+}
+
+/// Note a download of `output_id` in the project's audit, `via` a signed
+/// link or Studio's stream.
+async fn note_download(
+    ingest: &Ingest,
+    ctx: &SecurityContext,
+    project_id: Uuid,
+    output_id: &str,
+    asset_id: Option<&str>,
+    via: &str,
+) {
+    let event = studio_kit_ports::audit::AuditEvent::new(
+        ctx,
+        project_id,
+        "studio-artifact-ingest",
+        OUTPUT_DOWNLOADED,
+    )
+    .on(output_id.to_owned())
+    .with(serde_json::json!({
+        "output_id": output_id,
+        "asset_id": asset_id,
+        "via": via,
+    }));
+    studio_kit_ports::audit::Audit::new(ingest.hub.clone())
+        .note(ctx, event)
+        .await;
+}
+
 async fn get_output_download(
     Extension(ctx): Extension<SecurityContext>,
     Extension(ingest): Extension<Ingest>,
@@ -2333,6 +2456,18 @@ async fn get_output_download(
         )
         .await
         .map_err(|e| output_refusal(e, &output_id))?;
+    // A link to Studio's own stream is noted when the stream is read, once.
+    if !url.contains("/outputs/") || !url.contains("/content") {
+        note_download(
+            &ingest,
+            &ctx,
+            project_id,
+            output_id.trim(),
+            query.asset_id.as_deref(),
+            "link",
+        )
+        .await;
+    }
     Ok(Json(OutputDownloadDto { url }))
 }
 
@@ -2378,6 +2513,15 @@ async fn get_output_content(
         )
         .await
         .map_err(|e| output_refusal(e, &output_id))?;
+    note_download(
+        &ingest,
+        &ctx,
+        project_id,
+        output_id.trim(),
+        query.asset_id.as_deref(),
+        "stream",
+    )
+    .await;
     let mut out = axum::response::Response::builder().status(StatusCode::OK);
     for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH] {
         if let Some(value) = upstream.headers().get(&name) {
@@ -2721,7 +2865,9 @@ pub fn register_routes(
              never through Studio. A link rather than a redirect, because a browser \
              navigation does not carry the bearer token. 400 `NOT_DOWNLOADABLE` for an \
              expired artifact or a release without `asset_id`; 400 `DOWNLOAD_REFUSED` with \
-             the provider's words; 400 `CONNECTION_NOT_OWNED` as for Build in CI.",
+             the provider's words; 400 `CONNECTION_NOT_OWNED` as for Build in CI; 400 \
+             `DOWNLOAD_NEEDS_APPROVAL` where the edition guarantees build protection, which \
+             holds every output's download until a reviewer approves it.",
         )
         .tag("StudioArtifactIngest")
         .authenticated()
@@ -2748,7 +2894,8 @@ pub fn register_routes(
              its type and `Content-Disposition: attachment`; the connection's token never \
              reaches the browser. Call it with the bearer token and save the body. The same \
              refusals as `/download`: 400 `NOT_DOWNLOADABLE`, 400 `DOWNLOAD_REFUSED`, 400 \
-             `CONNECTION_NOT_OWNED`; 404 for an output that is not the project's.",
+             `CONNECTION_NOT_OWNED`, 400 `DOWNLOAD_NEEDS_APPROVAL`; 404 for an output that is \
+             not the project's.",
         )
         .tag("StudioArtifactIngest")
         .authenticated()

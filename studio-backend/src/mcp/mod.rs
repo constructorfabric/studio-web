@@ -28,6 +28,7 @@
 mod protocol;
 mod rest;
 pub mod sdk;
+mod session_agent; // a session agent's calls: only its policy's tools (#1303)
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};

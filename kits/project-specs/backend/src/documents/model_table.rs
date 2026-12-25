@@ -132,8 +132,31 @@ pub struct ModelTable {
     typed: Mutex<HashSet<(Uuid, &'static str)>>,
     /// Upserts that keep columns read the stored row and write it back; two
     /// at once on one row could each keep what the other changed. In one
-    /// process they take turns.
-    merging: tokio::sync::Mutex<()>,
+    /// process they take turns on that row: each row hashes to one of
+    /// [`MERGE_STRIPES`] locks (organization, table and row id), so writes to
+    /// other documents, and every other organization's, go on meanwhile.
+    merging: Vec<tokio::sync::Mutex<()>>,
+}
+
+/// Locks the merging upserts are spread over. A write takes the stripes of
+/// its rows in index order, so two writes never wait on each other in turn.
+const MERGE_STRIPES: usize = 64;
+
+/// The stripes `rows` of `entity` in organization `org` take, ascending and
+/// once each.
+fn merge_stripes(org: Uuid, entity: &str, rows: &[Uuid]) -> Vec<usize> {
+    use std::hash::{Hash, Hasher};
+    let mut stripes: Vec<usize> = rows
+        .iter()
+        .map(|row| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (org, entity, row).hash(&mut h);
+            usize::try_from(h.finish() % MERGE_STRIPES as u64).unwrap_or(0)
+        })
+        .collect();
+    stripes.sort_unstable();
+    stripes.dedup();
+    stripes
 }
 
 impl ModelTable {
@@ -143,7 +166,9 @@ impl ModelTable {
             fixed: None,
             storage,
             typed: Mutex::default(),
-            merging: tokio::sync::Mutex::new(()),
+            merging: (0..MERGE_STRIPES)
+                .map(|_| tokio::sync::Mutex::new(()))
+                .collect(),
         }
     }
 
@@ -468,8 +493,11 @@ impl ModelTable {
         let Some(update) = update else {
             return self.write(ctx, port, &rows).await;
         };
-        let _turn = self.merging.lock().await;
         let ids: Vec<Uuid> = rows.iter().map(TableRow::row_id).collect();
+        let mut turns = Vec::new();
+        for stripe in merge_stripes(ctx.subject_tenant_id(), T::ENTITY, &ids) {
+            turns.push(self.merging[stripe].lock().await);
+        }
         let existing: HashMap<Uuid, T> = self
             .get::<T>(ctx, port, &ids)
             .await?
@@ -526,5 +554,27 @@ fn merge(base: &mut Map<String, Value>, new: Map<String, Value>, update: &[&str]
         if update.contains(&k.as_str()) {
             base.insert(k, v);
         }
+    }
+}
+
+#[cfg(test)]
+mod merge_stripe_tests {
+    use super::*;
+
+    /// A row always takes the same lock; a write's locks come in index order
+    /// and once each, so two writes cannot each hold what the other waits for.
+    #[test]
+    fn a_rows_stripe_is_fixed_and_a_writes_stripes_are_ordered_once() {
+        let org = Uuid::from_u128(1);
+        let rows: Vec<Uuid> = (0..200).map(Uuid::from_u128).collect();
+        let stripes = merge_stripes(org, "spec-document", &rows);
+        assert!(stripes.windows(2).all(|w| w[0] < w[1]));
+        assert!(stripes.iter().all(|s| *s < MERGE_STRIPES));
+        assert_eq!(
+            merge_stripes(org, "spec-document", &rows[..1]),
+            merge_stripes(org, "spec-document", &[rows[0], rows[0]]),
+        );
+        // Spread out: two hundred rows do not all queue on one lock.
+        assert!(stripes.len() > 1);
     }
 }

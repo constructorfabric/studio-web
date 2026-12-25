@@ -1241,6 +1241,51 @@ impl Ports {
         made
     }
 
+    /// The vendor sets which of its files share `id`'s copies may ship as
+    /// they are in a company's running product (#1306): `*` globs on
+    /// repository paths, empty for none. Build protection refuses an image
+    /// carrying any other copy of the vendor's files. Vendor side only, so
+    /// the company cannot widen it; gated as [`Self::set_models`].
+    pub async fn set_runtime_paths(
+        &self,
+        ctx: &SecurityContext,
+        id: Uuid,
+        org: Option<Uuid>,
+        paths: Vec<String>,
+    ) -> Result<ProjectShare, Denied> {
+        let paths = model_rules::checked_paths(paths).map_err(|e| invalid("runtime_paths", e.0))?;
+        let (share, vendor_at) = self.vendors_share(ctx, id, org).await?;
+        let attempt = self
+            .attempt(
+                ctx,
+                &vendor_at,
+                "project_share.runtime_paths_set",
+                detail(&share, None, json!({ "runtime_paths": paths.len() })),
+            )
+            .await?;
+        let at = now();
+        let made: Result<ProjectShare, Denied> = store::update(
+            self.records.as_ref(),
+            &vendor_at,
+            share.vendor_organization_id,
+            |l| {
+                let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+                s.runtime_paths = paths.clone();
+                s.updated_at = at.clone();
+                Ok::<_, Refused>(s.clone())
+            },
+        )
+        .await
+        .map_err(Denied::from);
+        close(
+            attempt,
+            &made,
+            |s| json!({ "runtime_paths": s.runtime_paths.len() }),
+        )
+        .await;
+        made
+    }
+
     /// An owner of the company narrows the models share `id`'s code may be
     /// sent to (#1307): a model must then be on the vendor's list and on
     /// this one, so the company can take a model away and never add one.
@@ -1910,6 +1955,7 @@ const SHARE_DETAIL: &[&str] = &[
     "version",
     "parts",
     "models",
+    "runtime_paths",
 ];
 
 inventory::submit! {
@@ -1981,6 +2027,18 @@ inventory::submit! {
         routes: &["PUT /studio-vendor-code/v1/shares/{share_id}/models"],
         detail: SHARE_DETAIL,
         summary: "A vendor set the models a project share's code may be sent to.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.runtime_paths_set",
+        gate: Gate::Gated,
+        routes: &["PUT /studio-vendor-code/v1/shares/{share_id}/runtime-paths"],
+        detail: SHARE_DETAIL,
+        summary: "A vendor set which of its files a project share's copies may ship as they \
+                  are in a running product.",
     }
 }
 

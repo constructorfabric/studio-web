@@ -212,6 +212,12 @@ backend:
   #               `system:auth-delegator`. The restricted deployer cannot bind
   #               a ClusterRole, so an administrator binds it once
   #               (deploy/README.md); a cluster-admin install may set this.
+  #   functions:  linked kits whose routes their gear answers instead of the
+  #               function in process, kit -> gear, e.g.
+  #               `project-lifecycle: kit-project-lifecycle-phase` (ADR-0077
+  #               Amendment 6; STUDIO_KIT_FUNCTION_GEARS). Empty: every kit
+  #               answers in process, the default. Needs `enabled`; the gear
+  #               itself is deployed beside Studio, not by this chart.
   # One replica only: the directory is held in the backend's memory, and a
   # gear registered with one replica is unknown to another. The chart
   # refuses a second replica or an autoscaler while this is on.
@@ -222,6 +228,7 @@ backend:
     audience: ""
     tokenReview:
       createBinding: false
+    functions: {}
   # Connections (studio-connector). `privateHosts`: hosts on a private network
   # a connection's address may name, exact names or IP literals, e.g. a
   # self-hosted GitLab at `[gitlab.corp.internal]`. A GitLab on a public name
@@ -621,6 +628,12 @@ backend:
     # to cluster-specific-bundles (alongside studio-web-egress) instead. Left as a
     # toggle only for clusters whose Argo project DOES allow the kind.
     kubeApiEgress: false
+    # The session API listener's port (#1330), on the backend Pod and its
+    # Service, where networkPolicy.mode is closed: the only backend port a
+    # session reaches, which lets a session's call on to the API only on the
+    # allow-list the core and the running kits declare
+    # (docs/glasshouse/session-egress.md).
+    apiPort: 8091
     networkPolicy:
       enabled: true
       # `open` (the Studio edition): DNS, the backend, and `egressCidrs` on
@@ -694,8 +707,23 @@ backend:
     #   protectedPaths  workspace files the agent cannot change, `*` globs
     #   textFiles       extensions "text files only" shows, e.g. [md, txt]
     #   terminal        the terminal stays while it is on (default false)
+    #   tools           the agent's tools it may call, `*` globs, and
+    #                   Studio's MCP tools as `mcp:<glob>` or `mcp:@read`
+    #                   (left out: no list limits them; #1303)
+    #   deployTargets   environments deploys may go to, `*` globs over the
+    #                   name, enforced by delivery (left out: any; #1303)
     # No value may hold a `'`.
     boundary: {}
+    # The ceiling of reviewed downloads out of a session (#1305,
+    # docs/glasshouse/file-transfers.md), where the edition guarantees
+    # `transfers-reviewed`. An organization may only tighten each value
+    # (PUT /studio-theia/v1/transfer-limits). Each a whole number.
+    transfers:
+      maxFileBytes: 20971520     # the largest file one download carries
+      dailyCount: 20             # requests one person may make in 24 hours
+      dailyBytes: 52428800       # bytes one person may ask for in 24 hours
+      approvalHours: 24          # how long an approval may be fetched
+      keepDays: 30               # how long a request is kept
 
 # The one frontend (studio-frontend/: the FrontX shell and its kits, ADR-0069),
 # served at the root of `global.hostname` and of every `global.customDomains`

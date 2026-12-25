@@ -36,6 +36,66 @@ fn verified(secret: &str, signature: &str, body: &[u8]) -> bool {
         .is_ok()
 }
 
+/// A push to a repository of the installation's Git (#1330), as the
+/// organization's audit keeps it: every push the Git space's hook reports,
+/// whoever made it (a session, or anybody else with access), since the hook
+/// cannot tell. The person is the Studio person the providing kit linked to
+/// the Gitea account that pushed (a session of one person pushes with that
+/// person's own account), and the event is theirs then; a push with the
+/// space's service account names no person.
+const PUSHED: &str = "repository.pushed";
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: "studio-connector",
+        action: PUSHED,
+        gate: crate::audit::Gate::Noted,
+        routes: &[],
+        detail: &["ref", "before", "after", "commits", "forced", "pusher_id", "person"],
+        summary: "A push to a repository of the installation's Git, as its hook reported it.",
+    }
+}
+
+/// The Gitea id of the account a push `data` names.
+fn pusher_id(data: &Value) -> Option<i64> {
+    data["pusher"]["id"].as_i64().filter(|id| *id > 0)
+}
+
+/// The audit event of a push `data` reported to repository `repo` of
+/// organization `org`, by `person` when the pusher is linked to one, or
+/// `None` when the payload is not a push's.
+fn push_event(
+    ctx: &SecurityContext,
+    org: uuid::Uuid,
+    repo: &str,
+    data: &Value,
+    person: Option<uuid::Uuid>,
+) -> Option<crate::audit::AuditEvent> {
+    let text = |v: &Value, max: usize| v.as_str().map(|s| s.chars().take(max).collect::<String>());
+    let git_ref = text(&data["ref"], 256)?;
+    let before = text(&data["before"], 64)?;
+    let after = text(&data["after"], 64)?;
+    let commits = data["total_commits"]
+        .as_u64()
+        .or_else(|| data["commits"].as_array().map(|c| c.len() as u64))
+        .unwrap_or(0);
+    let event = match person {
+        Some(person) => {
+            crate::audit::AuditEvent::by_subject(person, org, "studio-connector", PUSHED)
+        }
+        None => crate::audit::AuditEvent::new(ctx, org, "studio-connector", PUSHED),
+    };
+    Some(event.on(repo).with(serde_json::json!({
+        "ref": git_ref,
+        "before": before,
+        "after": after,
+        "commits": commits,
+        "forced": data["forced"].as_bool().unwrap_or(false),
+        "pusher_id": pusher_id(data),
+        "person": person,
+    })))
+}
+
 /// The events the core acts on itself: a CI run's event wakes whoever waits on CI,
 /// and a pull request's queues its preview where a kit handles previews.
 const CI_EVENTS: &[&str] = &["workflow_run", "workflow_job"];
@@ -89,7 +149,12 @@ pub(super) async fn receive(
     let ack = |queued| Ok(Json(GitSpaceEventReceipt { queued }));
     let event = header("x-gitea-event");
     let event_works = works_on(event);
-    if event_works.is_empty() && !CI_EVENTS.contains(&event) && !PULL_EVENTS.contains(&event) {
+    let pushed = event == "push";
+    if event_works.is_empty()
+        && !pushed
+        && !CI_EVENTS.contains(&event)
+        && !PULL_EVENTS.contains(&event)
+    {
         return ack(0);
     }
     let provider = spaces.get()?;
@@ -109,6 +174,23 @@ pub(super) async fn receive(
     let ctx = gear_context(org).map_err(unavailable)?;
     if !spaces.applies(&ctx, org, provider.kit()).await {
         return Err(refused());
+    }
+    if pushed {
+        let person = match pusher_id(&data) {
+            Some(id) => provider.person_of(org, id).await.unwrap_or_else(|error| {
+                tracing::warn!(%org, "studio-connector: a push's pusher could not be read back: {error:#}");
+                None
+            }),
+            None => None,
+        };
+        if let Some(audited) = push_event(&ctx, org, repo, &data, person) {
+            crate::audit::Audit::new(Arc::clone(&spaces.0))
+                .note(&ctx, audited)
+                .await;
+        }
+        if event_works.is_empty() {
+            return ack(0);
+        }
     }
     let reached = crate::tasks::core_reached(&ctx, org).map_err(unavailable)?;
     let connection = svc
