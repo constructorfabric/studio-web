@@ -8,7 +8,7 @@ date: 2026-12-17
 
 **ID**: `cpt-studio-adr-audit-core-guarantee-kit-keeps`
 
-Status: **accepted** (2026-12-17: D1 decided; D2 to D17 approved by the owner, each on its own; 2026-12-24: D13 as built, D18 added for #1310) · Date: 2026-12-17 · Builds on ADR-0079 (the core knows no kit; the audit port of §4), ADR-0081 (platform roles, grants and accepted terms: "every change is audited"), ADR-0086 (a vendor shares a project with a company; both sides see the share's events), ADR-0025 (the person is the key), ADR-0039 (one way out to model providers), ADR-0042 (the PDP reasons inside one tenant subtree), ADR-0077 (a kit gear beside Studio; Amendment 2 decision 11) and ADR-0090 (a kit brings a connection's driver) · Design: [`docs/design/studio-kits.md`](../design/studio-kits.md) §3.26
+Status: **accepted** (2026-12-17: D1 decided; D2 to D17 approved by the owner, each on its own; 2026-12-24: D13 as built, D18 added for #1310; 2026-12-25: Amendment 1, file paths in events) · Date: 2026-12-17 · Builds on ADR-0079 (the core knows no kit; the audit port of §4), ADR-0081 (platform roles, grants and accepted terms: "every change is audited"), ADR-0086 (a vendor shares a project with a company; both sides see the share's events), ADR-0025 (the person is the key), ADR-0039 (one way out to model providers), ADR-0042 (the PDP reasons inside one tenant subtree), ADR-0077 (a kit gear beside Studio; Amendment 2 decision 11) and ADR-0090 (a kit brings a connection's driver) · Design: [`docs/design/studio-kits.md`](../design/studio-kits.md) §3.26
 
 Numbered 0092 as the next free number on 2026-12-17; it may be renumbered at merge.
 
@@ -38,6 +38,7 @@ Numbered 0092 as the next free number on 2026-12-17; it may be renumbered at mer
   - [D16. Coverage: every mutating route records an event or is listed exempt](#d16-coverage-every-mutating-route-records-an-event-or-is-listed-exempt)
   - [D17. The kit: `kits/audit`, a crate of its own, required in Glasshouse](#d17-the-kit-kitsaudit-a-crate-of-its-own-required-in-glasshouse)
   - [D18. Alerts: rules over the trail tell the organization's reviewers (added 2026-12-24, #1310)](#d18-alerts-rules-over-the-trail-tell-the-organizations-reviewers-added-2026-12-24-1310)
+- [Amendment 1: file paths in an event's detail](#amendment-1-file-paths-in-an-events-detail)
 - [Consequences](#consequences)
 - [More Information](#more-information)
 - [Traceability](#traceability)
@@ -215,6 +216,10 @@ The recorder adds two fields when it keeps the event:
 
 `channel` is what the request says, not proof; the actor is what the token
 proves. Nothing reads `channel` to decide access.
+
+An event's `detail` carries ids, counts and codes, never a name or an address
+(D15); the one exception, file paths, is
+[Amendment 1](#amendment-1-file-paths-in-an-events-detail).
 
 *Alternative:* keep the event as it is and resolve organization and person
 when read: a deleted project or person then has nothing to resolve to, and a
@@ -579,7 +584,8 @@ offsets cheap).
 
 - An event names people by id only: no names, no e-mail addresses, no free
   text about a person. The catalogue's `detail` keys are reviewed with the
-  action (D4).
+  action (D4). File paths are the one exception to "no name in the detail"
+  ([Amendment 1](#amendment-1-file-paths-in-an-events-detail)).
 - Names are resolved when read (`OrganizationRoster::display_names`). A person
   who left keeps their id in the trail (ADR-0025); once studio-user no longer
   holds them, the read shows "former member" and a short form of the id.
@@ -663,6 +669,41 @@ every copy, the SIEM's included); a truncated address (of less use to a SIEM).
 Studio's events, and the vendor's reviewers need it inside Studio); rules as
 code (no organization could tune them); a separate gear (the rules read only
 the kit's store).
+
+## Amendment 1: file paths in an event's detail
+
+Date: 2026-12-25 · Owner's decision, #1308 and #1310 · Amends D3 and D15
+
+A reviewer who sees that a session's agent read 300 files needs to know which
+ones, and a rule over file reads (D18) is only as useful as what it can point
+at. So the detail may carry **file paths**, as the one exception to "no name
+or address in an event's detail":
+
+- **Which paths.** The full paths of files a session's agent read or touched
+  (`file.read`, `ide_agent.tool_called`, through the session's relay), and of
+  files transferred across a boundary (a download, an export, a share) when
+  their writer records them. Nothing else: no other input of a tool call, no
+  command, no URL.
+- **Never content**, and never a personal address: a path is the file's place
+  in a workspace or a repository, never an e-mail or network address, never a
+  person's name standing for one.
+- **Bounded.** A path is at most 1024 characters, with no control
+  characters. An event that folds several calls (the relay folds a minute of
+  one tool's calls into one) lists at most 20 distinct paths and says
+  `paths_truncated` when there were more; its `count` stays the number of
+  calls.
+- **Like any other event.** Paths are kept in the chain, read under D12 and
+  sent to the organization's SIEM by its exports (D13), with the event's
+  retention (D9). An organization whose file names are themselves sensitive
+  decides what its SIEM receives as it does for every other event.
+
+The writers declare `paths` (and `paths_truncated`) among their actions'
+`detail` keys (D4), so each new use is reviewed with its action.
+
+*Alternatives:* counts only (a reviewer cannot tell what was read); a hash of
+each path (comparable, but a reviewer cannot read it without the workspace);
+paths only outside vendor code (the reads that matter most would be the ones
+hidden).
 
 ## Consequences
 

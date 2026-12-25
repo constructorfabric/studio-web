@@ -204,7 +204,9 @@ pub struct AuditEvent {
     /// What it was done to, by id or name (`org-costs`), when it names one.
     pub subject: Option<String>,
     /// More about it, as data, under the keys the action declares: never
-    /// code, never a secret, never a name or an address.
+    /// code, never a secret, never a name or an address -- file paths of
+    /// files read, touched or transferred excepted, bounded (ADR-0092
+    /// Amendment 1).
     pub detail: Value,
 }
 
