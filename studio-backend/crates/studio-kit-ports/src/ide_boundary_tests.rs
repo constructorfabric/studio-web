@@ -104,3 +104,57 @@ fn a_narrowing_is_checked_field_by_field() {
     let many: Vec<String> = (0..=MAX_ENTRIES).map(|i| format!("c{i}")).collect();
     assert!(checked_narrowing(&json!({ "shellAllow": many })).is_err());
 }
+
+#[test]
+fn the_allow_lists_are_absent_where_they_limit_nothing() {
+    let got = narrow(Some(&ceiling()), None).unwrap();
+    assert!(got.get(TOOLS).is_none());
+    assert!(got.get(DEPLOY_TARGETS).is_none());
+    assert!(allowed(None, "anything"));
+}
+
+#[test]
+fn an_organization_only_narrows_the_tools_and_the_deploy_targets() {
+    let mut c = ceiling();
+    c[TOOLS] = json!(["read", "grep", "edit", "bash"]);
+    c[DEPLOY_TARGETS] = json!(["dev", "preview-*"]);
+    let n = json!({ "tools": ["read", "webfetch"], "deployTargets": ["preview-a*", "prod"] });
+    let got = narrow(Some(&c), Some(&n)).unwrap();
+    // `webfetch` and `prod` are not under the ceiling: dropped, never added.
+    assert_eq!(got[TOOLS], json!(["read"]));
+    assert_eq!(got[DEPLOY_TARGETS], json!(["preview-a*"]));
+    let targets: Vec<String> = serde_json::from_value(got[DEPLOY_TARGETS].clone()).unwrap();
+    assert!(DeployTargets::Only(targets.clone()).allows("preview-alpha"));
+    assert!(!DeployTargets::Only(targets).allows("dev"));
+    assert!(DeployTargets::Any.allows("prod"));
+    assert!(!DeployTargets::Only(vec![]).allows("dev"));
+}
+
+#[test]
+fn where_the_ceiling_limits_nothing_an_organization_sets_its_own_list() {
+    let n = json!({ "deployTargets": ["staging"] });
+    assert_eq!(
+        allow_list(Some(&ceiling()), Some(&n), DEPLOY_TARGETS),
+        Some(vec!["staging".to_owned()])
+    );
+    // Even with no boundary for its sessions.
+    assert_eq!(
+        allow_list(None, Some(&n), DEPLOY_TARGETS),
+        Some(vec!["staging".to_owned()])
+    );
+    assert_eq!(narrow(None, Some(&n)), None);
+}
+
+#[test]
+fn the_strictest_policy_allows_no_tool_and_no_deploy_target() {
+    let got = strictest(Some(&ceiling()));
+    assert_eq!(got[TOOLS], json!([]));
+    assert_eq!(got[DEPLOY_TARGETS], json!([]));
+}
+
+#[test]
+fn a_narrowing_takes_the_allow_lists() {
+    let ok = checked_narrowing(&json!({ "tools": ["read"], "deployTargets": ["dev"] })).unwrap();
+    assert_eq!(ok, json!({ "tools": ["read"], "deployTargets": ["dev"] }));
+    assert!(checked_narrowing(&json!({ "tools": "read" })).is_err());
+}

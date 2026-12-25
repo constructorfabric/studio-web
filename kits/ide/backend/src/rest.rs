@@ -506,6 +506,11 @@ const REFUSAL_RULES: &[&str] = &[
     "protected_path",
     "shell_not_allowed",
     "package_scripts",
+    // A tool outside the policy's `tools` (#1303).
+    "tool_not_allowed",
+    // The agent's own configuration tried to loosen the policy, and was
+    // ignored (#1303).
+    "policy_override",
 ];
 /// What kind of thing the refused call aimed at: never the thing itself.
 const REFUSAL_TARGETS: &[&str] = &["path", "command", "url", "none"];
