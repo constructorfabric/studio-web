@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use studio_kit_ports::reach::TenantReach;
 use studio_kit_ports::records::KitRecords;
-use studio_kit_ports::session::SessionCodeOrigin;
+use studio_kit_ports::session::{SessionCodeOrigin, VendorCodeImports, VendorImport};
 
 use super::share::{Ledger, PartState, ShareState};
 use super::store::{self, GEAR};
@@ -106,6 +106,33 @@ pub fn vendor_revisions(vendor: &Ledger, workspace: Uuid, url: &str) -> Vec<Stri
     out
 }
 
+/// The runtime paths the vendor set on the shares whose copies are the
+/// repository at `url` in `workspace` (#1306), each once: the files of the
+/// vendor's that may ship as they are in a running product.
+pub fn vendor_runtime_paths(vendor: &Ledger, workspace: Uuid, url: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for share in vendor
+        .given
+        .iter()
+        .filter(|s| s.company_workspace_id == Some(workspace) && s.state != ShareState::Declined)
+    {
+        let copies_it = share.versions.iter().any(|v| {
+            v.parts.iter().any(|p| {
+                p.state == Some(PartState::Copied)
+                    && same_repository(url, p.clone_url.as_deref(), p.target_repository.as_deref())
+            })
+        });
+        if copies_it {
+            for path in &share.runtime_paths {
+                if !out.contains(path) {
+                    out.push(path.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The kit's answer to studio-session.
 pub struct ShareSessionOrigin {
     hub: Arc<ClientHub>,
@@ -145,6 +172,54 @@ impl ShareSessionOrigin {
         let vendor =
             store::ledger(records.as_ref(), &at, origin.shared_from_organization_id).await?;
         Ok(vendor_revisions(&vendor, workspace, url))
+    }
+
+    /// [`Self::revisions`] with the vendor's runtime paths.
+    async fn import(
+        &self,
+        caller: &SecurityContext,
+        workspace: Uuid,
+        url: &str,
+    ) -> anyhow::Result<VendorImport> {
+        let reach = self
+            .hub
+            .get::<dyn TenantReach>()
+            .map_err(|_| anyhow::anyhow!("organizations are not available"))?;
+        let records = self
+            .hub
+            .get::<dyn KitRecords>()
+            .map_err(|_| anyhow::anyhow!("the kits' records are not available"))?;
+        let at = reach
+            .reach(caller, workspace)
+            .await
+            .map_err(|_| anyhow::anyhow!("the caller does not reach workspace {workspace}"))?;
+        let Some(row) = records
+            .load(GEAR, &at, workspace, ORIGIN_METADATA_TYPE)
+            .await?
+        else {
+            return Ok(VendorImport::default());
+        };
+        let origin: WorkspaceOrigin = serde_json::from_value(row.value)
+            .map_err(|e| anyhow::anyhow!("the workspace's mark is unreadable: {e}"))?;
+        let vendor =
+            store::ledger(records.as_ref(), &at, origin.shared_from_organization_id).await?;
+        Ok(VendorImport::new(
+            vendor_revisions(&vendor, workspace, url),
+            vendor_runtime_paths(&vendor, workspace, url),
+        ))
+    }
+}
+
+/// The kit's answer to build protection (#1306).
+#[async_trait]
+impl VendorCodeImports for ShareSessionOrigin {
+    async fn import_of(
+        &self,
+        caller: &SecurityContext,
+        workspace_id: Uuid,
+        repository_url: &str,
+    ) -> anyhow::Result<VendorImport> {
+        self.import(caller, workspace_id, repository_url).await
     }
 }
 

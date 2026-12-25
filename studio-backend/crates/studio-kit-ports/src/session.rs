@@ -392,3 +392,38 @@ pub trait SessionCodeOrigin: Send + Sync {
         repository_url: &str,
     ) -> Vec<String>;
 }
+
+/// A vendor's code imported into one repository, as build protection reads
+/// it (#1306): the revisions of each import, and the vendor's files that may
+/// ship as they are in a running product (`*` globs on repository paths, set
+/// by the vendor on its share). Empty `revisions`: no vendor's code is there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VendorImport {
+    pub revisions: Vec<String>,
+    pub runtime_paths: Vec<String>,
+}
+
+impl VendorImport {
+    pub fn new(revisions: Vec<String>, runtime_paths: Vec<String>) -> Self {
+        Self {
+            revisions,
+            runtime_paths,
+        }
+    }
+}
+
+/// What a kit knows of the vendor's code imported into a repository: the
+/// vendor-code kit's answer, on the ClientHub, asked as the caller for the
+/// repository at `repository_url` in workspace `workspace_id`. Absent, no
+/// repository holds a vendor's code. An error: the kit's records could not be
+/// read, and a reader that protects the vendor's code refuses (fails closed).
+#[async_trait]
+pub trait VendorCodeImports: Send + Sync {
+    async fn import_of(
+        &self,
+        caller: &toolkit_security::SecurityContext,
+        workspace_id: Uuid,
+        repository_url: &str,
+    ) -> anyhow::Result<VendorImport>;
+}
