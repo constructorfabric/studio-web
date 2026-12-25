@@ -16,7 +16,7 @@
 //      source in the organization's Git space in a shared session (marked
 //      `person` in STUDIO_SOURCES), the window's person's own token is asked
 //      first from the IDE backend (STUDIO_GIT_TOKEN_URL / _KEY, which only a
-//      window's plugin host has), so the installation Git names them on what
+//      window's plugin host and terminals have), so the installation Git names them on what
 //      they push; without an answer the source's token is used;
 //   2. otherwise the personal token answers, but only for a known host;
 //   3. anything else gets no answer at all — git then fails without a prompt
