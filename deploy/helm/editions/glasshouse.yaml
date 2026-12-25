@@ -60,6 +60,27 @@ backend:
       enabled: true
       locked: true
       terminal: false
+      # The agent's tools (#1303): OpenCode's own by name, as OpenCode 2.4.4
+      # (the image's) names them, and Studio's MCP tools as `mcp:` entries.
+      # The guard refuses every other tool, whatever the agent's configuration
+      # enables; an organization's administrator may keep fewer. Reading,
+      # searching and editing files, the shell (still held to shellAllow)
+      # and the to-do list; no web fetch or search, no subagents or skills;
+      # of Studio's MCP tools only those that read (`mcp:@read`), which
+      # studio-mcp and the IDE's relay also enforce.
+      tools:
+        - read
+        - glob
+        - grep
+        - edit
+        - write
+        - patch
+        - shell
+        - todowrite
+        - mcp:@read
+      # deployTargets, the environments deploys may go to (`*` globs over the
+      # name; delivery refuses any other with DEPLOY_TARGET_NOT_ALLOWED,
+      # whoever asks), is left out here: each organization sets its own.
       textFiles: [txt, md, csv]
       shellAllow:
         - git status*

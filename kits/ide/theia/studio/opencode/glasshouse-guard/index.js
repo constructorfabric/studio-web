@@ -2,7 +2,10 @@
 // through the configuration it writes for the agent. It checks every tool call
 // in code, after OpenCode's own rules, and says why a call was refused.
 //
-// Options (from the backend): workspace, audit, relay, shellAllow, protectedPaths.
+// Options (from the backend): workspace, audit, relay, shellAllow, protectedPaths,
+// and tools: the tools the agent may call (`*` globs over the tool's name; absent,
+// no list limits them, #1303). A tool outside it is refused here, in code, whatever
+// the agent's own configuration enables.
 // With `relay` and the connection's key in STUDIO_OPENCODE_RELAY_KEY, each
 // refusal is also reported to the organization's audit through the IDE's
 // relay (#1294): codes only, never the command, the path or a file. The
@@ -11,10 +14,19 @@
 // worked on, when it names one; never its input otherwise, never its output
 // or a file's content. The relay folds them per minute, and a `read` becomes
 // the audit's `file.read`.
-// The two lists are the installation's boundary policy (STUDIO_IDE_BOUNDARY,
+// The lists are the installation's boundary policy (STUDIO_IDE_BOUNDARY,
 // #1146), so nothing here names a language or a build tool.
+//
+// The options come from a configuration; the launch's STUDIO_IDE_BOUNDARY comes
+// from the server and nothing in the session can change it. Where both are there,
+// the options never widen the launch's policy (#1303): a command or a tool the
+// launch does not list is dropped, a list the launch has cannot be dropped, and
+// its protected paths are always kept. A loosening found that way is ignored and
+// reported as `policy_override`.
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+// Beside this file, not exported from it: OpenCode reads this module's exports as the plugin.
+import { effectiveLists, launchPolicy, toolAllowed } from "./lists.js";
 
 const PREFIX = "Glasshouse boundary: ";
 const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
@@ -39,12 +51,17 @@ export default {
   async setup(ctx) {
     const options = ctx.options ?? {};
     const workspace = realpathSync(options.workspace || process.cwd());
-    const allowed = (options.shellAllow ?? []).filter((pattern) => typeof pattern === "string");
+    const lists = effectiveLists(options, launchPolicy(process.env.STUDIO_IDE_BOUNDARY));
+    const allowed = lists.shellAllow;
     const shellAllow = allowed.map(glob);
+    const toolsAllowed = lists.tools;
+    const toolsText = toolsAllowed === undefined ? undefined : toolsAllowed.length === 0
+      ? "no tools are allowed in this workspace"
+      : `allowed tools: ${toolsAllowed.slice(0, 40).join(", ")}${toolsAllowed.length > 40 ? ", ..." : ""}`;
     const allowedText = allowed.length === 0
       ? "no shell commands are allowed in this workspace"
       : `allowed: ${allowed.slice(0, 40).join(", ")}${allowed.length > 40 ? ", ..." : ""} ("*" stands for anything)`;
-    const protectedPaths = (options.protectedPaths ?? []).map(glob);
+    const protectedPaths = lists.protectedPaths.map(glob);
     const audit = (event) => {
       if (!options.audit) return;
       try {
@@ -62,7 +79,7 @@ export default {
         fetch(`${options.relay}/audit/refusal`, {
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ rule, tool: String(tool).toLowerCase().slice(0, 32), target }),
+          body: JSON.stringify({ rule, tool: String(tool).toLowerCase().replace(/[^a-z0-9_.]/g, "_").slice(0, 32) || "tool", target }),
         }).catch(() => {});
       } catch {
         // The audit is told when it can be; the refusal stands either way.
@@ -111,6 +128,11 @@ export default {
       return undefined;
     };
 
+    if (lists.loosened) {
+      audit({ kind: "denied", action: "configuration", reason: "the agent's configuration tried to widen the launch's policy; the launch's applies" });
+      report("policy_override", "opencode", "none");
+    }
+
     const deny = (event, rule, target, reason) => {
       event.effect = "deny";
       event.message = PREFIX + reason;
@@ -144,6 +166,13 @@ export default {
     });
 
     await ctx.tool.hook("execute.before", (event) => {
+      // Only the policy's tools, whichever configuration enabled the others (#1303).
+      if (!toolAllowed(toolsAllowed, String(event.tool))) {
+        const reason = `the tool "${event.tool}" is not allowed in this workspace; ${toolsText}.`;
+        audit({ kind: "denied", action: event.tool, reason });
+        report("tool_not_allowed", event.tool, "none");
+        throw new Error(PREFIX + reason);
+      }
       // The scripts of package.json are what `npm test` runs: keep them as they are.
       const path = event.input?.path;
       if ((event.tool === "write" || event.tool === "edit") && typeof path === "string" && basename(path) === "package.json") {
@@ -176,6 +205,7 @@ export default {
         type: "text",
         text: "The Glasshouse boundary is on in this workspace. You have no internet access, no access outside the workspace, " +
           `and a shell limited to the commands this installation allows (${allowedText}). ` +
+          (toolsText ? `Only some tools may be called (${toolsText}). ` : "") +
           "Some files that define what those commands run are read-only for you. Text shown as [vendor code: file#lines] or " +
           "[secret removed] was withheld on purpose. When a call is denied, do not try another route: tell the user what was " +
           "blocked, why, and what they can do instead (edit the file by hand, or ask for an exception).",

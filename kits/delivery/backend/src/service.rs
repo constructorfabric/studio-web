@@ -63,6 +63,11 @@ pub use research_envs_service::ResearchMerges;
 #[path = "service_research_builds.rs"]
 mod research_builds_service;
 
+// The environments an organization's deploys may go to, checked at each
+// deploy (#1303).
+#[path = "service_deploy_targets.rs"]
+mod deploy_targets_service;
+
 /// The Constructor Research kit (`docs/design/studio-kits.md` §3.13): what
 /// Studio does in Constructor Research comes with it.
 pub const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
@@ -2887,6 +2892,8 @@ impl EnvironmentService {
         let env = self
             .project_environment(ctx, org, project, req.environment_id)
             .await?;
+        self.ensure_deploy_target(ctx, project, &env, "deploy")
+            .await?;
         if env.kind == EnvironmentKind::Research {
             if req.preview.is_some() {
                 return Err(Refusal::Precondition(
@@ -3685,6 +3692,10 @@ impl EnvironmentService {
                  deploys itself; deploy a cluster build from its record",
                 env.name
             )));
+        }
+        if then_deploy && !dry_run {
+            self.ensure_deploy_target(ctx, project, &env, "build_then_deploy")
+                .await?;
         }
         // How the project builds (ADR-0054 §7): on gears, or the
         // repository's own Dockerfiles and chart.

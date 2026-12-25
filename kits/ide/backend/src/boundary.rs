@@ -3,7 +3,8 @@
 //! The installation's policy (its edition's values) is the ceiling; an
 //! organization's administrator may only narrow it: take commands, file
 //! kinds and the terminal away, add protected paths, switch the boundary on
-//! and lock it ([`studio_kit_ports::ide_boundary::narrow`]). The narrowing is
+//! and lock it, keep fewer of the agent's tools and of the environments
+//! deploys may go to (#1303) ([`studio_kit_ports::ide_boundary::narrow`]). The narrowing is
 //! kept on the organization, as a document only this gear writes, and read by
 //! the core when it launches a session ([`OrganizationBoundary`]); the session
 //! gets the joined policy and the IDE applies it, deciding nothing.
@@ -28,7 +29,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use studio_kit_ports::ide_boundary::{
-    BoundaryCeiling, OrganizationBoundary, checked_narrowing, narrow,
+    BoundaryCeiling, DEPLOY_TARGETS, OrganizationBoundary, TOOLS, checked_narrowing, narrow,
 };
 use studio_kit_ports::reach::{NotReached, Reached};
 use studio_kit_ports::records::{KitRecords, RecordConflict};
@@ -180,6 +181,15 @@ pub struct BoundaryPolicyFields {
     /// Whether the terminal stays available while the boundary is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<bool>,
+    /// The agent's tools it may call (`*` globs over the tool's name, an MCP
+    /// server's `server_tool` included); absent, no list limits them (#1303).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
+    /// The environments the organization's projects may be deployed to
+    /// (`*` globs over the environment's name), whoever asks; absent, no list
+    /// limits them (#1303).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deploy_targets: Option<Vec<String>>,
 }
 
 impl BoundaryPolicyFields {
@@ -200,6 +210,11 @@ impl BoundaryPolicyFields {
         );
         put("textFiles", self.text_files.clone().map(|v| json!(v)));
         put("terminal", self.terminal.map(Value::Bool));
+        put(TOOLS, self.tools.clone().map(|v| json!(v)));
+        put(
+            DEPLOY_TARGETS,
+            self.deploy_targets.clone().map(|v| json!(v)),
+        );
         Value::Object(out)
     }
 
@@ -220,6 +235,8 @@ impl BoundaryPolicyFields {
             protected_paths: list("protectedPaths"),
             text_files: list("textFiles"),
             terminal: policy.get("terminal").and_then(Value::as_bool),
+            tools: list(TOOLS),
+            deploy_targets: list(DEPLOY_TARGETS),
         }
     }
 }
@@ -429,8 +446,9 @@ pub fn register_routes(
         .description(
             "An administrator narrows the installation's boundary policy for the \
              organization's IDE sessions: commands, file kinds and the terminal can be \
-             taken away, protected paths added, the boundary switched on and locked; \
-             nothing the installation does not give can be added (#1146). A null \
+             taken away, protected paths added, the boundary switched on and locked, \
+             the agent's tools and the environments deploys may go to kept fewer \
+             (#1303); nothing the installation does not give can be added (#1146). A null \
              narrowing drops it. Applies to sessions started after the change.",
         )
         .tag("StudioTheia")
