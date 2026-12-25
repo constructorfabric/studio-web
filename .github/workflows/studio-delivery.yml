@@ -1598,6 +1598,14 @@ jobs:
           sudo apt-get install -yq libguestfs-tools qemu-utils
           # libguestfs boots the host's kernel, which Ubuntu keeps root-only.
           sudo chmod 0644 /boot/vmlinuz-*
+          # virt-customize --install needs the appliance's network. libguestfs
+          # gives it through passt when passt is installed, and passt exits at
+          # start on Ubuntu 24.04; without it libguestfs takes qemu's own user
+          # network. The appliance's init brings that up with dhclient, which
+          # the appliance takes from the host: without isc-dhcp-client its
+          # interface stays down and apt in the guest resolves nothing.
+          sudo apt-get install -yq isc-dhcp-client
+          sudo apt-get remove -yq passt || true
           df -h /
       - name: Fetch the pinned base disk
         working-directory: kits/vm-sessions/image
