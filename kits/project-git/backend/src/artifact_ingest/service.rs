@@ -4217,6 +4217,19 @@ impl IngestService {
         self.graph.list_relations(ctx).await
     }
 
+    /// [`Self::list_relations`] of `scope` narrowed to the relations whose
+    /// both ends are among `ids`, the scope's node instance ids: read from
+    /// those nodes' edges where the store can, not the organization's.
+    pub async fn list_relations_among(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+        ids: &std::collections::HashSet<String>,
+    ) -> anyhow::Result<Vec<super::graph::GtsEdgeView>> {
+        let ctx = &self.read_ctx(ctx, Some(scope)).await;
+        self.graph.list_relations_among(ctx, ids).await
+    }
+
     /// Search the artifact graph. The graph-storage store runs hybrid
     /// retrieval — it embeds the query with the same provider that embedded
     /// the nodes and fuses the vector and lexical arms; the in-memory fallback

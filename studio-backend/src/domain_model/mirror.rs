@@ -767,6 +767,40 @@ impl DomainMirror {
             .collect())
     }
 
+    /// The relations of `names` whose both ends are among `ids`, as
+    /// `(relation, from, to)`: read by index on the source end, a chunk of
+    /// ids per statement, so a project's graph reads its own relations
+    /// rather than every relation of the organization.
+    pub async fn edges_named_among(
+        &self,
+        tenant: Uuid,
+        names: &[&str],
+        ids: &[String],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        let conn = self.db.conn()?;
+        let scope = AccessScope::for_tenant(tenant);
+        let among: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let mut out = Vec::new();
+        for chunk in ids.chunks(IDS_PER_STATEMENT) {
+            let rows = edge::Entity::find()
+                .secure()
+                .scope_with(&scope)
+                .filter(
+                    Condition::all()
+                        .add(edge::Column::Relation.is_in(names.iter().copied()))
+                        .add(edge::Column::Src.is_in(chunk.iter().cloned())),
+                )
+                .all(&conn)
+                .await?;
+            out.extend(
+                rows.into_iter()
+                    .filter(|e| among.contains(e.dst.as_str()))
+                    .map(|e| (e.relation, e.src, e.dst)),
+            );
+        }
+        Ok(out)
+    }
+
     /// One hop of a query from the rows: the edges by index on whichever end
     /// the seeds are, then the objects they reach.
     pub async fn hop(

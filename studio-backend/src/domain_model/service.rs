@@ -451,6 +451,9 @@ pub struct DomainModelService {
     /// When each tenant's cached model was last checked against the stored
     /// head: another replica's edit shows here within [`MODEL_RECHECK`].
     checked: Mutex<HashMap<Uuid, std::time::Instant>>,
+    /// When each tenant's head was last asked for a screen that only shows
+    /// the model ([`Self::model_shown`]).
+    shown: Mutex<HashMap<Uuid, std::time::Instant>>,
     /// The highest version each tenant has seen claimed. A claim whose model
     /// write never landed (the process died between the two) leaves its
     /// number taken while the stored head stays behind it; the next edit
@@ -522,9 +525,22 @@ fn absent_kit_of(ontology: &Ontology, type_ref: &str) -> Option<String> {
     Ontology::running_moves().remove(type_ref)
 }
 
+/// Whether a head asked `age` ago still answers a screen that only shows
+/// the model.
+fn shown_is_recent(age: std::time::Duration) -> bool {
+    age < MODEL_SHOWN_RECHECK
+}
+
 /// How long an object path trusts its cached model before asking the graph
 /// for the head version again (one single-node read).
 const MODEL_RECHECK: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a screen that only shows the model (`GET /types`,
+/// `/types/{id}`, `/relations`, `/model/graph`) trusts the head it last
+/// asked for. Each of those asked the graph for the head on every request;
+/// a model edited on this replica updates the cache itself, so only another
+/// replica's edit can be this much behind.
+const MODEL_SHOWN_RECHECK: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl DomainModelService {
     pub fn new(store: Arc<dyn DomainStore>) -> Self {
@@ -537,6 +553,7 @@ impl DomainModelService {
             tenants: Mutex::new(HashMap::new()),
             notify: super::events::Notifier::default(),
             checked: Mutex::new(HashMap::new()),
+            shown: Mutex::new(HashMap::new()),
             claimed: Mutex::new(HashMap::new()),
         }
     }
@@ -679,6 +696,27 @@ impl DomainModelService {
             return Ok(ontology);
         }
         self.reload(ctx).await
+    }
+
+    /// [`Self::model_current`] for a read that only shows the model: the
+    /// head is asked at most once per [`MODEL_SHOWN_RECHECK`] per tenant, in
+    /// between the cached model answers. Edits keep asking every time.
+    async fn model_shown(&self, ctx: &SecurityContext) -> anyhow::Result<Arc<Ontology>> {
+        let tenant = ctx.subject_tenant_id();
+        let recent = self
+            .shown
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&tenant).copied())
+            .is_some_and(|at| shown_is_recent(at.elapsed()));
+        if recent {
+            return self.model(ctx).await;
+        }
+        let ontology = self.model_current(ctx).await?;
+        if let Ok(mut shown) = self.shown.lock() {
+            shown.insert(tenant, std::time::Instant::now());
+        }
+        Ok(ontology)
     }
 
     /// Drop this tenant's cache and read the model from the graph again.
@@ -1283,14 +1321,14 @@ impl DomainModelService {
 
     /// The whole ontology document — the source the frontend regenerates from.
     pub async fn ontology_document(&self, ctx: &SecurityContext) -> anyhow::Result<Value> {
-        Ok(self.model_current(ctx).await?.document().clone())
+        Ok(self.model_shown(ctx).await?.document().clone())
     }
 
     /// The relation catalog — how relations are synced into the graph and the
     /// type-registry: each relation kind with its endpoint typing, plus the
     /// cross-bucket targets still pending a wider sync.
     pub async fn relation_catalog(&self, ctx: &SecurityContext) -> anyhow::Result<RelationCatalog> {
-        let o = self.model_current(ctx).await?;
+        let o = self.model_shown(ctx).await?;
         let relations = o
             .edge_types()
             .into_iter()
@@ -1706,7 +1744,7 @@ impl DomainModelService {
         ctx: &SecurityContext,
         type_ref: &str,
     ) -> anyhow::Result<EffectiveType> {
-        let ontology = self.model_current(ctx).await?;
+        let ontology = self.model_shown(ctx).await?;
         let entity_id = ontology
             .resolve_entity_id(type_ref)
             .ok_or_else(|| anyhow::anyhow!("unknown domain type: {type_ref}"))?;
@@ -2656,6 +2694,42 @@ impl DomainModelService {
             .collect())
     }
 
+    /// [`Self::relations_named`] narrowed to the relations whose both ends
+    /// are among `ids`: read from those objects' edges, not the tenant's.
+    pub async fn relations_named_among(
+        &self,
+        ctx: &SecurityContext,
+        names: &[&str],
+        ids: &[String],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ontology = self.model(ctx).await?;
+        if let Some(mirror) = self.store.read_model(ctx, &ontology).await {
+            return mirror
+                .edges_named_among(ctx.subject_tenant_id(), names, ids)
+                .await;
+        }
+        let among: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let mut seen = std::collections::HashSet::new();
+        Ok(self
+            .store
+            .read_edges(ctx, ids)
+            .await?
+            .into_iter()
+            .filter_map(|e| {
+                let r = e.relation?;
+                (names.contains(&r.as_str())
+                    && among.contains(e.from.as_str())
+                    && among.contains(e.to.as_str()))
+                .then_some((r, e.from, e.to))
+            })
+            // Both ends are seeds, so an edge can come back once per end.
+            .filter(|edge| seen.insert(edge.clone()))
+            .collect())
+    }
+
     /// Objects of `entities` the text finds, best first (the graph's hybrid
     /// search), that the caller may read.
     pub async fn search_objects(
@@ -3200,6 +3274,71 @@ impl DomainModelService {
         Ok(read.retain(ctx, found).await)
     }
 
+    /// One page of [`Self::list_objects`] in instance-id order, and how many
+    /// there are across every page (`GET /objects`).
+    ///
+    /// Once the tenant's read model is filled the page is one bounded
+    /// statement and a count, the caller's grant applied as a predicate over
+    /// the owners holding the types, as [`Self::query`] applies it. Until
+    /// then every object of the types is read from the graph and sliced here,
+    /// as before.
+    pub async fn list_objects_page(
+        &self,
+        ctx: &SecurityContext,
+        type_ref: Option<&str>,
+        scope: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> anyhow::Result<(Vec<ObjectNode>, u64)> {
+        let o = self.model(ctx).await?;
+        let type_ids: Vec<String> = match type_ref.map(str::trim).filter(|s| !s.is_empty()) {
+            None => o.node_types().into_iter().map(|n| n.type_id).collect(),
+            Some(r) => match o.resolve_entity_id(r) {
+                Some(entity_id) => o.type_ids_of(&entity_id),
+                None => Vec::new(),
+            },
+        };
+        if type_ids.is_empty() {
+            return Ok((Vec::new(), 0));
+        }
+        let Some(mirror) = self.store.read_model(ctx, &o).await else {
+            let mut all = self.list_objects(ctx, type_ref, scope).await?;
+            all.sort_by(|a, b| a.instance_id.cmp(&b.instance_id));
+            let total = all.len() as u64;
+            let start = offset.min(all.len());
+            let end = start.saturating_add(limit).min(all.len());
+            all.truncate(end);
+            return Ok((all.split_off(start), total));
+        };
+        self.ensure_types(ctx).await?;
+        let scope = scope.map(str::trim).filter(|s| !s.is_empty());
+        let read = self.policy.access(ctx, access::READ, type_ref).await?;
+        let tenant = ctx.subject_tenant_id();
+        let scopes = scope.map(|s| vec![s.to_string()]);
+        let owners = if read.is_unconstrained() {
+            None
+        } else {
+            let mut admitted = Vec::new();
+            for owner in mirror.owners(tenant, &type_ids, scopes.as_deref()).await? {
+                if read.admits_owner(ctx, owner).await {
+                    admitted.push(owner);
+                }
+            }
+            Some(admitted)
+        };
+        let root = super::mirror::RootSelect {
+            type_ids,
+            scopes,
+            filter: None,
+            // The executor orders by instance id, the order this page had.
+            order: Vec::new(),
+            owners,
+        };
+        mirror
+            .root(tenant, &root, None, offset as u64, limit as u64)
+            .await
+    }
+
     /// What `ctx` may read of `entity`'s objects: the answer [`Self::query`]
     /// applies, for a gear that reads its own records and answers a caller
     /// ([`super::port::DomainObjects::read_access`]).
@@ -3428,7 +3567,7 @@ impl DomainModelService {
         // label / name) — adjacency reads drop the payload, and the ontology is
         // 1:1 with what the sync wrote. Endpoints are the same deterministic node
         // keys the sync used, so they line up with the graph nodes.
-        let ontology = self.model_current(ctx).await?;
+        let ontology = self.model_shown(ctx).await?;
         // Narrowed to the entities the model currently names: the graph also
         // holds the object_type nodes of models this tenant used to run.
         let current: std::collections::HashSet<String> = ontology
@@ -4784,6 +4923,34 @@ mod tests {
         let doc = b.ontology_document(&ctx).await.unwrap();
         assert!(has_field(&doc, "team", "cost_center"));
         assert!(has_field(&doc, "event", "mitigation_owner"));
+    }
+
+    #[tokio::test]
+    async fn a_screen_shows_its_own_replicas_edit_at_once_and_anothers_after_the_recheck() {
+        let store = Arc::new(TenantScopedStore::default());
+        let ctx = ctx_for(1);
+        let a = DomainModelService::new(store.clone());
+        let b = DomainModelService::new(store);
+        a.sync_model(&ctx).await.unwrap();
+        b.ontology_document(&ctx).await.unwrap();
+
+        // B's own edit updates its cache: no recheck is needed to show it.
+        b.add_field(&ctx, "team", field("cost_center"))
+            .await
+            .unwrap();
+        let doc = b.ontology_document(&ctx).await.unwrap();
+        assert!(has_field(&doc, "team", "cost_center"));
+
+        // A's edit shows on B once the head is asked again.
+        a.add_field(&ctx, "event", field("mitigation_owner"))
+            .await
+            .unwrap();
+        b.shown.lock().unwrap().clear();
+        let doc = b.ontology_document(&ctx).await.unwrap();
+        assert!(has_field(&doc, "event", "mitigation_owner"));
+
+        assert!(shown_is_recent(std::time::Duration::ZERO));
+        assert!(!shown_is_recent(MODEL_SHOWN_RECHECK));
     }
 
     #[tokio::test]

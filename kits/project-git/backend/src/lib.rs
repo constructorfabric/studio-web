@@ -83,6 +83,7 @@ mod sync_ports; // the sync's part in the core's neutral ports: a Git space's ev
 #[cfg(feature = "github-mirror")]
 use github_mirror as _;
 
+mod flight_cache; // single-flight reads under a key, kept a few seconds
 mod graph_error; // a graph-storage refusal, said in words
 mod idempotency; // the `Idempotency-Key` header, as the routes document it
 mod pg_text; // text PostgreSQL takes: no NUL

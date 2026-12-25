@@ -2053,3 +2053,73 @@ async fn a_fill_leaves_a_tenant_whose_fill_lock_is_held_to_its_holder() {
     p.fill().await;
     assert!(p.mirror.is_filled(tenant).await.unwrap());
 }
+
+/// `GET /objects` reads a page from Postgres, and a project's graph its
+/// relations from its own objects' edges: both answer what the graph path
+/// answers.
+#[tokio::test]
+async fn a_page_of_objects_and_relations_among_a_set_answer_the_same_from_postgres() {
+    let p = seeded().await;
+    let ids_of = |v: &[super::super::store::ObjectNode]| {
+        v.iter().map(|n| n.instance_id.clone()).collect::<Vec<_>>()
+    };
+    for (offset, limit) in [(0, 2), (1, 2), (6, 2), (9, 2), (0, 50)] {
+        let (g, gt) = p
+            .graph
+            .list_objects_page(&p.ctx, Some("risk"), None, offset, limit)
+            .await
+            .unwrap();
+        let (s, st) = p
+            .sql
+            .list_objects_page(&p.ctx, Some("risk"), None, offset, limit)
+            .await
+            .unwrap();
+        assert_eq!((gt, st), (7, 7), "offset {offset}");
+        assert_eq!(ids_of(&g), ids_of(&s), "offset {offset}");
+        assert_eq!(s.len(), limit.min(7usize.saturating_sub(offset)));
+    }
+
+    let teams = p
+        .graph
+        .list_objects(&p.ctx, Some("team"), None)
+        .await
+        .unwrap();
+    let projects = p
+        .graph
+        .list_objects(&p.ctx, Some("project"), None)
+        .await
+        .unwrap();
+    let core = teams
+        .iter()
+        .find(|t| t.value["name"] == json!("Core"))
+        .expect("core")
+        .instance_id
+        .clone();
+    let mut ids = ids_of(&projects);
+    ids.push(core.clone());
+    let names: Vec<String> = p
+        .inner
+        .read_edges(&p.ctx, &ids)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| e.relation)
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut g = p
+        .graph
+        .relations_named_among(&p.ctx, &names, &ids)
+        .await
+        .unwrap();
+    let mut s = p
+        .sql
+        .relations_named_among(&p.ctx, &names, &ids)
+        .await
+        .unwrap();
+    g.sort();
+    s.sort();
+    assert_eq!(g, s);
+    // Edge's relation leaves the set: only Core's two are among it.
+    assert_eq!(g.len(), 2);
+    assert!(g.iter().all(|(_, from, _)| *from == core));
+}
