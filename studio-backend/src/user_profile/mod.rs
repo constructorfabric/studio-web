@@ -420,18 +420,20 @@ pub trait AssignmentRecorder: Send + Sync + 'static {
         Ok(false)
     }
 
-    /// Invite `email` as the first owner of `org_id`, which a platform
-    /// administrator (the caller) has just created for somebody else
-    /// (#1311): an invitation like any other, accepted only by a verified
-    /// address, whose acceptance makes its holder the owner. Provided as
-    /// refused, so a recorder written before it invites nobody.
+    /// Invite `email` as the first owner of `org_id`, which the caller has
+    /// just created for somebody else (#1311): a platform administrator
+    /// (`vendor` `None`), or a holder of `organization.onboard` in the vendor
+    /// organization `vendor`. An invitation like any other, accepted only by
+    /// a verified address, whose acceptance makes its holder the owner.
+    /// Provided as refused, so a recorder written before it invites nobody.
     async fn invite_first_owner(
         &self,
         ctx: &SecurityContext,
         org_id: uuid::Uuid,
         email: &str,
+        vendor: Option<uuid::Uuid>,
     ) -> anyhow::Result<FirstOwnerInvitation> {
-        let _ = (ctx, org_id, email);
+        let _ = (ctx, org_id, email, vendor);
         anyhow::bail!("this assembly's membership service does not invite a first owner")
     }
 
@@ -490,8 +492,9 @@ impl AssignmentRecorder for IdentityService {
         ctx: &SecurityContext,
         org_id: uuid::Uuid,
         email: &str,
+        vendor: Option<uuid::Uuid>,
     ) -> anyhow::Result<FirstOwnerInvitation> {
-        IdentityService::invite_first_owner(self, ctx, org_id, email).await
+        IdentityService::invite_first_owner(self, ctx, org_id, email, vendor).await
     }
 
     async fn access_narrowed(

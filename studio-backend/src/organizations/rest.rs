@@ -37,8 +37,8 @@ pub struct CreateOrganizationRequest {
     pub organization_id: Option<String>,
 }
 
-/// An organization a platform administrator creates for somebody else
-/// (#1311).
+/// An organization a platform administrator, or a vendor organization's
+/// administrator, creates for somebody else (#1311).
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
 pub struct OnboardOrganizationRequest {
@@ -54,6 +54,10 @@ pub struct OnboardOrganizationRequest {
     /// The id an earlier call reported, to finish what it started.
     #[serde(default)]
     pub organization_id: Option<String>,
+    /// The vendor organization the caller onboards for, holding
+    /// `organization.onboard` there; absent for a platform administrator.
+    #[serde(default)]
+    pub vendor_organization_id: Option<String>,
 }
 
 /// The first owner's invitation; its token is shown once.
@@ -628,11 +632,30 @@ async fn onboard_organization(
                 .create()
         })?),
     };
+    let vendor = match req.vendor_organization_id.as_deref() {
+        None => None,
+        Some(raw) => Some(Uuid::parse_str(raw).map_err(|_| {
+            OrganizationError::invalid_argument()
+                .with_constraint("vendor_organization_id must be a uuid")
+                .create()
+        })?),
+    };
     let model = req.access_model.as_deref().unwrap_or("roles");
-    match service
-        .onboard(&ctx, &req.name, &req.first_owner_email, model, resume)
-        .await
-    {
+    let request = super::service::OnboardRequest {
+        name: &req.name,
+        first_owner_email: &req.first_owner_email,
+        access_model: model,
+        resume,
+        vendor,
+    };
+    // Who finishes a half-made one: a vendor's administrator onboards new
+    // organizations only.
+    let finish = if vendor.is_some() {
+        "A platform administrator finishes it"
+    } else {
+        "Repeat this request with its organization_id to finish it"
+    };
+    match service.onboard(&ctx, request).await {
         Ok(done) => Ok((
             StatusCode::CREATED,
             Json(OnboardedOrganizationDto {
@@ -651,7 +674,11 @@ async fn onboard_organization(
             }),
         )),
         Err(super::service::OnboardError::Forbidden) => Err(OrganizationError::permission_denied()
-            .with_reason("PLATFORM_ADMIN_REQUIRED")
+            .with_reason(if vendor.is_some() {
+                "VENDOR_ONBOARD_REQUIRED"
+            } else {
+                "PLATFORM_ADMIN_REQUIRED"
+            })
             .create()),
         Err(super::service::OnboardError::Invalid(e)) => Err(OrganizationError::invalid_argument()
             .with_constraint(format!("{e:#}"))
@@ -663,8 +690,7 @@ async fn onboard_organization(
             Err(OrganizationError::invalid_argument()
                 .with_constraint(format!(
                     "the organization was created as {id} but its first owner could not be \
-                     invited: {error:#}. Repeat this request with organization_id={id} and a \
-                     good address."
+                     invited: {error:#}. {finish} (organization_id={id}), with a good address."
                 ))
                 .create())
         }
@@ -674,7 +700,7 @@ async fn onboard_organization(
             }
             Err(CanonicalError::internal(format!(
                 "the organization {id} is not finished: its {step} could not be written: \
-                 {error:#}. Repeat this request with organization_id={id} to finish it."
+                 {error:#}. {finish} (organization_id={id})."
             ))
             .create())
         }
@@ -762,7 +788,7 @@ async fn put_access_grant(
                         "role": grant.role_key,
                         "previous_role": previous,
                         "sessions_ended_own": ended.own,
-                        "sessions_ended_shared": ended.shared,
+                        "shared_sessions_cut_off": ended.shared,
                     }))
                     .await;
             }
@@ -844,7 +870,7 @@ async fn delete_access_grant(
                         "scope_id": project,
                         "removed": removed,
                         "sessions_ended_own": ended.own,
-                        "sessions_ended_shared": ended.shared,
+                        "shared_sessions_cut_off": ended.shared,
                     }))
                     .await;
             }
@@ -2498,7 +2524,7 @@ pub fn register_routes(
     let router = OperationBuilder::put("/studio-organizations/v1/access-config")
         .operation_id("studio_organizations.update_access_config")
         .summary("Save an organization's access settings at a known version")
-        .description("Saves roles and grants for an access administrator. A concurrent change returns a conflict. Ownership grants follow membership. Audited (`access_config.saved`); each person whose grant was removed or changed has their running sessions where it applied ended, and the shared ones there (#1311).")
+        .description("Saves roles and grants for an access administrator. A concurrent change returns a conflict. Ownership grants follow membership. Audited (`access_config.saved`); each person whose grant was removed or changed has their own running sessions where it applied ended, and is disconnected from the shared ones there, which run on for the others (#1311).")
         .tag("StudioOrganizations")
         .authenticated()
         .require_license_features::<License>([])
@@ -2525,8 +2551,9 @@ pub fn register_routes(
              subject held on that scope. Whoever administers access (`access.manage`, or the \
              owner) may; the PDP decides the write again. Never the `owner` role, which \
              follows an owner membership. Publishes `tenant.access_changed`. Audited \
-             (`access_grant.set`); a role replaced by another ends the person's running \
-             sessions where the grant applied, and the shared ones there (#1311).",
+             (`access_grant.set`); a role replaced by another ends the person's own running \
+             sessions where the grant applied and disconnects them from the shared ones there \
+             (#1311).",
         )
         .tag("StudioOrganizations")
         .authenticated()
@@ -2548,8 +2575,9 @@ pub fn register_routes(
             "Removes the grant naming `subject_type`/`subject_id` on `scope_type` (and \
              `scope_id` for a project), and nothing else. Who may is who may put one; an owner \
              grant is refused. 204, also when there was no such grant. Publishes \
-             `tenant.access_changed`. Audited (`access_grant.removed`); the person's running \
-             sessions where the grant applied end at once, and the shared ones there (#1311).",
+             `tenant.access_changed`. Audited (`access_grant.removed`); the person's own running \
+             sessions where the grant applied end at once, and they are disconnected from the \
+             shared ones there, which run on for the others (#1311).",
         )
         .tag("StudioOrganizations")
         .authenticated()
@@ -2717,7 +2745,10 @@ pub fn register_routes(
         .operation_id("studio_organizations.create_organization_onboarding")
         .summary("Create an organization for somebody else and invite its first owner")
         .description(
-            "A platform administrator only, whatever the installation's self-service says \
+            "A platform administrator, or, with `vendor_organization_id` naming an organization \
+             flagged a vendor (`PUT /studio-organizations/v1/vendor`), a person holding \
+             `organization.onboard` there (its owner and administrators by default; 403 \
+             `VENDOR_ONBOARD_REQUIRED` otherwise), whatever the installation's self-service says \
              (#1311): creates the organization, puts it on `access_model` (`roles` by default: \
              each person reaches a project only by a grant there, `PUT \
              /studio-organizations/v1/access-grants`), and invites `first_owner_email` as its \
@@ -2725,8 +2756,10 @@ pub fn register_routes(
              the person accepts it signed in with that address verified, and becomes the \
              owner. Invite the organization's people next (`POST \
              /studio-user/v1/organizations/{org_id}/invitations`). Audited \
-             (`organization.onboarded`, `invitation.sent`). A failure past the creation names \
-             the organization; repeating with its `organization_id` finishes it. Answers 201.",
+             (`organization.onboarded`, in the vendor's trail too; `invitation.sent`). A \
+             failure past the creation names the organization; a platform administrator \
+             repeating with its `organization_id` finishes it (a vendor's administrator onboards \
+             new organizations only). Answers 201.",
         )
         .tag("StudioOrganizations")
         .authenticated()

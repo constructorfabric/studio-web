@@ -115,6 +115,18 @@ pub enum CiChange {
     KitMissing(String),
 }
 
+/// What [`OrganizationService::onboard`] is asked.
+#[derive(Clone, Copy, Debug)]
+pub struct OnboardRequest<'a> {
+    pub name: &'a str,
+    pub first_owner_email: &'a str,
+    pub access_model: &'a str,
+    pub resume: Option<Uuid>,
+    /// The vendor organization the caller onboards for; `None` for a platform
+    /// administrator's onboarding.
+    pub vendor: Option<Uuid>,
+}
+
 pub struct OrganizationService {
     am: Arc<dyn AccountManagementClient>,
     memberships: Arc<dyn AssignmentRecorder>,
@@ -541,7 +553,7 @@ impl OrganizationService {
                             "grants": grants,
                             "narrowed": narrowed,
                             "sessions_ended_own": ended.own,
-                            "sessions_ended_shared": ended.shared,
+                            "shared_sessions_cut_off": ended.shared,
                         }))
                         .await;
                 }
@@ -612,22 +624,45 @@ impl OrganizationService {
         }
     }
 
-    /// Onboard an organization for somebody else (#1311): a platform
-    /// administrator creates it, puts it on `access_model`, and invites its
-    /// first owner by address, whatever the installation's self-service
-    /// says. The caller gets no membership of it. `resume` names an
-    /// organization an earlier call created and did not finish; the tenant is
-    /// then found, not made again.
+    /// Onboard an organization for somebody else (#1311): create it, put it
+    /// on `access_model`, and invite its first owner by address, whatever the
+    /// installation's self-service says. The caller gets no membership of it.
+    ///
+    /// Who may: a platform administrator (`vendor` `None`), or, with `vendor`
+    /// naming an organization flagged a vendor ([`super::vendor`]), somebody
+    /// holding `organization.onboard` there (its owner, and its administrators
+    /// by the seeded ladder). On that path the tenant and its access model
+    /// are written as Studio, the caller being no member of what they make,
+    /// and the event is kept in both organizations' trails.
+    ///
+    /// `resume` names an organization an earlier call created and did not
+    /// finish; the tenant is then found, not made again. Only a platform
+    /// administrator resumes one that exists: a vendor's administrator naming
+    /// an existing organization could otherwise invite an owner into any
+    /// organization left without one.
     pub async fn onboard(
         &self,
         ctx: &SecurityContext,
-        name: &str,
-        first_owner_email: &str,
-        access_model: &str,
-        resume: Option<Uuid>,
+        request: OnboardRequest<'_>,
     ) -> Result<Onboarded, OnboardError> {
-        if !self.authority.may_administer_platform(ctx).await {
-            return Err(OnboardError::Forbidden);
+        let OnboardRequest {
+            name,
+            first_owner_email,
+            access_model,
+            resume,
+            vendor,
+        } = request;
+        match vendor {
+            None => {
+                if !self.authority.may_administer_platform(ctx).await {
+                    return Err(OnboardError::Forbidden);
+                }
+            }
+            Some(vendor) => {
+                if !self.may_onboard_for(ctx, vendor).await {
+                    return Err(OnboardError::Forbidden);
+                }
+            }
         }
         let name = clean_name(name).map_err(OnboardError::Invalid)?;
         if !matches!(access_model, "roles" | "tenant") {
@@ -636,29 +671,48 @@ impl OrganizationService {
             )));
         }
         let id = resume.unwrap_or_else(Uuid::new_v4);
-        let attempt = self
-            .attempt_access(
-                ctx,
-                id,
-                super::access_audit::ORGANIZATION_ONBOARDED,
-                &id.to_string(),
-                serde_json::json!({ "organization_id": id, "access_model": access_model }),
-            )
-            .await
-            .map_err(OnboardError::Audit)?;
+        if vendor.is_some() && resume.is_some() && self.am.get_tenant(ctx, id).await.is_ok() {
+            return Err(OnboardError::Invalid(anyhow!(
+                "organization {id} exists: a vendor's administrator onboards new organizations \
+                 only; a platform administrator finishes one that was left unfinished"
+            )));
+        }
+        let mut detail = serde_json::json!({ "organization_id": id, "access_model": access_model });
+        if let Some(vendor) = vendor {
+            detail["vendor_organization_id"] = serde_json::json!(vendor);
+        }
+        let mut attempts = Vec::new();
+        for org in std::iter::once(id).chain(vendor) {
+            let attempt = self
+                .attempt_access(
+                    ctx,
+                    org,
+                    super::access_audit::ORGANIZATION_ONBOARDED,
+                    &id.to_string(),
+                    detail.clone(),
+                )
+                .await;
+            match attempt {
+                Ok(Some(attempt)) => attempts.push(attempt),
+                Ok(None) => {}
+                Err(e) => {
+                    for kept in attempts {
+                        kept.failed("the audit of the other organization is unavailable")
+                            .await;
+                    }
+                    return Err(OnboardError::Audit(e));
+                }
+            }
+        }
         let made = self
-            .onboard_steps(ctx, id, &name, first_owner_email, access_model)
+            .onboard_steps(ctx, id, &name, first_owner_email, access_model, vendor)
             .await;
-        if let Some(attempt) = attempt {
+        for attempt in attempts {
             match &made {
                 Ok(done) => {
-                    attempt
-                        .done(serde_json::json!({
-                            "organization_id": id,
-                            "access_model": access_model,
-                            "invitation_id": done.invitation.id,
-                        }))
-                        .await;
+                    let mut done_detail = detail.clone();
+                    done_detail["invitation_id"] = serde_json::json!(done.invitation.id);
+                    attempt.done(done_detail).await;
                 }
                 Err(_) => attempt.failed("the onboarding did not finish").await,
             }
@@ -666,14 +720,51 @@ impl OrganizationService {
         made
     }
 
+    /// May the caller onboard organizations for `vendor`: it is flagged a
+    /// vendor, and the caller holds `organization.onboard` there.
+    async fn may_onboard_for(&self, ctx: &SecurityContext, vendor: Uuid) -> bool {
+        match super::vendor::read(&self.am, vendor).await {
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(error) => {
+                tracing::warn!(
+                    organization = %vendor,
+                    error = %format!("{error:#}"),
+                    "studio-organizations: cannot read whether the organization is a vendor; onboarding refused"
+                );
+                return false;
+            }
+        }
+        self.authority
+            .may_administer(ctx, vendor, crate::access_config::ORGANIZATION_ONBOARD)
+            .await
+    }
+
     async fn onboard_steps(
         &self,
-        ctx: &SecurityContext,
+        caller: &SecurityContext,
         id: Uuid,
         name: &str,
         first_owner_email: &str,
         access_model: &str,
+        vendor: Option<Uuid>,
     ) -> Result<Onboarded, OnboardError> {
+        // A vendor's administrator is no member of what they make: the
+        // tenant and its access model are written as Studio.
+        let service;
+        let ctx = match vendor {
+            None => caller,
+            Some(_) => {
+                service = super::project_create::service_ctx(self.platform_root).map_err(|e| {
+                    OnboardError::Failed {
+                        id,
+                        step: "tenant",
+                        error: anyhow!("{e:?}"),
+                    }
+                })?;
+                &service
+            }
+        };
         let failed = |step: &'static str| {
             move |e: anyhow::Error| OnboardError::Failed { id, step, error: e }
         };
@@ -702,6 +793,19 @@ impl OrganizationService {
                 name.to_owned()
             }
         };
+        let in_org;
+        let ctx = match vendor {
+            None => caller,
+            Some(_) => {
+                in_org =
+                    super::project_create::service_ctx(id).map_err(|e| OnboardError::Failed {
+                        id,
+                        step: "access model",
+                        error: anyhow!("{e:?}"),
+                    })?;
+                &in_org
+            }
+        };
         if access_model == "roles" {
             super::access_grants::change(self.am.as_ref(), ctx, id, &|doc| {
                 doc["model"] = serde_json::json!("roles");
@@ -723,7 +827,7 @@ impl OrganizationService {
         }
         let invitation = self
             .memberships
-            .invite_first_owner(ctx, id, first_owner_email)
+            .invite_first_owner(caller, id, first_owner_email, vendor)
             .await
             .map_err(|e| {
                 if e.downcast_ref::<crate::audit::AuditUnavailable>().is_some() {

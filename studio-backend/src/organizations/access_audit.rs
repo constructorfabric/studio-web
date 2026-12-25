@@ -33,7 +33,7 @@ inventory::submit! {
             "role",
             "previous_role",
             "sessions_ended_own",
-            "sessions_ended_shared",
+            "shared_sessions_cut_off",
         ],
         summary: "A person was given a role on an organization or one of its projects, or had it changed.",
     }
@@ -51,7 +51,7 @@ inventory::submit! {
             "scope_id",
             "removed",
             "sessions_ended_own",
-            "sessions_ended_shared",
+            "shared_sessions_cut_off",
         ],
         summary: "A person's role on an organization or one of its projects was taken away.",
     }
@@ -63,7 +63,7 @@ inventory::submit! {
         action: ACCESS_CONFIG_SAVED,
         gate: crate::audit::Gate::Gated,
         routes: &["PUT /studio-organizations/v1/access-config"],
-        detail: &["model", "grants", "narrowed", "sessions_ended_own", "sessions_ended_shared"],
+        detail: &["model", "grants", "narrowed", "sessions_ended_own", "shared_sessions_cut_off"],
         summary: "An organization's access model, roles and grants were saved from the editor.",
     }
 }

@@ -88,8 +88,8 @@ pub fn tools() -> Vec<Tool> {
             name: "organization_member_set",
             description: "Set a person's role in an organization (`owner`, `admin`, `member`) or \
                 suspend them (`status: suspended`) or take them back (`active`). A suspension \
-                or a lower role ends their running IDE sessions in the organization's \
-                projects, and the shared ones there (#1311). Refused where it would leave the \
+                or a lower role ends their own running IDE sessions in the organization's \
+                projects and disconnects them from the shared ones there (#1311). Refused where it would leave the \
                 organization with no owner who can act. Audited. Ask your person first.",
             input_schema: || {
                 object(
@@ -112,8 +112,8 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "organization_member_remove",
             description: "Remove a person from an organization: the membership, its role, their \
-                personal connections there; their running IDE sessions in its projects end, \
-                and the shared ones there (#1311). Their other organizations are untouched. \
+                personal connections there; their own running IDE sessions in its projects \
+                end, and they are disconnected from the shared ones there (#1311). Their other organizations are untouched. \
                 Audited. Ask your person first.",
             input_schema: || {
                 object(

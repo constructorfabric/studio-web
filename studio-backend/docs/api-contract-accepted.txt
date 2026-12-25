@@ -1014,6 +1014,7 @@ request	POST /studio-organizations/v1/organization-onboardings	access_model	Stri
 request	POST /studio-organizations/v1/organization-onboardings	first_owner_email	String	required
 request	POST /studio-organizations/v1/organization-onboardings	name	String	required
 request	POST /studio-organizations/v1/organization-onboardings	organization_id	String	optional
+request	POST /studio-organizations/v1/organization-onboardings	vendor_organization_id	String	optional
 request	POST /studio-organizations/v1/organization-requests	name	String	required
 request	POST /studio-organizations/v1/organization-requests	note	String	optional
 request	POST /studio-organizations/v1/organization-requests/{}/decision	decision	String	required

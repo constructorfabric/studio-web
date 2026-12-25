@@ -7,11 +7,13 @@
 //!   The detail names ids and counts, never an address or a name.
 //! - A revoke reaches running sessions: a membership ended, suspended or
 //!   changed in role ends the person's sessions in the organization's
-//!   projects (studio-session's `ProjectSessionsClientV1`), and the shared
-//!   sessions there, whose gate token cannot be taken from one person alone.
-//! - The first owner of an organization a platform administrator created for
-//!   somebody else is invited by address (ADR-0011 §4), and becomes the owner
-//!   on accepting it.
+//!   projects (studio-session's `ProjectSessionsClientV1`), and cuts them
+//!   off the shared sessions there: their connections close, the session runs
+//!   on for the others.
+//! - The first owner of an organization a platform administrator, or a vendor
+//!   organization's holder of `organization.onboard`, created for somebody
+//!   else is invited by address (ADR-0011 §4), and becomes the owner on
+//!   accepting it.
 
 use anyhow::{Result, anyhow};
 use toolkit_security::SecurityContext;
@@ -72,7 +74,7 @@ inventory::submit! {
         action: MEMBERSHIP_SET,
         gate: crate::audit::Gate::Gated,
         routes: &["PUT /studio-user/v1/users/{user_id}/memberships/{org_id}"],
-        detail: &["role", "status", "sessions_ended_own", "sessions_ended_shared"],
+        detail: &["role", "status", "sessions_ended_own", "shared_sessions_cut_off"],
         summary: "A person's role or standing in an organization was set.",
     }
 }
@@ -86,7 +88,7 @@ inventory::submit! {
             "DELETE /studio-user/v1/users/{user_id}/memberships/{org_id}",
             "DELETE /studio-user/v1/me/memberships/{org_id}",
         ],
-        detail: &["sessions_ended_own", "sessions_ended_shared"],
+        detail: &["sessions_ended_own", "shared_sessions_cut_off"],
         summary: "A person's membership of an organization ended: removed, or they left.",
     }
 }
@@ -135,7 +137,7 @@ pub(super) async fn close_refusable<T, R, E>(
 pub(super) fn ended_detail(ended: SessionsEnded) -> serde_json::Value {
     serde_json::json!({
         "sessions_ended_own": ended.own,
-        "sessions_ended_shared": ended.shared,
+        "shared_sessions_cut_off": ended.shared,
     })
 }
 
@@ -249,26 +251,58 @@ impl IdentityService {
         made
     }
 
-    /// Invite the first owner of `org`, which the caller, a platform
-    /// administrator, created for somebody else. Refused once the
-    /// organization has an active owner: from then on its owner invites.
+    /// Invite the first owner of `org`, which the caller created for
+    /// somebody else: a platform administrator, or, with `vendor`, a holder
+    /// of `organization.onboard` in that organization flagged a vendor.
+    /// Refused once the organization has an active owner: from then on its
+    /// owner invites. A vendor's administrator invites only into an
+    /// organization with nobody in it, the one they have just made.
     pub async fn invite_first_owner(
         &self,
         ctx: &SecurityContext,
         org: Uuid,
         email: &str,
+        vendor: Option<Uuid>,
     ) -> Result<FirstOwnerInvitation> {
-        if !self
+        let platform = self
             .is_platform_admin(&ctx.subject_id().to_string())
-            .await?
-        {
+            .await?;
+        let for_vendor = match vendor {
+            Some(vendor) if !platform => {
+                let flagged =
+                    crate::organizations::vendor::read(&self.account_management(), vendor).await?;
+                if !flagged
+                    || !<Self as crate::user_profile::OrgAuthority>::may_administer(
+                        self,
+                        ctx,
+                        vendor,
+                        crate::access_config::ORGANIZATION_ONBOARD,
+                    )
+                    .await
+                {
+                    return Err(anyhow!(
+                        "only a platform administrator, or a vendor organization's holder of \
+                         organization.onboard, invites an organization's first owner"
+                    ));
+                }
+                true
+            }
+            Some(_) => false,
+            None if platform => false,
+            None => {
+                return Err(anyhow!(
+                    "only a platform administrator invites an organization's first owner"
+                ));
+            }
+        };
+        let members = self.members_of(&org.to_string()).await?;
+        if for_vendor && !members.is_empty() {
             return Err(anyhow!(
-                "only a platform administrator invites an organization's first owner"
+                "organization {org} has people in it already; a vendor's administrator invites \
+                 the first owner of an organization they have just made"
             ));
         }
-        let owned = self
-            .members_of(&org.to_string())
-            .await?
+        let owned = members
             .iter()
             .any(|m| m.role == crate::access_config::ROLE_OWNER && m.status == "active");
         if owned {

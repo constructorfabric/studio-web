@@ -55,7 +55,7 @@ pub const ROLE_ADMIN: &str = "admin";
 /// purpose: projects are account-management tenants (ADR-0010), so reaching one
 /// is membership rather than a privilege, and an entry that must be granted to
 /// everybody in order not to break them is worse than no entry.
-const CORE_PRIVILEGES: [(&str, u16, &[SeededRole]); 13] = {
+const CORE_PRIVILEGES: [(&str, u16, &[SeededRole]); 14] = {
     use SeededRole::{Admin, Editor, Viewer};
     [
         ("people.view", 100, &[Admin, Editor, Viewer]),
@@ -76,8 +76,16 @@ const CORE_PRIVILEGES: [(&str, u16, &[SeededRole]); 13] = {
         // Kits an organization installs for itself (ADR-0069 §4): administration
         // asked of studio-user.
         ("kit.manage", 1000, &[Admin]),
+        // Onboarding a customer organization for a vendor organization (#1311):
+        // meaningful only where the organization is flagged a vendor.
+        (ORGANIZATION_ONBOARD, 1100, &[Admin]),
     ]
 };
+
+/// Create a customer organization and invite its first owner, for an
+/// organization flagged a vendor (#1311). Its holder gets nothing in the
+/// organization they create.
+pub const ORGANIZATION_ONBOARD: &str = "organization.onboard";
 
 /// One privilege of the catalogue: the core's own, or one a switched-on kit
 /// declares.
