@@ -1225,6 +1225,8 @@ request	POST /studio-theia/v1/agent-runs	sandbox	String	optional
 request	POST /studio-theia/v1/agent-runs	thread_id	String	optional
 request	POST /studio-theia/v1/agent-tool-calls	calls	Vec<{}>	required
 request	POST /studio-theia/v1/agent-tool-calls	calls.count	u32	optional
+request	POST /studio-theia/v1/agent-tool-calls	calls.paths	Vec<String>	optional
+request	POST /studio-theia/v1/agent-tool-calls	calls.paths_truncated	bool	optional
 request	POST /studio-theia/v1/agent-tool-calls	calls.status	String	required
 request	POST /studio-theia/v1/agent-tool-calls	calls.tool	String	required
 request	POST /studio-theia/v1/agent-tool-calls	workspace_id	Uuid	required

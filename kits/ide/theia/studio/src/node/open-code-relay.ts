@@ -24,10 +24,20 @@ const TOOL_STATUSES = new Set(['completed', 'error', 'unknown']);
 const TOOL_KINDS_PER_MINUTE = 64;
 /** Calls one folded kind stands for at most, as the IDE kit takes them. */
 const MAX_TOOL_COUNT = 10_000;
+/** Distinct file paths one folded kind lists at most; beyond them it says `paths_truncated`. */
+export const PATHS_PER_KIND = 20;
+/** The longest path kept, as the IDE kit takes it. */
+const MAX_PATH = 1024;
+
+interface FoldedCalls {
+    count: number;
+    paths: Set<string>;
+    truncated: boolean;
+}
 
 interface ToolWindow {
     start: number;
-    calls: Map<string, number>;
+    calls: Map<string, FoldedCalls>;
 }
 
 interface RefusalWindow {
@@ -183,10 +193,12 @@ export class OpenCodeRelay {
 
     /** The guard says a tool call ran: count it in the connection's minute (ADR-0092 D11, #1308). */
     private toolCall(key: string, req: http.IncomingMessage, res: http.ServerResponse): void {
-        readSmallJson(req, (event: { tool?: unknown; status?: unknown } | undefined) => {
+        readSmallJson(req, (event: { tool?: unknown; status?: unknown; path?: unknown } | undefined) => {
             const tool = event?.tool;
             const status = event?.status;
-            if (typeof tool !== 'string' || !/^[a-z0-9_.]{1,32}$/.test(tool) || typeof status !== 'string' || !TOOL_STATUSES.has(status)) {
+            const path = event?.path;
+            if (typeof tool !== 'string' || !/^[a-z0-9_.]{1,32}$/.test(tool) || typeof status !== 'string' || !TOOL_STATUSES.has(status)
+                || (path !== undefined && (typeof path !== 'string' || path.length === 0 || path.length > MAX_PATH || /[\x00-\x1f\x7f]/.test(path)))) {
                 res.writeHead(400).end();
                 return;
             }
@@ -202,11 +214,21 @@ export class OpenCodeRelay {
                 this.tools.set(key, window);
             }
             const kind = `${tool} ${status}`;
-            const count = window.calls.get(kind);
-            if (count !== undefined) {
-                window.calls.set(kind, Math.min(count + 1, MAX_TOOL_COUNT));
-            } else if (window.calls.size < TOOL_KINDS_PER_MINUTE) {
-                window.calls.set(kind, 1);
+            let folded = window.calls.get(kind);
+            if (!folded) {
+                if (window.calls.size >= TOOL_KINDS_PER_MINUTE) {
+                    return;
+                }
+                folded = { count: 0, paths: new Set(), truncated: false };
+                window.calls.set(kind, folded);
+            }
+            folded.count = Math.min(folded.count + 1, MAX_TOOL_COUNT);
+            if (typeof path === 'string' && !folded.paths.has(path)) {
+                if (folded.paths.size < PATHS_PER_KIND) {
+                    folded.paths.add(path);
+                } else {
+                    folded.truncated = true;
+                }
             }
         });
     }
@@ -227,9 +249,13 @@ export class OpenCodeRelay {
         if (window.calls.size === 0 || !this.toolTarget) {
             return;
         }
-        const calls = [...window.calls].map(([kind, count]) => {
+        const calls = [...window.calls].map(([kind, folded]) => {
             const [tool, status] = kind.split(' ');
-            return { tool, status, count };
+            return {
+                tool, status, count: folded.count,
+                ...(folded.paths.size > 0 ? { paths: [...folded.paths] } : {}),
+                ...(folded.truncated ? { paths_truncated: true } : {}),
+            };
         });
         this.post(key, this.toolTarget.url, { workspace_id: this.toolTarget.workspaceId, calls });
     }

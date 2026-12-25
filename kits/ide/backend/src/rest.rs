@@ -605,8 +605,10 @@ async fn create_agent_refusal(
 }
 
 /// The session agent read a file: one consistent action for every file read
-/// the audit's rules count (`file.read`, #1310). Never the path or the file:
-/// the tool, how the call ended, and how many reads the event stands for.
+/// the audit's rules count (`file.read`, #1310). The tool, how the call
+/// ended, how many reads the event stands for, and the full paths read (up
+/// to [`MAX_TOOL_PATHS`] distinct ones, `paths_truncated` when there were
+/// more); never a file's content.
 const FILE_READ: &str = "file.read";
 /// Any other tool call of the session agent (ADR-0092 D11: the call's
 /// metadata, never its input or output).
@@ -618,9 +620,9 @@ inventory::submit! {
         action: FILE_READ,
         gate: studio_kit_ports::audit::Gate::Noted,
         routes: &["POST /studio-theia/v1/agent-tool-calls"],
-        detail: &["agent", "tool", "status", "count"],
-        summary: "The agent of an IDE session read files of the workspace; \
-                  counts only, never the path or the file.",
+        detail: &["agent", "tool", "status", "count", "paths", "paths_truncated"],
+        summary: "The agent of an IDE session read files of the workspace: their full \
+                  paths and a count, never their content.",
     }
 }
 
@@ -630,9 +632,9 @@ inventory::submit! {
         action: IDE_AGENT_TOOL_CALLED,
         gate: studio_kit_ports::audit::Gate::Noted,
         routes: &["POST /studio-theia/v1/agent-tool-calls"],
-        detail: &["agent", "tool", "status", "count"],
-        summary: "The agent of an IDE session called a tool; the tool's name and \
-                  how it ended, never its input or output.",
+        detail: &["agent", "tool", "status", "count", "paths", "paths_truncated"],
+        summary: "The agent of an IDE session called a tool: its name, how it ended and \
+                  the full paths of the files it worked on; never its other input or output.",
     }
 }
 
@@ -643,6 +645,10 @@ const FILE_READ_TOOLS: &[&str] = &["read"];
 const TOOL_STATUSES: &[&str] = &["completed", "error", "unknown"];
 /// The kinds of tool call one report carries at most.
 const MAX_TOOL_KINDS: usize = 64;
+/// Distinct paths one kind lists at most (the relay's `PATHS_PER_KIND`).
+const MAX_TOOL_PATHS: usize = 20;
+/// The longest path taken.
+const MAX_TOOL_PATH_CHARS: usize = 1024;
 
 /// The tool calls of a session's agent within a minute, as its relay folds
 /// them.
@@ -666,11 +672,18 @@ pub struct AgentToolCalls {
     /// How many calls; 1 when absent.
     #[serde(default)]
     pub count: Option<u32>,
+    /// The full paths of the files the calls worked on, distinct, at most
+    /// 20.
+    #[serde(default)]
+    pub paths: Option<Vec<String>>,
+    /// More distinct paths were touched than `paths` lists.
+    #[serde(default)]
+    pub paths_truncated: Option<bool>,
 }
 
 /// The audit's events for a report of tool calls, after its fields are
-/// checked: only names and counts, so nothing the agent read or wrote
-/// reaches the audit.
+/// checked: names, counts and file paths, so no content the agent read or
+/// wrote reaches the audit.
 fn agent_tool_calls(
     ctx: &SecurityContext,
     tenant: Uuid,
@@ -709,6 +722,18 @@ fn agent_tool_calls(
             if count == 0 || count > MAX_REFUSAL_COUNT {
                 return Err(bad(format!("count is 1 to {MAX_REFUSAL_COUNT}")));
             }
+            let paths = call.paths.as_deref().unwrap_or_default();
+            if paths.len() > MAX_TOOL_PATHS
+                || paths.iter().any(|p| {
+                    p.is_empty()
+                        || p.chars().count() > MAX_TOOL_PATH_CHARS
+                        || p.chars().any(char::is_control)
+                })
+            {
+                return Err(bad(format!(
+                    "paths holds at most {MAX_TOOL_PATHS} paths of 1 to {MAX_TOOL_PATH_CHARS} characters"
+                )));
+            }
             let action = if FILE_READ_TOOLS.contains(&tool) {
                 FILE_READ
             } else {
@@ -721,6 +746,8 @@ fn agent_tool_calls(
                         "tool": tool,
                         "status": status,
                         "count": count,
+                        "paths": paths,
+                        "paths_truncated": call.paths_truncated.unwrap_or(false),
                     }),
                 );
             if status == "error" {
@@ -1325,9 +1352,11 @@ pub fn register_routes(
             "Notes, in the organization's audit, the tool calls the agent made in the \
              named workspace's IDE session, as the caller: the session's relay sends \
              them, folded per minute, with the person's own token. A file read is \
-             recorded as `file.read`, any other call as `ide_agent.tool_called`. Only \
-             the tool's name, how the call ended and a count are taken, never the \
-             input, the path or the output (ADR-0092 D11).",
+             recorded as `file.read`, any other call as `ide_agent.tool_called`. The \
+             tool's name, how the call ended, a count and the full paths of the files \
+             worked on (at most 20 distinct per entry, `paths_truncated` when there were \
+             more) are taken; never other input, the output or a file's content \
+             (ADR-0092 D11).",
         )
         .tag("StudioTheia")
         .authenticated()
@@ -1634,6 +1663,8 @@ mod tests {
             tool: tool.into(),
             status: status.into(),
             count,
+            paths: None,
+            paths_truncated: None,
         };
         let report = |calls: Vec<AgentToolCalls>| AgentToolCallsRequest {
             workspace_id: Uuid::nil(),
@@ -1643,7 +1674,11 @@ mod tests {
             &caller(1),
             tenant,
             &report(vec![
-                call("read", "completed", Some(40)),
+                AgentToolCalls {
+                    paths: Some(vec!["/workspace/src/main.rs".into()]),
+                    paths_truncated: Some(true),
+                    ..call("read", "completed", Some(40))
+                },
                 call("grep", "error", None),
             ]),
         )
@@ -1653,7 +1688,10 @@ mod tests {
         assert_eq!(events[0].tenant, tenant);
         assert_eq!(
             events[0].detail,
-            json!({ "agent": "opencode", "tool": "read", "status": "completed", "count": 40 })
+            json!({
+                "agent": "opencode", "tool": "read", "status": "completed", "count": 40,
+                "paths": ["/workspace/src/main.rs"], "paths_truncated": true,
+            })
         );
         assert_eq!(events[1].action, "ide_agent.tool_called");
         assert_eq!(events[1].outcome, Outcome::Failed);
@@ -1664,6 +1702,14 @@ mod tests {
         for bad in [
             report(vec![]),
             report(vec![call("/workspace/src/main.rs", "completed", None)]),
+            report(vec![AgentToolCalls {
+                paths: Some((0..=MAX_TOOL_PATHS).map(|n| format!("/w/{n}")).collect()),
+                ..call("read", "completed", None)
+            }]),
+            report(vec![AgentToolCalls {
+                paths: Some(vec!["/w/a\nb".into()]),
+                ..call("read", "completed", None)
+            }]),
             report(vec![call("read", "done", None)]),
             report(vec![call("read", "completed", Some(0))]),
             report(vec![call("read", "completed", Some(MAX_REFUSAL_COUNT + 1))]),
