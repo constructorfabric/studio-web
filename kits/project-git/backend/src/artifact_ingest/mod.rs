@@ -20,6 +20,7 @@ mod builds; // builds the IDE reports, and Build in CI (ADR-0045)
 mod ci_runs;
 mod clone_status; // whether each project source could be cloned, and why not (#1071)
 mod comment_threads;
+mod download_gate; // a build output's download held under build protection (#1306)
 mod entity;
 /// The rollups' reads over the core's domain model, for its guards on what
 /// the portal's reads cost (studio-web#1077).

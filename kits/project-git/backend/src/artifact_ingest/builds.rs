@@ -222,6 +222,8 @@ pub enum BuildRefusal {
     NotOwned(NotOwned),
     /// The provider refused, in its own words.
     Provider(String),
+    /// Build protection holds it until a reviewer approves it (#1306).
+    NeedsApproval(String),
     /// Something on this side failed.
     Internal(anyhow::Error),
 }
