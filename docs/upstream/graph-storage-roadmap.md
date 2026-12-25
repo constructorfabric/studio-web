@@ -38,16 +38,16 @@ that is item 6.
 
 | # | Item | Priority | Size | Status upstream |
 |---|---|---|---|---|
-| 1 | A wide hop fails on PostgreSQL's 65 535 bind parameters as `unknown` | P0 | S | open PR gears-rust#6696; chunked alternative on a branch |
-| 2 | An internal failure's cause never reaches the log | P0 | S | branch pushed, with 1 |
-| 3 | No metrics: per-operation latency, outcome, rows, truncations | P0 | M | branch pushed (operations), for gears-rust#5960; pool stats open |
-| 4 | One 10 s deadline for every operation, bulk ingest included | P0 | S | branch pushed |
-| 5 | No batch read of nodes by key | P1 | S | open |
+| 1 | A wide hop fails on PostgreSQL's 65 535 bind parameters as `unknown` | P0 | S | open PR gears-rust#6696; fork branch `fix/graph-storage-hop-bind-chunks` |
+| 2 | An internal failure's cause never reaches the log | P0 | S | fork branch `fix/graph-storage-hop-bind-chunks` |
+| 3 | No metrics: per-operation latency, outcome, rows, truncations | P0 | M | fork branch `feat/graph-storage-operation-metrics`, for gears-rust#5960 |
+| 4 | One 10 s deadline for every operation, bulk ingest included | P0 | S | fork branch `feat/graph-storage-write-deadlines` |
+| 5 | No batch read of nodes by key | P1 | S | fork branch `feat/graph-storage-batch-get` |
 | 6 | Traversal and adjacency cuts cannot be resumed; no "edges among a set" | P1 | L | open (Req 6, 11) |
 | 7 | Projections: no offset/total in one call, no `$select`, unindexed payload order | P1 | L | open (Req 5) |
-| 8 | Removing a project leaves its objects: no bulk purge | P1 | M | open (Req 4) |
-| 9 | Compare-and-set: nodes can, edges cannot, and no conditional-write error code | P1 | M | partly (Req 2) |
-| 10 | Pool: no metrics, no guidance; Studio runs 8 connections | P1 | S | open |
+| 8 | Removing a project leaves its objects: no bulk purge | P1 | M | fork branch `feat/graph-storage-purge-scope` (Req 4) |
+| 9 | Compare-and-set: nodes can, edges cannot, and no conditional-write error code | P1 | M | fork branch `feat/graph-storage-edge-cas` (Req 2) |
+| 10 | Pool: no metrics, no guidance; Studio runs 8 connections | P1 | S | fork branch `feat/graph-storage-pool-metrics` (with a toolkit-db change) |
 | 11 | Filter size limits (8 KiB, 2 000 nodes) are the platform's, not the gear's | P2 | S | open |
 | 12 | Type registration is all or nothing | P2 | S | open (Req 1) |
 
@@ -368,13 +368,51 @@ type. P2 / S.
 ## What is on gears-rust branches now
 
 Pushed to a fork of gears-rust, each from `main` at 0.4.5, not yet proposed
-upstream:
+upstream. Each branch stands alone; they touch neighbouring lines in a few
+files (`client.rs`, `routes.rs`, `tests/target_tenant.rs`), so whichever
+merges second rebases.
 
 | Branch | Items | What it does | Tests |
 |---|---|---|---|
 | `fix/graph-storage-hop-bind-chunks` | 1 (alternative to #6696), 2 | The hop's frontier scan, endpoint resolution and degree scan, and `resolve_node_ids`, bind at most 10 000 ids per list; an edge met in two chunks is kept once. An internal failure logs its `detail`. | A PostgreSQL case with a 70 000-spoke hub, which fails on `main` with "too many arguments for query: 70002"; the crate's suite passes, the PostgreSQL lane included |
 | `feat/graph-storage-write-deadlines` | 4 | `deadline_write_secs` and `deadline_admin_secs`, optional, falling back to the interactive deadline, chosen by the authorized action | Config bounds and fallback; a service case where reads are out of time and writes and registrations still run |
-| `feat/graph-storage-operation-metrics` | 3 | `graph_storage_operation_duration_seconds`, `graph_storage_operation_items` and `graph_storage_truncated_total` from the global meter, for the 16 data operations | The adapter against an in-memory exporter; a service case that checks outcome, items and cut per operation |
+| `feat/graph-storage-operation-metrics` | 3 | `graph_storage_operation_duration_seconds`, `graph_storage_operation_items` and `graph_storage_truncated_total` from the global meter, for the 16 data operations; the public methods carry the docs | The adapter against an in-memory exporter; a service case that checks outcome, items and cut per operation |
+| `feat/graph-storage-batch-get` | 5 | `get_nodes(ctx, &[NodeKey]) -> NodeBatch { nodes, missing, unread }` and `POST /nodes:batchGet`: order kept, duplicates read once, at most `node_batch_max` keys (default 1 000), keys past `response_max_bytes` listed as `unread` | Order and missing keys, the ceiling, the response budget; the REST route end to end |
+| `feat/graph-storage-purge-scope` | 8 | `purge_scope(ctx, PurgeScopeRequest { attribute, value }) -> PurgeScopeOutcome { revision, purged_nodes, purged_edges, complete }` and `POST /scopes:purge`: every node of the tenant whose payload carries `attribute = value`, live or tombstoned, with its incident edges, in fenced batches of `offboarding_batch`; `complete = false` means call again | A service case over three members, a tombstoned one and an edge into another scope, in batches of two, repeated until empty; a PostgreSQL case on the batch itself; the PostgreSQL lane passes |
+| `feat/graph-storage-edge-cas` | 9 | Migration `m0015_edge_version` adds `edge.version`; edge reads carry it in `envelope.version`; `EdgeSpec.expected_version` (`0`: no live edge; `n`: live at `n`) refuses a stale write as `aborted` with reason `VERSION_MISMATCH`. A node's mismatch stays `CAS_CONFLICT`, which existing clients match on | One conformance case on the in-memory and the PostgreSQL store: claim, stale write, unchanged write, unknown edge, tombstone and revival |
+| `feat/toolkit-db-pool-stats` | 10 | `Db::pool_stats() -> Option<PoolStats { size, idle, max }>` in toolkit-db, read from the `sqlx` pool's counters, no query | A SQLite case: the ceiling, and a connection held by a transaction |
+| `feat/graph-storage-pool-metrics` | 10 | On top of the toolkit-db branch: `graph_storage_db_pool_connections{state}` and `graph_storage_db_pool_max_connections` gauges, and a pool sizing section in the gear's README | The gauges against an in-memory exporter over a real pool |
 
-Studio returns from 0.4.2 to the gear's release that carries them; the
-removals above are done in Studio as each lands.
+## Studio adoption
+
+What Studio changes when each item ships in a release it can pin. The pin
+is `=0.4.2` in five manifests, bumped together:
+`studio-backend/Cargo.toml` (`graph_storage`, `graph_storage_sdk`, and the
+`test-support` dev-dependency), `studio-backend/assembly/Cargo.toml`,
+`kits/project-git/backend/Cargo.toml` and `kits/org-reports/backend/Cargo.toml`.
+Paths below are on `main` unless they say `perf/graph-hot-paths`, the branch
+that carries the hot-path work not yet merged.
+
+**Any release with item 9 breaks the build until this is done.** `EdgeSpec`
+gains a public field, and Studio builds every `EdgeSpec` with all fields
+named. Add `expected_version: None` (or `..EdgeSpec::default()`) in:
+`kits/project-git/backend/src/artifact_ingest/graph_backend.rs` (`to_edge_spec`),
+`studio-backend/src/catalog_graph/sink.rs`,
+`studio-backend/src/connectors/graph_sync.rs` (four places) and
+`studio-backend/src/domain_model/store.rs` (two places). The `FakeGraph`
+client in `studio-backend/src/catalog_graph/sink.rs` keeps compiling: the
+new client methods have provided defaults.
+
+| # | Studio code to change or remove | What replaces it |
+|---|---|---|
+| 1 | `studio-backend/src/domain_model/store.rs`: `failed_on_size` and the retry it drives in `read_whole`; `TRAVERSE_SEEDS` (250). `kits/project-git/backend/src/artifact_ingest/graph_backend.rs`: `TRAVERSE_SEED_CHUNK` (400) and the seed chunking in `incident_edges` and `list_relations_from` | One walk per seed set. Keep a chunk only where it bounds the response, sized from `traversal_max_nodes`, not from the bind limit |
+| 2 | Nothing to remove | An `unknown` from the gear has its cause in the gear's log, so an incident starts there |
+| 3 | Nothing to remove in code | Dashboards and alerts on the three operation metrics: p95 by operation, `outcome="deadline_exceeded"`, `graph_storage_truncated_total` by reason. The platform's OTel pipeline already exports the global meter |
+| 4 | `studio-backend/src/domain_model/service.rs`: `upsert_in_halves` and `EMBEDDED_BATCH` (32); `studio-backend/src/domain_model/store.rs`: `is_write_deadline` and the halving it triggers | Set `deadline_write_secs` and `deadline_admin_secs` in the `graph-storage:` block of `studio-backend/config/{dev,docker,k8s}.yaml`; write a model in one batch per ingest ceiling |
+| 5 | `perf/graph-hot-paths`: `kits/project-git/backend/src/artifact_ingest/graph_backend.rs` `nodes_by_key`, `project_keys`, `keys_filter`, `KEYS_PER_READ` (100) and the per-key `get_node` fallback. `studio-backend/src/catalog_graph/model_sink.rs`: the `id in (…)` projection | `get_nodes` in pieces of `node_batch_max`, re-asking for `unread` keys; `missing` is what the caller cannot see or what does not exist |
+| 8 | `studio-backend/src/organizations/tenant_delete.rs`: a project is its own tenant, and deleting it never asks the gear to remove the tenant's graph. That needs no new release: `offboard_tenant` is in 0.4.2, so call it once the tenant is deleted. `purge_scope` serves what is smaller than a project: `kits/project-git/backend/src/artifact_ingest/graph_backend.rs` overwrites a forgotten node with `RETIRED_MARKER` rather than deleting it, because a tombstoned key could not be written again, and every read skips those nodes, so they pile up; `studio-backend/src/catalog_graph/sink.rs` skips keys tombstoned before the catalogue stopped deleting | Project delete: `offboard_tenant`, polled to done. A source or repository removed from a project: `purge_scope` on the payload field that names it, repeated while `complete` is false. Retired nodes: `purge_node` (0.4.x), after which the read-side skip and the catalogue's tombstone skip go |
+| 9 | `perf/graph-hot-paths`: `kits/project-specs/backend/src/documents/model_table.rs` `MERGE_STRIPES` (64) and the striped locks in `ModelTable::put`; `studio-backend/src/domain_model/service.rs` `model_shown` and `MODEL_SHOWN_RECHECK` (3 s) | Read, merge, write with `expected_version`; on `CAS_CONFLICT` (node) or `VERSION_MISMATCH` (edge) re-read and retry. Relation writes in `studio-backend/src/domain_model/store.rs` set `EdgeSpec.expected_version` where two writers can race |
+| 10 | The `graph-storage:` pool settings in `studio-backend/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml` (`max_conns: 8`, `acquire_timeout: 10s`) | Size from the gear's README section and the two pool gauges; keep `acquire_timeout` under the write deadline |
+
+Items 6, 7, 11 and 12 have no branch yet; their "Studio removes" lines above
+stand.
