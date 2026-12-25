@@ -995,7 +995,7 @@ is tried again only when its registration changes.
 | `project.frame` | `…shell.slots.project_frame.v1` | every section of the project frame, drawing nothing; not in an archived project (the Git kit's first import and sync of the sources) |
 | `project.files.content` | `…shell.slots.project_files_content.v1` | above the Git kit's Artifacts list (the Specs kit's Upload documents, which shares the project's own documents with the list through `useShareProjectDocuments`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
-| `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox, above its list (Vendor code's "Invitations from vendors") |
+| `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox, above its list (Vendor code's "Invitations from vendors", the IDE kit's "Downloads to review") |
 | `organization.workspaces.content` | `…shell.slots.organization_workspaces_content.v1` | Organization › Workspaces, above the list, drawn with no workspace too (Vendor code's "Invitations from vendors") |
 | `workspace.projects.content` | `…shell.slots.workspace_projects_content.v1` | a workspace's Projects, above the project list (Vendor code's "Invitations from vendors") |
 | `admin.profile.connections` | `…shell.slots.admin_profile_connections.v1` | Profile › Your connections, before each organization's (the assistant's model keys) |

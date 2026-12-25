@@ -15,11 +15,24 @@
 //! pending. Reading it moves the file's text to the reviewer, so it is gated
 //! in the organization's audit (`file_transfer.previewed`): where the event
 //! cannot be kept, nothing is shown.
+//!
+//! **The portal only.** No MCP tool reads it, and the route refuses
+//! (`403 TRANSFER_PREVIEW_PORTAL_ONLY`) a token not issued to one of the
+//! configured clients (`transfer_preview_clients`, the portal's
+//! `studio-portal`): the token's `azp`, read from the bearer token the
+//! gateway verified, so an MCP agent's token (`studio-mcp`), the desktop's
+//! and a service's are refused whatever they say about themselves. A call
+//! the MCP server makes for a tool says so ([`Channel::Mcp`]) and is refused
+//! too, even with the portal's token. What a token minted for the portal's
+//! client outside the browser does, no route can tell
+//! (`docs/glasshouse/file-transfers.md`, "Not closed").
 
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query};
 use axum::{Extension, Router};
+use base64::Engine as _;
+use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use toolkit::api::canonical_prelude::*;
@@ -27,7 +40,7 @@ use toolkit::api::{OpenApiRegistry, OperationBuilder};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use studio_kit_ports::audit::AuditEvent;
+use studio_kit_ports::audit::{AuditEvent, Channel, RequestFacts};
 use studio_kit_ports::reach::Reached;
 use studio_kit_ports::records::{KitRecords, RecordConflict};
 
@@ -68,6 +81,36 @@ pub const DOWNLOAD_PREVIEWED: &str = "file_transfer.previewed";
 
 /// The preview has no beginning to show: a binary file, or one not kept.
 pub const TRANSFER_NO_PREVIEW: &str = "TRANSFER_NO_PREVIEW";
+/// The preview is read in the portal only: not by an MCP agent, the desktop
+/// app or a service.
+pub const TRANSFER_PREVIEW_PORTAL_ONLY: &str = "TRANSFER_PREVIEW_PORTAL_ONLY";
+
+/// The OAuth client the caller's token was issued to: its `azp` (OpenID
+/// Connect's authorized party), else `client_id`. Read from the bearer token
+/// the gateway verified before the route ran, so it is the issuer's word, not
+/// the caller's; `None` without a token or a readable claim.
+pub fn token_client(token: &str) -> Option<String> {
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .ok()?;
+    let claims: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    claims
+        .get("azp")
+        .or_else(|| claims.get("client_id"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+}
+
+/// Whether the call comes from the portal: a token of one of `clients`, and
+/// not a call the MCP server makes for a tool.
+fn from_portal(ctx: &SecurityContext, clients: &[String]) -> bool {
+    let through_mcp = RequestFacts::current().is_some_and(|f| f.channel == Channel::Mcp);
+    let client = ctx
+        .bearer_token()
+        .and_then(|t| token_client(t.expose_secret()));
+    !through_mcp && client.is_some_and(|c| clients.contains(&c))
+}
 
 inventory::submit! {
     studio_kit_ports::audit::AuditAction {
@@ -232,6 +275,9 @@ async fn get_download_preview(
     if !may(&routes, &ctx, at.tenant(), REVIEW_PRIVILEGE, true).await? {
         return Err(denied(TRANSFER_REVIEW_DENIED));
     }
+    if !from_portal(&ctx, &routes.preview_clients) {
+        return Err(denied(TRANSFER_PREVIEW_PORTAL_ONLY));
+    }
     let records = records(&routes.hub)?;
     let (ledger, _) = load(records.as_ref(), &at).await?;
     let found = ledger
@@ -301,12 +347,14 @@ pub fn register_routes(
         .operation_id("studio_theia.get_download_preview")
         .summary("Read the beginning of a pending download's text file, to decide it")
         .description(
-            "For a reviewer (`transfer.review`), never of their own request, while it is \
-             pending: the first 256 KiB of a text file, kept when it was asked for. Gated in \
-             the organization's audit (`file_transfer.previewed`). 400 precondition \
-             `TRANSFER_NO_PREVIEW` for a binary file or one whose beginning was not kept, \
-             `TRANSFER_NOT_PENDING` once decided; 403 `TRANSFER_REVIEW_DENIED`, \
-             `TRANSFER_SELF_REVIEW`.",
+            "For a reviewer (`transfer.review`) in the portal, never of their own request, \
+             while it is pending: the first 256 KiB of a text file, kept when it was asked \
+             for. Gated in the organization's audit (`file_transfer.previewed`). 403 \
+             `TRANSFER_PREVIEW_PORTAL_ONLY` for a token not issued to the portal's client \
+             (an MCP agent's, the desktop app's, a service's) or a call made for an MCP tool; \
+             400 precondition `TRANSFER_NO_PREVIEW` for a binary file or one whose beginning \
+             was not kept, `TRANSFER_NOT_PENDING` once decided; 403 \
+             `TRANSFER_REVIEW_DENIED`, `TRANSFER_SELF_REVIEW`.",
         )
         .tag("StudioTheia")
         .authenticated()
@@ -332,6 +380,25 @@ pub fn register_routes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn token(claims: &str) -> String {
+        let enc = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+        format!("{}.{}.sig", enc(r#"{"alg":"RS256"}"#), enc(claims))
+    }
+
+    #[test]
+    fn the_token_names_its_client() {
+        assert_eq!(
+            token_client(&token(r#"{"azp":"studio-portal","client_id":"x"}"#)).as_deref(),
+            Some("studio-portal")
+        );
+        assert_eq!(
+            token_client(&token(r#"{"client_id":"studio-mcp"}"#)).as_deref(),
+            Some("studio-mcp")
+        );
+        assert_eq!(token_client(&token(r#"{"sub":"a"}"#)), None);
+        assert_eq!(token_client("opaque"), None);
+    }
 
     #[test]
     fn only_text_has_a_beginning_and_it_is_cut_whole() {

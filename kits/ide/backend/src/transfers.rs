@@ -420,6 +420,9 @@ pub struct TransferRoutes {
     pub service: Option<Arc<TheiaService>>,
     /// The installation's limits ([`crate::transfer_limits`]).
     pub ceiling: TransferLimits,
+    /// The OAuth clients a pending download's text is shown to: the
+    /// portal's ([`crate::transfer_previews`]).
+    pub preview_clients: Arc<[String]>,
 }
 
 /// Ask to download one file out of the project's live IDE session.
@@ -518,6 +521,10 @@ pub(crate) fn dto(
 struct ListQuery {
     organization_id: Option<Uuid>,
     state: Option<String>,
+    /// Only what the caller may decide: others' pending requests, and none
+    /// for a caller who does not review.
+    #[serde(default)]
+    review: bool,
 }
 
 /// `?organization_id=`.
@@ -894,6 +901,9 @@ async fn list_downloads(
         .downloads
         .iter()
         .filter(|d| reviewer || d.requested_by == me)
+        .filter(|d| {
+            !query.review || (reviewer && d.requested_by != me && d.state == DownloadState::Pending)
+        })
         .filter(|d| query.state.as_deref().is_none_or(|s| s == d.state.as_str()))
         .map(|d| dto(at.tenant(), d, &ledger, limits))
         .collect();
@@ -1324,7 +1334,9 @@ pub fn register_routes(
         .description(
             "A reviewer (`transfer.review`) sees every request of the organization; anyone \
              else their own. Newest first. `?state=` is `pending`, `approved`, `declined` or \
-             `served`; `?organization_id=` the caller's own when absent.",
+             `served`; `?organization_id=` the caller's own when absent. `?review=true`: \
+             only what the caller may decide (others' pending requests; none for a caller \
+             who does not review), as the portal's Inbox shows them.",
         )
         .tag("StudioTheia")
         .authenticated()
@@ -1335,6 +1347,11 @@ pub fn register_routes(
             "The organization; the caller's own when absent",
         )
         .query_param("state", false, "Only requests in this state")
+        .query_param(
+            "review",
+            false,
+            "`true`: only others' pending requests the caller may decide",
+        )
         .handler(list_downloads)
         .json_response_with_schema::<DownloadListDto>(openapi, StatusCode::OK, "The requests")
         .error_401(openapi)

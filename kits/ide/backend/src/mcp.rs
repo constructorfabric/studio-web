@@ -135,8 +135,8 @@ pub fn tools() -> Vec<Tool> {
             description: "Approve or decline a pending download out of an IDE session, as the \
                 organization's reviewer (`transfer.review`); never your own. A decline says why \
                 (`note`). `ide_downloads` shows `already_downloaded` (how many times the person \
-                had the same content) and, with `preview` `kept`, `ide_download_preview` reads \
-                a text file's beginning.",
+                had the same content); a text file's beginning (`preview` `kept`) is read in \
+                the portal's Inbox only, never through MCP.",
             input_schema: || {
                 object(
                     json!({
@@ -155,26 +155,6 @@ pub fn tools() -> Vec<Tool> {
                 path: "/studio-theia/v1/transfers/downloads/{download_id}/decision",
                 query: &["organization_id"],
             },
-        },
-        Tool {
-            name: "ide_download_preview",
-            description: "Read the beginning (at most 256 KiB) of a pending download's text \
-                file, to decide it, as the organization's reviewer (`transfer.review`); never \
-                your own request. Recorded in the organization's audit. A binary file has no \
-                preview: its path, size, hash and reason are all there is.",
-            input_schema: || {
-                object(
-                    json!({
-                        "download_id": { "type": "string" },
-                        "organization_id": { "type": "string",
-                            "description": "The organization; yours when absent." },
-                    }),
-                    &["download_id"],
-                )
-            },
-            effect: Effect::Read,
-            experimental: true,
-            run: Run::Get("/studio-theia/v1/transfers/downloads/{download_id}/preview"),
         },
         Tool {
             name: "ide_transfer_limits",

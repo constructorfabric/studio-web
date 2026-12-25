@@ -70,8 +70,9 @@ session (development only) is opened directly and is not held.
 2. **Review.** A holder of `transfer.review` (seeded to the organization's
    administrators) sees the pending requests in the Inbox (the portal's
    `downloads-awaiting-review` source and the MCP `inbox` tool's `download`
-   items), and approves or declines with a note (`POST
-   .../downloads/{download_id}/decision`, MCP `ide_download_decide`). Each
+   items), and approves or declines with a note: in the portal's Inbox, in
+   the IDE kit's "Downloads to review" block above the list, or `POST
+   .../downloads/{download_id}/decision`, MCP `ide_download_decide`. Each
    request shows `already_downloaded`: how many times the person was served
    the same content. For a text file the reviewer can read its beginning
    first (see [the preview](#the-reviewers-preview)). Nobody decides their
@@ -102,11 +103,27 @@ organization's pending previews hold at most 4 MiB together; past that a
 request is filed without one.
 
 A request's `preview` says `kept`, `binary` or `not_kept`. With `kept`, a
-reviewer (`transfer.review`, never of their own request) reads it, read-only:
-`GET .../downloads/{download_id}/preview` or MCP `ide_download_preview`.
-Reading it is gated (`file_transfer.previewed`, with how many bytes were
-shown): where the audit cannot keep the event, nothing is shown. A binary
-file has no preview; its reviewer sees its path, size, hash and reason.
+reviewer (`transfer.review`, never of their own request) reads it,
+read-only, **in the portal only**: the "Downloads to review" block in the
+Inbox (the IDE kit's `ide-transfers-mfe`, in the shell's
+`organization.inbox.content` slot), which calls `GET
+.../downloads/{download_id}/preview`. Reading it is gated
+(`file_transfer.previewed`, with how many bytes were shown): where the audit
+cannot keep the event, nothing is shown. A binary file has no preview; its
+reviewer sees its path, size, hash and reason.
+
+No MCP tool reads a preview; requesting, listing and deciding over MCP carry
+no content (`preview` says only whether one is kept). The route itself
+refuses with `403 TRANSFER_PREVIEW_PORTAL_ONLY`:
+
+- a token not issued to the portal's OAuth client: the IDE kit's gear reads
+  the `azp` claim of the bearer token the gateway verified and serves only
+  the clients in its `transfer_preview_clients` setting (default
+  `studio-portal`). An MCP agent signs in as `studio-mcp`, the desktop app
+  as `studio-desktop`, a service with its own client: all refused, whatever
+  the request says about itself;
+- a call the MCP server makes for a tool (it marks each one as MCP's), even
+  with a portal token pasted into an agent.
 
 ## Limits
 
@@ -164,6 +181,11 @@ the alert rules to take up.
   registers no transfer paths. Use Theia where transfers are reviewed.
 - **Binary files under review.** A reviewer reads the beginning of a text
   file, but of a binary file only its path, size, hash and reason.
-- **The preview through MCP.** A reviewer's MCP client receives the text it
-  reads, like any MCP read; the read is in the audit, but where the text
-  goes from the client is outside Studio.
+- **A portal token outside the portal.** The preview route knows the client
+  a token was issued to, not the program holding it. A reviewer who copies
+  their portal token out of the browser, or mints one for `studio-portal`
+  with a password (the realm allows the password grant for that client),
+  can call the route from a script; the read is still in the audit under
+  their name. Turning off direct access grants on `studio-portal` in a
+  Glasshouse realm narrows this to a token copied from the browser; only a
+  browser that holds the page (#1315) closes it.

@@ -19,7 +19,6 @@
         "ide_download_request",
         "ide_downloads",
         "ide_download_decide",
-        "ide_download_preview",
         "ide_transfer_limits",
         "ide_transfer_limits_set"
       ]
@@ -35,7 +34,12 @@
   ],
   "permissions": {
     "reads": [
-      "GET /studio-theia/v1/inbox/downloads-awaiting-review"
+      "GET /studio-theia/v1/inbox/downloads-awaiting-review",
+      "GET /studio-theia/v1/transfers/downloads",
+      "GET /studio-theia/v1/transfers/downloads/{download_id}/preview"
+    ],
+    "writes": [
+      "POST /studio-theia/v1/transfers/downloads/{download_id}/decision"
     ]
   },
   "screens": [
