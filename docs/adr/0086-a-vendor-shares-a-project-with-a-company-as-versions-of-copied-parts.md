@@ -585,10 +585,10 @@ be stricter.
    the edition guarantees the audit and the attempt is not kept, nothing changes.
 6. **The edition's guarantee.** Glasshouse lists `model-guard` among its guarantees
    (#1223): an installation must not send a model request nobody checked. The kit is
-   optional there, which still runs its gear and so registers its guard; only installing it
-   in an organization is left to that organization. A deployment that switches the kit off
-   starts with a warning that no guard is registered, and the proxy refuses every model
-   request (`MODEL_GUARD_MISSING`, 503) instead of sending it unguarded.
+   required there, with the kits it requires (Gitea, Git, Specs, Application model, IDE,
+   Delivery), so it is a base kit of every organization and no deployment switches it off;
+   and the start fails when no guard is registered once every gear has initialised, as it
+   does without an audit recorder.
 
 Not yet: a screen for either list (the vendor's Shared with, the company's invitation
 block); both are REST and MCP today. Code: `kits/vendor-code/backend/src/model_rules.rs`,

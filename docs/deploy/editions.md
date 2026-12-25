@@ -44,10 +44,11 @@ and does not run; no value adds it (`STUDIO_KITS_ENABLED` naming one stops
 the backend). `STUDIO_KITS_ENABLED` stays for `all` (the default) and for a
 deployment that runs fewer kits than its edition: `none`, or a list of the
 edition's kits. Changing an edition's kits is a Studio release, reviewed with
-the edition's file. `glasshouse` requires `assistant` and `audit`, and
-guarantees `model-guard`: its optional `vendor-code` kit registers the model
-guard, so switching `vendor-code` off leaves the backend running but refuses
-every model request (`MODEL_GUARD_MISSING`, 503; the start logs a warning).
+the edition's file. `glasshouse` requires `assistant`, `audit` and
+`vendor-code` (whose guard checks every model request, `model-guard`) with
+the kits `vendor-code` stands on: `gitea`, `project-git`, `project-specs`,
+`project-domain-model`, `ide`, `delivery`. Switching one off stops the
+backend; so does a start where no model guard registered.
 
 What the deployment runs, each kit with its level and whether it runs:
 `GET /studio-kits/v1/edition` (MCP `kits_edition`), and the level badge on

@@ -173,13 +173,13 @@ brings the rules cannot open model traffic. Elsewhere, with no guard, a
 request goes as before. Every decision is noted in the audit
 (`model_request.checked`), never the request's content.
 
-The Glasshouse edition says `model-guard` (#1223): the vendor-code kit
-registers its guard with its gear (#1307), and the kit is on in every
-Glasshouse installation (an optional kit runs; only installing it is left to
-an organization). A deployment that switches the kit off
-(`backend.kits.disabled`) starts, warns at the start that no guard is
-registered, and refuses every model request with `MODEL_GUARD_MISSING` (503)
-until a guard is there again.
+The Glasshouse edition says `model-guard` (#1223), and it is a proof of the
+start, as the audit is (ADR-0092 D2): the edition's file requires the
+vendor-code kit, which registers its guard with its gear (#1307), with the
+kits it stands on, so a deployment that switches one of them off does not
+start (#1222), and a start with no guard registered once every gear has
+initialised fails, naming the guarantee. The proxy's `MODEL_GUARD_MISSING`
+(503) stays for a guard that goes away while the backend runs.
 
 ## Traceability
 

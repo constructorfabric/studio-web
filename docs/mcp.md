@@ -312,7 +312,7 @@ The tool list itself does not change with the kits.
 | `kits_describe` | one kit and what is inside it before install: screens, types, rules, functions, services, inbox, MCP tools (with descriptions), gear claims, the gears a platform kit runs beside Studio (`run_gears`: package, image digest, routes, MCP tools, resources, database; ADR-0077 §3), permissions, material, kinds, docs, its `kind`, and the manifest it was read from |
 | `kit_gdl` | one kit's manifest as `kit.gdl` text (GDL 1.7, ADR-0068 §3): authored, or rendered by Studio from the manifest it read, which its first line says |
 | `kits_installed` | an organization's kits, or a project's with `project_id`: `base`, the organization's, the project's, and `effective`; each entry's `required_by_edition` names the edition that requires the kit |
-| `kits_edition` | the edition this deployment runs and its kit set from the edition's file: each kit's `level` (`required`: never removed or switched off, with its `reason`; `default`: a base kit a deployment may switch off; `optional`: installed only where somebody asks), and whether the deployment `runs` it; and its `guarantees`: `audit` where a gated action whose audit event is not kept is refused (`AUDIT_UNAVAILABLE`, ADR-0092), `model-guard` where a model request no guard checks is refused (`MODEL_GUARD_MISSING`, #1223) |
+| `kits_edition` | the edition this deployment runs and its kit set from the edition's file: each kit's `level` (`required`: never removed or switched off, with its `reason`; `default`: a base kit a deployment may switch off; `optional`: installed only where somebody asks), and whether the deployment `runs` it; and its `guarantees`: `audit` where a gated action whose audit event is not kept is refused (`AUDIT_UNAVAILABLE`, ADR-0092), `model-guard` where the start needs a model request guard and a request no guard checks is refused (`MODEL_GUARD_MISSING`, #1223) |
 | `kit_base_install` | *changes:* installs a kit for every organization (platform administrators); a kit whose required kits (`requires`, ADR-0071 §5) are not base kits is refused (`KIT_REQUIRES_KIT`) |
 | `kit_base_uninstall` | *changes:* stops a kit being a base kit (platform administrators); refused while another base kit requires it (`KIT_REQUIRED_BY`), and for a kit the deployment's edition requires (`KIT_REQUIRED_BY_EDITION`) |
 | `kit_organization_install` | *changes:* installs a kit for one organization (its administrators); refused where a kit it requires does not apply (`KIT_REQUIRES_KIT`, naming it) |
@@ -370,12 +370,13 @@ within the same limits.
 
 **An organization's people.** Onboarding a company, its people and what each
 of them reaches ([glasshouse/onboarding.md](glasshouse/onboarding.md),
-#1311). A change that takes access away ends the person's running IDE
-sessions where it applied, and the shared ones there; every change is audited.
+#1311). A change that takes access away ends the person's own running IDE
+sessions where it applied and disconnects them from the shared ones there,
+which run on for the others; every change is audited.
 
 | Tool | What it answers or does |
 | --- | --- |
-| `organization_onboard` | *changes:* a platform administrator creates an organization for a company, on role-based access by default, and invites its first owner by e-mail; answers the invitation's one-time `token`. Whatever the installation's self-service says |
+| `organization_onboard` | *changes:* a platform administrator, or a vendor organization's holder of `organization.onboard` (`vendor_organization_id`), creates an organization for a company, on role-based access by default, and invites its first owner by e-mail; answers the invitation's one-time `token`. Whatever the installation's self-service says; the caller gets no membership |
 | `organization_access` | who reaches what: each member's role and standing and, per project, the role their grants give them, how (`organization`, `project`, `membership`, `model`, `none`) and whether they may open its IDE sessions; the invitations not yet accepted |
 | `organization_members` | the members, active and suspended, with role, how they joined, name and e-mail |
 | `organization_invite` | *changes:* invites an address as `member` or `admin` (`owner` only from a platform administrator); answers the one-time `token` |
