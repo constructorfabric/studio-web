@@ -26,9 +26,11 @@
 //! (#1303):
 //!
 //! - `tools`: the agent's tools it may call, as `*` globs over the tool's
-//!   name (`read`, `edit`, `bash`, an MCP server's `server_tool`); the
-//!   Glasshouse guard refuses any other, whatever the agent's configuration
-//!   says;
+//!   name (`read`, `edit`, `shell`), and Studio's own MCP tools as
+//!   `mcp:<glob>`, `mcp:@read` (every tool that only reads) or
+//!   `mcp:@read:<glob>` ([`mcp_tool_allowed`]); the Glasshouse guard
+//!   refuses any other, whatever the agent's configuration says, and
+//!   studio-mcp refuses a session agent's call of a Studio tool outside it;
 //! - `deployTargets`: the environments, as `*` globs over an environment's
 //!   name, an organization's projects may be deployed to; the delivery kit
 //!   refuses a deploy to any other with [`DEPLOY_TARGET_NOT_ALLOWED`]
@@ -52,6 +54,15 @@ pub const MAX_ENTRY_CHARS: usize = 200;
 pub const TOOLS: &str = "tools";
 /// The policy's allow-list of the environments deploys may go to (#1303).
 pub const DEPLOY_TARGETS: &str = "deployTargets";
+
+/// A [`TOOLS`] entry's prefix for Studio's own MCP tools: `mcp:<glob>`.
+pub const MCP_PREFIX: &str = "mcp:";
+/// The [`TOOLS`] entry for every Studio MCP tool that only reads.
+pub const MCP_READ: &str = "mcp:@read";
+
+/// The reason a call of a Studio MCP tool outside the session's [`TOOLS`]
+/// is refused with.
+pub const TOOL_NOT_ALLOWED: &str = "TOOL_NOT_ALLOWED";
 
 /// The reason a deploy to an environment outside the organization's
 /// [`DEPLOY_TARGETS`] is refused with: stable, for a client to act on.
@@ -224,10 +235,43 @@ pub fn allow_list(
         (Some(most), Some(asked)) => Some(
             asked
                 .into_iter()
-                .filter(|a| most.iter().any(|c| glob_matches(c, a)))
+                .filter_map(|a| {
+                    if most.iter().any(|c| glob_matches(c, &a)) {
+                        return Some(a);
+                    }
+                    // Under a ceiling that gives Studio's read-only MCP tools only,
+                    // a narrowing's MCP entry keeps its read-only tools.
+                    let glob = a.strip_prefix(MCP_PREFIX)?;
+                    let read = format!("{MCP_READ}:{glob}");
+                    most.iter()
+                        .any(|c| c == MCP_READ || glob_matches(c, &read))
+                        .then_some(read)
+                })
                 .collect(),
         ),
     }
+}
+
+/// Whether Studio's MCP tool `tool`, which only reads when `reads`, is on a
+/// [`TOOLS`] list (#1303). An entry `mcp:<glob>` gives the tools its glob
+/// matches; `mcp:@read` every tool that only reads; `mcp:@read:<glob>` the
+/// tools its glob matches that only read. Every other entry names the
+/// agent's own tools, never Studio's.
+pub fn mcp_tool_allowed(list: &[String], tool: &str, reads: bool) -> bool {
+    list.iter().any(|entry| {
+        if entry == MCP_READ {
+            return reads;
+        }
+        if let Some(glob) = entry
+            .strip_prefix(MCP_READ)
+            .and_then(|rest| rest.strip_prefix(':'))
+        {
+            return reads && glob_matches(glob, tool);
+        }
+        entry
+            .strip_prefix(MCP_PREFIX)
+            .is_some_and(|glob| !glob.starts_with('@') && glob_matches(glob, tool))
+    })
 }
 
 /// `policy` with the allow-lists that limit something.
@@ -284,6 +328,22 @@ pub async fn deploy_targets(
     scope: Uuid,
     guaranteed: bool,
 ) -> DeployTargets {
+    organization_allow_list(hub, ctx, scope, DEPLOY_TARGETS, guaranteed)
+        .await
+        .map_or(DeployTargets::Any, DeployTargets::Only)
+}
+
+/// One of the allow-lists ([`TOOLS`], [`DEPLOY_TARGETS`]) the organization
+/// `scope` is or hangs under has (#1303): the installation's narrowed by the
+/// organization's, read on `ctx`'s proof that it reaches `scope`; `None`
+/// when no list limits anything. Fails closed as [`deploy_targets`] does.
+pub async fn organization_allow_list(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    scope: Uuid,
+    key: &str,
+    guaranteed: bool,
+) -> Option<Vec<String>> {
     let ceiling = hub
         .get::<dyn BoundaryCeiling>()
         .ok()
@@ -293,20 +353,19 @@ pub async fn deploy_targets(
         Err(_) => Ok(None),
         Ok(boundary) => boundary.settings(ctx, scope).await,
     };
-    let list = match narrowing {
-        Ok(narrowing) => allow_list(ceiling.as_ref(), narrowing.as_ref(), DEPLOY_TARGETS),
+    match narrowing {
+        Ok(narrowing) => allow_list(ceiling.as_ref(), narrowing.as_ref(), key),
         Err(e) => {
-            let owed = allow_list(ceiling.as_ref(), None, DEPLOY_TARGETS);
+            let owed = allow_list(ceiling.as_ref(), None, key);
             if owed.is_none() && !guaranteed {
-                tracing::warn!(%scope, error = %format!("{e:#}"), "ide_boundary: the organization's deploy targets could not be read; the installation limits none");
+                tracing::warn!(%scope, key, error = %format!("{e:#}"), "ide_boundary: the organization's allow-list could not be read; the installation limits nothing");
                 None
             } else {
-                tracing::warn!(%scope, error = %format!("{e:#}"), "ide_boundary: the organization's deploy targets could not be read; only the installation's apply");
+                tracing::warn!(%scope, key, error = %format!("{e:#}"), "ide_boundary: the organization's allow-list could not be read; only the installation's applies");
                 Some(owed.unwrap_or_default())
             }
         }
-    };
-    list.map_or(DeployTargets::Any, DeployTargets::Only)
+    }
 }
 
 /// The policy for a session whose policy is owed and cannot be read: on and

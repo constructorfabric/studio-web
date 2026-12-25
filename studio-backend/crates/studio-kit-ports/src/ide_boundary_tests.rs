@@ -158,3 +158,34 @@ fn a_narrowing_takes_the_allow_lists() {
     assert_eq!(ok, json!({ "tools": ["read"], "deployTargets": ["dev"] }));
     assert!(checked_narrowing(&json!({ "tools": "read" })).is_err());
 }
+
+#[test]
+fn studio_mcp_tools_are_allowed_by_name_or_by_reading_only() {
+    let list: Vec<String> = ["read", "mcp:@read", "mcp:deploy_request"]
+        .map(str::to_owned)
+        .to_vec();
+    assert!(mcp_tool_allowed(&list, "deployments", true));
+    assert!(!mcp_tool_allowed(&list, "deploy_cancel", false));
+    assert!(mcp_tool_allowed(&list, "deploy_request", false));
+    // The agent's own tool names never give a Studio tool.
+    assert!(!mcp_tool_allowed(&["read".to_owned()], "read", true));
+    let scoped = vec!["mcp:@read:spec_graph_*".to_owned()];
+    assert!(mcp_tool_allowed(&scoped, "spec_graph_node", true));
+    assert!(!mcp_tool_allowed(&scoped, "spec_graph_run_start", false));
+    assert!(!mcp_tool_allowed(&scoped, "deployments", true));
+}
+
+#[test]
+fn under_a_read_only_ceiling_a_narrowed_mcp_entry_keeps_its_reads() {
+    let mut c = ceiling();
+    c[TOOLS] = json!(["read", "mcp:@read"]);
+    let n = json!({ "tools": ["read", "mcp:spec_graph_*", "mcp:@read"] });
+    assert_eq!(
+        allow_list(Some(&c), Some(&n), TOOLS),
+        Some(vec![
+            "read".to_owned(),
+            "mcp:@read:spec_graph_*".to_owned(),
+            "mcp:@read".to_owned()
+        ])
+    );
+}

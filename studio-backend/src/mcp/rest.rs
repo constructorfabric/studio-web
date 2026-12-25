@@ -146,9 +146,12 @@ async fn send_message(
     let api = Api::new(state.client.clone(), &state.api_url, Some(auth))
         .acting_for(ctx.subject_id().to_string(), Arc::clone(&state.limits))
         .via(studio_kit_ports::audit::Channel::Mcp);
+    // A session's agent, through the IDE's relay: only its policy's tools (#1303).
+    let session = super::session_agent::SessionAgent::of(&headers, &state.hub, &ctx).await;
     let gate = KitGate {
         state: Arc::clone(&state),
         ctx,
+        session,
     };
     match protocol::handle_body(&body, &state.tools, &api, &gate).await {
         Some(answer) => Json(answer).into_response(),
@@ -165,6 +168,7 @@ async fn send_message(
 struct KitGate {
     state: Arc<McpState>,
     ctx: toolkit_security::SecurityContext,
+    session: Option<super::session_agent::SessionAgent>,
 }
 
 /// The tools an archived project still takes: restoring it.
@@ -177,6 +181,12 @@ impl protocol::Gate for KitGate {
         tool: &str,
         args: &serde_json::Map<String, serde_json::Value>,
     ) -> Option<String> {
+        if let Some(session) = &self.session
+            && let Some(found) = self.state.tools.iter().find(|t| t.name == tool)
+            && let Some(why) = session.refuse(found).await
+        {
+            return Some(why);
+        }
         if let Some(why) = self.archived(tool, args).await {
             return Some(why);
         }

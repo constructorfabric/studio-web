@@ -2517,7 +2517,7 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-session` and the dynamic session route | studio-session (core) | 5 | 0 | none (sessions opened and closed are noted) | none |
 | `studio-tasks`, `studio-scheduler` | core | 2, 4 | 0 | none | none |
 | `studio-presence` | studio-presence (core) | 3 | 0 | none | all three (presence is no action) |
-| `studio-mcp`, `studio-notify` | core | 1, 1 | 0 | none | `studio-mcp/v1/messages` (the route a tool calls records) |
+| `studio-mcp`, `studio-notify` | core | 1, 1 | 2 noted (#1303): `mcp.session_agent_call`, `mcp.session_agent_refused` (a session agent's calls through the IDE's relay) | none | `studio-mcp/v1/messages` (the route a tool calls records) |
 | `studio-environments` | studio-environments (`delivery`) | 31 | 6 (#1308): `environment.saved`, `environment.removed`, `environment_bindings.saved`, `deployment.requested`, `deployment.decided` gated; `build.requested` noted; and `deploy_target.refused` noted (#1303) | environments created, changed and removed; `push-tokens`; `config-secrets` set and removed; `deployments/{id}/decisions`; a deploy or promotion into a protected environment; `open-clusters`; `namespace-assignments` | `builds/plan`, `environments/{id}/test`, `project-environments/{id}/test` |
 | `studio-llm` | studio-llm-proxy (`assistant`) | 4 | 0 | the four model routes, as `model.called` (D11) | none |
 | `studio-theia` and the dynamic IDE route | studio-theia (`ide`) | 9 | 2: `ide_agent.asked`, `ide_agent.refused` (the Glasshouse guard's refusals, through the session's relay, #1294) | none | `desktop-sessions/{id}/events` (the bridge's ingress; its audit entries are recorded by the sink, D10) |
