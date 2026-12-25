@@ -1341,6 +1341,32 @@ impl GraphStore for ModelGraph {
             .collect())
     }
 
+    async fn list_relations_among(
+        &self,
+        ctx: &SecurityContext,
+        ids: &HashSet<String>,
+    ) -> anyhow::Result<Vec<GtsEdgeView>> {
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.list_relations_among(ctx, ids).await;
+        }
+        let names: Vec<&str> = RELATIONS.iter().map(|(_, n, ..)| *n).collect();
+        let objects: Vec<String> = ids.iter().map(|id| object_id(id)).collect();
+        Ok(s.port()?
+            .relations_among(ctx, &names, &objects)
+            .await?
+            .into_iter()
+            .filter_map(|(name, from, to)| {
+                let type_id = RELATIONS.iter().find(|(_, n, ..)| *n == name)?.0;
+                Some(GtsEdgeView {
+                    type_id: type_id.to_string(),
+                    from: artifact_id(&from),
+                    to: artifact_id(&to),
+                })
+            })
+            .collect())
+    }
+
     fn stored_payload(&self, value: &Value) -> Value {
         bounded_payload(value)
     }

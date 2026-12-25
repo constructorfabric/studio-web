@@ -2656,6 +2656,42 @@ impl DomainModelService {
             .collect())
     }
 
+    /// [`Self::relations_named`] narrowed to the relations whose both ends
+    /// are among `ids`: read from those objects' edges, not the tenant's.
+    pub async fn relations_named_among(
+        &self,
+        ctx: &SecurityContext,
+        names: &[&str],
+        ids: &[String],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ontology = self.model(ctx).await?;
+        if let Some(mirror) = self.store.read_model(ctx, &ontology).await {
+            return mirror
+                .edges_named_among(ctx.subject_tenant_id(), names, ids)
+                .await;
+        }
+        let among: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let mut seen = std::collections::HashSet::new();
+        Ok(self
+            .store
+            .read_edges(ctx, ids)
+            .await?
+            .into_iter()
+            .filter_map(|e| {
+                let r = e.relation?;
+                (names.contains(&r.as_str())
+                    && among.contains(e.from.as_str())
+                    && among.contains(e.to.as_str()))
+                .then_some((r, e.from, e.to))
+            })
+            // Both ends are seeds, so an edge can come back once per end.
+            .filter(|edge| seen.insert(edge.clone()))
+            .collect())
+    }
+
     /// Objects of `entities` the text finds, best first (the graph's hybrid
     /// search), that the caller may read.
     pub async fn search_objects(
