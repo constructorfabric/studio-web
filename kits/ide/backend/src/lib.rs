@@ -42,6 +42,20 @@ inventory::submit! {
     }
 }
 
+// What an IDE session calls of this kit's gear through its `/studio-api`
+// bridge where the edition guarantees closed session egress (#1330): the
+// IDE's events for the organization's audit, and the OpenCode guard's
+// refusals (both relayed by the session's Theia node).
+inventory::submit! {
+    studio_kit_ports::session_api::SessionApiRoutes {
+        kit: Some("ide"),
+        routes: &[
+            "POST /studio-theia/v1/events",
+            "POST /studio-theia/v1/agent-refusals",
+        ],
+    }
+}
+
 /// An organization's narrowing of the IDE boundary policy (#1146).
 #[cfg(feature = "theia-bridge")]
 pub mod boundary;

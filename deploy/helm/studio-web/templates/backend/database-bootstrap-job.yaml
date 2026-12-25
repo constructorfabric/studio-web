@@ -41,7 +41,7 @@ spec:
             - name: STUDIO_SESSION_IMAGE
               value: "{{ .Values.backend.sessions.image.repository }}:{{ default .Values.backend.image.tag .Values.backend.sessions.image.tag }}"
             - name: STUDIO_SESSION_GATEWAY_URL
-              value: "http://{{ include "studio-web.fullname" . }}-backend/cf"
+              value: {{ include "studio-web.sessionGatewayUrl" . | quote }}
             # The application connection is still required to expand the
             # backend config and to run all gear migrations after provisioning.
             - name: STUDIO_PG_HOST

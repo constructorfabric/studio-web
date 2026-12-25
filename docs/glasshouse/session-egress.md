@@ -14,7 +14,7 @@ In the Glasshouse edition (`deploy/helm/editions/glasshouse.yaml`,
 | Destination | Why | How the policy names it |
 |---|---|---|
 | The cluster's DNS | name resolution | the DNS Pods (`closed.dns`: namespace and labels, `kube-system` / `k8s-app: kube-dns` by default), port 53 |
-| The backend's API port | the session's `/studio-api` bridge, and the models: every agent reaches its model through studio-llm-proxy on the backend, never the provider directly | the backend Pods of this release |
+| The backend's session API port (`backend.sessions.apiPort`, 8091), not its API port | the session's `/studio-api` bridge, and the models: every agent reaches its model through studio-llm-proxy on the backend, never the provider directly. Only the allow-listed routes go on ([below](#what-a-session-reaches-of-studio)) | the backend Pods of this release |
 | The installation Git (ADR-0087) | the company's Git space: clone, fetch, push | its Pods in this namespace (`closed.installationGit`), the proxy's port 8080 |
 | Each entry of `closed.allow` | a package mirror, or another destination the installation decides on | its CIDRs or its Pods, with its ports |
 
@@ -27,6 +27,76 @@ the release serves) is handed to the session as its in-cluster Service
 (`http://gitea.<namespace>.svc.cluster.local/gitea/`): the backend rewrites
 the clone addresses it gives the session (`STUDIO_SESSION_GIT_URL_REWRITES`),
 so the session needs no route out to clone its sources.
+
+## What a session reaches of Studio
+
+Issue #1330. The session's gate forwards `/studio-api/<gear path>` to Studio
+with the person's bearer token, and the agent calls its model with the same
+token, so the network alone would let a session call any route the person
+may call: publishing a file through a connector to an outside repository
+(`POST /studio-connector/v1/connections/{id}/files`) among them, which gets
+around the closed network.
+
+In mode `closed` the chart gives the backend a second port, the **session
+API listener** (`backend.sessions.apiPort`, rendered as
+`STUDIO_SESSION_API_BIND`), hands sessions that port as their gateway
+(`STUDIO_SESSION_GATEWAY_URL`), and lets sessions reach that port only, not
+the API port. Where the edition guarantees `session-egress-closed` the
+listener (`studio-backend/src/studio_session/session_api.rs`) lets a request
+on to the API only when its method and route are on the **allow-list**;
+anything else is answered 403 with reason `SESSION_ROUTE_NOT_ALLOWED` and
+noted in the organization's audit as `session_route.refused` (the person
+the token proves, the session the gate names in `X-Studio-Session`, the
+method and the path; never the body). Elsewhere the listener forwards
+everything, and without the guarantee the chart does not start it. A launch
+where the edition guarantees closed egress and no listener is configured is
+refused like a runtime that does not confine the session.
+
+The allow-list is declared where the routes are served
+(`studio_kit_ports::session_api::SessionApiRoutes`): the core declares its
+own routes, each kit the routes of its gears a session needs, in its own
+crate. A kit's routes count only where the kit runs, and a kit runs only
+where the edition lists it, so the edition is the ceiling. Today:
+
+| Declared by | Routes | Why |
+|---|---|---|
+| core (`studio_session/session_api.rs`) | `GET /studio-user/v1/me`, `…/me/memberships`, `…/avatars/{subject}/{digest}`; `POST`/`DELETE /studio-presence/v1/me`; `GET /studio-organizations/v1/capabilities`, `…/logo`, `…/organization-requests`; `GET /account-management/v1/tenants/{id}` and `…/children`; `GET /studio-tasks/v1/runs/{run_id}`; `POST /studio-mcp/v1/messages`, `GET /studio-mcp/v1/oauth-protected-resource` | who the person is and their organizations, presence, the runs the IDE waits on, and Studio's MCP endpoint |
+| `assistant` | `studio-llm` model calls on the workspace (`…/workspaces/{id}/providers/{provider}/{*rest}`, `…/chat/completions`), and the model list and client configuration (not `/keys`) | the agent's model calls (OpenCode's relay), the IDE's chat |
+| `ide` | `POST /studio-theia/v1/events`, `POST /studio-theia/v1/agent-refusals` | the IDE's events and the OpenCode guard's refusals, for the audit |
+| `project-specs` | a Studio document read, saved and validated; the document bindings; a quality analysis started; `GET` the specification model and the verdicts | documents edited in the IDE stay in Studio |
+| `project-git` | `GET /studio-artifact-ingest/v1/nodes`, `…/edges`, `GET /studio-git/v1/sources` | the artifact graph and the sources the IDE shows |
+
+Left off on purpose: every connector route (file publishing, a share's pull
+request to the source's provider), file storage, `studio-llm` keys,
+mini-chat (it reaches a model outside the assistant's guard), the desktop's
+routes (`/studio-session/v1/desktop-sessions`, `/studio-events/v1/stream`,
+`/studio-theia/v1/desktop-sessions/…`), and the Desktop's Gearbox views
+(delivery, product, reports, components, kits). A kit that needs another
+route in a session adds it to its own declaration.
+
+The agent may call Studio's MCP tools: the MCP endpoint is on the list, and
+which tools a session's agent may call is decided at the tool, not by route.
+A tool's own requests go from the MCP gear to the API inside the backend and
+do not pass the listener.
+
+## Pushes to the installation Git are audited
+
+The organization's Git space has an organization webhook in Gitea
+(`push` among its events), signed with the organization's hook secret, to
+Studio's Git space event endpoint
+(`studio-backend/src/connectors/git_space/rest/events.rs`). Each verified
+push to a repository of the organization's space is noted in the
+organization's audit as `repository.pushed`: the repository, the ref, the
+commit range (`before`..`after`), the number of commits, whether it was
+forced, and the Gitea account that pushed (`pusher_id`, `pusher`).
+Server-side: a session cannot skip it, since the hook is Gitea's.
+
+What it does not say yet: **which Studio person** pushed when the push used
+the organization's service account (a session's clones of the space carry
+its token); Gitea then names the service account. Telling people apart needs
+a Gitea account (or a per-person token) for each person, or pushes through a
+Studio-side Git proxy. It records every push, from a session or not: the hook
+cannot tell where a push came from.
 
 ## The backend refuses a session it cannot confine
 
@@ -84,6 +154,13 @@ Closed by this change:
       Keycloak, the API server).
 - [ ] A session clones from, fetches from and pushes to the installation Git.
 - [ ] OpenCode reaches its model (through the backend).
+- [ ] From the IDE's terminal, `curl` to the backend's API port fails, and a
+      call through the session API port to a route off the allow-list (for
+      example `POST /cf/studio-connector/v1/connections/<id>/files`) answers
+      403 `SESSION_ROUTE_NOT_ALLOWED` and appears in the organization's audit
+      as `session_route.refused`.
+- [ ] A `git push` from a session appears in the organization's audit as
+      `repository.pushed` with its ref and commit range.
 - [ ] Deleting the policy, or changing its annotation, makes the next launch
       fail with "IDE sessions are off"; restoring it makes launches work.
 
@@ -111,5 +188,12 @@ Known open (tracked separately):
   clipboard and the browser ([Construct Browser](construct-browser.md)),
   terminal port forwarding. Not network egress, reviewed under #1305 and the
   browser track (#1315).
+- **VM sessions and the session API port** (#1330): a VM session is handed
+  the same gateway address, but whether its rules (the OpenStack security
+  group, the KubeVirt policy) open only the session API port and not the
+  backend's API port is the `vm-sessions` kit's configuration; nothing checks
+  it at launch yet.
+- **Who pushed**: a push with the organization's service account is audited
+  under that account, not the person (see above).
 - **Gitea over plain HTTP in the cluster.** The session's Git traffic to the
   in-cluster Service is not TLS; it stays on the cluster network.

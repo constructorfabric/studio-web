@@ -621,6 +621,12 @@ backend:
     # to cluster-specific-bundles (alongside studio-web-egress) instead. Left as a
     # toggle only for clusters whose Argo project DOES allow the kind.
     kubeApiEgress: false
+    # The session API listener's port (#1330), on the backend Pod and its
+    # Service, where networkPolicy.mode is closed: the only backend port a
+    # session reaches, which lets a session's call on to the API only on the
+    # allow-list the core and the running kits declare
+    # (docs/glasshouse/session-egress.md).
+    apiPort: 8091
     networkPolicy:
       enabled: true
       # `open` (the Studio edition): DNS, the backend, and `egressCidrs` on

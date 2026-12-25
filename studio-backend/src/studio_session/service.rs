@@ -1471,9 +1471,11 @@ impl SessionService {
 
         // Closed session egress (#1224): where the edition guarantees it, no
         // session starts on a runtime that does not confine it.
+        // The session's calls to Studio go through the session API listener
+        // there (#1330), so a launch without one is refused too.
         if studio_kit_ports::composition::guaranteed(
             studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
-        ) && !self.driver.egress_closed().await
+        ) && (self.cfg.session_api_bind.trim().is_empty() || !self.driver.egress_closed().await)
         {
             return Err(EgressNotClosed.into());
         }

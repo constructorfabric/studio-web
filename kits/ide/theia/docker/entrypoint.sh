@@ -516,6 +516,9 @@ http
     let target = { ...(controlV2(req) ? CONTROL_V2 : TARGET), path: req.url };
     if (GW && req.url.startsWith("/studio-api/")) {
       const headers = { ...req.headers, host: GW.host };
+      // Which session the call came from, for the organization's audit of a
+      // refused route (#1330): an id, never a credential.
+      if (process.env.STUDIO_SESSION_ID) headers["x-studio-session"] = process.env.STUDIO_SESSION_ID;
       return req.pipe(
         http
           .request(
