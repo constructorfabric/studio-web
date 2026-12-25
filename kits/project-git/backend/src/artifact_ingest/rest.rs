@@ -1535,6 +1535,20 @@ pub struct ActivityFeedListDto {
 }
 
 /// GET /studio-artifact-ingest/v1/source-activity — a week per repository.
+/// How long `/source-activity`'s answer is kept per caller, scope and
+/// window. A merge or a commit synced meanwhile shows within this long; the
+/// window's buckets are a day wide.
+const ACTIVITY_KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+type ActivityKey = (Uuid, Uuid, String, u32);
+type Activity = std::collections::BTreeMap<String, super::activity::RepoActivity>;
+
+fn activity_kept() -> &'static crate::flight_cache::FlightCache<ActivityKey, Activity> {
+    static KEPT: std::sync::OnceLock<crate::flight_cache::FlightCache<ActivityKey, Activity>> =
+        std::sync::OnceLock::new();
+    KEPT.get_or_init(|| crate::flight_cache::FlightCache::new(ACTIVITY_KEPT_FOR))
+}
+
 async fn source_activity(
     Extension(ctx): Extension<SecurityContext>,
     Extension(ingest): Extension<Ingest>,
@@ -1572,17 +1586,31 @@ async fn source_activity(
     // commits only the window's, where every pull request and commit of the
     // scope used to be read whole and folded here (`source-activity` at
     // 10 s on Dev, growing with every commit ever synced).
-    let items: Vec<RepoActivityDto> = service
-        .repo_activity(&ctx, scope, now, days as usize)
+    //
+    // Where the store cannot count (the domain model reads the scope's pull
+    // requests and commits whole), the answer is kept per caller, scope and
+    // window for [`ACTIVITY_KEPT_FOR`]: a project's dashboard asks it on
+    // every open, for every member looking.
+    let key = (
+        ctx.subject_tenant_id(),
+        ctx.subject_id(),
+        scope.to_owned(),
+        days,
+    );
+    let activity = activity_kept()
+        .get_or_read(key, || {
+            service.repo_activity(&ctx, scope, now, days as usize)
+        })
         .await
-        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?
-        .into_iter()
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    let items: Vec<RepoActivityDto> = activity
+        .iter()
         .map(|(repo, a)| RepoActivityDto {
-            repo,
+            repo: repo.clone(),
             open: a.open,
             merged: a.merged,
             commits: a.commits,
-            days: a.days,
+            days: a.days.clone(),
         })
         .collect();
     Ok(Json(SourceActivityListDto {

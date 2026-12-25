@@ -7,8 +7,9 @@
 //!
 //! The core's `flight_cache`, as this kit's crate needs it (a kit names the
 //! ports and external crates only): `GET /edges` keeps a scope's ordered
-//! relations this way while a client walks their pages; nothing forgets,
-//! an answer only ages out. Its tests are the core's.
+//! relations this way while a client walks their pages, and
+//! `GET /source-activity` its answer for a dashboard's repeated opens.
+//! Nothing forgets: an answer only ages out. Its tests are the core's.
 
 use std::collections::HashMap;
 use std::future::Future;
