@@ -390,7 +390,7 @@ impl Config {
 // What these changes write to the organization's audit (ADR-0092, #1308):
 // the public entry points, around the bodies above.
 #[path = "audit_trail.rs"]
-mod audit_trail;
+pub(crate) mod audit_trail;
 
 pub struct EnvironmentService {
     store: Store,

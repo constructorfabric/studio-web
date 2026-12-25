@@ -1,6 +1,6 @@
 //! What delivery writes to the organization's audit (ADR-0092, #1308): where
 //! a project's code may go (its environments and bindings), each build asked
-//! for, and each deploy asked for and decided.
+//! for and how it finished, and each deploy asked for, decided and finished.
 //!
 //! Changes to where code may run and deploys move code across the
 //! organization's boundary, so they are gated (ADR-0092 D5): the attempt is
@@ -9,11 +9,16 @@
 //! A build is noted: it runs in the organization's own cluster and leaves
 //! nothing outside it until a deploy.
 //!
+//! A build or a deploy finishes later, in its run: the run notes how it ended
+//! (`build.finished`, `deployment.finished`) as the run's worker, on behalf
+//! of the person who asked (the run's facts), so the request and its end read
+//! together.
+//!
 //! Detail is ids and codes only: never an environment's name, a value, a
 //! chart or an image reference.
 
 use serde_json::{Value, json};
-use studio_kit_ports::audit::{Attempt, Audit, AuditAction, AuditEvent, Gate};
+use studio_kit_ports::audit::{Attempt, Audit, AuditAction, AuditEvent, Gate, Outcome};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -30,6 +35,8 @@ pub(super) const BINDINGS_SAVED: &str = "environment_bindings.saved";
 pub(super) const BUILD_REQUESTED: &str = "build.requested";
 pub(super) const DEPLOYMENT_REQUESTED: &str = "deployment.requested";
 pub(super) const DEPLOYMENT_DECIDED: &str = "deployment.decided";
+pub(super) const BUILD_FINISHED: &str = "build.finished";
+pub(super) const DEPLOYMENT_FINISHED: &str = "deployment.finished";
 
 inventory::submit! {
     AuditAction {
@@ -108,6 +115,28 @@ inventory::submit! {
     }
 }
 
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: BUILD_FINISHED,
+        gate: Gate::Noted,
+        routes: &[],
+        detail: &["build_id", "status", "failure_step", "commit", "images"],
+        summary: "A build finished in its run, passed or failed; never its log.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: DEPLOYMENT_FINISHED,
+        gate: Gate::Noted,
+        routes: &[],
+        detail: &["deployment_id", "environment_id", "action", "state", "attempt"],
+        summary: "A deploy finished in its run, succeeded or failed; never its output.",
+    }
+}
+
 /// The scope an environment is kept in: the organization's, or one project's.
 const ORGANIZATION: &str = "organization";
 const PROJECT: &str = "project";
@@ -150,6 +179,56 @@ fn deployment_requested(environment: Uuid, action: &str, deployment: Uuid, previ
 
 fn deployment_decided(approve: bool, state: &DeploymentState) -> Value {
     json!({ "approve": approve, "state": serde_json::to_value(state).unwrap_or(Value::Null) })
+}
+
+/// How a build ended, for the audit: `None` while it has not (`running`).
+/// Ids and codes only: the failure's text is a log's tail and stays out.
+pub(crate) fn build_finished(
+    ctx: &SecurityContext,
+    project: Uuid,
+    outcome: &studio_kit_ports::builds::BuildOutcome,
+) -> Option<AuditEvent> {
+    if !matches!(outcome.status.as_str(), "passed" | "failed") {
+        return None;
+    }
+    let mut event = AuditEvent::new(ctx, project, GEAR, BUILD_FINISHED)
+        .on(outcome.build_id.clone())
+        .with(json!({
+            "build_id": outcome.build_id,
+            "status": outcome.status,
+            "failure_step": outcome.failure_step,
+            "commit": outcome.commit,
+            "images": outcome.images.len(),
+        }));
+    if outcome.status == "failed" {
+        event.outcome = Outcome::Failed;
+    }
+    Some(event)
+}
+
+/// How a deploy's run ended, for the audit: `succeeded` or `failed`.
+pub(crate) fn deployment_finished(
+    ctx: &SecurityContext,
+    project: Uuid,
+    deployment: Uuid,
+    environment: Uuid,
+    action: &str,
+    succeeded: bool,
+    attempt: i16,
+) -> AuditEvent {
+    let mut event = AuditEvent::new(ctx, project, GEAR, DEPLOYMENT_FINISHED)
+        .on(deployment.to_string())
+        .with(json!({
+            "deployment_id": deployment,
+            "environment_id": environment,
+            "action": action,
+            "state": if succeeded { "succeeded" } else { "failed" },
+            "attempt": attempt,
+        }));
+    if !succeeded {
+        event.outcome = Outcome::Failed;
+    }
+    event
 }
 
 /// A refusal the caller caused (not allowed, not found, invalid, not now)

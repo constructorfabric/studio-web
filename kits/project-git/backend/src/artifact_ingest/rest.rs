@@ -2311,6 +2311,52 @@ async fn list_outputs(
 }
 
 /// A provider-signed link to one output, for a member of its project.
+/// A member downloaded one of a project's build outputs (#1310): what the
+/// audit's repeated-downloads rule counts. Ids only, never the file.
+const OUTPUT_DOWNLOADED: &str = "artifact_output.downloaded";
+
+inventory::submit! {
+    studio_kit_ports::audit::AuditAction {
+        gear: "studio-artifact-ingest",
+        action: OUTPUT_DOWNLOADED,
+        gate: studio_kit_ports::audit::Gate::Noted,
+        routes: &[
+            "GET /studio-artifact-ingest/v1/outputs/{output_id}/download",
+            "GET /studio-artifact-ingest/v1/outputs/{output_id}/content",
+        ],
+        detail: &["output_id", "asset_id", "via"],
+        summary: "A member downloaded a build output of a project: a signed link handed out, \
+                  or the file streamed through Studio; never the file.",
+    }
+}
+
+/// Note a download of `output_id` in the project's audit, `via` a signed
+/// link or Studio's stream.
+async fn note_download(
+    ingest: &Ingest,
+    ctx: &SecurityContext,
+    project_id: Uuid,
+    output_id: &str,
+    asset_id: Option<&str>,
+    via: &str,
+) {
+    let event = studio_kit_ports::audit::AuditEvent::new(
+        ctx,
+        project_id,
+        "studio-artifact-ingest",
+        OUTPUT_DOWNLOADED,
+    )
+    .on(output_id.to_owned())
+    .with(serde_json::json!({
+        "output_id": output_id,
+        "asset_id": asset_id,
+        "via": via,
+    }));
+    studio_kit_ports::audit::Audit::new(ingest.hub.clone())
+        .note(ctx, event)
+        .await;
+}
+
 async fn get_output_download(
     Extension(ctx): Extension<SecurityContext>,
     Extension(ingest): Extension<Ingest>,
@@ -2333,6 +2379,18 @@ async fn get_output_download(
         )
         .await
         .map_err(|e| output_refusal(e, &output_id))?;
+    // A link to Studio's own stream is noted when the stream is read, once.
+    if !url.contains("/outputs/") || !url.contains("/content") {
+        note_download(
+            &ingest,
+            &ctx,
+            project_id,
+            output_id.trim(),
+            query.asset_id.as_deref(),
+            "link",
+        )
+        .await;
+    }
     Ok(Json(OutputDownloadDto { url }))
 }
 
@@ -2378,6 +2436,15 @@ async fn get_output_content(
         )
         .await
         .map_err(|e| output_refusal(e, &output_id))?;
+    note_download(
+        &ingest,
+        &ctx,
+        project_id,
+        output_id.trim(),
+        query.asset_id.as_deref(),
+        "stream",
+    )
+    .await;
     let mut out = axum::response::Response::builder().status(StatusCode::OK);
     for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH] {
         if let Some(value) = upstream.headers().get(&name) {

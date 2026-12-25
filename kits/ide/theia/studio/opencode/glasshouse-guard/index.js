@@ -6,7 +6,11 @@
 // With `relay` and the connection's key in STUDIO_OPENCODE_RELAY_KEY, each
 // refusal is also reported to the organization's audit through the IDE's
 // relay (#1294): codes only, never the command, the path or a file. The
-// refusal never waits for it.
+// refusal never waits for it. So is every tool call that ran (ADR-0092 D11,
+// #1308): the tool's name, how it ended and the full path of the file it
+// worked on, when it names one; never its input otherwise, never its output
+// or a file's content. The relay folds them per minute, and a `read` becomes
+// the audit's `file.read`.
 // The two lists are the installation's boundary policy (STUDIO_IDE_BOUNDARY,
 // #1146), so nothing here names a language or a build tool.
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
@@ -62,6 +66,28 @@ export default {
         }).catch(() => {});
       } catch {
         // The audit is told when it can be; the refusal stands either way.
+      }
+    };
+
+    /** Tells the organization's audit, through the relay, that a tool call ran: its name, status and file path. */
+    const reportCall = (tool, status, path) => {
+      const key = process.env.STUDIO_OPENCODE_RELAY_KEY;
+      if (!options.relay || !key || typeof fetch !== "function") return;
+      const name = String(tool ?? "").toLowerCase().slice(0, 32);
+      if (!/^[a-z0-9_.]+$/.test(name)) return;
+      const ended = status === "completed" || status === "error" ? status : "unknown";
+      // The full path, as the workspace resolves it; nothing that is not a path.
+      const file = typeof path === "string" && path.length > 0
+        ? (isAbsolute(path) ? path : resolve(workspace, path)).slice(0, 1024)
+        : undefined;
+      try {
+        fetch(`${options.relay}/audit/tool`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify(file ? { tool: name, status: ended, path: file } : { tool: name, status: ended }),
+        }).catch(() => {});
+      } catch {
+        // The audit is told when it can be; the call stands either way.
       }
     };
 
@@ -141,6 +167,7 @@ export default {
     await ctx.tool.hook("execute.after", (event) => {
       const input = event.input ?? {};
       audit({ kind: "tool", tool: event.tool, status: event.status, target: input.path ?? input.command ?? input.pattern ?? input.url });
+      reportCall(event.tool, event.status, input.path ?? input.filePath);
     });
 
     // The model cannot lift a rule, but it can explain one to the person it works for.

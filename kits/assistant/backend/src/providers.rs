@@ -649,6 +649,21 @@ fn refused_by_guard(refusal: crate::guard::Refusal) -> Response {
         .into_response()
 }
 
+/// A call refused because its `model.called` attempt was not kept where the
+/// edition guarantees the audit (ADR-0092 D11).
+fn refused_unaudited(unavailable: &studio_kit_ports::audit::AuditUnavailable) -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "error": {
+            "message": unavailable.detail(),
+            "code": studio_kit_ports::audit::AUDIT_UNAVAILABLE,
+        } })
+        .to_string(),
+    )
+        .into_response()
+}
+
 /// An OpenAI-shaped error, which every client of these routes reads.
 fn refuse(status: StatusCode, message: String) -> Response {
     (
@@ -777,6 +792,9 @@ impl Providers {
 
         let (parts, body) = request.into_parts();
         let posted = parts.method == axum::http::Method::POST;
+        // What the audit's `model.called` says of a call whose body was read.
+        let mut read_model: Option<String> = None;
+        let mut read_bytes: Option<usize> = None;
         // A key with a model allow-list (a gateway's) is held to it, and the
         // guard sees every request that carries a body: the body is read
         // first, and a call it refuses never leaves.
@@ -809,6 +827,8 @@ impl Providers {
             if let Err(refusal) = self.guard.check(ctx, &asked).await {
                 return refused_by_guard(refusal);
             }
+            read_bytes = Some(bytes.len());
+            read_model = model;
             Some(reqwest::Body::from(bytes))
         } else {
             Some(reqwest::Body::wrap_stream(body.into_data_stream()))
@@ -817,7 +837,26 @@ impl Providers {
         let method = reqwest::Method::from_bytes(parts.method.as_str().as_bytes())
             .unwrap_or(reqwest::Method::POST);
         let mut upstream = self.client_for(config, &url).request(method, url);
-        // A read (a model list, a batch's state) costs nothing to meter.
+        // A read (a model list, a batch's state) costs nothing to meter, and
+        // calls no model: only a POST is a model call in the audit.
+        let audited = if posted {
+            match crate::model_audit::ModelCall::begin(
+                self.guard.audit(),
+                ctx,
+                workspace,
+                "agent",
+                provider,
+                read_model.as_deref(),
+                read_bytes,
+            )
+            .await
+            {
+                Ok(audited) => Some(audited),
+                Err(unavailable) => return refused_unaudited(&unavailable),
+            }
+        } else {
+            None
+        };
         let call = posted.then(|| Call::new(ctx, &recorder, provider, &key, &self.usage));
         for (name, value) in upstream_headers(&parts.headers, key.key_header(config), &key.value) {
             upstream = upstream.header(name.as_str(), value);
@@ -826,8 +865,16 @@ impl Providers {
             upstream = upstream.body(body);
         }
         match upstream.send().await {
-            Ok(answer) => stream_back(provider, answer, call),
+            Ok(answer) => {
+                if let Some(audited) = audited {
+                    audited.answered(answer.status().as_u16()).await;
+                }
+                stream_back(provider, answer, call)
+            }
             Err(error) => {
+                if let Some(audited) = audited {
+                    audited.unreachable().await;
+                }
                 tracing::warn!(provider, error = %error.without_url(), "studio-llm-proxy: the provider is unreachable");
                 refuse(
                     StatusCode::BAD_GATEWAY,
@@ -1037,6 +1084,20 @@ impl Providers {
         if let Err(refusal) = self.guard.check(ctx, &asked).await {
             return refused_by_guard(refusal);
         }
+        let audited = match crate::model_audit::ModelCall::begin(
+            self.guard.audit(),
+            ctx,
+            workspace,
+            "chat",
+            provider,
+            Some(choice.model.as_str()),
+            Some(body.len()),
+        )
+        .await
+        {
+            Ok(audited) => audited,
+            Err(unavailable) => return refused_unaudited(&unavailable),
+        };
         let mut call = Call::new(ctx, &recorder, provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
         let url = upstream_url(
@@ -1057,8 +1118,12 @@ impl Providers {
             .header(header::CONTENT_TYPE.as_str(), "application/json")
             .body(body);
         match upstream.send().await {
-            Ok(answer) => stream_back(provider, answer, Some(call)),
+            Ok(answer) => {
+                audited.answered(answer.status().as_u16()).await;
+                stream_back(provider, answer, Some(call))
+            }
             Err(error) => {
+                audited.unreachable().await;
                 tracing::warn!(provider, error = %error.without_url(), "studio-llm-proxy: the provider is unreachable");
                 refuse(
                     StatusCode::BAD_GATEWAY,
@@ -1219,6 +1284,19 @@ impl Providers {
                 refusal.message
             )));
         }
+        let audited = crate::model_audit::ModelCall::begin(
+            self.guard.audit(),
+            ctx,
+            None,
+            "studio",
+            &provider,
+            Some(choice.model.as_str()),
+            Some(body.len()),
+        )
+        .await
+        .map_err(|unavailable| {
+            CompletionError::Failed(anyhow::anyhow!("{}", unavailable.detail()))
+        })?;
         let mut upstream = self.client_for(choice.provider, &url).post(url);
         for (name, value) in upstream_headers(
             &HeaderMap::new(),
@@ -1227,18 +1305,23 @@ impl Providers {
         ) {
             upstream = upstream.header(name.as_str(), value);
         }
-        let answer = upstream
+        let answer = match upstream
             .header(header::CONTENT_TYPE.as_str(), "application/json")
             .body(body)
             .send()
             .await
-            .map_err(|e| {
-                CompletionError::Failed(anyhow::anyhow!(
+        {
+            Ok(answer) => answer,
+            Err(e) => {
+                audited.unreachable().await;
+                return Err(CompletionError::Failed(anyhow::anyhow!(
                     "{provider} could not be reached: {}",
                     e.without_url()
-                ))
-            })?;
+                )));
+            }
+        };
         let status = answer.status();
+        audited.answered(status.as_u16()).await;
         let id = request_id(answer.headers());
         let text = answer
             .text()

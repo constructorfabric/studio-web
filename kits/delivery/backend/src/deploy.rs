@@ -306,6 +306,38 @@ impl TaskHandler for DeployTask {
     }
 
     async fn run(&self, ctx: &TaskContext) -> TaskOutcome {
+        let outcome = self.deploy(ctx).await;
+        // How the run ended, in the organization's audit (#1308): done, or
+        // failed (a retry the last attempt asks for fails too).
+        let ended = match &outcome {
+            TaskOutcome::Done { .. } => Some(true),
+            TaskOutcome::Failed(_) => Some(false),
+            TaskOutcome::Retry(_) if ctx.attempt >= self.max_attempts() => Some(false),
+            TaskOutcome::Retry(_) => None,
+        };
+        if let (Some(succeeded), Ok(payload)) = (
+            ended,
+            serde_json::from_value::<DeployPayload>(ctx.payload.clone()),
+        ) {
+            let event = crate::service::audit_trail::deployment_finished(
+                &ctx.security,
+                payload.project_id,
+                payload.deployment_id,
+                payload.environment_id,
+                payload.action.as_str(),
+                succeeded,
+                ctx.attempt,
+            );
+            studio_kit_ports::audit::Audit::new(self.hub.clone())
+                .note(&ctx.security, event)
+                .await;
+        }
+        outcome
+    }
+}
+
+impl DeployTask {
+    async fn deploy(&self, ctx: &TaskContext) -> TaskOutcome {
         let payload: DeployPayload = match serde_json::from_value(ctx.payload.clone()) {
             Ok(p) => p,
             Err(e) => {

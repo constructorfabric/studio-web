@@ -72,6 +72,7 @@ pub mod gateways;
 pub mod gear;
 pub mod guard;
 pub mod keys;
+pub mod model_audit;
 pub mod port;
 pub mod providers;
 pub mod rest;
