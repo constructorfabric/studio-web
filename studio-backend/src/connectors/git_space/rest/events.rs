@@ -36,6 +36,57 @@ fn verified(secret: &str, signature: &str, body: &[u8]) -> bool {
         .is_ok()
 }
 
+/// A push to a repository of the installation's Git (#1330), as the
+/// organization's audit keeps it: every push the Git space's hook reports,
+/// whoever made it (a session, or anybody else with access), since the hook
+/// cannot tell. The Git account that pushed is the one Gitea names; a session
+/// pushes with the organization's service account or the person's own token,
+/// so the Studio person is not always known here.
+const PUSHED: &str = "repository.pushed";
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: "studio-connector",
+        action: PUSHED,
+        gate: crate::audit::Gate::Noted,
+        routes: &[],
+        detail: &["ref", "before", "after", "commits", "forced", "pusher_id", "pusher"],
+        summary: "A push to a repository of the installation's Git, as its hook reported it.",
+    }
+}
+
+/// The audit event of a push `data` reported to repository `repo` of
+/// organization `org`, or `None` when the payload is not a push's.
+fn push_event(
+    ctx: &SecurityContext,
+    org: uuid::Uuid,
+    repo: &str,
+    data: &Value,
+) -> Option<crate::audit::AuditEvent> {
+    let text = |v: &Value, max: usize| v.as_str().map(|s| s.chars().take(max).collect::<String>());
+    let git_ref = text(&data["ref"], 256)?;
+    let before = text(&data["before"], 64)?;
+    let after = text(&data["after"], 64)?;
+    let commits = data["total_commits"]
+        .as_u64()
+        .or_else(|| data["commits"].as_array().map(|c| c.len() as u64))
+        .unwrap_or(0);
+    let pusher = &data["pusher"];
+    Some(
+        crate::audit::AuditEvent::new(ctx, org, "studio-connector", PUSHED)
+            .on(repo)
+            .with(serde_json::json!({
+                "ref": git_ref,
+                "before": before,
+                "after": after,
+                "commits": commits,
+                "forced": data["forced"].as_bool().unwrap_or(false),
+                "pusher_id": pusher["id"].as_i64(),
+                "pusher": text(&pusher["login"], 100).or_else(|| text(&pusher["username"], 100)),
+            })),
+    )
+}
+
 /// The events the core acts on itself: a CI run's event wakes whoever waits on CI,
 /// and a pull request's queues its preview where a kit handles previews.
 const CI_EVENTS: &[&str] = &["workflow_run", "workflow_job"];
@@ -89,7 +140,12 @@ pub(super) async fn receive(
     let ack = |queued| Ok(Json(GitSpaceEventReceipt { queued }));
     let event = header("x-gitea-event");
     let event_works = works_on(event);
-    if event_works.is_empty() && !CI_EVENTS.contains(&event) && !PULL_EVENTS.contains(&event) {
+    let pushed = event == "push";
+    if event_works.is_empty()
+        && !pushed
+        && !CI_EVENTS.contains(&event)
+        && !PULL_EVENTS.contains(&event)
+    {
         return ack(0);
     }
     let provider = spaces.get()?;
@@ -109,6 +165,16 @@ pub(super) async fn receive(
     let ctx = gear_context(org).map_err(unavailable)?;
     if !spaces.applies(&ctx, org, provider.kit()).await {
         return Err(refused());
+    }
+    if pushed {
+        if let Some(audited) = push_event(&ctx, org, repo, &data) {
+            crate::audit::Audit::new(Arc::clone(&spaces.0))
+                .note(&ctx, audited)
+                .await;
+        }
+        if event_works.is_empty() {
+            return ack(0);
+        }
     }
     let reached = crate::tasks::core_reached(&ctx, org).map_err(unavailable)?;
     let connection = svc
