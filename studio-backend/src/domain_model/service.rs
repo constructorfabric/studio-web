@@ -3236,6 +3236,71 @@ impl DomainModelService {
         Ok(read.retain(ctx, found).await)
     }
 
+    /// One page of [`Self::list_objects`] in instance-id order, and how many
+    /// there are across every page (`GET /objects`).
+    ///
+    /// Once the tenant's read model is filled the page is one bounded
+    /// statement and a count, the caller's grant applied as a predicate over
+    /// the owners holding the types, as [`Self::query`] applies it. Until
+    /// then every object of the types is read from the graph and sliced here,
+    /// as before.
+    pub async fn list_objects_page(
+        &self,
+        ctx: &SecurityContext,
+        type_ref: Option<&str>,
+        scope: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> anyhow::Result<(Vec<ObjectNode>, u64)> {
+        let o = self.model(ctx).await?;
+        let type_ids: Vec<String> = match type_ref.map(str::trim).filter(|s| !s.is_empty()) {
+            None => o.node_types().into_iter().map(|n| n.type_id).collect(),
+            Some(r) => match o.resolve_entity_id(r) {
+                Some(entity_id) => o.type_ids_of(&entity_id),
+                None => Vec::new(),
+            },
+        };
+        if type_ids.is_empty() {
+            return Ok((Vec::new(), 0));
+        }
+        let Some(mirror) = self.store.read_model(ctx, &o).await else {
+            let mut all = self.list_objects(ctx, type_ref, scope).await?;
+            all.sort_by(|a, b| a.instance_id.cmp(&b.instance_id));
+            let total = all.len() as u64;
+            let start = offset.min(all.len());
+            let end = start.saturating_add(limit).min(all.len());
+            all.truncate(end);
+            return Ok((all.split_off(start), total));
+        };
+        self.ensure_types(ctx).await?;
+        let scope = scope.map(str::trim).filter(|s| !s.is_empty());
+        let read = self.policy.access(ctx, access::READ, type_ref).await?;
+        let tenant = ctx.subject_tenant_id();
+        let scopes = scope.map(|s| vec![s.to_string()]);
+        let owners = if read.is_unconstrained() {
+            None
+        } else {
+            let mut admitted = Vec::new();
+            for owner in mirror.owners(tenant, &type_ids, scopes.as_deref()).await? {
+                if read.admits_owner(ctx, owner).await {
+                    admitted.push(owner);
+                }
+            }
+            Some(admitted)
+        };
+        let root = super::mirror::RootSelect {
+            type_ids,
+            scopes,
+            filter: None,
+            // The executor orders by instance id, the order this page had.
+            order: Vec::new(),
+            owners,
+        };
+        mirror
+            .root(tenant, &root, None, offset as u64, limit as u64)
+            .await
+    }
+
     /// What `ctx` may read of `entity`'s objects: the answer [`Self::query`]
     /// applies, for a gear that reads its own records and answers a caller
     /// ([`super::port::DomainObjects::read_access`]).
