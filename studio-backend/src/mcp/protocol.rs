@@ -24,9 +24,17 @@ mod code {
 /// Whether a tool may be called here, asked before the call: a tool a kit
 /// claims answers `KIT_NOT_INSTALLED` where its kit does not apply (ADR-0071
 /// §4). `Some(text)` is the refusal the agent reads.
+///
+/// `answer` sees what the tool answered, or the error it gave, before the
+/// agent does, and may change it (the glasshouse edition's safe answers,
+/// `safe_answers.rs`). By default it passes the answer on as it is.
 #[async_trait::async_trait]
 pub trait Gate: Send + Sync {
     async fn refuse(&self, tool: &str, args: &Map<String, Value>) -> Option<String>;
+
+    async fn answer(&self, _tool: &str, answer: Value) -> Value {
+        answer
+    }
 }
 
 /// No gate: every tool is called.
@@ -177,13 +185,15 @@ async fn call(params: &Value, tools: &[Tool], api: &Api, gate: &dyn Gate) -> Res
         ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         "studio-mcp: tool call"
     );
+    // What leaves goes through the gate first: an error's text too, since a
+    // failing tool can quote what it failed on.
     Ok(match outcome {
         Ok(answer) => json!({
-            "content": [{ "type": "text", "text": text(&answer) }],
+            "content": [{ "type": "text", "text": text(&gate.answer(tool.name, answer).await) }],
             "isError": false,
         }),
         Err(why) => json!({
-            "content": [{ "type": "text", "text": why.0 }],
+            "content": [{ "type": "text", "text": text(&gate.answer(tool.name, Value::String(why.0)).await) }],
             "isError": true,
         }),
     })
@@ -289,6 +299,78 @@ as you send it: nothing is read from your disk or your repository."
             .await
             .unwrap();
         assert_eq!(ran["result"]["isError"], false);
+    }
+
+    /// A gate that changes every answer, as safe answers does.
+    struct Marks;
+
+    #[async_trait::async_trait]
+    impl Gate for Marks {
+        async fn refuse(&self, _tool: &str, _args: &Map<String, Value>) -> Option<String> {
+            None
+        }
+
+        async fn answer(&self, tool: &str, answer: Value) -> Value {
+            json!({ "checked": tool, "was": answer })
+        }
+    }
+
+    #[tokio::test]
+    async fn every_answer_and_every_error_goes_through_the_gate_before_the_agent_reads_it() {
+        let call = |args: Value| {
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"echo","arguments": args}})
+            .to_string()
+        };
+        let ok = handle_body(call(json!({"x": 1})).as_bytes(), &tools(), &api(), &Marks)
+            .await
+            .unwrap();
+        let text = ok["result"]["content"][0]["text"].as_str().unwrap();
+        let seen: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(seen, json!({ "checked": "echo", "was": { "x": 1 } }));
+        let failed = handle_body(
+            call(json!({"fail": true})).as_bytes(),
+            &tools(),
+            &api(),
+            &Marks,
+        )
+        .await
+        .unwrap();
+        assert_eq!(failed["result"]["isError"], true);
+        let seen: Value =
+            serde_json::from_str(failed["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(seen, json!({ "checked": "echo", "was": "refused" }));
+    }
+
+    /// A gate that refuses every call, and would mark any answer.
+    struct RefusesAll;
+
+    #[async_trait::async_trait]
+    impl Gate for RefusesAll {
+        async fn refuse(&self, _tool: &str, _args: &Map<String, Value>) -> Option<String> {
+            Some("not here".to_owned())
+        }
+
+        async fn answer(&self, _tool: &str, _answer: Value) -> Value {
+            json!("marked")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_tool_is_never_run_so_its_refusal_is_read_as_the_gate_wrote_it() {
+        let refused = handle_body(
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"echo","arguments":{"x":1}}})
+            .to_string()
+            .as_bytes(),
+            &tools(),
+            &api(),
+            &RefusesAll,
+        )
+        .await
+        .unwrap();
+        assert_eq!(refused["result"]["isError"], true);
+        assert_eq!(refused["result"]["content"][0]["text"], "not here");
     }
 
     #[tokio::test]

@@ -27,6 +27,7 @@
 
 mod protocol;
 mod rest;
+mod safe_answers;
 pub mod sdk;
 
 use std::collections::BTreeMap;
@@ -96,6 +97,11 @@ pub struct McpConfig {
     /// tool registered (`sdk::ToolLimit`). Only a tool with a registered
     /// limit counts its calls; a name no gear registers is logged and left.
     pub tool_calls_per_hour: BTreeMap<String, u32>,
+    /// Safe answers in the glasshouse edition (`safe_answers.rs`): `off`,
+    /// `count` (log what would be taken out, change nothing) or `enforce`.
+    /// Other editions ignore it. The variable named by `safe_answers_env` wins.
+    pub safe_answers: String,
+    pub safe_answers_env: String,
 }
 
 impl Default for McpConfig {
@@ -109,6 +115,8 @@ impl Default for McpConfig {
             public_url: String::new(),
             public_url_env: "STUDIO_MCP_PUBLIC_URL".to_owned(),
             tool_calls_per_hour: BTreeMap::new(),
+            safe_answers: "count".to_owned(),
+            safe_answers_env: "STUDIO_MCP_SAFE_ANSWERS".to_owned(),
         }
     }
 }
@@ -166,6 +174,8 @@ pub(crate) struct McpState {
     pub limits: Arc<sdk::Limits>,
     /// Where studio-kits answers whether a tool's kit applies (ADR-0071 §4).
     pub hub: Arc<toolkit::client_hub::ClientHub>,
+    /// Safe answers' mode, used only in the glasshouse edition.
+    pub safe_answers: safe_answers::Mode,
 }
 
 #[toolkit::gear(
@@ -200,12 +210,17 @@ impl Gear for McpGear {
             authn,
             limits: Arc::new(sdk::Limits::new(cfg.tool_limits())),
             hub: ctx.client_hub(),
+            safe_answers: safe_answers::Mode::parse(&resolve(
+                &cfg.safe_answers,
+                &cfg.safe_answers_env,
+            )),
         });
         studio_kit_ports::mcp::set_self_api(state.client.clone(), state.api_url.clone());
         tracing::info!(
             api_url = %state.api_url,
             authorization_server = %state.authorization_server,
             tools = state.tools.len(),
+            safe_answers = ?state.safe_answers,
             "studio-mcp: serving"
         );
         self.state
