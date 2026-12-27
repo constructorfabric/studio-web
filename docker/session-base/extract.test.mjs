@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fragments } from './extract.mjs';
 
-const entrypoint = readFileSync(new URL('../../theia/docker/entrypoint.sh', import.meta.url), 'utf8');
+const entrypoint = readFileSync(new URL('../../kits/ide/theia/docker/entrypoint.sh', import.meta.url), 'utf8');
 
 test('every session-base fragment is in the Theia entrypoint', () => {
     const out = fragments(entrypoint);

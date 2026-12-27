@@ -43,11 +43,16 @@ const BASELINE = join(ROOT, 'scripts/api-usage-baseline.txt');
  * Where a portal's sources live: the portal's own, and the kits' packages
  * built into it (their MFEs, `kits/<slug>/mfe` and `kits/<slug>/mfe-<part>`,
  * their part in the shell, `kits/<slug>/shell`, and their shared code,
- * `kits/<slug>/shared`): `kits/` holds no other
- * TypeScript or JavaScript beside its ESLint config.
+ * `kits/<slug>/shared`). The ide kit's IDE builds (`kits/ide/theia`,
+ * `kits/ide/vscode`, `kits/ide/bridge`) are IDE clients, not the portal, and
+ * are left out, as they were before they moved into the kit (#1323).
  */
 const PORTALS = [
-  { name: 'studio-frontend', dirs: ['studio-frontend/src', 'studio-frontend/src-app', 'kits'] },
+  {
+    name: 'studio-frontend',
+    dirs: ['studio-frontend/src', 'studio-frontend/src-app', 'kits'],
+    exclude: ['kits/ide/theia', 'kits/ide/vscode', 'kits/ide/bridge'],
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -106,6 +111,8 @@ function record(segments, where) {
 for (const portal of PORTALS) {
   for (const dir of portal.dirs) {
     for (const file of sources(join(ROOT, dir))) {
+      const fromRoot = relative(ROOT, file).split(sep).join('/');
+      if ((portal.exclude ?? []).some((skip) => fromRoot.startsWith(`${skip}/`))) continue;
       const text = readFileSync(file, 'utf8');
       const where = `${portal.name}:${relative(join(ROOT, portal.name), file).split(sep).join('/')}`;
       const base = baseUrl(text);

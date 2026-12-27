@@ -20,11 +20,14 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   },
 }));
 
-vi.mock('./projectSourcesEffects', () => ({ writeProjectSources }));
+vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
+  writeProjectSources,
+}));
 
 import type { AppDispatch, FrontXApp } from '@gears-frontx/react';
 import { initSourcesConnectEffects } from './sourcesConnectEffects';
-import { attemptedInTab } from '@constructor-studio/mfe-shared/artifacts/sync';
+import { sourcesAttachedInTab } from '@constructor-studio/mfe-shared';
 import { connectFailed } from '../slices/sourcesConnectSlice';
 import type { RepositoryPick } from '../model/projectDraft';
 
@@ -88,9 +91,9 @@ describe('Connect source writes the picks', () => {
     ]);
   });
 
-  it('records the attempt before it writes, so the first import does not start on its own', async () => {
+  it('notes the sources attached before it writes, so a sync does not import the project whole on its own', async () => {
     writeProjectSources.mockImplementation(() => {
-      expect(attemptedInTab(PROJECT)).toBe(true);
+      expect(sourcesAttachedInTab(PROJECT)).toBe(true);
       return Promise.resolve([]);
     });
     const h = harness();

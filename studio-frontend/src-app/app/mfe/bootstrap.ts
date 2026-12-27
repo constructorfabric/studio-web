@@ -410,6 +410,9 @@ export function buildSlotDomain(slot: ShellSlot): ExtensionDomain {
       STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
       STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
       STUDIO_SHARED_PROPERTY_LIVE_EVENT,
+      // Which screens show here: a contribution links to a tab, or to the
+      // tab that claims a moment (`useLandingRoute`), only where it shows.
+      STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
     ],
     extensionsTypeId: KIT_SLOT_EXTENSION_TYPE,
   });

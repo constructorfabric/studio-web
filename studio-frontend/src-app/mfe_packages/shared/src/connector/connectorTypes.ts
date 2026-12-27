@@ -6,6 +6,12 @@
 export interface ProviderDto {
   provider: string;
   display_name: string;
+  /**
+   * The provider's mark, one SVG document in `currentColor`, when its driver
+   * brings one (a kit's provider): draw it with `providerIconUrl`, never as
+   * markup. Absent: the client's own glyph.
+   */
+  icon?: string | null;
   default_base_url: string;
   instance_id: string;
   /** `source_code` | `ai` | `notification`. */

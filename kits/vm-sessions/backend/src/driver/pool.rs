@@ -121,7 +121,7 @@ impl Driver {
 
     async fn maintain(&self, runtime: &'static IdeRuntime) -> Result<bool> {
         let stored = self.vault.settings().await?;
-        let changed = stored.is_none_or(|s| s != json!(self.settings));
+        let changed = settings_changed(stored, &self.settings);
         for (id, size) in &self.settings.sizes {
             let target = if changed { 0 } else { usize::from(size.warm) };
             let snapshot = {
@@ -186,6 +186,16 @@ impl Driver {
     }
 }
 
+/// Whether the stored settings differ from the running ones. The stored JSON
+/// is read through `Settings` first, so a field added since it was saved
+/// (`boot_gib`) takes its default and does not count as a change; settings
+/// that no longer read count as changed.
+fn settings_changed(stored: Option<Value>, current: &Settings) -> bool {
+    stored
+        .and_then(|s| serde_json::from_value::<Settings>(s).ok())
+        .is_none_or(|s| json!(s) != json!(current))
+}
+
 pub(super) fn start(driver: &Arc<Driver>, runtime: &'static IdeRuntime) {
     if driver.settings.sizes.values().all(|s| s.warm == 0) {
         return;
@@ -236,4 +246,42 @@ async fn only_one_opener_can_claim_a_ready_guest() {
     }
     assert_eq!(claimed, ["guest"]);
     assert!(pool.take("standard").await.is_none());
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+    use crate::settings::Provider;
+
+    fn openstack() -> Settings {
+        let mut settings = crate::fake::settings();
+        settings.provider = Provider::OpenStack {
+            auth_url: "https://keystone.example.com".into(),
+            project: uuid::Uuid::from_u128(1),
+            network: uuid::Uuid::from_u128(2),
+            security_group: uuid::Uuid::from_u128(3),
+            image: uuid::Uuid::from_u128(4),
+            sha512: "a".repeat(128),
+            boot_gib: crate::settings::DEFAULT_BOOT_GIB,
+            volume_type: None,
+        };
+        settings
+    }
+
+    /// Settings saved before `boot_gib` existed read as the running ones: the
+    /// warm pool keeps its targets. A real change still counts.
+    #[test]
+    fn a_field_added_since_saving_is_not_a_change() {
+        let current = openstack();
+        let mut legacy = json!(current);
+        legacy["provider"]
+            .as_object_mut()
+            .unwrap()
+            .remove("boot_gib");
+        assert!(!settings_changed(Some(legacy.clone()), &current));
+        legacy["workspace_gib"] = json!(30);
+        assert!(settings_changed(Some(legacy), &current));
+        assert!(settings_changed(None, &current));
+        assert!(settings_changed(Some(json!({"nonsense": true})), &current));
+    }
 }

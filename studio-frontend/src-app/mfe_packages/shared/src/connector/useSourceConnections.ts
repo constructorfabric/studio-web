@@ -15,6 +15,10 @@ const SOURCE_CODE_CATEGORY = 'source_code';
 export interface SourceProvider {
   provider: string;
   displayName: string;
+  /** The mark the provider's driver brings (a kit's provider, ADR-0079), an
+   *  SVG document: draw it with `providerIconUrl`, never as markup. Absent:
+   *  the client's own glyph. */
+  icon?: string | null;
 }
 
 export interface ConnectionsView {
@@ -73,7 +77,11 @@ export function useSourceConnections(orgId: string, projectId?: string | null): 
 
     const providers = (providerData?.items ?? [])
       .filter((provider) => provider.category === SOURCE_CODE_CATEGORY)
-      .map((provider) => ({ provider: provider.provider, displayName: provider.display_name }));
+      .map((provider) => ({
+        provider: provider.provider,
+        displayName: provider.display_name,
+        icon: provider.icon ?? null,
+      }));
 
     const connections = (connectionData?.items ?? []).filter(
       (connection) => facts.get(connection.provider)?.category === SOURCE_CODE_CATEGORY

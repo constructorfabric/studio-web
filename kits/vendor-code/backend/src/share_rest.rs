@@ -168,6 +168,16 @@ pub struct ProjectShareSelectRequest {
     pub parts: Vec<ProjectSharePartRequest>,
 }
 
+/// The models a share's code may be sent to (#1307): entries such as
+/// `claude-sonnet-4-5`, `claude-*`, `anthropic/claude-*`. Absent (`null`)
+/// drops the list: the vendor's falls back to the installation's default, the
+/// company's narrowing goes.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectShareModelsRequest {
+    pub models: Option<Vec<String>>,
+}
+
 /// Where an accepted share's company project goes (ADR-0086 Amendment 3).
 /// Neither: the vendor's workspace, made as `<vendor> — projects` when the
 /// company has none.
@@ -311,6 +321,11 @@ pub struct ProjectShareDto {
     /// The accept's answer only: why the company's project, asked for now,
     /// was not made. The share stays accepted; the next version asks again.
     pub project_error: Option<String>,
+    /// The models the share's code may be sent to, as the vendor set them
+    /// (#1307); absent while the installation's default applies.
+    pub allowed_models: Option<Vec<String>>,
+    /// The company's narrowing of them: a model must be on both lists.
+    pub company_models: Option<Vec<String>>,
 }
 
 /// A workspace of the company organization, as the vendor's share sees it.
@@ -526,6 +541,8 @@ pub fn share_dto(s: &ProjectShare, seen: Seen) -> ProjectShareDto {
             .map(id),
         workspace: None,
         project_error: None,
+        allowed_models: s.allowed_models.clone(),
+        company_models: s.company_models.clone(),
     }
 }
 
@@ -658,6 +675,36 @@ async fn select_parts(
         .await
         .map_err(refusal)?;
     Ok(Json(share_dto(&share, Seen::Vendor)))
+}
+
+async fn set_models(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+    Json(req): Json<ProjectShareModelsRequest>,
+) -> ApiResult<JsonBody<ProjectShareDto>> {
+    let share = ports(&st, &headers)?
+        .set_models(&ctx, id, q.organization_id, req.models)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(share_dto(&share, Seen::Vendor)))
+}
+
+async fn narrow_models(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+    Json(req): Json<ProjectShareModelsRequest>,
+) -> ApiResult<JsonBody<ProjectShareDto>> {
+    let share = ports(&st, &headers)?
+        .narrow_models(&ctx, id, q.organization_id, req.models)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(share_dto(&share, Seen::Company)))
 }
 
 async fn publish_version(
@@ -1175,6 +1222,54 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .query_param("organization_id", false, ORG_PARAM)
         .handler(select_parts)
         .json_request::<ProjectShareSelectRequest>(openapi, "The new selection")
+        .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-vendor-code/v1/shares/{share_id}/models")
+        .operation_id("studio_vendor_code.update_share_models")
+        .summary("Set the models a share's code may be sent to")
+        .description(
+            "The vendor's list of models (`claude-sonnet-4-5`), prefixes (`claude-*`) and \
+             provider-bound entries (`anthropic/claude-*`) the share's code may reach. A model \
+             request from the company's workspace of the share is refused \
+             (`MODEL_NOT_APPROVED`) for any other model. `null` takes the installation's \
+             default again; an empty list allows none. Vendor side only.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(set_models)
+        .json_request::<ProjectShareModelsRequest>(openapi, "The list")
+        .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-vendor-code/v1/shares/{share_id}/company-models")
+        .operation_id("studio_vendor_code.update_share_company_models")
+        .summary("Narrow the models a received share's code may be sent to")
+        .description(
+            "The company's narrowing of the vendor's list: a model must be on both, so the \
+             company can take models away, never add one. `null` drops the narrowing. An owner \
+             of the company organization only.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(narrow_models)
+        .json_request::<ProjectShareModelsRequest>(openapi, "The narrowing")
         .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
         .error_400(openapi)
         .error_401(openapi)

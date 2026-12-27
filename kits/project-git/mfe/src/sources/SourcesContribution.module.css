@@ -1,0 +1,23 @@
+/*
+ * The root of each of this kit's parts of the project frame (Sources' list,
+ * Settings › Repositories, Overview's Repositories): the font and the box,
+ * inside the anchor the frame draws.
+ *
+ * No Tailwind inside the shadow root: the re-anchored kit tokens shadow the
+ * shell's utilities, so a color utility would resolve to hsl(<hex>) and drop.
+ */
+
+.root {
+  /* The document registers Inter as 'Inter Variable' (@fontsource-variable);
+   * ui-kit's own --font-sans says 'Inter', which matches no @font-face. */
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  color: var(--foreground);
+}
+
+/* The kit's theme.css paints `body, [data-theme]`; the frame's section keeps its own. */
+.root[data-theme] {
+  background: transparent;
+}

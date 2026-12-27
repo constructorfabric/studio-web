@@ -3,9 +3,14 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "The project-git kit's model of a project's builds (ADR-0045) that the kits building on it share: Releases, Product and Infrastructure. Not a micro-frontend.",
+  "description": "The project-git kit's code other packages share: its model of a project's builds (ADR-0045), which Releases, Product and Infrastructure read, and the repository sync (studio-artifact-ingest) with its read of a project's artifacts. Not a micro-frontend.",
   "exports": {
-    ".": "./src/builds/builds.ts"
+    ".": "./src/builds/builds.ts",
+    "./artifacts": "./src/artifacts/ArtifactIngestApiService.ts",
+    "./artifacts/types": "./src/artifacts/artifactTypes.ts",
+    "./artifacts/sync": "./src/artifacts/sync/index.ts",
+    "./artifacts/read": "./src/artifacts/read.ts",
+    "./artifacts/model": "./src/artifacts/projectArtifacts.ts"
   },
   "scripts": {
     "type-check": "tsc --noEmit",

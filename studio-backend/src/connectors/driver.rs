@@ -157,6 +157,13 @@ pub trait ConnectorDriver: Send + Sync + 'static {
     /// Human label for the provider picker.
     fn display_name(&self) -> &'static str;
 
+    /// The provider's mark as one SVG document, when its driver brings one
+    /// (a kit's, [`studio_kit_ports::connectors::ProviderDriver::icon`]).
+    /// The core's own providers bring none: the portal knows their marks.
+    fn icon(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Default installation root, offered as a placeholder in the UI. Empty
     /// when there is none: a connection then has to name its address.
     fn default_base_url(&self) -> &'static str;
@@ -826,6 +833,14 @@ pub trait ConnectorDriver: Send + Sync + 'static {
     /// before offering a pull request at all, so a caller can say "this
     /// provider cannot" up front instead of after a push.
     fn supports_pull_requests(&self) -> bool {
+        false
+    }
+
+    /// Whether [`Self::read_file`] and [`Self::read_file_bytes`] do anything
+    /// but refuse: a repository's files can be read through the driver (a
+    /// kit's shelf, a passport). The provider list says it, so a client
+    /// offers only these for such a read.
+    fn reads_files(&self) -> bool {
         false
     }
 

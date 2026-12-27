@@ -21,6 +21,7 @@ vi.mock('@/app/mfe/notifyAction', () => ({ showNotice }));
 import {
   AccountsApiService,
   ConnectorsApiService,
+  onFrameMessage,
   StudioEventsApiService,
   StudioTasksApiService,
   type StudioArtifact,
@@ -34,9 +35,13 @@ import { APP_SESSION_SLICE_KEY } from '@/app/slices/appSessionSlice';
 import { StudioSessionApiService, type StudioSessionState } from '@/app/api';
 import { env } from '@/app/config/env';
 import { resetShellPorts, shellPortsContext } from '@/app/ports/shellPorts';
-// The two kits' shell modules, whose ports this session is driven over.
-import { sourceClones } from '@constructor-studio/project-git-shell';
-import { frameChannel } from '@constructor-studio/ide-shell';
+import type {
+  EditorConnect,
+  EditorGreeting,
+  EditorOpen,
+  EditorTheme,
+  EditorViewer,
+} from '@constructor-studio/shell-sdk/ports';
 import { DARK_THEME_ID } from '@/app/themes/dark';
 import { DEFAULT_THEME_ID } from '@/app/themes/default';
 import { DRACULA_THEME_ID } from '@/app/themes/dracula';
@@ -52,6 +57,99 @@ import { createEditorSession, isEditorFrame } from './editorSessionEffects';
 /** `space-mfe`'s entry (`kits/ide/mfe/mfe.json`, the IDE kit's), the editor's frame. */
 const EDITOR_FRAME_ENTRY =
   'gts.frontx.mfes.mfe.entry.v1~constructor_studio.mfes.mfe.entry_iframe.v1~constructor_studio.space.mfe.main.v1';
+
+/** What the fake kit's clone status answers for a source. */
+interface FakeCloneStatus {
+  full_path: string;
+  state: 'cloned' | 'failed' | 'never';
+  cause?: string | null;
+  cause_text?: string | null;
+  action?: string | null;
+  action_text?: string | null;
+  detail?: string | null;
+}
+
+/** What the shell told the IDE in one frame, through the `editor.connect` port. */
+type Told =
+  | { greeting: EditorGreeting }
+  | { open: EditorOpen }
+  | { theme: EditorTheme }
+  | { token: string; viewer?: EditorViewer; workspaceName?: string };
+
+/** What each frame was told, by the frame. */
+const toldTo = new WeakMap<object, Told[]>();
+/** The frames whose IDE answers as soon as it is greeted, and while it does. */
+const answersOnLoad = new WeakMap<object, () => boolean>();
+/** Any message from the frame is the IDE's answer; this one also asks the portal to open an artifact. */
+const READY = { type: 'fake-ide.ready' };
+const OPEN_ARTIFACT = 'fake-ide.openArtifact';
+
+/**
+ * A fake kit's `editor.connect` channel, over the port's own shape: it greets
+ * on every load (after an answer, a load is a reload), takes the frame's first
+ * message after it as the answer, and records what the shell tells it. The ide
+ * kit's wire protocol (both versions, what waits for the answer, the latest
+ * open only) is that kit's own, tested in kits/ide/shell/src/frameBridge.test.ts.
+ */
+const fakeConnect: EditorConnect = (connection) => {
+  const { frame } = connection;
+  const told: Told[] = [];
+  toldTo.set(frame, told);
+  let answered = false;
+  const answer = (): void => {
+    if (answered) return;
+    answered = true;
+    connection.onAnswer();
+  };
+  const onLoad = (): void => {
+    if (answered) {
+      answered = false;
+      connection.onReload();
+    }
+    told.push({ greeting: connection.greeting() });
+    if (answersOnLoad.get(frame)?.()) answer();
+  };
+  frame.addEventListener('load', onLoad);
+  const stopListening = onFrameMessage(frame, new URL(frame.src).origin, (data) => {
+    answer();
+    const { type, kind, ref } = (data ?? {}) as { type?: unknown; kind?: unknown; ref?: unknown };
+    if (type === OPEN_ARTIFACT && typeof kind === 'string' && typeof ref === 'string') connection.onOpenArtifact(kind, ref);
+  });
+  return {
+    open(target) {
+      told.push({ open: target });
+    },
+    theme(theme) {
+      told.push({ theme });
+    },
+    token(token, viewer, workspaceName) {
+      told.push({ token, viewer, workspaceName });
+    },
+    dispose() {
+      frame.removeEventListener('load', onLoad);
+      stopListening();
+    },
+  };
+};
+
+/** What the shell told the IDE in this frame, in order. */
+const told = (stub: { frame: object } | undefined): Told[] => (stub ? (toldTo.get(stub.frame) ?? []) : []);
+const greetings = (stub: { frame: object } | undefined): EditorGreeting[] =>
+  told(stub).flatMap((t) => ('greeting' in t ? [t.greeting] : []));
+const opens = (stub: { frame: object } | undefined): EditorOpen[] => told(stub).flatMap((t) => ('open' in t ? [t.open] : []));
+/** Every token the frame was handed, renewed or in a greeting, in order. */
+const tokens = (stub: { frame: object } | undefined): string[] =>
+  told(stub).flatMap((t) => ('token' in t ? [t.token] : 'greeting' in t && t.greeting.apiToken ? [t.greeting.apiToken] : []));
+/** A file opened by its path. */
+const fileOpen = (ref: string): EditorOpen => ({ kind: 'file', ref, address: 'path' });
+/** A Studio document opened in its workspace. */
+const documentOpen = (workspaceId: string, ref: string, title?: string): EditorOpen => ({
+  kind: 'document',
+  ref,
+  address: 'workspace',
+  workspaceId,
+  ...(title ? { title } : {}),
+});
 
 const PROJECT = 'p1';
 const ORG = 'o1';
@@ -217,13 +315,22 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
       fetch: () => Promise.resolve({ items: [], total: 0 }),
     })
   );
-  // The project-git kit's port, as its shell module fills it, over this stub.
   resetShellPorts();
-  // The ide kit's frame channel, as its shell module fills the port for an IDE that hears its frame.
-  shellPortsContext.fill('ide', 'editor.connect', frameChannel);
-  shellPortsContext.fill('project-git', 'editor.cloneStatus', async (projectId) =>
-    sourceClones(((await cloneStatus({ projectId }).fetch()) as { items: Parameters<typeof sourceClones>[0] }).items)
-  );
+  // A fake kit's channel to the editor's frame: the port's own shape, no kit's protocol behind it.
+  shellPortsContext.fill('fake-ide', 'editor.connect', fakeConnect);
+  // A fake kit's clone status, over this stub: the port's own shape, no kit's read behind it.
+  shellPortsContext.fill('fake-sources', 'editor.cloneStatus', async (projectId) => {
+    const { items } = (await cloneStatus({ projectId }).fetch()) as { items: FakeCloneStatus[] };
+    return items.map((s) => ({
+      repository: s.full_path,
+      state: s.state,
+      cause: s.cause ?? null,
+      causeText: s.cause_text ?? null,
+      action: s.action ?? null,
+      actionText: s.action_text ?? null,
+      detail: s.detail ?? null,
+    }));
+  });
   const services = new Map<unknown, unknown>([
     [StudioEventsApiService, events],
     [StudioSessionApiService, sessions],
@@ -252,7 +359,8 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
     release?.();
     release = undefined;
     if (url === null) return;
-    const stub = stubFrame(url, () => ide.answers);
+    const stub = stubFrame(url);
+    answersOnLoad.set(stub.frame, () => ide.answers);
     frames.push(stub);
     release = editor.frame(stub.frame, entry(EDITOR_FRAME_ENTRY));
     // The frame loads once it is in the page, after the handler returns.
@@ -846,7 +954,7 @@ describe('createEditorSession', () => {
     await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
     await settle();
     expect(h.state().phase).toBe('launching');
-    h.frames[0]?.answer({ type: 'studio.status', dirty: 0 });
+    h.frames[0]?.answer(READY);
     expect(h.state().phase).toBe('ready');
 
     // Leaving unmounts the frame; coming back mounts a new one on the address still published.
@@ -856,7 +964,7 @@ describe('createEditorSession', () => {
     h.mount();
     expect(h.state().phase).toBe('launching');
     await vi.waitFor(() => expect(h.launch).toHaveBeenCalledTimes(2));
-    h.frames[1]?.answer({ type: 'studio.status', dirty: 0 });
+    h.frames[1]?.answer(READY);
     await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
     // The reuse publishes the same address again, which makes no third frame.
@@ -1114,7 +1222,7 @@ describe('createEditorSession', () => {
 
   describe('the IDE in the frame', () => {
     const answered = (h: ReturnType<typeof harness>, index = 0): void =>
-      h.frames[index]?.answer({ type: 'studio.status', dirty: 0 });
+      h.frames[index]?.answer(READY);
 
     it('is told the theme, the token, the project and who is at the keyboard', async () => {
       const h = harness();
@@ -1123,8 +1231,7 @@ describe('createEditorSession', () => {
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[0]?.sent()[1]).toEqual({
-        type: 'studio.init',
+      expect(greetings(h.frames[0])[0]).toEqual({
         theme: 'light',
         workspaceId: PROJECT,
         apiToken: 'T1',
@@ -1148,7 +1255,7 @@ describe('createEditorSession', () => {
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[0]?.sent()[1]).toMatchObject({ type: 'studio.init', theme: editor });
+      expect(greetings(h.frames[0])[0]).toMatchObject({ theme: editor });
     });
 
     it('says only what it knows: no viewer without a profile, no name for an unnamed project, no token but a bearer one', async () => {
@@ -1160,8 +1267,8 @@ describe('createEditorSession', () => {
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
       h.authEvent({ state: 'authenticated', session: { kind: 'cookie' } });
 
-      expect(h.frames[0]?.sent()[1]).toEqual({ type: 'studio.init', theme: 'light', workspaceId: PROJECT });
-      expect(h.frames[0]?.types()).not.toContain('studio.token');
+      expect(greetings(h.frames[0])[0]).toEqual({ theme: 'light', workspaceId: PROJECT });
+      expect(tokens(h.frames[0])).toEqual([]);
     });
 
     it('says so when the session cannot be read, and starts the IDE without a token', async () => {
@@ -1173,8 +1280,8 @@ describe('createEditorSession', () => {
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[0]?.sent()[0]).not.toHaveProperty('apiToken');
-      expect(h.frames[0]?.sent()[1]).not.toHaveProperty('apiToken');
+      expect(greetings(h.frames[0])[0]).not.toHaveProperty('apiToken');
+      expect(tokens(h.frames[0])).toEqual([]);
       expect(warn).toHaveBeenCalledWith('[editor-session] no session for the editor:', 'IdP unreachable');
       warn.mockRestore();
     });
@@ -1185,15 +1292,15 @@ describe('createEditorSession', () => {
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      const before = h.frames[0]?.sent().length;
+      const before = told(h.frames[0]).length;
       h.authEvent({ state: 'unauthenticated' });
-      expect(h.frames[0]?.sent()).toHaveLength(before ?? 0);
+      expect(told(h.frames[0])).toHaveLength(before);
       // A reloaded IDE is not handed the ended session's token.
       h.frames[0]?.load();
-      expect(h.frames[0]?.sent().slice(-1)[0]).toEqual({ type: 'studio.init', theme: 'light', workspaceId: PROJECT, viewer: VIEWER, workspaceName: 'Web' });
+      expect(told(h.frames[0]).slice(-1)).toEqual([{ greeting: { theme: 'light', workspaceId: PROJECT, viewer: VIEWER, workspaceName: 'Web' } }]);
 
       h.renewToken('T3');
-      expect(h.frames[0]?.sent().slice(-1)).toEqual([{ type: 'studio.token', apiToken: 'T3', viewer: VIEWER, workspaceName: 'Web' }]);
+      expect(told(h.frames[0]).slice(-1)).toEqual([{ token: 'T3', viewer: VIEWER, workspaceName: 'Web' }]);
     });
 
     it('takes no token from a read that a renewal has overtaken', async () => {
@@ -1209,10 +1316,9 @@ describe('createEditorSession', () => {
       await settle();
       h.frames[0]?.load();
 
-      expect(h.frames[0]?.sent().map((message) => message.apiToken).filter(Boolean)).toEqual([
+      expect(tokens(h.frames[0])).toEqual([
         'T2', // the renewal
-        'T2', // the reload's greeting, ide.init
-        'T2', // and studio.init
+        'T2', // the reload's greeting
       ]);
     });
 
@@ -1231,9 +1337,8 @@ describe('createEditorSession', () => {
       await settle();
       h.frames[1]?.load();
 
-      const tokens = h.frames[1]?.sent().map((message) => message.apiToken).filter(Boolean);
-      expect(tokens).not.toContain('T1');
-      expect(tokens?.slice(-1)).toEqual(['T2']);
+      expect(tokens(h.frames[1])).not.toContain('T1');
+      expect(tokens(h.frames[1]).slice(-1)).toEqual(['T2']);
     });
 
     it('is told by the newest frame only, and the older one going leaves the newer in charge', async () => {
@@ -1245,19 +1350,19 @@ describe('createEditorSession', () => {
       await settle();
 
       // Another container's frame for the same entry, while the first is still up.
-      const newer = stubFrame(ADDRESS, () => false);
+      const newer = stubFrame(ADDRESS);
       h.editor.frame(newer.frame, entry(EDITOR_FRAME_ENTRY));
       newer.load();
-      h.frames[0]?.answer({ type: 'studio.status', dirty: 0 });
+      h.frames[0]?.answer(READY);
       expect(h.state().phase).toBe('launching');
-      newer.answer({ type: 'studio.status', dirty: 0 });
+      newer.answer(READY);
       expect(h.state().phase).toBe('ready');
 
       h.unmount();
       h.open(PROJECT, { ...FILE, artifactId: 'a2', path: 'README.md' });
 
       expect(h.state().phase).toBe('ready');
-      expect(newer.sent()).toContainEqual({ type: 'studio.openInEditor', path: 'web/README.md' });
+      expect(opens(newer)).toContainEqual(fileOpen('web/README.md'));
     });
 
     it("does not open the last project's file in the next project's IDE", async () => {
@@ -1270,8 +1375,8 @@ describe('createEditorSession', () => {
       await vi.waitFor(() => expect(h.frames).toHaveLength(2));
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[1]?.sent()[1]).toMatchObject({ type: 'studio.init', workspaceId: 'p2' });
-      expect(h.frames[1]?.types()).not.toContain('studio.openInEditor');
+      expect(greetings(h.frames[1])[0]).toMatchObject({ workspaceId: 'p2' });
+      expect(opens(h.frames[1])).toEqual([]);
     });
 
     it('is told a renewed token with the viewer, and the portal theme when it changes', async () => {
@@ -1283,10 +1388,7 @@ describe('createEditorSession', () => {
       h.renewToken('T2');
       h.setTheme('dracula');
 
-      expect(h.frames[0]?.sent().slice(-2)).toEqual([
-        { type: 'studio.token', apiToken: 'T2', viewer: VIEWER, workspaceName: 'Web' },
-        { type: 'studio.theme', theme: 'dark' },
-      ]);
+      expect(told(h.frames[0]).slice(-2)).toEqual([{ token: 'T2', viewer: VIEWER, workspaceName: 'Web' }, { theme: 'dark' }]);
     });
 
     it('opens the file in its checkout directory, once, and again when the editor shows another', async () => {
@@ -1294,19 +1396,14 @@ describe('createEditorSession', () => {
       h.launch.mockResolvedValue(session('running'));
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
-      const opens = (): unknown[] =>
-        (h.frames[0]?.sent() ?? []).filter((message) => message.type === 'studio.openInEditor');
-      expect(opens()).toEqual([{ type: 'studio.openInEditor', path: 'web/src/main.ts' }]);
+      expect(opens(h.frames[0])).toEqual([fileOpen('web/src/main.ts')]);
 
       h.open(PROJECT, { ...FILE });
-      expect(opens()).toHaveLength(1);
+      expect(opens(h.frames[0])).toHaveLength(1);
 
       h.open(PROJECT, { ...FILE, artifactId: 'a2', path: 'README.md' });
       h.open(PROJECT, { ...FILE, artifactId: 'i1', kind: 'issue', path: '' });
-      expect(opens()).toEqual([
-        { type: 'studio.openInEditor', path: 'web/src/main.ts' },
-        { type: 'studio.openInEditor', path: 'web/README.md' },
-      ]);
+      expect(opens(h.frames[0])).toEqual([fileOpen('web/src/main.ts'), fileOpen('web/README.md')]);
     });
 
     it('opens a file of a repository the project does not list by its path alone', async () => {
@@ -1316,7 +1413,7 @@ describe('createEditorSession', () => {
       h.open(PROJECT, { ...FILE, repository: 'acme/elsewhere' });
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[0]?.sent()).toContainEqual({ type: 'studio.openInEditor', path: 'src/main.ts' });
+      expect(opens(h.frames[0])).toContainEqual(fileOpen('src/main.ts'));
     });
 
     it('opens a Studio document by its workspace and id, under its title', async () => {
@@ -1326,13 +1423,7 @@ describe('createEditorSession', () => {
       h.open(PROJECT, DOCUMENT);
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[0]?.sent()).toContainEqual({
-        type: 'studio.openDocument',
-        workspaceId: WORKSPACE,
-        documentId: 'd1',
-        title: 'Payments PRD',
-      });
-      expect(h.frames[0]?.types()).not.toContain('studio.openInEditor');
+      expect(opens(h.frames[0])).toEqual([documentOpen(WORKSPACE, 'd1', 'Payments PRD')]);
     });
 
     it('opens an untitled document without a title, so the IDE names its tab itself', async () => {
@@ -1342,7 +1433,7 @@ describe('createEditorSession', () => {
       h.open(PROJECT, { ...DOCUMENT, path: '' });
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[0]?.sent()).toContainEqual({ type: 'studio.openDocument', workspaceId: WORKSPACE, documentId: 'd1' });
+      expect(opens(h.frames[0])).toContainEqual(documentOpen(WORKSPACE, 'd1'));
     });
 
     it('opens a document once its workspace is known, when the IDE answered before the workspaces did', async () => {
@@ -1351,18 +1442,13 @@ describe('createEditorSession', () => {
       h.launch.mockResolvedValue(session('running'));
       h.open(PROJECT, DOCUMENT);
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
-      expect(h.frames[0]?.types()).not.toContain('studio.openDocument');
+      expect(opens(h.frames[0])).toEqual([]);
 
       // The workspaces arrive, and the address is applied again with the same document.
       h.setWorkspace({ id: WORKSPACE, name: 'Acme' });
       h.open(PROJECT, DOCUMENT);
 
-      expect(h.frames[0]?.sent()).toContainEqual({
-        type: 'studio.openDocument',
-        workspaceId: WORKSPACE,
-        documentId: 'd1',
-        title: 'Payments PRD',
-      });
+      expect(opens(h.frames[0])).toContainEqual(documentOpen(WORKSPACE, 'd1', 'Payments PRD'));
     });
 
     it("opens the document again in the project's own workspace, when a link named the project alone", async () => {
@@ -1375,9 +1461,7 @@ describe('createEditorSession', () => {
       h.setWorkspace({ id: 'w2', name: 'Payments' });
       h.open(PROJECT, DOCUMENT);
 
-      expect(h.frames[0]?.sent().slice(-1)).toEqual([
-        { type: 'studio.openDocument', workspaceId: 'w2', documentId: 'd1', title: 'Payments PRD' },
-      ]);
+      expect(told(h.frames[0]).slice(-1)).toEqual([{ open: documentOpen('w2', 'd1', 'Payments PRD') }]);
     });
 
     it('opens another document by its id, whatever its title, and a file after it', async () => {
@@ -1385,19 +1469,15 @@ describe('createEditorSession', () => {
       h.launch.mockResolvedValue(session('running'));
       h.open(PROJECT, DOCUMENT);
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
-      const opens = (): unknown[] =>
-        (h.frames[0]?.sent() ?? []).filter(
-          (message) => message.type === 'studio.openDocument' || message.type === 'studio.openInEditor'
-        );
 
       h.open(PROJECT, { ...DOCUMENT });
       h.open(PROJECT, { ...DOCUMENT, artifactId: 'd2' });
       h.open(PROJECT, FILE);
 
-      expect(opens()).toEqual([
-        { type: 'studio.openDocument', workspaceId: WORKSPACE, documentId: 'd1', title: 'Payments PRD' },
-        { type: 'studio.openDocument', workspaceId: WORKSPACE, documentId: 'd2', title: 'Payments PRD' },
-        { type: 'studio.openInEditor', path: 'web/src/main.ts' },
+      expect(opens(h.frames[0])).toEqual([
+        documentOpen(WORKSPACE, 'd1', 'Payments PRD'),
+        documentOpen(WORKSPACE, 'd2', 'Payments PRD'),
+        fileOpen('web/src/main.ts'),
       ]);
     });
 
@@ -1409,7 +1489,7 @@ describe('createEditorSession', () => {
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      h.frames[0]?.answer({ type: 'studio.openComponent', name: 'cf-gears-api-gateway' });
+      h.frames[0]?.answer({ type: OPEN_ARTIFACT, kind: 'component', ref: 'cf-gears-api-gateway' });
 
       expect(requested).toHaveBeenCalledWith({
         projectId: PROJECT,
@@ -1428,7 +1508,8 @@ describe('createEditorSession', () => {
       h.launch.mockResolvedValue(session('running'));
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
-      expect(h.frames[0]?.sent()).toEqual([]);
+      // No kit talks to the frame: the shell itself posts nothing to it.
+      expect(h.frames[0]?.content.postMessage).not.toHaveBeenCalled();
     });
 
     it('keeps the IDE the launch named, and its capabilities', async () => {
@@ -1465,11 +1546,13 @@ describe('createEditorSession', () => {
 
     it("attaches to the editor's frame only", () => {
       const h = harness();
-      const other = stubFrame(ADDRESS, () => h.ide.answers);
+      const other = stubFrame(ADDRESS);
+      answersOnLoad.set(other.frame, () => h.ide.answers);
 
       expect(h.editor.frame(other.frame, entry('gts.frontx.mfes.mfe.entry.v1~acme.fixture.v1', 'gts.frontx.mfes.comm.shared_property.v1~acme.fixture.url.v1~'))).toBeUndefined();
       other.load();
-      expect(other.sent()).toEqual([]);
+      expect(told(other)).toEqual([]);
+      expect(other.content.postMessage).not.toHaveBeenCalled();
     });
 
     describe('with the clock held', () => {

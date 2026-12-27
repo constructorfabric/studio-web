@@ -613,5 +613,19 @@
   "build_plan_dockerfile_of": "Сгенерированный Dockerfile для {part}",
   "build_plan_dockerfile_reset": "Вернуть сгенерированный",
   "build_plan_unknown_environment": "Окружение {id} (не найдено)",
-  "build_plan_stale_drop": "Убрать эти выборы"
+  "build_plan_stale_drop": "Убрать эти выборы",
+  "settings_build_on_in_force": "Этот проект собирается на",
+  "settings_build_on_environment": "Кластере окружения",
+  "settings_build_on_ci": "CI репозитория",
+  "settings_build_on_unknown": "Пока неизвестно",
+  "settings_build_parts": "План сборки",
+  "settings_build_parts_count_one": "{count} часть, выведена из репозиториев",
+  "settings_build_parts_count_few": "{count} части, выведены из репозиториев",
+  "settings_build_parts_count_many": "{count} частей, выведены из репозиториев",
+  "settings_build_on_choice": "Где собирается проект",
+  "settings_build_on_choice_default": "По умолчанию организации: {place}",
+  "settings_build_on_choice_hint": "Окружение выбирается на вкладке «Сборка» вместе с частями плана.",
+  "settings_build_open": "Открыть «Сборку»",
+  "settings_build_read_failed": "Не удалось прочитать конфигурацию сборки проекта.",
+  "settings_build_save_failed": "Не удалось изменить, где собирается проект. {reason}"
 }

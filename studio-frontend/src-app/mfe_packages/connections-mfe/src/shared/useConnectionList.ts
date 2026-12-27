@@ -9,6 +9,8 @@ export interface ConnectionRow {
   id: string;
   connection: ConnectionDto;
   providerName: string;
+  /** The provider's own mark, when its driver brings one (a kit's provider). */
+  providerIcon?: string | null;
 }
 
 export interface ConnectionListView {
@@ -56,14 +58,13 @@ export function useConnectionList(): ConnectionListView {
   // @cpt-end:cpt-studiofrontend-algo-connection-list-read:p2:inst-1
 
   const rows = useMemo<ConnectionRow[]>(() => {
-    const names = new Map(
-      (providerData?.items ?? []).map((provider) => [provider.provider, provider.display_name])
-    );
+    const providers = new Map((providerData?.items ?? []).map((provider) => [provider.provider, provider]));
     return (connectionData?.items ?? []).map((connection) => ({
       id: connection.id,
       connection,
       // @cpt-begin:cpt-studiofrontend-algo-connection-list-read:p2:inst-3
-      providerName: names.get(connection.provider) ?? connection.provider,
+      providerName: providers.get(connection.provider)?.display_name ?? connection.provider,
+      providerIcon: providers.get(connection.provider)?.icon,
       // @cpt-end:cpt-studiofrontend-algo-connection-list-read:p2:inst-3
     }));
   }, [providerData, connectionData]);

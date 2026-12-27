@@ -74,6 +74,65 @@
       ],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
       "exposedModule": "./artifacts"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.sources_list.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.workspace.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./sourcesList"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.settings_repositories.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.workspace.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./settingsRepositories"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_repositories.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.workspace.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.screens.available.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./overviewRepositories"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.sources_watch.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.workspace.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project_section.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.screens.available.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./sourcesWatch"
     }
   ],
   "extensions": [
@@ -141,7 +200,58 @@
         "level": "project",
         "section": "artifacts",
         "kit": "project-git",
-        "landing": ["first-import", "uploads"]
+        "landing": [
+          "first-import",
+          "uploads"
+        ]
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.sources_list.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_sources_list.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.sources_list.v1",
+      "presentation": {
+        "label": "Sources",
+        "labels": { "ru": "Источники", "ar": "المصادر" },
+        "kit": "project-git",
+        "level": "project",
+        "order": 10
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.settings_repositories.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_settings_repositories.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.settings_repositories.v1",
+      "presentation": {
+        "label": "Repositories",
+        "labels": { "ru": "Репозитории", "ar": "المستودعات" },
+        "kit": "project-git",
+        "level": "project",
+        "order": 10
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.overview_repositories.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_repositories.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.overview_repositories.v1",
+      "presentation": {
+        "label": "Repositories",
+        "labels": { "ru": "Репозитории", "ar": "المستودعات" },
+        "kit": "project-git",
+        "level": "project",
+        "order": 10
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.activity.slots.sources_watch.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_frame.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.sources_watch.v1",
+      "presentation": {
+        "label": "Repository sync",
+        "labels": { "ru": "Синхронизация репозиториев", "ar": "مزامنة المستودعات" },
+        "kit": "project-git",
+        "level": "project",
+        "order": 10
       }
     }
   ]

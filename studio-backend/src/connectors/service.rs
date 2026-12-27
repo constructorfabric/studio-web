@@ -253,6 +253,8 @@ pub struct DeliveryPreflight {
 pub struct ProviderInfo {
     pub provider: String,
     pub display_name: String,
+    /// The provider's mark as one SVG document, when its driver brings one.
+    pub icon: Option<String>,
     pub default_base_url: String,
     pub instance_id: String,
     /// `source_code` | `ai` | `notification` — decides which affordances the
@@ -278,6 +280,8 @@ pub struct ProviderInfo {
     pub holder: &'static str,
     /// Whether that holder is the only one the form offers.
     pub holder_fixed: bool,
+    /// Whether a repository's files can be read through it.
+    pub reads_files: bool,
 }
 
 pub struct ConnectorService {
@@ -650,6 +654,7 @@ impl ConnectorService {
             .map(|(instance_id, d)| ProviderInfo {
                 provider: d.provider().to_string(),
                 display_name: d.display_name().to_string(),
+                icon: d.icon().map(str::to_owned),
                 default_base_url: d.default_base_url().to_string(),
                 instance_id: instance_id.clone(),
                 category: d.category().as_str().to_string(),
@@ -662,6 +667,7 @@ impl ConnectorService {
                 fields: d.form_fields(),
                 holder: d.holder().as_str(),
                 holder_fixed: d.holder_fixed(),
+                reads_files: d.reads_files(),
             })
             .collect()
     }
@@ -1196,6 +1202,7 @@ impl ConnectorService {
         provider: &str,
         base_url: Option<&str>,
         token: &str,
+        options: &BTreeMap<String, String>,
     ) -> anyhow::Result<DriverIdentity> {
         let driver = self.driver(provider)?;
         let token = token.trim();
@@ -1206,11 +1213,25 @@ impl ConnectorService {
             driver.check_pasted_key(token)?;
         }
         let base_url = resolve_base_url(driver.as_ref(), base_url)?;
+        if options.is_empty() {
+            return driver
+                .test(&ConnectionAuth {
+                    base_url,
+                    token: token.to_string(),
+                })
+                .await;
+        }
+        // The options the form would store, so the test runs as the saved
+        // connection will (a SIEM webhook's `auth` and `format`).
+        let options = driver.check_options(&base_url, options)?;
         driver
-            .test(&ConnectionAuth {
-                base_url,
-                token: token.to_string(),
-            })
+            .test_with_options(
+                &ConnectionAuth {
+                    base_url: direct_base_url(driver.as_ref(), &base_url, &options),
+                    token: token.to_string(),
+                },
+                &options,
+            )
             .await
     }
 
@@ -4161,3 +4182,7 @@ mod platform_auth_tests;
 #[cfg(test)]
 #[path = "secret_tenant_tests.rs"]
 mod secret_tenant_tests;
+
+#[cfg(test)]
+#[path = "address_only_tests.rs"]
+mod address_only_tests;

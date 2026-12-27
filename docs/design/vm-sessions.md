@@ -245,9 +245,14 @@ A scheduled run, `session.pool`, beside `session.reap` (§12).
 - `metadata`: the keys a Pod's labels carry (§3), plus `cf.studio.size` from
   phase 2 and `cf.studio.claimed_at` for a claimed pooled server. No secret;
 - `flavorRef` from the size;
-- `block_device_mapping_v2`: the image as the local root disk (boot index 0,
-  deleted with the server) and the workspace volume (not bootable,
-  `delete_on_termination: false`);
+- no `imageRef`: a flavor may have no local disk (the Glasshouse project's
+  have none), so the server always boots from a volume.
+  `block_device_mapping_v2` holds a root volume Nova makes from the verified
+  image (`source_type: image`, `destination_type: volume`, boot index 0,
+  `boot_gib` GiB, `delete_on_termination: true`) and, unless the server is
+  pooled, the workspace volume (not bootable, `delete_on_termination: false`).
+  Both take `volume_type` when the settings name one: a project may have no
+  quota for the cloud's default type;
 - `networks: [{ port: <the port> }]`. Nova applies the port's security
   groups, so the session group is set on the port, not on the server;
 - `user_data` (phase 1) and `config_drive: true`;
@@ -480,32 +485,49 @@ KubeVirt.
 
 ### 9.2 The pipeline, once for both
 
-1. **After the session image is built** in `studio-delivery.yml`, a job runs
-   Packer's QEMU builder on a runner with hardware virtualisation.
-2. Packer boots the base image, installs the parts above, pulls the session
-   image by digest with a registry token passed as a build secret (never
-   written to the disk), cleans cloud-init's state, and powers off.
+1. **After the session image is built** in `studio-delivery.yml`, the job
+   `build-session-vm-images` runs `kits/vm-sessions/image/build.sh` on a
+   runner with hardware virtualisation (KVM enabled by a udev rule), once
+   per edition asked for. It runs **only on request**: a `Build and publish`
+   dispatch with `session_vm_images` naming the editions (default `none`).
+   The dev and test stands run sessions as Pods, so no push, no ordinary
+   build and no deploy builds it.
+2. The base disk is the Ubuntu LTS cloud image pinned by checksum in
+   `kits/vm-sessions/image/base-image.env`. The build customises it offline
+   with libguestfs (no SSH, no build account): it installs the parts above,
+   copies in the session image pulled **by digest** from the run's own
+   `sha-<commit>` tag (the registry login stays on the runner and never
+   reaches the disk), cleans cloud-init's state.
 3. The disk is converted to compressed qcow2 and wrapped as a
    **`containerDisk`**: an OCI image with the disk under `/disk/`, owned by
    the hypervisor's user. It is pushed **by digest to the same registry as
    the session image**, as `cf-studio-session-vm` (and
    `cf-studio-session-vm-<edition>` for another edition's session image),
-   tagged like the session image, with annotations for the session image's
-   digest, the source revision and the disk's SHA-512.
-4. A scanner reads the image's root filesystem, with the session image's
-   severity gate.
+   tagged like the session image, with annotations (and labels) for the
+   session image's digest, the source revision and the disk's SHA-512
+   (`studio.session.image`, `org.opencontainers.image.revision`,
+   `studio.disk.sha512`).
+4. Before the build, Trivy scans the session image the guest will carry, by
+   its digest; before the push, it reads the guest's root filesystem, the
+   session image's tar left out. Both are held to one gate: no fixable
+   CRITICAL, and a finding fails the job before anything is pushed. The
+   session image's own publishing step pushes it unscanned: this job is
+   where it is gated, for the images a guest carries.
 5. **Rebuilt** when the session image changes, and weekly for the operating
    system's updates. The guest has no network to update from, so a security
-   fix is a rebuild.
+   fix is a rebuild. *Not yet automatic:* the delivery workflow has no
+   schedule, so an installation that runs VM sessions dispatches the rebuild
+   with each release and for a security fix.
 
 ### 9.3 Publishing and pinning, per driver
 
 - **`kubevirt`:** nothing more. The configuration names the `containerDisk`
   by digest (`kubevirt_image`), and nodes pull it with the session image's
   pull secret. A new release is a new digest in the values.
-- **`openstack`:** the installation's deploy (the delivery workflow for an
-  installation it deploys, or `scripts/openstack/publish-session-image.sh` by
-  its operator):
+- **`openstack`:** the installation's operator, with
+  `scripts/openstack/publish-session-image.sh` (no dev or test deploy does
+  this; the checklist is
+  [`../glasshouse/vm-sessions-openstack.md`](../glasshouse/vm-sessions-openstack.md)):
   1. pulls the same `containerDisk` **by digest** and takes the disk out of
      it;
   2. uploads it into the installation's Glance as a private image
@@ -513,15 +535,20 @@ KubeVirt.
      `cf_studio_artifact` (repository and digest), `cf_studio_session_image`
      (repository and digest), `cf_studio_revision`, and the guest hints the
      cloud wants (`hw_qemu_guest_agent`, the disk and network bus);
-  3. compares Glance's own SHA-512 (`os_hash_value`) with the annotation;
-  4. puts the new Glance id into the installation's values
-     (`backend.sessions.openstack.image`). The id is the pin: Glance refuses
-     to replace an active image's data;
-  5. deletes images older than the previous two releases that no server
-     uses.
+  3. compares Glance's own SHA-512 (`os_hash_value`) with the annotation,
+     deleting a new image that fails; a rerun reuses the active image of
+     the same `cf_studio_artifact` once its hash checks out;
+  4. prints the new Glance id and the SHA-512, which go into the kit's
+     settings (`image`, `sha512`). The id is the pin: Glance refuses to
+     replace an active image's data;
+  5. with `--prune`, lists images older than the previous two releases that
+     no server boots from; `--prune --apply` deletes them. A release is one
+     `cf_studio_artifact`, and only images whose artifact is in the same
+     repository are candidates; a failed Nova lookup stops pruning.
+     `--prune-only` prunes with no upload.
 
-  The workflow reads the installation's credential from its own
-  environment's secrets. Nothing of the cloud is committed.
+  The script authenticates only with an application credential from the
+  environment and prints no secret. Nothing of the cloud is committed.
 
 ### 9.4 The GPU variant (phase 3)
 
@@ -808,16 +835,50 @@ The boot agent's nftables rules are a second wall:
   way; ADR-0096's Confirmation checks both;
 - Docker's `DOCKER-USER` chain drops traffic from containers to the session
   network's other addresses (OpenStack) or the pod network's (KubeVirt),
-  except the gateway.
+  except the gateway;
+- with an `egress_allow` list in the settings (closed egress, #1224), the
+  driver writes it to the config drive (`/run/studio/egress`, one entry a
+  line: `tcp 192.0.2.0/24 443`) and the boot agent loads a postrouting chain
+  with a drop policy: loopback, the Docker bridge, established flows, DHCP,
+  the backend's address and the listed entries only, for the guest and every
+  container. Each line is checked before a rule is written from it; a line
+  that does not parse stops the boot. Without the list the guest's egress
+  stays as the runtime's rules leave it.
 
 ### 13.5 What isolates what
+
+Where the edition guarantees `session-egress-closed` (#1224), a launch is
+refused unless the driver answers `egress_closed`. The Pod driver reads the
+chart's closed policy. The VM drivers answer from the runtime's own rules, read
+at most once a minute (a read that fails is "not closed" and is read again at
+the next launch):
+
+- **`openstack`**: only with an `egress_allow` list in the settings. The
+  session group's ingress must be the backend range alone, and every egress
+  rule must lie inside the list: an IPv4 network within the backend's address,
+  or within an entry, with that entry's protocol and only its ports. Neutron's
+  default "any" egress rules for IPv4 and IPv6 leave it open, so they are
+  removed from the group; a group with no egress rule lets nothing out, which
+  is closed. The same check runs again at each server's creation, so a group
+  changed since the last answer stops the launch.
+- **`kubevirt`**: only with `provider.egress_policy` naming a policy in the VMs'
+  namespace. It must say `cf.studio/session-egress: closed`, select
+  `cf.studio.session: "1"` (the chart's closed policy, when the VMs share its
+  namespace: KubeVirt copies the VM template's labels to the launcher Pod) or
+  `cf.studio.vm: "1"`, limit egress and ingress, and let no rule go
+  everywhere. The policy the driver writes for each VM limits ingress alone and
+  says nothing here.
+
+The guest's nftables (§13.4) apply the same list as the second layer; the
+driver never answers "closed" on their account, and a Windows guest has no such
+layer yet.
 
 | Between | In a Pod today | In an `openstack` VM | In a `kubevirt` VM |
 |---|---|---|---|
 | The person's code and the host | a shared kernel, an unprivileged container | a hypervisor | a hypervisor, inside a launcher Pod, on a tainted pool |
 | Two sessions | the namespace's defaults (they can reach each other) | the session group (no peer rule) | the recommended ingress policy |
 | A session and the backend | NetworkPolicy: the API port | the group: the gateway port | NetworkPolicy, unchanged |
-| A session and the internet | the default deny, plus Git hosts | the same list, in the group | the same policy |
+| A session and the internet | the default deny, plus Git hosts; in mode `closed` (Glasshouse) only DNS, the backend, the installation Git and named mirrors ([session-egress](../glasshouse/session-egress.md)) | the same list, in the group | the same policy |
 | A container the person runs | not possible | the group at the VM's port | the policy at the launcher Pod |
 | The browser and the session | the proxy, the gate | the same | the same |
 
@@ -920,6 +981,7 @@ installation's values hold the real ones.
 | `openstack_gateway_url` | the backend as VMs reach it | none: required |
 | `openstack_availability_zone` | where servers and volumes go | the cloud's default |
 | `openstack_workspace_volume_size`, `openstack_workspace_volume_type` | the volume | `10` GiB; the cloud's default type |
+| `boot_gib`, `volume_type` (in the kit's settings) | the root volume's size; the type of the root and workspace volumes | `40` GiB; the cloud's default type |
 
 **`kubevirt`:**
 
@@ -1044,6 +1106,10 @@ The following example shows just the settings object.
 For OpenStack set `driver` to `openstack`, `auth_url` to the Keystone URL
 (for example `https://keystone.example.com/v3`), and supply `project`, `network`,
 `security_group` and `image` UUIDs, `sha512` and a `flavor` ID per size.
+Optionally set `boot_gib`, the root volume each server boots from (40 GiB by
+default, 10 to 2048), and `volume_type`, the Cinder type of the root and
+workspace volumes; name one where the project has no quota for the default
+type.
 Provide a routed private network and restrict ingress to the backend address.
 Close metadata access, including from the default egress rules. For KubeVirt
 install the operator on KVM nodes, enable hotplug for pools and bind the

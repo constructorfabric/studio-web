@@ -13,7 +13,7 @@ backend:
   # another environment — this is `admin` in the studio realm of studio-dev.cfabric.org.
   platformAdmins: "46ac15da-3618-4fd2-9a8e-67699228c132"
   # The spec-graph service, the Spec graph kit's engine: the release `spec-graph` of
-  # deploy/helm/spec-graph (values-dev.yaml there). gitUrl is this backend's gateway as that
+  # kits/spec-graph/chart (values-dev.yaml there). gitUrl is this backend's gateway as that
   # service reaches it: it clones a project's sources through the Git proxy there. Its key is
   # appSecrets spec_graph_secret, the same value as the service's NS_API_KEY.
   specGraph:

@@ -3,8 +3,8 @@ import {
   type ArtifactKind,
   type ArtifactNodeDto,
   type ArtifactNodeValue,
-} from '@constructor-studio/mfe-shared/artifacts/types';
-import type { DocumentDto } from '@constructor-studio/project-specs-shared/documents/types';
+} from '@constructor-studio/project-git-shared/artifacts/types';
+import type { SharedDocument } from '@constructor-studio/mfe-shared';
 
 export type ArtifactProvenance = 'checkout' | 'tree' | 'upload' | 'repository';
 
@@ -138,8 +138,8 @@ export function buildArtifactRows(
   return rows;
 }
 
-export function studioDocumentRow(document: DocumentDto): ArtifactRow {
-  const updatedAt = Date.parse(document.updated_at);
+export function studioDocumentRow(document: SharedDocument): ArtifactRow {
+  const updatedAt = Date.parse(document.updatedAt);
   return {
     id: document.id,
     kind: 'document',

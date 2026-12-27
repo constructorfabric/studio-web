@@ -391,6 +391,62 @@ pub trait SourceConnections: Send + Sync + 'static {
     ) -> Option<SourceConnectionRef>;
 }
 
+/// What a kit's gear does when a person changed a tenant's sources (an
+/// organization's or a project's `project.config` `sources[]`): read them
+/// again now, rather than on its next walk. The core's studio-user asks
+/// every registration whose kit applies to the organization
+/// (`POST /studio-user/v1/me/sources-changed`), as the person through the
+/// registration's own routes ([`Api`]), and names no kit.
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::sources::SourcesChanged {
+///         id: "acme",
+///         kit: "acme",
+///         gear: "studio-acme",
+///         order: 10,
+///         run: acme_reread,
+///     }
+/// }
+/// ```
+pub struct SourcesChanged {
+    /// Its id, as the answer names the registrations that were asked.
+    pub id: &'static str,
+    /// The kit it belongs to: it is asked only where that kit applies to the
+    /// organization.
+    pub kit: &'static str,
+    /// The gear that runs it: a gear the deployment does not run is not
+    /// asked.
+    pub gear: &'static str,
+    /// Where it stands among the registrations, lowest first.
+    pub order: u16,
+    /// Read the sources of `tenant` (the organization's or a project's id)
+    /// in `organization` again, as the person. An `Err` says why it could
+    /// not; the sources are saved whatever it answers.
+    pub run: fn(Api, SourcesOf) -> SourcesChangedFuture,
+}
+
+/// Whose sources changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourcesOf {
+    /// The organization the person acts in.
+    pub organization: String,
+    /// The tenant whose `sources[]` changed: the organization or one of its
+    /// projects.
+    pub tenant: String,
+}
+
+pub type SourcesChangedFuture =
+    Pin<Box<dyn Future<Output = Result<(), crate::mcp::ToolError>> + Send>>;
+
+inventory::collect!(SourcesChanged);
+
+/// Every [`SourcesChanged`] registration, as submitted (the core orders and
+/// filters them).
+pub fn on_change() -> impl Iterator<Item = &'static SourcesChanged> {
+    inventory::iter::<SourcesChanged>.into_iter()
+}
+
 /// A source's connection as [`SourceConnections::connection`] finds it:
 /// never its credential, only where credstore keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -16,7 +16,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "domain_model_types",
             description: "Every type of the Studio domain model (Studio's own objects, not a \
-                project's: that is `project_domain_model_facts`) with its fields and \
+                project's domain model, which its kit's tools read) with its fields and \
                 relations, as stored. Most fields live on base types: a type lists what it declares and \
                 names what it `extends`. To see one type with everything it inherits, call \
                 `domain_type`. Large: call it once and keep the answer.",

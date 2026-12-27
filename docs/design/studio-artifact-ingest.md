@@ -311,7 +311,7 @@ deciding again replaces the decision; it is written for
 `cpt-studio-component-spec-mapping` and linked to a bound file by `decision_on`. A file node carries
 `open_threads` and `resolved_threads`, counted from the IDE's append-only
 comment logs under `.studio/comments/` with the ordering rules of
-`theia/product-ext/src/browser/comment-log.js` mirrored; the repository node
+`kits/ide/theia/product-ext/src/browser/comment-log.js` mirrored; the repository node
 carries `open_document_threads` and, where the provider can say,
 `open_review_threads`. A count is kept, never a message. Its images and chart become the project's image records in
 `studio-environments` too (`environments::images_sink`, ADR-0062 §4).

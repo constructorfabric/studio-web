@@ -100,7 +100,8 @@ export interface LeveledPresentation {
    * The moments a project frame brings the person to this tab, by name
    * (mfe-shared `SCREEN_LANDINGS`): `first-import`, when a project's first import
    * starts, where its rows arrive; `uploads`, from the project's uploaded
-   * documents, where they are listed. The kit that brings the tab claims them
+   * documents, where they are listed; `source`, from one of the project's
+   * sources, where what came out of it is shown. The kit that brings the tab claims them
    * in its manifest, so the frame names no kit's tab; the shell publishes
    * them in the screens-available property (`tabs[].landing`).
    */

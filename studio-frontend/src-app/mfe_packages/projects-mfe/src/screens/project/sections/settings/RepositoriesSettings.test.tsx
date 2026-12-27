@@ -1,14 +1,14 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { KIT_CONTENT_SHOWN_EVENT, type ProjectSource } from '@constructor-studio/mfe-shared';
 import en from './i18n/en.json';
 import sourcesEn from '../sources/i18n/en.json';
 import projectEn from '../../i18n/en.json';
-import { sourceRow } from '../../../../model/sourceRows.fixture';
-import type { SourceRow } from '../../../../model/sourceRows';
-import type { SourcesLoad } from '../../../../shared/useSourcesLoad';
 
-const { sources, openSourcesConnect, openScreen, bridge } = vi.hoisted(() => ({
-  sources: { current: { ready: true, failed: false, rows: [] as SourceRow[] } },
+const { config, openSourcesConnect, openScreen, bridge } = vi.hoisted(() => ({
+  config: {
+    current: { config: { sources: [] } as { sources: ProjectSource[] } | null, loading: false, unset: false, failed: false },
+  },
   openSourcesConnect: vi.fn(),
   openScreen: vi.fn(),
   bridge: { id: 'bridge' },
@@ -17,13 +17,10 @@ const { sources, openSourcesConnect, openScreen, bridge } = vi.hoisted(() => ({
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   useMfeBridge: () => bridge,
-  useFormatters: () => ({ formatRelative: () => 'recently' }),
-  useTranslation: () => ({ t: (key: string) => key, language: 'en' }),
 }));
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
-  useOrganization: () => ({ org: { id: 'org-1', name: 'Sample org' }, loading: false, failed: false }),
-  useWorkspace: () => ({ workspace: { id: 'ws-1', name: 'Sample workspace' }, loading: false }),
+  useProjectConfig: () => config.current,
   openScreen,
 }));
 vi.mock('../../../../i18n', async () => {
@@ -35,59 +32,59 @@ vi.mock('../../../../i18n', async () => {
     useSourcesSectionTranslations: () => ({ isLoaded: true, error: null }),
   };
 });
-vi.mock('../../../../shared/useSourcesLoad', () => ({
-  useSourcesLoad: (): SourcesLoad => ({
-    ...sources.current,
-    syncAbsent: false,
-    footer: { sources: 0, specs: 0, openPullRequests: 0 },
-    windowDays: 7,
-    retry: vi.fn(),
-    load: async () => ({ results: [], total: 0 }),
-    rowsBridge: <></>,
-  }),
-}));
-vi.mock('../../../../shared/useSourceRowActions', () => ({
-  useSourceRowActions: () => ({
-    connectionsRead: true,
-    providerName: (provider: string) => provider,
-    syncNow: vi.fn(),
-    cancelSync: vi.fn(),
-    openSpecs: vi.fn(),
-    openUploads: vi.fn(),
-    changeShareMode: vi.fn(),
-    changeBranch: vi.fn(),
-    detach: vi.fn(),
-    detaching: new Set<string>(),
-    openSyncRun: vi.fn(),
-  }),
-}));
 vi.mock('../../../../actions/sourcesConnectActions', () => ({ openSourcesConnect }));
 
 import { RepositoriesSettings } from './RepositoriesSettings';
 
+const API: ProjectSource = { connection_id: 'c', full_path: 'sample/api', clone_url: 'https://x/sample/api.git', branch: 'main' };
+const WEB: ProjectSource = { connection_id: 'c', full_path: 'sample/web', clone_url: 'https://x/sample/web.git' };
+
+const anchor = () =>
+  document.querySelector('[data-kit-content-anchor="project.settings.repositories"]') as HTMLElement | null;
+
+/** The host says how many contributions show at the card's anchor. */
+const shown = (count: number) =>
+  act(() => {
+    anchor()?.dispatchEvent(
+      new CustomEvent(KIT_CONTENT_SHOWN_EVENT, { detail: { name: 'project.settings.repositories', count } })
+    );
+  });
+
 beforeEach(() => {
-  sources.current = { ready: true, failed: false, rows: [] };
+  config.current = { config: { sources: [] }, loading: false, unset: false, failed: false };
   openSourcesConnect.mockClear();
   openScreen.mockClear();
 });
 
 describe('RepositoriesSettings', () => {
-  it('lists each repository with its branch, its last sync and its row menu', () => {
-    sources.current.rows = [
-      sourceRow({ id: 'c:sample/api', fullPath: 'sample/api', branch: 'main' }),
-      sourceRow({ id: 'c:sample/web', fullPath: 'sample/web', branch: null, lastSync: { kind: 'not_synced' } }),
-    ];
+  it("draws the anchor a kit lists the repositories at, and nothing of its own until the host says none shows", () => {
+    config.current.config = { sources: [API, WEB] };
     render(<RepositoriesSettings projectId="p-1" />);
+
+    expect(anchor()).not.toBeNull();
+    expect(document.querySelector('[data-settings-repository]')).toBeNull();
+  });
+
+  it('lists each repository with its branch where no kit fills the card', () => {
+    config.current.config = { sources: [API, WEB] };
+    render(<RepositoriesSettings projectId="p-1" />);
+    shown(0);
 
     expect(document.querySelectorAll('[data-settings-repository]')).toHaveLength(2);
     expect(screen.getByText('sample/api')).toBeTruthy();
     expect(screen.getByText('Branch main')).toBeTruthy();
-    expect(screen.getByText(sourcesEn.last_sync_not_synced)).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /Actions for/ })).toHaveLength(2);
+  });
+
+  it('draws nothing of its own where a kit fills the card', () => {
+    config.current.config = { sources: [API] };
+    render(<RepositoriesSettings projectId="p-1" />);
+    shown(1);
+    expect(document.querySelector('[data-settings-repository]')).toBeNull();
   });
 
   it('adds a repository through Connect source and opens the Sources tab', () => {
     render(<RepositoriesSettings projectId="p-1" />);
+    shown(0);
     expect(screen.getByText(en.repositories_none)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: sourcesEn.connect_source }));
@@ -96,10 +93,11 @@ describe('RepositoriesSettings', () => {
     expect(openScreen).toHaveBeenCalledWith(bridge, '/projects/sources');
   });
 
-  it('offers neither adding nor the row menu when read only', () => {
-    sources.current.rows = [sourceRow({ id: 'c:sample/api', fullPath: 'sample/api' })];
+  it('read only, lists the repositories plainly, with no anchor and no adding', () => {
+    config.current.config = { sources: [API] };
     render(<RepositoriesSettings projectId="p-1" readOnly />);
+    expect(anchor()).toBeNull();
+    expect(document.querySelectorAll('[data-settings-repository]')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: sourcesEn.connect_source })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Actions for/ })).toBeNull();
   });
 });

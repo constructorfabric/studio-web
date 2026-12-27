@@ -1,0 +1,20 @@
+{
+  "menu_open_specs": "Открыть спецификации из этого источника",
+  "col_specs": "Спецификации",
+  "footer_specs_one": "{count} спецификация из источников",
+  "footer_specs_few": "{count} спецификации из источников",
+  "footer_specs_many": "{count} спецификаций из источников",
+  "uploads_name": "Загруженные файлы",
+  "uploads_note": "Файлы, добавленные в этот проект",
+  "menu_open_uploads": "Открыть загруженные документы",
+  "cell_specs_one": "{count} спецификация",
+  "cell_specs_few": "{count} спецификации",
+  "cell_specs_many": "{count} спецификаций",
+  "cell_doc_files_one": "{count} файл документации",
+  "cell_doc_files_few": "{count} файла документации",
+  "cell_doc_files_many": "{count} файлов документации",
+  "cell_history_one": "{count} в истории",
+  "cell_history_few": "{count} в истории",
+  "cell_history_many": "{count} в истории",
+  "footer_specs_unknown": "— спецификаций из источников"
+}

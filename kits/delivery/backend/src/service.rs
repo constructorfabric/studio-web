@@ -387,6 +387,11 @@ impl Config {
     }
 }
 
+// What these changes write to the organization's audit (ADR-0092, #1308):
+// the public entry points, around the bodies above.
+#[path = "audit_trail.rs"]
+mod audit_trail;
+
 pub struct EnvironmentService {
     store: Store,
     hub: Arc<ClientHub>,
@@ -1330,7 +1335,7 @@ impl EnvironmentService {
 
     /// Add (`id` `None`) or change one of the project's own environments, as
     /// a member who may write the project's settings (ADR-0054 §4).
-    pub async fn put_project_environment(
+    async fn put_project_environment_unaudited(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
@@ -1415,7 +1420,7 @@ impl EnvironmentService {
     /// Remove one of the project's own environments, and the bindings to it.
     /// What runs there stays, and its records stay in the organization's
     /// history.
-    pub async fn delete_project_environment(
+    async fn delete_project_environment_unaudited(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
@@ -1985,7 +1990,7 @@ impl EnvironmentService {
             .map(|(_, open)| open)
     }
 
-    pub async fn put_environment(
+    async fn put_environment_unaudited(
         &self,
         ctx: &SecurityContext,
         org: Uuid,
@@ -2038,7 +2043,7 @@ impl EnvironmentService {
         written.map(|(_, env)| env)
     }
 
-    pub async fn delete_environment(
+    async fn delete_environment_unaudited(
         &self,
         ctx: &SecurityContext,
         org: Uuid,
@@ -2209,7 +2214,7 @@ impl EnvironmentService {
         })
     }
 
-    pub async fn put_bindings(
+    async fn put_bindings_unaudited(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
@@ -2872,7 +2877,7 @@ impl EnvironmentService {
         Ok(product)
     }
 
-    pub async fn request_deploy(
+    async fn request_deploy_unaudited(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
@@ -3622,7 +3627,7 @@ impl EnvironmentService {
     /// is recorded as running now, as the member who asked. With `dry_run`,
     /// nothing starts: the plan says what would, and what would refuse it.
     #[allow(clippy::too_many_arguments)]
-    pub async fn request_build(
+    async fn request_build_unaudited(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
@@ -4968,7 +4973,7 @@ impl EnvironmentService {
     }
 
     /// Approve or decline a deploy waiting for one.
-    pub async fn decide(
+    async fn decide_unaudited(
         &self,
         ctx: &SecurityContext,
         org: Uuid,

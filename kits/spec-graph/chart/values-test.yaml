@@ -1,0 +1,11 @@
+# Test (namespace studio-test), beside Studio's release `studio`:
+#
+#   helm upgrade --install spec-graph kits/spec-graph/chart -n studio-test \
+#     -f kits/spec-graph/chart/values-test.yaml
+#
+# Before it: the Secret `studio-spec-graph` (values.yaml) and the Keycloak client `spec-graph`.
+image:
+  tag: "0.1.19"
+studio:
+  gatewayUrl: http://studio-studio-web-backend/cf
+  tokenUrl: https://studio-test.cfabric.org/auth/realms/studio/protocol/openid-connect/token

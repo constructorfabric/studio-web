@@ -50,9 +50,21 @@ everything the tab needs is in this realm.
   through `context.artifact.open`, a toast through `shell.notification.show`,
   and an empty list's Connect source opens the frame's overlay with
   `openOverlay` (mfe-shared's `STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT`).
-- From the frame's Sources, "Open specs" leaves the source in the shared
-  query cache (the kit's shared `documents/specs-handoff`) and opens this tab with
-  the shell's `screen.open`; the list seeds its search and filter from it.
+- Sources' Upload documents: the entry `./sourcesUploads`, a contribution to
+  the frame's `project.sources.content` anchor (the button, the panel of the
+  files picked and their toasts), on this realm's project scope. It also
+  publishes the kit's column of the Sources list (`usePublishSpecsFacts`,
+  mfe-shared `usePublishSourceFacts`): the specs per source, keyed by the
+  source's path (`repo_full_path` of `specs-per-source`), their sum, and the
+  uploaded files' row. "Open specs" leaves the source in the shared query
+  cache (`handOffSource`) and opens the tab that claims the `source` moment
+  (`presentation.landing`, this one); the list seeds its search and filter
+  from it (`useSourceHandoff`). Dictionary `screen.source_facts.main`
+  (`src/screens/source-facts/i18n`).
+- Artifacts' Upload documents: the entry `./artifactsUploads`, a contribution
+  to the `project.files.content` anchor the Git kit's Artifacts draws; it
+  shares the project's own documents with that list
+  (`useShareDocuments`, mfe-shared `useShareProjectDocuments`).
 - Dictionary: `screen.specs.main` (`src/screens/specs/i18n`, English, Russian
   and Arabic), with the frame's words its root needs (`section_specs`,
   `error_title`, `error_hint`).

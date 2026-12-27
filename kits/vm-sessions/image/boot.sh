@@ -6,6 +6,25 @@ read -r port < port
 read -r backend < backend-ip
 [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]]
 [[ $backend =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]
+# Closed egress (#1224): with an egress file, the guest and its containers
+# reach the backend and the listed destinations only. Each line is checked
+# before a rule is written from it; the session security group or the
+# namespace's policy is the authority, this is the second layer.
+outbound=()
+if [[ -f egress ]]; then
+  outbound=('chain outbound { type filter hook postrouting priority 100; policy drop;'
+    'oifname "lo" accept' 'oifname "docker0" accept'
+    'ct state established,related accept' 'udp sport 68 udp dport 67 accept'
+    "ip daddr $backend accept")
+  while read -r proto cidr ports extra; do
+    [[ -z ${proto:-} ]] && continue
+    [[ -z ${extra:-} && $proto =~ ^(tcp|udp)$ ]]
+    [[ $cidr =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/([1-9]|[12][0-9]|3[0-2])$ ]]
+    [[ $ports =~ ^[1-9][0-9]{0,4}(,[1-9][0-9]{0,4}){0,15}$ ]]
+    outbound+=("ip daddr $cidr $proto dport { $ports } accept")
+  done < egress
+  outbound+=('}')
+fi
 # Before Docker DNAT. Drop metadata traffic from the guest and its containers.
 if ! nft list table inet studio >/dev/null 2>&1; then
   printf '%s\n' 'table inet studio {' \
@@ -15,7 +34,7 @@ if ! nft list table inet studio >/dev/null 2>&1; then
     'ct state established,related accept' 'udp sport 67 udp dport 68 accept' \
     "ip saddr $backend tcp dport $port accept" 'drop' '}' \
     'chain local { type filter hook output priority -150; policy accept;' \
-    'ip daddr 169.254.169.254 drop' '}' '}' | nft -f -
+    'ip daddr 169.254.169.254 drop' '}' "${outbound[@]}" '}' | nft -f -
 fi
 if [[ -f enroll ]]; then
   python3 /opt/studio/enroll.py

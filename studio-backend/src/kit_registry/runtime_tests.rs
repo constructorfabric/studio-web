@@ -480,6 +480,39 @@ async fn a_kit_s_model_comes_and_goes_with_the_kit() {
     assert!(!port.kit_models(&org).await.unwrap().contains_key(PLAN));
 }
 
+/// A kit this deployment does not run is installed without its model: neither
+/// the reconcile nor an install writes its layer, and switching it on brings
+/// the layer back at the next reconcile.
+#[test]
+fn a_switched_off_kit_is_installed_without_its_model() {
+    let _kits = use_kit_set(&RUNTIME_KITS);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (installer, port) = setup();
+    let org = service_context(ORG).unwrap();
+    let admin = caller(ADMIN, ORG);
+    let platform = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
+    let off = || crate::composition::Composition::Only(Default::default());
+    crate::composition::with(off(), || {
+        rt.block_on(async {
+            assert!(installer.reconcile_models(ORG).await.unwrap().is_empty());
+            assert!(!port.kit_models(&org).await.unwrap().contains_key(PLAN));
+            installer.uninstall_base(&platform, PLAN).await.unwrap();
+            installer
+                .install_for_organization(&admin, ORG, PLAN, None)
+                .await
+                .unwrap();
+            assert!(!port.kit_models(&org).await.unwrap().contains_key(PLAN));
+        })
+    });
+    rt.block_on(async {
+        assert!(installer.reconcile_models(ORG).await.unwrap().is_empty());
+        assert!(port.kit_models(&org).await.unwrap().contains_key(PLAN));
+    });
+}
+
 /// The model port, counting what the kits ask of it.
 struct Counting {
     inner: Arc<dyn crate::domain_model::port::DomainObjects>,

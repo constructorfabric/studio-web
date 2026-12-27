@@ -1,0 +1,137 @@
+// @cpt-flow:cpt-studiofrontend-flow-project-sources-row-menu:p1
+// @cpt-flow:cpt-studiofrontend-flow-project-specs-from-source:p1
+// @cpt-dod:cpt-studiofrontend-dod-project-sources-menu-sync:p1
+// @cpt-dod:cpt-studiofrontend-dod-project-sources-menu-specs:p1
+import { useCallback, useMemo } from 'react';
+import { apiRegistry, eventBus, useMfeBridge, useQueryCache, type FrontXApp } from '@gears-frontx/react';
+import {
+  AccountsApiService,
+  PROJECT_CONFIG_TYPE,
+  openScreen,
+  projectConfigQuery,
+  useSourceConnections,
+  withBranch,
+  type ProjectConfig,
+  type ShareMode,
+} from '@constructor-studio/mfe-shared';
+import type { SourceRow } from '../model/sourceRows';
+import { syncRunView } from '../model/sourceSyncRun';
+import { cancelRepoSync, retryRepoSync, syncPlan } from '@constructor-studio/project-git-shared/artifacts/sync';
+import { useSourceDetach } from './useSourceDetach';
+import { useShareSaves, type ShareSave } from './useShareSaves';
+
+export interface SourceRowActions {
+  connectionsRead: boolean;
+  providerName: (provider: string) => string;
+  syncNow: (row: SourceRow, retry: boolean) => void;
+  cancelSync: (row: SourceRow) => void;
+  /** Write how "Share with the team" lands edits in the row's repository. */
+  changeShareMode: (row: SourceRow, mode: ShareMode) => void;
+  /** The "Changes" saves out or failed, by row id. */
+  shareSaves: Readonly<Record<string, ShareSave>>;
+  /** Check the row's repository out at `branch` from now on; rejects when the config cannot be written. */
+  changeBranch: (row: SourceRow, branch: string) => Promise<void>;
+  /** Detach the row's repository from the project, as one backend run (#1042). */
+  detach: (row: SourceRow) => void;
+  /** Rows whose detach is running, by row id. */
+  detaching: ReadonlySet<string>;
+  /** Open the sync's run in Organization › Background work. */
+  openSyncRun: (runId: string) => void;
+}
+
+/** Organization › Background work, the screen that lists `studio-tasks` runs (`organization-mfe/mfe.json`). */
+export const BACKGROUND_WORK_ROUTE = '/organization/tasks';
+
+/** `app`: this realm's, whose query cache a written config is read again from. */
+export function useSourceRowActions(
+  projectId: string,
+  workspaceId: string | null,
+  orgId: string,
+  app: FrontXApp
+): SourceRowActions {
+  const bridge = useMfeBridge();
+  const cache = useQueryCache();
+  const { byId, loading, failed, providerName } = useSourceConnections(orgId, projectId);
+  const { detach, detaching } = useSourceDetach(projectId);
+  const { saves: shareSaves, save: saveShareMode } = useShareSaves(projectId, app);
+
+  const syncNow = useCallback(
+    (row: SourceRow, retry: boolean) => {
+      if (retry) {
+        retryRepoSync(projectId, row.fullPath);
+        return;
+      }
+      const source = {
+        connection_id: row.connectionId,
+        full_path: row.fullPath,
+        clone_url: row.cloneUrl,
+      };
+      eventBus.emit('mfe/artifacts/repos-added', {
+        projectId,
+        workspaceId,
+        ...syncPlan([source], byId),
+      });
+    },
+    [projectId, workspaceId, byId]
+  );
+
+  const cancelSync = useCallback(
+    (row: SourceRow) => cancelRepoSync(projectId, row.fullPath),
+    [projectId]
+  );
+
+  const changeShareMode = useCallback(
+    (row: SourceRow, mode: ShareMode) => {
+      if (mode === row.shareMode) return;
+      saveShareMode(row.id, { connection_id: row.connectionId, full_path: row.fullPath }, mode);
+    },
+    [saveShareMode]
+  );
+
+  const changeBranch = useCallback(
+    async (row: SourceRow, branch: string) => {
+      // The config is one value written whole: read fresh, change this
+      // entry's branch, write everything else back as it was.
+      const accounts = apiRegistry.getService(AccountsApiService);
+      const read = projectConfigQuery(accounts, projectId);
+      const config = (await read.fetch({ staleTime: 0 }))?.value ?? {};
+      const sources = withBranch(config.sources ?? [], { connection_id: row.connectionId, full_path: row.fullPath }, branch);
+      await accounts.putTenantMetadata<ProjectConfig>(projectId, PROJECT_CONFIG_TYPE).fetch({ ...config, sources });
+      void cache.invalidate(read);
+    },
+    [projectId, cache]
+  );
+
+  const openSyncRun = useCallback(
+    (runId: string) => openScreen(bridge, BACKGROUND_WORK_ROUTE, syncRunView(runId) ?? undefined),
+    [bridge]
+  );
+
+  const connectionsRead = !loading && !failed;
+  return useMemo(
+    () => ({
+      connectionsRead,
+      providerName,
+      syncNow,
+      cancelSync,
+      changeShareMode,
+      shareSaves,
+      changeBranch,
+      detach,
+      detaching,
+      openSyncRun,
+    }),
+    [
+      connectionsRead,
+      providerName,
+      syncNow,
+      cancelSync,
+      changeShareMode,
+      shareSaves,
+      changeBranch,
+      detach,
+      detaching,
+      openSyncRun,
+    ]
+  );
+}

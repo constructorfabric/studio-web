@@ -268,11 +268,23 @@ export interface Connection {
   scope: string;
 }
 
-/** Connections an organization's kit may be read through: its own, shared ones that reach repositories. */
-export function shelfConnections(all: Connection[], organizationId: string): Connection[] {
-  return all.filter(
-    (c) => c.owner_tenant_id === organizationId && c.scope !== 'personal' && ['github', 'gitlab', 'gitea'].includes(c.provider)
-  );
+/** A provider as studio-connector lists it: whether a repository's files can be read through it. */
+export interface ConnectionProvider {
+  provider: string;
+  reads_files: boolean;
+}
+
+/**
+ * Connections an organization's kit may be read through: its own, shared ones whose provider reads a repository's
+ * files (`fileReaders`, from the provider list).
+ */
+export function shelfConnections(all: Connection[], organizationId: string, fileReaders: ReadonlySet<string>): Connection[] {
+  return all.filter((c) => c.owner_tenant_id === organizationId && c.scope !== 'personal' && fileReaders.has(c.provider));
+}
+
+/** The providers a repository's files can be read through. */
+export function fileReaders(providers: ConnectionProvider[]): Set<string> {
+  return new Set(providers.filter((p) => p.reads_files).map((p) => p.provider));
 }
 
 const org = (organizationId: string) => new URLSearchParams({ organization_id: organizationId }).toString();
@@ -299,6 +311,9 @@ export class ConnectionsApiService extends BaseApiService {
   readonly connections = this.protocol(RestEndpointProtocol).queryWith<{ items: Connection[] }, { organizationId: string }>(
     ({ organizationId }) => `/connections?tenant=${encodeURIComponent(organizationId)}`
   );
+
+  /** The providers this deployment connects to, and what each can do. */
+  readonly providers = this.protocol(RestEndpointProtocol).query<{ items: ConnectionProvider[] }>('/providers');
 }
 
 /** One picture a build took of a micro-frontend screen: the shared shape (mfe-shared `screenPreviews`). */
@@ -309,7 +324,8 @@ const orgParam = (organizationId: string | null) =>
 
 /**
  * What a kit's page reads beside the kit library (#1099): the pictures a build
- * took of a micro-frontend's screens (studio-components-catalog), and the
+ * took of a micro-frontend's screens (the core's previews port, which asks the
+ * kits that keep them), and the
  * organization's Studio domain model, for the tabs its model adds to a level.
  */
 export class KitPageApiService extends BaseApiService {
@@ -320,10 +336,10 @@ export class KitPageApiService extends BaseApiService {
   }
 
   readonly screenPreviews = this.protocol(RestEndpointProtocol).queryWith<
-    { items: ScreenPreview[]; total: number },
+    { items: ScreenPreview[]; total: number; providers: string[]; unread: string[] },
     { component: string; organizationId: string | null }
   >(({ component, organizationId }) =>
-    [`/studio-components-catalog/v1/screen-previews?component=${encodeURIComponent(component)}`, orgParam(organizationId)]
+    [`/studio-user/v1/me/screen-previews?component=${encodeURIComponent(component)}`, orgParam(organizationId)]
       .filter(Boolean)
       .join('&')
   );

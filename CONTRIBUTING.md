@@ -78,7 +78,7 @@ locally for each component you changed:
 |---|---|
 | `studio-backend/` | `scripts/backend-gate.sh` — fmt, clippy and tests in one container with CI's toolchain and features; `scripts/backend-check.sh <gate>` for build or a single gate; only Docker is needed |
 | `studio-frontend/` | `npm ci`, `npm run lint`, then `npm run build` (the suites read its output) and `npm test` — what CI's `test-frontend` runs |
-| `theia/` | `npm test`; for an IDE change, rebuild with `docker compose build session-image` and try it in a session |
+| `kits/ide/theia/` | `npm test`; for an IDE change, rebuild with `docker compose build session-image` and try it in a session |
 | `keycloak/` | the account-takeover tests against the running Compose Keycloak — [`keycloak/README.md`](keycloak/README.md) has the command |
 | `deploy/` | `helm lint deploy/helm/studio-web -f deploy/helm/values-dev.example.yaml`, and the same for `values-test.example.yaml` |
 
@@ -123,8 +123,8 @@ Change a version there, never in a Dockerfile, a values file or `product.gdl`:
 `node scripts/check-platform-release.mjs`, which CI runs, fails when any of them
 disagrees.
 
-**Desktop Studio.** Changes to `theia/electron-app` or the desktop half of
-`theia/studio` follow [`docs/desktop-contributing.md`](docs/desktop-contributing.md);
+**Desktop Studio.** Changes to `kits/ide/theia/electron-app` or the desktop half of
+`kits/ide/theia/studio` follow [`docs/desktop-contributing.md`](docs/desktop-contributing.md);
 the first rule is that the web session must not notice.
 
 ## Open the pull request

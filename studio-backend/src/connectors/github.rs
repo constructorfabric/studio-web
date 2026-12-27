@@ -2069,6 +2069,10 @@ impl ConnectorDriver for GitHubDriver {
         true
     }
 
+    fn reads_files(&self) -> bool {
+        true
+    }
+
     async fn create_issue(
         &self,
         auth: &ConnectionAuth,

@@ -6,7 +6,10 @@
 # The Specs kit's screens (`project-specs`, ADR-0068 §7): Workspace ›
 # Document types, templates, section checklists and rules, carried over from
 # the prototype (ADR-0069 §5); and Project › Specs, the project's
-# specifications, their types and their quality, which came from projects-mfe.
+# specifications, their types and their quality, which came from projects-mfe;
+# and Upload documents in the frame's Sources (its `project.sources.content`
+# slot, with the specs column of the Sources list) and above the Git kit's
+# Artifacts (its `project.files.content` slot).
 gdl_version = "1.5"
 
 mfe(

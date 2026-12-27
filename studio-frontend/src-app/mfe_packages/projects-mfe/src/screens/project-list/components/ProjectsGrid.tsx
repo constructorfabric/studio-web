@@ -6,8 +6,11 @@
  * the portal theme. A click on a row (or Enter on it) asks the shell to open
  * the project.
  *
- * The phase (Project lifecycle) comes with the rollup the list already reads
- * (`/rollups?workspace_id=`, its `phase`): read-only here, moved on the
+ * The phase, the open findings and the pull requests are columns of the
+ * rollup the list already reads (`/rollups?workspace_id=`) that kits fill
+ * (`studio_kit_ports::rollups::RowContributor`, ADR-0079): the list draws
+ * each only while some row carries it, so a switched-off kit's column is not
+ * there, and names no kit. The phase is read-only here, moved on the
  * project's Overview, where its lifecycle's moves are offered.
  *
  * An archived project (the rollup's `archived`) is not listed until the
@@ -60,8 +63,16 @@ export type ProjectRow = Tenant & {
   archived?: boolean;
 };
 
+/**
+ * The ids of the rollup's columns a kit fills (`ROW_COLUMNS`): the phase's
+ * is also its filter's key in the grid's filters.
+ */
+export const PHASE_COLUMN = 'row_phase';
+export const FINDINGS_COLUMN = 'row_findings';
+export const PULLS_COLUMN = 'row_pulls';
+
 /** The phase filter's key in the grid's filters, and its choice for a project with no phase. */
-export const PHASE_FILTER_KEY = 'phase';
+export const PHASE_FILTER_KEY = PHASE_COLUMN;
 export const NO_PHASE = 'none';
 
 /** The archive filter's key, and its one choice: show the archived projects too. */
@@ -89,7 +100,7 @@ export const PROJECT_GRID_OPTIONS = {
   compare: {
     project: (a: ProjectRow, b: ProjectRow) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
     // The lifecycle's order, a project with no phase last.
-    phase: (a: ProjectRow, b: ProjectRow) => phaseRank(a.phase) - phaseRank(b.phase),
+    [PHASE_COLUMN]: (a: ProjectRow, b: ProjectRow) => phaseRank(a.phase) - phaseRank(b.phase),
     updated: (a: ProjectRow, b: ProjectRow) => a.updated_at.localeCompare(b.updated_at),
   },
 };
@@ -254,6 +265,30 @@ export interface ProjectsGridProps {
 
 const NO_ROLLUPS: Record<string, ProjectRollup> = {};
 
+/**
+ * The rollup's columns a kit fills, by column id, each with whether a row
+ * carries it: a column no running kit fills is null on every row.
+ */
+const ROW_COLUMNS: Record<string, (rollup: ProjectRollup) => boolean> = {
+  [PHASE_COLUMN]: (rollup) => rollup.phase != null,
+  [FINDINGS_COLUMN]: (rollup) => rollup.open_findings != null,
+  [PULLS_COLUMN]: (rollup) => rollup.pulls_merged != null || rollup.pulls_open != null,
+};
+
+/**
+ * Which of the rollup's kit columns the list draws: every one while the rollup
+ * is unread (nothing in it yet, or refused), as before it is read; once read,
+ * those some row carries.
+ */
+export function shownRowColumns(rollups: Record<string, ProjectRollup>): Set<string> {
+  const rows = Object.values(rollups);
+  return new Set(
+    Object.entries(ROW_COLUMNS)
+      .filter(([, carried]) => rows.length === 0 || rows.some(carried))
+      .map(([id]) => id)
+  );
+}
+
 /** The workspace in scope's projects, read from `WorkspaceProjectsProvider`. */
 export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS }) => {
   const t = useProjectListText();
@@ -289,19 +324,21 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
     [bridge, projects, workspace]
   );
 
-  const columns = useMemo<DataGridTableColumn<ProjectRow>[]>(
-    () => [
+  const kitColumns = [...shownRowColumns(rollups)].sort().join(',');
+  const columns = useMemo<DataGridTableColumn<ProjectRow>[]>(() => {
+    const shown = new Set(kitColumns.split(','));
+    const all: DataGridTableColumn<ProjectRow>[] = [
       { id: 'project', label: t('col_project'), component: ProjectCell },
-      { id: 'phase', label: t('col_phase'), component: PhaseCell, width: '11%', cellOverflow: 'nowrap' },
+      { id: PHASE_COLUMN, label: t('col_phase'), component: PhaseCell, width: '11%', cellOverflow: 'nowrap' },
       { id: 'status', label: t('col_status'), component: StatusCell, width: '15%' },
-      { id: 'issues', label: t('col_issues'), component: IssuesCell, width: '11%' },
-      { id: 'movement', label: t('col_movement'), component: MovementCell, width: '15%' },
+      { id: FINDINGS_COLUMN, label: t('col_issues'), component: IssuesCell, width: '11%' },
+      { id: PULLS_COLUMN, label: t('col_movement'), component: MovementCell, width: '15%' },
       { id: 'owner', label: t('col_owner'), component: OwnerCell, width: '15%', cellOverflow: 'nowrap' },
       { id: 'updated', label: t('col_updated'), component: UpdatedCell, width: '12%', cellOverflow: 'nowrap' },
       { id: 'actions', label: t('col_actions'), component: ActionsCell, width: '3rem' },
-    ],
-    [t]
-  );
+    ];
+    return all.filter((column) => !(column.id in ROW_COLUMNS) || shown.has(column.id));
+  }, [t, kitColumns]);
 
   // The phases the projects are in, in the lifecycle's order (one it does not list after), then "no
   // phase": the filter offers only those, and is not there while no project has a phase.
@@ -356,7 +393,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
         search={t('search_placeholder')}
         filters={filters}
         empty={ProjectsEmpty}
-        unsortable={['status', 'issues', 'movement', 'owner', 'actions']}
+        unsortable={['status', FINDINGS_COLUMN, PULLS_COLUMN, 'owner', 'actions']}
         defaultOrder={{ id: 'updated', direction: 'desc' }}
         minWidth="62rem"
       >

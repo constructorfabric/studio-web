@@ -8,7 +8,7 @@
 #   gear-demo-deploy --reset-data <gear> deploy on an empty data volume
 #   gear-demo-deploy --stop <gear>       remove the running deploy
 #
-# Shipped in the `rust` target of theia/Dockerfile (cf-studio-theia-rust,
+# Shipped in the `rust` target of kits/ide/theia/Dockerfile (cf-studio-theia-rust,
 # /usr/local/bin/gear-demo-deploy; gear-demo-ship is its cluster twin) for
 # the Glasshouse demo (docs/glasshouse/demo-a.md). It drives the HOST's Docker
 # daemon through /var/run/docker.sock, which only docker-compose.glasshouse.yml

@@ -1,11 +1,15 @@
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-write:p1
 // @cpt-algo:cpt-studiofrontend-algo-project-sources-attach:p2
 import { eventBus, type AppDispatch, type FrontXApp } from '@gears-frontx/react';
-import { refusalFrom, type Refusal } from '@constructor-studio/mfe-shared';
+import {
+  noteSourcesAttached,
+  refusalFrom,
+  withSources,
+  writeProjectSources,
+  type Refusal,
+} from '@constructor-studio/mfe-shared';
 import { MAX_SOURCES } from '../model/projectDraft';
-import { sourceOf, withSources } from '../model/projectSources';
-import { writeProjectSources } from './projectSourcesEffects';
-import { recordAttempt } from '@constructor-studio/mfe-shared/artifacts/sync';
+import { sourceOf } from '../model/projectSources';
 import { connectFailed, connectStarted } from '../slices/sourcesConnectSlice';
 import '../events/sourcesConnectEvents';
 
@@ -21,7 +25,8 @@ export function initSourcesConnectEffects(dispatch: AppDispatch, app: FrontXApp)
     const entries = picks.map(sourceOf);
     // @cpt-end:cpt-studiofrontend-algo-project-sources-attach:p2:inst-1
     // @cpt-begin:cpt-studiofrontend-algo-project-sources-attach:p2:inst-2
-    recordAttempt(projectId);
+    // The sync, wherever it runs, syncs what was added rather than importing the project whole.
+    noteSourcesAttached(projectId);
     // @cpt-end:cpt-studiofrontend-algo-project-sources-attach:p2:inst-2
 
     void (async () => {

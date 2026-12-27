@@ -22,7 +22,7 @@
   background: var(--card);
 }
 
-/* The repositories step, in the wizard and in Connect source: small while a
+/* Connect source's steps: the provider, then the repositories picked (`pick`). Small while a
    provider is being chosen, then one height for every connection, the one the
    tallest empty state (tabs, Try GitHub sample) needs whole, so only a longer list
    scrolls. 40rem is that height with Connect source's title. */
@@ -42,11 +42,11 @@
   overflow-y: auto;
 }
 
-.card[data-step='repositories'] {
+.card[data-step='pick'] {
   height: min(calc(40rem + var(--space-5)), calc(100vh - 4rem - 2px));
 }
 
-.card[data-fit][data-step='repositories'] {
+.card[data-fit][data-step='pick'] {
   height: min(40rem, calc(100vh - 4rem - 2px));
 }
 

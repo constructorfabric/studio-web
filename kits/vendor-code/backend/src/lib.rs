@@ -55,12 +55,32 @@ inventory::submit! {
     }
 }
 
+// The tenant types its gears read, seeded in types-registry by the deployment
+// profiles Studio ships, which name no kit (`kits/<slug>/config/<profile>.yaml`,
+// `types:`), added after the profile's own types when the backend loads it
+// (`studio_kit_ports::composition::KitConfig`).
+inventory::submit! {
+    studio_kit_ports::composition::KitConfig {
+        kit: "vendor-code",
+        profiles: &[
+            ("dev", include_str!("../../config/dev.yaml")),
+            ("docker", include_str!("../../config/docker.yaml")),
+            ("k8s", include_str!("../../config/k8s.yaml")),
+            ("oidc", include_str!("../../config/oidc.yaml")),
+            ("postgres", include_str!("../../config/postgres.yaml")),
+        ],
+    }
+}
+
 mod artifacts;
 mod mcp;
+mod model_guard;
+mod model_rules;
 mod rest;
 mod service;
 #[cfg(test)]
 mod service_tests;
+mod session_origin;
 pub mod share;
 mod share_rest;
 pub mod snapshot;
@@ -100,6 +120,19 @@ impl Gear for VendorCodeGear {
             return Ok(());
         }
         tasks::register(Arc::new(task::SnapshotTask::new(ctx.client_hub())))?;
+        // Every model request from a workspace holding a share's code is
+        // checked against the share's models (#1307), in the assistant
+        // kit's proxy (`studio_kit_ports::model_guard`).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::model_guard::ModelRequestGuard>(Arc::new(
+                model_guard::ShareModelGuard::new(ctx.client_hub()),
+            ));
+        // A session opening a share's copy is told the vendor's revisions,
+        // which the Glasshouse answers filter reads (#1320).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::session::SessionCodeOrigin>(Arc::new(
+                session_origin::ShareSessionOrigin::new(ctx.client_hub()),
+            ));
         Ok(())
     }
 }

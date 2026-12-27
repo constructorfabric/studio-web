@@ -737,7 +737,7 @@ pub struct ManifestStrategyService {
 }
 
 /// The service contracts a strategy may speak: `gears-matcher/v1` is the
-/// gears-matcher's API (`gears-matcher/schemas/service/matcher-service.openapi.yaml`:
+/// gears-matcher's API (`kits/gears-matcher/service/schemas/service/matcher-service.openapi.yaml`:
 /// `GET /v1/info`, `POST /v1/runs`, `GET /v1/runs/{id}`, `GET
 /// /v1/runs/{id}/report`, `POST /v1/runs/{id}/cancel`, a bearer). The
 /// assembly port's (`studio_kit_ports::assembly`), which the assembling kit
@@ -1590,7 +1590,7 @@ pub(crate) fn builtin_manifests_ref() -> &'static [KitManifest] {
 
 /// A kit can declare its own namesake gear without a second copy of
 /// the pair in the core's composition and dependency tests.
-#[cfg(test)]
+#[cfg(any(test, feature = "assembly-tests"))]
 pub(crate) fn namesake_gears() -> impl Iterator<Item = (&'static str, &'static str)> {
     builtin_manifests_ref().iter().flat_map(|kit| {
         kit.gears.iter().filter_map(move |claim| {

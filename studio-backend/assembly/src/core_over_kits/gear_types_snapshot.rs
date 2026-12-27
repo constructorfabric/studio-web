@@ -19,8 +19,7 @@ use cf_studio_backend::assembly_tests::declared::gear_declared_types;
 fn the_generator_reads_what_the_gears_declare() {
     let mut actual = serde_json::to_string_pretty(&gear_declared_types()).unwrap();
     actual.push('\n');
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../src/domain_model/gear-declared-types.json");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("gear-declared-types.json");
     if std::env::var("UPDATE_GOLDEN").is_ok_and(|v| v == "1") {
         std::fs::write(&path, &actual).expect("write gear-declared-types.json");
         return;

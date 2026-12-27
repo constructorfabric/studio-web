@@ -467,6 +467,10 @@ impl ConnectorDriver for GearRepositoryDriver {
         true
     }
 
+    fn reads_files(&self) -> bool {
+        true
+    }
+
     async fn find_open_pull_request(
         &self,
         auth: &ConnectionAuth,

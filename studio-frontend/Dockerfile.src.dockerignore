@@ -1,0 +1,13 @@
+# Replaces the root .dockerignore for this Dockerfile (BuildKit reads
+# <Dockerfile>.dockerignore beside it): the root's lines, plus the ide kit's
+# IDE builds, which COPY kits/ would otherwise carry into this image.
+.git
+**/.git
+**/node_modules
+**/target
+**/dist
+**/coverage
+**/.vite
+*.log
+kits/ide/theia
+kits/ide/vscode

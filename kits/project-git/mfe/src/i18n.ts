@@ -36,3 +36,23 @@ export function useArtifactsSectionTranslations(): UseScreenTranslationsReturn {
 }
 
 export const useArtifactsText = createText(ARTIFACTS_NAMESPACE);
+
+/**
+ * Project › Sources' list and what else this kit draws of the project's
+ * sources (Settings › Repositories, Overview's Repositories), which came from
+ * the project frame (projects-mfe's Sources section). The frame keeps the
+ * words of its header and of its plain list.
+ */
+const SOURCES_SCREENSET = 'sources';
+const SOURCES_SCREEN = 'main';
+export const SOURCES_NAMESPACE = `screen.${SOURCES_SCREENSET}.${SOURCES_SCREEN}`;
+
+const sourcesModules = import.meta.glob('./sources/screens/i18n/*.json') as TranslationModules;
+const loadSourcesTranslations = loadScreenTranslations(sourcesModules, './sources/screens/i18n');
+
+/** Loads the sources' dictionary: in each root that draws them. */
+export function useSourcesSectionTranslations(): UseScreenTranslationsReturn {
+  return useScreenTranslations(SOURCES_SCREENSET, SOURCES_SCREEN, loadSourcesTranslations);
+}
+
+export const useSourcesText = createText(SOURCES_NAMESPACE);

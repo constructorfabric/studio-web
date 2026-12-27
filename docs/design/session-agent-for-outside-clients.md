@@ -98,7 +98,7 @@ Read on `main` at the time of writing.
 
 ### 3.1 Two OpenCodes in the image
 
-`theia/Dockerfile` (the agent runtimes block):
+`kits/ide/theia/Dockerfile` (the agent runtimes block):
 
 - `opencode-ai@1.18.30`, installed with npm, is the `opencode` on `PATH`. Orca's
   Agents panel runs it as a terminal program in a worktree.
@@ -108,12 +108,12 @@ Read on `main` at the time of writing.
   "OpenChamber requires OpenCode 2". `OPENCODE_DISABLE_AUTOUPDATE=1` keeps its
   update button away.
 - OpenChamber itself is its VS Code extension, 2.8.2
-  (`theia/browser-app/package.json`), running in Theia's plugin host.
+  (`kits/ide/theia/browser-app/package.json`), running in Theia's plugin host.
 
 ### 3.2 Who starts the server, and where it listens
 
 OpenChamber starts its own loopback OpenCode server when it is opened
-(`theia/README.md`, "Local browser mode"). Theia starts one plugin host per
+(`kits/ide/theia/README.md`, "Local browser mode"). Theia starts one plugin host per
 frontend connection, so there is one OpenCode server per open IDE window, and
 it lives as long as that window: no browser, no server. Nothing in this
 repository sets an OpenCode password. OpenChamber's current code (2.10.2)
@@ -126,7 +126,7 @@ is not published: the session's Service exposes only the gate's port
 
 ### 3.3 The model credential
 
-`theia/studio/src/node/open-code-relay.ts`: the IDE's backend runs a loopback
+`kits/ide/theia/studio/src/node/open-code-relay.ts`: the IDE's backend runs a loopback
 relay and gives each frontend connection a random 64-hex key. The plugin host
 of that connection gets `STUDIO_OPENCODE_RELAY_KEY` and an
 `OPENCODE_CONFIG_CONTENT` whose provider `studio` points at the relay. The
@@ -146,14 +146,14 @@ locked, so a member cannot turn it off, no terminal, `shellAllow`, `protectedPat
 (`.theia/*`, `.vscode/*`, `*.theia-workspace`, `*.code-workspace`) and the
 agents' instruction files (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`,
 `CLAUDE.local.md`, `.cf-studio/*`, `.prompts/*`)). When it is on, the relay adds
-`boundaryOpenCodeConfig` (`theia/studio/src/common/glasshouse-boundary.ts`) to
+`boundaryOpenCodeConfig` (`kits/ide/theia/studio/src/common/glasshouse-boundary.ts`) to
 the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
 
 - `share: disabled`, `update: disable`;
 - OpenCode 2 `policies` and `permissions`: shell denied except `shellAllow`;
   `webfetch`, `websearch`, `browser`, `external_directory`, MCP and plugins
   denied; `.env` files unreadable; `protectedPaths` not editable;
-- the guard plugin (`theia/studio/opencode/glasshouse-guard/index.js`), which
+- the guard plugin (`kits/ide/theia/studio/opencode/glasshouse-guard/index.js`), which
   re-checks every tool call in code, refuses chained shell commands and
   commands that name a protected path (read as bash reads the words, quotes
   taken off; a file pattern is matched against the protected entries), keeps
@@ -167,8 +167,12 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   the quarantine, and tells the agent. A new protected file or folder, even an
   empty one or one too large to copy, is moved to the quarantine. When a
   restore fails, the guard keeps its copy and refuses every tool call until a
-  retry puts the files back. Where Landlock is usable, the command also runs in the
-  launcher below with an outer lock only: the whole workspace is writable, so
+  retry puts the files back. **Limit:** the guard cannot tell a command's
+  change from the developer's own, so a protected file the developer saves or
+  creates in the editor while a command runs is put back or moved out too.
+  Their version is kept in the quarantine, but only the agent is told; the
+  IDE notice for the developer is a follow-up. Where Landlock is usable, the
+  command also runs in the launcher below with an outer lock only: the whole workspace is writable, so
   builds work, but outside it the command writes only in its scratch folder
   and `/dev`, and the launcher ends what it leaves running (a detached writer
   cannot change a protected file after the check; `/tmp`, where OpenCode and
@@ -176,8 +180,7 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   this mode, so the guard also puts back each repository's `.git/config`,
   `.git/config.worktree`, each linked worktree's
   `.git/worktrees/<name>/config.worktree` and `.git/hooks/`, which decide what
-  git runs later,
-  outside any lock. The agent cannot edit a protected file through a hard link
+  git runs later, outside any lock. The agent cannot edit a protected file through a hard link
   a command made to it;
 - `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has
   Python 3 (the image build checks it), the guard sets OpenCode's `SHELL` to
@@ -227,7 +230,7 @@ server".
 
 ### 3.5 The way into a session
 
-- **The gate** (`theia/docker/entrypoint.sh`, `gate.js`) owns port 3003. The
+- **The gate** (`kits/ide/theia/docker/entrypoint.sh`, `gate.js`) owns port 3003. The
   first navigation carries `?token=<STUDIO_SESSION_TOKEN>`, which it swaps for
   an HttpOnly cookie; every later request and every WebSocket upgrade needs
   the cookie. Control calls (`/internal/theia/v1/*`, `/internal/ide/v2/*`)
@@ -272,17 +275,17 @@ ADR-0082 (proposed, a proof of concept) is the path this design extends:
 - MCP: `ide_agent_ask` (waits up to 25 s, under the gateway's 30) and
   `ide_agent_wait` (`kits/ide/backend/src/mcp.rs`), claimed by the `ide` kit.
 - The control channel: methods `agentAsk` and `agentRun` behind the
-  capability `agent` (`ide-bridge/protocol.json`); the backend passes the
+  capability `agent` (`kits/ide/bridge/protocol.json`); the backend passes the
   caller's token and subject id.
 - Rights: `session.open` to ask, `document.edit` as well for
   `workspace-write`, through studio-user's `OrgAuthority::may_use`; 30 asks an
-  hour per person (`gears.studio-mcp.config.ide_agent_asks_per_hour`).
+  hour per person (`gears.studio-mcp.config.tool_calls_per_hour.ide_agent_ask`).
 - Audit: `ide_agent.asked`, noted, with the sandbox, the thread and the
   prompt's length, never the prompt (`rest.rs`).
 - ADR-0082 rejected "a port on the session" as a second door past the
   membership check and the gateway.
 
-Its gaps for this design: `theia/studio/src/node/agent-runs.ts` drives Codex
+Its gaps for this design: `kits/ide/theia/studio/src/node/agent-runs.ts` drives Codex
 (`@openai/codex-sdk`), not the OpenCode agent the Glasshouse chat runs; the
 result is read by polling, with no stream; there are no approvals (a turn is
 `read-only` or `workspace-write` up front); runs live in the session's memory
@@ -496,6 +499,8 @@ MCP client ──► studio-mcp ──► the same REST, as its person          
   ([§5.4](#54-the-agent-client-protocol)); the host can run them the same way,
   and ADR-0082's Codex SDK path becomes one more driver behind the same
   methods. Which agents a session's IDE offers, it says in its capability.
+  In Studio only: inside Glasshouse the host drives OpenCode alone, and the
+  session image carries no other harness (ADR-0094 D11, 2026-12-23).
 - **The fallback driver** is OpenCode's own server: a per-person
   `opencode serve` on loopback with a password the host makes, spoken to
   through `@opencode/client`, with OpenChamber pointed at it
@@ -532,7 +537,7 @@ status; inputs, outputs and diffs only at `full`), `plan`,
 `cancelled`, `refused`, `max_tokens`, or `failed` with why), `reload`.
 
 Behind the routes, the control channel gains, under a new capability
-`agent_conversations` (`ide-bridge/protocol.json`):
+`agent_conversations` (`kits/ide/bridge/protocol.json`):
 `agentConversations`, `agentMessages`, `agentEvents` (events after a
 sequence number, waiting up to 20 s for the first), `agentPermission`,
 `agentCancel`; `agentAsk` takes `agent` and `conversationId`. The backend
@@ -571,7 +576,10 @@ Three hops, three credentials; none reused across hops.
      26.4+). The chat's calls are not a browser's, so they carry the same proof
      the page's requests do. Until it lands, the agent routes ask the check the
      IDE proxy asks today (`check_device`, the `Construct/<version>` token).
-   - **MCP**: the token the MCP server already holds for its caller.
+   - **MCP and A2A** (an outside agent on the person's computer): the
+     short-lived token of ADR-0094 D4, valid only for the agent routes and the
+     MCP gateway, about 15 minutes, revocable, with no refresh token on the
+     computer. Never the person's full Studio token, and no device proof.
 2. **Studio → session: the session's control token** (ADR-0022, ADR-0080 §4),
    which the backend already holds. Never the person's token as a door key.
 3. **Session → model: the person's credential, per call.** As ADR-0082 and the
@@ -611,7 +619,7 @@ Checked by the backend on every call, in this order:
    off, whether a trusted device is needed, the content level.
 6. **The device** ([§6.3](#63-credentials)).
 7. **Limits**: ADR-0082's per-person rate for MCP asks
-   (`ide_agent_asks_per_hour`), at most `agent_runs_per_session` running turns
+   (`tool_calls_per_hour.ide_agent_ask`), at most `agent_runs_per_session` running turns
    (4 by default; ADR-0082 had 2 for Codex), one running turn per conversation
    (OpenCode's own rule), at most `agent_streams_per_person` open event
    streams (4).
@@ -643,18 +651,26 @@ client class:
 | Level | The client gets |
 |---|---|
 | `full` | What the IDE's chat shows: text, reasoning, tool calls with inputs, outputs and diffs. |
-| `answers` | The agent's text, with spans that match the workspace's files replaced by `[vendor code: file#lines]` (the IDE's `VendorCodeIndex`, already used by the model filter); tool calls as one line (kind, title, status); approvals with the path and no diff. |
+| `answers` | The agent's own words about the vendor's code, never the code (ADR-0094 D6 and D11): no citation and no verbatim at all, not even one line, since many short quotes rebuild a file. Every vendor line in the text, every inline quote of one and every code block holding one is withheld by the answers filter (`kits/ide/theia/studio/src/node/glasshouse-answers.ts`); the company's own code, added after the vendor's import, passes. Tool calls as one line (kind, title, status); approvals with the path and no diff. |
 | `off` | Nothing: the door is shut for that client class. |
 
 Glasshouse's defaults: `full` for Construct Browser on a trusted device (its
 chat is held to the Glasshouse page's restrictions, [§8](#8-changes-in-construct-browser));
-`answers` for MCP and other clients; `off` for any client while the device
-check fails. The level is applied in the host, next to the data, so what is
+`off` for Construct while its device check fails. The device check is
+Construct's only: MCP, A2A and other clients are checked by their short-lived
+token and the person's rights (ADR-0094 D4) and get `answers` at most, a
+ceiling in the host's code that no policy raises. The level is applied in the host, next to the data, so what is
 withheld never leaves the Pod. The guard adds one sentence to the system
-context of a remote conversation: that it is shown outside the session and
-long quotations of the workspace's code are withheld. Replacement is best
-effort — it finds spans that match files, not paraphrases — and the audit
-([§6.7](#67-audit)) is what makes the rest accountable.
+context of a remote conversation: that it is shown outside the session, that
+it answers in its own words, and that it never quotes the vendor's code. The
+filter is the backstop: it finds the vendor's lines, not paraphrases, and the
+audit ([§6.7](#67-audit)) is what makes the rest accountable. Which code is
+the vendor's: the workspace as of the vendor's import, the revisions the
+session is given (`STUDIO_VENDOR_REVISION`: the commits of the snapshots the
+vendor-code kit copied into the repository, from its own record, #1320);
+without them, or with one the clone does not hold, every tracked code file
+counts as the vendor's and the company's code is withheld too, failing
+closed.
 
 **The loopback server.** The server OpenChamber starts for the IDE listens on
 loopback, and so would the fallback driver's, in a Pod where an allowed script
@@ -738,6 +754,18 @@ it claims ADR-0082's.
 | `ide_agent_stop` | stops a run | yes |
 
 MCP clients get the `answers` level unless the organization says otherwise.
+
+In Glasshouse, `ide_agent_ask` and the agent-runs REST route it calls run the
+turn on OpenCode, read-only, under the boundary and its model filter, and the
+answer leaves through the `answers` filter (ADR-0094 D9 and D11, #1319:
+`kits/ide/theia/studio/src/node/opencode-ask.ts`). Codex, or a turn that
+writes, is refused with `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`, and so is a turn
+where OpenCode cannot run in the session. There is no Codex alternative there:
+Codex does not run in Glasshouse at all. Codex's `read-only` limits writes,
+not what reaches the model, and the `answers` filter protects what the client
+receives, not the model's input: neither qualifies on its own. An outside agent's turn also waits for the
+model credential exchange (ADR-0094 D4): its short-lived token never reaches
+the relay.
 The tools keep their own shapes, so a change of driver or of OpenCode changes
 the IDE node's code, not the tools.
 
@@ -745,17 +773,17 @@ the IDE node's code, not the tools.
 
 | Where | Change |
 |---|---|
-| `theia/studio/src/node/agent-runs.ts` and a new agent host beside it | Drivers behind one interface: ACP over stdio (OpenCode 2 first), Codex's SDK as today; one agent process per person with its own data directory; fan-out of updates to clients, a bounded event buffer per conversation for `agentEvents`, first-answer-wins approvals; content levels with `VendorCodeIndex`; idle stop |
-| `theia/studio/src/node/open-code-relay.ts` | A relay key per person for the host's agents (today: per frontend connection), fed the token the backend passes |
-| `theia/studio/src/node/studio-control-api.ts`, `ide-bridge/protocol.json` | The capability `agent_conversations` and its methods; `agentAsk` with `agent` and `conversationId` |
-| `theia/studio/opencode/glasshouse-guard/index.js` | The remote-conversation sentence in the system context |
+| `kits/ide/theia/studio/src/node/agent-runs.ts` and a new agent host beside it | Drivers behind one interface: ACP over stdio (OpenCode 2 first), Codex's SDK as today; one agent process per person with its own data directory; fan-out of updates to clients, a bounded event buffer per conversation for `agentEvents`, first-answer-wins approvals; content levels with `VendorCodeIndex`; idle stop |
+| `kits/ide/theia/studio/src/node/open-code-relay.ts` | A relay key per person for the host's agents (today: per frontend connection), fed the token the backend passes |
+| `kits/ide/theia/studio/src/node/studio-control-api.ts`, `kits/ide/bridge/protocol.json` | The capability `agent_conversations` and its methods; `agentAsk` with `agent` and `conversationId` |
+| `kits/ide/theia/studio/opencode/glasshouse-guard/index.js` | The remote-conversation sentence in the system context |
 | `kits/ide/backend/src/rest.rs`, `mcp.rs`, `config.rs`, `kit.json` | The routes of §6.2, the SSE built from `agentEvents`, the checks of §6.4, the audit actions of §6.7, the tools of §6.8, the limits |
 | `studio-backend/crates/studio-kit-ports` | A presence port the kit holds while a stream is open; the audit channel `client` |
 | `studio-backend/src/studio_session/` | Lends `BrowserPresence` through that port; nothing else |
 | `studio-backend/src/access_config.rs` | The privilege `session.agent` |
 | Policy: Helm `backend.sessions.agentClients`, `deploy/helm/editions/glasshouse.yaml`; per organization within it | `enabled`, `device` (`required`, `checked`, `none`), content level per client class (`construct`, `mcp`, `other`) |
 | `keycloak/realm-studio.json` | The public client `construct-browser` (PKCE, loopback redirect; DPoP when device trust lands) |
-| Docs | `docs/mcp.md` (the tools), `theia/README.md` (the agent host), `docs/glasshouse/construct-browser.md` (the chat), ADR-0082's status line pointing here |
+| Docs | `docs/mcp.md` (the tools), `kits/ide/theia/README.md` (the agent host), `docs/glasshouse/construct-browser.md` (the chat), ADR-0082's status line pointing here |
 
 No change to the gate, the session's Service, the IDE proxy, nginx or the
 session's NetworkPolicy.
@@ -825,17 +853,23 @@ Listed apart, for Construct's own repository.
    and is answered before wave 3.
 2. **The door, server-side.** The agent host with the ACP driver for OpenCode;
    the routes, the stream, the checks, the audit, the policy with Construct's
-   class off; the MCP tools at `answers`. Proven with MCP and `curl`, no client
-   change.
+   class off; the MCP tools at `answers`; the short-lived token for outside
+   agents (ADR-0094 D4: agent routes and the MCP gateway only, about 15
+   minutes, revocable, no refresh token); `ide_agent_ask` and the agent-runs
+   route refused under the boundary until the turn runs under it and its
+   model filter. Proven with MCP and `curl`, no client change.
 3. **Construct's chat.** The harness of [§8](#8-changes-in-construct-browser),
    the `construct-browser` client, content level `full` behind the check of
    today.
 4. **Device trust.** The proof on the agent routes once the companion decision
-   lands; Glasshouse's policy switches to `device: required`.
+   lands, for Construct Browser; Glasshouse's policy switches to
+   `device: required` for Construct's class. MCP and A2A clients are not part
+   of it (ADR-0094 D4).
 5. **The model credential exchanged** for one only `studio-llm-proxy`
    accepts; presence and limits tuned from what waves 2 and 3 measured.
 6. **More agents and clients.** Codex and Claude Code through their ACP
-   adapters behind the same methods; a local ACP adapter
+   adapters behind the same methods, in Studio only (never inside Glasshouse,
+   ADR-0094 D11); a local ACP adapter
    (`studio agent acp <project>`) for editors; others on request.
 
 ### 10.2 Spikes
@@ -869,14 +903,16 @@ Listed apart, for Construct's own repository.
    without activity (30 min proposed)?
 5. **Does a turn go on after its client leaves** (proposed: yes, until its
    credential lapses or 60 min)?
-6. **MCP in Glasshouse:** on with `answers`, or off until device trust covers
-   MCP clients too?
-7. **The new privilege `session.agent`:** worth having, or is `session.open`
-   enough?
+6. ~~**MCP in Glasshouse:** on with `answers`, or off until device trust covers
+   MCP clients too?~~ Decided 2026-12-23: on, `answers` at most, short-lived
+   token and the person's rights; the device check is Construct's only.
+7. ~~**The new privilege `session.agent`:** worth having, or is `session.open`
+   enough?~~ Decided 2026-12-23: added.
 8. **Where Construct runs the turn** (main process proposed, [§8](#8-changes-in-construct-browser)
    item 3): Construct's owner decides.
 9. **ADR-0082's Codex path:** fold it into the host as one more driver (proposed),
-   or retire it once OpenCode serves the outside callers?
+   or retire it once OpenCode serves the outside callers? For Glasshouse
+   decided 2026-12-23: not there (ADR-0094 D11); open for Studio.
 
 ## 12. Traceability
 
@@ -892,13 +928,13 @@ Listed apart, for Construct's own repository.
   [ADR-0093](../adr/0093-the-ide-is-a-micro-frontend-in-the-portals-document-not-a-frame.md);
   the device check today: [Construct Browser](../glasshouse/construct-browser.md);
   the plan: [Glasshouse plan](../glasshouse-plan.md).
-- **Code read**: `theia/Dockerfile`, `theia/browser-app/package.json`,
-  `theia/docker/entrypoint.sh`, `theia/studio/src/node/open-code-relay.ts`,
-  `theia/studio/src/node/agent-runs.ts`,
-  `theia/studio/src/common/glasshouse-boundary.ts`,
-  `theia/studio/opencode/glasshouse-guard/index.js`,
-  `theia/studio/opencode/glasshouse-guard/landlock.py`,
-  `theia/studio/opencode/glasshouse-guard/shell/bash`,
+- **Code read**: `kits/ide/theia/Dockerfile`, `kits/ide/theia/browser-app/package.json`,
+  `kits/ide/theia/docker/entrypoint.sh`, `kits/ide/theia/studio/src/node/open-code-relay.ts`,
+  `kits/ide/theia/studio/src/node/agent-runs.ts`,
+  `kits/ide/theia/studio/src/common/glasshouse-boundary.ts`,
+  `kits/ide/theia/studio/opencode/glasshouse-guard/index.js`,
+  `kits/ide/theia/studio/opencode/glasshouse-guard/landlock.py`,
+  `kits/ide/theia/studio/opencode/glasshouse-guard/shell/bash`,
   `deploy/helm/editions/glasshouse.yaml`,
   `deploy/helm/studio-web/templates/backend/sessions-netpol.yaml`,
   `studio-backend/src/studio_session/` (`proxy.rs`, `rest.rs`, `service.rs`,

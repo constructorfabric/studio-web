@@ -14,8 +14,7 @@ fn runtime(id: &str) -> &'static IdeRuntime {
 }
 
 fn protocol() -> serde_json::Value {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ide-bridge/protocol.json");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bridge/protocol.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(
             "{} is the bridge's one source of names: {e}",

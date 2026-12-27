@@ -452,6 +452,14 @@ pub trait GitHostDriver: ProviderDriver {
     fn supports_pull_requests(&self) -> bool {
         false
     }
+
+    /// Whether [`Self::read_file`] and [`Self::read_file_bytes`] do
+    /// anything but refuse: a repository's files can be read through it (a
+    /// kit's shelf, a passport). Asked before offering the host for such a
+    /// read.
+    fn reads_files(&self) -> bool {
+        false
+    }
     async fn open_pull_request(
         &self,
         auth: &ConnectionAuth,

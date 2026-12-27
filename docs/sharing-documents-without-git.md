@@ -47,7 +47,7 @@ others*, and are left for those colleagues to share unless ticked. It asks for o
 [rendered comparison](rendered-markdown-diff.md) against the last shared
 version. Unsaved edits are saved first.
 
-What a share does (`theia/studio/src/node/document-share-service.ts`, through
+What a share does (`kits/ide/theia/studio/src/node/document-share-service.ts`, through
 the same git runner as the desktop's Sync and Push, so credentials are what
 they already are):
 
@@ -198,7 +198,7 @@ arrive after the layout is built, and the newest one used to take the
 selection, so opening a document met a sign-in page for a tool nobody asked
 for.
 
-`AssistantRevealGuard` (`theia/studio/src/browser/assistant-reveal-guard.ts`)
+`AssistantRevealGuard` (`kits/ide/theia/studio/src/browser/assistant-reveal-guard.ts`)
 undoes a reveal nobody asked for. If the flank showed a tab before, that tab
 comes back; if it showed none, the flank folds. Asking for an assistant means a
 click in the right flank, or a command that opens an assistant (*Claude Code:

@@ -19,7 +19,11 @@ Its entries, one realm each:
 - `artifacts` (`./artifacts`): Project › Artifacts, carried out of the
   project frame (projects-mfe). Its extension keeps its id
   (`…constructor_studio.projects.sections.artifacts.v1`), its route
-  `/projects/artifacts`, its order and its section `artifacts`.
+  `/projects/artifacts`, its order and its section `artifacts`;
+- `sources_list`, `settings_repositories`, `overview_repositories`,
+  `sources_watch`: the project frame's sources, carried out of projects-mfe
+  (core-names-no-kit wave 8), each a contribution to an anchor the frame
+  draws (see "The project's sources" below).
 
 ## Project › Activity
 
@@ -41,31 +45,30 @@ share `src/init.ts`, an app with no slices.
 What the project's repositories hold, as the artifact graph has it
 (studio-artifact-ingest), with the project's own uploaded documents first;
 the import's progress and the repositories that did not come through; Sync
-repositories; Upload documents. A link straight to `/projects/artifacts`
+repositories. A link straight to `/projects/artifacts`
 mounts this entry alone, without the project frame, so everything the tab
 needs is in this realm.
 
 - `src/ArtifactsRoot.tsx` — the root: it sets the realm's scope
   (`src/scope.ts`, mfe-shared's `createProjectScope()`) from the host's
-  project and organization, says how an upload went (the project-specs
-  kit's `useUploadToasts`, a class B import of
-  `studio-frontend/src-app/app/kitImports.allowlist.txt`), loads the sync engine's words (`useSyncTranslations`),
-  reads the project's name, and draws the tab in `ProjectPage` with its
-  header action (`ArtifactsActions`, Upload documents).
+  project and organization, loads the sync engine's words (`useSyncTranslations`),
+  reads the project, and draws the tab in `ProjectPage`.
 - `src/artifactsInit.ts` — the entry's own app: its API services, and
-  mfe-shared's `artifactSyncSlice` and the project-specs kit's
-  `documentUploadSlice` with their
-  effects on the scope. With the organization in the scope, opening a
+  project-git-shared's `artifactSyncSlice` with its effects on the scope. With the organization in the scope, opening a
   project lists its syncs in flight under that organization too, so a
   platform administrator's syncs in another organization are found and
   followed, whichever realm asked for them.
 - `src/screens/artifacts/` — the section on the grid, its columns and row
   menu, the line of a repository that did not come through
   (`repoImportText`, with the reason in the sync engine's words), and
-  `useArtifacts` (the counts, the repositories, the project's own documents;
-  the grid reads its pages through `readArtifactsPage`). `SectionStates`
-  and `PlaceholderSection` are copies of the frame's.
-- `src/model/artifact.ts` — the rows: a graph node or a Studio document,
+  `useArtifacts` (the counts, the repositories, and the project's own
+  documents where a kit shares them, mfe-shared `useSharedProjectDocuments`;
+  the grid reads its pages through `readArtifactsPage`). Above the list the
+  section draws the `project.files.content` anchor, which the Specs kit
+  fills with its Upload documents and its share of the documents; this kit
+  imports nothing of it. `SectionStates` and `PlaceholderSection` are copies
+  of the frame's.
+- `src/model/artifact.ts` — the rows: a graph node or a shared document,
   where it came from, whether it opens in the editor.
 - A row opens through the shell (`context.artifact.open`), a toast through
   `shell.notification.show`.
@@ -76,4 +79,28 @@ needs is in this realm.
 - Dictionary: `screen.artifacts.main` (`src/screens/artifacts/i18n`,
   English, Russian and Arabic), with the frame's words its root needs
   (`section_artifacts`, `error_title`, `error_hint`). Why a sync did not come
-  through is the sync engine's own dictionary, in mfe-shared.
+  through is the sync engine's own dictionary, in project-git-shared.
+
+## The project's sources
+
+The project frame keeps the project's sources (its config) and Connect
+source; what is known of each and syncing them is this kit's, in
+`src/sources/`, one app for the four entries (`sourcesInit.ts`: the API
+services and the repository sync on `sourcesScope`), each root set up by
+`SourcesContribution`:
+
+- `SourcesListRoot` → `project.sources.list`: the Sources table
+  (`screens/SourcesTable`, `sourceColumns`, `SourceRowMenu`, the footer),
+  read by `hooks/useSourcesLoad`. Other kits' columns and rows come from
+  mfe-shared's `useSourceFacts` (the Specs kit's specs and uploaded files);
+  this kit names none of them. "Changes" writes the config through mfe-shared
+  `writeProjectSources` (`hooks/useShareSaves`).
+- `RepositoriesRoot` → `project.settings.repositories`: Settings ›
+  Repositories' list, each with its last sync and the row menu.
+- `OverviewRepositoriesRoot` → `project.overview.repositories`: Overview's
+  Repositories, with each source's last sync.
+- `SourcesWatchRoot` → `project.frame`: the first import, and the sync of a
+  source the sync has not seen (`hooks/useSourcesSync`); it opens the tab
+  claiming `first-import` only from Overview.
+- Dictionary: `screen.sources.main` (`src/sources/screens/i18n`, English,
+  Russian and Arabic).

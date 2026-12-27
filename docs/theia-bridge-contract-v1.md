@@ -5,7 +5,7 @@ studio-backend (`studio-theia` gear, `TheiaControlClientV1`) and the Theia node
 backend (`StudioRuntimeEndpoint`). GTS type: `gts.cf.studio.theia.control.v1~`.
 
 Source of truth for every request/response shape is the existing TypeScript in
-`theia/studio/src/common/{studio-protocol,workspace-protocol}.ts`. v1 does **not**
+`kits/ide/theia/studio/src/common/{studio-protocol,workspace-protocol}.ts`. v1 does **not**
 invent new payload shapes for anything that already exists there — it re-exposes
 a subset over a server-to-server transport. New editor commands (§4) are the only
 genuinely new shapes, and they are added to `studio-protocol.ts` first.
@@ -14,7 +14,7 @@ genuinely new shapes, and they are added to `studio-protocol.ts` first.
 `POST /internal/ide/v2/{method}` with `X-CFS-Ide-Token` (env
 `STUDIO_IDE_CONTROL_TOKEN`); events on that header are republished as
 `ide.<kind>`; frame messages are `ide.*`. The names live in one file,
-`ide-bridge/protocol.json`, which every side tests against. Theia answers v1
+`kits/ide/bridge/protocol.json`, which every side tests against. Theia answers v1
 and v2 for one release; the backend keeps dialling Theia on v1.
 
 ## 1. Transport & envelope
@@ -172,7 +172,7 @@ Everything else in §2/§4 is additive on top of this slice.
 A second, unrelated transport to §1–§5: the **portal page** talking to the
 **IDE page** it embeds as an iframe (a "Space"). No backend hop, no S2S token —
 `window.postMessage` between two browser windows, origin-checked on both ends
-(`theia/studio/src/browser/portal-bridge-contribution.ts` in the IDE; the
+(`kits/ide/theia/studio/src/browser/portal-bridge-contribution.ts` in the IDE; the
 portal's IDE kit, `kits/ide/shell/src/frameBridge.ts`).
 Present because some things are properties of the *running UI*, not of the
 workspace: the theme, the editor that is open, the dirty count.
@@ -243,7 +243,7 @@ port.
 [ADR-0093](adr/0093-the-ide-is-a-micro-frontend-in-the-portals-document-not-a-frame.md)
 would mount the session's IDE in the portal's document instead of a frame. It
 would do so behind a switch. On that host the messages are the protocol's v2
-names (`ide.*`, `frame.v2` in `ide-bridge/protocol.json`; ADR-0080 §4), not
+names (`ide.*`, `frame.v2` in `kits/ide/bridge/protocol.json`; ADR-0080 §4), not
 the v1 `studio.*` names in the tables below, and they become calls (portal →
 IDE) and events (IDE → portal) on the mounted IDE's handle;
 `studio.openComponent` is `ide.openArtifact` there. The frame, and this

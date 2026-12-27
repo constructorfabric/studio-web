@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Result, anyhow, ensure};
 use async_trait::async_trait;
@@ -66,7 +66,18 @@ pub trait Cloud: Send + Sync {
     async fn list(&self) -> Result<Vec<Machine>>;
     async fn state(&self, handle: &str) -> Result<Option<LaunchStage>>;
     async fn delete(&self, handle: &str) -> Result<()>;
+    /// Whether the runtime's own rules confine a session's egress to the
+    /// installation's allow-list ([`crate::egress`]). A runtime that cannot
+    /// tell says `false`.
+    async fn egress_closed(&self) -> Result<bool> {
+        Ok(false)
+    }
 }
+
+/// How long a runtime's answer on closed egress is kept before it is read
+/// again. Only an answer is kept: a read that fails says `false` and is
+/// retried at the next launch.
+const EGRESS_TTL: Duration = Duration::from_secs(60);
 
 pub fn user_data(
     spec: &LaunchSpec,
@@ -106,6 +117,9 @@ pub fn user_data(
     }
     file("port", spec.runtime.container_port.to_string());
     file("backend-ip", settings.backend_ip.to_string());
+    if let Some(allow) = &settings.egress_allow {
+        file("egress", crate::egress::guest_lines(allow));
+    }
     file("workspace-serial", serial.into());
     if new {
         file("new-volume", "1".into());
@@ -136,6 +150,7 @@ struct Driver {
     vault: Arc<dyn DriverStorage>,
     settings: Settings,
     probe: Client,
+    egress: tokio::sync::Mutex<Option<(Instant, bool)>>,
 }
 
 struct Factory;
@@ -173,6 +188,7 @@ impl DriverFactory for Factory {
             vault,
             settings,
             probe: client().timeout(Duration::from_secs(2)).build()?,
+            egress: Default::default(),
         });
         pool::start(&driver, runtime);
         Ok(Some((name, driver)))
@@ -201,6 +217,27 @@ impl SessionDriver for Driver {
     }
     async fn image_present(&self) -> bool {
         self.cloud.available().await.unwrap_or(false)
+    }
+    /// The runtime's rules, read at most once a minute: the session security
+    /// group on OpenStack, the namespace's policy on KubeVirt. A read that
+    /// fails is `false`, so the launch is refused rather than let out.
+    async fn egress_closed(&self) -> bool {
+        let mut kept = self.egress.lock().await;
+        if let Some((at, closed)) = *kept
+            && at.elapsed() < EGRESS_TTL
+        {
+            return closed;
+        }
+        match self.cloud.egress_closed().await {
+            Ok(closed) => {
+                *kept = Some((Instant::now(), closed));
+                closed
+            }
+            Err(_) => {
+                *kept = None;
+                false
+            }
+        }
     }
     async fn refresh_image(&self) -> Result<()> {
         Ok(())
@@ -342,5 +379,160 @@ impl SessionDriver for Driver {
             .err()?
             .downcast_ref::<NoCapacity>()
             .map(|_| "No room for a session of this size".into())
+    }
+}
+
+#[cfg(test)]
+mod egress_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A runtime whose answer on closed egress the test sets: an answer, or a
+    /// read that fails. It counts the reads.
+    struct Runtime {
+        answer: std::sync::Mutex<Result<bool, ()>>,
+        reads: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl Cloud for Runtime {
+        async fn available(&self) -> Result<bool> {
+            Ok(true)
+        }
+        async fn create(&self, _: &LaunchSpec, _: &Size, _: Uuid) -> Result<Machine> {
+            anyhow::bail!("not used")
+        }
+        async fn attach(&self, _: &Machine, _: &LaunchSpec) -> Result<(String, bool)> {
+            anyhow::bail!("not used")
+        }
+        async fn list(&self) -> Result<Vec<Machine>> {
+            Ok(vec![])
+        }
+        async fn state(&self, _: &str) -> Result<Option<LaunchStage>> {
+            Ok(None)
+        }
+        async fn delete(&self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn egress_closed(&self) -> Result<bool> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            (*self.answer.lock().unwrap()).map_err(|()| anyhow!("provider unavailable"))
+        }
+    }
+
+    struct NoStorage;
+    #[async_trait]
+    impl DriverStorage for NoStorage {
+        async fn settings(&self) -> Result<Option<Value>> {
+            Ok(None)
+        }
+        async fn launch(&self, _: Uuid) -> Result<Option<Vec<u8>>> {
+            Ok(None)
+        }
+        async fn create(&self, _: Uuid, _: Vec<u8>) -> Result<()> {
+            Ok(())
+        }
+        async fn remove(&self, _: Uuid) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn driver(answer: Result<bool, ()>) -> (Driver, Arc<Runtime>) {
+        let runtime = Arc::new(Runtime {
+            answer: std::sync::Mutex::new(answer),
+            reads: AtomicUsize::new(0),
+        });
+        struct Shared(Arc<Runtime>);
+        #[async_trait]
+        impl Cloud for Shared {
+            async fn available(&self) -> Result<bool> {
+                self.0.available().await
+            }
+            async fn create(&self, s: &LaunchSpec, z: &Size, l: Uuid) -> Result<Machine> {
+                self.0.create(s, z, l).await
+            }
+            async fn attach(&self, m: &Machine, s: &LaunchSpec) -> Result<(String, bool)> {
+                self.0.attach(m, s).await
+            }
+            async fn list(&self) -> Result<Vec<Machine>> {
+                self.0.list().await
+            }
+            async fn state(&self, h: &str) -> Result<Option<LaunchStage>> {
+                self.0.state(h).await
+            }
+            async fn delete(&self, h: &str) -> Result<()> {
+                self.0.delete(h).await
+            }
+            async fn egress_closed(&self) -> Result<bool> {
+                self.0.egress_closed().await
+            }
+        }
+        let d = Driver {
+            pool: pool::Pool::default(),
+            cloud: Box::new(Shared(runtime.clone())),
+            vault: Arc::new(NoStorage),
+            settings: crate::fake::settings(),
+            probe: client().build().unwrap(),
+            egress: Default::default(),
+        };
+        (d, runtime)
+    }
+
+    #[tokio::test]
+    async fn a_failed_read_is_open_and_read_again() {
+        let (d, runtime) = driver(Err(()));
+        assert!(!d.egress_closed().await);
+        assert!(!d.egress_closed().await);
+        assert_eq!(runtime.reads.load(Ordering::SeqCst), 2);
+        *runtime.answer.lock().unwrap() = Ok(true);
+        assert!(d.egress_closed().await);
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_kept_for_a_minute() {
+        let (d, runtime) = driver(Ok(true));
+        assert!(d.egress_closed().await);
+        *runtime.answer.lock().unwrap() = Ok(false);
+        assert!(d.egress_closed().await);
+        assert_eq!(runtime.reads.load(Ordering::SeqCst), 1);
+        *d.egress.lock().await = Some((Instant::now() - EGRESS_TTL, true));
+        assert!(!d.egress_closed().await);
+    }
+
+    #[test]
+    fn the_guest_gets_the_list_only_where_egress_is_closed() {
+        let mut settings = crate::fake::settings();
+        let spec = crate::fake::launch();
+        let files = |settings: &Settings| -> Vec<Value> {
+            let data = user_data(&spec, settings, "workspace", false).unwrap();
+            let doc: Value =
+                serde_json::from_str(data.trim_start_matches("#cloud-config\n")).unwrap();
+            doc["write_files"].as_array().unwrap().clone()
+        };
+        assert!(
+            files(&settings)
+                .iter()
+                .all(|f| f["path"] != "/run/studio/egress")
+        );
+        settings.egress_allow = Some(
+            serde_json::from_value(json!([{"cidr":"192.0.2.0/24","ports":[443,8443]}])).unwrap(),
+        );
+        let egress = files(&settings)
+            .into_iter()
+            .find(|f| f["path"] == "/run/studio/egress")
+            .unwrap();
+        assert_eq!(
+            STANDARD
+                .decode(egress["content"].as_str().unwrap())
+                .unwrap(),
+            b"tcp 192.0.2.0/24 443,8443\n"
+        );
+        // An empty list still closes the guest: only the backend is reached.
+        settings.egress_allow = Some(vec![]);
+        assert!(
+            files(&settings)
+                .iter()
+                .any(|f| f["path"] == "/run/studio/egress")
+        );
     }
 }

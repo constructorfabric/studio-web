@@ -15,12 +15,28 @@ use uuid::Uuid;
 type Requests = Arc<Mutex<Vec<(Method, String, Value)>>>;
 
 pub async fn server() -> (String, Requests) {
+    let (local, seen, _) = server_with_versions().await;
+    (local, seen)
+}
+
+/// The compute microversion each request asked for (`OpenStack-API-Version`),
+/// by method and path.
+pub type Versions = Arc<Mutex<Vec<(Method, String, String)>>>;
+
+/// [`server`], also keeping the compute microversion each request named.
+pub async fn server_with_versions() -> (String, Requests, Versions) {
     let seen = Requests::default();
     let log = seen.clone();
-    let router = Router::new().fallback(move |method: Method, uri: Uri, bytes: Bytes| {
+    let versions = Versions::default();
+    let asked = versions.clone();
+    let router = Router::new().fallback(move |method: Method, uri: Uri, headers: axum::http::HeaderMap, bytes: Bytes| {
         let log = log.clone();
+        let asked = asked.clone();
         async move {
             let path = uri.path();
+            if let Some(version) = headers.get("OpenStack-API-Version").and_then(|v| v.to_str().ok()) {
+                asked.lock().unwrap().push((method.clone(), path.to_owned(), version.to_owned()));
+            }
             log.lock().unwrap().push((
                 method.clone(),
                 path.to_owned(),
@@ -46,7 +62,7 @@ pub async fn server() -> (String, Requests) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    (format!("http://{addr}"), seen)
+    (format!("http://{addr}"), seen, versions)
 }
 
 pub fn settings() -> Settings {

@@ -1,58 +1,38 @@
 /**
- * Settings › Repositories: the repositories the project is made of, each
- * with its last sync, and the Sources tab's own ways to add one (Connect
- * source) and to sync or disconnect one (its row menu). Read the way the
- * Sources tab reads them (`useSourcesLoad`), so both say the same; an agent
- * reads and sets the same list with `project_sources` and
- * `project_sources_set`, and detaches one with `project_source_detach`.
+ * Settings › Repositories: the repositories the project is made of, and the
+ * frame's ways to open Sources and to add one (Connect source). What is known
+ * of each and syncing it is a kit's: the card draws an anchor for its list
+ * (`project.settings.repositories`) and names no kit. Where no kit fills it,
+ * and in an archived project, which is read only, the card lists the
+ * config's sources plainly. An agent reads and sets the same list with
+ * `project_sources` and `project_sources_set`.
  */
 
 import React from 'react';
 import { Plug } from 'lucide-react';
 import { useMfeBridge } from '@gears-frontx/react';
 import { Button, Card, CardContent } from '@gears-frontx/ui-kit';
-import { openScreen, useEverLoaded, useOrganization, useWorkspace } from '@constructor-studio/mfe-shared';
-import { useThemedRoot } from '@constructor-studio/mfe-shared/grid';
+import { KitContentSlot, openScreen, useEverLoaded, useProjectConfig } from '@constructor-studio/mfe-shared';
 import { useSettingsSectionTranslations, useSourcesSectionTranslations, useSourcesText } from '../../../../i18n';
 import { openSourcesConnect } from '../../../../actions/sourcesConnectActions';
-import { ReadFailed, SectionSkeleton } from '../../../../components/SectionStates';
-import type { SourceRow } from '../../../../model/sourceRows';
-import { useSourcesLoad } from '../../../../shared/useSourcesLoad';
-import { useSourceRowActions } from '../../../../shared/useSourceRowActions';
+import { SectionSkeleton } from '../../../../components/SectionStates';
 import { SOURCES_ROUTE } from '../overview/OverviewSidebar';
-import { LastSyncCell } from '../sources/sourceColumns';
-import { SourceRowMenu } from '../sources/SourceRowMenu';
 import styles from './SettingsSection.module.css';
 
-const RepositoryList: React.FC<{ projectId: string; orgId: string; workspaceId: string | null; readOnly: boolean }> = ({
-  projectId,
-  orgId,
-  workspaceId,
-  readOnly,
-}) => {
+/** The config's sources, each its path and branch. */
+const PlainRepositoryList: React.FC<{ projectId: string }> = ({ projectId }) => {
   const { t } = useSettingsSectionTranslations();
-  const sourcesText = useSourcesText();
-  const sources = useSourcesLoad(projectId, workspaceId, sourcesText('uploads_name'), orgId);
-  const actions = useSourceRowActions(projectId, workspaceId, orgId);
-  const [container, findThemedRoot] = useThemedRoot();
-
-  if (!sources.ready) return <SectionSkeleton />;
-  if (sources.failed) {
-    return <ReadFailed message={sourcesText('read_failed')} retryLabel={sourcesText('retry')} onRetry={sources.retry} />;
-  }
-  const repositories = sources.rows.filter((row): row is SourceRow => row.kind === 'repository');
-  if (repositories.length === 0) return <p className={styles.note}>{t('repositories_none')}</p>;
+  const config = useProjectConfig(projectId);
+  if (config.loading) return <SectionSkeleton />;
+  const sources = config.config?.sources ?? [];
+  if (sources.length === 0) return <p className={styles.note}>{t('repositories_none')}</p>;
   return (
-    <ul ref={findThemedRoot} className={styles.list} data-settings-repositories>
-      {repositories.map((row) => (
-        <li key={row.id} className={styles.row} data-settings-repository={row.fullPath}>
+    <ul className={styles.list} data-settings-repositories>
+      {sources.map((source) => (
+        <li key={`${source.connection_id}/${source.full_path}`} className={styles.row} data-settings-repository={source.full_path}>
           <span className={styles.rowMain}>
-            <span className={styles.rowName}>{row.fullPath}</span>
-            {row.branch && <span className={styles.note}>{t('repositories_branch', { branch: row.branch })}</span>}
-          </span>
-          <span className={styles.rowEnd}>
-            <LastSyncCell row={row} actions={actions} container={container} />
-            {!readOnly && <SourceRowMenu row={row} actions={actions} container={container} />}
+            <span className={styles.rowName}>{source.full_path}</span>
+            {source.branch && <span className={styles.note}>{t('repositories_branch', { branch: source.branch })}</span>}
           </span>
         </li>
       ))}
@@ -60,7 +40,7 @@ const RepositoryList: React.FC<{ projectId: string; orgId: string; workspaceId: 
   );
 };
 
-RepositoryList.displayName = 'RepositoryList';
+PlainRepositoryList.displayName = 'PlainRepositoryList';
 
 export const RepositoriesSettings: React.FC<{ projectId: string; readOnly?: boolean }> = ({ projectId, readOnly = false }) => {
   const { t } = useSettingsSectionTranslations();
@@ -68,8 +48,6 @@ export const RepositoriesSettings: React.FC<{ projectId: string; readOnly?: bool
   const everLoaded = useEverLoaded(isLoaded);
   const sourcesText = useSourcesText();
   const bridge = useMfeBridge();
-  const { org, loading: orgLoading } = useOrganization();
-  const { workspace, loading: workspaceLoading } = useWorkspace();
 
   return (
     <Card data-settings-repositories-card>
@@ -87,12 +65,10 @@ export const RepositoriesSettings: React.FC<{ projectId: string; readOnly?: bool
             )}
           </div>
         </div>
-        {!everLoaded || orgLoading || workspaceLoading ? (
-          <SectionSkeleton />
-        ) : !org ? (
-          <p className={styles.note}>{sourcesText('no_org')}</p>
+        {readOnly ? (
+          <PlainRepositoryList projectId={projectId} />
         ) : (
-          <RepositoryList projectId={projectId} orgId={org.id} workspaceId={workspace?.id ?? null} readOnly={readOnly} />
+          <KitContentSlot name="project.settings.repositories" empty={<PlainRepositoryList projectId={projectId} />} />
         )}
       </CardContent>
     </Card>

@@ -1,9 +1,10 @@
 /**
  * Project › Settings: one card per setting, each reading and changing it
  * through the route its studio-mcp tool calls (General: `project_settings`;
- * Repositories: `project_sources`; CI and build: `organization_ci`,
- * `build_setup`; Kits: `kits_installed`; the danger zone:
- * `project_archive_set` and deleting the project).
+ * Repositories: `project_sources`; CI and build: `organization_ci`, and
+ * below it what a kit contributes (`project.settings.build`); Kits:
+ * `kits_installed`; the danger zone: `project_archive_set` and deleting the
+ * project).
  *
  * An archived project is read only: every card shows what it holds and
  * offers no change, the server refusing one anyway (`PROJECT_ARCHIVED`),
@@ -45,7 +46,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({ projectId, pro
       )}
       <GeneralSettings key={projectId} projectId={projectId} onRenamed={onRenamed} readOnly={archived} />
       <RepositoriesSettings projectId={projectId} readOnly={archived} />
-      <CiSettings projectId={projectId} readOnly={archived} />
+      <CiSettings readOnly={archived} />
       <KitsSettings projectId={projectId} readOnly={archived} />
       <DangerZone key={`danger-${projectId}`} name={projectName} remove={remove} onDeleted={onDeleted}>
         {settings && <ArchiveRow archived={archived} setArchived={setArchived} />}

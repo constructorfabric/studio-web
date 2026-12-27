@@ -8,6 +8,12 @@ const slots = {
   'project.overview.lead': SHELL_SLOTS.projectOverviewLead,
   'project.overview.content': SHELL_SLOTS.projectOverviewContent,
   'project.overview.side': SHELL_SLOTS.projectOverviewSide,
+  'project.overview.repositories': SHELL_SLOTS.projectOverviewRepositories,
+  'project.sources.content': SHELL_SLOTS.projectSourcesContent,
+  'project.sources.list': SHELL_SLOTS.projectSourcesList,
+  'project.settings.repositories': SHELL_SLOTS.projectSettingsRepositories,
+  'project.frame': SHELL_SLOTS.projectFrame,
+  'project.files.content': SHELL_SLOTS.projectFilesContent,
   'organization.overview.content': SHELL_SLOTS.organizationOverviewContent,
   'organization.inbox.content': SHELL_SLOTS.organizationInboxContent,
   'organization.workspaces.content': SHELL_SLOTS.organizationWorkspacesContent,
@@ -16,6 +22,7 @@ const slots = {
   'admin.objects.content': SHELL_SLOTS.adminObjectsContent,
   'admin.connections.content': SHELL_SLOTS.adminConnectionsContent,
   'admin.git-spaces.content': SHELL_SLOTS.adminGitSpacesContent,
+  'project.settings.build': SHELL_SLOTS.projectSettingsBuild,
 } satisfies Record<KitContentSlotName, (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS]>;
 
 export function MfeContentSlots({ screens }: { screens: RefObject<HTMLDivElement | null> }) {

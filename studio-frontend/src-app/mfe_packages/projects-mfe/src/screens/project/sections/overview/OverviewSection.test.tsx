@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ShellTab } from '@constructor-studio/mfe-shared';
+import { KIT_CONTENT_SHOWN_EVENT, type ShellTab } from '@constructor-studio/mfe-shared';
 import type { ProjectStatus } from '../../../../model/projectStatus';
 
 const { query, openScreen, phaseRead, phaseSet, available, live, nextSteps, deliveryRead, projectType } = vi.hoisted(() => ({
@@ -353,6 +353,14 @@ describe('OverviewSection', () => {
   });
 
   describe('laid out like a repository home page', () => {
+    /** The host says how many contributions show at the Repositories anchor. */
+    const reposShown = (count: number) =>
+      act(() => {
+        document
+          .querySelector('[data-kit-content-anchor="project.overview.repositories"]')
+          ?.dispatchEvent(new CustomEvent(KIT_CONTENT_SHOWN_EVENT, { detail: { count } }));
+      });
+
     const placeOf = (node: Element) =>
       node.getAttribute('data-kit-content-anchor') ??
       (node.hasAttribute('data-project-todo')
@@ -373,13 +381,19 @@ describe('OverviewSection', () => {
       ]);
     });
 
-    it("gives the kits' side slot the sidebar, after About and Repositories", () => {
+    it("gives the kits' side slot the sidebar, after About and Repositories' anchor", () => {
       render(<OverviewSection projectId="p1" />);
       const side = screen.getByRole('complementary', { name: 'sidebar_label' });
       const order = [
         ...side.querySelectorAll('[data-overview-about], [data-overview-repositories], [data-kit-content-anchor]'),
       ].map(placeOf);
-      expect(order).toEqual(['about', 'repos', 'project.overview.side']);
+      expect(order).toEqual(['about', 'project.overview.repositories', 'project.overview.side']);
+      // Repositories is a kit's to fill; the frame draws its own only where none does.
+      expect(side.querySelector('[data-overview-repositories]')).toBeNull();
+      reposShown(0);
+      expect(
+        [...side.querySelectorAll('[data-overview-about], [data-overview-repositories], [data-kit-content-anchor]')].map(placeOf)
+      ).toEqual(['about', 'project.overview.repositories', 'repos', 'project.overview.side']);
       expect(document.querySelector('[data-overview-main] [data-kit-content-anchor="project.overview.side"]')).toBeNull();
     });
 
@@ -422,21 +436,29 @@ describe('OverviewSection', () => {
       };
       available.value = { tabs: TABS, routes: ['/projects/overview', '/projects/sources'], kits: null };
       render(<OverviewSection projectId="p1" createdAt="2026-11-02T10:00:00Z" />);
+      reposShown(0);
       const about = document.querySelector('[data-overview-about]');
       expect(about?.textContent).toContain('Tea for the fleet');
       expect(about?.querySelector('[data-about-type]')?.textContent).toBe('Gears project');
       expect(about?.querySelector('[data-about-created]')?.textContent).not.toBe('');
       const repo = document.querySelector('[data-repo="acme/fleet"]');
       expect(repo?.textContent).toContain('main');
-      // The answer carries no repository node: it was never synced.
-      expect(repo?.querySelector('[data-repo-sync]')?.getAttribute('data-repo-sync')).toBe('not_synced');
+      // What is known of a repository's sync is a kit's: the frame's own list says none.
+      expect(repo?.querySelector('[data-repo-sync]')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'repos_open' }));
       expect(openScreen).toHaveBeenCalledWith(null, '/projects/sources');
+    });
+
+    it('draws nothing of its own for Repositories where a kit fills it', () => {
+      render(<OverviewSection projectId="p1" />);
+      reposShown(1);
+      expect(document.querySelector('[data-overview-repositories]')).toBeNull();
     });
 
     it('says a project has no repositories, and offers no Sources link where the tab is missing', () => {
       available.value = { tabs: TABS, routes: ['/projects/overview'], kits: null };
       render(<OverviewSection projectId="p1" />);
+      reposShown(0);
       expect(document.querySelector('[data-repos-empty]')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'repos_open' })).toBeNull();
     });

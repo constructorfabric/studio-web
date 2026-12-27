@@ -106,6 +106,10 @@
 //!   asks of it ([`ide::IdeBridge`]), whether the build links a gear that
 //!   answers it ([`ide::IdeBridgeGear`]) and a session's control endpoint
 //!   ([`ide::StudioSessionDiscoveryClientV1`]);
+//! - [`ide_boundary`]: the IDE boundary policy a session gets (#1146): the
+//!   installation's ceiling ([`ide_boundary::BoundaryCeiling`]), an
+//!   organization's narrowing ([`ide_boundary::OrganizationBoundary`]) and
+//!   how they join ([`ide_boundary::narrow`]);
 //! - [`kit_registry`]: what the core's kit registry says of the kits and the
 //!   gears -- a kit's passport ([`kit_registry::read_passport`]), the
 //!   built-in kits' claims on a gear ([`kit_registry::gear_claims`]) and the
@@ -224,6 +228,9 @@
 //!   and the rule of what path could hold a document
 //!   ([`documents::is_prose_path`]); the type a document type is
 //!   ([`documents::DOCUMENT_TYPE`]);
+//! - [`previews`]: the screen-previews port -- the pictures a kit's gear
+//!   keeps of micro-frontend screens ([`previews::ScreenPreviews`]), read by
+//!   the core's kit library;
 //! - [`references`]: the one resolver of references (ADR-0047 §3)
 //!   ([`references::find`]);
 //! - [`repository_events`]: the repository-event port -- the run a kit
@@ -240,10 +247,12 @@
 //!   its own places;
 //! - [`signals`]: the work-signals port -- where people work on a project,
 //!   as a kit's gear knows it ([`signals::WorkSignals`]): the open pull
-//!   requests and what happened, read by the core's People;
+//!   requests and what happened, read by the core's People, and what it
+//!   counts of the members' work ([`signals::PeopleFigures`]);
 //! - [`sources`]: a project's repositories as its configuration lists them
 //!   ([`sources::ProjectSource`], [`sources::parse`]) and what resolves their
-//!   connections ([`sources::SourceConnections`]);
+//!   connections ([`sources::SourceConnections`]), and what a kit's gear
+//!   does when a person changed them ([`sources::SourcesChanged`]);
 //! - [`synced`]: who is told that a repository's sync has finished
 //!   ([`synced::RepositorySynced`], [`synced::notify`]);
 //! - [`status`]: the project status port -- a kit's facts about a project's
@@ -289,6 +298,7 @@ pub mod git_host;
 pub mod git_space;
 pub mod gts_inventory;
 pub mod ide;
+pub mod ide_boundary;
 pub mod inbox;
 pub mod kit_registry;
 pub mod mcp;
@@ -296,6 +306,7 @@ pub mod merge_policy;
 pub mod metering;
 pub mod metrics;
 pub mod model;
+pub mod model_guard;
 pub mod models;
 pub mod oauth;
 pub mod objects;
@@ -305,6 +316,7 @@ pub mod org;
 pub mod overview;
 pub mod pagination;
 pub mod path;
+pub mod previews;
 pub mod product;
 pub mod project;
 pub mod pull;

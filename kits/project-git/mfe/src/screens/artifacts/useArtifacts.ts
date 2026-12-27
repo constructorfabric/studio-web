@@ -1,9 +1,13 @@
-import type { ProjectSource } from '@constructor-studio/mfe-shared';
+import {
+  useSharedProjectDocuments,
+  type ProjectSource,
+  type SharedDocument,
+} from '@constructor-studio/mfe-shared';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { apiRegistry, useApiQuery, useQueryCache } from '@gears-frontx/react';
-import { ArtifactIngestApiService, type NodesParams } from '@constructor-studio/mfe-shared/artifacts';
-import { repositoryNodesParams, useArtifactCount } from '@constructor-studio/mfe-shared/artifacts/read';
-import { ARTIFACT_NODE_TYPES, type ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
+import { ArtifactIngestApiService, type NodesParams } from '@constructor-studio/project-git-shared/artifacts';
+import { repositoryNodesParams, useArtifactCount } from '@constructor-studio/project-git-shared/artifacts/read';
+import { ARTIFACT_NODE_TYPES, type ArtifactKind } from '@constructor-studio/project-git-shared/artifacts/types';
 import {
   artifactPage,
   buildArtifactRows,
@@ -12,9 +16,7 @@ import {
   type ArtifactRepository,
   type ArtifactRow,
 } from '../../model/artifact';
-import { useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
-import { useProjectDocuments } from '@constructor-studio/project-specs-shared/documents/read';
-import type { DocumentDto } from '@constructor-studio/project-specs-shared/documents/types';
+import { useProjectImport } from '@constructor-studio/project-git-shared/artifacts/sync';
 
 /** What the Artifacts grid asks for: its repository and type filters and its search. */
 export interface ArtifactsQuery {
@@ -37,7 +39,7 @@ export interface ArtifactsPage {
  */
 export async function readArtifactsPage(
   projectId: string,
-  own: readonly DocumentDto[],
+  own: readonly SharedDocument[],
   repoNames: ReadonlyMap<string, string>,
   query: ArtifactsQuery,
   offset: number,
@@ -78,8 +80,10 @@ export interface ArtifactsView {
   repositories: ArtifactRepository[];
   /** Each repository's name by its id, for the rows' Repository column. */
   repoNames: ReadonlyMap<string, string>;
-  /** The project's own Studio documents, listed before the gear's nodes. */
-  own: DocumentDto[];
+  /** The project's own documents, as a kit shares them, listed before the gear's nodes. */
+  own: readonly SharedDocument[];
+  /** Opens one of them where the kit that shares them shows it; null when none does. */
+  openDocument: ((document: SharedDocument) => void) | null;
   sources: ProjectSource[];
   /** Nothing to show yet: the repositories, the count or the documents. */
   loading: boolean;
@@ -87,6 +91,8 @@ export interface ArtifactsView {
   /** Reads the counts and the repositories again, and the list's page through `onRefresh`. */
   refetch: () => void;
 }
+
+const NO_DOCUMENTS: readonly SharedDocument[] = [];
 
 /** The stored count grows once per flushed chunk; it re-reads the artifacts at most this often. */
 const STORED_REFRESH_MS = 2_000;
@@ -143,14 +149,14 @@ function useImportRefresh(projectId: string, refetch: () => void): void {
  */
 export function useArtifacts(
   projectId: string,
-  workspaceId: string | null,
   repo: string | null,
   onRefresh: () => void,
   orgId: string | null = null
 ): ArtifactsView {
   const ingest = apiRegistry.getService(ArtifactIngestApiService);
   const cache = useQueryCache();
-  const studio = useProjectDocuments(workspaceId, projectId);
+  const shared = useSharedProjectDocuments(projectId);
+  const own = shared?.documents ?? NO_DOCUMENTS;
 
   const repositoryParams = useMemo(() => repositoryNodesParams(projectId, orgId), [projectId, orgId]);
   const repositoryNodes = useApiQuery(ingest.nodes(repositoryParams));
@@ -186,14 +192,15 @@ export function useArtifacts(
   useImportRefresh(projectId, refetch);
 
   return {
-    projectTotal: scope.total + studio.own.length,
+    projectTotal: scope.total + own.length,
     repositoryTotal: repo && repositoryTotalNodes.data ? repositoryTotalNodes.data.total : null,
     repositoryTotalFailed: repo !== null && repositoryTotalNodes.isError,
     repositories,
     repoNames,
-    own: studio.own,
+    own,
+    openDocument: shared?.open ?? null,
     sources: scope.sources,
-    loading: repositoryNodes.isLoading || scope.loading || studio.loading,
+    loading: repositoryNodes.isLoading || scope.loading || shared?.loading === true,
     failed: repositoryNodes.isError || scope.failed,
     refetch,
   };

@@ -27,5 +27,9 @@ Project › Releases (ADR-0056 §4), carried over from the prototype's
   Build / Deploy / History steps), `Ladder.tsx`, `DeployActions.tsx`,
   `Builds.tsx`, `Bindings.tsx`, `History.tsx`.
 
+- `src/settingsBuild.tsx` — Project › Settings' build section (the shell's
+  `project.settings.build` slot): where the project builds, the organization's
+  default or its own choice, the plan's part count and the way to Build.
+
 What the prototype had here and this kit does not yet is listed in
 `docs/parity.md` (row "Releases").

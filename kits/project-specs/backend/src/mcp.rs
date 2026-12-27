@@ -11,6 +11,9 @@ use serde_json::{Map, Value, json};
 
 use studio_kit_ports::mcp::{Api, Effect, Run, Tool, ToolError, ToolFuture, object, pause};
 
+/// The check, counted per person and hour (`lib.rs`'s `ToolLimit`).
+pub const CHECK: &str = "spec_check";
+
 const DETECTORS: [&str; 4] = ["purpose", "leak", "bloat", "traceability"];
 
 /// How long `spec_check` waits by default, and at most. A detector takes from
@@ -22,7 +25,7 @@ const POLL: Duration = Duration::from_secs(3);
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
-            name: "spec_check",
+            name: CHECK,
             description: "Check specification text with one spec-quality detector and return \
                 its verdict. Send the text as it is now, saved or not: nothing is read from a \
                 repository. `purpose` (what the document is, and whether it passes its purpose \
@@ -173,7 +176,7 @@ fn single(detector: &str) -> bool {
 fn spec_check(api: Api, args: Map<String, Value>) -> ToolFuture {
     Box::pin(async move {
         let check = Check::read(&args)?;
-        api.take("spec_check")?;
+        api.take(CHECK)?;
         let created = api
             .post(
                 &format!("/studio-spec-quality/v1/analyze/{}", check.detector),
@@ -287,6 +290,14 @@ mod tests {
 
     fn args(v: Value) -> Map<String, Value> {
         v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn a_person_may_run_sixty_checks_an_hour() {
+        let limits: Vec<(&str, u32)> = studio_kit_ports::mcp::tool_limits()
+            .map(|l| (l.tool, l.per_hour))
+            .collect();
+        assert!(limits.contains(&("spec_check", 60)), "{limits:?}");
     }
 
     #[test]

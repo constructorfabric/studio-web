@@ -31,9 +31,9 @@ services:
   backend:
     environment:
       STUDIO_EDITION: glasshouse
-      # The Glasshouse session image (theia/Dockerfile target glasshouse: Node 24
+      # The Glasshouse session image (kits/ide/theia/Dockerfile target glasshouse: Node 24
       # + pnpm for Learn, Rust for gears), built locally:
-      #   docker build -f theia/Dockerfile --target glasshouse --build-context glasshouse-scripts=scripts/glasshouse -t cf-studio-theia-rust:local theia
+      #   docker build -f kits/ide/theia/Dockerfile --target glasshouse --build-context glasshouse-scripts=scripts/glasshouse -t cf-studio-theia-rust:local kits/ide/theia
       STUDIO_SESSION_IMAGE: ${GLASSHOUSE_SESSION_IMAGE:-cf-studio-theia-rust:local}
       STUDIO_SESSION_ALWAYS_PULL: "false"
       STUDIO_SESSION_EXTRA_ENV: STUDIO_EDITION=glasshouse

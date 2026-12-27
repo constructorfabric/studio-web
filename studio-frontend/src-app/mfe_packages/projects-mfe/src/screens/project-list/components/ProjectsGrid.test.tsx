@@ -222,6 +222,26 @@ describe('ProjectsGrid rows', () => {
     expect(document.querySelector('[data-project-phase="none"]')?.textContent).toBe('—');
   });
 
+  it("draws no column a kit fills once the rollup is read and no row carries it: the kit is off", async () => {
+    scope.projects = [PROJECT, tenant('other')];
+    await mount({
+      proj: { id: 'proj', name: 'proj', kind: 'project', phase: null, open_findings: null, pulls_open: 2 },
+      other: { id: 'other', name: 'other', kind: 'project' },
+    });
+    await screen.findByText('other');
+    expect(screen.queryByRole('columnheader', { name: en.col_phase })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: en.col_issues })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: en.col_movement })).toBeTruthy();
+  });
+
+  it('draws every column a kit fills while the rollup is unread', async () => {
+    const { shownRowColumns, PHASE_COLUMN, FINDINGS_COLUMN, PULLS_COLUMN } = await import('./ProjectsGrid');
+    expect([...shownRowColumns({})].sort()).toEqual([PULLS_COLUMN, FINDINGS_COLUMN, PHASE_COLUMN].sort());
+    expect([...shownRowColumns({ a: { id: 'a', name: 'a', kind: 'project', open_findings: 0 } })]).toEqual([
+      FINDINGS_COLUMN,
+    ]);
+  });
+
   it('draws the icon and the description Settings › General chose, and finds a project by its description', async () => {
     scope.projects = [PROJECT, tenant('other')];
     await mount({ proj: { id: 'proj', name: 'proj', kind: 'project', brief: 'Sample billing work', icon_glyph: 'rocket', icon_color: 'blue' } });
@@ -315,7 +335,7 @@ describe('ProjectsGrid phase', () => {
   it("sorts by the lifecycle's order, a project with no phase last", async () => {
     const { PROJECT_GRID_OPTIONS } = await import('./ProjectsGrid');
     const rows = ['a', 'b', 'c', 'd'].map((id) => ({ ...tenant(id), phase: ROLLUPS[id]?.phase ?? null }));
-    expect([...rows].sort(PROJECT_GRID_OPTIONS.compare.phase).map((row) => row.id)).toEqual(['b', 'c', 'a', 'd']);
+    expect([...rows].sort(PROJECT_GRID_OPTIONS.compare.row_phase).map((row) => row.id)).toEqual(['b', 'c', 'a', 'd']);
   });
 
   it('narrows the list to the phases chosen in its filter', async () => {

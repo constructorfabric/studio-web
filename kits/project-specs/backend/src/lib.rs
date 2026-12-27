@@ -139,6 +139,15 @@ inventory::submit! {
     }
 }
 
+// `spec_check` calls one person may make in an hour; the deployment may set
+// another number (`gears.studio-mcp.config.tool_calls_per_hour`).
+inventory::submit! {
+    mcp_port::ToolLimit {
+        tool: mcp::CHECK,
+        per_hour: 60,
+    }
+}
+
 // What these tools are for, in studio-mcp's `instructions`.
 inventory::submit! {
     mcp_port::Instruction {

@@ -34,6 +34,36 @@
       ],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.document_types.mfe.manifest.v1",
       "exposedModule": "./specs"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.document_types.mfe.sources_uploads.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.workspace.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.live.studio_events.last_event.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.screens.available.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.document_types.mfe.manifest.v1",
+      "exposedModule": "./sourcesUploads"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.document_types.mfe.artifacts_uploads.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.workspace.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.document_types.mfe.manifest.v1",
+      "exposedModule": "./artifactsUploads"
     }
   ],
   "extensions": [
@@ -65,7 +95,34 @@
         "level": "project",
         "section": "specs",
         "kit": "project-specs",
-        "holds": ["failing-specs"]
+        "holds": [
+          "failing-specs"
+        ],
+        "landing": [
+          "source"
+        ]
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.document_types.slots.sources_uploads.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_sources_content.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.document_types.mfe.sources_uploads.v1",
+      "presentation": {
+        "label": "Upload documents",
+        "labels": { "ru": "Загрузка документов", "ar": "رفع المستندات" },
+        "kit": "project-specs",
+        "order": 10
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.document_types.slots.artifacts_uploads.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_files_content.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.document_types.mfe.artifacts_uploads.v1",
+      "presentation": {
+        "label": "Upload documents",
+        "labels": { "ru": "Загрузка документов", "ar": "رفع المستندات" },
+        "kit": "project-specs",
+        "order": 10
       }
     }
   ]

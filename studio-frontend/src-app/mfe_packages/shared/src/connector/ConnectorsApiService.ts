@@ -68,26 +68,27 @@ export function connectionTestPath({ connectionId, tenantId }: ConnectionTestPar
 }
 
 export function repositoriesPath(params: RepositoriesParams): string {
-  return listingPath('repositories', params);
+  return listingPath(params, (connection) => `/connections/${connection}/repositories`);
 }
 
 /**
- * A filtered listing under one connection. Shared by repositories and
- * notification channels so the two cannot drift on tenant scoping or on
- * dropping an empty `search` — the bug the path tests describe.
+ * A filtered listing under one connection, at the path `at` builds from the
+ * connection's encoded id. Shared by repositories and notification channels
+ * so the two cannot drift on tenant scoping or on dropping an empty
+ * `search` — the bug the path tests describe.
  */
 function listingPath(
-  resource: string,
-  { connectionId, tenantId, search, limit }: RepositoriesParams
+  { connectionId, tenantId, search, limit }: RepositoriesParams,
+  at: (connection: string) => string
 ): string {
   const query = new URLSearchParams({ tenant: tenantId });
   if (search) query.set('search', search);
   if (limit !== undefined) query.set('limit', String(limit));
-  return `/connections/${encodeURIComponent(connectionId)}/${resource}?${query.toString()}`;
+  return `${at(encodeURIComponent(connectionId))}?${query.toString()}`;
 }
 
 export function targetsPath(params: TargetsParams): string {
-  return listingPath('targets', params);
+  return listingPath(params, (connection) => `/connections/${connection}/targets`);
 }
 
 export function sendMessagePath({ connectionId, tenantId }: SendMessageParams): string {

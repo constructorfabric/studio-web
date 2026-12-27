@@ -138,5 +138,5 @@ way: a citation that meant a renumbered record now carries its new number
 the person resolver, ADR-0026 for the push channel). An `ADR-0006`, `ADR-0010`,
 `ADR-0012`, `ADR-0013` or `ADR-0014` left in the code means the record that
 kept the number. Citations that matched neither record were pointed at the ADR
-that makes the claim, or dropped. The Gearbox Studio views (`theia/gearbox-studio/`)
+that makes the claim, or dropped. The Gearbox Studio views (`kits/ide/theia/gearbox-studio/`)
 cite Gearbox's own ADRs, and do so by their `cpt-gearbox-adr-…` ids.

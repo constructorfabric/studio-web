@@ -11,6 +11,7 @@ mod activity;
 mod candidates;
 mod catalogue_levels;
 mod component_detail;
+mod core_ports; // the screen pictures and the sources re-read, through the core's ports
 mod cratesio;
 pub(crate) mod field_schema;
 mod frontx_gdl;

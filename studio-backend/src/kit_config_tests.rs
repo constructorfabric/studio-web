@@ -193,7 +193,9 @@ fn every_kits_file_reads_and_configures_something() {
             );
             let read = parse(&expanded).unwrap_or_else(|e| panic!("{file}: {e:#}"));
             assert!(
-                !read.gears.is_empty() || !read.without_database.is_empty(),
+                !read.gears.is_empty()
+                    || !read.types.is_empty()
+                    || !read.without_database.is_empty(),
                 "{file} says nothing"
             );
         }
@@ -223,11 +225,157 @@ fn no_profile_carries_a_section_a_kit_gives_it() {
     }
 }
 
+/// A profile's gear sections as the loader reads them, every `${…}` a value.
+fn profile_gears(profile: &str, text: &str) -> HashMap<String, Value> {
+    let own: Value =
+        serde_yaml::from_str(&with_placeholders(text)).unwrap_or_else(|e| panic!("{profile}: {e}"));
+    serde_json::from_value(own["gears"].clone()).unwrap_or_else(|e| panic!("{profile}: {e}"))
+}
+
+/// The `$id`s types-registry is seeded with, `gts://` taken off.
+fn seeded(gears: &HashMap<String, Value>) -> BTreeSet<String> {
+    gears
+        .get(TYPES_REGISTRY)
+        .and_then(|r| r.pointer("/config/entities"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(type_id)
+        .map(|id| id.trim_start_matches("gts://").to_owned())
+        .collect()
+}
+
 #[test]
 fn every_profile_takes_its_kits_sections() {
     let kits = kits_on_disk();
-    for (profile, _) in PROFILES {
-        let mut gears = HashMap::new();
+    for (profile, text) in PROFILES {
+        let mut gears = profile_gears(profile, text);
         lay_under_from(profile, &kits, &mut gears).unwrap_or_else(|e| panic!("{profile}: {e:#}"));
+    }
+}
+
+const SEEDS: KitConfig = KitConfig {
+    kit: "fx-seeds",
+    profiles: &[(
+        "p",
+        "types:\n  - \"$id\": \"gts://fx.seeds.a.v1~\"\n    description: a\n  - \"$id\": \"gts://fx.seeds.b.v1~\"\n",
+    )],
+};
+
+fn with_registry(ids: &[&str]) -> HashMap<String, Value> {
+    let entities: Vec<Value> = ids.iter().map(|id| json!({ "$id": id })).collect();
+    gears(
+        json!({ "types-registry": { "database": { "server": "s" }, "config": { "entities": entities, "other": 1 } } }),
+    )
+}
+
+#[test]
+fn a_kits_types_are_added_after_the_profiles_own() {
+    let mut loaded = with_registry(&["gts://core.a.v1~"]);
+    lay_under_from("p", [&NOTES, &SEEDS], &mut loaded).unwrap();
+    assert_eq!(
+        loaded["types-registry"],
+        json!({ "database": { "server": "s" }, "config": { "other": 1, "entities": [
+            { "$id": "gts://core.a.v1~" },
+            { "$id": "gts://fx.seeds.a.v1~", "description": "a" },
+            { "$id": "gts://fx.seeds.b.v1~" }
+        ] } }),
+        "the list is added to, not replaced; the rest of the section is the profile's"
+    );
+    // A profile no kit seeds keeps its list as it was.
+    let mut alone = with_registry(&["gts://core.a.v1~"]);
+    lay_under_from("q", [&SEEDS], &mut alone).unwrap();
+    assert_eq!(seeded(&alone), BTreeSet::from(["core.a.v1~".to_owned()]));
+}
+
+#[test]
+fn a_type_is_seeded_once() {
+    let err = |configs: &[&KitConfig], ids: &[&str]| {
+        lay_under_from("p", configs.iter().copied(), &mut with_registry(ids))
+            .err()
+            .map(|e| format!("{e:#}"))
+            .unwrap_or_default()
+    };
+    let by_profile = err(&[&SEEDS], &["gts://fx.seeds.b.v1~"]);
+    assert!(
+        by_profile.contains("fx.seeds.b.v1~")
+            && by_profile.contains("the profile")
+            && by_profile.contains("fx-seeds"),
+        "{by_profile}"
+    );
+    const AGAIN: KitConfig = KitConfig {
+        kit: "fx-again",
+        profiles: &[("p", "types:\n  - \"$id\": \"gts://fx.seeds.a.v1~\"\n")],
+    };
+    let by_kits = err(&[&AGAIN, &SEEDS], &[]);
+    assert!(
+        by_kits.contains("fx.seeds.a.v1~")
+            && by_kits.contains("fx-again")
+            && by_kits.contains("fx-seeds"),
+        "{by_kits}"
+    );
+}
+
+#[test]
+fn a_kits_types_need_the_profiles_types_registry() {
+    let err = lay_under_from("p", [&SEEDS], &mut HashMap::new())
+        .err()
+        .map(|e| format!("{e:#}"))
+        .unwrap_or_default();
+    assert!(
+        err.contains("types-registry") && err.contains("fx-seeds"),
+        "{err}"
+    );
+}
+
+#[test]
+fn types_is_a_list_of_documents_with_an_id() {
+    assert!(parse("types: { a: 1 }\n").is_err());
+    assert!(parse("types:\n  - description: no id\n").is_err());
+    assert_eq!(parse("types:\n  - \"$id\": x\n").unwrap().types.len(), 1);
+}
+
+/// ADR-0079: the core's profiles seed the core's types only. A tenant type
+/// a kit's code reads, and the core's does not, is the kit's to seed under
+/// `types:` in `kits/<slug>/config/<profile>.yaml`.
+#[test]
+fn no_core_profile_seeds_a_kits_type() {
+    let kits = kits_own_tenant_types();
+    assert!(
+        !kits.is_empty(),
+        "no kit's code names a tenant type of its own, which cannot be right: \
+         teach `kits_own_tenant_types` the form the kits now use"
+    );
+    for (profile, text) in PROFILES {
+        for id in seeded(&profile_gears(profile, text)) {
+            if let Some(owners) = kits.get(&id) {
+                panic!(
+                    "{profile}.yaml seeds `{id}`, which only the {owners:?} kit reads: move it \
+                     under `types:` in kits/<slug>/config/{profile}.yaml"
+                );
+            }
+        }
+    }
+}
+
+/// A kit seeds the tenant types its own code reads, no other.
+#[test]
+fn a_kit_seeds_only_types_its_code_reads() {
+    let kits = kits_own_tenant_types();
+    for kit in kits_on_disk() {
+        for (profile, text) in kit.profiles {
+            let read = parse(&with_placeholders(text)).unwrap();
+            for doc in &read.types {
+                let id = type_id(doc)
+                    .unwrap_or_default()
+                    .trim_start_matches("gts://");
+                assert!(
+                    kits.get(id).is_some_and(|owners| owners.contains(kit.kit)),
+                    "kits/{}/config/{profile}.yaml seeds `{id}`, which the kit's code does not \
+                     read (or the core's does)",
+                    kit.kit
+                );
+            }
+        }
     }
 }

@@ -48,7 +48,7 @@ this gear says what should be there, not how it gets there.
 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
-| `cpt-studio-nfr-credential-isolation` | No secret in a browser | `cpt-studio-component-kits` | The install goes over the S2S-token-gated bridge; the browser never receives the bridge token and never runs kit code | `kit_registry::service` tests; `theia/studio` kit-installer tests |
+| `cpt-studio-nfr-credential-isolation` | No secret in a browser | `cpt-studio-component-kits` | The install goes over the S2S-token-gated bridge; the browser never receives the bridge token and never runs kit code | `kit_registry::service` tests; `kits/ide/theia/studio` kit-installer tests |
 | `cpt-studio-nfr-list-pagination` | One paging contract | `cpt-studio-component-kits` | Catalogue, installations and repositories take `offset`/`limit` (1..=200, default 50) and return `total` | `api_contract` drift test |
 
 #### Key ADRs
@@ -517,6 +517,22 @@ the person's language, or one the company has. The gear lists and makes the
 workspaces through the platform's account-management client as the caller;
 the project goes there through `ProjectCreation::ensure_project_in`.
 
+Which models a share's code may reach (ADR-0086 Amendment 5, #1307): the
+vendor sets a list on the share (`PUT …/shares/{id}/models`, MCP
+`project_share_models`), the company's owner may narrow it
+(`PUT …/shares/{id}/company-models`, MCP `project_share_company_models`, a
+company tool every organization reaches), both kept on the share in the
+vendor's ledger and both gated in the audit (`project_share.models_set`,
+`.models_narrowed`). An entry is a model (`claude-sonnet-4-5`), a prefix
+(`claude-*`) or a provider's models (`anthropic/claude-*`); a model must be on
+both lists. A share whose vendor set none takes the installation's
+`STUDIO_VENDOR_CODE_MODELS`; with that unset, none. The gear registers the
+model request guard (`studio_kit_ports::model_guard`, #1223): a request from a
+workspace the gear marked as a vendor's goes only to a model every share whose
+company project went there allows (`MODEL_NOT_APPROVED` otherwise, from the
+assistant kit's proxy); other workspaces and requests outside a workspace go
+as before. The guard keeps a workspace's rules 30 s.
+
 An organization's own kit can be a project type too (ADR-0073 Amendment 2).
 An organization's project types are the built-in ones plus the kits it
 installed from its shelf whose overlay derives a subtype of Project
@@ -959,8 +975,8 @@ extension of `gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.co
 whose `presentation` carries `label`, `order` (ascending, then id), `kit`
 (set by the shell for a runtime package), and optionally `level` and `screen`
 (the route of the item it goes with). A slot passes theme, language,
-organization, workspace, project, section, the person and the last studio
-event. Each contribution mounts on its own action chain into its own shadow
+organization, workspace, project, section, the person, the last studio
+event and the screens available. Each contribution mounts on its own action chain into its own shadow
 root; one that fails is a small note in its place and on the kit's tile, and
 is tried again only when its registration changes.
 
@@ -972,6 +988,12 @@ is tried again only when its registration changes.
 | `project.overview.lead` | `…shell.slots.project_overview_lead.v1` | Project › Overview, top of the main column (the path) |
 | `project.overview.content` | `…shell.slots.project_overview_content.v1` | Project › Overview, main column after What to do now (cards) |
 | `project.overview.side` | `…shell.slots.project_overview_side.v1` | Project › Overview, the sidebar after About and Repositories (compact sections drawn with `OverviewSideSection`) |
+| `project.overview.repositories` | `…shell.slots.project_overview_repositories.v1` | Project › Overview, the sidebar's Repositories after About (the Git kit's, with each source's last sync; the frame's plain list where none fills it) |
+| `project.sources.content` | `…shell.slots.project_sources_content.v1` | Project › Sources, above the list (the Specs kit's Upload documents, and its column of the list through `usePublishSourceFacts`) |
+| `project.sources.list` | `…shell.slots.project_sources_list.v1` | Project › Sources, the list (the Git kit's table; the frame's plain list where none fills it) |
+| `project.settings.repositories` | `…shell.slots.project_settings_repositories.v1` | Settings › Repositories, the card's list (the Git kit's, with sync and row menu; the frame's plain list where none fills it, and in an archived project) |
+| `project.frame` | `…shell.slots.project_frame.v1` | every section of the project frame, drawing nothing; not in an archived project (the Git kit's first import and sync of the sources) |
+| `project.files.content` | `…shell.slots.project_files_content.v1` | above the Git kit's Artifacts list (the Specs kit's Upload documents, which shares the project's own documents with the list through `useShareProjectDocuments`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
 | `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox, above its list (Vendor code's "Invitations from vendors") |
 | `organization.workspaces.content` | `…shell.slots.organization_workspaces_content.v1` | Organization › Workspaces, above the list, drawn with no workspace too (Vendor code's "Invitations from vendors") |
@@ -980,6 +1002,7 @@ is tried again only when its registration changes.
 | `admin.objects.content` | `…shell.slots.admin_objects_content.v1` | Objects, below its title (the components kit's types and which of them are components) |
 | `admin.connections.content` | `…shell.slots.admin_connections_content.v1` | Connections and Admin › Integrations, below the list, never on the profile (the delivery kit's environments by cluster and registry) |
 | `admin.git-spaces.content` | `…shell.slots.admin_git_spaces_content.v1` | Admin › Git spaces, below the installation Git's settings (the Gitea kit's runner settings and each organization's runner) |
+| `project.settings.build` | `…shell.slots.project_settings_build.v1` | Project › Settings › CI and build, below the organization's CI (the delivery kit's build place and plan) |
 
 Project › Overview is laid out like a repository's home page — a wide main
 column and a narrow sidebar — and a kit places its block by the slot it names:
@@ -2495,14 +2518,14 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-tasks`, `studio-scheduler` | core | 2, 4 | 0 | none | none |
 | `studio-presence` | studio-presence (core) | 3 | 0 | none | all three (presence is no action) |
 | `studio-mcp`, `studio-notify` | core | 1, 1 | 0 | none | `studio-mcp/v1/messages` (the route a tool calls records) |
-| `studio-environments` | studio-environments (`delivery`) | 31 | 0 | environments created, changed and removed; `push-tokens`; `config-secrets` set and removed; `deployments/{id}/decisions`; a deploy or promotion into a protected environment; `open-clusters`; `namespace-assignments` | `builds/plan`, `environments/{id}/test`, `project-environments/{id}/test` |
+| `studio-environments` | studio-environments (`delivery`) | 31 | 6 (#1308): `environment.saved`, `environment.removed`, `environment_bindings.saved`, `deployment.requested`, `deployment.decided` gated; `build.requested` noted | environments created, changed and removed; `push-tokens`; `config-secrets` set and removed; `deployments/{id}/decisions`; a deploy or promotion into a protected environment; `open-clusters`; `namespace-assignments` | `builds/plan`, `environments/{id}/test`, `project-environments/{id}/test` |
 | `studio-llm` | studio-llm-proxy (`assistant`) | 4 | 0 | the four model routes, as `model.called` (D11) | none |
-| `studio-theia` and the dynamic IDE route | studio-theia (`ide`) | 8 | 1: `ide_agent.asked` | none | `desktop-sessions/{id}/events` (the bridge's ingress; its audit entries are recorded by the sink, D10) |
-| `studio-vendor-code` | studio-vendor-code (`vendor-code`) | 8 | 8: `project_share.started`, `.selection_changed`, `.version_published`, `.revoked`, `.accepted`, `.declined`, and Share project's `.project_shared` and `.company_project` (ADR-0086 Amendment 1), noted | `snapshots` (code published into a company's repository) | none |
+| `studio-theia` and the dynamic IDE route | studio-theia (`ide`) | 9 | 2: `ide_agent.asked`, `ide_agent.refused` (the Glasshouse guard's refusals, through the session's relay, #1294) | none | `desktop-sessions/{id}/events` (the bridge's ingress; its audit entries are recorded by the sink, D10) |
+| `studio-vendor-code` | studio-vendor-code (`vendor-code`) | 10 | 10: `project_share.started`, `.selection_changed`, `.version_published`, `.revoked`, `.accepted`, `.declined`, Share project's `.project_shared` and `.company_project` (ADR-0086 Amendment 1), noted, and the share's models, `.models_set` and `.models_narrowed` (Amendment 5), gated | `snapshots` (code published into a company's repository) | none |
 | `studio-git` | studio-git (`project-git`) | 2 | 0 | `git-receive-pack` (a push into Studio's remote) | `git-upload-pack` (a fetch) |
 | `studio-usage` | studio-usage (`org-costs`) | 2 | 0 | `prices` | none |
 | `studio-reports`, `studio-spec-graph`, `studio-spec-mapping`, `studio-spec-quality`, `studio-insight` | their kits' gears | 9, 8, 3, 5, 5 | 0 | none | runs and analyses sent as `POST`, listed in step 4 |
-| **Total** | | **about 330** | **20** | | |
+| **Total** | | **about 330** | **27** | | |
 
 Outside REST: a background run acts as its gear's service subject (channel
 `service`, `on_behalf_of` its `requested_by`); the kit installer's start-time
@@ -2624,6 +2647,14 @@ code by a change or two; step 4's test reads the source, not the file.
    action; a resend after a failure is deduplicated by `id`. MCP:
    `connection_create` with kind `siem`, `audit_export_status`,
    `audit_export_read`.
+   *Done 2026-12-24 (#1309)* for an organization's export: the providers
+   `siem-webhook` and `siem-syslog` of the plugin gear `siem-connector-plugin`,
+   the exports with their position, backoff and dead letters, `GET /export`,
+   and the tools `audit_export_create`, `_patch`, `_delete`; the platform's
+   export and the OCSF classes beyond API Activity remain (ADR-0092 D13, as
+   built). Alerts over the trail followed (#1310, ADR-0092 D18): declarative
+   rules per organization, a watcher in the kit, `GET /alerts` with
+   acknowledgement, and the Inbox source for the organization's reviewers.
 9. *Screens* (P2). `kits/audit/mfe/audit-mfe`: Organization › Audit (the
    list, an event, settings, exports) and Platform › Audit (every
    organization, verify, holds). Tests: the MFE's tests and its i18n keys. MCP:
@@ -2826,7 +2857,7 @@ kit's `mfe/` (§3.24).
   catalogue's answer and the specification texts come through contracts
   (`gears`, `spec_texts`) and are empty without their kit; the reads its
   screens make of those gears are listed in
-  `kit_registry/requires_allowlist.txt`.
+  `sb/assembly/src/core_over_kits/requires_allowlist.txt`.
 - **What moved with it.** Its own copies of `org_scope` (`OrgCtx`,
   `OrgAccess` over the ClientHub, `PARAM`), `plural`, `test_pg` and
   `test_env`; the core keeps its copies for its gears.

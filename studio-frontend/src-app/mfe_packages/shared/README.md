@@ -131,13 +131,11 @@ The project frame (`projects-mfe`) and a kit's tab read the same gear, so
 its client sits here, on its own entry, and neither package imports the
 other's:
 
-- studio-artifact-ingest (`project-git`): `@constructor-studio/mfe-shared/artifacts`
-  (`ArtifactIngestApiService`) and its DTOs, `…/artifacts/types`. The frame's
-  Sources, Overview and import read and drive it; the kit's Artifacts tab
-  reads it. What both read is `…/artifacts/read`: `repositoryNodesParams`
-  (the project's repository nodes, one key for every realm) and
-  `useArtifactCount` (the count, beside the sources the project's config
-  lists).
+- studio-artifact-ingest (`project-git`) is no longer here: its client, the
+  project's artifacts and the repository sync are the kit's shared package,
+  `@constructor-studio/project-git-shared/artifacts` (`kits/project-git/shared`),
+  and the frame's Sources, Settings › Repositories and Overview's
+  Repositories are anchors the kit fills (core-names-no-kit wave 8).
 - account-management's project config, `useProjectConfig` and
   `projectConfigQuery` (main entry, `project/`): one key per project, read by
   the frame's screens and by a tab that lists the project's sources.
@@ -173,24 +171,10 @@ from the root, as the Specs kit's tab does (`kits/project-specs/mfe`,
 (`kits/project-git/mfe`, `src/scope.ts` and `ArtifactsRoot`, with the
 organization).
 
-- **The artifact sync**, `@constructor-studio/mfe-shared/artifacts/sync`
-  (studio-artifact-ingest's syncs, studio-tasks' runs): `artifactSyncSlice`
-  (`artifacts/sync`) with `initArtifactSyncEffects(dispatch, app, scope)`,
-  registered as `registerSlice(artifactSyncSlice, (dispatch) =>
-  initArtifactSyncEffects(dispatch, app, scope))`; `useArtifactImport`,
-  `useProjectImport`, `cancelRepoSync`, `retryRepoSync` for screens; and the
-  model (`syncPlan`, `unsyncedSources`, `repoNodeOf`, a run's line in
-  `repoImport`). Opening a project lists the gear's ingest runs in flight
-  (home and the project's organization) and follows the project's, whichever
-  realm asked for them, so a tab opened on its own shows a sync the frame
-  started. Which syncs the tab has asked for is kept in sessionStorage
-  (`attemptedInTab`, `requestedInTab`), which every realm of the window reads,
-  so a first import is asked for once. Why a sync did not come through
-  (`Refusal`) is in the engine's own words, a dictionary of its own
-  (`src/artifacts/sync/i18n`, English, Russian and Arabic): a realm that
-  shows a reason loads them once in its root (`useSyncTranslations()`) and
-  reads them with `useSyncText()` and `syncReasonText(syncText, reason)`,
-  as the frame's Sources and the kit's Artifacts do.
+- **The artifact sync** is the project-git kit's,
+  `@constructor-studio/project-git-shared/artifacts/sync`. The core knows only
+  that Connect source attached sources in this tab (`noteSourcesAttached`,
+  `sourcesAttachedInTab`, sessionStorage), which the kit's first import reads.
 - The source-host connections a sync resolves a source against are the main
   entry's `useSourceConnections` (`connector/`).
 - Upload documents, an engine registered the same way, is the project-specs
@@ -209,12 +193,25 @@ imports only when its `kit.json` requires that kit
 - how a product is assembled (`…/assembly`, `…/assembly/types`):
   `@constructor-studio/project-product-shared`;
 - a project's builds (ADR-0045; `IdeBuild`, `buildStages` and the rest):
-  `@constructor-studio/project-git-shared`, over `BuildArtifactNode` and the
-  project's artifacts, which stay here with the repository sync;
+  `@constructor-studio/project-git-shared`, with the project's artifacts and
+  the repository sync;
 - the catalogue's component type and its glyph:
   `@constructor-studio/components-shared`;
 - an LLM-backed action's model keys and their picker:
   `@constructor-studio/assistant-shared`.
+
+## What a kit tells another kit's list
+
+A list one kit draws shows what another kit knows, with neither importing the
+other, through a port on the window (main entry, `project/`):
+
+- `usePublishSourceFacts` / `useSourceFacts` (`sourceFacts.ts`): a column of
+  the project's Sources table, its cells by the source's path, its footer
+  sum, its own rows (the Specs kit's specs and Uploaded files, in the Git
+  kit's table);
+- `useShareProjectDocuments` / `useSharedProjectDocuments`
+  (`projectDocuments.ts`): the project's own documents and how to open one
+  (the Specs kit's, in the Git kit's Artifacts).
 
 ## The project path
 

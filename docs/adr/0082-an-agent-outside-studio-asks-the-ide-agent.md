@@ -45,10 +45,10 @@ Glasshouse, on code that never leaves it.
 
 Chosen option 1.
 
-1. **A capability and two control methods.** `ide-bridge/protocol.json` gains the capability `agent` and the
+1. **A capability and two control methods.** `kits/ide/bridge/protocol.json` gains the capability `agent` and the
    methods `agentAsk` and `agentRun`. Theia flags it; VS Code does not (its image has no agent CLI), and the
    backend answers a VS Code session with the "this IDE cannot …" sentence before any call.
-2. **Theia runs the panel's own agent.** `theia/studio/src/node/agent-runs.ts` starts a turn of Codex through
+2. **Theia runs the panel's own agent.** `kits/ide/theia/studio/src/node/agent-runs.ts` starts a turn of Codex through
    `@openai/codex-sdk`, the way the patched `@theia/ai-codex` does: the same binary (`THEIA_CODEX_PATH`), the
    same endpoint (`OPENAI_BASE_URL`, Studio's provider proxy), the caller's token as `apiKey`. A turn is
    `read-only` unless the caller asks for `workspace-write`. Runs are kept in memory (at most two running and
@@ -58,7 +58,7 @@ Chosen option 1.
    and subject id; the session's membership check is the one every studio-theia route uses.
 4. **Two MCP tools.** `ide_agent_ask` starts a turn and waits for it up to 25 seconds (under the gateway's 30);
    `ide_agent_wait` waits on one still running. The `ide` kit claims them. `ide_agent_ask` counts against a
-   per-person limit, 30 an hour by default (`gears.studio-mcp.config.ide_agent_asks_per_hour`).
+   per-person limit, 30 an hour by default (`gears.studio-mcp.config.tool_calls_per_hour.ide_agent_ask`).
 5. **Who may ask.** Asking needs the member privilege `session.open`, and `workspace-write` also needs
    `document.edit`, answered by studio-user's `OrgAuthority::may_use` for the caller's organization: on the roles
    model the privilege (a grant, or the owner), on the `tenant` model every active member, as every member opens

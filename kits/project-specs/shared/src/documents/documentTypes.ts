@@ -206,6 +206,12 @@ export interface SpecRowListDto {
 export interface SpecsPerSourceDto {
   /** The repo node's instance id. */
   repo: string;
+  /**
+   * That repository's path (`ProjectSource.full_path`): how a list that knows
+   * the project's sources and not the artifact graph finds its row. Empty
+   * when unknown; absent from a server before it.
+   */
+  repo_full_path?: string;
   /** Files somebody decided are documents, history not among them. */
   specs: number;
   /**

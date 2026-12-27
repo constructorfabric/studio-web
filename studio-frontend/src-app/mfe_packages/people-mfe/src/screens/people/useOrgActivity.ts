@@ -24,7 +24,6 @@ import {
   directoryOf,
   insightFigures,
   insightStatements,
-  kitAbsent,
   repoProjects,
   type ActivityEvent,
   type ActivityIndex,
@@ -37,7 +36,7 @@ import {
   type PersonRow,
   type PresenceEntry,
 } from '@constructor-studio/mfe-shared';
-import { INSIGHT_KIT, SIGNALS_PROJECTS, WorkSignalsApiService, type WorkSignals } from '../../api/WorkSignalsApiService';
+import { SIGNALS_PROJECTS, WorkSignalsApiService, type WorkSignals } from '../../api/WorkSignalsApiService';
 
 /** How far back the Activity feed counts. */
 export const FEED_DAYS = 90;
@@ -297,12 +296,20 @@ export function useOrgActivity(orgId: string | null, people: readonly PersonRow[
       if (!insightStatements(handles)) insight = { state: 'no_handles' };
       else {
         try {
-          const f = await signals.insightPeople.fetch({ organization_id: orgId, logins: handles, days: INSIGHT_DAYS });
-          const figures = insightFigures(f.authored, f.reviewed);
-          addInsight(index, dir, figures, repos);
-          insight = { state: 'ok', figures, truncated: f.truncated };
+          const answer = await signals.peopleFigures.fetch({ organization_id: orgId, logins: handles, days: INSIGHT_DAYS });
+          const f = answer.figures[0]?.figures;
+          if (f) {
+            const figures = insightFigures(f.authored, f.reviewed);
+            addInsight(index, dir, figures, repos);
+            insight = { state: 'ok', figures, truncated: f.truncated };
+          } else if (answer.unread.length > 0) {
+            insight = { state: 'failed', detail: answer.unread.join('; ') };
+          } else {
+            // No kit here counts, or the one that does has nothing to say: nothing to show, not a failure.
+            insight = { state: 'absent' };
+          }
         } catch (e) {
-          insight = kitAbsent(e, { kit: INSIGHT_KIT }) ? { state: 'absent' } : { state: 'failed', detail: message(e) };
+          insight = { state: 'failed', detail: message(e) };
         }
       }
       if (!live) return;

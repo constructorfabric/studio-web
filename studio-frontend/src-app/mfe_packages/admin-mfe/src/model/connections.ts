@@ -12,7 +12,7 @@ import type {
 } from '../api/types';
 
 /** Provider groups in the picker, in its order. Keys match `ConnectorDriver::category()`. */
-export const CATEGORY_KEYS = ['source_code', 'ai', 'notification', 'cluster', 'registry', 'compute', 'service'] as const;
+export const CATEGORY_KEYS = ['source_code', 'ai', 'notification', 'cluster', 'registry', 'compute', 'service', 'siem'] as const;
 
 /** The kinds whose absence the "Not connected yet" line explains (the prototype's MISSING_MEANS). */
 export const MISSING_EXPLAINED: readonly string[] = ['source_code', 'ai', 'notification', 'cluster'];
@@ -29,10 +29,10 @@ type HeldBy = { provider: string; category?: string; holder?: ProviderHolder; si
 function holderOf(p: HeldBy): ProviderHolder {
   if (p.holder) return p.holder;
   if (p.sign_in) return 'personal';
-  return p.category && [...ENVIRONMENT_KINDS, 'service'].includes(p.category) ? 'organization' : 'any';
+  return p.category && [...ENVIRONMENT_KINDS, 'service', 'siem'].includes(p.category) ? 'organization' : 'any';
 }
 
-/** A provider whose connections only the organization holds: a cluster, a registry or a service, which only the server uses. */
+/** A provider whose connections only the organization holds: a cluster, a registry, a service or a SIEM, which only the server uses. */
 export const orgOnlyProvider = (p: HeldBy): boolean => holderOf(p) === 'organization';
 
 /** Where a connection is attached, and how widely its token is readable. */

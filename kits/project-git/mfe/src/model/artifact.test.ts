@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/types';
+import { ARTIFACT_NODE_TYPES } from '@constructor-studio/project-git-shared/artifacts/types';
 import {
   artifactPage,
   buildArtifactRows,
@@ -153,11 +153,8 @@ describe('clampOffset', () => {
 describe('a Studio document', () => {
   const document = {
     id: 'doc-1',
-    type_key: 'prd',
     title: 'Requirements.md',
-    inherited: false,
-    created_at: '2026-10-20T10:00:00Z',
-    updated_at: '2026-10-21T10:00:00Z',
+    updatedAt: '2026-10-21T10:00:00Z',
   };
 
   it('is an uploaded row with no repository and no path, dated by its last edit', () => {

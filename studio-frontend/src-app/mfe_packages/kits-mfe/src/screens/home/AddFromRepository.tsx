@@ -18,6 +18,7 @@ import {
   ConnectionsApiService,
   KitsApiService,
   PLATFORM_ROOT_TENANT_ID,
+  fileReaders,
   shelfConnections,
   type Connection,
   type KitDetail,
@@ -57,14 +58,12 @@ export function AddFromRepository({
 
   useEffect(() => {
     let alive = true;
-    apiRegistry
-      .getService(ConnectionsApiService)
-      .connections({ organizationId: holder })
-      .fetch({ staleTime: 0 })
+    const service = apiRegistry.getService(ConnectionsApiService);
+    Promise.all([service.connections({ organizationId: holder }).fetch({ staleTime: 0 }), service.providers.fetch()])
       .then(
-        (r) => {
+        ([r, p]) => {
           if (!alive) return;
-          const own = shelfConnections(r.items ?? [], holder);
+          const own = shelfConnections(r.items ?? [], holder, fileReaders(p.items ?? []));
           setConnections(own);
           if (own.length > 0) setConnectionId(own[0].id);
         },

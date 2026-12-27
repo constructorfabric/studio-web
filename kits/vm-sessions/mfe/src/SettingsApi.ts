@@ -6,7 +6,9 @@ export interface Settings {
   default_size: string;
   gpu_organizations: string[];
   sizes: Record<string, unknown>;
-  provider: Record<string, string>;
+  provider: Record<string, string | number>;
+  /** Where a session may connect beside the backend; absent, egress stays open (#1224). */
+  egress_allow?: { cidr: string; protocol?: 'tcp' | 'udp'; ports: number[] }[];
 }
 
 export interface View {

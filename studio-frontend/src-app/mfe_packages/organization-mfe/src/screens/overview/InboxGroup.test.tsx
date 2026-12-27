@@ -132,9 +132,9 @@ describe('InboxGroup', () => {
     expect(screen.queryByText('Billing spec')).toBeNull();
     expect(screen.queryByText('Atlas waits in its discovery phase')).toBeNull();
     expect(onSources).toHaveBeenLastCalledWith([
-      { source: 'review-requests', kit: null, count: 1 },
-      { source: 'pull-requests', kit: null, count: 1 },
-      { source: 'kit:project-lifecycle/phase-waiting', kit: phaseWaiting.kit, count: 1 },
+      { source: 'review-requests', kind: 'review', kit: null, count: 1 },
+      { source: 'pull-requests', kind: 'pull', kit: null, count: 1 },
+      { source: 'kit:project-lifecycle/phase-waiting', kind: 'other', kit: phaseWaiting.kit, count: 1 },
     ]);
   });
 
@@ -319,10 +319,10 @@ describe('InboxGroup: a kit’s endpoint sources beside the shell’s own (const
     ]);
     expect(onCount).toHaveBeenLastCalledWith(4);
     expect(onSources).toHaveBeenLastCalledWith([
-      { source: 'review-requests', kit: null, count: 1 },
-      { source: 'kit:constructor-research/deploy-failed', kit: research, count: 1 },
-      { source: 'pull-requests', kit: null, count: 1 },
-      { source: 'kit:constructor-research/sign-in-expires', kit: research, count: 1 },
+      { source: 'review-requests', kind: 'review', kit: null, count: 1 },
+      { source: 'kit:constructor-research/deploy-failed', kind: 'other', kit: research, count: 1 },
+      { source: 'pull-requests', kind: 'pull', kit: null, count: 1 },
+      { source: 'kit:constructor-research/sign-in-expires', kind: 'other', kit: research, count: 1 },
     ]);
   });
 

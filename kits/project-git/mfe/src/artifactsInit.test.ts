@@ -24,14 +24,12 @@ const services = vi.hoisted(() => ({
   AccountsApiService: class AccountsApiService {},
   ArtifactIngestApiService: class ArtifactIngestApiService {},
   ConnectorsApiService: class ConnectorsApiService {},
-  DocumentsApiService: class DocumentsApiService {},
   StudioEventsApiService: class StudioEventsApiService {},
   StudioTasksApiService: class StudioTasksApiService {},
 }));
-const { authShared, initArtifactSyncEffects, initDocumentUploadEffects } = vi.hoisted(() => ({
+const { authShared, initArtifactSyncEffects } = vi.hoisted(() => ({
   authShared: vi.fn(() => 'auth-shared-plugin'),
   initArtifactSyncEffects: vi.fn(),
-  initDocumentUploadEffects: vi.fn(),
 }));
 vi.mock('@constructor-studio/mfe-shared', () => ({
   AccountsApiService: services.AccountsApiService,
@@ -41,17 +39,12 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   authShared,
   createProjectScope: () => ({ id: 'the-scope' }),
 }));
-vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({
+vi.mock('@constructor-studio/project-git-shared/artifacts', () => ({
   ArtifactIngestApiService: services.ArtifactIngestApiService,
 }));
-vi.mock('@constructor-studio/mfe-shared/artifacts/sync', () => ({
+vi.mock('@constructor-studio/project-git-shared/artifacts/sync', () => ({
   artifactSyncSlice: { name: 'artifacts/sync' },
   initArtifactSyncEffects,
-}));
-vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: services.DocumentsApiService }));
-vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
-  documentUploadSlice: { name: 'documents/upload' },
-  initDocumentUploadEffects,
 }));
 
 describe('activity-mfe artifacts init', () => {
@@ -61,7 +54,6 @@ describe('activity-mfe artifacts init', () => {
 
     expect(register.mock.calls.map(([service]) => service)).toEqual([
       services.ArtifactIngestApiService,
-      services.DocumentsApiService,
       services.AccountsApiService,
       services.ConnectorsApiService,
       services.StudioTasksApiService,
@@ -80,12 +72,10 @@ describe('activity-mfe artifacts init', () => {
 
     expect(registerSlice.mock.calls.map(([slice]) => (slice as { name: string }).name)).toEqual([
       'artifacts/sync',
-      'documents/upload',
     ]);
-    // Each engine runs on this realm's own scope, the one the root sets.
+    // The engine runs on this realm's own scope, the one the root sets.
     const dispatch = vi.fn();
     for (const [, init] of registerSlice.mock.calls) (init as (d: unknown) => void)(dispatch);
     expect(initArtifactSyncEffects).toHaveBeenCalledWith(dispatch, module.mfeApp, projectScope);
-    expect(initDocumentUploadEffects).toHaveBeenCalledWith(dispatch, module.mfeApp, projectScope);
   });
 });

@@ -107,7 +107,11 @@ function serve(over: Record<string, unknown> = {}) {
     workSignals: signalsFrom(['sources']),
     desktopSessions: () => Promise.resolve([]),
     presenceOnline: fetching('presenceOnline', { items: [] }),
-    insightPeople: fetching('insightPeople', { logins: [], authored: [], reviewed: [], truncated: false }),
+    peopleFigures: fetching('peopleFigures', {
+      providers: ['insight'],
+      figures: [{ provider: 'insight', figures: { logins: [], authored: [], reviewed: [], truncated: false } }],
+      unread: [],
+    }),
     invite: (orgId: string) => ({
       fetch: (body: unknown) => {
         calls.push({ what: 'invite', arg: orgId, body });
@@ -336,12 +340,11 @@ describe('Organization › People', () => {
     expect(unread).not.toContain('missing_feeds');
   });
 
-  it('counts no work-signals registration or an absent Insight as nothing to show, not a source lost', async () => {
-    const absent = Object.assign(new Error('Request failed with status code 404'), { response: { status: 404, data: '' } });
+  it('counts no work-signals registration or no kit that counts as nothing to show, not a source lost', async () => {
     serve({
       workSignals: signalsFrom([]),
-      insightPeople: fetching('insightPeople', absent),
-      // Ann has a git account of her own, so Insight is asked about her.
+      peopleFigures: fetching('peopleFigures', { providers: [], figures: [], unread: [] }),
+      // Ann has a git account of her own, so the figures are asked about her.
       memberIdentities: ({ userId }: { userId: string }) => ({
         fetch: () =>
           Promise.resolve({
@@ -353,7 +356,7 @@ describe('Organization › People', () => {
     });
     render(<PeopleScreen bridge={bridge} />);
     expect(await screen.findByRole('button', { name: 'Ann' })).toBeTruthy();
-    await waitFor(() => expect(calls.some((c) => c.what === 'insightPeople')).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.what === 'peopleFigures')).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'Ann' }));
     await waitFor(() => expect(screen.queryByText(/insight_loading/)).toBeNull());
     expect(screen.queryByText(/missing_pulls|missing_feeds/)).toBeNull();

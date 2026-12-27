@@ -7,7 +7,7 @@
  * signs the member in itself and clones through Studio. The Studio is named by
  * this portal's address and by the realm it signs in with, since the desktop's
  * list may know this Studio by another address and the realm is what both
- * agree on. Mirrors `theia/studio/src/common/desktop-link.ts`, which reads it.
+ * agree on. Mirrors `kits/ide/theia/studio/src/common/desktop-link.ts`, which reads it.
  */
 
 /** Where the desktop installer is published: the repository's desktop pre-releases. */

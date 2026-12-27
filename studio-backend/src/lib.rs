@@ -108,6 +108,13 @@ pub mod assembly_tests {
         pub use crate::flight_cache::FlightCache;
         pub use crate::organizations::rollups::*;
     }
+    /// Whether each built-in kit requires the kits whose gears it reads
+    /// (ADR-0071 §5), held to an allowlist of reviewed exceptions.
+    pub mod requires_reads {
+        pub use crate::kit_registry::requires_reads::{
+            cycles, judged_count, stale, undeclared, unlisted,
+        };
+    }
     /// What the binary declares, as the files committed for it say it.
     pub mod declared {
         /// `docs/api-contract.json`, the rules' ratchet, and the core's

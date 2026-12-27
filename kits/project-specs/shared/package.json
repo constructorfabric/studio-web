@@ -9,8 +9,7 @@
     "./documents/types": "./src/documents/documentTypes.ts",
     "./documents/read": "./src/documents/useProjectDocuments.ts",
     "./documents/upload": "./src/documents/upload/index.ts",
-    "./documents/open": "./src/documents/openDocument.ts",
-    "./documents/specs-handoff": "./src/documents/specsHandoff.ts"
+    "./documents/open": "./src/documents/openDocument.ts"
   },
   "scripts": {
     "type-check": "tsc --noEmit",

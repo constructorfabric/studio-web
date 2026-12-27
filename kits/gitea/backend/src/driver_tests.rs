@@ -88,6 +88,17 @@ fn driver() -> GiteaDriver {
     GiteaDriver::new(reqwest::Client::new())
 }
 
+/// The kit brings Gitea's mark (ADR-0079): the core keys no glyph by `gitea`.
+#[test]
+fn gitea_brings_its_mark() {
+    let icon = driver().icon().expect("Gitea without a mark");
+    assert!(
+        icon.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""),
+        "{icon}"
+    );
+    assert!(icon.ends_with("</svg>"), "{icon}");
+}
+
 fn auth(base: &str) -> ConnectionAuth {
     ConnectionAuth {
         base_url: base.to_owned(),

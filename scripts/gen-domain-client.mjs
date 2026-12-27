@@ -8,7 +8,7 @@
 // Input: the seed ontology the studio-domain-model gear boots every tenant
 // with, `studio-backend/src/domain_model/ontology.studio.json`, the built-in
 // kits' types, and the types gears declare as they start
-// (`studio-backend/src/domain_model/gear-declared-types.json`, which a backend
+// (`studio-backend/assembly/gear-declared-types.json`, which a backend
 // test renders from the gears' code and holds to it). Output:
 // `studio-frontend/src-app/mfe_packages/shared/src/domain/model.gen.ts`, one interface per
 // entity with every field it has (its own and its bases'), and per entity the
@@ -150,7 +150,7 @@ function relationsOf(id) {
 // `gear_declarations.rs` `declare_gear_type` applies them, after the seed and
 // the kits. A type the model lacks is created; a field or relation it lacks,
 // own or inherited, is added; nothing it has is changed.
-const GEAR_TYPES = resolve(ROOT, "studio-backend/src/domain_model/gear-declared-types.json");
+const GEAR_TYPES = resolve(ROOT, "studio-backend/assembly/gear-declared-types.json");
 for (const need of JSON.parse(readFileSync(GEAR_TYPES, "utf8"))) {
   if (!byId.has(need.id)) {
     const base = need.extends ? resolveEntity(need.extends) : null;

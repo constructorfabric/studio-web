@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BaseApiService,
+  RestEndpointProtocol,
   RestPlugin,
   RestProtocol,
   type ApiPluginErrorContext,
@@ -7,13 +9,29 @@ import {
 } from '@gears-frontx/react';
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios';
 import { IDEMPOTENCY_KEY_HEADER, IdempotencyKeyPlugin } from './idempotencyKeyPlugin';
-import {
-  ARTIFACT_INGEST_API_BASE_URL,
-  ArtifactIngestApiService,
-  startsSync,
-  startsWork,
-} from '../artifacts/ArtifactIngestApiService';
-import type { SyncBody } from '../artifacts/artifactTypes';
+
+/** A gear of the tests' own: its `POST /sync` starts work, its `GET /nodes` reads. */
+const BASE_URL = '/cf/fake-gear/v1';
+const startsSync = (url: string) => url.split('?')[0] === `${BASE_URL}/sync`;
+
+interface SyncBody {
+  repo: string;
+}
+
+class FakeApiService extends BaseApiService {
+  constructor() {
+    const restProtocol = new RestProtocol({ timeout: 30000 });
+    const restEndpoints = new RestEndpointProtocol(restProtocol);
+    restProtocol.plugins.add(new IdempotencyKeyPlugin(startsSync));
+    super({ baseURL: BASE_URL }, restProtocol, restEndpoints);
+  }
+
+  readonly sync = this.protocol(RestEndpointProtocol).mutation<{ run_id: string }, SyncBody>('POST', '/sync');
+
+  readonly nodes = this.protocol(RestEndpointProtocol).queryWith<{ items: unknown[] }, { scope: string }>(
+    ({ scope }) => `/nodes?${new URLSearchParams({ scope })}`
+  );
+}
 
 const request = (
   method: RestRequestContext['method'],
@@ -22,7 +40,7 @@ const request = (
   headers: Record<string, string> = {}
 ) => ({ method, url, body, headers }) as RestRequestContext;
 
-const SYNC_URL = `${ARTIFACT_INGEST_API_BASE_URL}/sync`;
+const SYNC_URL = `${BASE_URL}/sync`;
 
 describe('IdempotencyKeyPlugin', () => {
   const plugin = new IdempotencyKeyPlugin(startsSync);
@@ -55,27 +73,8 @@ describe('IdempotencyKeyPlugin', () => {
 
   it('leaves reads and other paths alone', () => {
     expect(plugin.onRequest(request('GET', SYNC_URL)).headers).toEqual({});
-    expect(plugin.onRequest(request('POST', `${ARTIFACT_INGEST_API_BASE_URL}/nodes`, {})).headers).toEqual({});
+    expect(plugin.onRequest(request('POST', `${BASE_URL}/nodes`, {})).headers).toEqual({});
     expect(plugin.onRequest(request('POST', '/cf/other-gear/v1/sync', {})).headers).toEqual({});
-  });
-});
-
-describe('startsWork', () => {
-  it('names a sync and a detach, nothing else', () => {
-    expect(startsWork(SYNC_URL)).toBe(true);
-    expect(startsWork(`${ARTIFACT_INGEST_API_BASE_URL}/sources/detach?project_id=p`)).toBe(true);
-    expect(startsWork(`${ARTIFACT_INGEST_API_BASE_URL}/reconcile`)).toBe(false);
-  });
-});
-
-describe('startsSync', () => {
-  it('names the sync route exactly, with or without a query', () => {
-    expect(startsSync(SYNC_URL)).toBe(true);
-    expect(startsSync(`${SYNC_URL}?dry=1`)).toBe(true);
-    // Built from the base, not written out: these routes do not exist, and
-    // scripts/check-api-usage.mjs reads every literal path as a call.
-    expect(startsSync(`${ARTIFACT_INGEST_API_BASE_URL}/quality/sync`)).toBe(false);
-    expect(startsSync(`${SYNC_URL}/x`)).toBe(false);
   });
 });
 
@@ -92,7 +91,7 @@ function recordingAdapter(fail = 0) {
 }
 
 /** The service's REST protocol, its axios client answered by `adapter`. */
-function wired(service: ArtifactIngestApiService, adapter: AxiosAdapter): RestProtocol {
+function wired(service: FakeApiService, adapter: AxiosAdapter): RestProtocol {
   const rest = (service as unknown as { protocol: (c: typeof RestProtocol) => RestProtocol }).protocol(
     RestProtocol
   );
@@ -100,11 +99,11 @@ function wired(service: ArtifactIngestApiService, adapter: AxiosAdapter): RestPr
   return rest;
 }
 
-const BODY: SyncBody = { provider: 'github', secret_ref: 's', repo_full_path: 'o/r' };
+const BODY: SyncBody = { repo: 'o/r' };
 
-describe('ArtifactIngestApiService and the key', () => {
+describe('a service with the plugin, and the key', () => {
   it('sends a key on POST /sync and none on the nodes read', async () => {
-    const service = new ArtifactIngestApiService();
+    const service = new FakeApiService();
     const { seen, adapter } = recordingAdapter();
     wired(service, adapter);
 
@@ -122,7 +121,7 @@ describe('ArtifactIngestApiService and the key', () => {
         return context.retryCount === 0 ? context.retry() : context.error;
       }
     }
-    const service = new ArtifactIngestApiService();
+    const service = new FakeApiService();
     const { seen, adapter } = recordingAdapter(1);
     wired(service, adapter).plugins.add(new RetryOnce());
 

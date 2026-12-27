@@ -22,7 +22,9 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   useFormatters: () => ({ formatRelative: () => '' }),
   useMfeBridge: () => ({}),
 }));
-vi.mock('@constructor-studio/mfe-shared', () => ({
+vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
+  KitContentSlot: ({ name }: { name: string }) => <div data-kit-content-anchor={name} />,
   requestOpenArtifact: vi.fn(),
   useOrganization: () => ({ org: { id: 'org-1', name: 'Acme' } }),
   useWorkspace: () => ({ workspace: null }),
@@ -37,8 +39,8 @@ vi.mock('../../i18n', () => ({
       }
     ),
 }));
-vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
+vi.mock('@constructor-studio/project-git-shared/artifacts/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/project-git-shared/artifacts/sync')>()),
   useArtifactImport: () => ({ canSync: false, start: () => {} }),
   useProjectImport: () => ({ phase: 'idle', repos: [] }),
   useSyncText: () => (key: string) => key,
@@ -54,6 +56,7 @@ vi.mock('./useArtifacts', () => {
       repositories: [{ id: 'r-1', name: 'acme/api' }],
       repoNames,
       own,
+      openDocument: null,
       sources: [],
       loading: false,
       failed: false,
@@ -74,12 +77,6 @@ vi.mock('./useArtifacts', () => {
     },
   };
 });
-vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
-  UploadPanel: () => null,
-}));
-vi.mock('@constructor-studio/project-specs-shared/documents/open', () => ({
-  requestOpenDocument: vi.fn(),
-}));
 
 import { ArtifactsSection } from './ArtifactsSection';
 
@@ -103,9 +100,11 @@ beforeEach(() => {
 
 describe('artifacts section', () => {
   it('renders the gear page through the grid, and its search narrows the rows', async () => {
-    render(<ArtifactsSection projectId="p1" projectName="Billing" />);
+    render(<ArtifactsSection projectId="p1" />);
     expect(await screen.findByText('README.md')).toBeTruthy();
     expect(document.querySelector('[data-list-grid="artifacts"]')).toBeTruthy();
+    // Another kit's part of the project's files, such as its upload, goes above the list.
+    expect(document.querySelector('[data-kit-content-anchor="project.files.content"]')).toBeTruthy();
     expect(artifacts.reads[0]).toMatchObject({ offset: 0, limit: 25, query: { repo: null, kind: null } });
 
     fireEvent.change(screen.getByPlaceholderText('artifacts_search'), { target: { value: 'change' } });
@@ -115,7 +114,7 @@ describe('artifacts section', () => {
   });
 
   it('says nothing matched, and clears the search', async () => {
-    render(<ArtifactsSection projectId="p1" projectName="Billing" />);
+    render(<ArtifactsSection projectId="p1" />);
     await screen.findByText('README.md');
     fireEvent.change(screen.getByPlaceholderText('artifacts_search'), { target: { value: 'nothing' } });
     expect(await screen.findByText('artifacts_no_matches')).toBeTruthy();
@@ -125,7 +124,7 @@ describe('artifacts section', () => {
 
   it('says why the list is missing, and reads it again from Retry', async () => {
     artifacts.fail = true;
-    render(<ArtifactsSection projectId="p1" projectName="Billing" />);
+    render(<ArtifactsSection projectId="p1" />);
     expect((await screen.findByRole('alert')).textContent).toContain('artifacts_read_failed');
     artifacts.fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'artifacts_retry' }));
@@ -134,8 +133,9 @@ describe('artifacts section', () => {
 
   it('shows the project empty state when the project has nothing at all', () => {
     artifacts.rows = [];
-    render(<ArtifactsSection projectId="p1" projectName="Billing" />);
+    render(<ArtifactsSection projectId="p1" />);
     expect(screen.getByText('artifacts_empty_title')).toBeTruthy();
     expect(document.querySelector('[data-list-grid="artifacts"]')).toBeNull();
+    expect(document.querySelector('[data-kit-content-anchor="project.files.content"]')).toBeTruthy();
   });
 });

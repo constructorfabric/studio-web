@@ -40,3 +40,22 @@ export function useSpecsSectionTranslations(): UseScreenTranslationsReturn {
 }
 
 export const useSpecsText = createText(SPECS_NAMESPACE);
+
+/**
+ * What this kit says of the project's sources in another kit's list of them
+ * (`SourceFactColumn`, mfe-shared): the specs column, its sum and the
+ * uploaded files' row. Loaded by the contribution that publishes them.
+ */
+const SOURCE_FACTS_SCREENSET = 'source_facts';
+const SOURCE_FACTS_SCREEN = 'main';
+export const SOURCE_FACTS_NAMESPACE = `screen.${SOURCE_FACTS_SCREENSET}.${SOURCE_FACTS_SCREEN}`;
+
+const sourceFactsModules = import.meta.glob('./screens/source-facts/i18n/*.json') as TranslationModules;
+const loadSourceFactsTranslations = loadScreenTranslations(sourceFactsModules, './screens/source-facts/i18n');
+
+/** Loads the source facts' dictionary. */
+export function useSourceFactsTranslations(): UseScreenTranslationsReturn {
+  return useScreenTranslations(SOURCE_FACTS_SCREENSET, SOURCE_FACTS_SCREEN, loadSourceFactsTranslations);
+}
+
+export const useSourceFactsText = createText(SOURCE_FACTS_NAMESPACE);
