@@ -29,6 +29,8 @@ mod org_requests;
 mod people_access; // #1311: the audit of who joins and what they reach, sessions ended on a revoke, the access view
 mod people_mcp; // #1311: an organization's people as MCP tools
 mod platform_access; // ADR-0081: platform roles, grants to an organization, accepted terms
+mod platform_admins; // ADR-0018 Amendment 1: platform administrators granted and revoked inside Studio
+mod platform_admins_rest;
 mod platform_rest;
 /// The Inbox port (ADR-0079 §4): the sources kits' gears register.
 pub mod port;
@@ -955,6 +957,9 @@ pub struct StudioUserGear {
     service: OnceLock<Option<Arc<IdentityService>>>,
     /// ADR-0081's records, over the same database.
     platform: OnceLock<Option<Arc<platform_access::PlatformAccess>>>,
+    /// Who granted each platform administrator made one inside Studio, over
+    /// the same database (ADR-0018 Amendment 1).
+    admin_grants: OnceLock<Option<Arc<dyn platform_admins::AdminGrantStore>>>,
 }
 
 #[async_trait]
@@ -968,6 +973,8 @@ impl Gear for StudioUserGear {
                 info!("studio-user: relational identity store configured");
                 let platform = platform_access::PlatformAccess::new(store.clone())
                     .with_audit(crate::audit::Audit::new(ctx.client_hub()));
+                let grants: Arc<dyn platform_admins::AdminGrantStore> = store.clone();
+                let _ = self.admin_grants.set(Some(grants));
                 Some((
                     Arc::new(IdentityService::new(store, am)),
                     Arc::new(platform),
@@ -1097,6 +1104,7 @@ impl RestApiCapability for StudioUserGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         let service = self.service.get().cloned().flatten();
+        let mut admin_rules: Option<Arc<platform_admins::PlatformAdmins>> = None;
 
         // Attached here rather than in `init`: the connector driver plugins are
         // separate gears, and the REST phase is the first point where every one
@@ -1201,6 +1209,14 @@ impl RestApiCapability for StudioUserGear {
                     }
                 });
             }
+            // The rules for administrators granted inside Studio, which tell
+            // the installation's from the granted by this same list.
+            if let Some(Some(grants)) = self.admin_grants.get() {
+                admin_rules = Some(Arc::new(
+                    platform_admins::PlatformAdmins::new(svc.clone(), grants.clone(), &admins)
+                        .with_audit(crate::audit::Audit::new(ctx.client_hub())),
+                ));
+            }
             if !admins.is_empty() {
                 let svc = svc.clone();
                 tokio::spawn(async move {
@@ -1213,6 +1229,8 @@ impl RestApiCapability for StudioUserGear {
         }
 
         let platform = self.platform.get().cloned().flatten();
+        let router =
+            platform_admins_rest::register_routes(router, openapi, service.clone(), admin_rules);
         let router = rest::register_routes(router, openapi, service.clone());
         let router = kit_ports::register_routes(router, openapi, service.clone());
         let router = kit_parts::register_routes(router, openapi, service.clone());

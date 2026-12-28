@@ -11,7 +11,11 @@ export interface Settings {
   egress_allow?: { cidr: string; protocol?: 'tcp' | 'udp'; ports: number[] }[];
   /** The base URL a VM reaches Studio's session API on; absent, the cluster-internal URLs stay. */
   gateway_url?: string;
+  /** Where the platform runs IDE sessions; absent means pods (ADR-0096 amendment). */
+  runtime?: SessionRuntime;
 }
+
+export type SessionRuntime = 'pods' | 'vms' | 'both';
 
 export interface View {
   settings: Settings | null;

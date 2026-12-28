@@ -125,7 +125,7 @@ const SHELL_SCREENS: Record<string, { why: string; routes: readonly string[] }> 
   },
   people: {
     why: "ADR-0068 §1: membership, roles and the PDP; every kit's objects are authorized alike",
-    routes: ['/people', '/manage/people', '/manage/access', '/admin/identities', '/projects/team'],
+    routes: ['/people', '/manage/people', '/manage/access', '/admin/identities', '/admin/platform-admins', '/projects/team'],
   },
   'the person and the Inbox': {
     why: 'ADR-0068 §1: the profile, and the Inbox, which takes its items from kits (§6)',
@@ -670,6 +670,8 @@ describe('generated MFE manifest', () => {
         // (`/manage/...`, reached from Organization › Settings), not Admin's.
         'Connections',
         'All identities',
+        // Who administers the platform (ADR-0018 Amendment 1), platform administrators only.
+        'Platform administrators',
         // Workspaces, not projects: the list is of workspace tenants (walk 2026-11-16).
         'Workspace tenants',
         // Every organization's Git space (ADR-0087 Amendment 1), platform administrators only.

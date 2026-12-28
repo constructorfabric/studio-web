@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { createScreenTranslations, type TranslationModules } from '@constructor-studio/mfe-shared';
-import { SettingsApi, type Update, type View } from './SettingsApi';
+import { SettingsApi, type SessionRuntime, type Update, type View } from './SettingsApi';
 import styles from './SettingsScreen.module.css';
 
 const modules = import.meta.glob('./i18n/*.json') as TranslationModules;
@@ -33,6 +33,14 @@ function egressOf(read: (key: string) => string): Pick<Update['settings'], 'egre
   return { egress_allow: list as NonNullable<Update['settings']['egress_allow']> };
 }
 
+const runtimes: SessionRuntime[] = ['pods', 'vms', 'both'];
+
+/** Where sessions run; anything unknown is the default, pods. */
+function runtimeOf(read: (key: string) => string): SessionRuntime {
+  const value = read('runtime') as SessionRuntime;
+  return runtimes.includes(value) ? value : 'pods';
+}
+
 export function updateOf(form: FormData): Update {
   const read = (key: string) => String(form.get(key) ?? '').trim();
   const driver = read('driver');
@@ -49,6 +57,7 @@ export function updateOf(form: FormData): Update {
       gpu_organizations: read('gpu_organizations').split(/\s+/).filter(Boolean),
       ...egressOf(read),
       ...(read('gateway_url') ? { gateway_url: read('gateway_url') } : {}),
+      runtime: runtimeOf(read),
     },
   };
   if (driver === 'openstack' && (read('credential') || form.get('secret'))) {
@@ -106,6 +115,10 @@ export function SettingsScreen() {
       <h1>{t('title')}</h1>
       <p>{t('description')}</p>
       <fieldset disabled={saving}>
+        <label>{t('runtime')}<select name="runtime" defaultValue={current?.runtime ?? 'pods'}>
+          {runtimes.map((runtime) => <option key={runtime} value={runtime}>{t(`runtime_${runtime}`)}</option>)}
+        </select></label>
+        <small>{t('runtime_help')}</small>
         <label>{t('provider')}<select name="driver" value={driver} onChange={(event) => setDriver(event.target.value)}>
           <option value="kubevirt">KubeVirt</option><option value="openstack">OpenStack</option>
         </select></label>

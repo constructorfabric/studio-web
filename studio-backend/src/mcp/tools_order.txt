@@ -38,6 +38,9 @@ studio-user organization_invitations
 studio-user organization_invitation_revoke
 studio-user organization_member_set
 studio-user organization_member_remove
+studio-user platform_admins_list
+studio-user platform_admin_grant
+studio-user platform_admin_revoke
 studio-user me_invitations
 studio-user invitation_accept
 studio-organizations project_sources
