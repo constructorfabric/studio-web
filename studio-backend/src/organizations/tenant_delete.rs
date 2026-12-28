@@ -52,7 +52,7 @@ use uuid::Uuid;
 
 use super::rollups::children_of;
 use super::sdk::{ORGANIZATION_TENANT_TYPE, PROJECT_TENANT_TYPE, WORKSPACE_TENANT_TYPE};
-use crate::domain_model::mirror::TenantReadModel;
+use crate::domain_model::TenantReadModel;
 use crate::studio_session::sdk::ProjectSessionsClientV1;
 
 /// The administration a workspace's or a project's deletion is asked as.

@@ -394,7 +394,8 @@ function RunnerItem({ row, t, revision, configured }: RunnerListProps & { row: R
   const writing = useRef(false);
 
   useEffect(() => {
-    if (writing.current) return;
+    // Without runner settings there is no cluster to ask: the list says so once.
+    if (writing.current || !configured) return;
     let live = true;
     const request = ++sequence.current;
     api.runner({ organizationId: row.organizationId }).fetch({ staleTime: 0 }).then(
@@ -412,7 +413,7 @@ function RunnerItem({ row, t, revision, configured }: RunnerListProps & { row: R
     return () => {
       live = false;
     };
-  }, [api, row.organizationId, revision, retry]);
+  }, [api, row.organizationId, revision, retry, configured]);
 
   async function change(action: 'provision' | 'remove') {
     if (writing.current || (action === 'provision' ? !configured : !confirming)) return;
@@ -451,7 +452,7 @@ function RunnerItem({ row, t, revision, configured }: RunnerListProps & { row: R
           {error}
         </span>
       )}
-      {!status && !error && !busy && <span className={styles.muted}>{t('reading')}</span>}
+      {configured && !status && !error && !busy && <span className={styles.muted}>{t('reading')}</span>}
       <div className={styles.actions} aria-busy={busy !== null}>
         {busy ? (
           <span role="status">{t(busy === 'provision' ? 'provisioning' : 'removing')}</span>

@@ -59,3 +59,4 @@ kit_registry/aliases_tests.rs project-tests          1  # C: retired slugs kept 
 kit_registry/aliases_tests.rs spec-mapping           1  # C: retired slugs kept readable
 kit_registry/aliases_tests.rs studio-api-docs        1  # C: retired slugs kept readable
 organizations/metrics_tests.rs insight               1  # C: the old field name, emitted beside repository_metrics for one release
+studio_session/routing_tests.rs ide                  1

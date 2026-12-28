@@ -868,6 +868,24 @@ fn refused(refusal: leaving::Refusal, user_id: &str, org_id: &str) -> CanonicalE
     }
 }
 
+/// The platform root's memberships are platform administration, and change
+/// only through `/platform/administrators` (ADR-0018 Amendment 1): its rules
+/// (the installation's administrators, the last one, the audit) would be
+/// bypassed by the generic membership routes.
+fn not_the_platform_root(org: Uuid) -> ApiResult<()> {
+    if org != super::service::PLATFORM_ROOT_TENANT_ID {
+        return Ok(());
+    }
+    Err(UserProfileError::failed_precondition()
+        .with_precondition_violation(
+            org.to_string(),
+            "the platform root's members are its platform administrators; grant or revoke them \
+             through /studio-user/v1/platform/administrators",
+            "PLATFORM_ADMINS_MANAGED_SEPARATELY",
+        )
+        .create())
+}
+
 fn parse_org(org_id: &str) -> ApiResult<Uuid> {
     Uuid::parse_str(org_id).map_err(|_| {
         UserProfileError::invalid_argument()
@@ -1748,6 +1766,7 @@ async fn put_membership(
 ) -> ApiResult<JsonBody<OrgMembershipDto>> {
     let service = configured(service)?;
     let org = parse_org(&org_id)?;
+    not_the_platform_root(org)?;
     require_org_authority(&ctx, &service, org, "people.manage").await?;
     if !MEMBERSHIP_ROLES.contains(&req.role.as_str()) {
         return Err(UserProfileError::invalid_argument()
@@ -1869,6 +1888,7 @@ async fn delete_membership(
 ) -> ApiResult<StatusCode> {
     let service = configured(service)?;
     let org = parse_org(&org_id)?;
+    not_the_platform_root(org)?;
     require_org_authority(&ctx, &service, org, "people.manage").await?;
     // Removed by an owner or walking out on their own, the departure is the
     // same one: the same invariant holds it back, and the same credentials go
@@ -1883,6 +1903,7 @@ async fn leave_my_organization(
 ) -> ApiResult<StatusCode> {
     let service = configured(service)?;
     let org = parse_org(&org_id)?;
+    not_the_platform_root(org)?;
     // No authority gate: leaving is nobody's permission to give. The last-owner
     // rule is the only thing that can hold it back.
     let user_id = caller_user_id(&ctx, &service).await?;

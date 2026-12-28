@@ -29,6 +29,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0007::Migration),
             Box::new(m0008::Migration),
             Box::new(m0009::Migration),
+            Box::new(m0010::Migration),
         ]
     }
 }
@@ -618,6 +619,55 @@ CREATE INDEX IF NOT EXISTS idx_identity_terms_acceptance_person
                      DROP TABLE IF EXISTS identity_platform_grant; \
                      DROP TABLE IF EXISTS identity_platform_role;",
                 )
+                .await?;
+            Ok(())
+        }
+    }
+}
+
+mod m0010 {
+    use toolkit_db::sea_orm_migration::prelude::*;
+    use toolkit_db::sea_orm_migration::sea_orm;
+    use toolkit_db::sea_orm_migration::sea_orm::ConnectionTrait;
+
+    const UNSUPPORTED: &str = "studio-user migrations: PostgreSQL only";
+
+    pub struct Migration;
+
+    impl MigrationName for Migration {
+        fn name(&self) -> &str {
+            "m0010_platform_admin_grant"
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl MigrationTrait for Migration {
+        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            let sql = match manager.get_database_backend() {
+                sea_orm::DatabaseBackend::Postgres => {
+                    // Who made a person a platform administrator inside
+                    // Studio, and when. The key is the person: one grant each.
+                    // The root membership is what makes them an administrator;
+                    // this row is its provenance.
+                    r"
+CREATE TABLE IF NOT EXISTS identity_platform_admin_grant (
+    id UUID PRIMARY KEY,
+    tenant_id UUID NOT NULL,
+    granted_by TEXT NOT NULL,
+    granted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+                    "
+                }
+                _ => return Err(DbErr::Custom(UNSUPPORTED.to_owned())),
+            };
+            manager.get_connection().execute_unprepared(sql).await?;
+            Ok(())
+        }
+
+        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            manager
+                .get_connection()
+                .execute_unprepared("DROP TABLE IF EXISTS identity_platform_admin_grant;")
                 .await?;
             Ok(())
         }
