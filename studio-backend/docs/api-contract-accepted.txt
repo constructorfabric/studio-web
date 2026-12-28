@@ -7754,6 +7754,7 @@ response	GET /studio-theia/v1/transfers/downloads	items.requested_by	Uuid	always
 response	GET /studio-theia/v1/transfers/downloads	items.served_at	String	optional
 response	GET /studio-theia/v1/transfers/downloads	items.sha256	String	always
 response	GET /studio-theia/v1/transfers/downloads	items.state	String	always
+response	GET /studio-theia/v1/transfers/downloads	total	u32	always
 response	GET /studio-theia/v1/transfers/downloads/{}/preview	bytes	u64	always
 response	GET /studio-theia/v1/transfers/downloads/{}/preview	download_id	Uuid	always
 response	GET /studio-theia/v1/transfers/downloads/{}/preview	path	String	always
