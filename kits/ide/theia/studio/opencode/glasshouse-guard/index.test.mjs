@@ -109,3 +109,55 @@ test('the refusal stands when the relay is unreachable or absent', async () => {
         delete process.env.STUDIO_OPENCODE_RELAY_KEY;
     }
 });
+
+test('every git folder is closed to the agent: nested repositories and the root Studio retired too, not .gitignore', async () => {
+    const evaluate = await evaluateWith([]);
+    for (const path of ['.git/config', 'web/.git/config', 'web/.git', 'group/billing/.git/hooks/pre-commit',
+        '.cf-studio/retired-root.git/config', '.cf-studio/retired-root.git', join(workspace, 'web/.git/config')]) {
+        assert.deepEqual([path, evaluate('read', path)], [path, 'deny']);
+        assert.deepEqual([path, evaluate('edit', path)], [path, 'deny']);
+    }
+    for (const path of ['web/.gitignore', '.github/workflows/ci.yml', 'src/fake.git.ts', 'web/src/main.ts']) {
+        assert.deepEqual([path, evaluate('read', path)], [path, 'allow']);
+    }
+});
+
+test('a search leaves out the matches in secret files and git folders, says so, and reports it with codes only', async () => {
+    const sent = [];
+    const realFetch = globalThis.fetch;
+    const key = process.env.STUDIO_OPENCODE_RELAY_KEY;
+    process.env.STUDIO_OPENCODE_RELAY_KEY = 'k'.repeat(64);
+    globalThis.fetch = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(null, { status: 202 }); };
+    try {
+        const hooks = await hooksWith({ relay: 'http://127.0.0.1:9' });
+        // As OpenCode's search returns it: each file on a line ending in ":", its matches indented under it.
+        const text = `Found 6 matches\n${workspace}/.env:\n  Line 1: DB_PASSWORD=fake-1\n\n${workspace}/src/db.ts:\n  Line 1: const PASSWORD = "x";\n\n` +
+            `${workspace}/web/.git/config:\n  Line 3: password = fake-2\n\n${workspace}/.cf-studio/retired-root.git/hooks/pre-push.sample:\n` +
+            `  Line 9: # password fake-3\n\n${workspace}/.env.example:\n  Line 1: DB_PASSWORD=\n\n.env:\n  Line 1: DB_PASSWORD=fake-1\n`;
+        const event = { tool: 'grep', input: { pattern: 'PASSWORD' }, status: 'completed',
+            result: { content: [{ type: 'text', text }], metadata: { matches: 6, truncated: false } } };
+        hooks['tool.execute.after'](event);
+        const shown = event.result.content.map(part => part.text).join('\n');
+        assert.doesNotMatch(shown, /fake-1|fake-2|fake-3|\.git\/config|retired-root|\/\.env:/);
+        assert.match(shown, /^Found 2 matches/);
+        assert.match(shown, /src\/db\.ts:\n {2}Line 1: const PASSWORD/);
+        assert.match(shown, /\.env\.example:\n {2}Line 1: DB_PASSWORD=/);
+        assert.match(shown, /Glasshouse boundary: matches in files closed to the agent/);
+        assert.equal(event.result.metadata.matches, 2);
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0].tool, 'grep');
+        assert.equal(sent[0].target, 'path');
+        assert.ok(['secret_file', 'git_folder'].includes(sent[0].rule));
+        assert.ok(!JSON.stringify(sent).includes('PASSWORD') && !JSON.stringify(sent).includes('.env'));
+
+        // A search with nothing closed in it is left as it was, and nothing is reported.
+        const output = `Found 1 match\n${workspace}/src/db.ts:\n  Line 1: const PASSWORD = "x";\n`;
+        const plain = { tool: 'grep', input: { pattern: 'const' }, status: 'completed', result: { output } };
+        hooks['tool.execute.after'](plain);
+        assert.equal(plain.result.output, output);
+        assert.equal(sent.length, 1);
+    } finally {
+        globalThis.fetch = realFetch;
+        if (key === undefined) delete process.env.STUDIO_OPENCODE_RELAY_KEY; else process.env.STUDIO_OPENCODE_RELAY_KEY = key;
+    }
+});

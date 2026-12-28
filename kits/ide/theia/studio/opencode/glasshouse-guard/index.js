@@ -16,6 +16,9 @@ const PREFIX = "Glasshouse boundary: ";
 const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
 // Anything that chains, substitutes or redirects turns one allowed command into another.
 const SHELL_META = /[;&|`$<>\n\r\\]/;
+// A repository's git folder, at any depth (a session's sources sit in folders under the workspace), and the root
+// repository Studio's entrypoint retires to .cf-studio/retired-root.git: closed to the agent's tools.
+const GIT_FOLDER = /(^|\/)\.git(\/|$)|(^|\/)\.cf-studio\/retired-root\.git(\/|$)/;
 
 const glob = (pattern) => new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
 
@@ -76,13 +79,64 @@ export default {
       if (/(^|\/)\.env(\.|$)/.test(name) && !name.endsWith(".env.example")) {
         return { rule: "secret_file", text: `${name} may hold secrets and is closed to the agent.` };
       }
-      if (name === ".git" || name.startsWith(".git/")) {
-        return { rule: "git_folder", text: "the repository's .git folder is closed to the agent. Use Source Control in the IDE." };
+      if (GIT_FOLDER.test(name)) {
+        return { rule: "git_folder", text: "a repository's git folder is closed to the agent. Use Source Control in the IDE." };
       }
       if (writing && protectedPaths.some((pattern) => pattern.test(name))) {
         return { rule: "protected_path", text: `${name} decides what the agent and the checks may run, so the agent cannot change it. Edit it by hand in the editor.` };
       }
       return undefined;
+    };
+
+    /**
+     * Takes the matches in files closed to the agent (secret files, git folders, outside the workspace) out of a
+     * search result, so a search cannot show what reading the file would refuse. The result lists each file as a
+     * line ending in ":" with its matches indented under it; the count follows and the agent is told. Returns the
+     * rules of the files it took out.
+     */
+    const hideClosedMatches = (result) => {
+      const rules = new Set();
+      let removed = 0;
+      const filter = (text) => {
+        const kept = [];
+        let hiding = false;
+        for (const line of text.split("\n")) {
+          if (/^\S.*:$/.test(line)) {
+            let problem;
+            try { problem = pathProblem(line.slice(0, -1), false); } catch { problem = undefined; }
+            hiding = Boolean(problem);
+            if (hiding) { rules.add(problem.rule); continue; }
+          } else if (hiding && (line === "" || /^\s/.test(line))) {
+            if (/^\s+Line \d+:/.test(line)) removed++;
+            continue;
+          } else hiding = false;
+          kept.push(line);
+        }
+        return kept.join("\n");
+      };
+      const each = (change) => {
+        if (typeof result.output === "string") result.output = change(result.output);
+        if (typeof result.content === "string") result.content = change(result.content);
+        else if (Array.isArray(result.content)) {
+          for (const part of result.content) if (part && typeof part.text === "string") part.text = change(part.text);
+        }
+      };
+      each(filter);
+      if (rules.size === 0) return rules;
+      each((text) => text.replace(/^Found (\d+) match(es)?/, (_, count) => {
+        const left = Math.max(0, Number(count) - removed);
+        return `Found ${left} match${left === 1 ? "" : "es"}`;
+      }));
+      // The agent is told, in the result it reads.
+      const note = PREFIX + "matches in files closed to the agent (secret files, git folders, files outside the workspace) " +
+        "were left out of this search.";
+      if (typeof result.output === "string") result.output += `\n\n${note}`;
+      if (typeof result.content === "string") result.content += `\n\n${note}`;
+      else if (Array.isArray(result.content)) result.content.push({ type: "text", text: note });
+      if (result.metadata && typeof result.metadata.matches === "number") {
+        result.metadata.matches = Math.max(0, result.metadata.matches - removed);
+      }
+      return rules;
     };
 
     const deny = (event, rule, target, reason) => {
@@ -141,6 +195,15 @@ export default {
     await ctx.tool.hook("execute.after", (event) => {
       const input = event.input ?? {};
       audit({ kind: "tool", tool: event.tool, status: event.status, target: input.path ?? input.command ?? input.pattern ?? input.url });
+      // A search shows no more than reading would: matches in closed files are left out, and the agent is told.
+      if (event.tool === "grep" && event.status !== "error" && event.result && typeof event.result === "object") {
+        const rules = hideClosedMatches(event.result);
+        if (rules.size > 0) {
+          const [rule] = rules;
+          audit({ kind: "denied", action: "grep", resources: [String(input.pattern ?? "")], reason: "matches in closed files left out" });
+          report(rule, "grep", "path");
+        }
+      }
     });
 
     // The model cannot lift a rule, but it can explain one to the person it works for.
