@@ -187,11 +187,18 @@ impl FunctionGears {
                  backend.kitGears.enabled)"
             ),
         }
-        if !self.gateway_url.starts_with("http://") && !self.gateway_url.starts_with("https://") {
+        // Parsed here, not at the first forwarded request: a broken address
+        // would otherwise start and answer every request with 503.
+        let url = reqwest::Url::parse(&self.gateway_url)
+            .with_context(|| format!("{GATEWAY_URL_ENV} `{}` is not a URL", self.gateway_url))?;
+        if !matches!(url.scheme(), "http" | "https") {
             anyhow::bail!(
                 "{GATEWAY_URL_ENV} `{}` is not an http(s) URL",
                 self.gateway_url
             );
+        }
+        if url.host_str().is_none_or(str::is_empty) {
+            anyhow::bail!("{GATEWAY_URL_ENV} `{}` names no host", self.gateway_url);
         }
         Ok(())
     }

@@ -72,6 +72,14 @@ fn a_pair_is_served_only_for_a_linked_function_its_own_gear_and_a_proxying_host(
         "127.0.0.1:8090/cf",
     );
     assert!(bad_url.check(&["fx-phases"], &on(true)).is_err());
+    for broken in ["http://[broken", "ftp://backend:8090/cf", "http://:8090/cf"] {
+        let gears = FunctionGears::new(pairs(&[("fx-phases", "kit-fx-phases")]), broken);
+        assert!(gears.check(&["fx-phases"], &on(true)).is_err(), "{broken}");
+    }
+    // An unused address does not block an in-process deployment.
+    FunctionGears::new(BTreeMap::new(), "http://[broken")
+        .check(&[], &Host::Off)
+        .unwrap();
 }
 
 #[test]
