@@ -14,12 +14,14 @@
     "reads": [
       "GET /studio-kits/v1/session-settings",
       "GET /studio-kits/v1/session-settings/discovery",
-      "GET /studio-kits/v1/session-settings/readiness"
+      "GET /studio-kits/v1/session-settings/readiness",
+      "GET /studio-kits/v1/session-settings/network-check"
     ],
     "writes": [
       "PUT /studio-kits/v1/session-settings",
       "POST /studio-kits/v1/session-settings/connect",
-      "POST /studio-kits/v1/session-settings/readiness"
+      "POST /studio-kits/v1/session-settings/readiness",
+      "POST /studio-kits/v1/session-settings/network-check"
     ]
   },
   "gears": [
@@ -43,12 +45,14 @@
         "vm_setup_status",
         "vm_discover",
         "vm_connect",
-        "vm_check"
+        "vm_check",
+        "vm_network_check"
       ],
       "routes": [
         "PUT /studio-kits/v1/session-settings",
         "POST /studio-kits/v1/session-settings/connect",
-        "POST /studio-kits/v1/session-settings/readiness"
+        "POST /studio-kits/v1/session-settings/readiness",
+        "POST /studio-kits/v1/session-settings/network-check"
       ]
     }
   ],

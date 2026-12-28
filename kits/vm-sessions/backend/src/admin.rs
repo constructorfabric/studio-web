@@ -202,12 +202,12 @@ fn setup_status(view: &Value, readiness: &Value) -> Value {
 }
 
 #[derive(Clone)]
-struct Admin {
+pub(crate) struct Admin {
     hub: Arc<ClientHub>,
     storage: Arc<dyn SettingsStore>,
-    refused: fn(Refusal) -> CanonicalError,
+    pub(crate) refused: fn(Refusal) -> CanonicalError,
     /// The provider's APIs: https only outside tests.
-    http: Client,
+    pub(crate) http: Client,
 }
 
 #[toolkit_macros::api_dto(request)]
@@ -255,7 +255,10 @@ fn view(record: Option<&PlatformSettings>) -> View {
 }
 
 impl Admin {
-    async fn authorize(&self, ctx: &SecurityContext) -> Result<&dyn SettingsStore, CanonicalError> {
+    pub(crate) async fn authorize(
+        &self,
+        ctx: &SecurityContext,
+    ) -> Result<&dyn SettingsStore, CanonicalError> {
         let denied = || (self.refused)(Refusal::Forbidden("PLATFORM_ADMIN_REQUIRED"));
         // Registered under the identity service's scope, as every other kit
         // looks it up; unscoped, the lookup failed and refused everybody.
@@ -641,7 +644,7 @@ async fn readiness_run(
     Ok(Json(VmReadinessView { report }))
 }
 
-struct License;
+pub(crate) struct License;
 impl AsRef<str> for License {
     fn as_ref(&self) -> &'static str {
         CORE_GLOBAL_BASE_LICENSE_FEATURE
@@ -750,8 +753,8 @@ impl KitRoutes for Admin {
             .error_401(openapi)
             .error_403(openapi)
             .error_500(openapi)
-            .register(router, openapi)
-            .layer(Extension(self.clone()))
+            .register(router, openapi);
+        crate::probe::register(router, openapi).layer(Extension(self.clone()))
     }
 }
 

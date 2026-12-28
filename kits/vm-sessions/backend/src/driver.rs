@@ -72,6 +72,13 @@ pub trait Cloud: Send + Sync {
     async fn egress_closed(&self) -> Result<bool> {
         Ok(false)
     }
+    /// Bring what the runtime keeps for sessions in line with the settings
+    /// the driver was just built from (the Studio-managed security group,
+    /// [`crate::security_group`]); `port` is the IDE runtime's. Launches do
+    /// it again, so a failure here only waits for the next one.
+    async fn prepare(&self, _port: u16) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// How long a runtime's answer on closed egress is kept before it is read
@@ -214,10 +221,16 @@ impl DriverFactory for Factory {
         let Some((raw, credential)) = config else {
             return Ok(None);
         };
-        let settings: Settings = serde_json::from_value(raw)?;
+        let credential_kept = credential.clone();
+        let mut settings: Settings = serde_json::from_value(raw)?;
         // Every value Studio derives must be resolved before the driver is
         // built; until then only VM launches are refused, with what is missing.
         settings.launchable()?;
+        // Unset, the gateway URL defaults to the chart's session API Service
+        // for VMs (backend.sessionApi.vmService), where it has an address.
+        if settings.gateway_url.is_none() {
+            settings.gateway_url = crate::gateway::default_url().await;
+        }
         let (name, cloud): (_, Box<dyn Cloud>) = match &settings.provider {
             Provider::KubeVirt { .. } => (
                 "kubevirt",
@@ -240,6 +253,18 @@ impl DriverFactory for Factory {
             egress: Default::default(),
         });
         pool::start(&driver, runtime);
+        if let Provider::OpenStack {
+            auth_url, project, ..
+        } = &driver.settings.provider
+            && let (Some(project), Some(credential)) = (project, &credential_kept)
+        {
+            crate::probe::remember(auth_url, *project, credential.clone());
+        }
+        let prepared = driver.clone();
+        let port = runtime.container_port;
+        tokio::spawn(async move {
+            let _ = prepared.cloud.prepare(port).await;
+        });
         Ok(Some((name, driver)))
     }
 }

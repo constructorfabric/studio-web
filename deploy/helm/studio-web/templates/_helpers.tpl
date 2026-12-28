@@ -40,6 +40,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if and .Values.backend.sessions.enabled $np.enabled (eq ($np.mode | default "open") "closed") -}}true{{- end -}}
 {{- end -}}
 
+{{/* Whether the backend runs the session API listener: where sessions call Studio through
+     it (sessionApiOn), or where VM sessions reach it on their own Service
+     (backend.sessionApi.vmService, #1341). "true" or "". */}}
+{{- define "studio-web.sessionApiListen" -}}
+{{- if or (include "studio-web.sessionApiOn" .) (and .Values.backend.sessions.enabled .Values.backend.sessionApi.vmService.enabled) -}}true{{- end -}}
+{{- end -}}
+
 {{/* Studio's API as a session container reaches it: the session API listener's Service
      port where sessionApiOn, else the backend Service's port 80 (which maps to targetPort
      http). */}}

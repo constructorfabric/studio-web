@@ -804,6 +804,76 @@ to 150. A GPU size has no pool unless the owner asks for one.
 - **The backend range** is the cluster's egress range unless the cluster gives
   the backend a fixed egress address (recommended). The gate's token is the
   second lock.
+- **Studio manages the group where the settings name none** (#1341). The
+  driver ensures `studio-vm-sessions-<installation>` in the project, tagged
+  `cf-studio-vm-sessions` and `cf-studio-installation-<installation>` (eight
+  hex digits of SHA-256 over `STUDIO_INSTALLATION_ID`, which the chart sets
+  to `<namespace>/<release>`, so installations sharing a project keep apart
+  groups). It holds exactly: ingress TCP 3003 from `backend_ip/32`; where
+  `egress_allow` is set, egress TCP to the gateway URL's address and port and
+  each entry of the list, one rule per port (DNS only where the list names
+  it); where it is unset (egress not closed), one IPv4 "any" egress rule.
+  Neutron's IPv6 default egress is always removed, and the IPv4 one where
+  egress is closed. The driver reconciles the group when it is rebuilt from
+  changed settings and again before every launch, adding missing rules before
+  removing extra ones, so a running session keeps its paths; a hand-made rule
+  is reverted. It never touches a group without both tags, and two groups
+  with both tags are an error, not a guess. A group the settings name is
+  still only checked, never changed.
+
+#### The network check (`vm_network_check`, #1341)
+
+A platform administrator asks whether VM sessions can work in this cloud
+before turning them on. `POST /studio-kits/v1/session-settings/network-check`
+starts a check in the background (a cloud boot outlasts an HTTP call) and
+`GET` on the same path reads the latest one; the MCP tool `vm_network_check`
+starts one and waits up to 90 seconds (`result_only` reads the latest).
+Either may carry unsaved settings and an application credential; without them
+the saved settings and the credential the running driver holds are used (the
+latter only for the same identity URL and project, as saving would retain
+it). IDE sessions keep the backend at one replica, so the check's state lives
+in the backend process.
+
+The check boots one short-lived probe server:
+
+- the smallest enabled flavor with at least 1 GiB of memory (else 512 MiB),
+  booted from a volume of the settings' volume type, deleted with the server;
+- the guest image the settings pin when Glance has it active, else the
+  smallest active image of a cloud-init distribution the project sees
+  (Ubuntu, Debian, Fedora, CentOS, Rocky, AlmaLinux, openSUSE, RHEL; never
+  Windows or CirrOS): cloud-init depends on Python 3, so the probe script
+  runs on any of them;
+- the config drive only, no metadata service: a `#cloud-config` that writes
+  the script and its config and starts it as a transient unit;
+- its own group, `studio-vm-probe-<installation>` (tagged like the session
+  group plus `cf-studio-vm-probe`): ingress TCP 3003 from the private ranges,
+  since the backend's address after NAT is what the probe learns, with a
+  random token on the poll; and the session group's egress, so the outbound
+  tests take the paths a session gets.
+
+The script listens on 3003 and records the source address of the backend's
+poll, which is the `backend_ip` the session group must admit; it tries the
+gateway URL (any HTTP answer counts) and each `/32` entry of the allow-list
+on each port (TCP connect; UDP only for DNS on 53; a wider network is not
+dialled). The backend polls until the script is done. The server, its port
+and its group are always deleted, after five minutes at most and on error
+too; a check first deletes what an interrupted earlier one left.
+
+| Check | Passes when | The fix it offers |
+|---|---|---|
+| `cloud_api` | the credential signs in, the catalogue has compute, network, image and volume endpoints, the network is readable | the identity URL, the credential's project and restrictions |
+| `security_group` | the managed group is reconciled, or the named group admits the backend alone and closes egress where the list is set | the credential's Neutron rights, or the named group's rules |
+| `probe` | the probe server was created | quota, a flavor, an image to boot |
+| `network` | the backend reached the probe on 3003 | a route from the cluster to the subnet on TCP 3003 |
+| `backend_ip` | the address the VM saw is the saved one | save the detected address (offered as `save`); a fixed SNAT where it changes |
+| `gateway` | the VM got an HTTP answer from the gateway URL | `backend.sessionApi.vmService`, or a gateway the subnet reaches |
+| `egress_<n>` | the VM reached entry n on its ports | a route to the entry |
+
+With the checks comes `infrastructure_request`, a plain-English request for
+the infrastructure team: the project and network ids, the subnet, the
+backend's address as seen, the gateway and each entry, and what failed. It
+holds no secret. Each check is `{id, ok, detail, fix}`, what the Readiness
+screen reads.
 
 ### 13.3 `kubevirt`
 
@@ -926,6 +996,22 @@ backend's address (`backend_ip`), or a TCP entry of `egress_allow` with that
 port. A launch without it is refused with the reason; saving one outside the
 egress is refused on the Virtual machines screen and through
 `ide_session_settings_set`.
+
+**The default `gateway_url`** (#1341): the chart's
+`backend.sessionApi.vmService` (off by default) adds a second Service of type
+LoadBalancer with the session API port alone (8091), with the annotations of
+the cloud's internal load balancer
+(`service.beta.kubernetes.io/openstack-internal-load-balancer: "true"`), an
+optional reserved `loadBalancerIP` and `loadBalancerSourceRanges`, and starts
+the session API listener even where the session NetworkPolicy is open (Pod
+sessions keep their gateway). The backend takes its address as `gateway_url`
+when the settings leave it unset: `STUDIO_VM_GATEWAY_URL` where the operator
+fixes it (`gatewayUrl`), else the Service's load balancer address, read from
+its status (a Role lets the backend `get` that one Service),
+`http://<address>:8091/cf`. Where egress is closed that address must still be
+IPv4 and inside the egress (above). The backend reads it when it builds the driver (at
+start and on each settings save) and for each network check: a load balancer
+address the cloud assigns later is taken at the next save or restart.
 
 The other direction needs a stable address too. The backend dials the VM's
 session port, and the guest and the session group accept that port from
@@ -1129,6 +1215,7 @@ The same for every driver.
 | `vm_discover` | platform administrator | what the connected project offers: networks, flavors, volume types, quotas | amendment 2026-12-29 |
 | `vm_connect` | platform administrator | connect the cloud with the identity URL and an application credential; Studio picks single choices and proposes sizes | amendment 2026-12-29 |
 | `vm_check` | platform administrator | run the readiness check now and save what it derives | amendment 2026-12-29 |
+| `vm_network_check` | platform administrator | the network check (§13.2): boots a probe VM, answers each check with a fix, the detected `backend_ip` and a request for the infrastructure team | #1341 |
 | `organization_limits`, `organization_limit_set` | platform administrator, account manager | ADR-0085's limits table, the session sizes and GPUs among them | 2, from the `quotas` kit |
 
 The stage is also the readiness run's phase, which `task_run` reads. With
