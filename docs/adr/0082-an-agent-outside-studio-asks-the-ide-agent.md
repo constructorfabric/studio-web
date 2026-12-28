@@ -45,10 +45,10 @@ Glasshouse, on code that never leaves it.
 
 Chosen option 1.
 
-1. **A capability and two control methods.** `ide-bridge/protocol.json` gains the capability `agent` and the
+1. **A capability and two control methods.** `kits/ide/bridge/protocol.json` gains the capability `agent` and the
    methods `agentAsk` and `agentRun`. Theia flags it; VS Code does not (its image has no agent CLI), and the
    backend answers a VS Code session with the "this IDE cannot …" sentence before any call.
-2. **Theia runs the panel's own agent.** `theia/studio/src/node/agent-runs.ts` starts a turn of Codex through
+2. **Theia runs the panel's own agent.** `kits/ide/theia/studio/src/node/agent-runs.ts` starts a turn of Codex through
    `@openai/codex-sdk`, the way the patched `@theia/ai-codex` does: the same binary (`THEIA_CODEX_PATH`), the
    same endpoint (`OPENAI_BASE_URL`, Studio's provider proxy), the caller's token as `apiKey`. A turn is
    `read-only` unless the caller asks for `workspace-write`. Runs are kept in memory (at most two running and

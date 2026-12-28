@@ -1,5 +1,10 @@
 # Glasshouse Learn demo: a partner changes Learn's frontend, Studio builds and shows it
 
+> **2026-12-23:** only OpenCode runs inside Glasshouse, and outside agents get
+> answers without the vendor's code ([opencode-only.md](opencode-only.md),
+> ADR-0094 D11). Where this page has Claude Code or Codex in a session, read
+> it as history: the Glasshouse image no longer carries them.
+
 The Learn track of the [Glasshouse plan](../glasshouse-plan.md) ("The Learn
 demo track"): a company customizes Constructor Learn's frontend (a partner
 team's frontend repository on the company's Git host; pnpm 10 + Turbo, Vue
@@ -187,7 +192,7 @@ In studio-web, for the one-host run:
 
 - `scripts/glasshouse/learn-demo-local`: build and run (below), in the
   Glasshouse session image at `/usr/local/bin/learn-demo-local`
-  (theia/Dockerfile, targets `rust` and `glasshouse`).
+  (kits/ide/theia/Dockerfile, targets `rust` and `glasshouse`).
 - `docker-compose.glasshouse.yml` passes `LEARN_DEMO_PUBLIC_HOST`
   (`GLASSHOUSE_PUBLIC_HOST`) and `LEARN_DEMO_PORT` (`GLASSHOUSE_LEARN_PORT`,
   default 8095) into sessions.
@@ -274,7 +279,7 @@ feature, two findings a reviewer believes at once; the glossary from PRD
 ## The IDE session for Learn
 
 The session image is `cf-studio-theia-rust`, built from the `glasshouse`
-target of `theia/Dockerfile` (compose: `docker-compose.glasshouse.yml`; CI:
+target of `kits/ide/theia/Dockerfile` (compose: `docker-compose.glasshouse.yml`; CI:
 `build-glasshouse-session-image`; cluster: `backend.sessions.image` in
 `values-glasshouse.example.yaml`). What it gives a Learn checkout, read off
 the repository:
@@ -291,7 +296,7 @@ the repository:
 
 **Two Nodes.** Theia itself stays on the image's Node 22.23.1: the
 `glasshouse` target sets `STUDIO_THEIA_NODE=/usr/local/bin/node`, and
-`theia/docker/entrypoint.sh` starts the IDE with that binary instead of
+`kits/ide/theia/docker/entrypoint.sh` starts the IDE with that binary instead of
 `npm run start` (which would take `node` from `PATH`); Theia's backend and
 plugin host follow it (`process.execPath`). Everything the IDE spawns gets
 the image's `PATH` unchanged, so terminals, git hooks, Claude Code, Codex and

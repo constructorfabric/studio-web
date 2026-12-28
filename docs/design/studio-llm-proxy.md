@@ -153,6 +153,19 @@ the provider the caller's keys decide, so its `model` is set to that
 provider's chat model. Policy is the `mini_chat` and `api_egress` chain's job
 (`cpt-studio-component-llm-chain`).
 
+The gear holds no rules of its own, but it is where rules are enforced: the
+model request hook (#1223, ADR-0039 Amendment 1). Before a request leaves, by
+any route, the proxy asks the guard a kit registered on the ClientHub
+(`studio_kit_ports::model_guard::ModelRequestGuard`), shown the route, the
+provider, the model, the workspace and the body, in `guard.rs`. It fails
+closed: a guard that errs or takes more than ten seconds refuses
+(`MODEL_GUARD_FAILED`, 503); a guard's refusal reaches the caller with its
+code (403, `MODEL_NOT_APPROVED` and the like, in the error's `code`); where
+the edition guarantees `model-guard`, a request with no guard is refused
+(`MODEL_GUARD_MISSING`, 503). A request with a body is read whole (at most
+64 MiB) while a guard is there or required. Every decision is noted in the
+audit (`model_request.checked`), never the content.
+
 ### 2.2 Constraints
 
 #### In every build
@@ -273,7 +286,12 @@ call; the caller has already checked it may send the key there.
 `ModelProviders::complete(ctx, {system, prompt, max_tokens})`: one answer, not
 streamed, on the caller's own key -- the provider the IDE's chat would pick for
 them (`chat_choice`: the first with a chat model they have a key for), at its
-OpenAI-compatible chat endpoint, `temperature: 0`. It answers the provider,
+OpenAI-compatible chat endpoint. An OpenAI connection may name the model for
+these calls in its option `model`; the chat does not take it, since OpenAI's
+newer models refuse the tools its clients send. A call carries
+`temperature: 0` and `max_tokens`; OpenAI's reasoning models (`gpt-5` and
+later, `o3`…) refuse both and are asked with `max_completion_tokens` alone. It
+answers the provider,
 the model and the first choice's text; a caller with no key gets
 `CompletionError::NoKey` with the words the chat shows, and a failure carries
 the provider's status and the start of its answer.

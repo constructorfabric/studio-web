@@ -30,7 +30,7 @@ the host problem is irrelevant:
 
 ```bash
 cd /mnt/c/Repos/CFS/studio-web-main
-docker build -f theia/Dockerfile -t cf-studio-theia:local theia
+docker build -f kits/ide/theia/Dockerfile -t cf-studio-theia:local theia
 ```
 
 (First build is slow — full `npm ci` + Theia browser build. Subsequent builds

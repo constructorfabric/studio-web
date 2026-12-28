@@ -5,6 +5,11 @@ deck (November 2026) and the ADRs current on `main` at `3cb52e424`. Nothing
 here was checked on a stand. Each section is to be taken apart in detail
 before any of it becomes an ADR.
 
+> **2026-12-23:** only OpenCode runs inside Glasshouse, and outside agents get
+> answers without the vendor's code ([glasshouse/opencode-only.md](glasshouse/opencode-only.md),
+> ADR-0094 D11). Where this page has Claude Code or Codex in a session, read
+> it as history: the Glasshouse image no longer carries them.
+
 ## What Glasshouse is
 
 A vendor opens its proprietary product to partner companies without the code
@@ -50,9 +55,9 @@ organization's registry and per-organization budgets.
 |---|---|
 | One organization opens its code to another | The organization boundary is absolute: an organization sees only its own (ADR-0042 §2, the PDP reasons inside one tenant subtree) |
 | The vendor's code never sits at the company as an external repository | `sources[]` name external repositories through connections; the session clones them itself (ADR-0060) |
-| No Git credentials in the developer's session | The session container gets repository tokens as environment for its credential helper (`theia/docker/git-credentials.mjs`, ADR-0027) |
+| No Git credentials in the developer's session | The session container gets repository tokens as environment for its credential helper (`kits/ide/theia/docker/git-credentials.mjs`, ADR-0027) |
 | No terminal; commands run in sandboxes | The terminal is on, and Claude Code and Codex run shell inside the session |
-| A zone per company, no internet | Sessions of every organization share one namespace; egress is open to Git hosts (`deploy/helm/studio-web/templates/backend/sessions-netpol.yaml`) |
+| A zone per company, no internet | Sessions of every organization share one namespace; in the Glasshouse edition their egress is closed to DNS, the backend, the installation Git and named mirrors, and only the backend reaches a session (#1224, [glasshouse/session-egress.md](glasshouse/session-egress.md)); a namespace per company is still open |
 | Every AI conversation audited; the vendor's code refused in prompts | `studio-llm-proxy` routes requests and neither inspects nor records them (ADR-0039) |
 | An audit trail exported to a SIEM | Metering only |
 

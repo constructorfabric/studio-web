@@ -78,6 +78,21 @@ on:
         options:
           - studio
           - studio,glasshouse
+      # The guest images VM sessions boot (docs/design/vm-sessions.md §9),
+      # for an installation that runs its sessions as virtual machines. Off
+      # by default and taken only by `Build and publish`: a dev or test build
+      # or deploy never builds them, because those stands run sessions as
+      # Pods. Asking for `glasshouse` builds the Glasshouse session image too.
+      session_vm_images:
+        description: VM session guest images to build (Build and publish only; none on dev/test)
+        required: false
+        type: choice
+        default: none
+        options:
+          - none
+          - studio
+          - glasshouse
+          - studio,glasshouse
 
 permissions:
   contents: write
@@ -175,8 +190,8 @@ jobs:
           # main push starts from the last delivered commit (above).
           base: ${{ steps.manual-base.outputs.sha || steps.delivered-base.outputs.sha }}
           ref: ${{ github.event.inputs.source_ref || github.ref }}
-          # The backend filter has multiple includes and one exclusion. With
-          # the default "some", the negated glob matches unrelated Theia files.
+          # The backend and frontend filters have includes and exclusions. With
+          # the default "some", a negated glob matches every unrelated file.
           predicate-quantifier: some-with-excludes
           filters: |
             backend:
@@ -188,11 +203,15 @@ jobs:
               # its kit.json) is anywhere under kits/<slug>/.
               - 'kits/**'
               - '!studio-backend/docker/graph-postgres/**'
+              # The ide kit's IDE builds (kits/ide/theia, kits/ide/vscode) are
+              # images of their own; the theia filter below covers Theia.
+              - '!kits/ide/theia/**'
+              - '!kits/ide/vscode/**'
               - 'rust-toolchain.toml'
               # The IDE bridge protocol: the core's ide_runtime_tests and the
               # ide kit's sink tests hold their names against
-              # ide-bridge/protocol.json.
-              - 'ide-bridge/**'
+              # kits/ide/bridge/protocol.json.
+              - 'kits/ide/bridge/**'
               # A product's infra services: service_gdl_tests reads each
               # infra/*/service.gdl.
               - 'infra/**'
@@ -206,13 +225,15 @@ jobs:
               # A kit's MFE is a workspace of the portal (kits/<slug>/mfe);
               # the portal's tests read every kit.json.
               - 'kits/**'
+              - '!kits/ide/theia/**'
+              - '!kits/ide/vscode/**'
               # Shown in its "Connect a cluster" form, read at build time.
               - 'deploy/k8s/studio-environments/**'
-              # The ide kit's protocol test reads ide-bridge/protocol.json.
-              - 'ide-bridge/**'
+              # The ide kit's protocol test reads kits/ide/bridge/protocol.json.
+              - 'kits/ide/bridge/**'
               - '.github/workflows/studio-delivery.yml'
             theia:
-              - 'theia/**'
+              - 'kits/ide/theia/**'
               - '.github/workflows/studio-delivery.yml'
             infra:
               - 'studio-backend/docker/graph-postgres/**'
@@ -362,10 +383,9 @@ jobs:
         run: npm test
       # The core's frontend builds with no kit's MFE or shell module in the
       # tree (docs/design/core-names-no-kit.md §1.3): a copy without
-      # kits/*/mfe, mfe-* and shell, over this job's node_modules. Advisory
-      # until it has passed here; then blocking, as the boot proof is.
+      # kits/*/mfe, mfe-* and shell, over this job's node_modules. Blocking
+      # since wave 9, as the boot proof is.
       - name: "Proof: the core's frontend builds without the kits' MFEs"
-        continue-on-error: true
         timeout-minutes: 20
         run: node ../scripts/core-frontend-proof.mjs
       # A picture of each of the portal's own screens into the dist/ it ships
@@ -406,18 +426,18 @@ jobs:
       # The session entrypoint's own tests. They extract the shipped shell out
       # of entrypoint.sh rather than copying it, so they fail when the boot
       # order or the clone phase changes under them — which is the point.
-      - run: node theia/docker/gate.test.mjs
-      - run: node theia/docker/clone-sources.test.mjs
-      - run: node theia/docker/materialize-workspace.test.mjs
-      - run: node theia/docker/workspace-root.test.mjs
-      - run: node theia/docker/git-credentials.test.mjs
-      # What the Glasshouse image's IDE build leaves out (theia/Dockerfile).
-      - run: node --test theia/docker/edition-extensions.test.mjs
+      - run: node kits/ide/theia/docker/gate.test.mjs
+      - run: node kits/ide/theia/docker/clone-sources.test.mjs
+      - run: node kits/ide/theia/docker/materialize-workspace.test.mjs
+      - run: node kits/ide/theia/docker/workspace-root.test.mjs
+      - run: node kits/ide/theia/docker/git-credentials.test.mjs
+      # What the Glasshouse image's IDE build leaves out (kits/ide/theia/Dockerfile).
+      - run: node --test kits/ide/theia/docker/edition-extensions.test.mjs
       # The launcher's half of the workspace-root contract: a workspace that is
       # not a git repository is an ordinary workspace.
-      - run: node --test theia/browser-app/scripts/start-browser.test.js
+      - run: node --test kits/ide/theia/browser-app/scripts/start-browser.test.js
       # The agent guard's refusals, through the permission hook OpenCode calls.
-      - run: node --test theia/studio/opencode/glasshouse-guard/index.test.mjs
+      - run: node --test kits/ide/theia/studio/opencode/glasshouse-guard/index.test.mjs
 
   # The one check that spans both trees: every URL the portal calls has
   # to exist in the backend's committed API surface (rule G3 of
@@ -635,6 +655,20 @@ jobs:
                   echo "$env/$edition: the Token Factory address did not reach the backend" >&2; exit 1; }
                 refuses_without STUDIO_TOKEN_FACTORY_URL
               fi
+              # Closed session egress (#1224): the glasshouse edition's policy
+              # says closed, opens no 0.0.0.0/0, and the backend is told to
+              # check it; the studio edition keeps the open one.
+              if [ "$edition" = glasshouse ]; then
+                grep -q 'cf.studio/session-egress: closed' <<<"$out" || {
+                  echo "$env/$edition: session egress is not closed" >&2; exit 1; }
+                if grep -qE 'cidr: "(0\.0\.0\.0|::)/0"' <<<"$out"; then
+                  echo "$env/$edition: a policy opens egress to everything" >&2; exit 1
+                fi
+                grep -q -- '- name: STUDIO_SESSION_EGRESS_POLICY$' <<<"$out" || {
+                  echo "$env/$edition: the backend is not told the session egress policy" >&2; exit 1; }
+              elif grep -q 'cf.studio/session-egress: closed' <<<"$out"; then
+                echo "$env/$edition: the studio edition renders closed session egress" >&2; exit 1
+              fi
               echo "ok  $env/$edition"
             done
           done
@@ -671,6 +705,28 @@ jobs:
       # parentRefs, no hostname) and Keycloak's inherited parentRefs.
       - name: Chart HTTPRoutes route what the Ingresses route
         run: bash scripts/check-chart-routes.sh
+
+      # Closed session egress (#1224) cannot be opened from values: the chart
+      # refuses egressCidrs in mode closed, an allow entry of 0.0.0.0/0 or
+      # without ports, and a mode it does not know.
+      - name: Chart refuses to open closed session egress
+        run: |
+          set -euo pipefail
+          mapfile -t args < <(bash deploy/helm/edition-values.sh test glasshouse)
+          args+=(--set-string backend.image.tag=t --set-string frontend.image.tag=t)
+          np=backend.sessions.networkPolicy
+          helm template guard deploy/helm/studio-web "${args[@]}" >/dev/null
+          refuses() {
+            if helm template guard deploy/helm/studio-web "${args[@]}" "$@" >/dev/null 2>&1; then
+              echo "closed session egress rendered with: $*" >&2; exit 1
+            fi
+          }
+          refuses --set "$np.egressCidrs[0]=10.0.0.0/8"
+          refuses --set "$np.closed.allow[0].name=x" --set "$np.closed.allow[0].cidrs[0]=0.0.0.0/0" \
+            --set "$np.closed.allow[0].ports[0].port=443"
+          refuses --set "$np.closed.allow[0].name=x" --set "$np.closed.allow[0].cidrs[0]=192.0.2.1/32"
+          refuses --set "$np.mode=shut"
+          echo ok
 
       # The session registry is process-local, so IDE sessions and a second
       # backend replica cannot both be asked for. The chart refuses to render
@@ -1266,11 +1322,11 @@ jobs:
         if: needs.build-require-ci.outputs.theia == 'true'
 
       # The per-workspace Theia IDE session image (moved in from fabric-poc).
-      # Self-contained multi-stage build from theia/ — no artifact to download,
+      # Self-contained multi-stage build from kits/ide/theia/ — no artifact to download,
       # it downloads Theia plugins at build time (needs network, ~10 min).
       # studio-session pulls this by the `image:` in config/*.yaml.
       #
-      # Every runner starts empty, so without a cache each change under theia/
+      # Every runner starts empty, so without a cache each change under kits/ide/theia/
       # rebuilt every layer. The layers are cached in the registry next to the
       # image (`cf-studio-theia:buildcache`, every stage: mode=max): a change
       # to one extension rebuilds from its layer on, and the dependency and
@@ -1288,13 +1344,13 @@ jobs:
           set -euo pipefail
           tag="${{ steps.tags.outputs.immutable }}"
           cache="$IMAGE_PREFIX/cf-studio-theia:buildcache"
-          docker buildx build -f theia/Dockerfile \
+          docker buildx build -f kits/ide/theia/Dockerfile \
             --secret id=github_token,env=GITHUB_TOKEN \
             --cache-from "type=registry,ref=$cache" \
             --cache-to "type=registry,ref=$cache,mode=max,image-manifest=true,oci-mediatypes=true" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             --push \
-            -t "$IMAGE_PREFIX/cf-studio-theia:$tag" theia
+            -t "$IMAGE_PREFIX/cf-studio-theia:$tag" kits/ide/theia
 
       # Preserve a complete immutable snapshot without rebuilding unchanged
       # components. `edge` is moved only after a successful complete set, so it
@@ -1376,7 +1432,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The Glasshouse session image (docs/glasshouse/demo-b.md, learn-demo.md,
-  # docs/deploy/editions.md): the `glasshouse` stage of theia/Dockerfile, i.e.
+  # docs/deploy/editions.md): the `glasshouse` stage of kits/ide/theia/Dockerfile, i.e.
   # the plain session image plus the Rust toolchain, crane, helm, a cargo seed
   # of gears-rust and scripts/glasshouse (the named build context
   # `glasshouse-scripts`) -- the `rust` stage -- and Node 24 + pnpm for the
@@ -1401,6 +1457,8 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       (
         contains(github.event.inputs.session_images, 'glasshouse') ||
+        (github.event.inputs.operation == 'Build and publish' &&
+         contains(github.event.inputs.session_vm_images, 'glasshouse')) ||
         (github.event.inputs.operation == 'Build, publish and deploy' &&
          github.event.inputs.deployment_type == 'Services' &&
          github.event.inputs.edition == 'glasshouse')
@@ -1451,7 +1509,7 @@ jobs:
           done
           session_cache="$IMAGE_PREFIX/cf-studio-theia:buildcache"
           rust_cache="$IMAGE_PREFIX/cf-studio-theia-rust:buildcache"
-          docker buildx build -f theia/Dockerfile --target glasshouse \
+          docker buildx build -f kits/ide/theia/Dockerfile --target glasshouse \
             --build-context glasshouse-scripts=scripts/glasshouse \
             --secret id=github_token,env=GITHUB_TOKEN \
             --cache-from "type=registry,ref=$session_cache" \
@@ -1459,12 +1517,187 @@ jobs:
             --cache-to "type=registry,ref=$rust_cache,mode=max,image-manifest=true,oci-mediatypes=true" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             --push \
-            "${names[@]}" theia
+            "${names[@]}" kits/ide/theia
           {
             echo "### Glasshouse session image"
             for tag in "${tags[@]}"; do
               echo "- \`$IMAGE_PREFIX/cf-studio-theia-glasshouse:$tag\` (also \`cf-studio-theia-rust:$tag\`)"
             done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The guest image a VM session boots (docs/design/vm-sessions.md §9.2): the
+  # edition's session image, already published by this run, baked into an
+  # Ubuntu LTS cloud disk by kits/vm-sessions/image/build.sh and pushed as a
+  # containerDisk -- `cf-studio-session-vm` for the studio edition,
+  # `cf-studio-session-vm-<edition>` for another -- tagged like the session
+  # image and labelled with its digest, the revision and the disk's SHA-512.
+  # Only on request (`session_vm_images`, `Build and publish` only): the dev
+  # and test stands run sessions as Pods, so no push, no deploy and no
+  # ordinary dispatch builds it. Publishing into an installation's Glance is
+  # its operator's step (scripts/openstack/publish-session-image.sh). On a
+  # GitHub-hosted runner, which exposes /dev/kvm to libguestfs; the self-hosted
+  # classes promise no nested virtualisation.
+  build-session-vm-images:
+    name: Build VM session guest image (${{ matrix.edition }})
+    needs: [build-require-ci, build-service-images, build-glasshouse-session-image]
+    if: >-
+      always() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.operation == 'Build and publish' &&
+      github.event.inputs.session_vm_images != '' &&
+      github.event.inputs.session_vm_images != 'none' &&
+      needs.build-require-ci.result == 'success' &&
+      needs.build-require-ci.outputs.scope == 'services' &&
+      (needs.build-service-images.result == 'success' || needs.build-service-images.result == 'skipped') &&
+      (needs.build-glasshouse-session-image.result == 'success' || needs.build-glasshouse-session-image.result == 'skipped')
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: ${{ fromJSON(github.event.inputs.session_vm_images == 'studio,glasshouse' && '["studio","glasshouse"]' || format('["{0}"]', github.event.inputs.session_vm_images)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ env.SOURCE_SHA }}
+      - name: Name the source commit, the image prefix and the images
+        env:
+          EDITION: ${{ matrix.edition }}
+        run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          lower=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE_PREFIX=ghcr.io/$lower" >> "$GITHUB_ENV"
+          case "$EDITION" in
+            studio) session=cf-studio-theia; vm=cf-studio-session-vm ;;
+            glasshouse) session=cf-studio-theia-glasshouse; vm=cf-studio-session-vm-glasshouse ;;
+            *) echo "::error::unknown edition '$EDITION'"; exit 1 ;;
+          esac
+          echo "SESSION_NAME=$session" >> "$GITHUB_ENV"
+          echo "VM_NAME=$vm" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      # The session image and the build's work files take more than a hosted
+      # runner leaves free; the preinstalled toolchains are not needed here.
+      - name: Free disk space, enable KVM, install libguestfs
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q
+          sudo apt-get install -yq libguestfs-tools qemu-utils
+          # libguestfs boots the host's kernel, which Ubuntu keeps root-only.
+          sudo chmod 0644 /boot/vmlinuz-*
+          # virt-customize --install needs the appliance's network. libguestfs
+          # gives it through passt when passt is installed, and passt exits at
+          # start on Ubuntu 24.04; without it libguestfs takes qemu's own user
+          # network. The appliance's init brings that up with dhclient, which
+          # the appliance takes from the host: without isc-dhcp-client its
+          # interface stays down and apt in the guest resolves nothing.
+          sudo apt-get install -yq isc-dhcp-client
+          sudo apt-get remove -yq passt || true
+          df -h /
+      - name: Fetch the pinned base disk
+        working-directory: kits/vm-sessions/image
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          . ./base-image.env
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base.qcow2" "$BASE_URL"
+          echo "$BASE_SHA256  $RUNNER_TEMP/base.qcow2" | sha256sum -c -
+          echo "BASE_DISK=$RUNNER_TEMP/base.qcow2" >> "$GITHUB_ENV"
+          echo "BASE_SHA256=$BASE_SHA256" >> "$GITHUB_ENV"
+      # A run that rebuilt no service (a docs-only commit) skips
+      # build-service-images, and with it the copy of the unchanged images
+      # into the sha-<commit> snapshot. The studio session image is then what
+      # `edge` holds, the last known-good build: copied under the run's tag
+      # here, as that job's snapshot step would have. The Glasshouse image has
+      # its own job, which this one waits for.
+      - name: Snapshot the unchanged session image under the run's tag
+        if: matrix.edition == 'studio' && needs.build-service-images.result == 'skipped'
+        run: |
+          set -euo pipefail
+          ref="$IMAGE_PREFIX/$SESSION_NAME:sha-$SOURCE_SHA"
+          if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+            echo "$ref is published already"
+          else
+            docker buildx imagetools create --tag "$ref" "$IMAGE_PREFIX/$SESSION_NAME:edge"
+          fi
+      # By digest: the image this run published under sha-<commit>, so the
+      # guest boots exactly it and the first start pulls nothing.
+      - name: Pull the session image by digest
+        run: |
+          set -euo pipefail
+          ref="$IMAGE_PREFIX/$SESSION_NAME:sha-$SOURCE_SHA"
+          if ! docker pull -q "$ref"; then
+            echo "::error::$ref is not published: build it in the same run (session_images, or session_vm_images naming its edition)."
+            exit 1
+          fi
+          pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$ref")
+          [[ "$pinned" == *@sha256:* ]]
+          echo "SESSION_IMAGE=$pinned" >> "$GITHUB_ENV"
+      # The session image the guest carries, scanned as itself with the same
+      # gate as the guest's root filesystem below: no fixable CRITICAL. Its
+      # publishing step pushes it unscanned, so this is where a guest image
+      # holds it to the gate, before anything is built or pushed.
+      - name: Scan the session image
+        run: |
+          set -euo pipefail
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro aquasec/trivy:0.77.0 image \
+            --image-src docker --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+            "$SESSION_IMAGE"
+      - name: Build the guest disk and its containerDisk
+        working-directory: kits/vm-sessions/image
+        run: |
+          set -euo pipefail
+          bash build.sh
+          out=$(ls -d session-build.*)
+          echo "VM_OUT=$PWD/$out" >> "$GITHUB_ENV"
+      # The guest's root filesystem, read out of the disk and scanned with
+      # the gate the session image's findings are held to: no fixable
+      # CRITICAL. A finding fails the job before anything is pushed. The
+      # session image's tar inside is left out: that image is scanned as
+      # itself, in the step above.
+      - name: Scan the guest's root filesystem
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/guest-root"
+          mkdir -p "$root"
+          sudo virt-tar-out -a "$VM_OUT/session.qcow2" / - | sudo tar -x -C "$root" --exclude='./opt/studio/session.tar'
+          docker run --rm -v "$root:/scan:ro" aquasec/trivy:0.77.0 rootfs \
+            --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress /scan
+          sudo rm -rf "$root"
+      - name: Push the containerDisk by digest
+        run: |
+          set -euo pipefail
+          tags=("sha-$SOURCE_SHA")
+          if [ "$SOURCE_REF_TYPE" = tag ] && [[ "$SOURCE_REF_NAME" == v* ]]; then
+            tags+=("$SOURCE_REF_NAME")
+          fi
+          first="$IMAGE_PREFIX/$VM_NAME:${tags[0]}"
+          skopeo copy --quiet --digestfile "$RUNNER_TEMP/digest" \
+            "oci-archive:$VM_OUT/containerdisk.tar" "docker://$first"
+          digest=$(cat "$RUNNER_TEMP/digest")
+          for tag in "${tags[@]:1}"; do
+            docker buildx imagetools create --tag "$IMAGE_PREFIX/$VM_NAME:$tag" "$IMAGE_PREFIX/$VM_NAME@$digest"
+          done
+          {
+            echo "### VM session guest image (${{ matrix.edition }})"
+            echo "- \`$IMAGE_PREFIX/$VM_NAME@$digest\`"
+            for tag in "${tags[@]}"; do echo "  - tag \`$tag\`"; done
+            echo "- session image \`$SESSION_IMAGE\`"
+            echo "- disk SHA-512 \`$(cut -d' ' -f1 "$VM_OUT/SHA512SUMS")\`"
+            echo "- publish into an installation's Glance with \`scripts/openstack/publish-session-image.sh $IMAGE_PREFIX/$VM_NAME@$digest\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   build-infra-images:

@@ -21,9 +21,9 @@ use crate::claims::KitRefused;
 /// gears-matcher service's.
 pub const STRATEGY_CONTRACTS: &[&str] = &["gears-matcher/v1"];
 
-/// The connector provider a strategy's service is connected with (the core's
-/// studio-connector driver of that name): its address and secret, never the
-/// manifest.
+/// The connector provider a strategy's service is connected with (the
+/// product kit's driver of that name, registered with studio-connector): its
+/// address and secret, never the manifest.
 pub const SERVICE_PROVIDER: &str = "assembly-service";
 
 /// The option of a [`SERVICE_PROVIDER`] connection naming the strategy it
@@ -62,6 +62,12 @@ pub trait AssemblyStrategies: Send + Sync + 'static {
     /// provides none.
     fn builtin(&self, slugs: &[String]) -> Vec<ProvidedStrategy>;
 
+    /// The strategy `id` a built-in kit provides, if one does. Provided as
+    /// none.
+    fn builtin_strategy(&self, _id: &str) -> Option<ProvidedStrategy> {
+        None
+    }
+
     /// The strategies the kits that apply where `tenant` is (a project or an
     /// organization `ctx` was shown to reach) provide: the built-in kits' and,
     /// for an organization's own kit, its manifest at the version installed.
@@ -94,6 +100,11 @@ fn core() -> Option<&'static dyn AssemblyStrategies> {
 /// [`AssemblyStrategies::builtin`]; none in a build without the core.
 pub fn builtin(slugs: &[String]) -> Vec<ProvidedStrategy> {
     core().map(|c| c.builtin(slugs)).unwrap_or_default()
+}
+
+/// [`AssemblyStrategies::builtin_strategy`]; none in a build without the core.
+pub fn builtin_strategy(id: &str) -> Option<ProvidedStrategy> {
+    core().and_then(|c| c.builtin_strategy(id))
 }
 
 /// [`AssemblyStrategies::applying`]; `None` in a build without the core.

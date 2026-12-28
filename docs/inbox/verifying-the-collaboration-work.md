@@ -15,7 +15,7 @@ worth debugging until it passes.
 
 ## Layer 0 — are you even testing today's code?
 
-`theia/product-ext` is hand-written JavaScript with **no build step**, which
+`kits/ide/theia/product-ext` is hand-written JavaScript with **no build step**, which
 makes it fast to change and easy to verify the wrong copy of. The session image
 bakes it in, and `docker compose up` does **not** rebuild that image once the
 tag exists — deliberately, it is a ten-minute build.
@@ -46,7 +46,7 @@ Seven suites cover the logic the collaboration work added. They are plain
 `node:assert`, no runner, no `node_modules`:
 
 ```bash
-cd theia/product-ext
+cd kits/ide/theia/product-ext
 for t in identity collab-roster collab tasks element-anchor link-cards git-identity; do
     node test/$t.test.js || echo "FAILED: $t"
 done

@@ -67,6 +67,10 @@ impl studio_kit_ports::assembly::AssemblyStrategies for CoreStrategies {
         assembly_strategies(slugs)
     }
 
+    fn builtin_strategy(&self, id: &str) -> Option<ProvidedStrategy> {
+        builtin_strategy(id)
+    }
+
     async fn applying(
         &self,
         hub: &toolkit::client_hub::ClientHub,

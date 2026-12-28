@@ -723,7 +723,7 @@ impl KitRegistryService {
 /// [`read_catalogue`] reads one; an empty list is a deployment without kits.
 ///
 /// Each kit must also be one the IDE's installer can put in place: it holds
-/// its own allow-list (`theia/studio/src/node/kit-installer.ts`), slug to
+/// its own allow-list (`kits/ide/theia/studio/src/node/kit-installer.ts`), slug to
 /// repository, and installs from that repository whatever the catalogue
 /// says. Studio's own official shelf ([`shipped_official_shelf`]) is the
 /// same list. So a deployment may offer fewer of those kits, reorder them,

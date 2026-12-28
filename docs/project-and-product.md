@@ -222,7 +222,7 @@ member split off, used again with the entity's meaning.
 **Writing rules are advice in the editor, not findings: built.**
 `constraint.vague` raised nothing that survived review, so the writing rules do
 not join the project's findings or its state. They are hints in the IDE's
-document editor, without a model (`theia/product-ext/src/browser/writing-hints.js`),
+document editor, without a model (`kits/ide/theia/product-ext/src/browser/writing-hints.js`),
 on the sentences that state a requirement (shall, must, should, "is required
 to"); descriptions, headings and code are left alone:
 

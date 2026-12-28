@@ -155,7 +155,7 @@ Studio (ADR-0027 phase 4: `session_id` is its desktop session). A kind the bridg
 this table is not republished (`studio_theia::sink::REPUBLISHED_KINDS`).
 
 `theia.*` and `ide.*` are the same events in the bridge protocol's two
-versions (ADR-0080 §4, `ide-bridge/protocol.json`): an IDE posting on
+versions (ADR-0080 §4, `kits/ide/bridge/protocol.json`): an IDE posting on
 `X-CFS-Theia-Token` (Theia, v1) is republished as `theia.<kind>`, one posting
 on `X-CFS-Ide-Token` (v2, VS Code) as `ide.<kind>`, with `ide` naming the
 session's IDE runtime. A subscriber reads both for one release, after which v1

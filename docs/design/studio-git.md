@@ -339,7 +339,7 @@ In-process in the one `studio-backend` binary, in every build: gear
 
 ## 4. Additional context
 
-The desktop side is `theia/studio/src/node/desktop-git.ts` and the token
+The desktop side is `kits/ide/theia/studio/src/node/desktop-git.ts` and the token
 broker beside it. `product` (studio-product) serves the gear corpus over the same
 relay (`authenticate_member`, `send_upstream`, `stream_back`), fetch only.
 

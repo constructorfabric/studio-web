@@ -57,11 +57,16 @@ repository.
 - [project-and-product.md](project-and-product.md) — a proposal: a project, the product it makes, the links between them, and the documents checked against the product.
 - [project-domain-model.md](project-domain-model.md) — a proposal: the project domain model (what a project's documents say; not the Studio domain model), and where the documents disagree about it.
 - [glasshouse-plan.md](glasshouse-plan.md) — a proposal: Glasshouse (a vendor opens its code to partner companies) as a Studio installation with partnership kits, and what the core is missing for it.
+- [glasshouse/audit-siem-and-alerts.md](glasshouse/audit-siem-and-alerts.md) — what a Glasshouse company gets from the audit kit beyond the trail: its export to the company's SIEM (webhook or syslog over TLS; OCSF, JSON, CEF) and the alerts its rules raise for the organization's reviewers (ADR-0092 D13, D18).
+- [glasshouse/ide-boundary-policy.md](glasshouse/ide-boundary-policy.md) — the IDE boundary policy (#1146): the installation's ceiling and an organization's narrowing (`/studio-theia/v1/boundary-policy`), which may only narrow; how the session gets it (`STUDIO_IDE_BOUNDARY`) and how it fails closed (`ide-boundary`).
+- [glasshouse/opencode-only.md](glasshouse/opencode-only.md) — the 2026-12-23 decision: only OpenCode runs inside Glasshouse and outside agents get answers without the vendor's code (ADR-0094 D11); what enforces it (image, edition, `AGENT_NOT_ALLOWED_IN_GLASSHOUSE`, the answers filter) and what it does not settle (network, model provider).
+- [glasshouse/session-egress.md](glasshouse/session-egress.md) — closed session egress (#1224): what a Glasshouse session reaches (DNS, the backend, the installation Git, named mirrors), the chart's `closed` mode, the `session-egress-closed` guarantee that refuses a launch without it, and the security test's checklist.
 - [glasshouse/run.md](glasshouse/run.md) — the runbook: the Glasshouse demo locally (compose stand + kind cluster, local registry, traefik, `scripts/glasshouse/local-cluster.sh` and `local-setup.sh`) and in the cluster (`install.sh`), one build-and-deploy path, the same demo steps, the checklist still to run.
 - [glasshouse/test-rollout.md](glasshouse/test-rollout.md) — TEST switched to edition `glasshouse`: what TEST runs, Gitea beside it, the upgrade, connections, the frontx-showcase demo, rollback and the cluster-admin request.
 - [glasshouse/demo-b.md](glasshouse/demo-b.md) — Glasshouse demo B in our cluster: session sizing and Cargo cache, the deploy through the delivery kit, what a cluster administrator does, rehearsal and reset.
 - [glasshouse/construct-browser.md](glasshouse/construct-browser.md) — the IDE only in Construct Browser: the setting, what the backend and the portal check, and whether Construct's Glasshouse panel sends `Construct/<version>` on iframes, fetch and WebSockets.
 - [glasshouse/token-factory.md](glasshouse/token-factory.md) — Token Factory as Glasshouse's LLM provider: a `backend.llmGateways` entry (the installation's OpenAI-compatible gateway) or a model-gateway connection, and what we need from the Token Factory team (base URL, API flavour, auth header, model names, rate limits, usage in the answer).
+- [glasshouse/vm-sessions-openstack.md](glasshouse/vm-sessions-openstack.md) — the operator's checklist for VM sessions on OpenStack in an organization's own infrastructure (not the dev/test stands): application credential, guest image build (`session_vm_images`), `scripts/openstack/publish-session-image.sh` into Glance, the kit's settings (boot from volume, a volume type with quota, no floating IPs), verify.
 - [glasshouse/admin-request.md](glasshouse/admin-request.md) — the request to the cluster administrator for a Glasshouse installation on `webstudio`: namespace, capacity, DNS, RBAC, Postgres, Secrets, and the build namespace where the gear is compiled; `scripts/glasshouse/install.sh` checks each item.
 - [glasshouse/learn-demo.md](glasshouse/learn-demo.md) — the Glasshouse Learn track: Learn's `learner-app` fragment and playground built from the fork's own Dockerfile (in the cluster or with `learn-demo-local` on one host), served against the company's dev backend, the demo change (My progress M5), and the verification checklist.
 - [glasshouse/showcase-demo.md](glasshouse/showcase-demo.md) — FrontX showcase built and deployed with Studio's default chart (an own build that names no chart): the chart, the build's `web` section, the project build and binding, and the build size on TEST.
@@ -97,7 +102,7 @@ superseded proposals that are kept but not maintained.
 
 Elsewhere in the repository, the READMEs (the root, `studio-backend/`, each core
 gear under `studio-backend/src/`, each kit's crate under `kits/<kit>/backend/`,
-`theia/` and its packages, `deploy/`, `keycloak/`),
+`kits/ide/theia/` and its packages, `deploy/`, `keycloak/`),
 `studio-backend/docs/` (the API contract, its baseline, the GTS type inventory
 and the backend architecture diagram, all read by tests or tools),
 `studio-frontend/docs/`, `PRODUCT.md` and `TASKS.md` are likewise not

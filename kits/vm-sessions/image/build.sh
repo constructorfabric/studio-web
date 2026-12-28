@@ -10,7 +10,12 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 docker image save "$SESSION_IMAGE" -o "$work/session.tar"
 docker image inspect --format '{{.Id}}' "$SESSION_IMAGE" > "$work/image-id"
-qemu-img convert -f qcow2 -O qcow2 "$BASE_DISK" "$work/root.qcow2"
+# The cloud disk's root holds about 2.4G, less than the session image's
+# archive alone: grow it before anything is installed or uploaded. The guest's
+# cloud-init grows the root again to the flavor's disk at first boot, where the
+# archive is loaded into Docker.
+qemu-img create -q -f qcow2 "$work/root.qcow2" "${DISK_SIZE:-16G}"
+virt-resize --quiet --format qcow2 --output-format qcow2 --expand /dev/sda1 "$BASE_DISK" "$work/root.qcow2"
 virt-customize --format qcow2 -a "$work/root.qcow2" \
   --install docker.io,qemu-guest-agent,nftables,cloud-init,e2fsprogs,python3-cryptography \
   --uninstall openssh-server \
@@ -30,6 +35,9 @@ docker buildx build --network none --file Containerfile \
   --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
   --label "studio.session.image=$SESSION_IMAGE" \
   --label "studio.disk.sha512=$(cut -d' ' -f1 "$out/SHA512SUMS")" \
+  --annotation "manifest:org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+  --annotation "manifest:studio.session.image=$SESSION_IMAGE" \
+  --annotation "manifest:studio.disk.sha512=$(cut -d' ' -f1 "$out/SHA512SUMS")" \
   --output "type=oci,dest=$work/containerdisk.tar" "$out"
 mv "$work/containerdisk.tar" "$out/"
 printf 'Local artifacts in %s\n' "$out"

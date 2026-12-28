@@ -170,7 +170,7 @@
     {
       "clientId": "studio-desktop",
       "name": "Constructor Studio Desktop",
-      "description": "The desktop Studio (theia/electron-app, ADR-0027). Public client with PKCE, signing in through the system browser to a loopback redirect (RFC 8252): Keycloak ignores the port of a 127.0.0.1 redirect, so the app may listen on any free one.",
+      "description": "The desktop Studio (kits/ide/theia/electron-app, ADR-0027). Public client with PKCE, signing in through the system browser to a loopback redirect (RFC 8252): Keycloak ignores the port of a 127.0.0.1 redirect, so the app may listen on any free one.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,

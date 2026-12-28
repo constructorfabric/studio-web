@@ -9,9 +9,14 @@ Not checked end to end yet: the pieces below were written and linted, but the
 `rust` image has not been built and no gear has been deployed with them.
 The first rehearsal is that check.
 
+> **2026-12-23:** only OpenCode runs inside Glasshouse, and outside agents get
+> answers without the vendor's code ([opencode-only.md](opencode-only.md),
+> ADR-0094 D11). Where this page has Claude Code or Codex in a session, read
+> it as history: the Glasshouse image no longer carries them.
+
 | Piece | Where |
 | --- | --- |
-| IDE image with Rust (and Node 24 for Learn) | `theia/Dockerfile`, target `glasshouse` (= `rust` + Node 24) → `cf-studio-theia-rust:local` |
+| IDE image with Rust (and Node 24 for Learn) | `kits/ide/theia/Dockerfile`, target `glasshouse` (= `rust` + Node 24) → `cf-studio-theia-rust:local` |
 | Compose override | `docker-compose.glasshouse.yml` |
 | Pre-warm | `scripts/glasshouse/prewarm.sh` |
 | Deploy command (in the IDE) | `gear-demo-deploy` (`scripts/glasshouse/gear-demo-deploy`); `gear-demo-ship` beside it for option B |
@@ -74,7 +79,7 @@ Host: Linux (or Docker Desktop), 8+ cores, 32 GB RAM, 150 GB free disk. Port
   on the volumes `studio-glasshouse-cargo` and `studio-glasshouse-target`
   (shared by every session on the host — one demo workspace at a time).
 - An offline seed: gears-rust's dependencies at the commit
-  `GLASSHOUSE_SEED_REF` (theia/Dockerfile) in `/opt/cargo-seed`, copied into
+  `GLASSHOUSE_SEED_REF` (kits/ide/theia/Dockerfile) in `/opt/cargo-seed`, copied into
   `CARGO_HOME` at session start when it has no registry yet, so
   `CARGO_NET_OFFLINE=true` builds work on a fresh workspace. Set the ARG to the
   commit the demo starts from before building the image.

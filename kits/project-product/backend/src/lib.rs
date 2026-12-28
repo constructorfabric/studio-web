@@ -40,6 +40,23 @@ inventory::submit! {
 
 pub mod product;
 
+/// An assembly strategy's service connection's driver, contributed through
+/// studio-connector's connector-driver port (ADR-0074 amendment, ADR-0079).
+pub(crate) mod assembly_service_driver;
+// One module per plugin gear: `#[toolkit::gear]` aliases its dependencies at
+// module scope, so two gears in one module collide.
+#[path = "plugins/assembly_service/mod.rs"]
+mod assembly_service_connector_plugin;
+
+// The kit this plugin gear belongs to: switched off, it registers no driver
+// and the connection is offered nowhere (ADR-0079 §5).
+inventory::submit! {
+    studio_kit_ports::composition::KitGear {
+        gear: "assembly-service-connector-plugin",
+        kit: "project-product",
+    }
+}
+
 mod org_scope; // `?organization_id=`, resolved on the core's proof
 mod plural; // "1 gear", "2 gears"
 #[cfg(test)]
@@ -71,7 +88,13 @@ mod kit_gears_tests {
                 .map(|g| (g.gear, g.kit))
                 .collect();
         registered.sort_unstable();
-        assert_eq!(registered, [("studio-product", "project-product")]);
+        assert_eq!(
+            registered,
+            [
+                ("assembly-service-connector-plugin", "project-product"),
+                ("studio-product", "project-product")
+            ]
+        );
     }
 }
 

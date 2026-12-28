@@ -110,6 +110,7 @@ describe('the organization page', () => {
     expect(orgOnlyProvider({ provider: 'x', category: 'cluster' })).toBe(true);
     expect(orgOnlyProvider({ provider: 'x', category: 'registry' })).toBe(true);
     expect(orgOnlyProvider({ provider: 'x', category: 'service' })).toBe(true);
+    expect(orgOnlyProvider({ provider: 'x', category: 'siem' })).toBe(true);
     expect(orgOnlyProvider({ provider: 'github', category: 'source_code' })).toBe(false);
     expect(reachFor({ provider: 'research', sign_in: true }, 'organization')).toBe('personal');
   });

@@ -72,7 +72,7 @@ and each changes the code:
   Pod name, directory) and decides access by reading that tenant under the
   caller's identity (`studio_session/access.rs`); Theia reads the tenant's type
   and scopes itself to a project with its parent workspace
-  (`theia/studio/src/browser/analyze-studio-client.ts`, `scope`). The PRD's
+  (`kits/ide/theia/studio/src/browser/analyze-studio-client.ts`, `scope`). The PRD's
   "per workspace" (`cpt-studio-fr-ide-session`) predates projects as tenants.
 - **The portal sends the repositories.** A new managed session clones exactly
   the `repos` of its launch request and prunes anything else
@@ -84,7 +84,7 @@ and each changes the code:
 - **Credentials go by reference, and never a personal one.** A source's
   credential is its connection's `secret_ref`, resolved by the backend under
   the launcher and placed in the container's environment for its credential
-  helper (`theia/docker/git-credentials.mjs`). The session is shared, so a
+  helper (`kits/ide/theia/docker/git-credentials.mjs`). The session is shared, so a
   `personal` connection's token would serve every member of the project; it is
   not sent. This is interim: ADR-0030 moves repository access to `studio-git`
   under each person's own token, and then no `token_ref` is sent at all.

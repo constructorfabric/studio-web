@@ -174,7 +174,7 @@ services:
   # npm ci and bundle, plus the Orca package).
   session-image:
     build:
-      context: theia
+      context: kits/ide/theia
       dockerfile: Dockerfile
       secrets:
         # The Constructor Studio skill engine resolves through api.github.com,

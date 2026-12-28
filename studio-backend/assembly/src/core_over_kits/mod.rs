@@ -7,6 +7,7 @@
 
 mod api_contract;
 mod claims;
+mod connectors;
 mod gear_types_snapshot;
 mod gts_inventory;
 mod kit_registry;

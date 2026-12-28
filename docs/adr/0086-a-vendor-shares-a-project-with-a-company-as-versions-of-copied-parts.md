@@ -551,6 +551,48 @@ Code: `studio-frontend/src-app/app/mfe/slots.ts` (`organization.workspaces.conte
 `kits/vendor-code/backend/src/share_rest.rs` (`inbox_title`, `share_inbox`),
 `kits/vendor-code/backend/src/service.rs` (`inbox`).
 
+## Amendment 5: the vendor says which models the shared code may reach
+
+Date: 2026-12-23 · Glasshouse workstream 14 (#1307). A company's developers work on the
+vendor's code with model agents, and the code goes with every request. Whose call is which
+models may receive it: the vendor's, as the code is the vendor's, with the company free to
+be stricter.
+
+1. **The vendor's list.** A share carries `allowed_models`, set by the vendor
+   (`PUT /studio-vendor-code/v1/shares/{share_id}/models`, MCP `project_share_models`).
+   An entry is a model (`claude-sonnet-4-5`), a prefix (`claude-*`) or a provider's or a
+   gateway's models (`anthropic/claude-*`); ids compare without case, a `*` only ends an
+   entry, at most 64 entries.
+2. **The company narrows, never widens.** The company's owner may set `company_models`
+   (`PUT …/shares/{share_id}/company-models`, MCP `project_share_company_models`): a model
+   must be on both lists. It is kept on the share in the vendor's ledger, as the company's
+   answer is, and it is a company tool every organization reaches (Amendment 4, 5).
+3. **The default is none.** A share whose vendor set no list takes the installation's
+   (`STUDIO_VENDOR_CODE_MODELS`, entries separated by commas); with none there, no model
+   may receive the code. An empty list allows none. A deployment that ran shares before
+   this sets the variable to keep its agents working, and each vendor then names its own.
+4. **Where it holds.** The kit registers the model request guard (`studio_kit_ports::
+   model_guard`, ADR-0039 Amendment 1): the assistant kit's proxy asks it before every
+   request leaves and refuses on its error or silence. A request from a workspace the kit
+   marked as a vendor's (Amendment 3) goes only to a model every share whose company project
+   went there allows: a request does not say which project it is about, so the strictest
+   applies; a marked workspace with no share takes the default. A request that names no
+   model goes only without a body. Other workspaces, and requests outside a workspace, go
+   as before. The refusal is `MODEL_NOT_APPROVED` (403), naming the model, never the code,
+   and the proxy audits each decision. The guard keeps a workspace's rules 30 s, so a change
+   reaches it within that.
+5. **Audit.** Both settings are gated (`project_share.models_set`, `.models_narrowed`): where
+   the edition guarantees the audit and the attempt is not kept, nothing changes.
+6. **Not the edition's guarantee.** Glasshouse does not list `model-guard` among its
+   guarantees: the kit is optional there, and the guarantee refuses every request when no
+   guard is registered, which a deployment without the kit would meet. While the kit runs,
+   its guard is registered with the gear, so every request is checked.
+
+Not yet: a screen for either list (the vendor's Shared with, the company's invitation
+block); both are REST and MCP today. Code: `kits/vendor-code/backend/src/model_rules.rs`,
+`model_guard.rs`, `service.rs` (`set_models`, `narrow_models`), `share_rest.rs`, `mcp.rs`,
+`share.rs` (`allowed_models`, `company_models`), `kits/vendor-code/kit.json`.
+
 ## Open questions
 
 1. **What stays with the company after revocation.** Recommendation: copies already

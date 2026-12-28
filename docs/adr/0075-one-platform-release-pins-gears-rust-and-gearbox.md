@@ -76,7 +76,7 @@ them moved ahead of another and something broke on Dev, not in review:
 
 `node scripts/platform-release.mjs --write` writes them: the engine `ARG`s of
 `studio-backend/Dockerfile`, `studio-backend/Dockerfile.src` and
-`theia/Dockerfile` (with the desktop's `STUDIO_GEARBOX_DESKTOP_*` and hashes,
+`kits/ide/theia/Dockerfile` (with the desktop's `STUDIO_GEARBOX_DESKTOP_*` and hashes,
 which `gearbox-engine.yml` and the desktop's assistants manifest read),
 the corpus of `docker-compose.yml` and `deploy/helm/values-dev.example.yaml`,
 the toolkit in `studio-backend/Cargo.toml`, and the `gears-rust` source of

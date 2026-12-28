@@ -59,7 +59,9 @@ const boundaryAt = (depth, files) => ({
 });
 
 export default [
-  { ignores: ['node_modules/**', '*/backend/**', '**/dist/**'] },
+  // The ide kit's IDE builds (Theia, VS Code, the bridge protocol) are
+  // products of their own with their own lint and tests, not kit packages.
+  { ignores: ['node_modules/**', '*/backend/**', '**/dist/**', 'ide/theia/**', 'ide/vscode/**', 'ide/bridge/**'] },
   ...portal.map((config) =>
     config.files?.some((f) => f.startsWith(PORTAL_MFES))
       ? { ...config, files: config.files.map((f) => f.replace(PORTAL_MFES, KIT_MFES)) }

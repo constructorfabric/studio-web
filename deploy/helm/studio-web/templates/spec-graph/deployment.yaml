@@ -9,7 +9,7 @@
 {{- $claimName := $s.persistence.existingClaim | default (printf "%s-data" $name) }}
 {{- $ownClaim := or (eq $claimOwner "always") (and (eq $claimOwner "fresh") (not (lookup "v1" "PersistentVolumeClaim" .Release.Namespace $claimName))) }}
 # The spec-graph service (the Spec graph kit's engine) in this release: the
-# standalone chart deploy/helm/spec-graph's Deployment, for one installation.
+# standalone chart kits/spec-graph/chart's Deployment, for one installation.
 # It builds a project's documents into a typed graph in graph-storage (through
 # this backend's gateway, in the project's tenant) and is called only by the
 # backend.

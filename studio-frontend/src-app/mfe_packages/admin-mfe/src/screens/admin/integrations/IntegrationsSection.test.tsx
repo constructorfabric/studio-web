@@ -235,6 +235,16 @@ describe('Integrations: the list', () => {
     expect(picker.querySelector('[data-provider="github"]')).toBeNull();
   });
 
+  it('offers only the providers this deployment has: no section, and no kit named, where none is', async () => {
+    serve({ connectorProviders: read('connectorProviders', { items: PROVIDERS.filter((p) => p.category !== 'compute') }) });
+    render(<IntegrationsSection />);
+    await row('Acme GitHub');
+    click(document, '[data-connection-add]');
+    const picker = document.querySelector('[data-connection-picker]') as HTMLElement;
+    expect(picker.querySelector('[data-provider-group="compute"]')).toBeNull();
+    expect(picker.textContent).not.toContain('Research');
+  });
+
   it('filters by kind, and says when nothing matches with a way back', async () => {
     render(<IntegrationsSection />);
     await row('Acme GitHub');
@@ -312,6 +322,48 @@ describe('Integrations: the list', () => {
 });
 
 describe('Integrations: adding', () => {
+  it('tests a SIEM receiver reached by its address alone, with the options it would be saved with', async () => {
+    serve({
+      connectorProviders: read('connectorProviders', {
+        items: [...PROVIDERS, provider({
+          provider: 'siem-syslog',
+          display_name: 'SIEM syslog (TLS)',
+          category: 'siem',
+          default_base_url: '',
+          holder: 'organization',
+          holder_fixed: true,
+          fields: [
+            field('base_url', 'Instance URL', {
+              placeholder: 'https://siem.example.com:6514',
+              hint: 'written as https://host:port',
+            }),
+            field('format', 'Format', { required: false }),
+          ],
+        })],
+      }),
+    });
+    render(<IntegrationsSection />);
+    await row('Acme GitHub');
+    click(document, '[data-connection-add]');
+    click(document, '[data-connection-picker] [data-provider="siem-syslog"]');
+    const form = document.querySelector('[data-connection-form="siem-syslog"]') as HTMLElement;
+    // The driver's example and hint, not the source host's; the kind as the dictionary writes it.
+    expect(form.querySelector('[data-field-hint="base_url"]')?.textContent).toBe('written as https://host:port');
+    expect(form.textContent).toContain('int_cat_siem');
+    fireEvent.change(within(form).getByPlaceholderText('https://siem.example.com:6514'), {
+      target: { value: 'https://siem.example.com:6514' },
+    });
+    fireEvent.change(within(form).getByLabelText('Format'), { target: { value: 'cef' } });
+    // No credential field: the test is not waiting for one.
+    click(form, '[data-connection-probe-go]');
+    await waitFor(() => expect(calls.find((c) => c.what === 'probeConnection')?.body).toEqual({
+      provider: 'siem-syslog',
+      base_url: 'https://siem.example.com:6514',
+      token: '',
+      options: { format: 'cef' },
+    }));
+  });
+
   it('saves an assembly service against the strategy declared by its organization kit', async () => {
     serve({
       connectorProviders: read('connectorProviders', {

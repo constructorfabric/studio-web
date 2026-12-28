@@ -269,6 +269,9 @@ export type SecretSharing = 'tenant' | 'private';
 export interface ConnectorProvider {
   provider: string;
   display_name: string;
+  /** The provider's mark, one SVG document in `currentColor`, when its driver brings one (a kit's provider,
+   *  ADR-0079): drawn with `providerIconUrl`, never as markup. Absent: this screen's own mark. */
+  icon?: string | null;
   default_base_url: string;
   /** GTS instance id of the driver plugin. */
   instance_id: string;

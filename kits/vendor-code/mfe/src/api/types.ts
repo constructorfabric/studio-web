@@ -141,6 +141,10 @@ export interface ProjectShare {
   workspace?: ShareWorkspace | null;
   /** The accept's answer only: why the company's project was not made now. */
   project_error?: string | null;
+  /** The models the share's code may be sent to, as the vendor set them (#1307); the installation's default when absent. */
+  allowed_models?: string[] | null;
+  /** The company's narrowing of them: a model must be on both lists. */
+  company_models?: string[] | null;
 }
 
 /**

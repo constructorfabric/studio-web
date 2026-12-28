@@ -110,8 +110,11 @@ pub fn linked_kits() -> impl Iterator<Item = &'static str> {
 /// is, and a gear's section comes from one kit. A file may also say which of
 /// the kit's gears that profile leaves without a database, and why
 /// (`without_database:`, gear to reason), which the core's check of the
-/// profiles reads and the backend does not. A kit this build does not link
-/// configures nothing.
+/// profiles reads and the backend does not. A file may also list `types:`,
+/// the tenant types the kit's gears read: the core adds them after the
+/// profile's own in types-registry's `config.entities` (a list a section could
+/// only replace), and a `$id` seeded twice stops the load. A kit this build
+/// does not link configures nothing.
 pub struct KitConfig {
     /// The kit, by slug.
     pub kit: &'static str,
@@ -139,7 +142,7 @@ pub struct Composition {
     /// deployment.
     pub kit_on: fn(&str) -> bool,
     /// Whether the deployment's edition guarantees `word` (its file's
-    /// `guarantees`, ADR-0092 D2): `audit` so far.
+    /// `guarantees`, ADR-0092 D2): `audit`, and `model-guard` (#1223).
     pub guaranteed: fn(&str) -> bool,
 }
 
@@ -176,3 +179,15 @@ pub fn kit_on(slug: &str) -> bool {
 pub fn guaranteed(word: &str) -> bool {
     core().is_some_and(|c| (c.guaranteed)(word))
 }
+
+/// The word an edition's file says, in `guarantees`, when only OpenCode runs
+/// as the session's agent there (ADR-0094 amendment, 2026-12-23): no other
+/// harness is driven from Studio, and a door that would start one (the IDE
+/// kit's agent runs, which run Codex) is refused.
+pub const OPENCODE_ONLY: &str = "opencode-only";
+
+/// The word an edition's file says, in `guarantees`, when every session gets
+/// a boundary policy from the server (#1146): a session whose policy is owed
+/// and cannot be read (none configured, an unreadable one, an organization's
+/// narrowing that cannot be read) gets the strictest one, never none.
+pub const IDE_BOUNDARY: &str = "ide-boundary";

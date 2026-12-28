@@ -50,6 +50,7 @@ use super::port::{
 use super::usage_tap::{Reported, Tapped, UsageScan};
 use studio_kit_ports::metering::Usage;
 use studio_kit_ports::metering::{Payer, Runtime, Source, TokenCounts, UsageRecord};
+use studio_kit_ports::model_guard::{ModelRequest, ModelRoute};
 
 /// Whether the caller reaches a workspace, asked before a request that names
 /// one is served: the caller acting in it, as the core's proof carries it
@@ -107,7 +108,8 @@ pub struct ProviderConfig {
     /// itself ([`OPTION_MODEL`]): the chat and Studio's own completions then
     /// go out on this provider even without a `chat_model`, on the model the
     /// caller's connection names. An installation's gateway's
-    /// ([`super::gateways`]).
+    /// ([`super::gateways`]). OpenAI's connections name one for Studio's own
+    /// completions alone ([`completion_model_for`]).
     #[serde(default)]
     pub model_from_connection: bool,
     /// Whether this is one of the installation's OpenAI-compatible gateways
@@ -298,10 +300,10 @@ pub struct ProviderKey {
     /// Where a key read from a model gateway's connection goes instead of the
     /// provider's own address ([`super::gateway`]); `None` for every other key.
     pub route: Option<Route>,
-    /// The model the key's connection names ([`OPTION_MODEL`], a gateway
-    /// connection's): what the chat and Studio's own completions ask for on it
-    /// when the provider takes its model from a connection
-    /// ([`ProviderConfig::model_from_connection`]). `None` for a profile key
+    /// The model the key's connection names ([`OPTION_MODEL`]). A gateway
+    /// connection's is what the chat and Studio's own completions ask for on
+    /// it ([`ProviderConfig::model_from_connection`]), an OpenAI one's the
+    /// completions alone ([`completion_model_for`]). `None` for a profile key
     /// and for a connection that names none.
     pub model: Option<String>,
 }
@@ -364,6 +366,8 @@ pub struct Providers {
     pub access: Arc<dyn WorkspaceAccess>,
     /// Where what a call cost is recorded.
     pub usage: Usage,
+    /// What every request is checked by before it leaves (#1223).
+    pub guard: crate::guard::Guard,
 }
 
 /// One call to a provider, as it is recorded once its answer has gone by.
@@ -488,7 +492,7 @@ fn chat_model_on(key: &ProviderKey, model: &str) -> String {
     }
 }
 
-/// The model a chat or a completion on `key` at `provider` asks for, or
+/// The model a chat on `key` at `provider` asks for, or
 /// `None` when there is none to ask for: the model the key's connection
 /// names, when the provider takes one from a connection
 /// ([`ProviderConfig::model_from_connection`]); else the provider's
@@ -510,6 +514,21 @@ pub fn chat_model_for(provider: &ProviderConfig, key: &ProviderKey) -> Option<St
         .map(str::trim)
         .filter(|m| !m.is_empty()))?;
     Some(chat_model_on(key, model))
+}
+
+/// The model one of Studio's own completions on `key` asks for: the one an
+/// OpenAI connection names, else the chat's ([`chat_model_for`]).
+///
+/// The chat does not take an OpenAI connection's model. Its clients write
+/// their own requests, with tools, and OpenAI's newer models refuse function
+/// tools in chat completions, some of them (`gpt-6.1-sol`) whatever the
+/// `reasoning_effort`: such a name would break the chat on that key.
+pub fn completion_model_for(provider: &ProviderConfig, key: &ProviderKey) -> Option<String> {
+    let named = key.model.as_deref().map(str::trim);
+    match named.filter(|m| provider.name == "openai" && !m.is_empty()) {
+        Some(model) => Some(chat_model_on(key, model)),
+        None => chat_model_for(provider, key),
+    }
 }
 
 /// A provider a member may keep a profile key for: a private credstore
@@ -615,6 +634,19 @@ pub fn model_refused(model: &str, offered: &[String]) -> String {
         "The model {model:?} is not offered here; ask for one of: {}.",
         offered.join(", ")
     )
+}
+
+/// A guard's refusal, as the caller reads it: an OpenAI-shaped error with
+/// its stable `code`.
+fn refused_by_guard(refusal: crate::guard::Refusal) -> Response {
+    let status = StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::FORBIDDEN);
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "error": { "message": refusal.message, "code": refusal.code } })
+            .to_string(),
+    )
+        .into_response()
 }
 
 /// An OpenAI-shaped error, which every client of these routes reads.
@@ -745,13 +777,14 @@ impl Providers {
 
         let (parts, body) = request.into_parts();
         let posted = parts.method == axum::http::Method::POST;
-        // A key with a model allow-list (a gateway's) is held to it: the body
-        // is read first, and a call for another model never leaves.
+        // A key with a model allow-list (a gateway's) is held to it, and the
+        // guard sees every request that carries a body: the body is read
+        // first, and a call it refuses never leaves.
         let body = if parts.method == axum::http::Method::GET
             || parts.method == axum::http::Method::HEAD
         {
             None
-        } else if posted && !key.models().is_empty() {
+        } else if (posted && !key.models().is_empty()) || self.guard.reads_body() {
             let Ok(bytes) = axum::body::to_bytes(body, MAX_CHECKED_BODY).await else {
                 return refuse(
                     StatusCode::PAYLOAD_TOO_LARGE,
@@ -759,8 +792,22 @@ impl Providers {
                         .to_owned(),
                 );
             };
-            if let Some(model) = requested_model(&bytes).filter(|m| !key.allows(m)) {
-                return refuse(StatusCode::FORBIDDEN, model_refused(&model, key.models()));
+            let model = requested_model(&bytes);
+            if let Some(model) = model
+                .as_deref()
+                .filter(|m| !key.models().is_empty() && !key.allows(m))
+            {
+                return refuse(StatusCode::FORBIDDEN, model_refused(model, key.models()));
+            }
+            let asked = ModelRequest::new(
+                ModelRoute::Agent,
+                provider,
+                model.as_deref(),
+                workspace,
+                &bytes,
+            );
+            if let Err(refusal) = self.guard.check(ctx, &asked).await {
+                return refused_by_guard(refusal);
             }
             Some(reqwest::Body::from(bytes))
         } else {
@@ -840,7 +887,8 @@ impl Providers {
         None
     }
 
-    /// Every key the chat may go out on for this caller, in the order
+    /// Every key one of Studio's own completions may go out on for this
+    /// caller, each with the model it asks for there, in the order
     /// [`Self::chat_choice`] tries them -- providers in configuration order,
     /// each provider's keys in [`KeySource::keys_for`]'s -- with what a
     /// person sees of each. The first is `chat_choice`'s.
@@ -857,7 +905,7 @@ impl Providers {
             match self.keys.keys_for(ctx, provider, workspace).await {
                 Ok(keys) => {
                     for offered in keys {
-                        let Some(model) = chat_model_for(provider, &offered.key) else {
+                        let Some(model) = completion_model_for(provider, &offered.key) else {
                             continue;
                         };
                         out.push((
@@ -979,6 +1027,16 @@ impl Providers {
             );
         };
         let provider = choice.provider.name.as_str();
+        let asked = ModelRequest::new(
+            ModelRoute::Chat,
+            provider,
+            Some(choice.model.as_str()),
+            workspace,
+            &body,
+        );
+        if let Err(refusal) = self.guard.check(ctx, &asked).await {
+            return refused_by_guard(refusal);
+        }
         let mut call = Call::new(ctx, &recorder, provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
         let url = upstream_url(
@@ -1107,9 +1165,15 @@ impl ModelProviders for Providers {
         key: Option<&str>,
     ) -> Result<Completion, CompletionError> {
         let choice = match key {
-            None => self.chat_choice(ctx, None).await.ok_or_else(|| {
-                CompletionError::NoKey(no_key_message(&self.chat_provider_names()))
-            })?,
+            None => {
+                let mut choice = self.chat_choice(ctx, None).await.ok_or_else(|| {
+                    CompletionError::NoKey(no_key_message(&self.chat_provider_names()))
+                })?;
+                if let Some(model) = completion_model_for(choice.provider, &choice.key) {
+                    choice.model = model;
+                }
+                choice
+            }
             // Only a key the caller may use: one of the very list they were
             // shown, resolved again as them now.
             Some(id) => self
@@ -1140,7 +1204,21 @@ impl Providers {
             &choice.provider.chat_path,
             None,
         );
-        let body = completion_body(&choice.model, request);
+        let body = completion_body(&choice.model, request).to_string();
+        let asked = ModelRequest::new(
+            ModelRoute::Studio,
+            &provider,
+            Some(choice.model.as_str()),
+            None,
+            body.as_bytes(),
+        );
+        if let Err(refusal) = self.guard.check(ctx, &asked).await {
+            return Err(CompletionError::Failed(anyhow::anyhow!(
+                "{}: {}",
+                refusal.code,
+                refusal.message
+            )));
+        }
         let mut upstream = self.client_for(choice.provider, &url).post(url);
         for (name, value) in upstream_headers(
             &HeaderMap::new(),
@@ -1151,7 +1229,7 @@ impl Providers {
         }
         let answer = upstream
             .header(header::CONTENT_TYPE.as_str(), "application/json")
-            .body(body.to_string())
+            .body(body)
             .send()
             .await
             .map_err(|e| {
@@ -1188,18 +1266,43 @@ impl Providers {
     }
 }
 
-/// An OpenAI chat-completions body for one question, not streamed.
+/// Whether `model` is one of OpenAI's reasoning models: `o3`, `gpt-5` and
+/// later, also as a gateway lists them (`openai/gpt-6-luna`). The deprecated
+/// `o1-mini` and `o1-preview` are among them and refuse a `system` message
+/// too, which [`completion_body`] sends: they do not work here.
+fn is_openai_reasoning(model: &str) -> bool {
+    let name = model.rsplit('/').next().unwrap_or(model);
+    let number = |rest: &str| -> Option<u32> {
+        let digits = rest.split(|c: char| !c.is_ascii_digit()).next()?;
+        digits.parse().ok()
+    };
+    match (name.strip_prefix("gpt-"), name.strip_prefix('o')) {
+        (Some(rest), _) => number(rest).is_some_and(|major| major >= 5),
+        (None, Some(rest)) => number(rest).is_some(),
+        (None, None) => false,
+    }
+}
+
+/// An OpenAI chat-completions body for one question, not streamed. OpenAI's
+/// reasoning models refuse `max_tokens` and any `temperature` but their own;
+/// what they do take, `max_completion_tokens`, other OpenAI-compatible servers
+/// may not know.
 pub fn completion_body(model: &str, request: &CompletionRequest) -> serde_json::Value {
-    serde_json::json!({
+    let mut body = serde_json::json!({
         "model": model,
-        "max_tokens": request.max_tokens,
-        "temperature": 0,
         "stream": false,
         "messages": [
             { "role": "system", "content": request.system },
             { "role": "user", "content": request.prompt },
         ],
-    })
+    });
+    if is_openai_reasoning(model) {
+        body["max_completion_tokens"] = request.max_tokens.into();
+    } else {
+        body["max_tokens"] = request.max_tokens.into();
+        body["temperature"] = 0.into();
+    }
+    body
 }
 
 /// The first choice's message content of an OpenAI chat-completions answer.
@@ -1325,6 +1428,7 @@ mod tests {
             keys,
             access: Arc::new(Reach(reach)),
             usage: Usage::none(),
+            guard: crate::guard::Guard::none(),
         }
     }
 
@@ -1486,6 +1590,78 @@ mod tests {
         );
     }
 
+    /// Studio's own completions ask for the model an OpenAI connection names;
+    /// the chat on that key does not. So it is for an `openai` entry a
+    /// deployment wrote itself too.
+    #[test]
+    fn an_openai_connections_model_is_for_completions_alone() {
+        let named = org_key(Some(" gpt-6.1-terra "));
+        let mut openai = default_providers()[1].clone();
+        for own in ["gpt-4.1-mini", "gpt-4.1"] {
+            openai.chat_model = Some(own.into());
+            assert_eq!(
+                completion_model_for(&openai, &named).as_deref(),
+                Some("gpt-6.1-terra")
+            );
+            assert_eq!(chat_model_for(&openai, &named).as_deref(), Some(own));
+            for unnamed in [org_key(None), org_key(Some(" "))] {
+                assert_eq!(
+                    completion_model_for(&openai, &unnamed).as_deref(),
+                    Some(own)
+                );
+            }
+        }
+        let anthropic = &default_providers()[0];
+        assert_eq!(
+            completion_model_for(anthropic, &named).as_deref(),
+            Some("claude-sonnet-5-5")
+        );
+        let gateway = token_factory(Some("tf-default"));
+        assert_eq!(
+            completion_model_for(&gateway, &org_key(Some("tf-other"))).as_deref(),
+            Some("tf-other")
+        );
+    }
+
+    /// OpenAI's reasoning models answer 400 to `max_tokens` and to
+    /// `temperature: 0`; every other model is asked as before.
+    #[test]
+    fn a_reasoning_model_is_asked_in_the_parameters_it_takes() {
+        let request = CompletionRequest {
+            system: "s".into(),
+            prompt: "p".into(),
+            max_tokens: 1500,
+        };
+        for model in [
+            "gpt-5-mini",
+            "gpt-6-luna",
+            "gpt-6.1-terra",
+            "gpt-10",
+            "o3",
+            "o4-mini",
+            "openai/gpt-6.1-sol",
+        ] {
+            let body = completion_body(model, &request);
+            assert_eq!(body["max_completion_tokens"], 1500, "{model}");
+            assert!(body.get("max_tokens").is_none(), "{model}");
+            assert!(body.get("temperature").is_none(), "{model}");
+        }
+        for model in [
+            "gpt-4.1-mini",
+            "gpt-4o",
+            "gpt-oss-120b",
+            "claude-sonnet-5-5",
+            "olmo-3",
+            "deepseek-v4.1-flash-1017",
+            "",
+        ] {
+            let body = completion_body(model, &request);
+            assert_eq!(body["max_tokens"], 1500, "{model}");
+            assert_eq!(body["temperature"], 0, "{model}");
+            assert!(body.get("max_completion_tokens").is_none(), "{model}");
+        }
+    }
+
     /// The organization's background pipeline (Studio's own completion, no
     /// person's key): with only a gateway connection it goes to the gateway,
     /// on the gateway's model and OpenAI's chat completions; with
@@ -1501,6 +1677,7 @@ mod tests {
             keys: Arc::new(ConnectionKeysOf(keys)),
             access: Arc::new(Reach(true)),
             usage: Usage::none(),
+            guard: crate::guard::Guard::none(),
         };
 
         let only_tf = providers(vec![("token-factory", org_key(None))]);
@@ -2240,5 +2417,172 @@ mod tests {
         );
         assert_eq!(completion_text(r#"{"choices":[]}"#), None);
         assert_eq!(completion_text("nope"), None);
+    }
+
+    /// A guard that refuses every model but `allowed` (a stand-in for the
+    /// rules a kit registers, #1223 / #1307).
+    struct OnlyModel(&'static str);
+
+    #[async_trait]
+    impl studio_kit_ports::model_guard::ModelRequestGuard for OnlyModel {
+        async fn check(
+            &self,
+            _ctx: &SecurityContext,
+            request: &ModelRequest<'_>,
+        ) -> anyhow::Result<studio_kit_ports::model_guard::GuardDecision> {
+            Ok(if request.model == Some(self.0) {
+                studio_kit_ports::model_guard::GuardDecision::Allow
+            } else {
+                studio_kit_ports::model_guard::GuardDecision::refuse(
+                    studio_kit_ports::model_guard::MODEL_NOT_APPROVED,
+                    "not approved",
+                )
+            })
+        }
+    }
+
+    async fn error_code(answer: Response) -> (StatusCode, Option<String>) {
+        let status = answer.status();
+        let body = axum::body::to_bytes(answer.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        (status, v["error"]["code"].as_str().map(str::to_owned))
+    }
+
+    /// The model request hook on every route (#1223): a refused request
+    /// never reaches the provider, on the agents' passthrough and on the
+    /// chat; an allowed one does.
+    #[tokio::test]
+    async fn a_request_the_guard_refuses_never_leaves() {
+        let seen: Seen = Arc::new(Mutex::new(vec![]));
+        let router = stand_in(
+            seen.clone(),
+            "/v1/messages",
+            "event: message_stop\ndata: {}\n\n",
+        )
+        .merge(stand_in(
+            seen.clone(),
+            "/v1/chat/completions",
+            "data: [DONE]\n\n",
+        ));
+        let address = serve(router).await;
+        let mut providers = providers_with(
+            vec![stand_in_provider("anthropic", address)],
+            Keys::of(&[(0x7A5, "anthropic", None, "sk-ant-vasil")]),
+            true,
+        );
+        providers.guard = crate::guard::Guard::fixed(Some(Arc::new(OnlyModel("claude"))), true);
+        let post = |model: &str| {
+            Request::builder()
+                .method("POST")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(format!(r#"{{"model":"{model}"}}"#)))
+                .unwrap()
+        };
+        let refused = providers
+            .forward(
+                &person(0x7A5),
+                None,
+                "anthropic",
+                "v1/messages",
+                post("gpt-x"),
+            )
+            .await;
+        assert_eq!(
+            error_code(refused).await,
+            (StatusCode::FORBIDDEN, Some("MODEL_NOT_APPROVED".to_owned()))
+        );
+        assert!(seen.lock().unwrap().is_empty(), "a refused request left");
+        let allowed = providers
+            .forward(
+                &person(0x7A5),
+                None,
+                "anthropic",
+                "v1/messages",
+                post("claude"),
+            )
+            .await;
+        assert_eq!(allowed.status(), StatusCode::OK);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // The chat's model is the provider's chat model, which this guard
+        // does not approve: refused before it leaves.
+        let chat = providers
+            .chat(
+                &person(0x7A5),
+                None,
+                &HeaderMap::new(),
+                Bytes::from_static(b"{}"),
+            )
+            .await;
+        assert_eq!(
+            error_code(chat).await,
+            (StatusCode::FORBIDDEN, Some("MODEL_NOT_APPROVED".to_owned()))
+        );
+        assert_eq!(seen.lock().unwrap().len(), 1, "the refused chat left");
+    }
+
+    /// Where the edition guarantees the hook and no guard is there, nothing
+    /// leaves: the agents' passthrough, the chat and Studio's own
+    /// completions are refused (#1223).
+    #[tokio::test]
+    async fn with_the_hook_required_and_no_guard_nothing_leaves() {
+        let seen: Seen = Arc::new(Mutex::new(vec![]));
+        let router = stand_in(
+            seen.clone(),
+            "/v1/messages",
+            "event: message_stop\ndata: {}\n\n",
+        )
+        .merge(stand_in(
+            seen.clone(),
+            "/v1/chat/completions",
+            "data: [DONE]\n\n",
+        ));
+        let address = serve(router).await;
+        let mut providers = providers_with(
+            vec![stand_in_provider("anthropic", address)],
+            Keys::of(&[(0x7A5, "anthropic", None, "sk-ant-vasil")]),
+            true,
+        );
+        providers.guard = crate::guard::Guard::fixed(None, true);
+        let request = Request::builder()
+            .method("POST")
+            .body(Body::from(r#"{"model":"claude"}"#))
+            .unwrap();
+        let agent = providers
+            .forward(&person(0x7A5), None, "anthropic", "v1/messages", request)
+            .await;
+        assert_eq!(
+            error_code(agent).await,
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Some("MODEL_GUARD_MISSING".to_owned())
+            )
+        );
+        let chat = providers
+            .chat(
+                &person(0x7A5),
+                None,
+                &HeaderMap::new(),
+                Bytes::from_static(b"{}"),
+            )
+            .await;
+        assert_eq!(chat.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let studio = providers
+            .complete(
+                &person(0x7A5),
+                &CompletionRequest {
+                    system: String::new(),
+                    prompt: "hello".to_owned(),
+                    max_tokens: 16,
+                },
+            )
+            .await;
+        assert!(
+            matches!(&studio, Err(CompletionError::Failed(e)) if e.to_string().starts_with("MODEL_GUARD_MISSING")),
+            "{:?}",
+            studio.err().map(|e| e.to_string())
+        );
+        assert!(seen.lock().unwrap().is_empty(), "a request left");
     }
 }

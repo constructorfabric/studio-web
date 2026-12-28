@@ -141,7 +141,7 @@ await service.decideRequest(id).fetch({ decision: 'reject', reason: 'Use your co
   ([`UserMenu`](../src-app/app/layout/UserMenu.tsx)) only when
   `decides_requests` is true. The menu stays in the top bar when the gate is
   shown, so an administrator with no organization reaches it too.
-- The desktop's landing page (`theia/studio/src/browser/desktop-landing-widget.tsx`)
+- The desktop's landing page (`kits/ide/theia/studio/src/browser/desktop-landing-widget.tsx`)
   reads the same two routes through its Studio proxy and points to the portal.
 
 ## Traps

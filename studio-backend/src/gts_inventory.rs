@@ -190,8 +190,6 @@ pub fn plugin_instances() -> Vec<Value> {
         ("studio-connector", connectors::ZULIP_WEBHOOK_INSTANCE_ID),
         ("studio-connector", connectors::DISCORD_INSTANCE_ID),
         ("studio-connector", connectors::DISCORD_WEBHOOK_INSTANCE_ID),
-        ("studio-connector", connectors::REGISTRY_INSTANCE_ID),
-        ("studio-connector", connectors::ASSEMBLY_SERVICE_INSTANCE_ID),
     ]
     .into_iter()
     // Kits' drivers, as each submitted its slot (ADR-0079).
@@ -430,7 +428,7 @@ mod tests {
             "the connector driver contract is not in the toolkit's inventory: {from_code:?}"
         );
         for (name, text) in PROFILES {
-            let declared = declared_ids(text);
+            let declared = effective_ids(name, text);
             let twice: Vec<&String> = declared.intersection(&from_code).collect();
             assert!(
                 twice.is_empty(),
@@ -548,6 +546,16 @@ mod tests {
         crate::kit_config::files_for(profile, &crate::kit_config::kits_on_disk())
     }
 
+    /// The ids profile `name` seeds in types-registry once loaded: its own
+    /// and the kits' `types:` (`kit_config.rs`, wave 10).
+    fn effective_ids(name: &str, text: &str) -> BTreeSet<String> {
+        let mut out = declared_ids(text);
+        for (_, kit_text) in kit_files(name) {
+            out.extend(declared_ids(kit_text));
+        }
+        out
+    }
+
     /// The gears profile `name` gives a database, with its kits' sections.
     fn effective_gears_with_a_database(name: &str, text: &str) -> BTreeSet<String> {
         let mut out = gears_with_a_database(text);
@@ -661,8 +669,11 @@ mod tests {
 
     #[test]
     fn every_profile_declares_the_types_the_code_expects() {
+        // The tenant types the kits' code reads: a kit seeds them, and every
+        // profile still has each one once its kits are laid (wave 10).
+        let kits_own = crate::kit_config::kits_own_tenant_types();
         for (name, text) in PROFILES {
-            let declared = declared_ids(text);
+            let declared = effective_ids(name, text);
             assert!(
                 !declared.is_empty(),
                 "{name}: no `\"$id\": \"gts://…\"` declaration found at all — if the \
@@ -677,15 +688,22 @@ mod tests {
                      just finds nothing"
                 );
             }
+            for (type_id, kits) in &kits_own {
+                assert!(
+                    declared.contains(type_id),
+                    "{name} with its kits' files does not seed {type_id}, which the {kits:?} \
+                     kit reads; list it under `types:` in its kits/<slug>/config/{name}"
+                );
+            }
         }
     }
 
     #[test]
     fn every_profile_declares_the_same_type_set() {
         let (base_name, base_text) = PROFILES[0];
-        let base = declared_ids(base_text);
+        let base = effective_ids(base_name, base_text);
         for (name, text) in PROFILES.iter().skip(1) {
-            let other = declared_ids(text);
+            let other = effective_ids(name, text);
             let missing: Vec<&String> = base.difference(&other).collect();
             let extra: Vec<&String> = other.difference(&base).collect();
             assert!(

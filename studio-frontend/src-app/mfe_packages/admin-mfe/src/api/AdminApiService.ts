@@ -400,7 +400,7 @@ export class AdminApiService extends BaseApiService {
   /** Verify a credential without storing it ("Test connection"). */
   readonly probeConnection = this.protocol(RestEndpointProtocol).mutation<
     ConnectorIdentity,
-    { provider: string; base_url?: string; token: string }
+    { provider: string; base_url?: string; token: string; options?: Record<string, string> }
   >('POST', '/studio-connector/v1/probe');
 
   /** Verifies, then stores ("Test & save"). The token never comes back out. */
