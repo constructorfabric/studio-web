@@ -300,12 +300,44 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
         });
 
         it('counts a file once against the limit, however many vendor snapshots hold it', () => {
-            const first = repository(path.join(root, 'shop'), { 'src/price.ts': vendor, 'src/loyalty.ts': company });
-            commit(path.join(root, 'shop'), { 'src/price.ts': `${vendor}\n// v2\n` }, 'vendor v2');
+            const onlyFirst = 'export const legacyRounding = (value: number) => Math.round(value);';
+            const onlySecond = 'export const bankersRounding = (value: number) => Math.round(value * 2) / 2;';
+            const first = repository(path.join(root, 'shop'), { 'src/price.ts': `${vendor}\n${onlyFirst}\n`, 'src/loyalty.ts': company });
+            commit(path.join(root, 'shop'), { 'src/price.ts': `${vendor}\n${onlySecond}\n` }, 'vendor v2');
             const second = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.join(root, 'shop') }).toString().trim();
             const index = VendorAnswerIndex.forSession(root, { STUDIO_VENDOR_REVISION: `${second},${first}`, STUDIO_ANSWERS_MAX_FILES: '2' });
             expect(index.problems).toEqual([]);
-            expect(index.filter(vendor).withheld).toBeGreaterThan(0);
+            // A line only the older snapshot holds is the vendor's as much as one only the newer holds.
+            expect(index.filter(onlyFirst).withheld).toBe(1);
+            expect(index.filter(onlySecond).withheld).toBe(1);
+        });
+
+        it('never reads a file through a link out of the workspace, even one swapped in after the listing', () => {
+            const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-outside-'));
+            try {
+                const secret = 'export const outsideTheWorkspace = "not this session\'s to read";';
+                fs.writeFileSync(path.join(outside, 'secret.ts'), `${secret}\n`);
+                // `lib` was a directory when the walk listed the root; now it is a link out.
+                fs.symlinkSync(outside, path.join(root, 'lib'), 'dir');
+                const index = new VendorAnswerIndex();
+                (index as unknown as { addFile(dir: string, name: string): void }).addFile(root, 'lib/secret.ts');
+                expect(index.size).toBe(0);
+                expect(index.filter(secret).withheld).toBe(0);
+                expect(VendorAnswerIndex.forSession(root, {}).filter(secret).withheld).toBe(0);
+            } finally {
+                fs.rmSync(outside, { recursive: true, force: true });
+            }
+        });
+
+        it('does not rebuild for an edit in a source read at its vendor revision: the index does not look at its files', () => {
+            const imported = repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            const env = { STUDIO_VENDOR_REVISION: imported };
+            const before = VendorAnswerIndex.fingerprint(root, env);
+            const readFromDisk = VendorAnswerIndex.fingerprint(root, {});
+            fs.appendFileSync(path.join(root, 'shop/src/price.ts'), `${company}\n`);
+            expect(VendorAnswerIndex.fingerprint(root, env)).toBe(before);
+            // Without the revision the files on disk are the index, and the edit counts.
+            expect(VendorAnswerIndex.fingerprint(root, {})).not.toBe(readFromDisk);
         });
 
         it('changes its fingerprint for an edit that keeps size and time, or one git is told to ignore', () => {

@@ -164,9 +164,9 @@ export class VendorAnswerIndex {
     /**
      * What the index of `root` depends on: for each repository, its
      * checked-out commit, whether a checkout is under way, which of the
-     * launch's vendor revisions it holds, and each tracked code file on disk;
-     * each code file outside any repository; and whether the walk stopped
-     * early. Files are stamped by size, modification and change time, so an
+     * launch's vendor revisions it holds, and, for one that holds none (read
+     * from disk), each tracked code file; each code file outside any
+     * repository; and whether the walk stopped early. Files are stamped by size, modification and change time, so an
      * edit counts even when git is told to ignore it. A source cloned after
      * the index was built, a fetch, a pull or an edit changes it.
      */
@@ -192,7 +192,9 @@ export class VendorAnswerIndex {
                 }
             };
             const held = revisions.filter(revision => VendorAnswerIndex.holds(dir, revision));
-            const files = git('ls-files', '-z').split('\0').filter(name => CODE.test(name))
+            // Read at the revisions it holds, a repository's files on disk are
+            // not looked at (addRepository): an edit there cannot change the index.
+            const files = held.length ? [] : git('ls-files', '-z').split('\0').filter(name => CODE.test(name))
                 .map(name => `${name}=${stamp(path.join(dir, name))}`);
             parts.push(`${repository}@${git('rev-parse', '-q', '--verify', 'HEAD').trim()} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} [${held.join(',')}] ${files.join(',')}`);
         }
@@ -250,6 +252,12 @@ export class VendorAnswerIndex {
             }
             let entries: fs.Dirent[];
             try {
+                // Listed as a directory, it may have been swapped for a link
+                // since: one is never followed. This narrows the window; the
+                // read itself checks where a file really is (addFile).
+                if (dir !== '.' && !fs.lstatSync(path.join(root, dir)).isDirectory()) {
+                    continue;
+                }
                 entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true });
             } catch (error) {
                 if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -337,7 +345,7 @@ export class VendorAnswerIndex {
         try {
             const file = path.join(dir, name);
             const stat = fs.lstatSync(file);
-            if (!stat.isFile()) {
+            if (!stat.isFile() || !VendorAnswerIndex.inside(dir, file)) {
                 return;
             }
             if (stat.size > MAX_FILE) {
@@ -353,6 +361,11 @@ export class VendorAnswerIndex {
         }
     }
 
+    /** Whether `file` really is under `dir`, through no link: a folder swapped for one after the listing is not read through. */
+    protected static inside(dir: string, file: string): boolean {
+        return fs.realpathSync(file).startsWith(fs.realpathSync(dir) + path.sep);
+    }
+
     /**
      * Whether the file `name` fits: one already counted (the same file at
      * another vendor snapshot) always does; past the limit the index is
@@ -365,6 +378,27 @@ export class VendorAnswerIndex {
         }
         this.problem(`the session has more than ${this.maxFiles} code files to check (STUDIO_ANSWERS_MAX_FILES)`);
         return false;
+    }
+
+    /**
+     * Go on recognising what an earlier index of the session knew. A
+     * conversation that saw a vendor line before the sources changed can
+     * repeat it after, so a rebuild adds to what is withheld, never takes
+     * from it.
+     */
+    keep(earlier: VendorAnswerIndex): void {
+        const moved = new Map<number, number>();
+        for (const [line, file] of earlier.lines) {
+            if (this.lines.has(line)) {
+                continue;
+            }
+            let at = moved.get(file);
+            if (at === undefined) {
+                at = this.names.push(earlier.names[file]) - 1;
+                moved.set(file, at);
+            }
+            this.lines.set(line, at);
+        }
     }
 
     get size(): number {

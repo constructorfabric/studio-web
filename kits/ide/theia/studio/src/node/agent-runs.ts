@@ -338,7 +338,8 @@ export class AgentRuns {
      * session, at the import revisions the launch names (#1320), else every
      * tracked file (#1333). Read again when the sources changed (one cloned
      * behind the running IDE, a pull); kept only when it is whole. When it is
-     * not, there is no answer: an unchecked one would be worse.
+     * not, there is no answer: an unchecked one would be worse. A rebuild
+     * keeps the lines earlier ones knew: the conversation may repeat them.
      */
     private vendorAnswers(run: string): VendorAnswerIndex {
         const root = this.openCode?.workspace();
@@ -347,11 +348,15 @@ export class AgentRuns {
         }
         const fingerprint = this.sourcesNow(root, this.env);
         if (this.vendorIndex?.fingerprint !== fingerprint) {
-            this.vendorIndex = undefined;
             const index = this.answers(root, this.env);
             if (index.problems.length) {
+                // The earlier index stays, unused (its fingerprint no longer
+                // matches), so the next whole rebuild can keep what it knew.
                 audit({ kind: 'agent-answer-refused', agent: 'opencode', run, problems: index.problems }, this.env);
                 throw new Error(`the answer is not given: the session's code could not all be checked (${index.problems.join('; ')}); ask again shortly`);
+            }
+            if (this.vendorIndex) {
+                index.keep(this.vendorIndex.index);
             }
             this.vendorIndex = { fingerprint, index };
         }

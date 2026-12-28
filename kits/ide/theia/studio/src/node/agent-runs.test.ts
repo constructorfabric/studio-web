@@ -253,6 +253,32 @@ describe('stepOf', () => {
             expect(built).toBe(2);
         });
 
+        it('keeps withholding a vendor line an earlier index knew, after the sources change', async () => {
+            const env = { STUDIO_SESSION_AGENTS: 'opencode', THEIA_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'gh-state-')) };
+            const editedLine = 'export function priceWithTaxRounded(amount: number, rate: number): number {';
+            let sources = 'before the edit';
+            const answers = () => {
+                const index = new VendorAnswerIndex();
+                index.add('src/tax.ts', sources === 'before the edit' ? vendorLine : editedLine);
+                if (sources === 'mid-checkout') {
+                    (index as unknown as { problem(why: string): void }).problem('a checkout is under way');
+                }
+                return index;
+            };
+            // The conversation goes on, and the agent repeats the line it saw before the edit.
+            const runs = new AgentRuns(neverCodex, env, undefined, fakeOpenCode(`Again:\n${vendorLine}`), answers, () => sources);
+            expect((await settle(runs, runs.ask(ask).runId)).filtered?.withheld).toBe(1);
+
+            sources = 'mid-checkout';
+            expect((await settle(runs, runs.ask(ask).runId)).status).toBe('failed');
+
+            sources = 'after the edit';
+            const after = await settle(runs, runs.ask(ask).runId);
+            expect(after.status).toBe('done');
+            expect(after.answer).not.toContain('priceWithTax');
+            expect(after.filtered?.withheld).toBe(1);
+        });
+
         it('refuses Codex, and a turn that writes, even where OpenCode can run', () => {
             const runs = new AgentRuns(neverCodex, { STUDIO_SESSION_AGENTS: 'opencode' }, undefined, fakeOpenCode('x'), vendorIndex);
             expect(() => runs.ask({ ...ask, agent: 'codex' })).toThrow(AgentNotAllowedError);
