@@ -106,6 +106,20 @@ nothing reaches an outside forge. The steps:
 4. `POST /studio-artifact-ingest/v1/sync` with the connection's `provider`, `base_url` and `secret_ref`.
    This is the sync a push event queues; it runs in the background on the ingest queue.
 
+**Editions without the repository step (glasshouse).** Step 2 is the product kit's (`project-product`,
+gear `studio-product`). The glasshouse edition (`studio-backend/editions/glasshouse.json`) does not list
+that kit, so creation answers "no gear in this deployment does the `repository` step", and no other Studio
+route makes a repository there. With `SEED_REPO_MODE=auto` (the default) seed asks
+`GET /studio-kits/v1/catalog/project-product`; when `available_in_deployment` is false (or the kit is
+unknown) it switches to `sources`: the projects are `loadtest-seed-src-NN`, each created with the core
+`sources` step (`sources: [{connection_id, full_path, clone_url, default_branch}]`) over a repository of
+the same name that already exists in the Git space. A repository Studio does not list yet is made through
+Gitea's own API (`POST <GITEA_URL>/api/v1/orgs/<gitea org>/repos`) when `GITEA_TOKEN` (or
+`GITEA_TOKEN_FILE`) is given: a Gitea token allowed to create repositories in the Git space's Gitea
+organization, such as one of the installation's Gitea administrator. `GITEA_URL` defaults to
+`BASE_URL/gitea`. Without a token those repositories are skipped with a message naming them. Steps 3 and 4
+are the same. `SEED_REPO_MODE=step` or `sources` forces one path.
+
 Give the ingest a few minutes before the read scenarios. Gitea has no Studio route to open issues, so the
 issue and comment graphs stay empty; repository, file, commit and pull-request graphs are real.
 

@@ -18,6 +18,16 @@
 //    Studio's own ingest is asked to sync it (the same sync a push event
 //    queues), so the artifact routes have issues-less but real repository,
 //    file, commit and pull-request graphs to read.
+//    The creation's `repository` step is the product kit's (project-product,
+//    gear studio-product); an edition without that kit (glasshouse) has no
+//    such step and no Studio route that makes a repository. There
+//    (SEED_REPO_MODE=sources, or auto when the kit catalogue says
+//    project-product is not available in the deployment) the projects are
+//    `loadtest-seed-src-NN`, created with the core `sources` step over a
+//    repository that already exists in the Git space: one Studio lists by
+//    that name, or one made through Gitea's own API with GITEA_TOKEN
+//    (or GITEA_TOKEN_FILE; GITEA_URL, default BASE_URL/gitea), a token
+//    that may create repositories in the Git space's Gitea organization.
 //
 // Writes `seed.env` (WORKSPACE_ID, PROJECT_ID, PROJECT_IDS; repository
 // projects first) to SUMMARY_DIR, for run.sh's SEED_ENV. Idempotent: the
@@ -25,6 +35,7 @@
 // a file that exists is rewritten with the same content. Needs ALLOW_WRITES=1
 // and ORG_ID.
 import exec from 'k6/execution';
+import http from 'k6/http';
 import { sleep } from 'k6';
 import { PREFIX, call, cfg, items, json, needIds, preflight } from '../lib/common.js';
 import { API_PREFIX as P, docs, orgs } from '../lib/routes.js';
@@ -37,6 +48,12 @@ const REPOS = __ENV.SEED_REPOS === '1';
 const REPO_PROJECTS = Number(__ENV.SEED_REPO_PROJECTS || 5);
 const FILES = Number(__ENV.SEED_FILES || 30);
 const PRS = Number(__ENV.SEED_PRS || 3);
+// `step` (the creation's repository step), `sources` (attach an existing
+// repository) or `auto` (sources when project-product does not run here).
+const REPO_MODE = (__ENV.SEED_REPO_MODE || 'auto').toLowerCase();
+const GITEA_URL = (__ENV.GITEA_URL || `${cfg.baseUrl}/gitea`).replace(/\/+$/, '');
+// open() works only in the init context.
+const GITEA_TOKEN = __ENV.GITEA_TOKEN_FILE ? open(__ENV.GITEA_TOKEN_FILE).trim() : __ENV.GITEA_TOKEN || '';
 const WS_NAME = `${PREFIX}ws`;
 const WORKSPACE_TYPE = 'gts.cf.core.am.tenant_type.v1~cf.studio.tenant.workspace.v1~';
 
@@ -64,9 +81,10 @@ function workspace() {
 }
 
 /** Ask for a creation; answers its run id, or null. */
-function askProject(ws, name, repository) {
+function askProject(ws, name, repository, sources) {
   const body = { workspace_id: ws, name, idempotency_key: name };
   if (repository) body.repository = repository;
+  if (sources) body.sources = sources;
   const res = call('POST', `${P}/studio-organizations/v1/project-creations`, {
     route: 'org.project_create',
     query: { organization_id: cfg.org },
@@ -99,6 +117,9 @@ function awaitProjects(pending) {
         left.delete(name);
       } else if (r && (r.state === 'failed' || r.state === 'cancelled')) {
         console.error(`${name}: ${r.state}: ${r.error}`);
+        if (String(r.error).includes('does the `repository` step')) {
+          console.error('this deployment has no repository step (project-product is off); rerun with SEED_REPO_MODE=sources');
+        }
         left.delete(name);
       }
     }
@@ -210,12 +231,52 @@ function fillRepo(conn, repo, n) {
   }
 }
 
-function seedRepos(ws) {
-  const conn = gitSpace();
-  if (!conn) return [];
-  const known = new Map(
+/**
+ * Whether project creation has a `repository` step here: the product kit's.
+ * The kit catalogue says whether the deployment runs project-product
+ * (`available_in_deployment`); a library without it has no step either.
+ */
+function hasRepositoryStep() {
+  if (REPO_MODE === 'step') return true;
+  if (REPO_MODE === 'sources') return false;
+  const res = call('GET', `${P}/studio-kits/v1/catalog/project-product`, {
+    route: 'kits.catalog_kit',
+    query: { organization_id: cfg.org },
+    expect: [200, 404],
+  });
+  if (res.status === 404) return false;
+  const kit = json(res);
+  return !(kit && kit.available_in_deployment === false);
+}
+
+function listRepos(conn) {
+  return new Map(
     items(call('GET', `${P}/studio-connector/v1/connections/${conn.id}/repositories`, { route: 'git.repositories' })).map((r) => [r.name, r]),
   );
+}
+
+/** Make repository `name` in the Git space's Gitea organization through Gitea's API; answers it, or null. */
+function giteaCreate(conn, name) {
+  const res = http.post(
+    `${GITEA_URL}/api/v1/orgs/${encodeURIComponent(conn.owner)}/repos`,
+    JSON.stringify({ name, private: true, auto_init: true, default_branch: 'main' }),
+    {
+      headers: { Authorization: `token ${GITEA_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      tags: { route: 'gitea.create_repo', name: 'gitea.create_repo' },
+      responseCallback: http.expectedStatuses(201, 409),
+    },
+  );
+  if (res.status === 409) return { name, full_path: `${conn.owner}/${name}` };
+  const r = json(res);
+  if (res.status !== 201 || !r) {
+    console.error(`${name}: Gitea did not make the repository: ${res.status} ${String(res.body).slice(0, 200)}`);
+    return null;
+  }
+  return { name, full_path: r.full_name, clone_url: r.clone_url, default_branch: r.default_branch };
+}
+
+/** Ask for the repository projects with the creation's repository step; answers {name: run_id}. */
+function askWithStep(ws, conn, known) {
   const pending = {};
   for (let n = 1; n <= REPO_PROJECTS; n += 1) {
     const name = `${PREFIX}seed-repo-${pad(n, 2)}`;
@@ -226,6 +287,57 @@ function seedRepos(ws) {
     const run = askProject(ws, name, repository);
     if (run) pending[name] = run;
   }
+  return pending;
+}
+
+/**
+ * Ask for the repository projects with the core `sources` step, each over a
+ * repository that exists: listed by Studio, or made through Gitea's API
+ * when a GITEA_TOKEN is given. Answers {name: run_id}.
+ */
+function askWithSources(ws, conn, known) {
+  const names = Array.from({ length: REPO_PROJECTS }, (_, i) => `${PREFIX}seed-src-${pad(i + 1, 2)}`);
+  const missing = names.filter((n) => !known.has(n));
+  if (missing.length && !GITEA_TOKEN) {
+    console.warn(
+      `no repository step here and no Studio route makes a repository: ${missing.length} of ${names.length} ` +
+        'repositories are skipped. Give GITEA_TOKEN (or GITEA_TOKEN_FILE), a Gitea token that may create ' +
+        `repositories in the organization ${conn.owner}, or create ${missing.join(', ')} there yourself.`,
+    );
+  }
+  const made = {};
+  if (GITEA_TOKEN) {
+    for (const name of missing) {
+      const r = giteaCreate(conn, name);
+      if (r) made[name] = r;
+    }
+  }
+  // Studio's own view of what was just made, when it lists it already.
+  const listed = Object.keys(made).length ? listRepos(conn) : known;
+  const pending = {};
+  for (const name of names) {
+    const have = listed.get(name) || known.get(name) || made[name];
+    if (!have) continue;
+    const full = have.full_path || `${conn.owner}/${name}`;
+    const source = {
+      connection_id: conn.id,
+      full_path: full,
+      clone_url: have.clone_url || `${(conn.base_url || GITEA_URL).replace(/\/+$/, '')}/${full}.git`,
+    };
+    if (have.default_branch) source.default_branch = have.default_branch;
+    const run = askProject(ws, name, null, [source]);
+    if (run) pending[name] = run;
+  }
+  return pending;
+}
+
+function seedRepos(ws) {
+  const conn = gitSpace();
+  if (!conn) return [];
+  const known = listRepos(conn);
+  const step = hasRepositoryStep();
+  if (!step) console.log('seed: no repository step in this deployment; repositories are attached as project sources');
+  const pending = step ? askWithStep(ws, conn, known) : askWithSources(ws, conn, known);
   const done = awaitProjects(pending);
   const ids = [];
   for (const [name, id] of Object.entries(done)) {
