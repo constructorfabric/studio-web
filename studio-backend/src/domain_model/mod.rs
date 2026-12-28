@@ -61,10 +61,10 @@ mod kept_by_gear_tests;
 mod kit_overlay;
 mod migrations;
 pub(crate) mod mirror;
-// The read model for the assembly's tests of a kit's reads (`assembly-tests`).
 #[cfg(test)]
 pub use mirror::ForgottenRows;
 pub use mirror::TenantReadModel;
+// The read model for the assembly's tests of a kit's reads (`assembly-tests`).
 #[cfg(feature = "assembly-tests")]
 pub use mirror::read_model_harness::ReadModel;
 
