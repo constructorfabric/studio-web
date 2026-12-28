@@ -62,9 +62,11 @@ mod kit_overlay;
 mod migrations;
 pub(crate) mod mirror;
 // The read model for the assembly's tests of a kit's reads (`assembly-tests`).
+#[cfg(test)]
+pub use mirror::ForgottenRows;
+pub use mirror::TenantReadModel;
 #[cfg(feature = "assembly-tests")]
 pub use mirror::read_model_harness::ReadModel;
-pub use mirror::{ForgottenRows, TenantReadModel};
 
 /// Every type the gears this binary links declare as they start (`TypeNeed`,
 /// through `DomainObjects::ensure_type`), by gear, then type; a gear's
