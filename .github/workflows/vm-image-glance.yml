@@ -1,0 +1,79 @@
+# Publish a VM session guest image into an installation's Glance
+# (docs/design/vm-sessions.md §9.3) from a GitHub-hosted runner, so the
+# multi-gigabyte upload never goes through a workstation's network.
+#
+# The containerDisk is what Studio Delivery's guest-image job published
+# (`<registry>/<repo>/cf-studio-session-vm[-<edition>]@sha256:<digest>`, or a
+# tag on it). The OpenStack project is reached with an application credential
+# held as secrets of the chosen GitHub environment:
+#   vars.OS_AUTH_URL (and optionally vars.OS_REGION_NAME),
+#   secrets.OS_APPLICATION_CREDENTIAL_ID, secrets.OS_APPLICATION_CREDENTIAL_SECRET.
+# The job prints the Glance image id and SHA-512: the vm-sessions kit's
+# `image` and `sha512` settings.
+name: VM image to Glance
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: containerDisk reference (digest or tag) printed by the guest-image job
+        required: true
+        type: string
+      environment:
+        description: GitHub environment holding the installation's OpenStack credential
+        required: true
+        type: choice
+        default: glasshouse
+        options:
+          - glasshouse
+      prune:
+        description: Also delete this repository's images older than the previous two releases that no server boots from
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: vm-image-glance-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to Glance (${{ inputs.environment }})
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/openstack
+      - name: Free disk space for the disk image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Log in to the registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Publish
+        env:
+          IMAGE: ${{ inputs.image }}
+          PRUNE: ${{ inputs.prune }}
+          OS_AUTH_URL: ${{ vars.OS_AUTH_URL }}
+          OS_REGION_NAME: ${{ vars.OS_REGION_NAME }}
+          OS_APPLICATION_CREDENTIAL_ID: ${{ secrets.OS_APPLICATION_CREDENTIAL_ID }}
+          OS_APPLICATION_CREDENTIAL_SECRET: ${{ secrets.OS_APPLICATION_CREDENTIAL_SECRET }}
+        run: |
+          set -euo pipefail
+          [ -n "$OS_AUTH_URL" ] || { echo "::error::vars.OS_AUTH_URL is not set in this environment"; exit 1; }
+          [ -n "$OS_REGION_NAME" ] || unset OS_REGION_NAME
+          args=("$IMAGE")
+          [ "$PRUNE" = "true" ] && args+=(--prune --apply)
+          bash scripts/openstack/publish-session-image.sh "${args[@]}" | tee "$RUNNER_TEMP/publish.out"
+          {
+            echo "### VM image in Glance (${{ inputs.environment }})"
+            echo '```'
+            tail -n 20 "$RUNNER_TEMP/publish.out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

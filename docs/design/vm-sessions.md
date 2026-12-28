@@ -550,6 +550,15 @@ KubeVirt.
   The script authenticates only with an application credential from the
   environment and prints no secret. Nothing of the cloud is committed.
 
+  The workflow **VM image to Glance** (`.github/workflows/vm-image-glance.yml`,
+  `workflow_dispatch`) runs the same script on a GitHub-hosted runner, so the
+  multi-gigabyte upload does not depend on a workstation's network. It takes
+  the containerDisk reference and a GitHub environment that holds the
+  installation's credential: `vars.OS_AUTH_URL` (optionally
+  `vars.OS_REGION_NAME`) and the secrets `OS_APPLICATION_CREDENTIAL_ID` and
+  `OS_APPLICATION_CREDENTIAL_SECRET`. The image id and SHA-512 are in the
+  run's summary.
+
 ### 9.4 The GPU variant (phase 3)
 
 The guest image plus the GPU vendor's guest driver, matched to how the GPU is
