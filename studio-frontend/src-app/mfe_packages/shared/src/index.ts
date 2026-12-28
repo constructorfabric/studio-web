@@ -106,6 +106,13 @@ export { STUDIO_ACTION_INBOX_COUNT, reportInboxCount } from './host/inboxCount';
 export { StudioMfeLifecycle } from './mfe/StudioMfeLifecycle';
 export { authShared } from './auth/authShared';
 export {
+  STUDIO_CHANNEL_HEADER,
+  STUDIO_CHANNEL_UI,
+  STUDIO_CLIENT_HEADER,
+  STUDIO_CLIENT_PORTAL,
+  withPortalLabels,
+} from './auth/authTransportCore';
+export {
   clearSharedAuthSession,
   publishSharedAuthSession,
   readSharedAuthSession,
