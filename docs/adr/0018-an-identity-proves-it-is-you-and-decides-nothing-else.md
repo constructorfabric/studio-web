@@ -403,6 +403,47 @@ names the root, without that membership, reaches only the organizations they
 are a member of. A clamp left with no tenant refuses a tenant-owned resource
 instead of answering with an empty filter.
 
+## Amendment 1: platform administrators are granted and revoked inside Studio
+
+Date: 2026-12-28 · Extends §3.
+
+§3 made a platform administrator a membership of the platform root and had the
+installation seed the first ones from its configuration
+(`STUDIO_PLATFORM_ADMINS`, the chart's `backend.platformAdmins`). That left
+every later change of who administers an installation as a configuration edit
+and a restart, which an installation run by its own people cannot always make.
+
+1. **A platform administrator gives and takes platform administration inside
+   Studio**: `GET`/`POST /studio-user/v1/platform/administrators`,
+   `DELETE /studio-user/v1/platform/administrators/{person_id}`, the MCP tools
+   `platform_admins_list`, `platform_admin_grant` and `platform_admin_revoke`,
+   and Admin › Platform administrators. A grant names an existing identity: a
+   person id, a user of Studio's realm (one who never opened Studio is
+   provisioned as a person, as the seed does) or an address the realm verified
+   for somebody who has signed in. Who granted it and when is kept beside the
+   membership (`identity_platform_admin_grant`).
+2. **The configuration's administrators stay the configuration's.** They are
+   listed as `installation` and are not revoked inside Studio, since the next
+   start would seed them again; the refusal says to change the configuration.
+   The seed writes only the configured list, so a grant or a revoke made inside
+   Studio is never undone by a restart.
+3. **The last platform administrator is never revoked**, by themselves or
+   anybody else.
+4. **The root's memberships change only there.** The generic membership routes
+   and the directory's assignment refuse the platform root
+   (`PLATFORM_ADMINS_MANAGED_SEPARATELY`), so none of these rules can be gone
+   around.
+5. **Every grant and revoke, refusals included, is an audit event**
+   (`platform_admin.granted`, `platform_admin.revoked`; gated, ADR-0092 D5).
+   Where the edition guarantees the audit, a change whose event is not kept is
+   refused and nothing changes.
+
+**Not decided here: the way in for an installation with no administrator.**
+Today it is the configuration, which needs access to the deployment. What
+could replace it without that access, and what must never replace it ("the
+first person to sign in becomes the administrator"), is in
+[studio-user's design, §4](../design/studio-user.md#platform-administrators-without-access-to-the-deployment).
+
 ## Traceability
 
 - **PRD**: [PRD](../prd/constructor-studio.md)

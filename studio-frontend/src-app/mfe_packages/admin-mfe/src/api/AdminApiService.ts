@@ -47,6 +47,7 @@ import type {
   DomainObjectsGraph,
   DomainTypeCounts,
   DomainTypesResponse,
+  GrantPlatformAdministrator,
   Group,
   MemberDirectory,
   MemberIdentities,
@@ -58,6 +59,7 @@ import type {
   OrgInvitation,
   OrgMember,
   OrganizationLogo,
+  PlatformAdministrator,
   OrganizationVendor,
   PersonAlias,
   PersonLogin,
@@ -277,6 +279,22 @@ export class AdminApiService extends BaseApiService {
       'POST',
       `/studio-identity/v1/users/${e(identityId)}/assignment`
     );
+  }
+
+  /* ── studio-user: platform administrators (ADR-0018 Amendment 1) ── */
+
+  readonly platformAdministrators = this.protocol(RestEndpointProtocol).query<{
+    items: PlatformAdministrator[];
+    total: number;
+  }>('/studio-user/v1/platform/administrators');
+
+  readonly grantPlatformAdministrator = this.protocol(RestEndpointProtocol).mutation<
+    PlatformAdministrator,
+    GrantPlatformAdministrator
+  >('POST', '/studio-user/v1/platform/administrators');
+
+  revokePlatformAdministrator(personId: string) {
+    return this.rest.mutation<void, void>('DELETE', `/studio-user/v1/platform/administrators/${e(personId)}`);
   }
 
   /* ── resource-group ── */

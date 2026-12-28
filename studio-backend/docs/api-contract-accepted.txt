@@ -1268,6 +1268,9 @@ request	POST /studio-user/v1/merge	from_user_id	String	required
 request	POST /studio-user/v1/merge	into_user_id	String	required
 request	POST /studio-user/v1/organizations/{}/invitations	email	String	required
 request	POST /studio-user/v1/organizations/{}/invitations	role	String	required
+request	POST /studio-user/v1/platform/administrators	email	String	optional
+request	POST /studio-user/v1/platform/administrators	person_id	String	optional
+request	POST /studio-user/v1/platform/administrators	subject	String	optional
 request	POST /studio-user/v1/platform/grants	kind	String	required
 request	POST /studio-user/v1/platform/grants	organization_id	String	required
 request	POST /studio-user/v1/platform/grants	resource	String	required
@@ -8027,6 +8030,18 @@ response	GET /studio-user/v1/organizations/{}/members/{}/identities	logins.provi
 response	GET /studio-user/v1/organizations/{}/members/{}/identities	logins.subject	String	always
 response	GET /studio-user/v1/organizations/{}/members/{}/identities	logins.verified	bool	always
 response	GET /studio-user/v1/organizations/{}/members/{}/identities	user_id	String	always
+response	GET /studio-user/v1/platform/administrators	items	Vec<{}>	always
+response	GET /studio-user/v1/platform/administrators	items.display_name	String	optional
+response	GET /studio-user/v1/platform/administrators	items.email	String	optional
+response	GET /studio-user/v1/platform/administrators	items.granted_at_epoch_ms	i64	optional
+response	GET /studio-user/v1/platform/administrators	items.granted_by	String	optional
+response	GET /studio-user/v1/platform/administrators	items.granted_by_name	String	optional
+response	GET /studio-user/v1/platform/administrators	items.person_id	String	always
+response	GET /studio-user/v1/platform/administrators	items.revocable	bool	always
+response	GET /studio-user/v1/platform/administrators	items.since_epoch_ms	i64	always
+response	GET /studio-user/v1/platform/administrators	items.source	String	always
+response	GET /studio-user/v1/platform/administrators	items.subjects	Vec<String>	always
+response	GET /studio-user/v1/platform/administrators	total	u32	always
 response	GET /studio-user/v1/platform/grants	items	Vec<{}>	always
 response	GET /studio-user/v1/platform/grants	items.granted_at_epoch_ms	i64	always
 response	GET /studio-user/v1/platform/grants	items.granted_by	String	always
@@ -11390,6 +11405,16 @@ response	POST /studio-user/v1/organizations/{}/invitations	invitation.id	String	
 response	POST /studio-user/v1/organizations/{}/invitations	invitation.org_id	String	always
 response	POST /studio-user/v1/organizations/{}/invitations	invitation.role	String	always
 response	POST /studio-user/v1/organizations/{}/invitations	token	String	always
+response	POST /studio-user/v1/platform/administrators	display_name	String	optional
+response	POST /studio-user/v1/platform/administrators	email	String	optional
+response	POST /studio-user/v1/platform/administrators	granted_at_epoch_ms	i64	optional
+response	POST /studio-user/v1/platform/administrators	granted_by	String	optional
+response	POST /studio-user/v1/platform/administrators	granted_by_name	String	optional
+response	POST /studio-user/v1/platform/administrators	person_id	String	always
+response	POST /studio-user/v1/platform/administrators	revocable	bool	always
+response	POST /studio-user/v1/platform/administrators	since_epoch_ms	i64	always
+response	POST /studio-user/v1/platform/administrators	source	String	always
+response	POST /studio-user/v1/platform/administrators	subjects	Vec<String>	always
 response	POST /studio-user/v1/platform/grants	granted_at_epoch_ms	i64	always
 response	POST /studio-user/v1/platform/grants	granted_by	String	always
 response	POST /studio-user/v1/platform/grants	id	String	always
@@ -13097,6 +13122,7 @@ route	DELETE /studio-session/v1/sessions/{}
 route	DELETE /studio-user/v1/me/avatar
 route	DELETE /studio-user/v1/me/memberships/{}
 route	DELETE /studio-user/v1/organizations/{}/invitations/{}
+route	DELETE /studio-user/v1/platform/administrators/{}
 route	DELETE /studio-user/v1/platform/grants/{}
 route	DELETE /studio-user/v1/users/{}/memberships/{}
 route	GET /studio-artifact-ingest/v1/activity
@@ -13437,6 +13463,7 @@ route	GET /studio-user/v1/organization-access
 route	GET /studio-user/v1/organizations/{}/invitations
 route	GET /studio-user/v1/organizations/{}/members
 route	GET /studio-user/v1/organizations/{}/members/{}/identities
+route	GET /studio-user/v1/platform/administrators
 route	GET /studio-user/v1/platform/grants
 route	GET /studio-user/v1/platform/roles
 route	GET /studio-user/v1/platform/terms
@@ -13675,6 +13702,7 @@ route	POST /studio-user/v1/me/sources-changed
 route	POST /studio-user/v1/me/terms/acceptances
 route	POST /studio-user/v1/merge
 route	POST /studio-user/v1/organizations/{}/invitations
+route	POST /studio-user/v1/platform/administrators
 route	POST /studio-user/v1/platform/grants
 route	POST /studio-user/v1/platform/terms
 route	POST /studio-user/v1/resolve

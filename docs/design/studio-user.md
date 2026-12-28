@@ -223,7 +223,9 @@ an address, a role (`member` or `admin`, never `owner`) and a token digest,
 valid for 14 days.
 
 A **platform administrator** is a person with an active membership of the
-platform root. **Studio's service identity** (subject
+platform root: named by the installation's configuration (`installation`,
+seeded at every start) or granted inside Studio by another platform
+administrator (`granted`, ADR-0018 Amendment 1). **Studio's service identity** (subject
 `00000000-0000-4000-8000-00000000057d` by default) is seeded at every start as a
 person with no membership, so the directory can name what a shared session does
 and it can do nothing.
@@ -305,6 +307,7 @@ is configured.
 | `GET` `PUT` | `/capacity`, `/capacity/availability`, `/capacity/allocations` | An organization's week of capacity (#785): each person's available hours (set, else the roadmap plan's power × 40 h read from the domain model's mirror) and hours per project; an owner edits anyone's, a member their own. Tables `identity_capacity_availability`, `identity_capacity_allocation` (`m0007`); a person is `github:<login>` (as the plan keys them) or a Studio id | unstable |
 | `GET` | `/me/inbox`, `/me/inbox/count` | The caller's Inbox, and only its counts for the header badge. Both answer from one read of the sources, kept 30 s per (person, organization) with single-flight and read again after a `review_request` event; the marks are applied on every call | unstable |
 | `GET` `PUT` `POST` `DELETE` | `/me/platform-roles`, `/platform/roles`, `/platform/roles/{person_id}`, `/platform/grants`, `/platform/grants/{grant_id}`, `/platform/terms`, `/me/terms`, `/me/terms/acceptances` | ADR-0081: platform roles (`operator`, `code_owner`, `account_manager`; an administrator holds all, only an administrator gives them), a platform resource granted to an organization (an administrator or an account manager grants; a member reads their organization's), versioned terms per audience (`organization_admin`, `member`) and who accepted which. Tables `identity_platform_role`, `identity_platform_grant`, `identity_terms`, `identity_terms_acceptance` (`m0009`); every change audited | unstable |
+| `GET` `POST` `DELETE` | `/platform/administrators`, `/platform/administrators/{person_id}` | ADR-0018 Amendment 1: the platform administrators with their `source` (`installation` or `granted`, with who granted it and when); a grant by `person_id`, `subject` (a realm user, provisioned when new) or a verified `email`; a revoke, refused for the installation's (`PLATFORM_ADMIN_FROM_INSTALLATION`) and the last one (`LAST_PLATFORM_ADMIN`). A platform administrator's; every grant and revoke audited, refusals included. Table `identity_platform_admin_grant` (`m0010`). The generic membership routes and the directory's assignment refuse the platform root (`PLATFORM_ADMINS_MANAGED_SEPARATELY`). MCP tools `platform_admins_list`, `platform_admin_grant`, `platform_admin_revoke` | unstable |
 | `GET` | `/me/search`, `/me/work-signals` | What the kits that apply to the organization find for the caller's words (Search), and each project's open pull requests and checks and comments, up to 50 projects a read (People): every registration of the search and work-signals ports (`studio_kit_ports::{search, signals}`) whose gear runs and whose kit applies, asked as the caller; each answer names its `providers` and what could not be read (`unread`). MCP tools `me_search` and `me_work_signals` | unstable |
 | `GET` `PUT` | `/me/inbox-marks` | What the caller marked done or snoozed in their inbox; the items themselves are read from their facts each time (issue #730). At most 1000, the oldest dropped; table `identity_inbox_mark` | unstable |
 | `GET` | `/me/logins`, `/me/memberships` | What binds to the caller | stable |
@@ -547,6 +550,25 @@ digest, so the old URL stops answering and a cached copy is never stale.
 
 **Additional info**: indexes on `org_id` and `email`. A withdrawn invitation is deleted, not marked.
 
+#### Table: identity_platform_admin_grant
+
+**ID**: `cpt-studio-dbtable-identity-platform-admin-grant`
+
+**Schema**:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `id` | UUID | the person made a platform administrator inside Studio |
+| `tenant_id` | UUID | |
+| `granted_by` | TEXT | the person who granted it |
+| `granted_at` | TIMESTAMPTZ | |
+
+**PK**: `id`
+
+**Additional info**: added by `m0010`. The membership of the platform root is
+what makes somebody an administrator; this row only says who granted it. A
+revoke deletes both.
+
 ### 3.8 Deployment Topology
 
 In-process in the one `studio-backend` binary: gear `studio-user`, capabilities
@@ -559,6 +581,31 @@ constrained — unique logins, one membership per `(user, org)` — not traverse
 A graph projection for visualization is a later, derived concern.
 `cpt-studio-component-identity-directory` is the view of identities that belong
 to no organization yet.
+
+### Platform administrators without access to the deployment
+
+An installation with **no** platform administrator (none configured, or every
+configured subject gone from the realm) has, today, one way in: set
+`STUDIO_PLATFORM_ADMINS` and restart, which needs access to the deployment.
+Once one administrator exists, everything else is inside Studio (ADR-0018
+Amendment 1). What would close the gap, proposed and not built:
+
+- **A one-time setup code.** While the installation has no active platform
+  administrator, the backend accepts a code once, from a signed-in person, on
+  one route (`POST /studio-user/v1/platform/administrators/claim`), and makes
+  that person the first administrator. The code is minted by whoever installs
+  Studio, as a secret they already hold (the chart takes its digest, like the
+  other install-time secrets), never generated and printed by the backend:
+  reading a log needs exactly the access this is meant to avoid. The route
+  answers 404 the moment any administrator exists, the code's digest is
+  compared in constant time, attempts are rate-limited and audited, and a
+  claimed code is spent for good.
+- **What it is not.** Never "the first person who signs in becomes the
+  administrator": on an installation whose realm brokers a corporate or a
+  public identity provider, that is whoever gets there first.
+
+Until then, the installation's README tells the installer to name at least one
+administrator, and the start warns when none is configured.
 
 ## 5. Traceability
 
