@@ -391,7 +391,10 @@ export class VendorAnswerIndex {
             }
         } catch (error) {
             // Deleted since the listing is not a gap; anything else is.
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code === 'ETOOBIG') {
+                this.problem(`${prefix}${name} is larger than ${MAX_FILE / 1024 / 1024} MiB`);
+            } else if (code !== 'ENOENT') {
                 this.problem(`${prefix}${name} could not be read`);
             }
         }
@@ -400,24 +403,45 @@ export class VendorAnswerIndex {
     /**
      * The text of `file`, read through the one descriptor that was checked:
      * opened without following a link, the same file `lstat` saw, and really
-     * in the workspace where it was opened. A file swapped since the check is
-     * a gap in the index, not read.
+     * in the workspace where it was opened. A file swapped since the check, or
+     * replaced once open (an editor's save), is a gap in the index, not read;
+     * so is one grown past MAX_FILE.
      */
     protected read(dir: string, file: string, seen: fs.Stats, name: string): string {
         const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
         try {
+            const changed = () => Object.assign(new Error(`${name} changed while it was read`), { code: 'ECHANGED' });
+            const tooBig = () => Object.assign(new Error(`${name} is larger than the limit`), { code: 'ETOOBIG' });
             const opened = fs.fstatSync(fd);
-            let where: string;
+            if (!opened.isFile() || opened.dev !== seen.dev || opened.ino !== seen.ino) {
+                throw changed();
+            }
+            let inside = false;
             try {
-                // Where the open really landed (Linux), whatever its path went through.
-                where = fs.readlinkSync(`/proc/self/fd/${fd}`);
+                // Where the open really landed (Linux), whatever its path went through. A file
+                // replaced since it was opened reads as `<path> (deleted)`: not where it was.
+                let where: string;
+                try {
+                    where = fs.readlinkSync(`/proc/self/fd/${fd}`);
+                } catch {
+                    where = fs.realpathSync(file);
+                }
+                inside = this.within(dir, where);
             } catch {
-                where = fs.realpathSync(file);
+                inside = false;
             }
-            if (!opened.isFile() || opened.dev !== seen.dev || opened.ino !== seen.ino || !this.within(dir, where)) {
-                throw Object.assign(new Error(`${name} changed while it was read`), { code: 'ECHANGED' });
+            if (!inside) {
+                throw changed();
             }
-            return fs.readFileSync(fd, 'utf8');
+            if (opened.size > MAX_FILE) {
+                throw tooBig();
+            }
+            const bytes = fs.readFileSync(fd);
+            // Grown since the size was taken.
+            if (bytes.length > MAX_FILE) {
+                throw tooBig();
+            }
+            return bytes.toString('utf8');
         } finally {
             fs.closeSync(fd);
         }

@@ -447,6 +447,84 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
             }
         });
 
+        it('says so when a file is replaced while it is open (an editor\'s save), or grows past the limit once open', () => {
+            const file = path.join(root, 'copy.ts');
+            const open = fs.openSync;
+            /** Opens as usual, then does `after` to the file once, while it is open. */
+            const once = (after: () => void) => {
+                let done = false;
+                return jest.spyOn(fs, 'openSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
+                    const fd = (open as (t: fs.PathLike, ...r: unknown[]) => number)(target, ...rest);
+                    if (!done && String(target) === file) {
+                        done = true;
+                        after();
+                    }
+                    return fd;
+                }) as typeof fs.openSync);
+            };
+
+            // Saved the way editors save: a new file renamed over the open one.
+            fs.writeFileSync(file, `${vendor}\n`);
+            let spy = once(() => {
+                fs.writeFileSync(`${file}.tmp`, `${vendor}\n${company}\n`);
+                fs.renameSync(`${file}.tmp`, file);
+            });
+            try {
+                expect(VendorAnswerIndex.forSession(root, {}).problems).toEqual(['copy.ts could not be read']);
+            } finally {
+                spy.mockRestore();
+            }
+
+            // Grown past the limit after its size was checked.
+            fs.writeFileSync(file, `${vendor}\n`);
+            spy = once(() => fs.appendFileSync(file, `// ${'x'.repeat(4 * 1024 * 1024)}\n`));
+            try {
+                expect(VendorAnswerIndex.forSession(root, {}).problems).toEqual(['copy.ts is larger than 4 MiB']);
+            } finally {
+                spy.mockRestore();
+            }
+        });
+
+        it('opens nothing outside the workspace when a parent folder becomes a link just before the open', () => {
+            const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-outside-'));
+            const secret = 'export const outsideTheWorkspace = "not this session\'s to read";';
+            fs.writeFileSync(path.join(outside, 'copy.ts'), `${secret}\n`);
+            fs.mkdirSync(path.join(root, 'lib'));
+            const file = path.join(root, 'lib/copy.ts');
+            fs.writeFileSync(file, `${vendor}\n`);
+            const open = fs.openSync;
+            const readText = fs.readFileSync;
+            let swapped = false;
+            let readAfterSwap = 0;
+            const opening = jest.spyOn(fs, 'openSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
+                if (!swapped && String(target) === file) {
+                    // Every check on the path is done; `lib` is now a link out, and the name is the same.
+                    swapped = true;
+                    fs.renameSync(path.join(root, 'lib'), path.join(root, 'was-lib'));
+                    fs.symlinkSync(outside, path.join(root, 'lib'), 'dir');
+                }
+                return (open as (t: fs.PathLike, ...r: unknown[]) => number)(target, ...rest);
+            }) as typeof fs.openSync);
+            const reading = jest.spyOn(fs, 'readFileSync').mockImplementation(((target: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+                if (swapped) {
+                    readAfterSwap++;
+                }
+                return (readText as (t: fs.PathOrFileDescriptor, ...r: unknown[]) => unknown)(target, ...rest);
+            }) as typeof fs.readFileSync);
+            try {
+                const index = VendorAnswerIndex.forSession(root, {});
+                expect(swapped).toBe(true);
+                // The descriptor is the outside file: it is closed again unread, and the index says so.
+                expect(readAfterSwap).toBe(0);
+                expect(index.filter(secret).withheld).toBe(0);
+                expect(index.problems).toEqual(['lib/copy.ts could not be read']);
+            } finally {
+                opening.mockRestore();
+                reading.mockRestore();
+                fs.rmSync(outside, { recursive: true, force: true });
+            }
+        });
+
         it('does not rebuild for an edit in a source read at its vendor revision: the index does not look at its files', () => {
             const imported = repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
             const env = { STUDIO_VENDOR_REVISION: imported };
