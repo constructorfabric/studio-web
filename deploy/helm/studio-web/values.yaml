@@ -546,6 +546,15 @@ backend:
   # DEPRECATED: `tokenFactory: {baseUrl, model, stagingTls}` is still
   # rendered (STUDIO_TOKEN_FACTORY_*), and read as one llmGateways entry of
   # id token-factory. Use llmGateways.
+  # VM sessions (the vm-sessions kit, docs/design/vm-sessions.md §9.3). The
+  # backend publishes the guest image of its own release into the cloud's
+  # Glance. guestImage overrides the containerDisk it publishes
+  # (`<registry>/<path>/cf-studio-session-vm[-<edition>]:<tag>` or
+  # `…@sha256:<digest>`); empty, it is the session image's registry, path and
+  # tag with the edition's name. A registry that refuses anonymous pulls takes
+  # `<user>:<token>` in the appSecrets key vm_guest_registry_auth [optional].
+  vmSessions:
+    guestImage: ""
   sessions:
     enabled: false
     # Open an IDE only from Construct Browser, which adds `Construct/<version>`

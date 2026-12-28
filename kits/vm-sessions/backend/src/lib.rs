@@ -8,6 +8,7 @@ mod fake;
 #[cfg(test)]
 mod fake_cloud;
 mod gateway;
+pub mod image_sync;
 mod kubevirt;
 mod openstack;
 mod probe;

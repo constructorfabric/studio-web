@@ -66,8 +66,34 @@ to update from, so a security fix means a rebuild and a new publish.
 
 ## 3. Publish it into Glance
 
-From a machine that reaches the project's identity endpoint and the
-registry, with Docker logged in to the registry:
+**The backend does this itself.** With the cloud connected and no `image`
+set in the kit's settings, the backend publishes the guest image of its own
+release into the project's Glance, verifies Glance's SHA-512 against the
+build's, pins it for launches and prunes releases older than the previous
+two that no server boots from (`docs/design/vm-sessions.md` §9.3). It needs:
+
+- the containerDisk of this release in the registry: the delivery
+  workflow's `session_vm_images` for the edition, tagged like the session
+  image. Another reference goes into the chart value
+  `backend.vmSessions.guestImage`;
+- the registry reachable from the backend, anonymously or with a pull
+  credential in the appSecrets key `vm_guest_registry_auth`
+  (`<user>:<token>`);
+- the cloud's image API reachable from the backend (the same identity
+  endpoint and application credential as the sessions).
+
+Start or follow it from the Virtual machines screen, the MCP tools
+`vm_image_sync` / `vm_image_sync_status` / `vm_image_sync_cancel`, or REST
+`/studio-kits/v1/session-image-sync`; the readiness check `guest_image`
+says whether this release's image is in place and, if not, what to do.
+
+### Fallback: the script
+
+Where the backend cannot reach the registry or Glance, publish by hand (or
+with the `vm-image-glance` workflow), from a machine that reaches the
+project's identity endpoint and the registry, with Docker logged in to the
+registry, and set the printed id and SHA-512 as the kit's `image` and
+`sha512`:
 
 ```bash
 export OS_AUTH_URL=<identity-endpoint>/v3
@@ -150,7 +176,7 @@ stored one is kept.
 | `provider.project` | the project's id from step 1 |
 | `provider.network` | the id of the network the sessions get their address on (`<session-network>`); it must route to and from the backend |
 | `provider.security_group` | a group that lets in the backend's address (`backend_ip`/32) on the session's port; the driver checks it before each launch |
-| `provider.image`, `provider.sha512` | the id and the SHA-512 the publish script printed |
+| `provider.image`, `provider.sha512` | unset: Studio publishes and pins this release's image (step 3); set only to pin an image by hand, the id and the SHA-512 the publish script printed |
 | `provider.boot_gib` | the root volume's size, 10–2048 GiB (default 40) |
 | `provider.volume_type` | a Cinder type the project **has quota for** |
 | `backend_ip` | the backend's private address, as the sessions reach it; the backend's traffic to the session network must leave from it (a fixed source address) |

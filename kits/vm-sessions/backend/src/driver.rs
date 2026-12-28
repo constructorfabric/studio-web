@@ -223,6 +223,11 @@ impl DriverFactory for Factory {
         };
         let credential_kept = credential.clone();
         let mut settings: Settings = serde_json::from_value(raw)?;
+        settings.validate()?;
+        // The guest image of this release, synced into the cloud where the
+        // settings leave it to Studio (crate::image_sync); before the launch
+        // check, so a cloud still waiting for its image gets it.
+        crate::image_sync::installation().configure(&settings, credential.as_ref());
         // Every value Studio derives must be resolved before the driver is
         // built; until then only VM launches are refused, with what is missing.
         settings.launchable()?;
