@@ -3710,6 +3710,19 @@ impl DocumentsService {
         Ok(model)
     }
 
+    /// Take a member's decision back: the finding is undecided again.
+    pub async fn delete_spec_decision(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        fingerprint: &str,
+    ) -> Result<()> {
+        self.data
+            .delete_spec_decision(ctx, workspace_id, project_id, fingerprint)
+            .await
+    }
+
     /// What each analysed document's result is recorded against, by the path
     /// the run names it with.
     ///

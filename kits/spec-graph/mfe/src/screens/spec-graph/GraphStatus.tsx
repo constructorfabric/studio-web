@@ -17,8 +17,8 @@ import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button } from '@gears-frontx/ui-kit';
 import { refusalText } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { Run } from '../../api/types';
-import { elapsed, ended, lastSucceeded, progressOf } from '../../model/runs';
+import type { RealizationAnswer, Run } from '../../api/types';
+import { elapsed, ended, factsRead, lastSucceeded, progressOf } from '../../model/runs';
 import { useSpecGraphTranslations } from '../../i18n';
 import styles from './SpecGraphScreen.module.css';
 
@@ -83,6 +83,8 @@ export const GraphStatus: React.FC<{
   const [build, setBuild] = useState<BuildOptions>({ facts: false, contradictions: false, cap: DEFAULT_CAP });
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  // what the last realization run said, requirement by requirement: open once a run ends here
+  const [told, setTold] = useState(false);
 
   // the runs as last read: a job whose read fails keeps them (a failed read is not "no runs")
   const known = useRef(runs);
@@ -107,6 +109,8 @@ export const GraphStatus: React.FC<{
     const after = Object.values(now).flat();
     // a run seen going that has ended, or one not seen before that is over already (a quick one)
     const seen = new Set(before.map((b) => b.id));
+    const over = (r: Run) => ended(r) && !before.some((b) => b.id === r.id && ended(b));
+    if (now.realization.some((r) => over(r) && r.state === 'succeeded')) setTold(true);
     if (
       before.some((b) => !ended(b) && after.some((a) => a.id === b.id && ended(a))) ||
       after.some((a) => !seen.has(a.id) && ended(a))
@@ -166,7 +170,8 @@ export const GraphStatus: React.FC<{
   };
 
   const built = lastSucceeded(runs.index);
-  const prepared = lastSucceeded(runs.prepare);
+  // an index with facts, or a contradictions run, read every document's facts as a preparation does
+  const prepared = factsRead(runs);
   const indexing = runs.index.find((r) => !ended(r));
   const preparing = runs.prepare.find((r) => !ended(r));
   const failed = runs.index[0]?.state === 'failed' ? runs.index[0] : null;
@@ -226,6 +231,11 @@ export const GraphStatus: React.FC<{
             count: realized.result?.confirmed ?? 0,
             revision: (realized.revision ?? '').slice(0, 12),
           })}
+          {(realized.result?.answers?.length ?? 0) > 0 && (
+            <Button size="sm" variant="link" aria-expanded={told} onClick={() => setTold((v) => !v)}>
+              {t(told ? 'realized_hide' : 'realized_show')}
+            </Button>
+          )}
         </span>
       )}
       {realizeFailed && !realizing && (
@@ -252,9 +262,29 @@ export const GraphStatus: React.FC<{
         <span className={styles.error}>{t('status_prepare_failed', { error: prepareFailed.error ?? '' })}</span>
       )}
       {error && <span className={styles.error}>{error}</span>}
+      {told && !realizing && realized?.result?.answers && <Realized answers={realized.result.answers} t={t} />}
     </div>
   );
 };
+
+/** What the realization judge said of each requirement: what it confirmed, on which words, and what that changed. */
+const Realized: React.FC<{ answers: RealizationAnswer[]; t: Text }> = ({ answers, t }) => (
+  <ul className={styles.answers} aria-label={t('realized_show')}>
+    {answers.map((a) => (
+      <li key={a.requirement}>
+        <Badge variant={a.realized ? 'info' : 'outline'}>{t(a.realized ? 'realized_yes' : 'realized_no')}</Badge>{' '}
+        <strong>{a.title || a.requirement}</strong> {a.title && <code className={styles.rule}>{a.requirement}</code>}
+        {a.quote && (
+          <p className={styles.place}>
+            <code>{`${a.path}${a.line ? `:${a.line}` : ''}`}</code>
+            <span className={styles.quote}> — «{a.quote}»</span>
+          </p>
+        )}
+        <p className={styles.muted}>{t(a.realized ? (a.new ? 'realized_settled' : 'realized_before') : 'realized_stays')}</p>
+      </li>
+    ))}
+  </ul>
+);
 
 /** The model's parts of Build graph: off by default. */
 export const BuildChoice: React.FC<{ value: BuildOptions; onChange: (v: BuildOptions) => void; t: Text }> = ({

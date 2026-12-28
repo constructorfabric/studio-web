@@ -125,8 +125,15 @@ fn answers(storage: &Memory, ask: &Json, golden: &Json) {
         unordered(&got["documents"].take()),
         unordered(&expected["documents"].take())
     );
+    // the Python engine only counts the dismissed
+    let dismissed = got.as_object_mut().unwrap().remove("dismissed_documents");
+    let dismissed = dismissed.map_or(0, |d| d.as_array().unwrap().len());
+    assert_eq!(dismissed > 0, got["dismissed"] != 0);
     assert_eq!(got, expected);
-    same("metrics", json!(now(metrics(storage, "p")).unwrap()));
+    same(
+        "metrics",
+        json!(now(metrics(storage, "p", &Decided::default())).unwrap()),
+    );
 }
 
 fn without_provenance(mut payload: Payload) -> Payload {
@@ -306,7 +313,9 @@ fn a_conflicts_two_sides_are_the_first_by_name() {
         replace: None,
     };
     now(storage.write(batch)).unwrap();
-    let pairs = now(metrics(&storage, "p")).unwrap().conflicting_pairs;
+    let pairs = now(metrics(&storage, "p", &Decided::default()))
+        .unwrap()
+        .conflicting_pairs;
     assert_eq!((pairs.pairs, pairs.same_document), (1, 0));
 }
 
@@ -591,4 +600,37 @@ fn a_place_no_longer_read_leaves_the_graph() {
         .filter(|k| !k.starts_with("finding:"))
         .collect();
     assert_eq!(left, ["doc:docs/README.md", "sec:docs/README.md#docs"]);
+}
+
+/// Studio's domain model keeps its own nodes in the project's storage.
+#[test]
+fn what_others_write_of_the_project_is_not_of_its_spec_graph() {
+    let storage = Memory::default();
+    let mine = &ontology().nodes["document"].id;
+    let theirs = "gts.cf.core.graph.node.v1~cf.studio.domain.object_type.v1~";
+    let phantom = "gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~";
+    for (key, type_id) in [
+        ("doc:a.md", mine.as_str()),
+        ("t1", theirs),
+        ("doc:b.md", phantom),
+    ] {
+        let row = Row {
+            key: key.to_owned(),
+            type_id: type_id.to_owned(),
+            name: Some(format!("Person {key}")),
+            payload: Payload::new(),
+        };
+        storage.tables().rows.insert(key.to_owned(), row);
+    }
+    let counted = json!({"document": 1, "phantom_node": 1});
+    let read = now(ontology_with_counts(&storage)).unwrap();
+    assert_eq!(json!(read.counts), counted);
+    let types = ["document", "object_type"].map(str::to_owned);
+    let seen = now(overview(&storage, &types, 10)).unwrap();
+    assert_eq!(json!(seen.counts), counted);
+    let keys: Vec<_> = seen.picture.nodes.iter().map(|n| n.key.as_str()).collect();
+    assert_eq!(keys, ["doc:a.md"]);
+    let found = now(search(&storage, "person", &[], 10)).unwrap();
+    let keys: Vec<_> = found.hits.iter().map(|h| h.key.as_str()).collect();
+    assert_eq!(keys, ["doc:a.md"]);
 }

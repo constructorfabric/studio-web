@@ -7,7 +7,8 @@
  * - **Stored**: what the project's runs stored in its graph (contradictions the
  *   judges confirmed, with both passages; the other judges' findings).
  * Each finding is confirmed or dismissed: Application model's decision table keeps
- * the decision, and a dismissed finding leaves checks and reviews. A project
+ * the decision. A confirmed one stays in the list and says so; a dismissed one leaves checks and
+ * reviews, and is kept in a list of its own with its reason, to be restored. A project
  * that is not set up gets a form for the documents to read.
  */
 
@@ -27,12 +28,15 @@ import {
 } from '@constructor-studio/assistant-shared';
 import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, refusalText, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { Decision, DocumentFindings, Finding, Ontology, SpecGraphCheck, SpecGraphProject, Verdict } from '../../api/types';
-import { counts, documentsInOrder, grouped, onlyRules, ruleCounts, without } from '../../model/findings';
+import type { DocumentFindings, Finding, Ontology, SpecGraphCheck, SpecGraphProject } from '../../api/types';
+import { counts, decide, documentsInOrder, grouped, onlyRules, ruleCounts } from '../../model/findings';
+import { findingNode } from '../../model/graph';
+import { findingKey } from '../../model/scene';
 import { familyColour, familyOf } from '../../model/picture';
 import { documentsOf, invalid, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
 import { useSpecGraphTranslations } from '../../i18n';
 import { BuildChoice, DEFAULT_CAP, GraphStatus, startBuild, type BuildOptions } from './GraphStatus';
+import { findingActions, storedFindings } from './decisions';
 import { GraphView } from './GraphView';
 import { OntologyView } from './OntologyView';
 import { QualityView } from './QualityView';
@@ -60,7 +64,7 @@ interface Reading {
   asked: number;
   docs: DocumentFindings[] | null;
   revision?: string;
-  dismissed: number;
+  dismissed: DocumentFindings[];
   judged?: SpecGraphCheck['judged'];
 }
 
@@ -127,8 +131,9 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   // Unknown counts as installed, as on Tests.
   const pullsShown = useScreenAvailability().type(PULL_REQUEST_TYPE);
   const view: View = chosen === 'pulls' && !pullsShown ? 'now' : chosen;
-  // The node Graph opens on: a finding's, when it was opened from one.
-  const [graphStart, setGraphStart] = useState<string | null>(null);
+  // What Graph opens on: a finding, when it was opened from one, and the place it is in.
+  const [graphStart, setGraphStart] = useState<{ key: string; at: string | null } | null>(null);
+  const [showDismissed, setShowDismissed] = useState(false);
   // Each read is numbered: "Read again" asks for the next one.
   const [asked, setAsked] = useState(0);
   const [result, setResult] = useState<Reading | null>(null);
@@ -195,13 +200,10 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
               asked,
               docs: c.documents,
               revision: c.revision,
-              dismissed: c.dismissed,
+              dismissed: c.dismissed_documents ?? [],
               judged: c.judged,
             }))
-        : api
-            .findings({ projectId })
-            .fetch({ staleTime: 0 })
-            .then((l) => ({ view, asked, docs: l.items, dismissed: l.dismissed }));
+        : storedFindings(api, projectId).then((r) => ({ view, asked, docs: r.open, dismissed: r.dismissed }));
     reading
       .then((r) => {
         if (!live) return;
@@ -210,7 +212,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
       })
       .catch((e: unknown) => {
         if (!live) return;
-        setResult({ view, asked, docs: null, dismissed: 0 });
+        setResult({ view, asked, docs: null, dismissed: [] });
         setError(message(e));
       });
     return () => {
@@ -224,15 +226,14 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   const docs = current?.docs ?? null;
 
   // a failed decision is the row's to say (it keeps its buttons): it is not caught here
-  const decide = async (f: Finding, decision: Decision) => {
-    await api.decide(projectId, f.id).fetch({ decision, rule: f.rule });
-    // Left out at once; the next read says what holds.
-    setResult((r) =>
-      r && r.docs
-        ? { ...r, docs: without(r.docs, f.id), dismissed: r.dismissed + (decision === 'dismissed' ? 1 : 0) }
-        : r
-    );
-  };
+  const actions = findingActions(api, projectId, (id, to) =>
+    // Shown at once; the next read says what holds.
+    setResult((r) => {
+      if (!r?.docs) return r;
+      const now = decide({ open: r.docs, dismissed: r.dismissed }, id, to);
+      return { ...r, docs: now.open, dismissed: now.dismissed };
+    }),
+  );
 
   if (!setup) {
     return error ? <p className={styles.error}>{error}</p> : <Skeleton className={styles.skeleton} />;
@@ -285,12 +286,15 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
     return next;
   };
   const n = counts(shown);
-  const label = (f: Finding, verdict: Verdict, note: string) =>
-    api.label(projectId, f.id).fetch({ verdict, rule: f.rule, note });
-  const show = (node: string) => {
-    setGraphStart(node);
-    setView('graph');
-  };
+  const dismissed = documentsInOrder(current?.dismissed ?? []);
+  const gone = counts(dismissed).total;
+  // on the graph only once it is built: before, there is nothing to open on
+  const show = nodes
+    ? (f: Finding, path: string | null) => {
+        setGraphStart({ key: findingKey(f.id), at: findingNode(path, f) });
+        setView('graph');
+      }
+    : undefined;
   return (
     <>
       <header className={styles.header}>
@@ -320,10 +324,16 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
               {t('judged_stale', { count: current?.judged?.stale ?? 0 })}
             </Badge>
           )}
-          {(current?.dismissed ?? 0) > 0 && (
-            <Badge variant="outline">
-              {t(current?.dismissed === 1 ? 'dismissed_one' : 'dismissed_many', { count: current?.dismissed ?? 0 })}
-            </Badge>
+          {gone > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-expanded={showDismissed}
+              title={t('dismissed_open')}
+              onClick={() => setShowDismissed((v) => !v)}
+            >
+              {t(gone === 1 ? 'dismissed_one' : 'dismissed_many', { count: gone })} {showDismissed ? '▾' : '▸'}
+            </Button>
           )}
         </div>
         <div className={styles.actions}>
@@ -338,7 +348,12 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
               {t('view_pulls')}
             </Button>
           )}
-          <Button variant={view === 'graph' ? undefined : 'outline'} onClick={() => setView('graph')}>
+          <Button variant={view === 'graph' ? undefined : 'outline'}
+            onClick={() => {
+              setGraphStart(null);
+              setView('graph');
+            }}
+          >
             {t('view_graph')}
           </Button>
           <Button variant={view === 'ontology' ? undefined : 'outline'} onClick={() => setView('ontology')}>
@@ -347,7 +362,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
           <Button variant={view === 'quality' ? undefined : 'outline'} onClick={() => setView('quality')}>
             {t('view_quality')}
           </Button>
-          <Button variant="ghost" disabled={busy || !findingsView} onClick={() => setAsked((n) => n + 1)}>
+          <Button variant="outline" disabled={busy || !findingsView} onClick={() => setAsked((n) => n + 1)}>
             {busy ? t('reading') : t('refresh')}
           </Button>
           <Button variant="ghost" onClick={() => setEditing(true)}>
@@ -358,7 +373,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
       {buildError && <p className={styles.error}>{buildError}</p>}
       <GraphStatus projectId={projectId} nodes={nodes} onChanged={graphChanged} modelKey={modelKey} t={t} />
       {keyPicker}
-      {/* the graph view says what each of its modes shows */}
+      {/* the graph view has its own hint */}
       {view !== 'graph' && (
         <p className={styles.muted}>
           {view === 'now'
@@ -385,9 +400,10 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
       )}
       {view === 'graph' && (
         <GraphView
-          key={`${graphStart ?? ''}|${graphRead}`}
+          key={`${graphStart?.key ?? ''}|${graphRead}`}
           projectId={projectId}
-          start={graphStart}
+          start={graphStart?.key ?? null}
+          startAt={graphStart?.at}
           counts={ontology?.counts ?? null}
           countsError={ontologyError}
           onRetryCounts={() => setOntologyRead((n) => n + 1)}
@@ -410,6 +426,21 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
       {view === 'quality' && <QualityView key={graphRead} projectId={projectId} t={t} />}
       {error && <p className={styles.error}>{error}</p>}
       {findingsView && busy && !docs && <Skeleton className={styles.skeleton} />}
+      {findingsView && showDismissed && gone > 0 && (
+        <Card className={styles.document}>
+          <CardHeader>
+            <CardTitle>{t('dismissed_title')}</CardTitle>
+          </CardHeader>
+          <CardContent className={styles.list}>
+            <p className={styles.muted}>{t('dismissed_hint')}</p>
+            {dismissed.flatMap((d) =>
+              d.findings.map((f) => (
+                <FindingRow key={f.id} path={d.path} finding={f} t={t} {...actions} />
+              )),
+            )}
+          </CardContent>
+        </Card>
+      )}
       {findingsView && all.length > 0 && (
         <div className={styles.legend} role="group" aria-label={t('filter_rules')}>
           {(['block', 'advise'] as const).map((g) => (
@@ -472,10 +503,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
                   key={row.key}
                   path={row.items[0].path}
                   finding={row.items[0].finding}
-                  graphBuilt={!!nodes}
                   t={t}
-                  onDecide={decide}
-                  onLabel={label}
+                  {...actions}
                   onShow={show}
                 />
               ) : (
@@ -483,10 +512,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
                   key={row.key}
                   path={d.path}
                   items={row.items}
-                  graphBuilt={!!nodes}
                   t={t}
-                  onDecide={decide}
-                  onLabel={label}
+                  {...actions}
                   onShow={show}
                 />
               ),
@@ -569,8 +596,8 @@ const SetupForm: React.FC<{
       </CardHeader>
       <CardContent>
         <p className={styles.muted}>{editing ? t('settings_hint') : t('setup_hint')}</p>
-        <form className={styles.setup} onSubmit={(e) => void submit(e)}>
-          <fieldset className={styles.modes}>
+        <form className={styles.setupForm} onSubmit={(e) => void submit(e)}>
+          <fieldset className={styles.traceModes}>
             <legend className={styles.label}>{t('setup_layout')}</legend>
             <label className={styles.radio}>
               <input type="radio" name="layout" checked={docs.layout === 'docs'} onChange={() => set({ layout: 'docs' })} />
@@ -582,7 +609,7 @@ const SetupForm: React.FC<{
             </label>
           </fieldset>
           {docs.layout === 'docs' ? (
-            <>
+            <div className={styles.fields}>
               <label className={styles.label}>
                 {t('setup_root')}
                 <input className={styles.input} value={docs.root} onChange={(e) => set({ root: e.target.value })} />
@@ -600,7 +627,7 @@ const SetupForm: React.FC<{
                 />
                 <span className={styles.muted}>{t('setup_name_hint')}</span>
               </label>
-            </>
+            </div>
           ) : (
             <label className={styles.label}>
               {t('setup_gears')}

@@ -325,6 +325,7 @@ pub struct ProjectQuery {
 pub struct FindingsQuery {
     pub project_id: String,
     pub limit: Option<u32>,
+    pub dismissed: Option<bool>,
 }
 
 #[derive(serde::Deserialize)]
@@ -431,6 +432,9 @@ pub struct SpecGraphCheckDto {
     pub blocking: u32,
     pub dismissed: u32,
     pub documents: Vec<Value>,
+    /// The dismissed findings, in the same shape: each with its `decision`
+    /// `{decision, reason, by, at, from}`.
+    pub dismissed_documents: Vec<Value>,
     /// The judges' stored findings among them: `{shown, stale, revision}`.
     pub judged: Option<Value>,
 }
@@ -711,6 +715,7 @@ async fn run_check(
         blocking: count_of(&said, "blocking"),
         dismissed: count_of(&said, "dismissed"),
         documents: items_of(&said, "documents"),
+        dismissed_documents: items_of(&said, "dismissed_documents"),
         judged: Some(field(&mut said, "judged")),
     }))
 }
@@ -731,8 +736,13 @@ async fn list_findings(
         Err(e) if never_written(&e) => Value::Null,
         Err(e) => return Err(refused(e)),
     };
+    let listed = if q.dismissed == Some(true) {
+        "dismissed_documents"
+    } else {
+        "documents"
+    };
     Ok(Json(SpecGraphFindingListDto {
-        items: items_of(&stored, "documents"),
+        items: items_of(&stored, listed),
         total: count_of(&stored, "count"),
         dismissed: count_of(&stored, "dismissed"),
     }))
@@ -1011,12 +1021,17 @@ async fn cancel_run(
     Ok(Json(SpecGraphRunDto { run }))
 }
 
-/// What a decision names: a finding by its fingerprint, and its rule.
-fn finding(fingerprint: &str, rule: &str) -> ApiResult<()> {
+fn is_fingerprint(fingerprint: &str) -> ApiResult<()> {
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
     if fingerprint.is_empty() || fingerprint.len() > 128 || !fingerprint.chars().all(plain) {
         return Err(invalid("fingerprint", "the finding's id"));
     }
+    Ok(())
+}
+
+/// What a decision names: a finding by its fingerprint, and its rule.
+fn finding(fingerprint: &str, rule: &str) -> ApiResult<()> {
+    is_fingerprint(fingerprint)?;
     if rule.trim().is_empty() {
         return Err(invalid("rule", "the finding's rule"));
     }
@@ -1089,22 +1104,46 @@ async fn decide_finding(
     let given = (&*fingerprint, req.rule, verdict, note.clone());
     let label = keep_label(&st, &ctx, project_id, given).await?;
     if req.decision == "dismissed" {
-        let reason = if note.is_empty() {
-            "dismissed in Studio".to_owned()
-        } else {
-            note
-        };
         let dismissal = Dismissal {
             fingerprint,
-            reason,
+            reason: note,
             by: Some(ctx.subject_id().to_string()),
             at: Some(now().1),
             from: Origin::Service,
         };
         let kept = st.store()?.dismiss(project_id, &dismissal).await;
         kept.map_err(internal)?;
+    } else {
+        // real after all: one dismissed before shows again
+        let kept = st.store()?.show_again(project_id, &fingerprint).await;
+        kept.map_err(internal)?;
     }
     Ok(Json(SpecGraphDecisionDto { decision, label }))
+}
+
+async fn delete_decision(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(fingerprint): Path<String>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<StatusCode> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    is_fingerprint(&fingerprint)?;
+    st.project(project_id).await?;
+    let api = api_as(caller(&headers)).ok_or_else(|| {
+        unavailable("studio-mcp is not running here, or the request has no token")
+    })?;
+    api.delete(
+        &format!("/studio-documents/v1/project-domain-model/findings/{fingerprint}/decision"),
+        &[("project_id".to_owned(), project_id.to_string())],
+    )
+    .await
+    .map_err(|e| invalid("fingerprint", e.0))?;
+    // Its label goes too: it said what the decision did.
+    let gone = st.store()?.undecide(project_id, &fingerprint).await;
+    gone.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn upsert_label(
@@ -1355,9 +1394,11 @@ async fn get_metrics(
     Query(q): Query<ProjectQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let project = st.project(project_id).await?;
+    let decided = st.own(&ctx, &project).await?.decided;
     let graph = graph_of(&st, ctx, project_id)?;
     // the runs keep the project's findings under its id
-    answer(metrics(&graph, &project_id.to_string()).await)
+    answer(metrics(&graph, &project_id.to_string(), &decided).await)
 }
 
 // ── routes ────────────────────────────────────────────────────────────────
@@ -1441,7 +1482,8 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .description(
             "What the project's runs stored in its graph: contradictions confirmed by the judges, \
          with both passages, and the other rules' findings. One entry per document; dismissed \
-         findings left out and counted.",
+         findings left out and counted. A finding somebody decided on carries its `decision` \
+         {decision, reason, by, at, from}.",
         )
         .tag("StudioSpecGraph")
         .authenticated()
@@ -1451,6 +1493,11 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
             "limit",
             false,
             "At most this many findings (default 200, at most 500)",
+        )
+        .query_param(
+            "dismissed",
+            false,
+            "`true` for the dismissed findings alone (default false)",
         )
         .handler(list_findings)
         .json_response_with_schema::<SpecGraphFindingListDto>(
@@ -1581,6 +1628,28 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
             StatusCode::OK,
             "What was recorded",
         )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::delete("/studio-spec-graph/v1/findings/{fingerprint}/decision")
+        .operation_id("studio_spec_graph.delete_finding_decision")
+        .summary("Take back a decision on a spec-graph finding of a project")
+        .description(
+            "Forgets the project's decision in Application model's decision table, and its label and \
+         dismissal here: a dismissed finding shows again, and its rule's calibration no longer \
+         counts it. A decision the repository commits (`.spec-quality/`) stays in force. Taking \
+         back what was not decided changes nothing.",
+        )
+        .tag("StudioSpecGraph")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", true, "The project")
+        .path_param("fingerprint", "The finding's fingerprint")
+        .handler(delete_decision)
+        .no_content_response(StatusCode::NO_CONTENT, "Taken back")
         .error_400(openapi)
         .error_401(openapi)
         .error_404(openapi)

@@ -219,11 +219,24 @@ fn a_thread_gives_the_message_the_other_places_and_the_fix() {
         group: String::new(),
         model: None,
     };
+    // of two passages that disagree, either may be the right one
+    let two_sides = Finding {
+        rule: "contradiction.value".into(),
+        ..finding.clone()
+    };
     let registry = Registry::new(None, &[], &Decided::default());
     let shown =
         shown_lines("@@ -1,2 +2,3 @@\n one\n-two\n+three\n+four\n\\ No newline at end of file");
     assert_eq!(shown, [2, 3, 4].into());
-    let review = threads(&[&finding], &[("a.md".to_owned(), shown)].into(), &registry);
+    let shown = [("a.md".to_owned(), shown)].into();
+    let review = threads(&[&two_sides], &shown, &registry);
+    let body = &review.threads[0].body;
+    assert!(
+        body.contains("Either side can change. If `b.md:9` is right"),
+        "{body}"
+    );
+    assert!(!body.contains("This would fix it"), "{body}");
+    let review = threads(&[&finding], &shown, &registry);
     let thread = &review.threads[0];
     assert_eq!((thread.start_line, thread.line), (Some(3), 4));
     assert_eq!(

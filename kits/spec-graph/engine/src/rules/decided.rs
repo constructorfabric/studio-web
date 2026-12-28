@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use super::Finding;
 use super::check::read;
+use super::{Finding, SpecFinding};
 use crate::project::{ProjectError, Repository};
 
 const LABELS: &str = ".spec-quality/labels.json";
@@ -69,6 +69,18 @@ pub struct Dismissal {
     pub from: Origin,
 }
 
+/// What people decided about a finding, as it is shown with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Decision {
+    /// `confirmed` or `dismissed`.
+    pub decision: &'static str,
+    /// Why, in the person's words.
+    pub reason: String,
+    pub by: Option<String>,
+    pub at: Option<String>,
+    pub from: Origin,
+}
+
 /// The decisions in force, by fingerprint.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Decided {
@@ -95,6 +107,38 @@ impl Decided {
         out.labels.extend(self.labels.clone());
         out.dismissed.extend(self.dismissed.clone());
         Ok(out)
+    }
+
+    /// What was decided about a finding: dismissed, or said to be real.
+    #[must_use]
+    pub fn on(&self, fingerprint: &str) -> Option<Decision> {
+        if let Some(d) = self.dismissed.get(fingerprint) {
+            return Some(Decision {
+                decision: "dismissed",
+                reason: d.reason.clone(),
+                by: d.by.clone(),
+                at: d.at.clone(),
+                from: d.from,
+            });
+        }
+        let real = self.labels.get(fingerprint);
+        real.filter(|l| l.verdict == Answer::Real)
+            .map(|l| Decision {
+                decision: "confirmed",
+                reason: l.note.clone(),
+                by: l.by.clone(),
+                at: l.at.clone(),
+                from: l.from,
+            })
+    }
+
+    /// A finding with what was decided about it.
+    #[must_use]
+    pub fn marked(&self, finding: SpecFinding) -> SpecFinding {
+        SpecFinding {
+            decision: self.on(&finding.id),
+            ..finding
+        }
     }
 
     /// The findings nobody dismissed.

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+use futures_util::{StreamExt, stream};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -14,10 +15,14 @@ use crate::text::first_chars;
 /// Nodes a picture of everything has at most, and one around a node.
 const OVERVIEW: usize = 4000;
 const SUBGRAPH: u32 = 1000;
+/// Walks of the overview going at once, each a connection of the storage's.
+const WALKS: usize = 4;
 /// Edges listed at a node.
 const NEIGHBORS: usize = 300;
 /// Most of a graph: the overview shows them only when asked to.
 const LEFT_OUT: [&str; 3] = ["section", "fact", "concept"];
+/// The storage's type of a node that edges name and nothing defines.
+const PHANTOM: &str = "phantom_node";
 /// What a node tells of its payload, besides its text.
 const SHOWN: [&str; 22] = [
     "cpt_id",
@@ -57,12 +62,22 @@ type Answer<T> = Result<T, StorageError>;
 pub async fn ontology_with_counts<S: Storage>(storage: &S) -> Answer<Map> {
     let mut counts = BTreeMap::new();
     for row in storage.nodes(ANY_NODE).await? {
-        *counts.entry(type_of(&row)).or_default() += 1;
+        let node_type = type_of(&row);
+        if is_ours(&node_type) {
+            *counts.entry(node_type).or_default() += 1;
+        }
     }
     Ok(Map {
         counts: Some(counts),
         ..ontology::map()
     })
+}
+
+/// Whether a type is of this graph: a project's storage holds what others
+/// write of it too, such as Studio's own domain model. A phantom, an id that
+/// is cited and defined nowhere, is the storage's own type.
+fn is_ours(node_type: &str) -> bool {
+    node_type == PHANTOM || ontology().nodes.contains_key(node_type)
 }
 
 fn type_of(row: &Row) -> String {
@@ -84,7 +99,8 @@ pub struct Hit {
     pub path: Option<String>,
 }
 
-/// `types`: names of the types to look among; all when empty.
+/// `types`: names of the types to look among; every type of the ontology when
+/// empty.
 ///
 /// # Errors
 /// The storage's.
@@ -94,9 +110,12 @@ pub async fn search<S: Storage>(
     types: &[String],
     limit: u32,
 ) -> Answer<Hits> {
-    let found = storage
-        .search(query, &ids(types), limit.clamp(1, 50))
-        .await?;
+    let among = if types.is_empty() {
+        ontology().nodes.values().map(|t| t.id.clone()).collect()
+    } else {
+        ids(types)
+    };
+    let found = storage.search(query, &among, limit.clamp(1, 50)).await?;
     let hit = |r: Row| Hit {
         path: document_path(&r.key).map(str::to_owned),
         node_type: type_of(&r),
@@ -363,7 +382,8 @@ pub async fn overview<S: Storage>(storage: &S, types: &[String], limit: usize) -
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut nodes = Vec::new();
     let mut truncated = false;
-    for dot in storage.nodes(ANY_NODE).await?.into_iter().map(Dot::from) {
+    let all = storage.nodes(ANY_NODE).await?.into_iter().map(Dot::from);
+    for dot in all.filter(|d| is_ours(&d.node_type)) {
         *counts.entry(dot.node_type.clone()).or_default() += 1;
         if wanted.contains(&dot.node_type) {
             if nodes.len() < limit {
@@ -376,15 +396,19 @@ pub async fn overview<S: Storage>(storage: &S, types: &[String], limit: usize) -
     let have: HashSet<&str> = nodes.iter().map(|n| n.key.as_str()).collect();
     let mut seen = HashSet::new();
     let mut edges = Vec::new();
-    for part in nodes.chunks(SEEDS) {
-        let walk = Walk {
+    let walks: Vec<_> = nodes
+        .chunks(SEEDS)
+        .map(|part| Walk {
             seeds: part.iter().map(|n| n.key.clone()).collect(),
             depth: 1,
             direction: Direction::Out,
             max_nodes: 5000,
             ..Walk::default()
-        };
-        let found = storage.walk(walk).await?;
+        })
+        .collect();
+    let mut found = stream::iter(walks.into_iter().map(|w| storage.walk(w))).buffered(WALKS);
+    while let Some(found) = found.next().await {
+        let found = found?;
         truncated |= found.truncated;
         for link in found.edges {
             let shown = have.contains(link.src.as_str()) && have.contains(link.dst.as_str());

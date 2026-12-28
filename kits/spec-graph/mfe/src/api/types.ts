@@ -26,6 +26,18 @@ export interface Finding {
   group?: string | null;
   /** A judge's stored finding shown with the findings now: the revision it was judged at. */
   judged_at?: string | null;
+  /** What people decided about it; absent while undecided. */
+  decision?: FindingDecision | null;
+}
+
+export interface FindingDecision {
+  decision: Decision;
+  /** Why, in the person's words; may be empty. */
+  reason: string;
+  by?: string | null;
+  at?: string | null;
+  /** `repository`: committed in `.spec-quality/`, so only a commit takes it back. */
+  from: 'repository' | 'service';
 }
 
 /** One document's findings, as one spec_finding node. */
@@ -96,6 +108,8 @@ export interface SpecGraphCheck {
   blocking: number;
   dismissed: number;
   documents: DocumentFindings[];
+  /** The dismissed findings, each with its `decision`. */
+  dismissed_documents?: DocumentFindings[];
   /** The judges' stored findings: how many still hold and are shown, how many are stale. */
   judged?: { shown: number; stale: number; revision?: string[] } | null;
 }
@@ -103,6 +117,7 @@ export interface SpecGraphCheck {
 export interface SpecGraphFindingList {
   items: DocumentFindings[];
   total: number;
+  /** How many are dismissed: left out of `items`, unless those were asked for. */
   dismissed: number;
 }
 
@@ -141,6 +156,21 @@ export interface Review {
   threads: ReviewThread[];
   outside_diff: Finding[];
   fingerprints: string[];
+  /** The same findings in full; a thread names its own by fingerprint. */
+  documents?: DocumentFindings[];
+}
+
+/** What the realization judge said of one requirement. */
+export interface RealizationAnswer {
+  requirement: string;
+  title?: string | null;
+  realized: boolean;
+  /** Not confirmed by an earlier run. */
+  new: boolean;
+  elements: string[];
+  quote?: string | null;
+  path: string;
+  line?: string | null;
 }
 
 /** What a running step last reported: `facts` 40 of 85, `embeddings`, `judging`. */
@@ -166,6 +196,10 @@ export interface Run {
   result: (Partial<Review> & {
     confirmed?: number;
     judged?: number;
+    /** An index: the facts a model extracted; absent without one. */
+    facts?: number;
+    /** A realization run's answers, the confirmed first. */
+    answers?: RealizationAnswer[];
     /** False: the deployment has no embedding model, and facts were paired by exact names only. */
     embeddings?: boolean;
   }) | null;
@@ -271,7 +305,15 @@ export type Verdict = 'real' | 'not' | 'unsure';
 
 /** The project's spec quality in numbers (`metrics`). */
 export interface Metrics {
-  findings: { total: number; block: number; advise: number; by_rule: Record<string, number>; checked_by_reading?: number };
+  /** Without the dismissed ones, which `dismissed` counts. */
+  findings: {
+    total: number;
+    dismissed?: number;
+    block: number;
+    advise: number;
+    by_rule: Record<string, number>;
+    checked_by_reading?: number;
+  };
   requirements_p1?: {
     count: number;
     realized_in_markup: number;

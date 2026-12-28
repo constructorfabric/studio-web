@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveValue, ColumnTrait, Condition, EntityTrait, Order, SqlErr};
+use sea_orm::{ActiveValue, ColumnTrait, Condition, EntityTrait, Order, QueryFilter, SqlErr};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use spec_graph_engine::rules::{Decided, Dismissal, Label};
@@ -479,6 +479,24 @@ impl Store {
         let (id, dismissal) = (&dismissal.fingerprint, Some(json!(dismissal)));
         self.decide(project, id, decisions::Column::Dismissal, None, dismissal)
             .await
+    }
+
+    /// The finding is hidden no more; its label stays.
+    pub async fn show_again(&self, project: Uuid, fingerprint: &str) -> anyhow::Result<()> {
+        let what = decisions::Column::Dismissal;
+        self.decide(project, fingerprint, what, None, None).await
+    }
+
+    /// Forgets what the project decided about a finding, its label with it.
+    pub async fn undecide(&self, project: Uuid, fingerprint: &str) -> anyhow::Result<()> {
+        let conn = self.db.conn()?;
+        decisions::Entity::delete_many()
+            .filter(decisions::Column::Fingerprint.eq(fingerprint))
+            .secure()
+            .scope_with(&AccessScope::for_tenant(project))
+            .exec(&conn)
+            .await?;
+        Ok(())
     }
 
     async fn decide(

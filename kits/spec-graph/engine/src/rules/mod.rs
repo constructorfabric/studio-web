@@ -24,13 +24,14 @@ use std::rc::Rc;
 
 use fancy_regex::Regex;
 
+pub(crate) use answers::of_two_sides;
 pub use answers::{
     Anchor, DocumentFindings, Outside, Related, SpecFinding, Thread, Threads, by_document,
     shown_lines, threads,
 };
 pub(crate) use check::read as read_file;
 pub use check::{Check, Comparison, Scope, Settings, check, compare, graphs};
-pub use decided::{Answer, Decided, Dismissal, Label, Origin};
+pub use decided::{Answer, Decided, Decision, Dismissal, Label, Origin};
 pub(crate) use findings::fingerprint_by_text;
 pub use findings::{Finding, Gate, Location, Replacement, delta};
 pub use judged::Judgment;

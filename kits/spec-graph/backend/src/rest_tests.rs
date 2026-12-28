@@ -201,10 +201,11 @@ async fn check(st: &Arc<State>, branch: Option<&str>) -> SpecGraphCheckDto {
     said.unwrap().0
 }
 
-async fn findings(st: &Arc<State>) -> SpecGraphFindingListDto {
+async fn findings(st: &Arc<State>, dismissed: bool) -> SpecGraphFindingListDto {
     let q = Query(FindingsQuery {
         project_id: PROJECT.to_string(),
         limit: None,
+        dismissed: Some(dismissed),
     });
     let said = list_findings(Extension(who()), Extension(Arc::clone(st)), q).await;
     said.unwrap().0
@@ -237,7 +238,7 @@ async fn a_project_is_checked_indexed_and_decided_on_without_a_model() {
     assert!(!broken.is_empty());
     assert_eq!(before.count as usize, broken.len());
     assert_eq!((before.revision.as_str(), before.dismissed), ("main", 0));
-    assert_eq!(findings(&st).await.total, 0);
+    assert_eq!(findings(&st, false).await.total, 0);
 
     let ctx = TaskContext::for_tests(json!({}), who());
     let done = IndexTask(Arc::clone(&st)).run(&ctx).await;
@@ -247,7 +248,7 @@ async fn a_project_is_checked_indexed_and_decided_on_without_a_model() {
     let result = result.unwrap();
     assert_eq!(result["revision"], "main");
     assert_eq!(result["findings"], before.count);
-    let kept = findings(&st).await;
+    let kept = findings(&st, false).await;
     assert_eq!(ids(&kept.items), broken);
 
     let metrics = get_metrics(Extension(who()), Extension(Arc::clone(&st)), project()).await;
@@ -266,7 +267,41 @@ async fn a_project_is_checked_indexed_and_decided_on_without_a_model() {
     store.dismiss(PROJECT, &dismissal).await.unwrap();
     let after = check(&st, None).await;
     assert_eq!((after.count, after.dismissed), (before.count - 1, 1));
-    assert_eq!(findings(&st).await.dismissed, 1);
+    let kept = findings(&st, false).await;
+    assert_eq!(kept.dismissed, 1);
+    let gone = findings(&st, true).await;
+    for left_out in [&after.dismissed_documents, &gone.items] {
+        assert_eq!(ids(left_out), broken[..1]);
+        assert_eq!(left_out[0]["findings"][0]["decision"]["reason"], "meant");
+    }
+    let metrics = get_metrics(Extension(who()), Extension(Arc::clone(&st)), project()).await;
+    let figures = metrics.unwrap().0.answer["findings"].clone();
+    assert_eq!(
+        (&figures["total"], &figures["dismissed"]),
+        (&json!(before.count - 1), &json!(1))
+    );
+
+    // taken back, it is undecided; said to be real, it stays and says so
+    store.undecide(PROJECT, &broken[0].1).await.unwrap();
+    let again = check(&st, None).await;
+    assert_eq!((again.count, again.dismissed), (before.count, 0));
+    assert!(again.dismissed_documents.is_empty());
+    let real = Label {
+        fingerprint: broken[0].1.clone(),
+        rule: broken[0].0.clone(),
+        verdict: Answer::Real,
+        note: String::new(),
+        by: None,
+        at: None,
+        from: Origin::Service,
+    };
+    store.label(PROJECT, &real).await.unwrap();
+    let confirmed = check(&st, None).await;
+    assert_eq!(confirmed.count, before.count);
+    let of = |d: &Value| d["findings"].as_array().unwrap().clone();
+    let all: Vec<Value> = confirmed.documents.iter().flat_map(of).collect();
+    let said = |f: &&Value| f["decision"]["decision"] == "confirmed";
+    assert_eq!(all.iter().filter(said).count(), 1);
     let page = get_project(Extension(who()), Extension(Arc::clone(&st)), project()).await;
     let page = page.unwrap().0;
     assert_eq!(page.repository.as_deref(), Some("acme/shop"));
@@ -501,7 +536,7 @@ async fn a_model_finds_contradictions_as_the_person_who_asked() {
     );
     assert_eq!(result["embeddings"], false);
     assert!(judge["started"].as_str() >= facts["finished"].as_str());
-    let stored = ids(&findings(&st).await.items);
+    let stored = ids(&findings(&st, false).await.items);
     assert!(stored.iter().any(|(rule, _)| rule == "contradiction.value"));
     let now = check(&st, None).await;
     assert_eq!(now.judged.unwrap()["shown"], 1);
@@ -554,7 +589,7 @@ async fn a_model_reviews_what_a_branch_brings() {
     assert_eq!((list.total, &list.items[0]["kind"]), (1, &json!("model")));
     assert_eq!(list.items[0]["run"]["result"], *review);
     // a review is a branch's own: the graph has nothing of it
-    assert_eq!(findings(&st).await.total, 0);
+    assert_eq!(findings(&st, false).await.total, 0);
 }
 
 #[tokio::test]

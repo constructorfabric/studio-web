@@ -69,6 +69,30 @@ describe('GraphStatus', () => {
     ]);
   });
 
+  it('says what a realization run confirmed, on which words, once it ends here', async () => {
+    const answers = [
+      { requirement: 'cpt-x-fr-stop', title: 'Stop', realized: true, new: true, elements: ['cpt-x-component-a'], quote: 'It stops at once', path: 'docs/DESIGN.md', line: '12' },
+      { requirement: 'cpt-x-fr-go', title: 'Go', realized: false, new: false, elements: [], quote: 'It may go later', path: 'docs/DESIGN.md', line: '20' },
+    ];
+    const at = (state: string, result: unknown) => ({ id: 'r9', job: 'realization', state, error: null, revision: 'abc', result, progress: null });
+    let over = false;
+    Object.assign(service, {
+      runs: ({ job }: { job: string }) => ({
+        fetch: () =>
+          Promise.resolve({ items: job === 'realization' ? [over ? at('succeeded', { confirmed: 1, answers }) : at('running', null)] : [], total: 0 }),
+      }),
+      cancelRun: () => ({ fetch: () => ((over = true), Promise.resolve({})) }),
+    });
+    render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} t={t} />);
+    fireEvent.click(await screen.findByText('run_cancel')); // too late: it had ended
+    expect(await screen.findByText('Stop')).toBeTruthy();
+    expect(screen.getByText(/It stops at once/)).toBeTruthy();
+    expect(screen.getByText('realized_settled')).toBeTruthy();
+    expect(screen.getByText('realized_stays')).toBeTruthy();
+    fireEvent.click(screen.getByText('realized_hide'));
+    expect(screen.queryByText('Stop')).toBeNull();
+  });
+
   it('a cancel that ends the run says the graph changed', async () => {
     const running = { id: 'r1', job: 'index', state: 'running', error: null, result: null, progress: null };
     let cancelled = false;

@@ -300,8 +300,9 @@ describe('SpecGraphScreen', () => {
     );
   });
 
-  it('lists the findings now by document, blocking first, and a decision takes one out', async () => {
+  it('lists the findings now by document, blocking first; a dismissed one goes aside and comes back, a confirmed one stays', async () => {
     const decide = vi.fn((..._args: unknown[]) => Promise.resolve({}));
+    const undecide = vi.fn((..._args: unknown[]) => Promise.resolve({}));
     Object.assign(service, {
       project: query({
         project_id: 'p1',
@@ -324,6 +325,7 @@ describe('SpecGraphScreen', () => {
       decide: (projectId: string, fingerprint: string) => ({
         fetch: (body: unknown) => decide(projectId, fingerprint, body),
       }),
+      undecide: (projectId: string, fingerprint: string) => ({ fetch: () => undecide(projectId, fingerprint) }),
     });
     render(<SpecGraphScreen bridge={bridge()} />);
     expect(await screen.findByText('link.resolves title')).toBeTruthy();
@@ -334,11 +336,24 @@ describe('SpecGraphScreen', () => {
     expect(screen.getByText(/main @ a92339a1a9b1/)).toBeTruthy();
 
     fireEvent.click(screen.getAllByText('dismiss')[0]);
+    fireEvent.change(screen.getByLabelText('dismiss_reason'), { target: { value: 'meant' } });
+    fireEvent.click(screen.getAllByText('dismiss')[0]);
     await waitFor(() =>
-      expect(decide).toHaveBeenCalledWith('p1', 'f1', { decision: 'dismissed', rule: 'link.resolves' })
+      expect(decide).toHaveBeenCalledWith('p1', 'f1', { decision: 'dismissed', rule: 'link.resolves', note: 'meant' })
     );
     await waitFor(() => expect(screen.queryByText('link.resolves title')).toBeNull());
-    expect(screen.getByText(/dismissed_one/)).toBeTruthy();
+    // the count opens the dismissed ones, with why, and each can be restored
+    fireEvent.click(screen.getByText(/dismissed_one/));
+    expect(screen.getByText('link.resolves title')).toBeTruthy();
+    expect(screen.getByText(/ · meant$/)).toBeTruthy();
+    fireEvent.click(screen.getByText('restore'));
+    await waitFor(() => expect(undecide).toHaveBeenCalledWith('p1', 'f1'));
+    await waitFor(() => expect(screen.queryByText(/dismissed_one/)).toBeNull());
+    expect(screen.getByText('findings_many {"count":2}')).toBeTruthy();
+    // real: still in the list and the counts, and says so
+    fireEvent.click(screen.getAllByText('confirm')[0]);
+    expect(await screen.findByText('decided_confirmed')).toBeTruthy();
+    expect(screen.getByText('findings_many {"count":2}')).toBeTruthy();
   });
 
   it('reads the stored findings on the second view', async () => {

@@ -11004,6 +11004,7 @@ response	POST /studio-session/v1/sessions	workspace_id	Uuid	always
 response	POST /studio-spec-graph/v1/checks	blocking	u32	always
 response	POST /studio-spec-graph/v1/checks	count	u32	always
 response	POST /studio-spec-graph/v1/checks	dismissed	u32	always
+response	POST /studio-spec-graph/v1/checks	dismissed_documents	Vec<Value>	always
 response	POST /studio-spec-graph/v1/checks	documents	Vec<Value>	always
 response	POST /studio-spec-graph/v1/checks	judged	Value	optional
 response	POST /studio-spec-graph/v1/checks	revision	String	always
@@ -12797,6 +12798,7 @@ route	DELETE /studio-documents/v1/delivery-scopes/{}
 route	DELETE /studio-documents/v1/organizations/{}/capabilities/{}
 route	DELETE /studio-documents/v1/organizations/{}/stages/{}
 route	DELETE /studio-documents/v1/organizations/{}/types/{}
+route	DELETE /studio-documents/v1/project-domain-model/findings/{}/decision
 route	DELETE /studio-documents/v1/project-domain-model/uploads/{}
 route	DELETE /studio-documents/v1/workspaces/{}/capabilities/{}
 route	DELETE /studio-documents/v1/workspaces/{}/document-bindings/{}
@@ -12833,6 +12835,7 @@ route	DELETE /studio-presence/v1/me
 route	DELETE /studio-scheduler/v1/schedules/{}
 route	DELETE /studio-session/v1/desktop-sessions/{}
 route	DELETE /studio-session/v1/sessions/{}
+route	DELETE /studio-spec-graph/v1/findings/{}/decision
 route	DELETE /studio-user/v1/me/avatar
 route	DELETE /studio-user/v1/me/memberships/{}
 route	DELETE /studio-user/v1/organizations/{}/invitations/{}

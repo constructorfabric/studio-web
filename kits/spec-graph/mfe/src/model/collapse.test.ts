@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Picture } from '../api/types';
-import { foldKey, foldSections } from './collapse';
+import { foldedKey, foldSections } from './collapse';
 
 describe('folding sections into their documents', () => {
   const p: Picture = {
@@ -21,6 +21,13 @@ describe('folding sections into their documents', () => {
     ],
   };
 
+  it('keeps the sections asked for, linked to their document', () => {
+    const f = foldSections(p, new Set(['sec:docs/a.md#x']));
+    expect(f.nodes.map((n) => n.key).sort()).toEqual(['cpt-r', 'doc:docs/a.md', 'doc:docs/b.md', 'sec:docs/a.md#x']);
+    expect(f.edges.map((e) => `${e.from}>${e.to}`)).toContain('doc:docs/a.md>sec:docs/a.md#x');
+    expect(f.edges.map((e) => `${e.from}>${e.to}`)).toContain('sec:docs/a.md#x>cpt-r');
+  });
+
   it('keeps documents and items, drawing each folded edge once', () => {
     const f = foldSections(p);
     expect(f.key).toBe('doc:docs/a.md');
@@ -31,7 +38,7 @@ describe('folding sections into their documents', () => {
   });
 
   it('leaves other keys alone', () => {
-    expect(foldKey('cpt-r')).toBe('cpt-r');
-    expect(foldKey('sec:docs/a.md#x')).toBe('doc:docs/a.md');
+    expect(foldedKey('cpt-r')).toBe('cpt-r');
+    expect(foldedKey('sec:docs/a.md#x')).toBe('doc:docs/a.md');
   });
 });

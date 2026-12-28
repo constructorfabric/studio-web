@@ -40,8 +40,12 @@ export class SpecGraphApiService extends BaseApiService {
     ({ projectId }) => `${BASE}/project?${q({ project_id: projectId })}`
   );
 
-  readonly findings = this.protocol(RestEndpointProtocol).queryWith<SpecGraphFindingList, { projectId: string }>(
-    ({ projectId }) => `${BASE}/findings?${q({ project_id: projectId })}`
+  readonly findings = this.protocol(RestEndpointProtocol).queryWith<
+    SpecGraphFindingList,
+    { projectId: string; dismissed?: boolean }
+  >(
+    ({ projectId, dismissed }) =>
+      `${BASE}/findings?${q({ project_id: projectId, limit: '500', ...(dismissed ? { dismissed: 'true' } : {}) })}`
   );
 
   /** Every deterministic finding now, at the project's branch. */
@@ -66,6 +70,14 @@ export class SpecGraphApiService extends BaseApiService {
       unknown,
       { decision: Decision; rule: string; note?: string }
     >('POST', `${BASE}/findings/${encodeURIComponent(fingerprint)}/decision?${q({ project_id: projectId })}`);
+  }
+
+  /** Take a decision back, its label with it: a dismissed finding shows again. */
+  undecide(projectId: string, fingerprint: string) {
+    return this.protocol(RestEndpointProtocol).mutation<unknown, Record<string, never>>(
+      'DELETE',
+      `${BASE}/findings/${encodeURIComponent(fingerprint)}/decision?${q({ project_id: projectId })}`
+    );
   }
 
   /** The project's open pull requests (Studio's sync of its repositories). */

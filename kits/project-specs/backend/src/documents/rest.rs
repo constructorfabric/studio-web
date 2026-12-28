@@ -7492,6 +7492,39 @@ async fn decide_glossary_entry(
     ))
 }
 
+fn must_be_fingerprint(fingerprint: &str) -> ApiResult<()> {
+    if fingerprint.is_empty()
+        || fingerprint.len() > 64
+        || !fingerprint.chars().all(|c| c.is_ascii_hexdigit())
+    {
+        return Err(DocumentsError::invalid_argument()
+            .with_field_violation(
+                "fingerprint",
+                "must be a finding's fingerprint".to_owned(),
+                "INVALID",
+            )
+            .create());
+    }
+    Ok(())
+}
+
+/// Take a decision back; one never taken is no error.
+async fn delete_spec_model_decision(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Arc<DocumentsService>>,
+    Path(fingerprint): Path<String>,
+    Query(query): Query<SpecScopeQuery>,
+) -> ApiResult<StatusCode> {
+    let project_id = parse_project_id(&query.project_id)?;
+    let workspace_id = parent_workspace(&service, &ctx, project_id).await?;
+    must_be_fingerprint(&fingerprint)?;
+    service
+        .delete_spec_decision(&ctx, workspace_id, project_id, &fingerprint)
+        .await
+        .map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn decide_spec_model_finding(
     Extension(ctx): Extension<SecurityContext>,
     Extension(service): Extension<Arc<DocumentsService>>,
@@ -7510,18 +7543,7 @@ async fn decide_spec_model_finding(
             )
             .create());
     }
-    if fingerprint.is_empty()
-        || fingerprint.len() > 64
-        || !fingerprint.chars().all(|c| c.is_ascii_hexdigit())
-    {
-        return Err(DocumentsError::invalid_argument()
-            .with_field_violation(
-                "fingerprint",
-                "must be a finding's fingerprint".to_owned(),
-                "INVALID",
-            )
-            .create());
-    }
+    must_be_fingerprint(&fingerprint)?;
     // Keep the finding as it stands, so a fixed one stays readable as
     // resolved. A Spec Quality finding is not the model's: no snapshot.
     let (snapshot, binding_of) = match quality.reader() {
@@ -10139,6 +10161,28 @@ pub fn register_routes(
     .json_request::<SpecModelDecisionRequest>(openapi, "The project and the decision")
     .handler(decide_spec_model_finding)
     .json_response_with_schema::<SpecModelDecisionDto>(openapi, StatusCode::CREATED, "The decision")
+    .error_400(openapi)
+    .error_401(openapi)
+    .error_404(openapi)
+    .error_500(openapi)
+    .register(router, openapi);
+
+    router = OperationBuilder::delete(
+        "/studio-documents/v1/project-domain-model/findings/{fingerprint}/decision",
+    )
+    .operation_id("studio_documents.delete_project_domain_model_decision")
+    .summary("Take a decision on a finding back")
+    .description(
+        "Forgets what was decided: the finding is undecided again, and counted where a \
+             dismissed one is not. Taking back what was never decided changes nothing.",
+    )
+    .tag("StudioDocuments")
+    .authenticated()
+    .require_license_features::<License>([])
+    .path_param("fingerprint", "The finding's fingerprint")
+    .query_param("project_id", true, "The project")
+    .handler(delete_spec_model_decision)
+    .no_content_response(StatusCode::NO_CONTENT, "Taken back")
     .error_400(openapi)
     .error_401(openapi)
     .error_404(openapi)

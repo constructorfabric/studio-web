@@ -206,3 +206,25 @@ async fn answers_and_vectors_are_kept_for_their_project() {
     store.forget(project).await.unwrap();
     assert!(store.answer(project, "q").await.unwrap().is_some());
 }
+
+#[tokio::test]
+async fn a_decision_is_taken_back_with_its_label() {
+    let (store, project) = (store().await, Uuid::from_u128(1));
+    let another = Uuid::from_u128(2);
+    for p in [project, another] {
+        store.label(p, &label("f1", Answer::Not)).await.unwrap();
+        store.dismiss(p, &dismissal("f1")).await.unwrap();
+    }
+    store.dismiss(project, &dismissal("f2")).await.unwrap();
+    store
+        .label(project, &label("f2", Answer::Real))
+        .await
+        .unwrap();
+    store.show_again(project, "f2").await.unwrap();
+    store.undecide(project, "f1").await.unwrap();
+    let own = store.decided(project).await.unwrap();
+    assert!(own.dismissed.is_empty());
+    assert_eq!(own.labels.keys().collect::<Vec<_>>(), ["f2"]);
+    let theirs = store.decided(another).await.unwrap();
+    assert_eq!((theirs.labels.len(), theirs.dismissed.len()), (1, 1));
+}

@@ -3,17 +3,18 @@
  * sections are most of the nodes (2,186 of insight's 2,921), and what they link
  * to is what their document links to. The edges keep their type; an edge
  * between two sections of one document disappears, and edges that become the
- * same are drawn once.
+ * same are drawn once. The sections of `keep` (those a finding cites) stay.
  */
 
 import type { Picture, PictureEdge, PictureNode } from '../api/types';
 import { documentOf } from './graph';
 
-export function foldKey(key: string): string {
+export function foldedKey(key: string): string {
   return key.startsWith('sec:') ? `doc:${documentOf(key) ?? key.slice(4)}` : key;
 }
 
-export function foldSections(p: Picture): Picture {
+export function foldSections(p: Picture, keep: ReadonlySet<string> = new Set()): Picture {
+  const foldKey = (key: string) => (keep.has(key) ? key : foldedKey(key));
   const nodes = new Map<string, PictureNode>();
   for (const n of p.nodes) {
     const key = foldKey(n.key);

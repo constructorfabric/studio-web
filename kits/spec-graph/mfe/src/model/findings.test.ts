@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentFindings, Finding } from '../api/types';
-import { counts, documentsInOrder, grouped, groupKey, ordered, place, plainThread, without } from './findings';
+import { decide, counts, documentsInOrder, grouped, groupKey, ordered, place, plainThread } from './findings';
 
 const anchor = (start: number | null, end: number | null = start) => ({
   section: null,
@@ -42,9 +42,18 @@ describe('spec graph findings', () => {
     expect(counts(docs)).toEqual({ total: 2, blocking: 1, documents: 2 });
   });
 
-  it('leaves a decided finding out', () => {
-    const docs: DocumentFindings[] = [{ path: 'a.md', detector: 'spec_graph', findings: [f('1', 'block'), f('2', 'advise')] }];
-    expect(without(docs, '1')[0].findings.map((x) => x.id)).toEqual(['2']);
+  it('moves a dismissed finding aside, brings it back, and keeps a confirmed one in the list', () => {
+    const open: DocumentFindings[] = [{ path: 'a.md', detector: 'spec_graph', findings: [f('1', 'block'), f('2', 'advise')] }];
+    const ids = (docs: DocumentFindings[]) => docs.flatMap((d) => d.findings.map((x) => `${d.path} ${x.id} ${x.decision?.decision ?? '-'}`));
+    const as = (decision: 'confirmed' | 'dismissed') => ({ decision, reason: 'meant', from: 'service' as const });
+    const gone = decide({ open, dismissed: [] }, '1', as('dismissed'));
+    expect(ids(gone.open)).toEqual(['a.md 2 -']);
+    expect(ids(gone.dismissed)).toEqual(['a.md 1 dismissed']);
+    const back = decide(gone, '1', null);
+    expect(ids(back.open)).toEqual(['a.md 2 -', 'a.md 1 -']);
+    expect(back.dismissed).toEqual([]);
+    expect(ids(decide(back, '2', as('confirmed')).open)).toEqual(['a.md 2 confirmed', 'a.md 1 -']);
+    expect(decide(back, 'none', null)).toEqual(back);
   });
 });
 

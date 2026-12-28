@@ -198,7 +198,7 @@ async fn answers<S: Storage>(storage: &S, keys: &[String]) -> Vec<(String, Json)
         ),
         (
             "metrics".to_owned(),
-            json!(metrics(storage, "p").await.unwrap()),
+            json!(metrics(storage, "p", &Decided::default()).await.unwrap()),
         ),
         (
             "findings".to_owned(),

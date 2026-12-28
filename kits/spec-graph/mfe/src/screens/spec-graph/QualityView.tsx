@@ -150,7 +150,14 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
         <Tile
           value={String(m.findings.total)}
           label={t('quality_findings')}
-          detail={t('quality_findings_split', { block: m.findings.block, advise: m.findings.advise })}
+          detail={[
+            t('quality_findings_split', { block: m.findings.block, advise: m.findings.advise }),
+            m.findings.dismissed
+              ? t(m.findings.dismissed === 1 ? 'dismissed_one' : 'dismissed_many', { count: m.findings.dismissed })
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         />
         {req && (
           <Tile
@@ -222,6 +229,9 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
                   <td>
                     {r.mayBlock ? (
                       <Badge variant="secondary">✓ {t('quality_yes')}</Badge>
+                    ) : r.gate === 'block' ? (
+                      // a rule without a model blocks as it is: it has nothing to earn
+                      <span title={t('quality_always_hint')}>✓ {t('quality_always')}</span>
                     ) : (
                       <span className={styles.muted}>{t('quality_not_yet')}</span>
                     )}

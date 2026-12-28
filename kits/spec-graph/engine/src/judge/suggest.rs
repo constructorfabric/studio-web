@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::review::Touched;
 use super::{JobError, Model, Question, Texts, ask};
-use crate::rules::{Finding, Replacement};
+use crate::rules::{Finding, Replacement, of_two_sides};
 use crate::text::lines;
 
 const SYSTEM: &str = include_str!("prompts/suggest.txt");
@@ -27,7 +27,7 @@ pub(super) async fn suggest<M: Model>(
     texts: &Texts<'_>,
     touched: &Touched<'_>,
 ) -> Result<Option<Replacement>, JobError> {
-    if !f.rule.starts_with("contradiction.") && !f.rule.starts_with("stale.") {
+    if !of_two_sides(&f.rule) {
         return Ok(None);
     }
     let changed = |l: &&crate::rules::Location| touched.lines(&l.path, l.first_line, l.last_line);

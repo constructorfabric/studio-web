@@ -1,6 +1,6 @@
 /** Pure helpers of Project › Spec graph: what the screen draws from the gear's answers. */
 
-import type { Anchor, DocumentFindings, Finding } from '../api/types';
+import type { Anchor, DocumentFindings, Finding, FindingDecision } from '../api/types';
 
 /** `path:line` (or `path:start–end`), or the path alone. */
 export function place(path: string | null, a: Anchor | null | undefined): string {
@@ -35,10 +35,48 @@ export function counts(docs: DocumentFindings[]): { total: number; blocking: num
   };
 }
 
-/** The finding left out after a decision, until the next read says otherwise. */
-export function without(docs: DocumentFindings[], fingerprint: string): DocumentFindings[] {
-  return docs.map((d) => ({ ...d, findings: d.findings.filter((f) => f.id !== fingerprint) }));
+/** A project's findings as people decided them: those in force, and the dismissed. */
+export interface Decided {
+  open: DocumentFindings[];
+  dismissed: DocumentFindings[];
 }
+
+/**
+ * The findings after a decision on one, until the next read says the same: a dismissed one moves
+ * among the dismissed, a confirmed one stays and says so, one taken back (`null`) is undecided.
+ */
+export function decide({ open, dismissed }: Decided, fingerprint: string, to: FindingDecision | null): Decided {
+  const all = [...open, ...dismissed];
+  const from = all.find((d) => d.findings.some((f) => f.id === fingerprint));
+  const finding = from?.findings.find((f) => f.id === fingerprint);
+  if (!from || !finding) return { open, dismissed };
+  const now = { ...finding, decision: to };
+  const target = to?.decision === 'dismissed' ? 'dismissed' : 'open';
+  const put = (docs: DocumentFindings[], here: boolean): DocumentFindings[] => {
+    if (!here)
+      return docs
+        .map((d) => ({ ...d, findings: d.findings.filter((f) => f.id !== fingerprint) }))
+        .filter((d) => d.findings.length > 0);
+    const at = docs.findIndex((d) => d.path === from.path);
+    if (at < 0) return [...docs, { ...from, findings: [now] }];
+    return docs.map((d, i) => {
+      if (i !== at) return d;
+      const had = d.findings.some((f) => f.id === fingerprint);
+      return { ...d, findings: had ? d.findings.map((f) => (f.id === fingerprint ? now : f)) : [...d.findings, now] };
+    });
+  };
+  return { open: put(open, target === 'open'), dismissed: put(dismissed, target === 'dismissed') };
+}
+
+/** Whether a finding is of two passages that disagree: only a person knows which one is right. */
+export const ofTwoSides = (rule: string) => /^(contradiction|stale)\./.test(rule);
+
+/** A code span's, emphasis' and link's text, for a sentence shown as text. */
+export const plain = (text: string) =>
+  text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\*\*/g, '');
 
 /**
  * A review thread's body as text to read on the screen: the Markdown CI posts,

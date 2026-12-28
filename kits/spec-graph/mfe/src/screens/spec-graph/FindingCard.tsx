@@ -1,17 +1,16 @@
 /**
  * One finding, as Now, Stored and the findings graph's panel show it: its rule and gate, the
  * message (a judge's explanation for a model's finding), every place it cites with the quote, a
- * suggested replacement, and what a person does with it: Real or Dismiss (a decision Application model
- * keeps; a dismissal also leaves checks and reviews), or a label (real / not / unsure, a note) that
- * only calibrates the rule.
+ * suggested replacement, and what a person does with it: Real or Dismiss with a reason (a decision
+ * Application model keeps; a dismissal also leaves checks and reviews), taking that back, or a label
+ * (real / not / unsure, a note) that only calibrates the rule.
  */
 
 import React, { useState } from 'react';
 import { Badge, Button } from '@gears-frontx/ui-kit';
 import { refusalText } from '@constructor-studio/mfe-shared';
 import type { Decision, Finding, Verdict } from '../../api/types';
-import { place } from '../../model/findings';
-import { findingNode } from '../../model/graph';
+import { ofTwoSides, place } from '../../model/findings';
 import { useSpecGraphTranslations } from '../../i18n';
 import styles from './SpecGraphScreen.module.css';
 
@@ -19,22 +18,47 @@ type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
 
 const message = (e: unknown) => refusalText(e) ?? (e instanceof Error ? e.message : String(e));
 
-export const FindingRow: React.FC<{
-  path: string | null;
-  finding: Finding;
-  /** Show in graph only once the graph is built: before, it opens on nothing. */
-  graphBuilt: boolean;
-  /** The decision already taken here (the panel keeps it while the finding stays shown). */
-  decided?: Decision | null;
-  t: Text;
-  onDecide: (f: Finding, d: Decision) => Promise<void>;
+/** What a person does with a finding; each answers once the gear kept it, or says why not. */
+export interface FindingActions {
+  /** The decision, with the reason given for it (a dismissal's); null takes the decision back. */
+  onDecide: (f: Finding, d: Decision | null, reason: string) => Promise<void>;
   /** A label for the rule's calibration: it neither hides the finding nor records a decision. */
   onLabel: (f: Finding, verdict: Verdict, note: string) => Promise<unknown>;
-  onShow: (node: string) => void;
-}> = ({ path, finding: f, graphBuilt, decided = null, t, onDecide, onLabel, onShow }) => {
-  const [done, setDone] = useState<Decision | null>(decided);
-  const node = graphBuilt ? findingNode(path, f) : null;
+  /** Show it on the graph; absent before the graph is built, and on the graph itself. */
+  onShow?: (f: Finding, path: string | null) => void;
+}
+
+/** A suggested replacement: of two passages that disagree, either one may be the right one. */
+export const Suggestion: React.FC<{ path: string | null; finding: Finding; t: Text }> = ({ path, finding: f, t }) => {
+  if (!f.suggestion) return null;
+  const s = f.suggestion;
+  // the change may be for either passage: the other one is whichever it does not touch
+  const across = [{ path, anchor: f.anchor }, ...f.related].find(
+    (r) => r.path !== s.path || (r.anchor.line_start ?? 0) > s.line_end || (r.anchor.line_end ?? r.anchor.line_start ?? 0) < s.line_start,
+  );
+  const other = across ? place(across.path, across.anchor) : null;
+  return (
+    <>
+      <p className={styles.message}>
+        {ofTwoSides(f.rule) && other
+          ? t('suggestion_either', { here: place(s.path, { ...f.anchor, line_start: s.line_start, line_end: s.line_end }), other })
+          : t('suggestion')}
+      </p>
+      <pre className={styles.suggestion} aria-label={t('suggestion')}>
+        {s.text}
+      </pre>
+    </>
+  );
+};
+
+export const FindingRow: React.FC<
+  { path: string | null; finding: Finding; t: Text } & FindingActions
+> = ({ path, finding: f, t, onDecide, onLabel, onShow }) => {
+  const done = f.decision ?? null;
   const [deciding, setDeciding] = useState(false);
+  // the dismissal's form: its reason, which may stay empty
+  const [dismissing, setDismissing] = useState(false);
+  const [reason, setReason] = useState('');
   const [labelling, setLabelling] = useState(false);
   const [verdict, setVerdict] = useState<Verdict>('not');
   const [note, setNote] = useState('');
@@ -54,12 +78,12 @@ export const FindingRow: React.FC<{
       setDeciding(false);
     }
   };
-  const act = async (d: Decision) => {
+  const act = async (d: Decision | null, why = '') => {
     setDeciding(true);
     setFailed(null);
     try {
-      await onDecide(f, d);
-      setDone(d);
+      await onDecide(f, d, why);
+      setDismissing(false);
     } catch (e) {
       setFailed(message(e));
     } finally {
@@ -67,7 +91,7 @@ export const FindingRow: React.FC<{
     }
   };
   return (
-    <div className={styles.finding} data-gate={f.gate}>
+    <div className={styles.finding} data-gate={f.gate} data-decision={done?.decision}>
       <div className={styles.findingHead}>
         <Badge variant={f.gate === 'block' ? 'destructive' : 'secondary'}>
           {f.gate === 'block' ? t('gate_block') : t('gate_advise')}
@@ -77,6 +101,11 @@ export const FindingRow: React.FC<{
         {f.judged_at && (
           <Badge variant="outline" title={t('judged_at_hint')}>
             {t('judged_at', { revision: f.judged_at.slice(0, 7) })}
+          </Badge>
+        )}
+        {done && (
+          <Badge variant={done.decision === 'confirmed' ? 'info' : 'outline'}>
+            {t(done.decision === 'confirmed' ? 'decided_confirmed' : 'decided_dismissed')}
           </Badge>
         )}
       </div>
@@ -95,37 +124,72 @@ export const FindingRow: React.FC<{
           ))}
         </ul>
       )}
-      {f.suggestion && (
-        <pre className={styles.suggestion} aria-label={t('suggestion')}>
-          {f.suggestion.text}
-        </pre>
+      <Suggestion path={path} finding={f} t={t} />
+      {done && (done.reason || done.at) && (
+        <p className={styles.muted}>
+          {[done.at?.slice(0, 10), done.reason].filter(Boolean).join(' · ')}
+        </p>
       )}
       <div className={styles.rowActions}>
-        {done ? (
-          <Badge variant="outline">{t(done === 'confirmed' ? 'decided_confirmed' : 'decided_dismissed')}</Badge>
-        ) : (
+        {done?.from === 'repository' && <span className={styles.muted}>{t('decided_in_repository')}</span>}
+        {done && done.from !== 'repository' && (
+          <Button
+            size="sm"
+            variant={done.decision === 'dismissed' ? 'outline' : 'link'}
+            disabled={deciding}
+            title={t('restore_hint')}
+            onClick={() => void act(null)}
+          >
+            {t(done.decision === 'dismissed' ? 'restore' : 'undecide')}
+          </Button>
+        )}
+        {!done && !dismissing && (
           <>
             <Button size="sm" variant="outline" disabled={deciding} onClick={() => void act('confirmed')}>
               {t('confirm')}
             </Button>
-            <Button size="sm" variant="ghost" disabled={deciding} onClick={() => void act('dismissed')}>
+            <Button size="sm" variant="ghost" disabled={deciding} onClick={() => setDismissing(true)}>
               {t('dismiss')}
             </Button>
           </>
         )}
-        {node && (
-          <Button size="sm" variant="link" onClick={() => onShow(node)}>
+        {onShow && (
+          <Button size="sm" variant="link" onClick={() => onShow(f, path)}>
             {t('show_in_graph')}
           </Button>
         )}
-        {!labelling && !labelled && (
+        {!done && !dismissing && !labelling && !labelled && (
           <Button size="sm" variant="link" onClick={() => setLabelling(true)} title={t('label_hint')}>
             {t('label')}
           </Button>
         )}
         {labelled && <Badge variant="outline">{t('labelled', { verdict: t(`verdict_${labelled}`) })}</Badge>}
       </div>
-      {labelling && (
+      {dismissing && !done && (
+        <form
+          className={styles.labelForm}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act('dismissed', reason.trim());
+          }}
+        >
+          <input
+            className={styles.input}
+            value={reason}
+            autoFocus
+            placeholder={t('dismiss_reason')}
+            aria-label={t('dismiss_reason')}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <Button size="sm" type="submit" disabled={deciding}>
+            {t('dismiss')}
+          </Button>
+          <Button size="sm" type="button" variant="ghost" onClick={() => setDismissing(false)}>
+            {t('label_cancel')}
+          </Button>
+        </form>
+      )}
+      {labelling && !done && (
         <form
           className={styles.labelForm}
           onSubmit={(e) => {
@@ -168,16 +232,14 @@ export const FindingRow: React.FC<{
  * one PRD, an island of documents) as one row: the gate, the title, how many, and where; opened,
  * each finding with its own Real / Dismiss / Label, since each keeps its fingerprint.
  */
-export const FindingGroup: React.FC<{
-  /** The document whose card shows the row: its places are shown by line alone. */
-  path: string | null;
-  items: { path: string | null; finding: Finding }[];
-  graphBuilt: boolean;
-  t: Text;
-  onDecide: (f: Finding, d: Decision) => Promise<void>;
-  onLabel: (f: Finding, verdict: Verdict, note: string) => Promise<unknown>;
-  onShow: (node: string) => void;
-}> = ({ path, items, graphBuilt, t, onDecide, onLabel, onShow }) => {
+export const FindingGroup: React.FC<
+  {
+    /** The document whose card shows the row: its places are shown by line alone. */
+    path: string | null;
+    items: { path: string | null; finding: Finding }[];
+    t: Text;
+  } & FindingActions
+> = ({ path, items, t, ...actions }) => {
   const [open, setOpen] = useState(false);
   const first = items[0].finding;
   const gate = items.some((x) => x.finding.gate === 'block') ? 'block' : 'advise';
@@ -233,11 +295,8 @@ export const FindingGroup: React.FC<{
               path={x.path}
               // the group's head already says why it is advice
               finding={note ? { ...x.finding, message: x.finding.message.replace(advisory, '') } : x.finding}
-              graphBuilt={graphBuilt}
               t={t}
-              onDecide={onDecide}
-              onLabel={onLabel}
-              onShow={onShow}
+              {...actions}
             />
           ))}
         </div>

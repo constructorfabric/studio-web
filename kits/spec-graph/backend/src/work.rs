@@ -144,19 +144,27 @@ pub async fn checked(
         let (mut kept, judged): (Vec<InDocument>, Judged) =
             still_true(from_models.findings, &commit, &seen)?;
         let all = found.findings.len() + kept.len();
-        kept.retain(|(_, f)| !found.decided.dismissed.contains_key(&f.id));
+        let decided = &found.decided;
+        let mut left_out: Vec<InDocument> = kept
+            .extract_if(.., |(_, f)| decided.dismissed.contains_key(&f.id))
+            .collect();
         let open = found.decided.open(&found.findings);
         let count = open.len() + kept.len();
-        let of_rules = open.iter().map(|f| {
+        let shown = |f: &Finding| {
             let path = f.locations.first().map(|l| l.path.clone());
             (path, SpecFinding::of(f, &found.registry))
-        });
+        };
+        let marked = |(path, f)| (path, decided.marked(f));
+        let dismissed = |f: &&Finding| decided.dismissed.contains_key(&f.fingerprint);
+        let of_rules = open.iter().map(|f| shown(f));
+        left_out.extend(found.findings.iter().filter(dismissed).map(shown));
         Ok(json!({
             "revision": commit.revision(),
             "count": count,
             "dismissed": all - count,
             "blocking": count_blocking(open.iter().copied()),
-            "documents": DocumentFindings::group(of_rules.chain(kept)),
+            "documents": DocumentFindings::group(of_rules.chain(kept).map(marked)),
+            "dismissed_documents": DocumentFindings::group(left_out.into_iter().map(marked)),
             "config_errors": found.problems,
             "trace": found.trace,
             "judged": judged,

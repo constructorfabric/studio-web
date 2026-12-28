@@ -230,6 +230,9 @@ export const familyColour = (family: string) =>
     )
   ];
 
+/** A node beside the findings it is drawn with: a document dark, the rest quiet greys. */
+export const quietColour = (type: string) => (type === 'document' ? '#475569' : SMALL);
+
 /**
  * Colour every node: by its type, by its community (`clusters` first), or, for findings, by its
  * rule family with every other node a quiet grey but documents. `cat` is what the legend filters.
@@ -239,7 +242,7 @@ export function colourBy(g: PictureGraph, by: 'type' | 'cluster' | 'finding', fo
     if (by === 'finding') {
       const family = a.kind === 'finding' ? familyOf(ruleOf(a.label)) : null;
       g.mergeNodeAttributes(k, {
-        color: family ? familyColour(family) : a.kind === 'document' ? '#475569' : SMALL,
+        color: family ? familyColour(family) : quietColour(a.kind),
         cat: family ?? a.kind,
       });
       return;

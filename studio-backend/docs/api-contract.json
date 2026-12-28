@@ -113,6 +113,20 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-documents/v1/project-domain-model/findings/{fingerprint}/decision",
+      "operation_id": "studio_documents.delete_project_domain_model_decision",
+      "tag": "StudioDocuments",
+      "summary": "Take a decision on a finding back",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-documents/v1/project-domain-model/uploads/{upload_id}",
       "operation_id": "studio_documents.delete_project_domain_model_upload",
       "tag": "StudioDocuments",
@@ -630,6 +644,20 @@
       "summary": "Stop and remove an IDE session",
       "authenticated": true,
       "errors": [
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-spec-graph/v1/findings/{fingerprint}/decision",
+      "operation_id": "studio_spec_graph.delete_finding_decision",
+      "tag": "StudioSpecGraph",
+      "summary": "Take back a decision on a spec-graph finding of a project",
+      "authenticated": true,
+      "errors": [
+        "400",
         "401",
         "404",
         "500"

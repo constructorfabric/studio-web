@@ -22,6 +22,19 @@ const metrics: Metrics = { findings: { total: 2, block: 2, advise: 0, by_rule: {
 const calibration: Calibration = { rules: { 'a.rule': rule, 'b.rule': rule }, threshold: { min_labels: 10, min_precision_lower: 0.7 }, overrides: [] };
 
 describe('QualityView', () => {
+  it('a rule without a model blocks from the start, and the dismissed are counted apart', async () => {
+    const at = { ...rule, gate: 'advise' as const, suggest: undefined };
+    Object.assign(service, {
+      metrics: () => ({ fetch: () => Promise.resolve({ answer: { findings: { ...metrics.findings, dismissed: 1 } } }) }),
+      calibration: () => ({ fetch: () => Promise.resolve({ answer: { ...calibration, rules: { 'm.rule': at } } }) }),
+    });
+    render(<QualityView projectId="p1" t={t} />);
+    const row = (await screen.findByText('a.rule')).closest('tr');
+    expect(row?.textContent).toContain('quality_always');
+    expect(screen.getByText('m.rule').closest('tr')?.textContent).toContain('quality_not_yet');
+    expect(screen.getByText('quality_findings_split · dismissed_one')).toBeTruthy();
+  });
+
   it('a second rule saved before the reload keeps the first one', async () => {
     let reads = 0;
     const set = vi.fn((..._a: unknown[]) => Promise.resolve({}));

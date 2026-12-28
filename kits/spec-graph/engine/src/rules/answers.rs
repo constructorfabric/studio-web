@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use fancy_regex::Regex;
 use serde::Serialize;
 
-use super::{Finding, Gate, Location, Registry, Replacement};
+use super::{Decision, Finding, Gate, Location, Registry, Replacement};
 use crate::text::{captures, first_chars, regex};
 
 const DETECTOR: &str = "spec_graph";
@@ -44,6 +44,9 @@ pub struct SpecFinding {
     /// The commit a model found it at, for one kept from an earlier run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub judged_at: Option<String>,
+    /// What people decided about it ([`super::Decided::marked`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Decision>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -126,6 +129,7 @@ impl SpecFinding {
             suggestion: None,
             group: None,
             judged_at: None,
+            decision: None,
         }
     }
 }
@@ -261,6 +265,11 @@ pub fn threads(
     out
 }
 
+/// Whether a rule's findings are of two passages that disagree.
+pub(crate) fn of_two_sides(rule: &str) -> bool {
+    rule.starts_with("contradiction.") || rule.starts_with("stale.")
+}
+
 /// The `specq` marks are how a caller finds its earlier threads.
 fn body(group: &[&Finding], title: &str, path: &str, line: usize) -> String {
     let kind = match group[0].gate {
@@ -291,11 +300,16 @@ fn body(group: &[&Finding], title: &str, path: &str, line: usize) -> String {
         .filter_map(|f| f.suggestion.as_ref())
         .find(here)
     {
-        let _ = write!(
-            out,
-            "\n\nThis would fix it:\n\n```suggestion\n{}\n```",
-            s.text
-        );
+        let how = match others.first() {
+            // which of the two passages is right, only a person knows
+            Some(other) if of_two_sides(&group[0].rule) => format!(
+                "Either side can change. If `{}:{}` is right, this brings the lines here in line \
+                 with it; if this change is meant, correct that passage instead:",
+                other.path, other.first_line
+            ),
+            _ => "This would fix it:".to_owned(),
+        };
+        let _ = write!(out, "\n\n{how}\n\n```suggestion\n{}\n```", s.text);
     }
     let marks: Vec<String> = group
         .iter()

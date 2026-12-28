@@ -1,13 +1,13 @@
 //! The jobs that ask a model, from a project's repository to its graph.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 
 use serde_json::{Value, json};
 use spec_graph_engine::index::{Found, keep_findings};
 use spec_graph_engine::judge::contradictions::contradictions;
 use spec_graph_engine::judge::layer::{index_facts, keep_realization, keep_status, prepare};
-use spec_graph_engine::judge::realization::realization;
+use spec_graph_engine::judge::realization::{Realized, realization};
 use spec_graph_engine::judge::review::{Change, changed_lines, review};
 use spec_graph_engine::judge::status::{Built, status};
 use spec_graph_engine::judge::{JobError, Stop};
@@ -25,6 +25,8 @@ use crate::work::{
 /// The pairs of passages judged when nobody says how many.
 const PAIRS: u64 = 150;
 const MOST_PAIRS: u64 = 2000;
+/// The answers of the realization judge a run lists.
+const ANSWERS: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Job {
@@ -186,6 +188,7 @@ impl Work {
 
     async fn realization(&self, m: &Asking) -> Result<Value, Stopped> {
         self.indexed(m).await?;
+        let before = judgments(&self.graph).await?;
         // without the answers there are: each is asked about again
         let open = self.check(&[]).await?;
         let scope = &self.project.reading.scope;
@@ -196,8 +199,11 @@ impl Work {
         let settled = self.check(&known).await?;
         self.keep(&settled.findings, "rules", &settled).await?;
         let yes = found.judgments.iter().filter(|j| j.realized).count();
+        let before = before.iter().filter(|j| j.realized);
+        let before: HashSet<&str> = before.map(|j| j.requirement.as_str()).collect();
         Ok(json!({
             "asked": found.asked.len(), "judged": found.judgments.len(), "confirmed": yes,
+            "answers": answers(&found, &open, &before),
         }))
     }
 
@@ -247,4 +253,29 @@ impl Work {
         out["undecided"] = json!(found.undecided);
         Ok(out)
     }
+}
+
+/// What a run said of each requirement, for people to read: those it confirms
+/// first, the new ones before those confirmed in an earlier run (`before`).
+fn answers(found: &Realized, check: &Check, before: &HashSet<&str>) -> Vec<Value> {
+    let mut said: Vec<_> = found
+        .judgments
+        .iter()
+        .map(|j| (j, j.realized && !before.contains(j.requirement.as_str())))
+        .collect();
+    said.sort_by_key(|(j, new)| (!j.realized, !new, j.requirement.as_str()));
+    let title = |key: &str| {
+        let node = check.graph.nodes.get(key);
+        node.and_then(|n| n.payload.get("title"))
+    };
+    said.into_iter()
+        .take(ANSWERS)
+        .map(|(j, new)| {
+            json!({
+                "requirement": j.requirement, "title": title(&j.requirement),
+                "realized": j.realized, "new": new, "elements": j.elements,
+                "quote": j.quote, "path": j.path, "line": j.lines.first(),
+            })
+        })
+        .collect()
 }

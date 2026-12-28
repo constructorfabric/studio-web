@@ -24,6 +24,9 @@ pub struct StoredFindings {
     /// Left out: somebody dismissed them.
     pub dismissed: usize,
     pub documents: Vec<DocumentFindings>,
+    /// The dismissed ones, with why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dismissed_documents: Vec<DocumentFindings>,
 }
 
 /// At most `limit` findings, the blocking ones first.
@@ -39,19 +42,20 @@ pub async fn stored_findings<S: Storage>(
     let count = rows.len();
     rows.sort_by_cached_key(|r| (gate(r) == Gate::Advise, r.key.clone()));
     rows.truncate(limit.clamp(1, 500));
-    let read = rows.len();
-    rows.retain(|r| !decided.dismissed.contains_key(identity(r)));
     let mut cites = cites(storage, &rows).await?;
-    let shown = rows.len();
     let found = rows.iter().map(|r| {
         let cites = cites.remove(&r.key).unwrap_or_default();
-        shaped(r, gate(r), &cites)
+        let (path, finding) = shaped(r, gate(r), &cites);
+        (path, decided.marked(finding))
     });
+    let (dismissed, open): (Vec<InDocument>, Vec<InDocument>) =
+        found.partition(|(_, f)| decided.dismissed.contains_key(&f.id));
     Ok(StoredFindings {
         count,
-        shown,
-        dismissed: read - shown,
-        documents: DocumentFindings::group(found),
+        shown: open.len(),
+        dismissed: dismissed.len(),
+        documents: DocumentFindings::group(open.into_iter()),
+        dismissed_documents: DocumentFindings::group(dismissed.into_iter()),
     })
 }
 
@@ -358,13 +362,21 @@ pub struct Metrics {
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct FindingFigures {
+    /// Without the dismissed ones, as every figure here.
     pub total: usize,
+    #[serde(skip_serializing_if = "is_none")]
+    pub dismissed: usize,
     pub block: usize,
     pub advise: usize,
     /// Those a person checked by reading.
     pub checked_by_reading: usize,
     /// By `<rule> (<gate>)`.
     pub by_rule: BTreeMap<String, usize>,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "as serde asks")]
+fn is_none(count: &usize) -> bool {
+    *count == 0
 }
 
 /// Functional and other requirements of the first priority.
@@ -394,20 +406,26 @@ pub struct PairFigures {
 ///
 /// # Errors
 /// The storage's.
-pub async fn metrics<S: Storage>(storage: &S, project: &str) -> Answer<Metrics> {
+pub async fn metrics<S: Storage>(storage: &S, project: &str, decided: &Decided) -> Answer<Metrics> {
     let mut findings = storage.nodes(ontology().node("finding")).await?;
     findings.retain(|r| {
         let label = text(&r.payload, "scope").strip_prefix("findings:");
         let rest = label.and_then(|l| l.strip_prefix(project));
         rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
     });
-    let findings = once(findings);
+    let mut findings = once(findings);
+    // of all of them: a dismissal changes no requirement
     let gears: BTreeSet<String> = findings
         .iter()
         .map(|r| text(&r.payload, "gear").to_owned())
         .filter(|g| !g.is_empty())
         .collect();
-    let mut figures = FindingFigures::default();
+    let all = findings.len();
+    findings.retain(|r| !decided.dismissed.contains_key(identity(r)));
+    let mut figures = FindingFigures {
+        dismissed: all - findings.len(),
+        ..FindingFigures::default()
+    };
     for f in &findings {
         let (gate, name) = match gate(f) {
             Gate::Block => (&mut figures.block, "block"),
