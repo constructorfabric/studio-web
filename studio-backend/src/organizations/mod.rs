@@ -111,6 +111,9 @@ pub use status_read::product_record_facts;
 mod status_view; // a project's status kept, computed again in the background
 /// Deleting a project, a workspace, and what an organization holds.
 mod tenant_delete;
+/// A deleted project's graph, offboarded through graph-storage.
+#[cfg(feature = "graph")]
+mod tenant_graph;
 
 /// The types the kept project status needs in the model, for the kits' claims
 /// test (`domain_model::gear_declared_types`).

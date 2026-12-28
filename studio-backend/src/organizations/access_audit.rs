@@ -20,6 +20,7 @@ pub const ACCESS_GRANT_REMOVED: &str = "access_grant.removed";
 pub const ACCESS_CONFIG_SAVED: &str = "access_config.saved";
 pub const ORGANIZATION_ONBOARDED: &str = "organization.onboarded";
 pub const ORGANIZATION_CREATED: &str = "organization.created";
+pub const PROJECT_GRAPH_OFFBOARDED: &str = "project_graph.offboarded";
 
 /// How an organization came to be, as `organization.created` says it.
 pub const CREATED_OPEN: &str = "open";
@@ -82,6 +83,21 @@ inventory::submit! {
         routes: &["POST /studio-organizations/v1/organization-onboardings"],
         detail: &["organization_id", "access_model", "invitation_id"],
         summary: "A platform administrator created an organization for somebody else and invited its first owner.",
+    }
+}
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: GEAR,
+        action: PROJECT_GRAPH_OFFBOARDED,
+        gate: crate::audit::Gate::Noted,
+        routes: &[
+            "DELETE /studio-organizations/v1/projects",
+            "DELETE /studio-organizations/v1/workspaces",
+            "DELETE /studio-organizations/v1/organizations/{org_id}",
+        ],
+        detail: &["complete", "nodes", "edges", "types", "rows", "failed_steps"],
+        summary: "A deleted project's knowledge graph was handed to graph-storage to remove: what it had removed so far, as counts. Failed when graph-storage could not be asked; deleting the project again finishes it.",
     }
 }
 

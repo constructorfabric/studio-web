@@ -347,7 +347,7 @@ it exists because the alternative was that composition in every portal.
 | `POST` | `/studio-organizations/v1/organizations` | Create one and own it, or finish one with `organization_id` | stable |
 | `DELETE` | `/studio-organizations/v1/organizations/{org_id}` | Delete it (its owner or a platform administrator); refused with `NOT_EMPTY` while it holds workspaces or projects, unless `cascade=true` | stable |
 | `DELETE` | `/studio-organizations/v1/workspaces?workspace_id=` | Delete a workspace (`people.manage`); `NOT_EMPTY` while it holds projects, unless `cascade=true` | unstable |
-| `DELETE` | `/studio-organizations/v1/projects?project_id=` | Delete a project (`people.manage`): its IDE sessions end, then its tenant; repositories and cluster namespaces stay | unstable |
+| `DELETE` | `/studio-organizations/v1/projects?project_id=` | Delete a project (`people.manage`): its IDE sessions end, then its tenant, then graph-storage offboards the tenant's graph (`503` naming the project when it cannot be asked: delete it again); repositories and cluster namespaces stay | unstable |
 | `GET` | `/studio-organizations/v1/capabilities` | Whether a person may create an organization here | stable |
 | `GET` | `/studio-organizations/v1/access-catalogue` | Every privilege id the PDP understands, the core's and the switched-on kits', and the seeded role ladder; no labels for the core's, the kits' own words for theirs (`kit_privileges`, optional) | stable |
 | `GET` | `/studio-organizations/v1/rollups` | The portfolio, or one workspace or project; every count nullable | stable |

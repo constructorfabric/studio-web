@@ -192,6 +192,53 @@ pub struct DomainMirror {
     db: Db,
 }
 
+/// The read model's rows of one tenant, as a deleted tenant leaves them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForgottenRows {
+    pub objects: u64,
+    pub edges: u64,
+}
+
+/// Dropping a deleted tenant's rows from the read model: what
+/// studio-organizations asks once a project's tenant is gone and its graph
+/// offboarded (`organizations/tenant_delete.rs`). Most of a project's records
+/// live in its organization's model with the project as their scope; what is
+/// keyed by the project's own tenant (the components kit's project catalogue,
+/// a write whose organization could not be resolved) would otherwise stay
+/// here for good. Idempotent: a second call finds nothing.
+#[async_trait]
+pub trait TenantReadModel: Send + Sync {
+    async fn forget_tenant(&self, tenant: Uuid) -> anyhow::Result<ForgottenRows>;
+}
+
+#[async_trait]
+impl TenantReadModel for DomainMirror {
+    async fn forget_tenant(&self, tenant: Uuid) -> anyhow::Result<ForgottenRows> {
+        let conn = self.db.conn()?;
+        let scope = AccessScope::for_tenant(tenant);
+        // The fill row first: an unfilled tenant is read from the graph, so
+        // nothing reads the rows half removed.
+        fill::Entity::delete_many()
+            .secure()
+            .scope_with(&scope)
+            .exec(&conn)
+            .await?;
+        let edges = edge::Entity::delete_many()
+            .secure()
+            .scope_with(&scope)
+            .exec(&conn)
+            .await?
+            .rows_affected;
+        let objects = object::Entity::delete_many()
+            .secure()
+            .scope_with(&scope)
+            .exec(&conn)
+            .await?
+            .rows_affected;
+        Ok(ForgottenRows { objects, edges })
+    }
+}
+
 impl DomainMirror {
     pub fn new(db: Db) -> Self {
         Self { db }

@@ -19,7 +19,7 @@ use toolkit_odata::{ODataQuery, Page, PageInfo};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::{RemoveError, Remover, STRUCTURE_PRIVILEGE};
+use super::{GraphRemoval, ProjectGraphs, RemoveError, Remover, STRUCTURE_PRIVILEGE};
 use crate::organizations::creation::Creation;
 use crate::organizations::sdk::{
     ORGANIZATION_TENANT_TYPE, PROJECT_TENANT_TYPE, WORKSPACE_TENANT_TYPE,
@@ -53,9 +53,12 @@ fn tenant(id: Uuid, parent: Option<Uuid>, tenant_type: &str) -> Tenant {
 }
 
 /// An organization's tree that deletes as account-management does: a tenant
-/// with a live child is refused, and a deleted one is no longer read.
+/// with a live child is refused, a deleted one is no longer listed, and
+/// reading or deleting it again answers its tombstone.
 struct Tree {
     tenants: Mutex<HashMap<Uuid, (Option<Uuid>, &'static str)>>,
+    /// The deleted ones, as their tombstones answer.
+    gone: Mutex<HashMap<Uuid, (Option<Uuid>, &'static str)>>,
     deleted: Mutex<Vec<Uuid>>,
     /// Each tenant created: who asked (their subject type) and its parent.
     created: Mutex<Vec<(Option<String>, Option<Uuid>)>>,
@@ -78,6 +81,7 @@ impl Tree {
         }
         Arc::new(Self {
             tenants: Mutex::new(tenants),
+            gone: Mutex::new(HashMap::new()),
             deleted: Mutex::new(Vec::new()),
             created: Mutex::new(Vec::new()),
             root_for_services_only: true,
@@ -90,6 +94,14 @@ impl Tree {
 
     fn live(&self, id: Uuid) -> bool {
         self.tenants.lock().unwrap().contains_key(&id)
+    }
+}
+
+fn tombstone(id: Uuid, parent: Option<Uuid>, tenant_type: &str) -> Tenant {
+    Tenant {
+        status: TenantStatus::Deleted,
+        deleted_at: Some(OffsetDateTime::now_utc()),
+        ..tenant(id, parent, tenant_type)
     }
 }
 
@@ -121,9 +133,12 @@ impl AccountManagementClient for Tree {
         Ok(tenant(req.child_id, Some(parent), ORGANIZATION_TENANT_TYPE))
     }
     async fn get_tenant(&self, _: &SecurityContext, id: Uuid) -> Result<Tenant, CanonicalError> {
-        let tenants = self.tenants.lock().unwrap();
-        let (parent, kind) = tenants.get(&id).ok_or_else(missing)?;
-        Ok(tenant(id, *parent, kind))
+        if let Some((parent, kind)) = self.tenants.lock().unwrap().get(&id) {
+            return Ok(tenant(id, *parent, kind));
+        }
+        let gone = self.gone.lock().unwrap();
+        let (parent, kind) = gone.get(&id).ok_or_else(missing)?;
+        Ok(tombstone(id, *parent, kind))
     }
     async fn list_children(
         &self,
@@ -168,13 +183,17 @@ impl AccountManagementClient for Tree {
         unimplemented!()
     }
     async fn delete_tenant(&self, _: &SecurityContext, id: Uuid) -> Result<Tenant, CanonicalError> {
+        if let Some((parent, kind)) = self.gone.lock().unwrap().get(&id) {
+            return Ok(tombstone(id, *parent, kind));
+        }
         let mut tenants = self.tenants.lock().unwrap();
         if tenants.values().any(|(p, _)| *p == Some(id)) {
             return Err(CanonicalError::internal("the tenant still has children").create());
         }
         let (parent, kind) = tenants.remove(&id).ok_or_else(missing)?;
+        self.gone.lock().unwrap().insert(id, (parent, kind));
         self.deleted.lock().unwrap().push(id);
-        Ok(tenant(id, parent, kind))
+        Ok(tombstone(id, parent, kind))
     }
     async fn create_user(
         &self,
@@ -325,6 +344,8 @@ async fn a_project_ends_its_sessions_then_its_tenant_goes() {
     let remover = Remover {
         am: &*tree,
         sessions: Some(&sessions),
+        graphs: None,
+        read_model: None,
     };
     let removed = remover.project(&ctx(), P1).await.unwrap();
     assert_eq!((removed.projects, removed.sessions), (1, 2));
@@ -344,6 +365,8 @@ async fn a_project_whose_sessions_cannot_end_stays() {
     let remover = Remover {
         am: &*tree,
         sessions: Some(&sessions),
+        graphs: None,
+        read_model: None,
     };
     let error = remover.project(&ctx(), P1).await.unwrap_err();
     assert!(matches!(error, RemoveError::Sessions(_)));
@@ -356,6 +379,8 @@ async fn only_a_project_is_deleted_as_a_project() {
     let remover = Remover {
         am: &*tree,
         sessions: None,
+        graphs: None,
+        read_model: None,
     };
     // A workspace or an organization named as a project is not one.
     assert!(matches!(
@@ -381,6 +406,8 @@ async fn a_workspace_with_projects_is_refused_with_how_many_unless_they_go_too()
     let remover = Remover {
         am: &*tree,
         sessions: Some(&sessions),
+        graphs: None,
+        read_model: None,
     };
     let refused = remover.workspace(&ctx(), WS, false).await.unwrap_err();
     assert!(matches!(
@@ -409,6 +436,8 @@ async fn an_empty_workspace_goes_without_a_cascade() {
     let remover = Remover {
         am: &*tree,
         sessions: None,
+        graphs: None,
+        read_model: None,
     };
     let removed = remover.workspace(&ctx(), EMPTY_WS, false).await.unwrap();
     assert_eq!((removed.workspaces, removed.projects), (1, 0));
@@ -421,6 +450,8 @@ async fn an_organization_names_everything_it_holds_and_with_a_cascade_empties() 
     let remover = Remover {
         am: &*tree,
         sessions: None,
+        graphs: None,
+        read_model: None,
     };
     let refused = remover
         .organization_contents(&ctx(), ORG, false)
@@ -455,6 +486,8 @@ async fn an_empty_organization_has_nothing_to_empty() {
     let remover = Remover {
         am: &*tree,
         sessions: None,
+        graphs: None,
+        read_model: None,
     };
     remover.workspace(&ctx(), WS, true).await.unwrap();
     remover.workspace(&ctx(), EMPTY_WS, false).await.unwrap();
@@ -468,11 +501,246 @@ async fn an_empty_organization_has_nothing_to_empty() {
     let remover = Remover {
         am: &*tree,
         sessions: None,
+        graphs: None,
+        read_model: None,
     };
     assert!(matches!(
         remover.organization_contents(&ctx(), WS, true).await,
         Err(RemoveError::NotFound)
     ));
+}
+
+// --- the project's graph: graph-storage offboards its tenant ---
+
+/// graph-storage's offboarding: each project asked about, and whether its
+/// tenant was still live in `tree` when it was; refuses while `down`.
+struct Graphs {
+    tree: Arc<Tree>,
+    asked: Mutex<Vec<(Uuid, bool)>>,
+    down: Mutex<bool>,
+}
+
+impl Graphs {
+    fn new(tree: &Arc<Tree>, down: bool) -> Arc<Self> {
+        Arc::new(Self {
+            tree: tree.clone(),
+            asked: Mutex::default(),
+            down: Mutex::new(down),
+        })
+    }
+
+    fn asked(&self) -> Vec<Uuid> {
+        self.asked.lock().unwrap().iter().map(|(p, _)| *p).collect()
+    }
+}
+
+#[async_trait]
+impl ProjectGraphs for Graphs {
+    async fn offboard(&self, project: Uuid) -> anyhow::Result<GraphRemoval> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push((project, self.tree.live(project)));
+        if *self.down.lock().unwrap() {
+            anyhow::bail!("graph-storage: the database is down");
+        }
+        Ok(GraphRemoval {
+            complete: false,
+            nodes: 4,
+            edges: 2,
+            types: 1,
+            rows: 8,
+            failures: 0,
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_projects_graph_is_offboarded_once_its_tenant_is_gone() {
+    let tree = Tree::new(false);
+    let graphs = Graphs::new(&tree, false);
+    let remover = Remover {
+        am: &*tree,
+        sessions: None,
+        graphs: Some(&*graphs),
+        read_model: None,
+    };
+    let removed = remover.project(&ctx(), P1).await.unwrap();
+    // After the tenant went: graph-storage offboards only a deleted tenant.
+    assert_eq!(*graphs.asked.lock().unwrap(), vec![(P1, false)]);
+    assert_eq!(removed.graphs.len(), 1);
+    assert_eq!(removed.graphs[0].project, P1);
+    assert_eq!(
+        (removed.graph_rows(), removed.graphs_pending()),
+        (8, 1),
+        "the record as counts; the gear removes the rest in the background"
+    );
+    assert!(removed.graph_failures().is_empty());
+    assert!(removed.graphs_settled().is_ok());
+}
+
+#[tokio::test]
+async fn a_project_whose_sessions_cannot_end_keeps_its_graph_too() {
+    let tree = Tree::new(false);
+    let graphs = Graphs::new(&tree, false);
+    let sessions = Sessions {
+        fails: true,
+        ..Sessions::default()
+    };
+    let remover = Remover {
+        am: &*tree,
+        sessions: Some(&sessions),
+        graphs: Some(&*graphs),
+        read_model: None,
+    };
+    remover.project(&ctx(), P1).await.unwrap_err();
+    assert!(tree.live(P1));
+    assert!(graphs.asked().is_empty());
+}
+
+#[tokio::test]
+async fn a_graph_that_cannot_be_offboarded_is_named_and_finished_by_deleting_again() {
+    let tree = Tree::new(false);
+    let graphs = Graphs::new(&tree, true);
+    let remover = Remover {
+        am: &*tree,
+        sessions: None,
+        graphs: Some(&*graphs),
+        read_model: None,
+    };
+    let removed = remover.project(&ctx(), P1).await.unwrap();
+    // The tenant is gone either way: nothing would undo that.
+    assert!(!tree.live(P1));
+    let failed = removed.graph_failures();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].0, P1);
+    let Err(error) = removed.graphs_settled() else {
+        panic!("a graph left behind was answered as settled");
+    };
+    assert!(matches!(error, RemoveError::Graph { .. }));
+    let message = error.message();
+    assert!(message.contains(&P1.to_string()), "{message}");
+    assert!(message.contains("database is down"), "{message}");
+
+    // Asked again, as the answer says: the tombstone still reads as the
+    // project, its tenant's deletion answers the same, and the graph goes.
+    *graphs.down.lock().unwrap() = false;
+    let again = remover.project(&ctx(), P1).await.unwrap();
+    assert!(again.graph_failures().is_empty());
+    assert_eq!(graphs.asked(), vec![P1, P1]);
+    assert_eq!(tree.deleted(), vec![P1], "deleted once");
+}
+
+#[tokio::test]
+async fn a_cascade_offboards_every_projects_graph_and_no_workspaces() {
+    let tree = Tree::new(true);
+    let graphs = Graphs::new(&tree, false);
+    let remover = Remover {
+        am: &*tree,
+        sessions: None,
+        graphs: Some(&*graphs),
+        read_model: None,
+    };
+    let removed = remover.workspace(&ctx(), WS, true).await.unwrap();
+    assert_eq!(graphs.asked(), vec![P1, P2]);
+    assert_eq!(removed.graph_rows(), 16);
+
+    let removed = remover
+        .organization_contents(&ctx(), ORG, true)
+        .await
+        .unwrap();
+    // What was left: the project straight under the organization.
+    assert_eq!(graphs.asked(), vec![P1, P2, P_DIRECT]);
+    assert_eq!(removed.graphs.len(), 1);
+    assert!(
+        graphs.asked.lock().unwrap().iter().all(|(_, live)| !live),
+        "each asked after its tenant went"
+    );
+}
+
+#[tokio::test]
+async fn a_cascade_goes_on_past_a_graph_it_could_not_offboard_and_names_each() {
+    let tree = Tree::new(false);
+    let graphs = Graphs::new(&tree, true);
+    let remover = Remover {
+        am: &*tree,
+        sessions: None,
+        graphs: Some(&*graphs),
+        read_model: None,
+    };
+    let removed = remover.workspace(&ctx(), WS, true).await.unwrap();
+    assert_eq!(tree.deleted(), vec![P1, P2, WS]);
+    assert_eq!(removed.workspaces, 1);
+    let Err(RemoveError::Graph { failed }) = removed.graphs_settled() else {
+        panic!("the graphs left behind were not named");
+    };
+    assert_eq!(
+        failed.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+        vec![P1, P2]
+    );
+}
+
+/// The read model: the tenants whose rows were dropped, three rows each the
+/// first time and none after; fails while `down`.
+#[derive(Default)]
+struct ReadModel {
+    forgotten: Mutex<Vec<Uuid>>,
+    down: bool,
+}
+
+#[async_trait]
+impl crate::domain_model::mirror::TenantReadModel for ReadModel {
+    async fn forget_tenant(
+        &self,
+        tenant: Uuid,
+    ) -> anyhow::Result<crate::domain_model::mirror::ForgottenRows> {
+        if self.down {
+            anyhow::bail!("the read model's database is down");
+        }
+        let mut forgotten = self.forgotten.lock().unwrap();
+        let first = !forgotten.contains(&tenant);
+        forgotten.push(tenant);
+        Ok(crate::domain_model::mirror::ForgottenRows {
+            objects: if first { 2 } else { 0 },
+            edges: u64::from(first),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_projects_read_model_rows_go_with_it_and_a_failure_does_not_stop_it() {
+    let tree = Tree::new(false);
+    let read_model = ReadModel::default();
+    let remover = Remover {
+        am: &*tree,
+        sessions: None,
+        graphs: None,
+        read_model: Some(&read_model),
+    };
+    let removed = remover.workspace(&ctx(), WS, true).await.unwrap();
+    assert_eq!(*read_model.forgotten.lock().unwrap(), vec![P1, P2]);
+    assert_eq!(removed.read_model_rows, 6);
+    // Asked again: nothing left.
+    assert_eq!(
+        remover.project(&ctx(), P1).await.unwrap().read_model_rows,
+        0
+    );
+
+    let tree = Tree::new(false);
+    let down = ReadModel {
+        down: true,
+        ..ReadModel::default()
+    };
+    let remover = Remover {
+        am: &*tree,
+        sessions: None,
+        graphs: None,
+        read_model: Some(&down),
+    };
+    let removed = remover.project(&ctx(), P1).await.unwrap();
+    assert_eq!(removed.read_model_rows, 0);
+    assert!(removed.graphs_settled().is_ok());
+    assert!(!tree.live(P1));
 }
 
 // --- who may: the service, over studio-user's answers ---
@@ -667,6 +935,44 @@ async fn deleting_through_the_service_names_the_kind() {
     admin.delete_workspace(&ctx(), WS, false).await.unwrap_err();
     admin.delete_workspace(&ctx(), WS, true).await.unwrap();
     assert_eq!(tree.deleted(), vec![P2, P1, WS]);
+}
+
+#[tokio::test]
+async fn the_service_deletes_the_project_and_answers_a_graph_it_could_not_offboard() {
+    let tree = Tree::new(false);
+    let graphs = Graphs::new(&tree, true);
+    let read_model = Arc::new(ReadModel::default());
+    let admin = service(
+        tree.clone(),
+        Authority {
+            administers: vec![(ORG, STRUCTURE_PRIVILEGE)],
+            owns: false,
+        },
+        Arc::default(),
+    )
+    .with_project_graphs(graphs.clone())
+    .with_read_model(read_model.clone());
+    let error = admin.delete_project(&ctx(), P1).await.unwrap_err();
+    assert!(matches!(error, RemoveError::Graph { .. }));
+    assert!(!tree.live(P1));
+    assert_eq!(*read_model.forgotten.lock().unwrap(), vec![P1]);
+
+    // The organization's deletion offboards each project it takes with it.
+    *graphs.down.lock().unwrap() = false;
+    admin.delete_project(&ctx(), P1).await.unwrap();
+    let owner = service(
+        tree.clone(),
+        Authority {
+            administers: vec![],
+            owns: true,
+        },
+        Arc::default(),
+    )
+    .with_project_graphs(graphs.clone());
+    let gone = owner.delete(&ctx(), ORG, true).await.unwrap();
+    assert_eq!(gone.projects, 1);
+    assert_eq!(graphs.asked(), vec![P1, P1, P2]);
+    assert!(!tree.live(ORG));
 }
 
 /// Finishing a creation names an organization the caller reaches and is the

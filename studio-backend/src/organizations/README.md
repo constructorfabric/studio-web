@@ -59,7 +59,15 @@ This README is what you need to work in the directory.
   organizations/{id}`. Refused with `NOT_EMPTY` and the counts unless the
   caller asked for the cascade. A project's IDE sessions end first through
   studio-session's `ProjectSessionsClientV1`; repositories and cluster
-  namespaces are never touched. A workspace or a project is deleted by whoever
+  namespaces are never touched. After its tenant goes, graph-storage is asked
+  as Studio to offboard the project's tenant ([`tenant_graph.rs`](tenant_graph.rs),
+  `offboard_tenant`): the tenant is fenced and the gear removes its nodes,
+  edges and types in the background. The domain model's read-model rows kept
+  under the project's tenant are dropped too (`domain_model::mirror::
+  TenantReadModel`). Its record is logged and noted as
+  `project_graph.offboarded` (counts only); if graph-storage cannot be asked,
+  the answer is `503` naming the projects, and deleting each again by its id
+  finishes it. A workspace or a project is deleted by whoever
   holds `people.manage` in its organization (`OrgAuthority::may_administer`).
 
 - The organization's logo ([`logo.rs`](logo.rs)): `GET`, `PUT` and `DELETE
