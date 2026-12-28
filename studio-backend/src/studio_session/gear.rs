@@ -93,58 +93,59 @@ impl Gear for StudioSessionGear {
             ports = format!("{}-{}", cfg.port_range_start, cfg.port_range_end),
             "studio-session: initializing"
         );
-        // Pick the driver by config. A driver that cannot reach its runtime
-        // (no Docker socket, no cluster) must NOT fail the whole backend —
-        // boot with sessions unavailable instead.
-        let mut selected = None;
-        for factory in inventory::iter::<super::driver::DriverRegistration> {
-            if !studio_kit_ports::composition::kit_on(factory.1) {
-                continue;
-            }
-            let storage = Arc::new(crate::kit_storage::Store::new(ctx.client_hub(), factory.1));
-            let configured = async {
-                let config = storage.driver_config().await?;
-                factory.0.configured(storage, config, runtime).await
-            }
-            .await;
-            match configured {
-                Ok(None) => {}
-                Ok(Some(pair)) if selected.is_none() => selected = Some(pair),
-                Ok(Some(_)) | Err(_) => {
-                    warn!("studio-session: ambiguous or unavailable driver configuration");
-                    return Ok(());
-                }
-            }
-        }
-        let driver: Arc<dyn SessionDriver> = if let Some((name, driver)) = selected {
-            cfg.driver = name.into();
-            driver
-        } else {
-            match cfg.driver.as_str() {
-                "kubernetes" | "k8s" => match KubernetesDriver::connect(cfg.clone()).await {
-                    Ok(d) => Arc::new(d),
-                    Err(e) => {
-                        warn!(
-                            "studio-session: Kubernetes unavailable ({e:#}) — sessions disabled for this run"
-                        );
-                        return Ok(());
-                    }
-                },
-                "docker" => match DockerDriver::connect(cfg.clone()) {
-                    Ok(d) => Arc::new(d),
-                    Err(e) => {
-                        warn!(
-                            "studio-session: Docker unavailable ({e:#}) — sessions disabled for this run"
-                        );
-                        return Ok(());
-                    }
-                },
-                other => {
-                    warn!("studio-session: unknown driver '{other}' — sessions disabled");
-                    return Ok(());
-                }
-            }
+        // The cluster driver is always built; a kit's VM driver sits beside
+        // it and the routing layer picks per launch (ADR-0096 amendment). A
+        // driver that cannot reach its runtime (no Docker socket, no cluster)
+        // must NOT fail the whole backend — its launches are refused instead.
+        let cluster: Result<(String, Arc<dyn SessionDriver>), String> = match cfg.driver.as_str() {
+            "kubernetes" | "k8s" => match KubernetesDriver::connect(cfg.clone()).await {
+                Ok(d) => Ok(("kubernetes".into(), Arc::new(d))),
+                Err(e) => Err(format!("Kubernetes is unavailable ({e:#})")),
+            },
+            "docker" => match DockerDriver::connect(cfg.clone()) {
+                Ok(d) => Ok(("docker".into(), Arc::new(d))),
+                Err(e) => Err(format!("Docker is unavailable ({e:#})")),
+            },
+            other => Err(format!("unknown session driver '{other}'")),
         };
+        if let Err(fault) = &cluster {
+            warn!("studio-session: {fault} — Pod sessions disabled for this run");
+        }
+        let mut sources = inventory::iter::<super::driver::DriverRegistration>
+            .into_iter()
+            .filter(|factory| studio_kit_ports::composition::kit_on(factory.1));
+        let source = sources.next().map(|factory| {
+            Box::new(KitVms {
+                factory: factory.0,
+                storage: Arc::new(crate::kit_storage::Store::new(ctx.client_hub(), factory.1)),
+                runtime,
+            }) as Box<dyn super::routing::VmSource>
+        });
+        if sources.next().is_some() {
+            warn!(
+                "studio-session: more than one kit offers a session driver — only the first is used"
+            );
+        }
+        if cluster.is_err() && source.is_none() {
+            return Ok(());
+        }
+        let pod_size = super::driver::SessionSize {
+            id: super::routing::POD_SIZE.into(),
+            vcpus: super::metering::millicores(&cfg.k8s_session_cpu_request)
+                .map_or(1, |m| u16::try_from(m.div_ceil(1000)).unwrap_or(u16::MAX)),
+            memory_gib: super::metering::mebibytes(&cfg.k8s_session_memory_request)
+                .map_or(1, |m| m.div_ceil(1024)),
+            gpus: 0,
+            default: true,
+            held: vec![],
+            runtime: None,
+        };
+        let routing = super::routing::Routing::new(cluster, pod_size, source);
+        cfg.driver = routing.cluster_name();
+        // Read the platform's choice and the VM settings before adoption, so
+        // VM sessions that outlived the last run are found.
+        routing.reload().await;
+        let driver: Arc<dyn SessionDriver> = Arc::new(routing);
         let session_api_bind = cfg.session_api_bind.trim().to_owned();
         let session_api_upstream = cfg.session_api_upstream.trim().to_owned();
         let service = SessionService::new(cfg, driver);
@@ -307,6 +308,29 @@ impl toolkit::contracts::RunnableCapability for StudioSessionGear {
         // Sessions intentionally outlive the backend: adopt_existing()
         // re-attaches them on the next start.
         Ok(())
+    }
+}
+
+/// A kit's VM driver, built from its stored settings when they change.
+struct KitVms {
+    factory: &'static dyn super::driver::DriverFactory,
+    storage: Arc<crate::kit_storage::Store>,
+    runtime: &'static crate::ide_runtime::IdeRuntime,
+}
+
+#[async_trait]
+impl super::routing::VmSource for KitVms {
+    async fn config(&self) -> anyhow::Result<Option<super::driver::DriverConfig>> {
+        self.storage.driver_config().await
+    }
+
+    async fn build(
+        &self,
+        config: super::driver::DriverConfig,
+    ) -> anyhow::Result<Option<(&'static str, Arc<dyn SessionDriver>)>> {
+        self.factory
+            .configured(self.storage.clone(), Some(config), self.runtime)
+            .await
     }
 }
 

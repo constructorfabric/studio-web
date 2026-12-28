@@ -279,9 +279,10 @@ fn to_dto(svc: &SessionService, s: Session, ticket: Option<String>) -> SessionDt
         let sep = if url.contains('?') { '&' } else { '?' };
         url = format!("{url}{sep}{}={ticket}", super::persons::TICKET_PARAM);
     }
+    let driver = svc.driver_name_of(&s);
     SessionDto {
         size: s.size.map(|size| size.id),
-        driver: svc.driver_name().to_owned(),
+        driver,
         stage: None,
         last_seen_epoch_secs: svc.presence().last_seen(s.id),
         id: s.id,
@@ -580,6 +581,14 @@ async fn create_session(
             // The organization's limits (ADR-0085): reached, or unreadable.
             if let Some(problem) = limit_problem(&e) {
                 return problem;
+            }
+            // The runtime this launch was routed to is off or misconfigured
+            // (ADR-0096 amendment): only its launches are refused, and the
+            // reason says what the platform administrator fixes.
+            if let Some(off) = e.downcast_ref::<super::driver::RuntimeUnavailable>() {
+                return CanonicalError::service_unavailable()
+                    .with_detail(format!("{off}"))
+                    .create();
             }
             match e.downcast_ref::<NoCapacity>() {
                 // A full namespace is not an internal error: nothing is broken,

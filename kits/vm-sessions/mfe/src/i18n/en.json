@@ -1,6 +1,6 @@
 {
   "title": "Virtual machines",
-  "description": "Changes take effect when the backend restarts.",
+  "description": "Settings apply at the next session launch; running sessions stay where they started.",
   "provider": "Provider",
   "backend": "Backend IPv4 address",
   "disk": "Workspace disk (GiB)",
@@ -31,5 +31,10 @@
   "egress_help": "Leave empty to keep session egress open. A list, even [], closes it: sessions reach the backend and these entries only, e.g. [{\"cidr\": \"192.0.2.0/24\", \"protocol\": \"tcp\", \"ports\": [443]}]. Name addresses, not host names. On OpenStack the security group must allow no more.",
   "egress_policy": "Egress policy name (optional)",
   "gateway": "Studio address for VMs (gateway URL)",
-  "gateway_help": "The base URL a virtual machine reaches Studio's session API on, e.g. http://192.0.2.10:8091/cf: the backend's session API port (8091) exposed to the VM network on a stable address by an internal load balancer or a NodePort. Every Studio URL a session is given moves onto it. Required where session egress is closed; there it must be an IPv4 address the backend address or the egress allow-list covers."
+  "gateway_help": "The base URL a virtual machine reaches Studio's session API on, e.g. http://192.0.2.10:8091/cf: the backend's session API port (8091) exposed to the VM network on a stable address by an internal load balancer or a NodePort. Every Studio URL a session is given moves onto it. Required where session egress is closed; there it must be an IPv4 address the backend address or the egress allow-list covers.",
+  "runtime": "Where IDE sessions run",
+  "runtime_pods": "Containers (Pods) only",
+  "runtime_vms": "Virtual machines only",
+  "runtime_both": "Both: the person picks a size",
+  "runtime_help": "Containers are the default and stay available whatever is set here. With both, each size says where it runs and the person opening a session picks one; the container size is the default. Invalid virtual machine settings stop only virtual machine launches."
 }

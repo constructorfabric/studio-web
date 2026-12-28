@@ -287,6 +287,7 @@ export function EditorSessionStatus() {
       <h2 className="font-semibold">{t('editor_choose_size')}</h2>
       {choice.sizes.map((size) => (
         <Button key={size.id} onClick={() => choice.select(size.id)}>
+          {size.runtime && <>{t(size.runtime === 'vm' ? 'editor_runtime_vm' : 'editor_runtime_pod')} · </>}
           {size.id} · {size.vcpus} vCPU · {size.memory_gib} GiB · {size.gpus} GPU
         </Button>
       ))}

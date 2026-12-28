@@ -123,6 +123,7 @@ kept.
 | `gateway_url` | the backend's session API (port 8091) as a VM reaches it, on a stable address an internal load balancer or a NodePort gives it: `http://<session-api-address>:8091/cf`. Every Studio URL of the session's environment moves onto it. Required where session egress is closed; there an IPv4 address that is `backend_ip` or in a TCP entry of `egress_allow` ([vm-sessions §13.6](../design/vm-sessions.md#136-how-a-vm-session-reaches-studio)) |
 | `sizes.<id>.flavor` | a flavor per size |
 | `workspace_gib` | each session's workspace volume |
+| `runtime` | where sessions run: `pods` (default: the VM settings are kept but unused), `vms`, or `both` (the person opening a session picks a Pod or a VM size). Set it last, once the VMs verify (§5); it applies at the next launch, no restart. Running sessions stay where they started ([vm-sessions §15.1](../design/vm-sessions.md#151-where-sessions-run-adr-0096-amendment-2026-12-28)) |
 | `egress_allow` | where the edition closes session egress (Glasshouse, #1224): the destinations a session may reach beside the backend, e.g. `[{"cidr": "<dns-resolver>/32", "protocol": "udp", "ports": [53]}, {"cidr": "<git-host>/32", "ports": [443]}, {"cidr": "<model-proxy>/32", "ports": [443]}]`. Leave it out to keep egress open |
 
 Points that catch an installation out:

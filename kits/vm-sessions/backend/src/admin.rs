@@ -46,7 +46,7 @@ inventory::submit! {
             },
             Tool {
                 name: "ide_session_pool_set",
-                description: "Set the standby target for one size. Restart the backend to apply changes.",
+                description: "Set the standby target for one size. Applies at the next session launch or size listing.",
                 input_schema: || object(json!({"size":{"type":"string"},"ready":{"type":"integer","minimum":0,"maximum":65535}}), &["size","ready"]),
                 effect: Effect::Destructive,
                 experimental: true,
@@ -61,8 +61,28 @@ inventory::submit! {
                 })),
             },
             Tool {
+                name: "ide_session_runtime_set",
+                description: "Choose where the platform runs IDE sessions: pods (default), vms, or both (each size names its runtime; the person opening a session picks a size). Running sessions stay where they started. Applies at the next launch, no restart.",
+                input_schema: || object(json!({"runtime":{"type":"string","enum":["pods","vms","both"]}}), &["runtime"]),
+                effect: Effect::Destructive,
+                experimental: true,
+                run: Run::Custom(|api,args|Box::pin(async move {
+                    let runtime=required_text(&args,"runtime")?;
+                    if !matches!(runtime.as_str(),"pods"|"vms"|"both") {
+                        return Err(ToolError::new("runtime must be pods, vms or both"));
+                    }
+                    let mut view=api.get(PATH,&[]).await?;
+                    if !view["settings"].is_object() {
+                        return Err(ToolError::new("Configure the virtual machine settings first (ide_session_settings_set); without them sessions run as Pods"));
+                    }
+                    view["settings"]["runtime"]=json!(runtime);
+                    let saved=api.put(PATH,&[],&json!({"settings":view["settings"]})).await?;
+                    Ok(json!({"runtime": saved["settings"]["runtime"].clone()}))
+                })),
+            },
+            Tool {
                 name: "ide_session_settings",
-                description: "Read platform VM settings and whether an application credential is set.",
+                description: "Read platform VM settings (settings.runtime: where sessions run, pods/vms/both) and whether an application credential is set.",
                 input_schema: || object(json!({}), &[]),
                 effect: Effect::Read,
                 experimental: true,
@@ -70,7 +90,7 @@ inventory::submit! {
             },
             Tool {
                 name: "ide_session_settings_set",
-                description: "Replace the platform VM settings. settings.gateway_url is the base URL a VM reaches Studio's session API on (required where session egress is closed). Omit the credential to retain it for the same project and identity endpoint.",
+                description: "Replace the platform VM settings. settings.runtime is where sessions run: pods (default), vms or both. settings.gateway_url is the base URL a VM reaches Studio's session API on (required where session egress is closed). Omit the credential to retain it for the same project and identity endpoint.",
                 input_schema: || object(json!({
                     "settings": {"type":"object"},
                     "application_credential_id": {"type":"string"},
