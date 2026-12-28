@@ -25,6 +25,14 @@
       "type_id": "gts.cf.core.am.tenant_metadata.v1~cf.studio.theia.boundary_policy.v1~"
     },
     {
+      "gear": "studio-theia",
+      "type_id": "gts.cf.core.am.tenant_metadata.v1~cf.studio.theia.transfer_previews.v1~"
+    },
+    {
+      "gear": "studio-theia",
+      "type_id": "gts.cf.core.am.tenant_metadata.v1~cf.studio.theia.transfers.v1~"
+    },
+    {
       "gear": "account-management",
       "type_id": "gts.cf.core.am.tenant_type.v1~cf.studio.tenant.organization.v1~"
     },

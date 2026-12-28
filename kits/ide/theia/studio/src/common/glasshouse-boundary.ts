@@ -36,6 +36,18 @@ export interface BoundaryPolicy {
     textFiles: string[];
     /** Whether the terminal stays available while the boundary is on. */
     terminal: boolean;
+    /**
+     * The agent's tools it may call, as `*` globs over the tool's name (OpenCode's `read`, `edit`, `shell`),
+     * and Studio's own MCP tools as `mcp:<glob>`, `mcp:@read` (every tool that only reads) or
+     * `mcp:@read:<glob>`. The guard refuses every other one, whatever the agent's own configuration
+     * enables; Studio's MCP server and the relay hold the same list. Absent: no list limits them (#1303).
+     */
+    tools?: string[];
+    /**
+     * The environments the organization's projects may be deployed to (`*` globs over the name). Enforced
+     * by the server at each deploy, not here; carried so the agent can be told (#1303).
+     */
+    deployTargets?: string[];
 }
 
 /** What {@link BOUNDARY_POLICY_ENV} said. */
@@ -130,6 +142,8 @@ export function parseBoundaryPolicy(raw: string | undefined): BoundaryPolicyRead
             protectedPaths: strings(given.protectedPaths),
             textFiles: strings(given.textFiles).map(kind => kind.replace(/^\./, '')).filter(kind => /^[A-Za-z0-9_+-]+$/.test(kind)),
             terminal: given.terminal === true,
+            ...(Array.isArray(given.tools) ? { tools: strings(given.tools) } : {}),
+            ...(Array.isArray(given.deployTargets) ? { deployTargets: strings(given.deployTargets) } : {}),
         },
     };
 }
@@ -195,9 +209,23 @@ export interface BoundaryAgentOptions {
 export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: BoundaryAgentOptions): Record<string, unknown> {
     const deny = (action: string, resource = '*'): Rule => ({ action, resource, effect: 'deny' });
     const rule = (action: string, resource: string, effect: 'allow' | 'deny' = 'deny'): Rule => ({ action, resource, effect });
+    const studioMcp = !!options?.relay && hasStudioMcp(policy.tools);
     return {
         share: 'disabled',
         update: 'disable',
+        ...(studioMcp ? {
+            mcp: {
+                servers: {
+                    [STUDIO_MCP_SERVER]: {
+                        type: 'remote',
+                        url: `${options!.relay}/mcp`,
+                        headers: { Authorization: 'Bearer {env:STUDIO_OPENCODE_RELAY_KEY}' },
+                        oauth: false,
+                        codemode: false,
+                    },
+                },
+            },
+        } : {}),
         ...(options ? {
             plugins: [{
                 package: options.guard,
@@ -207,6 +235,8 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
                     ...(options.relay ? { relay: options.relay } : {}),
                     shellAllow: policy.shellAllow,
                     protectedPaths: policy.protectedPaths,
+                    ...(policy.tools ? { tools: policy.tools } : {}),
+                    ...(policy.deployTargets ? { deployTargets: policy.deployTargets } : {}),
                 },
             }],
         } : {}),
@@ -219,6 +249,8 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
             rule('tool.use', 'external_directory:*'),
             rule('websearch.use', '*'),
             rule('mcp.use', '*'),
+            // Studio's own MCP server, through the relay, where the policy lists any of its tools (#1303).
+            ...(studioMcp ? [rule('mcp.use', STUDIO_MCP_SERVER, 'allow')] : []),
             rule('plugin.use', '*'),
             rule('plugin.use', 'opencode.*', 'allow'),
             ...(options ? [rule('plugin.use', options.guard, 'allow'), rule('plugin.use', 'glasshouse-guard', 'allow')] : []),
@@ -235,4 +267,38 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
             ...policy.protectedPaths.map(resource => deny('edit', resource)),
         ],
     };
+}
+
+/** A {@link BoundaryPolicy.tools} entry's prefix for Studio's own MCP tools: `mcp:<glob>` (#1303). */
+export const STUDIO_MCP_PREFIX = 'mcp:';
+/** The entry for every Studio MCP tool that only reads; `mcp:@read:<glob>` for those of them a glob matches. */
+export const STUDIO_MCP_READ = 'mcp:@read';
+/** The name Studio's MCP server has in the agent's configuration: its tools reach the agent as `studio_<tool>`. */
+export const STUDIO_MCP_SERVER = 'studio';
+
+const globMatches = (pattern: string, text: string): boolean =>
+    new RegExp('^' + pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(text);
+
+/** Whether the policy gives the agent any of Studio's MCP tools. */
+export function hasStudioMcp(tools: readonly string[] | undefined): boolean {
+    return !!tools?.some(entry => entry.startsWith(STUDIO_MCP_PREFIX));
+}
+
+/**
+ * Whether Studio's MCP tool `tool`, which only reads when `reads`, is on `tools` (as
+ * `studio_kit_ports::ide_boundary::mcp_tool_allowed` decides it on the server). No list: no limit.
+ */
+export function studioMcpToolAllowed(tools: readonly string[] | undefined, tool: string, reads: boolean): boolean {
+    if (!tools) {
+        return true;
+    }
+    return tools.some(entry => {
+        if (entry === STUDIO_MCP_READ) {
+            return reads;
+        }
+        if (entry.startsWith(`${STUDIO_MCP_READ}:`)) {
+            return reads && globMatches(entry.slice(STUDIO_MCP_READ.length + 1), tool);
+        }
+        return entry.startsWith(STUDIO_MCP_PREFIX) && !entry.startsWith('mcp:@') && globMatches(entry.slice(STUDIO_MCP_PREFIX.length), tool);
+    });
 }

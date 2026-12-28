@@ -59,6 +59,32 @@ fn run(mut cmd: Command, what: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Bring commit `rev` into the clone at `dir` from `origin`, shallowly, with
+/// the repository's credentials: a revision the build did not check out (a
+/// vendor's import, which build protection indexes, #1306). Nothing when the
+/// clone already holds it.
+pub(crate) fn fetch_commit(
+    dir: &Path,
+    username: &str,
+    token: &str,
+    rev: &str,
+) -> anyhow::Result<()> {
+    let mut has = git(username, token);
+    has.arg("-C")
+        .arg(dir)
+        .args(["cat-file", "-e"])
+        .arg(format!("{rev}^{{commit}}"));
+    if has.output().is_ok_and(|o| o.status.success()) {
+        return Ok(());
+    }
+    let mut fetch = git(username, token);
+    fetch
+        .arg("-C")
+        .arg(dir)
+        .args(["fetch", "-q", "--depth", "1", "origin", rev]);
+    run(fetch, "fetch of an import")
+}
+
 /// A full commit id: 40 (SHA-1) or 64 (SHA-256) hex digits, which `clone
 /// --branch` cannot take.
 fn is_commit_id(git_ref: &str) -> bool {

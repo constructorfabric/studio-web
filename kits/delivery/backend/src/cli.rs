@@ -104,6 +104,8 @@ fn build_prepare(matches: &clap::ArgMatches) -> anyhow::Result<()> {
         a.own_sources.as_deref(),
         &build::SourceOptions::parse(&a.source_refs, a.strictness.as_deref())?,
     )
+    // Under build protection: the vendor's code indexed for `publish` (#1306).
+    .and_then(|()| super::protection_image::index_vendor(&a.work, a.own_sources.as_deref()))
     .inspect_err(build::say_failure)
 }
 

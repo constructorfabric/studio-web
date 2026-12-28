@@ -17,6 +17,7 @@ docker image inspect --format '{{.Id}}' "$SESSION_IMAGE" > "$work/image-id"
 qemu-img create -q -f qcow2 "$work/root.qcow2" "${DISK_SIZE:-16G}"
 virt-resize --quiet --format qcow2 --output-format qcow2 --expand /dev/sda1 "$BASE_DISK" "$work/root.qcow2"
 virt-customize --format qcow2 -a "$work/root.qcow2" \
+  --run upgrade.sh \
   --install docker.io,qemu-guest-agent,nftables,cloud-init,e2fsprogs,python3-cryptography \
   --uninstall openssh-server \
   --mkdir /opt/studio \

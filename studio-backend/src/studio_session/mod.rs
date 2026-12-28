@@ -17,6 +17,7 @@ pub mod gear;
 pub mod k8s;
 pub mod launch_sources;
 pub mod metering;
+pub mod persons;
 pub mod presence;
 pub mod proxy;
 pub mod ready_task;
@@ -24,6 +25,8 @@ pub mod reap_task;
 pub mod rest;
 pub mod sdk;
 pub mod service;
+pub mod session_api;
+pub mod transfers;
 
 // The Construct Browser whole-Studio gate (`STUDIO_REQUIRES_CONSTRUCT`) is
 // `device::gate_api`; every other gear, core or kit, reaches it through the

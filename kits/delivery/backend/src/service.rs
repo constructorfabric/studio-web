@@ -63,6 +63,11 @@ pub use research_envs_service::ResearchMerges;
 #[path = "service_research_builds.rs"]
 mod research_builds_service;
 
+// The environments an organization's deploys may go to, checked at each
+// deploy (#1303).
+#[path = "service_deploy_targets.rs"]
+mod deploy_targets_service;
+
 /// The Constructor Research kit (`docs/design/studio-kits.md` §3.13): what
 /// Studio does in Constructor Research comes with it.
 pub const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
@@ -390,7 +395,12 @@ impl Config {
 // What these changes write to the organization's audit (ADR-0092, #1308):
 // the public entry points, around the bodies above.
 #[path = "audit_trail.rs"]
-mod audit_trail;
+pub(crate) mod audit_trail;
+
+// A build's log masked under build protection, and the protection's
+// refusals in the audit (#1306).
+#[path = "service_protection.rs"]
+pub(crate) mod protection_service;
 
 pub struct EnvironmentService {
     store: Store,
@@ -2887,6 +2897,8 @@ impl EnvironmentService {
         let env = self
             .project_environment(ctx, org, project, req.environment_id)
             .await?;
+        self.ensure_deploy_target(ctx, project, &env, "deploy")
+            .await?;
         if env.kind == EnvironmentKind::Research {
             if req.preview.is_some() {
                 return Err(Refusal::Precondition(
@@ -3686,6 +3698,10 @@ impl EnvironmentService {
                 env.name
             )));
         }
+        if then_deploy && !dry_run {
+            self.ensure_deploy_target(ctx, project, &env, "build_then_deploy")
+                .await?;
+        }
         // How the project builds (ADR-0054 §7): on gears, or the
         // repository's own Dockerfiles and chart.
         let bindings = self
@@ -4179,6 +4195,11 @@ impl EnvironmentService {
         } else {
             (None, git_ref)
         };
+        // Under build protection, the vendor's code the images are checked
+        // for (#1306).
+        let vendor_imports = self
+            .vendor_imports(ctx, project, &repo, &own_sources)
+            .await?;
         let payload = build::BuildPayload {
             ci_run,
             build_id: build_id.clone(),
@@ -4214,6 +4235,7 @@ impl EnvironmentService {
             strictness: Some(env.strictness().as_str().to_owned()),
             build_resources: build::build_resources(),
             own_sources,
+            vendor_imports,
         };
         // Queued on the core's proof of the organization, had before the
         // build is recorded as running.

@@ -8869,6 +8869,18 @@ pub struct SpecScopeQuery {
     pub project_id: String,
 }
 
+/// `GET /spec-rows`: the project, and an optional page of its rows.
+#[derive(Debug, serde::Deserialize)]
+pub struct SpecRowsQuery {
+    /// As [`SpecScopeQuery::project_id`].
+    pub project_id: String,
+    /// `?offset=&limit=`: only that page of `items`, `total` and
+    /// `sources.counts` still over every row. Neither given: every row, as
+    /// before there was a page.
+    #[serde(flatten)]
+    pub page: PageQuery,
+}
+
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct SpecRowDto {
@@ -9070,7 +9082,7 @@ async fn list_spec_rows(
     Extension(ctx): Extension<SecurityContext>,
     Extension(service): Extension<Arc<DocumentsService>>,
     Extension(quality): Extension<Quality>,
-    Query(query): Query<SpecScopeQuery>,
+    Query(query): Query<SpecRowsQuery>,
 ) -> ApiResult<JsonBody<SpecRowListDto>> {
     let project_id = parse_project_id(&query.project_id)?;
     let workspace_id = parent_workspace(&service, &ctx, project_id).await?;
@@ -9084,6 +9096,15 @@ async fn list_spec_rows(
         })
         .collect();
 
+    let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+    // A page when one is asked for: the rows are folded whole either way
+    // (the counts need every one), but a screen showing fifty need not be
+    // sent five thousand.
+    let rows = if query.page.offset.is_some() || query.page.limit.is_some() {
+        page_of(rows, query.page).0
+    } else {
+        rows
+    };
     let items: Vec<SpecRowDto> = rows
         .into_iter()
         .map(|r| SpecRowDto {
@@ -9112,7 +9133,7 @@ async fn list_spec_rows(
         .collect();
 
     Ok(Json(SpecRowListDto {
-        total: u32::try_from(items.len()).unwrap_or(u32::MAX),
+        total,
         items,
         sources: SpecRowsSourcesDto {
             files_known,
@@ -9776,12 +9797,28 @@ pub fn register_routes(
              the project having none.\n\n\
              This fold used to run in the portal, which had to page the whole artifact file \
              graph to do it — the projection cannot narrow by a payload field, so each page is a \
-             slice of the tenant's entire typed node set.",
+             slice of the tenant's entire typed node set.\n\n\
+             `?offset=&limit=` answers one page of `items` (limit 1..=200, default 50 once \
+             either is given); `total` and `sources.counts` still count every row, so another \
+             page exists exactly when `offset + items.length < total`. Without either, every \
+             row, as before.",
         )
         .tag("StudioDocuments")
         .authenticated()
         .require_license_features::<License>([])
         .query_param("project_id", true, "The project whose specs to list")
+        .query_param_typed(
+            "offset",
+            false,
+            "Zero-based index of the first row; with `limit`, one page of `items`",
+            "integer",
+        )
+        .query_param_typed(
+            "limit",
+            false,
+            "Page size, 1..=200, default 50 once either is given; neither: every row",
+            "integer",
+        )
         .handler(list_spec_rows)
         .json_response_with_schema::<SpecRowListDto>(openapi, StatusCode::OK, "The specs")
         .error_400(openapi)

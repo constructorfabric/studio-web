@@ -1,0 +1,49 @@
+# The Project lifecycle kit's gear beside Studio: `kit-project-lifecycle-phase`
+# (ADR-0077, the pilot of phase 1; Amendment 6 for how a deployment chooses it).
+#
+# The same function as the built-in kit's in-process one
+# (`../backend`, `project-lifecycle-kit`): a project's phase, moved only along
+# the lifecycle the kit declares. Here it runs in a process of its own, joins
+# Studio through the directory under its own name, and reaches the kit's state
+# through Studio's kit-runtime routes (`studio_kit_ports::remote`), never
+# through the core. Studio's gateway proxies `/cf/kit-project-lifecycle-phase/v1/…`
+# to it; a deployment that routes the kit to this gear
+# (`STUDIO_KIT_FUNCTION_GEARS`, the chart's `backend.kitGears.functions`)
+# forwards the kit's own Studio routes, and with them its MCP tools, here.
+#
+# A binary, not a library: nothing links it, so its gear registration never
+# reaches Studio's process. A member of the backend's workspace for now, so
+# fmt and clippy hold it to the backend's rules; it moves to the kit's own
+# repository with the kit (ADR-0077 Amendment 2, decision 2), naming the ports
+# by their tag. Not in the workspace's default members: `cargo build` of
+# Studio does not build it. Build it with
+#   cargo build -p project-lifecycle-kit-gear --release
+#
+# `kube` platform-plane auth on its own routes (`oop_http.internal_auth`) needs
+# cf-gears-toolkit's `k8s-auth`, which cannot be turned on in this workspace
+# while Studio pins k8s-openapi `v1_32` (studio-kits §3.23 step 2). Its own
+# repository turns it on; here the gear's routes take the tenant plane only.
+[package]
+name = "project-lifecycle-kit-gear"
+description = "Constructor Studio Project lifecycle kit's gear beside Studio: a project's phase, served out of process"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+workspace = "../../../studio-backend"
+
+[[bin]]
+name = "kit-project-lifecycle-phase"
+path = "src/main.rs"
+doctest = false
+
+[dependencies]
+project-lifecycle-kit = { path = "../backend" }
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports", features = ["remote"] }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }

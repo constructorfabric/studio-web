@@ -79,15 +79,63 @@ pub trait Cloud: Send + Sync {
 /// retried at the next launch.
 const EGRESS_TTL: Duration = Duration::from_secs(60);
 
+/// The session's environment as a guest must read it, the one place its
+/// Studio URLs are moved. The backend writes them as a container in the
+/// cluster reaches Studio: `STUDIO_GATEWAY_URL`, and every value it derived
+/// from that base (the model proxy's `ANTHROPIC_BASE_URL` and
+/// `OPENAI_BASE_URL`, and any other a kit adds under the gateway). A VM on a
+/// cloud network cannot resolve that name, so with the settings'
+/// `gateway_url` every occurrence of the base, in any value, becomes that
+/// URL. Without one, or without a gateway in the environment, nothing moves.
+pub fn guest_env(env: &[String], gateway: Option<&str>) -> Vec<String> {
+    let from = env
+        .iter()
+        .find_map(|line| line.strip_prefix("STUDIO_GATEWAY_URL="))
+        .map(|url| url.trim_end_matches('/'))
+        .filter(|url| !url.is_empty());
+    let (Some(from), Some(to)) = (from, gateway) else {
+        return env.to_vec();
+    };
+    env.iter()
+        .map(|line| match line.split_once('=') {
+            Some((name, value)) => format!("{name}={}", rebase(value, from, to)),
+            None => line.clone(),
+        })
+        .collect()
+}
+
+/// `value` with each `from` that ends where a URL's authority or path segment
+/// may end (`/`, a quote, the end) replaced by `to`; `http://a-backend/cf`
+/// leaves `http://a-backend/cfx` and `http://a-backend/cf.x` alone.
+fn rebase(value: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find(from) {
+        let after = &rest[at + from.len()..];
+        let ends = after.chars().next().is_none_or(|c| {
+            !(c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | ':' | '@' | '%'))
+        });
+        out.push_str(&rest[..at]);
+        out.push_str(if ends { to } else { from });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn user_data(
     spec: &LaunchSpec,
     settings: &Settings,
     serial: &str,
     new: bool,
 ) -> Result<String> {
+    let gateway = settings
+        .gateway_url
+        .as_deref()
+        .map(|url| url.trim_end_matches('/'));
+    let env = guest_env(&spec.env, gateway);
     ensure!(
-        spec.env
-            .iter()
+        env.iter()
             .all(|line| !line.contains(['\r', '\n', '\0']) && line.contains('=')),
         "invalid guest environment"
     );
@@ -97,7 +145,7 @@ pub fn user_data(
         .and_then(|s| settings.sizes.get(&s.id))
         .is_some_and(|s| s.windows_image.is_some())
     {
-        let config = json!({"env":spec.env,"serial":serial,"new":new,"port":spec.runtime.container_port,"backend":settings.backend_ip});
+        let config = json!({"env":env,"serial":serial,"new":new,"port":spec.runtime.container_port,"backend":settings.backend_ip});
         return Ok(include_str!("../../image/windows.ps1")
             .replace("__CONFIG__", &STANDARD.encode(config.to_string())));
     }
@@ -105,15 +153,14 @@ pub fn user_data(
     let mut file = |name: &str, value: String| {
         files.push(json!({"path": format!("/run/studio/{name}"),"permissions":"0600","encoding":"b64","content":STANDARD.encode(format!("{value}\n"))}));
     };
-    if let Some(enrollment) = spec
-        .env
+    if let Some(enrollment) = env
         .first()
         .and_then(|v| v.strip_prefix("STUDIO_POOL_KEY="))
         .filter(|_| spec.labels.contains_key("cf.studio.pool"))
     {
         file("enroll", enrollment.to_owned());
     } else {
-        file("session.env", spec.env.join("\n"));
+        file("session.env", env.join("\n"));
     }
     file("port", spec.runtime.container_port.to_string());
     file("backend-ip", settings.backend_ip.to_string());
@@ -195,58 +242,16 @@ impl DriverFactory for Factory {
     }
 }
 
-#[async_trait]
-impl SessionDriver for Driver {
-    fn sizes(&self, org: Option<Uuid>) -> Vec<SessionSize> {
-        self.settings
-            .sizes
-            .iter()
-            .filter(|(id, _)| self.settings.allowed_size(id, org).is_ok())
-            .map(|(id, s)| SessionSize {
-                id: id.clone(),
-                vcpus: s.vcpus,
-                memory_gib: s.memory_gib,
-                gpus: s.gpus,
-                default: id == &self.settings.default_size,
-                held: vec![],
-            })
-            .collect()
-    }
-    fn per_person(&self) -> bool {
-        true
-    }
-    async fn image_present(&self) -> bool {
-        self.cloud.available().await.unwrap_or(false)
-    }
-    /// The runtime's rules, read at most once a minute: the session security
-    /// group on OpenStack, the namespace's policy on KubeVirt. A read that
-    /// fails is `false`, so the launch is refused rather than let out.
-    async fn egress_closed(&self) -> bool {
-        let mut kept = self.egress.lock().await;
-        if let Some((at, closed)) = *kept
-            && at.elapsed() < EGRESS_TTL
-        {
-            return closed;
-        }
-        match self.cloud.egress_closed().await {
-            Ok(closed) => {
-                *kept = Some((Instant::now(), closed));
-                closed
-            }
-            Err(_) => {
-                *kept = None;
-                false
-            }
-        }
-    }
-    async fn refresh_image(&self) -> Result<()> {
-        Ok(())
-    }
-    async fn launch(&self, spec: &LaunchSpec) -> Result<LaunchedSession> {
+impl Driver {
+    /// A launch, `closed` where the edition guarantees closed session egress:
+    /// there a guest without a way to Studio inside its egress is never
+    /// started ([`Settings::guest_gateway`]), whatever the runtime's rules.
+    async fn launch_with(&self, spec: &LaunchSpec, closed: bool) -> Result<LaunchedSession> {
         ensure!(
             spec.local_binds.is_empty(),
             "local sources cannot be mounted in a virtual machine"
         );
+        self.settings.guest_gateway(closed)?;
         let label = |name: &str| {
             spec.labels
                 .get(name)
@@ -312,6 +317,62 @@ impl SessionDriver for Driver {
                 port: record.port,
             },
         })
+    }
+}
+
+#[async_trait]
+impl SessionDriver for Driver {
+    fn sizes(&self, org: Option<Uuid>) -> Vec<SessionSize> {
+        self.settings
+            .sizes
+            .iter()
+            .filter(|(id, _)| self.settings.allowed_size(id, org).is_ok())
+            .map(|(id, s)| SessionSize {
+                id: id.clone(),
+                vcpus: s.vcpus,
+                memory_gib: s.memory_gib,
+                gpus: s.gpus,
+                default: id == &self.settings.default_size,
+                held: vec![],
+            })
+            .collect()
+    }
+    fn per_person(&self) -> bool {
+        true
+    }
+    async fn image_present(&self) -> bool {
+        self.cloud.available().await.unwrap_or(false)
+    }
+    /// The runtime's rules, read at most once a minute: the session security
+    /// group on OpenStack, the namespace's policy on KubeVirt. A read that
+    /// fails is `false`, so the launch is refused rather than let out.
+    async fn egress_closed(&self) -> bool {
+        let mut kept = self.egress.lock().await;
+        if let Some((at, closed)) = *kept
+            && at.elapsed() < EGRESS_TTL
+        {
+            return closed;
+        }
+        match self.cloud.egress_closed().await {
+            Ok(closed) => {
+                *kept = Some((Instant::now(), closed));
+                closed
+            }
+            Err(_) => {
+                *kept = None;
+                false
+            }
+        }
+    }
+    async fn refresh_image(&self) -> Result<()> {
+        Ok(())
+    }
+    async fn launch(&self, spec: &LaunchSpec) -> Result<LaunchedSession> {
+        self.launch_with(
+            spec,
+            studio_kit_ports::composition::guaranteed(EGRESS_CLOSED_GUARANTEE),
+        )
+        .await
     }
     async fn is_running(&self, handle: &str) -> bool {
         !matches!(self.cloud.state(handle).await, Ok(None))
@@ -497,6 +558,107 @@ mod egress_tests {
         assert_eq!(runtime.reads.load(Ordering::SeqCst), 1);
         *d.egress.lock().await = Some((Instant::now() - EGRESS_TTL, true));
         assert!(!d.egress_closed().await);
+    }
+
+    /// The environment the backend writes in closed mode, as the session
+    /// service and the model proxy kit build it.
+    fn cluster_env() -> Vec<String> {
+        [
+            "STUDIO_WORKSPACE_ID=00000000-0000-0000-0000-000000000003",
+            "STUDIO_SESSION_TOKEN=secret",
+            "STUDIO_GATEWAY_URL=http://studio-backend:8091/cf",
+            "STUDIO_LLM_AUTH=bearer",
+            "ANTHROPIC_BASE_URL=http://studio-backend:8091/cf/studio-llm/v1/workspaces/w/providers/anthropic",
+            "OPENAI_BASE_URL=http://studio-backend:8091/cf/studio-llm/v1/workspaces/w/providers/openai",
+            r#"STUDIO_SOURCES=[{"url":"http://studio-backend:8091/cf/git/a.git"},{"url":"http://studio-backend:8091/cfx"}]"#,
+            "STUDIO_ROOT_URL=https://git.example.com/a.git",
+            "STUDIO_ROOT_BRANCH=main",
+        ]
+        .map(String::from)
+        .to_vec()
+    }
+
+    #[test]
+    fn every_studio_url_moves_onto_the_guest_gateway() {
+        let env = cluster_env();
+        let moved = guest_env(&env, Some("http://192.0.2.10:8091/cf"));
+        assert_eq!(
+            moved,
+            [
+                "STUDIO_WORKSPACE_ID=00000000-0000-0000-0000-000000000003",
+                "STUDIO_SESSION_TOKEN=secret",
+                "STUDIO_GATEWAY_URL=http://192.0.2.10:8091/cf",
+                "STUDIO_LLM_AUTH=bearer",
+                "ANTHROPIC_BASE_URL=http://192.0.2.10:8091/cf/studio-llm/v1/workspaces/w/providers/anthropic",
+                "OPENAI_BASE_URL=http://192.0.2.10:8091/cf/studio-llm/v1/workspaces/w/providers/openai",
+                // Inside a value too; a longer path that only starts alike stays.
+                r#"STUDIO_SOURCES=[{"url":"http://192.0.2.10:8091/cf/git/a.git"},{"url":"http://studio-backend:8091/cfx"}]"#,
+                "STUDIO_ROOT_URL=https://git.example.com/a.git",
+                "STUDIO_ROOT_BRANCH=main",
+            ]
+        );
+        assert!(
+            moved
+                .iter()
+                .all(|line| !line.contains("studio-backend:8091/cf/"))
+        );
+        // No gateway URL, or no gateway in the environment: nothing moves.
+        assert_eq!(guest_env(&env, None), env);
+        let pool = vec!["STUDIO_POOL_KEY=abc".to_owned()];
+        assert_eq!(guest_env(&pool, Some("http://192.0.2.10:8091/cf")), pool);
+        // A trailing slash on the backend's base still matches.
+        let slashed = vec![
+            "STUDIO_GATEWAY_URL=http://studio-backend/cf/".to_owned(),
+            "ANTHROPIC_BASE_URL=http://studio-backend/cf/studio-llm".to_owned(),
+        ];
+        assert_eq!(
+            guest_env(&slashed, Some("https://studio.example.com/cf")),
+            [
+                "STUDIO_GATEWAY_URL=https://studio.example.com/cf/",
+                "ANTHROPIC_BASE_URL=https://studio.example.com/cf/studio-llm",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_config_drive_carries_the_guest_gateway_env() {
+        let mut settings = crate::fake::settings();
+        settings.gateway_url = Some("http://192.0.2.10:8091/cf/".into());
+        let mut spec = crate::fake::launch();
+        spec.env = cluster_env();
+        let data = user_data(&spec, &settings, "workspace", false).unwrap();
+        let doc: Value = serde_json::from_str(data.trim_start_matches("#cloud-config\n")).unwrap();
+        let file = doc["write_files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["path"] == "/run/studio/session.env")
+            .unwrap();
+        let text =
+            String::from_utf8(STANDARD.decode(file["content"].as_str().unwrap()).unwrap()).unwrap();
+        assert!(text.contains("STUDIO_GATEWAY_URL=http://192.0.2.10:8091/cf\n"));
+        assert!(text.contains("OPENAI_BASE_URL=http://192.0.2.10:8091/cf/studio-llm/"));
+        assert!(!text.contains("studio-backend:8091/cf/studio-llm"));
+    }
+
+    #[tokio::test]
+    async fn closed_egress_refuses_a_launch_without_a_guest_gateway() {
+        let (mut d, _) = driver(Ok(true));
+        let spec = crate::fake::launch();
+        let refused = d.launch_with(&spec, true).await.err().unwrap().to_string();
+        assert!(refused.contains("gateway URL"), "{refused}");
+        d.settings.gateway_url = Some("http://192.0.2.10:8091/cf".into());
+        let refused = d.launch_with(&spec, true).await.err().unwrap().to_string();
+        assert!(refused.contains("outside the session egress"), "{refused}");
+        // Inside the egress (the backend's address) the launch goes on, to
+        // the next check: this spec names no launch.
+        d.settings.gateway_url = Some("http://10.0.0.1:8091/cf".into());
+        let next = d.launch_with(&spec, true).await.err().unwrap().to_string();
+        assert!(next.contains("missing session identity"), "{next}");
+        // Without the guarantee a missing gateway URL is no refusal.
+        d.settings.gateway_url = None;
+        let next = d.launch_with(&spec, false).await.err().unwrap().to_string();
+        assert!(next.contains("missing session identity"), "{next}");
     }
 
     #[test]

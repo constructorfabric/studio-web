@@ -1,0 +1,56 @@
+# An example configuration of the gear kit-project-lifecycle-phase
+# (TOOLKIT_CONFIG_PATH). The deployment renders its own (the gear chart of
+# studio-kits §3.23 step 7); the values below are placeholders.
+#
+# The environment beside it:
+#   TOOLKIT_DIRECTORY_ENDPOINT  Studio's directory, the backend Service's grpc
+#                               port (the `kit-gears` host profile)
+#   STUDIO_API_URL              Studio's REST API with the gateway's prefix,
+#                               `http://<studio backend>:8090/cf`
+#   STUDIO_KIT_GEAR_TOKEN_FILE  the gear's projected platform-plane token
+#                               (default /var/run/secrets/studio/platform-plane/token)
+
+oop_http:
+  listen_addr: "0.0.0.0:8080"
+  # What the gateway dials: the gear's Service in the kits' namespace.
+  advertise_uri: "http://kit-project-lifecycle-phase.studio-kits.svc:8080"
+  drain_timeout_secs: 20
+  # `kube` platform-plane auth, as Studio's directory requires (ADR-0077
+  # Amendment 3, decision 10). The inbound TokenReview needs the toolkit's
+  # `k8s-auth`, which the gear's own repository turns on (see Cargo.toml).
+  internal_auth:
+    provider: kube
+    # The token it presents to the directory, re-read as the kubelet rotates it.
+    present:
+      token_path: /var/run/secrets/studio/platform-plane/token
+    # The tokens it accepts on its platform-plane routes (it serves none yet).
+    verify:
+      audiences: ["studio-platform-plane"]
+
+gears:
+  # The tenant plane: every route re-validates the person's token as Studio's
+  # gateway does, with the same issuer and claim mapping.
+  authn-resolver:
+    config:
+      vendor: "constructorfabric"
+  oidc-authn-plugin:
+    config:
+      vendor: "constructorfabric"
+      priority: 100
+      jwt:
+        supported_algorithms: ["RS256", "ES256"]
+        require_audience: false
+        trusted_issuers:
+          - issuer: "https://idp.example.com/realms/studio"
+        claim_mapping:
+          subject_id: "sub"
+          subject_tenant_id: "tenant_id"
+          token_scopes: "scope"
+        first_party_clients:
+          - "studio-portal"
+          - "studio-desktop"
+      http_client:
+        custom_ca_certificate_paths: []
+
+  kit-project-lifecycle-phase:
+    config: {}

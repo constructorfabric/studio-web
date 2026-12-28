@@ -120,6 +120,21 @@ pub fn guest_lines(allow: &[EgressRule]) -> String {
         .join("\n")
 }
 
+/// Whether the list lets a guest open a TCP connection to `addr:port`: the
+/// backend's own address (any port, as the guest's firewall and
+/// [`rule_allowed`] both let it), or an entry's network with that port. What
+/// a guest's way to Studio (the settings' `gateway_url`) must pass where
+/// egress is closed.
+pub fn reaches(addr: Ipv4Addr, port: u16, backend: Ipv4Addr, allow: &[EgressRule]) -> bool {
+    let host = (u32::from(addr), 32);
+    within(host, (u32::from(backend), 32))
+        || allow.iter().any(|entry| {
+            entry.protocol == Protocol::Tcp
+                && entry.ports.contains(&port)
+                && network(&entry.cidr).is_some_and(|outer| within(host, outer))
+        })
+}
+
 /// Whether one egress rule of a security group stays inside the list: an IPv4
 /// network within the backend's address, or within an entry, with that entry's
 /// protocol and only its ports. A rule with no network, a remote group, another
@@ -239,6 +254,20 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_guest_gateway_reaches_the_backend_or_an_entry_with_its_port() {
+        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
+        // The backend's address on any port.
+        assert!(reaches(BACKEND, 8091, BACKEND, &[]));
+        // Inside a TCP entry, on its port only.
+        assert!(reaches(ip("192.0.2.10"), 443, BACKEND, &allow()));
+        assert!(!reaches(ip("192.0.2.10"), 8091, BACKEND, &allow()));
+        // A UDP entry does not carry an HTTP connection.
+        assert!(!reaches(ip("198.51.100.53"), 53, BACKEND, &allow()));
+        // Outside every entry.
+        assert!(!reaches(ip("203.0.113.5"), 443, BACKEND, &allow()));
     }
 
     #[test]

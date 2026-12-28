@@ -96,3 +96,51 @@ fn a_refusal_the_caller_caused_is_told_from_a_failure() {
         "AUDIT_UNAVAILABLE: x".into()
     )));
 }
+
+#[test]
+fn a_run_notes_how_its_build_or_deploy_ended() {
+    use studio_kit_ports::audit::Outcome;
+    use studio_kit_ports::builds::BuildOutcome;
+    let project = Uuid::from_u128(0x77);
+    let running = BuildOutcome::running("b-1", "acme/app", "prod");
+    assert!(build_finished(&ctx(), project, &running).is_none());
+    let failed = BuildOutcome::failed("b-1", "acme/app", "prod", "secret log text", "build");
+    let event = build_finished(&ctx(), project, &failed).unwrap();
+    assert_eq!(
+        declared(GEAR, BUILD_FINISHED).map(|a| a.gate),
+        Some(Gate::Noted)
+    );
+    assert_eq!(misuse(&event, Gate::Noted), None);
+    assert_eq!(event.outcome, Outcome::Failed);
+    assert_eq!(event.detail["status"], "failed");
+    assert_eq!(event.detail["failure_step"], "build");
+    // The failure's text is a log's tail: never in the audit.
+    assert!(!event.detail.to_string().contains("secret log text"));
+
+    let done = deployment_finished(
+        &ctx(),
+        project,
+        Uuid::from_u128(8),
+        Uuid::from_u128(5),
+        "install",
+        true,
+        1,
+    );
+    assert_eq!(
+        declared(GEAR, DEPLOYMENT_FINISHED).map(|a| a.gate),
+        Some(Gate::Noted)
+    );
+    assert_eq!(misuse(&done, Gate::Noted), None);
+    assert_eq!(done.outcome, Outcome::Done);
+    assert_eq!(done.detail["state"], "succeeded");
+    let lost = deployment_finished(
+        &ctx(),
+        project,
+        Uuid::from_u128(8),
+        Uuid::from_u128(5),
+        "install",
+        false,
+        2,
+    );
+    assert_eq!(lost.outcome, Outcome::Failed);
+}

@@ -24,6 +24,7 @@ export const THEIA_CAPABILITIES = [
     'desktop',
     'frame_channel',
     'agent',
+    'transfers',
 ] as const;
 
 export const IDE_PROTOCOL_VERSION = 2;

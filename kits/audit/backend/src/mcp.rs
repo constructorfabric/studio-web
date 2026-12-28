@@ -112,6 +112,32 @@ pub fn tools() -> Vec<Tool> {
             run: Run::Get("/studio-audit/v1/export"),
         },
         Tool {
+            name: "audit_events",
+            description: "Read the organization's audit as a reviewer (`audit.read`), newest \
+                first, narrowed by each filter given: `session` (an IDE session's id: everything \
+                that session and its agent did, the model calls and file reads among them), \
+                `person`, `action` (exactly, e.g. `file.read`), `from` and `to` (RFC 3339). Each \
+                read is itself recorded as `audit.read`, with the filter.",
+            input_schema: || {
+                object(
+                    json!({
+                        "session": { "type": "string", "maxLength": 64 },
+                        "person": { "type": "string" },
+                        "action": { "type": "string" },
+                        "from": { "type": "string", "description": "RFC 3339" },
+                        "to": { "type": "string", "description": "RFC 3339, excluded" },
+                        "offset": { "type": "integer", "minimum": 0 },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+                        "organization_id": { "type": "string", "description": ORG }
+                    }),
+                    &[],
+                )
+            },
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-audit/v1/events"),
+        },
+        Tool {
             name: "audit_alerts",
             description: "The alerts the audit's rules raised in the organization, newest first \
                 (`state`: `open`, the default, `resolved` or `all`), each with the events that \

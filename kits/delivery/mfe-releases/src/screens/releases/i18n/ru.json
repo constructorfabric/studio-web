@@ -627,5 +627,22 @@
   "settings_build_on_choice_hint": "Окружение выбирается на вкладке «Сборка» вместе с частями плана.",
   "settings_build_open": "Открыть «Сборку»",
   "settings_build_read_failed": "Не удалось прочитать конфигурацию сборки проекта.",
-  "settings_build_save_failed": "Не удалось изменить, где собирается проект. {reason}"
+  "settings_build_save_failed": "Не удалось изменить, где собирается проект. {reason}",
+  "build_outputs_title": "Файлы, которые создали сборки",
+  "build_outputs_about": "Файл выходит только через проверяемую выгрузку: запросите его, и проверяющий организации одобрит или отклонит запрос.",
+  "build_output_artifact": "Артефакт CI",
+  "build_output_release": "Файл релиза",
+  "build_output_state_pending": "Ждёт проверки",
+  "build_output_state_approved": "Одобрено",
+  "build_output_state_declined": "Отклонено",
+  "build_output_state_served": "Скачано",
+  "build_output_request": "Запросить скачивание",
+  "build_output_reason": "Зачем он нужен (для проверяющего)",
+  "build_output_send": "Отправить запрос",
+  "build_output_sending": "Отправка…",
+  "build_output_cancel": "Отмена",
+  "build_output_waiting": "Проверяющий организации решит это во «Входящих».",
+  "build_output_download": "Скачать",
+  "build_output_expires": "Одобрено для одного скачивания до {when}.",
+  "build_output_declined_note": "Комментарий проверяющего: {note}"
 }

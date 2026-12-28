@@ -28,6 +28,17 @@ This README is what you need to work in the directory.
   same organization, and studio-user's `settle_approval` makes the requester
   the owner (`source: request`). Without the interface those routes answer
   503 and nothing else changes.
+- Onboarding a company (#1311, `docs/glasshouse/onboarding.md`):
+  `POST /studio-organizations/v1/organization-onboardings`, a platform
+  administrator's, or a vendor organization's ([`vendor.rs`](vendor.rs))
+  holder of `organization.onboard` (then written as Studio, the caller no
+  member), whatever `self_service` says: the tenant, the `roles` access
+  model by default, and the first owner's invitation through studio-user
+  (`AssignmentRecorder::invite_first_owner`). The access grant routes and the
+  access editor's save are audited ([`access_audit.rs`](access_audit.rs)),
+  and a grant taken away or changed ends its holder's own sessions where it
+  applied and cuts them off the shared ones
+  (`AssignmentRecorder::access_narrowed`).
 - Needs [`../user_profile`](../user_profile) for creation and deletion; without
   it those routes answer 503 rather than creating an organization nobody owns.
   The creator's membership and owner grant are one call into it
@@ -48,7 +59,15 @@ This README is what you need to work in the directory.
   organizations/{id}`. Refused with `NOT_EMPTY` and the counts unless the
   caller asked for the cascade. A project's IDE sessions end first through
   studio-session's `ProjectSessionsClientV1`; repositories and cluster
-  namespaces are never touched. A workspace or a project is deleted by whoever
+  namespaces are never touched. After its tenant goes, graph-storage is asked
+  as Studio to offboard the project's tenant ([`tenant_graph.rs`](tenant_graph.rs),
+  `offboard_tenant`): the tenant is fenced and the gear removes its nodes,
+  edges and types in the background. The domain model's read-model rows kept
+  under the project's tenant are dropped too (`domain_model::mirror::
+  TenantReadModel`). Its record is logged and noted as
+  `project_graph.offboarded` (counts only); if graph-storage cannot be asked,
+  the answer is `503` naming the projects, and deleting each again by its id
+  finishes it. A workspace or a project is deleted by whoever
   holds `people.manage` in its organization (`OrgAuthority::may_administer`).
 
 - The organization's logo ([`logo.rs`](logo.rs)): `GET`, `PUT` and `DELETE

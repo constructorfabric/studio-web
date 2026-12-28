@@ -105,6 +105,8 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
+    # The backend's session API listener only (#1330), never its API port:
+    # what the listener lets on to the API is the session allow-list.
     - to:
         - podSelector:
             matchLabels:
@@ -112,7 +114,7 @@ spec:
               app.kubernetes.io/instance: {{ .Release.Name }}
               app.kubernetes.io/name: {{ include "studio-web.name" . }}
       ports:
-        - port: {{ .Values.backend.port }}
+        - port: {{ .Values.backend.sessions.apiPort | default 8091 }}
           protocol: TCP
     {{- if and .Values.backend.installationGit.enabled (ne ($git.enabled | toString) "false") }}
     # The installation Git (ADR-0087), in this namespace: what the session's

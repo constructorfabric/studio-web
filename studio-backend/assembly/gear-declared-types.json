@@ -308,6 +308,11 @@
         "Where it is in the source system"
       ],
       [
+        "subject",
+        "string",
+        "The document it is a verdict on"
+      ],
+      [
         "recorded_at",
         "timestamp",
         "When the check that wrote it ran"

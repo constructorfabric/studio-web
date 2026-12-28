@@ -173,6 +173,16 @@ pub fn put(doc: &mut Value, org: Uuid, grant: &Grant) -> Result<Value, String> {
     Ok(written)
 }
 
+/// The role `key`'s grant holds in `doc`, if there is one.
+pub fn role_of(doc: &Value, key: &GrantKey) -> Option<String> {
+    doc.get("grants")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|g| is(g, key))
+        .and_then(|g| field(g, "roleKey"))
+        .map(str::to_owned)
+}
+
 /// Remove the grant `key` names from `doc`. `Ok(false)` when there was none;
 /// refused for an owner grant.
 pub fn remove(doc: &mut Value, key: &GrantKey) -> Result<bool, String> {

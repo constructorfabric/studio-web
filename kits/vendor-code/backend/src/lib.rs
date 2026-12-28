@@ -133,6 +133,12 @@ impl Gear for VendorCodeGear {
             .register::<dyn studio_kit_ports::session::SessionCodeOrigin>(Arc::new(
                 session_origin::ShareSessionOrigin::new(ctx.client_hub()),
             ));
+        // A company's build is told the vendor's code in its repositories and
+        // the files of it that may ship (#1306, build protection).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::session::VendorCodeImports>(Arc::new(
+                session_origin::ShareSessionOrigin::new(ctx.client_hub()),
+            ));
         Ok(())
     }
 }

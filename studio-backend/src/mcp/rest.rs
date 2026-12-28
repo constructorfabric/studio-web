@@ -16,6 +16,7 @@ use toolkit::api::{OpenApiRegistry, OperationBuilder};
 
 use super::McpState;
 use super::protocol;
+use super::safe_answers::{self, Mode};
 use super::sdk::Api;
 
 /// One JSON-RPC 2.0 answer, as MCP defines it. A batch is answered with a list
@@ -146,9 +147,12 @@ async fn send_message(
     let api = Api::new(state.client.clone(), &state.api_url, Some(auth))
         .acting_for(ctx.subject_id().to_string(), Arc::clone(&state.limits))
         .via(studio_kit_ports::audit::Channel::Mcp);
+    // A session's agent, through the IDE's relay: only its policy's tools (#1303).
+    let session = super::session_agent::SessionAgent::of(&headers, &state.hub, &ctx).await;
     let gate = KitGate {
         state: Arc::clone(&state),
         ctx,
+        session,
     };
     match protocol::handle_body(&body, &state.tools, &api, &gate).await {
         Some(answer) => Json(answer).into_response(),
@@ -165,6 +169,7 @@ async fn send_message(
 struct KitGate {
     state: Arc<McpState>,
     ctx: toolkit_security::SecurityContext,
+    session: Option<super::session_agent::SessionAgent>,
 }
 
 /// The tools an archived project still takes: restoring it.
@@ -177,6 +182,12 @@ impl protocol::Gate for KitGate {
         tool: &str,
         args: &serde_json::Map<String, serde_json::Value>,
     ) -> Option<String> {
+        if let Some(session) = &self.session
+            && let Some(found) = self.state.tools.iter().find(|t| t.name == tool)
+            && let Some(why) = session.refuse(found).await
+        {
+            return Some(why);
+        }
         if let Some(why) = self.archived(tool, args).await {
             return Some(why);
         }
@@ -184,9 +195,60 @@ impl protocol::Gate for KitGate {
             .await
             .map(|refusal| refusal.tool_text())
     }
+
+    /// In glasshouse, what leaves is a safe answer: code, diffs and secrets
+    /// taken out, and a note saying so (`safe_answers.rs`). Under `count` the
+    /// answer leaves as it is and only the log says what would have gone.
+    async fn answer(&self, tool: &str, answer: serde_json::Value) -> serde_json::Value {
+        let Some(mode) = self.safe_answers() else {
+            return answer;
+        };
+        let (cleaned, removed) = safe_answers::clean(&answer);
+        if !removed.any() {
+            return answer;
+        }
+        // Counts only, never the text: the log is read outside Glasshouse too.
+        tracing::info!(
+            tool,
+            who = %self.ctx.subject_id(),
+            code_lines = removed.code_lines,
+            secrets = removed.secrets,
+            trace_lines = removed.trace_lines,
+            enforced = mode == Mode::Enforce,
+            "studio-mcp: safe answers"
+        );
+        if mode == Mode::Count {
+            return answer;
+        }
+        with_note(cleaned, &safe_answers::note(&removed))
+    }
+}
+
+/// The answer and the note the agent reads with it: after a text, or as a
+/// field of its own beside the answer's fields.
+fn with_note(answer: serde_json::Value, note: &str) -> serde_json::Value {
+    match answer {
+        serde_json::Value::String(text) => serde_json::Value::String(format!("{text}\n\n{note}")),
+        serde_json::Value::Object(mut fields) => {
+            fields.insert(
+                "glasshouse_note".to_owned(),
+                serde_json::Value::String(note.to_owned()),
+            );
+            serde_json::Value::Object(fields)
+        }
+        other => serde_json::json!({ "answer": other, "glasshouse_note": note }),
+    }
 }
 
 impl KitGate {
+    /// Safe answers' mode when this deployment runs the glasshouse edition
+    /// and the check is on.
+    fn safe_answers(&self) -> Option<Mode> {
+        (crate::composition::edition() == crate::composition::EDITION_GLASSHOUSE
+            && self.state.safe_answers != Mode::Off)
+            .then_some(self.state.safe_answers)
+    }
+
     async fn archived(
         &self,
         tool: &str,
@@ -303,6 +365,22 @@ fn prefix(api_url: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_note_follows_a_text_and_sits_beside_an_objects_fields() {
+        assert_eq!(
+            with_note(serde_json::json!("It sorts."), "N"),
+            serde_json::json!("It sorts.\n\nN")
+        );
+        assert_eq!(
+            with_note(serde_json::json!({"answer": "x"}), "N"),
+            serde_json::json!({"answer": "x", "glasshouse_note": "N"})
+        );
+        assert_eq!(
+            with_note(serde_json::json!([1]), "N"),
+            serde_json::json!({"answer": [1], "glasshouse_note": "N"})
+        );
+    }
 
     #[test]
     fn the_prefix_is_the_path_of_the_api_url() {

@@ -51,3 +51,13 @@ it('sends the egress allow-list only when one is given, and the KubeVirt policy 
   form.set('egress_allow', '{"cidr":"192.0.2.0/24"}');
   expect(() => updateOf(form)).toThrow();
 });
+
+it('sends the gateway URL only when one is given', () => {
+  const form = new FormData();
+  form.set('sizes', '{"standard":{"vcpus":2}}');
+  form.set('default_size', 'standard');
+  form.set('driver', 'openstack');
+  expect(updateOf(form).settings.gateway_url).toBeUndefined();
+  form.set('gateway_url', ' http://192.0.2.10:8091/cf ');
+  expect(updateOf(form).settings.gateway_url).toBe('http://192.0.2.10:8091/cf');
+});
