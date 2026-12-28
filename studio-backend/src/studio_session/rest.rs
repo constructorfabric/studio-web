@@ -413,7 +413,8 @@ async fn create_session(
         .iter()
         .any(|r| r.from_project && r.token_ref.is_some())
     {
-        svc.person_git_token(&ctx, req.workspace_id).await
+        svc.person_git_token(&ctx, req.workspace_id, req.size.as_deref())
+            .await
     } else {
         None
     };
@@ -474,6 +475,9 @@ async fn create_session(
         if let Some(url) = r.url.clone() {
             clones.push((url, super::launch_sources::launch_clone(&r, token_read)));
         }
+        // The token is the person's own: the launch drops it if the session
+        // turns out shared.
+        let own_token = own.is_some() && token.is_some();
         repos.push(RepoSpec {
             name: r.name,
             kind,
@@ -484,6 +488,7 @@ async fn create_session(
             token,
             // A shared session's window asks its person's own token.
             person_token: in_space && own.is_none(),
+            own_token,
         });
     }
     // Workspace root repository (optional).
@@ -521,6 +526,7 @@ async fn create_session(
                 branch: req.root_branch.clone(),
                 token,
                 person_token: false,
+                own_token: false,
             })
         }
         None => None,

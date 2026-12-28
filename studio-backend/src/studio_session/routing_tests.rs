@@ -2,6 +2,7 @@
 //! amendment).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -13,14 +14,25 @@ use super::*;
 #[derive(Default)]
 struct Recorder {
     sizes: Vec<SessionSize>,
+    /// A size only this organization gets, as a GPU size is.
+    only_for: Option<(Uuid, SessionSize)>,
     launched: Mutex<Vec<String>>,
     destroyed: Mutex<Vec<String>>,
+    /// What `list_adoptable` answers, unless it is made to fail.
+    adoptable: Mutex<Vec<AdoptedSession>>,
+    list_fails: AtomicBool,
 }
 
 #[async_trait]
 impl SessionDriver for Recorder {
-    fn sizes(&self, _: Option<Uuid>) -> Vec<SessionSize> {
-        self.sizes.clone()
+    fn sizes(&self, org: Option<Uuid>) -> Vec<SessionSize> {
+        let mut sizes = self.sizes.clone();
+        if let Some((only, size)) = &self.only_for
+            && org == Some(*only)
+        {
+            sizes.push(size.clone());
+        }
+        sizes
     }
     async fn egress_closed(&self) -> bool {
         true
@@ -52,7 +64,32 @@ impl SessionDriver for Recorder {
         Ok(())
     }
     async fn list_adoptable(&self) -> anyhow::Result<Vec<AdoptedSession>> {
-        Ok(vec![])
+        anyhow::ensure!(
+            !self.list_fails.load(Ordering::SeqCst),
+            "the runtime does not answer"
+        );
+        Ok(self.adoptable.lock().unwrap().clone())
+    }
+}
+
+const GPU_ORG: Uuid = Uuid::from_u128(0x6b0);
+
+fn adoptable(handle: &str) -> AdoptedSession {
+    AdoptedSession {
+        size: None,
+        workspace_id: Uuid::from_u128(1),
+        tenant_id: Uuid::from_u128(2),
+        handle: handle.into(),
+        address: SessionAddress::Loopback { port: 1 },
+        running: true,
+        created_at_epoch_secs: 1,
+        launch_id: None,
+        session_token: String::new(),
+        control_token: String::new(),
+        ide: None,
+        owner: Some("p".into()),
+        limit_org: None,
+        sources: vec![],
     }
 }
 
@@ -105,6 +142,7 @@ impl Stand {
             config: Mutex::new(settings.map(|s| (s, None))),
             vm: Arc::new(Recorder {
                 sizes: vec![size("vm-large", true)],
+                only_for: Some((GPU_ORG, size("vm-gpu", false))),
                 ..Recorder::default()
             }),
         });
@@ -161,7 +199,7 @@ async fn an_unconfigured_kit_runs_sessions_as_pods() {
     let launched = stand.routing.launch(&spec("a", None)).await.unwrap();
     assert_eq!(launched.handle, "a");
     assert_eq!(*stand.cluster.launched.lock().unwrap(), ["a"]);
-    assert!(!stand.routing.per_person_for(None));
+    assert!(!stand.routing.per_person_for(None, None));
 }
 
 #[tokio::test]
@@ -200,7 +238,7 @@ async fn vms_route_launches_to_the_kit_and_record_the_runtime() {
         stand.routing.driver_of(&launched.handle).as_deref(),
         Some("openstack")
     );
-    assert!(stand.routing.per_person_for(None));
+    assert!(stand.routing.per_person_for(None, None));
     // Pods are not on offer while VMs are chosen.
     let pod = stand.routing.cluster_for_launch().err().unwrap();
     assert_eq!(pod.runtime, RUNTIME_POD);
@@ -224,11 +262,11 @@ async fn both_lists_each_runtime_and_the_pick_decides() {
     );
     // No pick, or the Pod entry (which the service turns into no size):
     // a Pod, shared as the cluster decides.
-    assert!(!stand.routing.per_person_for(None));
-    assert!(!stand.routing.per_person_for(Some(POD_SIZE)));
+    assert!(!stand.routing.per_person_for(None, None));
+    assert!(!stand.routing.per_person_for(Some(POD_SIZE), None));
     stand.routing.launch(&spec("p", None)).await.unwrap();
     // A VM size: a VM, one person's.
-    assert!(stand.routing.per_person_for(Some("vm-large")));
+    assert!(stand.routing.per_person_for(Some("vm-large"), None));
     let vm = stand
         .routing
         .launch(&spec("v", Some(sizes[1].clone())))
@@ -312,4 +350,80 @@ fn the_choice_is_read_from_the_document_alone() {
         Choice::Both
     );
     assert_eq!(Choice::of(Some(&json!({"runtime": "mars"}))), Choice::Pods);
+}
+
+#[tokio::test]
+async fn a_size_only_some_organizations_get_is_classified_with_theirs() {
+    let stand = Stand::new(Some(json!({"runtime": "both"})));
+    stand.routing.reload().await;
+    // Their GPU size is a VM, one person's, on its own image.
+    assert!(stand.routing.per_person_for(Some("vm-gpu"), Some(GPU_ORG)));
+    assert!(
+        !stand
+            .routing
+            .uses_cluster_image(Some("vm-gpu"), Some(GPU_ORG))
+    );
+    // Anybody else has no such size.
+    assert!(!stand.routing.per_person_for(Some("vm-gpu"), None));
+    // A Pod launch still needs the cluster's image.
+    assert!(stand.routing.uses_cluster_image(None, Some(GPU_ORG)));
+    assert!(stand.routing.uses_cluster_image(Some(POD_SIZE), None));
+}
+
+#[tokio::test]
+async fn a_vm_size_missing_for_a_fault_names_the_fault() {
+    let stand = Stand::new(Some(json!({"runtime": "both", "broken": true})));
+    stand.routing.reload().await;
+    let refused = stand.routing.size_refusal("vm-large").expect("the fault");
+    assert_eq!(refused.runtime, RUNTIME_VM);
+    assert!(refused.reason.contains("invalid"), "{}", refused.reason);
+    // The Pod entry is never a VM size.
+    assert!(stand.routing.size_refusal(POD_SIZE).is_none());
+    // Healthy settings: a missing size is just unavailable.
+    stand.set(json!({"runtime": "both"})).await;
+    assert!(stand.routing.size_refusal("nope").is_none());
+    // Pods only: no VM size is asked for.
+    stand.set(json!({"runtime": "pods", "broken": true})).await;
+    assert!(stand.routing.size_refusal("vm-large").is_none());
+}
+
+#[tokio::test]
+async fn each_runtime_is_listed_whatever_the_other_answers_and_a_failure_is_an_error() {
+    let stand = Stand::new(Some(json!({"runtime": "both"})));
+    stand.routing.reload().await;
+    stand
+        .stored
+        .vm
+        .adoptable
+        .lock()
+        .unwrap()
+        .push(adoptable("x"));
+    stand
+        .cluster
+        .adoptable
+        .lock()
+        .unwrap()
+        .push(adoptable("pod-y"));
+    let all = stand.routing.list_adoptable().await.unwrap();
+    assert_eq!(all.len(), 2);
+
+    // The cluster does not answer: the VM sessions are still found, and the
+    // listing is not passed off as complete.
+    stand.cluster.list_fails.store(true, Ordering::SeqCst);
+    let error = stand.routing.list_adoptable().await.unwrap_err();
+    let partial = error
+        .downcast_ref::<PartialListing>()
+        .expect("a partial listing");
+    let handles: Vec<&str> = partial.listed.iter().map(|s| s.handle.as_str()).collect();
+    assert_eq!(handles, ["vm:x"]);
+
+    // The VM provider does not answer: an error too, never an old listing.
+    stand.cluster.list_fails.store(false, Ordering::SeqCst);
+    stand.stored.vm.list_fails.store(true, Ordering::SeqCst);
+    let error = stand.routing.list_adoptable().await.unwrap_err();
+    let partial = error
+        .downcast_ref::<PartialListing>()
+        .expect("a partial listing");
+    let handles: Vec<&str> = partial.listed.iter().map(|s| s.handle.as_str()).collect();
+    assert_eq!(handles, ["pod-y"]);
 }

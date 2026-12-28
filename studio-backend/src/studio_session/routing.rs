@@ -104,10 +104,35 @@ struct State {
     fault: Option<String>,
     /// Drivers replaced by newer settings, kept so their pools drain.
     retired: Vec<Arc<dyn SessionDriver>>,
-    /// The last VM listing that succeeded, served when one fails so a
-    /// provider hiccup does not make VM sessions vanish.
-    listed: Vec<AdoptedSession>,
 }
+
+/// One runtime could not be listed and the other could: what was listed,
+/// so a caller that only shows sessions can still find them, while the
+/// listing as a whole is an error to everybody who acts on it (cleanup,
+/// metering, a deletion's sweep).
+pub struct PartialListing {
+    pub listed: Vec<AdoptedSession>,
+    pub error: anyhow::Error,
+}
+
+impl std::fmt::Debug for PartialListing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "PartialListing({} listed, {:#})",
+            self.listed.len(),
+            self.error
+        )
+    }
+}
+
+impl std::fmt::Display for PartialListing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the sessions are listed only in part: {:#}", self.error)
+    }
+}
+
+impl std::error::Error for PartialListing {}
 
 pub struct Routing {
     cluster: Option<(String, Arc<dyn SessionDriver>)>,
@@ -227,14 +252,16 @@ impl Routing {
             .collect()
     }
 
-    /// Whether a launch that asked for `size` (`None`: the default) runs in a VM.
-    fn runs_in_vm(&self, size: Option<&str>) -> bool {
-        match (self.choice(), size) {
+    /// Whether a launch that asked for `size` (`None`: the default), counted
+    /// against `org`, runs in a VM. The catalogue is `org`'s: a size only some
+    /// organizations get (a GPU one) is a VM size for them.
+    fn runs_in_vm(&self, size: Option<&str>, org: Option<Uuid>) -> bool {
+        match (self.choice_for(org), size) {
             (Choice::Pods, _) => false,
             (Choice::Vms, _) => true,
             (Choice::Both, None) => false,
             (Choice::Both, Some(id)) => {
-                id != POD_SIZE && self.vm_sizes(None).iter().any(|s| s.id == id)
+                id != POD_SIZE && self.vm_sizes(org).iter().any(|s| s.id == id)
             }
         }
     }
@@ -300,11 +327,33 @@ impl SessionDriver for Routing {
         self.choice() != Choice::Pods || self.cluster.as_ref().is_some_and(|(_, d)| d.per_person())
     }
 
-    fn per_person_for(&self, size: Option<&str>) -> bool {
-        if self.runs_in_vm(size) {
+    fn per_person_for(&self, size: Option<&str>, org: Option<Uuid>) -> bool {
+        if self.runs_in_vm(size, org) {
             return true;
         }
         self.cluster.as_ref().is_some_and(|(_, d)| d.per_person())
+    }
+
+    fn uses_cluster_image(&self, size: Option<&str>, org: Option<Uuid>) -> bool {
+        !self.runs_in_vm(size, org)
+    }
+
+    fn size_refusal(&self, id: &str) -> Option<RuntimeUnavailable> {
+        let state = self.read();
+        let vm_size = match state.choice {
+            Choice::Pods => false,
+            Choice::Vms => true,
+            // Not the Pod entry, so it can only be a VM size.
+            Choice::Both => id != POD_SIZE,
+        };
+        state
+            .fault
+            .clone()
+            .filter(|_| vm_size)
+            .map(|reason| RuntimeUnavailable {
+                runtime: RUNTIME_VM,
+                reason,
+            })
     }
 
     async fn egress_closed(&self) -> bool {
@@ -356,6 +405,15 @@ impl SessionDriver for Routing {
             return self.cluster_for_launch()?.launch(spec).await;
         }
         let driver = self.vm_for_launch()?;
+        // The service checked closed egress on the VM driver of that moment;
+        // settings reloaded since may have replaced it. Launch only through a
+        // driver whose egress is checked: this one (its answer is cached).
+        if studio_kit_ports::composition::guaranteed(
+            studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
+        ) && !driver.egress_closed().await
+        {
+            return Err(super::service::EgressNotClosed.into());
+        }
         if !driver.image_present().await {
             return Err(RuntimeUnavailable {
                 runtime: RUNTIME_VM,
@@ -407,39 +465,36 @@ impl SessionDriver for Routing {
         }
     }
 
+    /// Each runtime is asked whatever the other answers. One that fails
+    /// makes the listing an error ([`PartialListing`], with what the other
+    /// listed): never a stale or partial listing passed off as complete.
     async fn list_adoptable(&self) -> anyhow::Result<Vec<AdoptedSession>> {
-        let mut sessions = match &self.cluster {
-            Some((_, d)) => d.list_adoptable().await?,
-            None => Vec::new(),
+        let cluster = match &self.cluster {
+            Some((_, d)) => d.list_adoptable().await,
+            None => Ok(Vec::new()),
         };
-        if let Some(vm) = self.vm() {
-            let listed = match vm.list_adoptable().await {
-                Ok(listed) => {
-                    let listed: Vec<AdoptedSession> = listed
-                        .into_iter()
-                        .map(|mut s| {
-                            s.handle = format!("{VM_HANDLE}{}", s.handle);
-                            s
-                        })
-                        .collect();
-                    self.state
-                        .write()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .listed
-                        .clone_from(&listed);
-                    listed
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        "studio-session: cannot list virtual machine sessions ({e:#}) — \
-                         serving the last listing"
-                    );
-                    self.read().listed.clone()
-                }
-            };
-            sessions.extend(listed);
+        let vm = match self.vm() {
+            Some(vm) => vm.list_adoptable().await.map(|listed| {
+                listed
+                    .into_iter()
+                    .map(|mut s| {
+                        s.handle = format!("{VM_HANDLE}{}", s.handle);
+                        s
+                    })
+                    .collect()
+            }),
+            None => Ok(Vec::new()),
+        };
+        match (cluster, vm) {
+            (Ok(mut sessions), Ok(vms)) => {
+                sessions.extend(vms);
+                Ok(sessions)
+            }
+            (Ok(listed), Err(error)) | (Err(error), Ok(listed)) => {
+                Err(PartialListing { listed, error }.into())
+            }
+            (Err(error), Err(_)) => Err(error),
         }
-        Ok(sessions)
     }
 
     async fn launch_stage(&self, handle: &str) -> Option<LaunchStage> {

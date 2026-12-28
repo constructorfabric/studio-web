@@ -308,9 +308,24 @@ pub trait SessionDriver: Send + Sync {
     async fn reload(&self) {}
 
     /// [`Self::per_person`] for a launch that asked for `size` (`None`: the
-    /// default size): a routing driver answers for the runtime the size runs on.
-    fn per_person_for(&self, _size: Option<&str>) -> bool {
+    /// default size), counted against `org` (the sizes a routing driver offers
+    /// depend on it): a routing driver answers for the runtime the size runs on.
+    fn per_person_for(&self, _size: Option<&str>, _org: Option<Uuid>) -> bool {
         self.per_person()
+    }
+
+    /// Whether a launch of `size` for `org` runs on the image
+    /// [`Self::image_present`] checks; `false` for one a routing driver sends
+    /// to a runtime with its own image (a VM boots its cloud image).
+    fn uses_cluster_image(&self, _size: Option<&str>, _org: Option<Uuid>) -> bool {
+        true
+    }
+
+    /// Why a size not in [`Self::sizes`] is missing, when that is a runtime
+    /// that is off rather than an id nobody offers: a routing driver names the
+    /// VM settings' fault.
+    fn size_refusal(&self, _id: &str) -> Option<RuntimeUnavailable> {
+        None
     }
 
     /// [`Self::egress_closed`] for the runtime a launch of `size` runs on.

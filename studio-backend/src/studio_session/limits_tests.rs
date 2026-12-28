@@ -32,6 +32,11 @@ struct Runtime {
     listed: Mutex<Vec<AdoptedSession>>,
     refuse_launch: bool,
     sized: bool,
+    /// Why VM sizes are missing, as a routing driver with broken VM
+    /// settings says it.
+    vm_fault: Option<&'static str>,
+    /// Each launch's environment.
+    env: Mutex<Vec<Vec<String>>>,
 }
 
 #[async_trait]
@@ -50,6 +55,13 @@ impl SessionDriver for Runtime {
             runtime: None,
         }]
     }
+    fn size_refusal(&self, _: &str) -> Option<super::driver::RuntimeUnavailable> {
+        self.vm_fault
+            .map(|reason| super::driver::RuntimeUnavailable {
+                runtime: super::driver::RUNTIME_VM,
+                reason: reason.into(),
+            })
+    }
     async fn image_present(&self) -> bool {
         true
     }
@@ -57,6 +69,7 @@ impl SessionDriver for Runtime {
         Ok(())
     }
     async fn launch(&self, spec: &LaunchSpec) -> anyhow::Result<LaunchedSession> {
+        self.env.lock().unwrap().push(spec.env.clone());
         if self.refuse_launch {
             anyhow::bail!("the runtime refused the launch");
         }
@@ -429,5 +442,57 @@ async fn failed_sized_launch_releases_each_reservation_by_its_original_key() {
         assert_eq!(matching[0].3, matching[1].3);
     }
     assert_eq!(*limit.held.lock().unwrap(), 0);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_vm_size_missing_for_a_fault_is_refused_with_it_and_holds_nothing() {
+    let runtime = Arc::new(Runtime {
+        sized: true,
+        vm_fault: Some("the virtual machine settings are invalid (no flavor)"),
+        ..Runtime::default()
+    });
+    let limit = Limit::of(4);
+    let (service, root) = service(runtime, &limit).await;
+    let error = service
+        .create_sized(&ctx(), WS, None, None, vec![], Some("vm-gpu".into()))
+        .await
+        .unwrap_err();
+    let off = error
+        .downcast_ref::<super::driver::RuntimeUnavailable>()
+        .expect("the runtime's fault");
+    assert!(off.reason.contains("no flavor"), "{}", off.reason);
+    assert!(limit.quantities.lock().unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_shared_session_never_carries_a_persons_own_git_token() {
+    let runtime = Arc::new(Runtime::default());
+    let limit = Limit::of(4);
+    let (service, root) = service(runtime.clone(), &limit).await;
+    let own = super::service::RepoSpec {
+        name: "docs".into(),
+        kind: super::service::RepoKind::Git,
+        url: Some("https://git.example/docs.git".into()),
+        path: None,
+        target: None,
+        branch: None,
+        token: Some("the-persons-own".into()),
+        person_token: false,
+        own_token: true,
+    };
+    let (session, _) = service
+        .create_sized(&ctx(), WS, None, None, vec![own], None)
+        .await
+        .unwrap();
+    assert!(session.owner.is_none(), "a shared session");
+    let env = runtime.env.lock().unwrap().concat();
+    let sources = env
+        .iter()
+        .find(|e| e.starts_with("STUDIO_SOURCES="))
+        .expect("the sources");
+    assert!(!sources.contains("the-persons-own"), "{sources}");
+    assert!(sources.contains("\"person\":true"), "{sources}");
     let _ = std::fs::remove_dir_all(root);
 }
