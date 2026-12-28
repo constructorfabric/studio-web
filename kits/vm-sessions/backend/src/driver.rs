@@ -145,7 +145,7 @@ pub fn user_data(
         .and_then(|s| settings.sizes.get(&s.id))
         .is_some_and(|s| s.windows_image.is_some())
     {
-        let config = json!({"env":env,"serial":serial,"new":new,"port":spec.runtime.container_port,"backend":settings.backend_ip});
+        let config = json!({"env":env,"serial":serial,"new":new,"port":spec.runtime.container_port,"backend":settings.backend()?});
         return Ok(include_str!("../../image/windows.ps1")
             .replace("__CONFIG__", &STANDARD.encode(config.to_string())));
     }
@@ -163,7 +163,7 @@ pub fn user_data(
         file("session.env", env.join("\n"));
     }
     file("port", spec.runtime.container_port.to_string());
-    file("backend-ip", settings.backend_ip.to_string());
+    file("backend-ip", settings.backend()?.to_string());
     if let Some(allow) = &settings.egress_allow {
         file("egress", crate::egress::guest_lines(allow));
     }
@@ -215,7 +215,9 @@ impl DriverFactory for Factory {
             return Ok(None);
         };
         let settings: Settings = serde_json::from_value(raw)?;
-        settings.validate()?;
+        // Every value Studio derives must be resolved before the driver is
+        // built; until then only VM launches are refused, with what is missing.
+        settings.launchable()?;
         let (name, cloud): (_, Box<dyn Cloud>) = match &settings.provider {
             Provider::KubeVirt { .. } => (
                 "kubevirt",

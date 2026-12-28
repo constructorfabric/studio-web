@@ -9,10 +9,17 @@ use uuid::Uuid;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    pub backend_ip: Ipv4Addr,
+    /// The backend's private IPv4 address as a guest sees it: the only
+    /// source the session port admits. Unset, Studio derives it: the
+    /// readiness probe detects it (ADR-0096 amendment 2026-12-29); a launch
+    /// is refused until it is known ([`Settings::launchable`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_ip: Option<Ipv4Addr>,
     pub default_size: String,
     pub sizes: BTreeMap<String, Size>,
+    #[serde(default)]
     pub gpu_organizations: BTreeSet<Uuid>,
+    #[serde(default = "default_workspace_gib")]
     pub workspace_gib: u32,
     pub provider: Provider,
     /// Where a session may open connections, beside the backend (#1224). Unset,
@@ -42,6 +49,12 @@ pub struct Settings {
     /// per-organization narrowing would sit beside `gpu_organizations`.
     #[serde(default)]
     pub runtime: SessionRuntime,
+    /// The last readiness check's answer, written only by the check itself
+    /// ([`crate::readiness`]): an administrator's save keeps the stored one,
+    /// whatever the request carries. `vms` and `both` are chosen only while
+    /// it is green for these settings ([`crate::readiness::guard`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<crate::readiness::Report>,
 }
 
 /// The platform's choice of where IDE sessions run.
@@ -60,26 +73,48 @@ pub enum SessionRuntime {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Size {
+    /// `0` with a flavor: taken from the flavor when the settings are saved
+    /// with a working credential ([`crate::discovery::Discovery::fill_sizes`]).
+    #[serde(default)]
     pub vcpus: u16,
+    #[serde(default)]
     pub memory_gib: u32,
+    #[serde(default)]
     pub gpus: u16,
+    #[serde(default)]
     pub warm: u16,
+    #[serde(default)]
     pub flavor: Option<String>,
+    #[serde(default)]
     pub windows_image: Option<String>,
+    #[serde(default)]
     pub windows_sha512: Option<String>,
+    #[serde(default)]
     pub gpu_resource: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "driver", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Provider {
+    /// Only `auth_url` is the administrator's to give (with the application
+    /// credential); every identifier is optional, and unset means Studio
+    /// manages it (ADR-0096 amendment 2026-12-29): the project is the
+    /// credential's, a single network or volume type is picked by discovery,
+    /// the security group is Studio's own, the image is the guest image of
+    /// this Studio release synced into Glance, its checksum Glance's. A
+    /// launch is refused until each is resolved ([`Settings::launchable`]).
     OpenStack {
         auth_url: String,
-        project: Uuid,
-        network: Uuid,
-        security_group: Uuid,
-        image: Uuid,
-        sha512: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        network: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        security_group: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        image: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sha512: Option<String>,
         /// The root volume Nova creates from the image for each server, in GiB:
         /// a flavor may have no local disk, so a server always boots from a
         /// volume, deleted with the server.
@@ -108,6 +143,52 @@ pub const DEFAULT_BOOT_GIB: u32 = 40;
 
 fn default_boot_gib() -> u32 {
     DEFAULT_BOOT_GIB
+}
+
+/// The workspace volume's size when the settings name none.
+pub const DEFAULT_WORKSPACE_GIB: u32 = 20;
+
+fn default_workspace_gib() -> u32 {
+    DEFAULT_WORKSPACE_GIB
+}
+
+/// The resolved identifiers a cloud launch needs, once every derived one is
+/// known ([`Provider::cloud`]).
+pub struct CloudIds<'a> {
+    pub network: Uuid,
+    pub security_group: Uuid,
+    pub image: Uuid,
+    pub sha512: &'a str,
+}
+
+impl Provider {
+    /// The cloud launch's identifiers, or what is still missing.
+    pub fn cloud(&self) -> Result<CloudIds<'_>> {
+        let Provider::OpenStack {
+            network,
+            security_group,
+            image,
+            sha512,
+            ..
+        } = self
+        else {
+            anyhow::bail!("expected cloud settings")
+        };
+        let missing = |what: &str| {
+            anyhow!(
+                "VM sessions are not ready: the {what} is not known yet; run the readiness check \
+                 on the Virtual machines screen (vm_check)"
+            )
+        };
+        Ok(CloudIds {
+            network: network.ok_or_else(|| missing("network"))?,
+            security_group: security_group.ok_or_else(|| missing("session security group"))?,
+            image: image.ok_or_else(|| missing("guest image"))?,
+            sha512: sha512
+                .as_deref()
+                .ok_or_else(|| missing("guest image checksum"))?,
+        })
+    }
 }
 
 fn dns(s: &str) -> bool {
@@ -175,13 +256,9 @@ impl Settings {
                     )
                 })?;
             let port = parsed.port_or_known_default().unwrap_or(80);
+            let allow = self.egress_allow.as_deref().unwrap_or_default();
             ensure!(
-                crate::egress::reaches(
-                    host,
-                    port,
-                    self.backend_ip,
-                    self.egress_allow.as_deref().unwrap_or_default()
-                ),
+                crate::egress::reaches(host, port, self.backend_ip, allow),
                 "the gateway URL {host}:{port} is outside the session egress: use the backend \
                  address or add a TCP entry for it to the egress allow-list"
             );
@@ -189,9 +266,53 @@ impl Settings {
         Ok(Some(url.trim_end_matches('/').to_owned()))
     }
 
+    /// What a readiness report was made for: the settings without what does
+    /// not change whether VMs can run (where sessions run, the report
+    /// itself, GPU grants, standby targets). A report whose fingerprint
+    /// differs is outdated ([`crate::readiness::guard`]).
+    pub fn fingerprint(&self) -> String {
+        let mut checked = self.clone();
+        checked.runtime = SessionRuntime::Pods;
+        checked.readiness = None;
+        checked.gpu_organizations.clear();
+        for size in checked.sizes.values_mut() {
+            size.warm = 0;
+        }
+        let bytes = serde_json::to_vec(&checked).unwrap_or_default();
+        ring::digest::digest(&ring::digest::SHA256, &bytes)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// The backend's address, once known ([`Settings::backend_ip`]).
+    pub fn backend(&self) -> Result<Ipv4Addr> {
+        self.backend_ip.ok_or_else(|| {
+            anyhow!(
+                "VM sessions are not ready: the backend address is not known yet; run the \
+                 readiness check on the Virtual machines screen (vm_check)"
+            )
+        })
+    }
+
+    /// Whether a launch has everything it needs: [`Settings::validate`], and
+    /// every value Studio derives resolved. The driver is built only then; a
+    /// broken or unfinished VM configuration refuses only VM launches.
+    pub fn launchable(&self) -> Result<()> {
+        self.validate()?;
+        self.backend()?;
+        if let Provider::OpenStack { .. } = self.provider {
+            self.provider.cloud()?;
+        }
+        Ok(())
+    }
+
+    /// The shape of what is set: saving takes settings Studio has not
+    /// finished deriving ([`Settings::launchable`] is the launch's check).
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            self.backend_ip.is_private(),
+            self.backend_ip.is_none_or(|ip| ip.is_private()),
             "a private backend IPv4 address is required"
         );
         ensure!(self.workspace_gib > 0, "workspace size must be positive");
@@ -211,8 +332,10 @@ impl Settings {
                 volume_type,
             } => {
                 let url = reqwest::Url::parse(auth_url)?;
+                // The kit's tests sign in to a fake cloud on the loopback.
+                let test_loopback = cfg!(test) && url.host_str() == Some("127.0.0.1");
                 ensure!(
-                    url.scheme() == "https"
+                    (url.scheme() == "https" || test_loopback)
                         && url.username().is_empty()
                         && url.password().is_none()
                         && url.query().is_none()
@@ -223,10 +346,13 @@ impl Settings {
                 ensure!(
                     [project, network, security_group, image]
                         .iter()
-                        .all(|id| !id.is_nil()),
-                    "missing cloud identifier"
+                        .all(|id| id.is_none_or(|id| !id.is_nil())),
+                    "invalid cloud identifier"
                 );
-                ensure!(digest(sha512, 128), "Glance requires a SHA-512 checksum");
+                ensure!(
+                    sha512.as_deref().is_none_or(|hash| digest(hash, 128)),
+                    "Glance requires a SHA-512 checksum"
+                );
                 ensure!(
                     (10..=2048).contains(boot_gib),
                     "root volume size must be 10 to 2048 GiB"
@@ -277,7 +403,8 @@ impl Settings {
         for (id, size) in &self.sizes {
             ensure!(
                 dns(id) && size.vcpus > 0 && size.memory_gib > 0,
-                "invalid size or resource quantity"
+                "invalid size or resource quantity: size {id} needs vCPUs and memory, or a flavor \
+                 Studio can read them from"
             );
             if let Some(image) = &size.windows_image {
                 ensure!(size.warm == 0, "Windows uses cold starts");
@@ -537,4 +664,55 @@ fn closed_egress_requires_a_guest_gateway_the_egress_reaches() {
     // https without a port is checked on 443.
     settings.gateway_url = Some("https://192.0.2.10/cf".into());
     assert!(settings.guest_gateway(true).is_err());
+}
+
+#[test]
+fn settings_stored_before_setup_from_studio_still_load_and_launch() {
+    // Every field as the screen used to require it.
+    let old = serde_json::json!({
+        "backend_ip": "10.0.0.1", "default_size": "standard", "workspace_gib": 20,
+        "gpu_organizations": [],
+        "sizes": {"standard": {"vcpus": 4, "memory_gib": 8, "gpus": 0, "warm": 1, "flavor": "m1",
+            "windows_image": null, "windows_sha512": null, "gpu_resource": null}},
+        "provider": {"driver": "openstack", "auth_url": "https://keystone.example.com/v3",
+            "project": Uuid::from_u128(1), "network": Uuid::from_u128(2),
+            "security_group": Uuid::from_u128(3), "image": Uuid::from_u128(4),
+            "sha512": "a".repeat(128), "boot_gib": 40},
+        "gateway_url": "http://192.0.2.10:8091/cf", "runtime": "vms"
+    });
+    let settings: Settings = serde_json::from_value(old).unwrap();
+    settings.launchable().unwrap();
+    assert_eq!(settings.runtime, SessionRuntime::Vms);
+    assert!(settings.readiness.is_none());
+    // A KubeVirt document too.
+    crate::fake::settings().launchable().unwrap();
+}
+
+#[test]
+fn unset_derived_values_save_but_do_not_launch() {
+    let settings: Settings = serde_json::from_value(serde_json::json!({
+        "default_size": "standard",
+        "sizes": {"standard": {"vcpus": 4, "memory_gib": 8, "flavor": "m1"}},
+        "provider": {"driver": "openstack", "auth_url": "https://keystone.example.com/v3"}
+    }))
+    .unwrap();
+    settings.validate().unwrap();
+    assert_eq!(settings.workspace_gib, DEFAULT_WORKSPACE_GIB);
+    let missing = settings.launchable().unwrap_err().to_string();
+    assert!(missing.contains("backend address"), "{missing}");
+    let mut with_backend = settings.clone();
+    with_backend.backend_ip = Some(Ipv4Addr::new(10, 0, 0, 1));
+    let missing = with_backend.launchable().unwrap_err().to_string();
+    assert!(
+        missing.contains("network") && missing.contains("vm_check"),
+        "{missing}"
+    );
+    // Nothing unset is written back.
+    let written = serde_json::to_value(&settings).unwrap();
+    assert!(written.get("backend_ip").is_none());
+    assert!(written["provider"].get("image").is_none());
+    // A size without numbers waits for its flavor; without either it is invalid.
+    let mut bare = settings.clone();
+    bare.sizes.get_mut("standard").unwrap().vcpus = 0;
+    assert!(bare.validate().is_err());
 }

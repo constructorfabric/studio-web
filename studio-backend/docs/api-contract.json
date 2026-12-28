@@ -4180,6 +4180,39 @@
     },
     {
       "method": "GET",
+      "path": "/studio-kits/v1/session-settings/discovery",
+      "operation_id": "studio_kits.get_session_cloud",
+      "tag": "StudioKits",
+      "summary": "What the connected cloud project offers",
+      "authenticated": true,
+      "responses": [
+        "VmCloudDiscovery"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/session-settings/readiness",
+      "operation_id": "studio_kits.get_session_readiness",
+      "tag": "StudioKits",
+      "summary": "The last virtual machine readiness check",
+      "authenticated": true,
+      "responses": [
+        "VmReadinessView"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-llm/v1/client-config",
       "operation_id": "studio_llm.client_config",
       "tag": "StudioLlm",
@@ -9014,6 +9047,41 @@
         "KitInstallationDto"
       ],
       "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/session-settings/connect",
+      "operation_id": "studio_kits.upsert_session_cloud",
+      "tag": "StudioKits",
+      "summary": "Connect virtual machine sessions to a cloud",
+      "authenticated": true,
+      "request": "VmConnectRequest",
+      "responses": [
+        "VmConnectView"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/session-settings/readiness",
+      "operation_id": "studio_kits.run_session_readiness",
+      "tag": "StudioKits",
+      "summary": "Run the virtual machine readiness check",
+      "authenticated": true,
+      "responses": [
+        "VmReadinessView"
+      ],
+      "errors": [
+        "400",
         "401",
         "403",
         "500"
