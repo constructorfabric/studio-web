@@ -21,6 +21,9 @@ const SHELL_META = /[;&|`$<>\n\r\\]/;
 const GIT_FOLDER = /(^|\/)\.git(\/|$)|(^|\/)\.cf-studio\/retired-root\.git(\/|$)/;
 
 const glob = (pattern) => new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+// The files OpenCode's own rules refuse to read as secret ("*.env", "*.env.*" in boundaryOpenCodeConfig,
+// kits/ide/theia/studio/src/common/glasshouse-boundary.ts): the guard closes the same ones, so a search shows none.
+const SECRET_FILES = ["*.env", "*.env.*"].map(glob);
 
 /** The real location of a path that may not exist yet: resolve its nearest existing parent. */
 function realTarget(path) {
@@ -76,7 +79,7 @@ export default {
         return { rule: "outside_workspace", text: `${path} is outside the workspace. The agent works only inside ${basename(workspace)}.` };
       }
       const name = inside.split(sep).join("/");
-      if (/(^|\/)\.env(\.|$)/.test(name) && !name.endsWith(".env.example")) {
+      if (SECRET_FILES.some((pattern) => pattern.test(name))) {
         return { rule: "secret_file", text: `${name} may hold secrets and is closed to the agent.` };
       }
       if (GIT_FOLDER.test(name)) {
@@ -91,11 +94,13 @@ export default {
     /**
      * Takes the matches in files closed to the agent (secret files, git folders, outside the workspace) out of a
      * search result, so a search cannot show what reading the file would refuse. The result lists each file as a
-     * line ending in ":" with its matches indented under it; the count follows and the agent is told. Returns the
-     * rules of the files it took out.
+     * line ending in ":" with its matches indented under it; the count follows and the agent is told. A file whose
+     * path cannot be checked (gone in the meantime) is taken out too. Returns the rules of the files it took out, and
+     * how many files it took out (`files`).
      */
     const hideClosedMatches = (result) => {
       const rules = new Set();
+      rules.files = 0;
       let removed = 0;
       const filter = (text) => {
         const kept = [];
@@ -103,9 +108,14 @@ export default {
         for (const line of text.split("\n")) {
           if (/^\S.*:$/.test(line)) {
             let problem;
-            try { problem = pathProblem(line.slice(0, -1), false); } catch { problem = undefined; }
+            // A path the guard cannot check is closed, as reading it would be refused: no rule to report for it.
+            try { problem = pathProblem(line.slice(0, -1), false); } catch { problem = { rule: undefined }; }
             hiding = Boolean(problem);
-            if (hiding) { rules.add(problem.rule); continue; }
+            if (hiding) {
+              rules.files++;
+              if (problem.rule) rules.add(problem.rule);
+              continue;
+            }
           } else if (hiding && (line === "" || /^\s/.test(line))) {
             if (/^\s+Line \d+:/.test(line)) removed++;
             continue;
@@ -122,7 +132,7 @@ export default {
         }
       };
       each(filter);
-      if (rules.size === 0) return rules;
+      if (rules.files === 0) return rules;
       each((text) => text.replace(/^Found (\d+) match(es)?/, (_, count) => {
         const left = Math.max(0, Number(count) - removed);
         return `Found ${left} match${left === 1 ? "" : "es"}`;
@@ -198,10 +208,11 @@ export default {
       // A search shows no more than reading would: matches in closed files are left out, and the agent is told.
       if (event.tool === "grep" && event.status !== "error" && event.result && typeof event.result === "object") {
         const rules = hideClosedMatches(event.result);
-        if (rules.size > 0) {
-          const [rule] = rules;
-          audit({ kind: "denied", action: "grep", resources: [String(input.pattern ?? "")], reason: "matches in closed files left out" });
-          report(rule, "grep", "path");
+        if (rules.files > 0) {
+          audit({ kind: "denied", action: "grep", resources: [String(input.pattern ?? "")], reason: "matches in closed files left out",
+            rules: [...rules] });
+          // One report for each kind of closed file the search held.
+          for (const rule of rules) report(rule, "grep", "path");
         }
       }
     });

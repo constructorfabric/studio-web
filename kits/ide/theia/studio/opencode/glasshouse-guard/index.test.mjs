@@ -2,7 +2,7 @@
 // protected paths of the policy are closed to the agent's edits, and an
 // ordinary source file is not.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -110,6 +110,16 @@ test('the refusal stands when the relay is unreachable or absent', async () => {
     }
 });
 
+test("the guard closes the secret files OpenCode's own read rules name (*.env, *.env.*), and no others", async () => {
+    const evaluate = await evaluateWith([]);
+    for (const path of ['.env', '.env.local', '.env.example', 'prod.env', 'config/staging.env', 'web/.env.production']) {
+        assert.deepEqual([path, evaluate('read', path)], [path, 'deny']);
+    }
+    for (const path of ['.envrc', 'src/environment.ts', 'docs/env.md', 'env/config.json']) {
+        assert.deepEqual([path, evaluate('read', path)], [path, 'allow']);
+    }
+});
+
 test('every git folder is closed to the agent: nested repositories and the root Studio retired too, not .gitignore', async () => {
     const evaluate = await evaluateWith([]);
     for (const path of ['.git/config', 'web/.git/config', 'web/.git', 'group/billing/.git/hooks/pre-commit',
@@ -131,23 +141,24 @@ test('a search leaves out the matches in secret files and git folders, says so, 
     try {
         const hooks = await hooksWith({ relay: 'http://127.0.0.1:9' });
         // As OpenCode's search returns it: each file on a line ending in ":", its matches indented under it.
-        const text = `Found 6 matches\n${workspace}/.env:\n  Line 1: DB_PASSWORD=fake-1\n\n${workspace}/src/db.ts:\n  Line 1: const PASSWORD = "x";\n\n` +
+        // Secret files as OpenCode's own read rules name them (*.env, *.env.*): .env.example and prod.env included.
+        const text = `Found 8 matches\n${workspace}/.env:\n  Line 1: DB_PASSWORD=fake-1\n\n${workspace}/src/db.ts:\n  Line 1: const PASSWORD = "x";\n\n` +
             `${workspace}/web/.git/config:\n  Line 3: password = fake-2\n\n${workspace}/.cf-studio/retired-root.git/hooks/pre-push.sample:\n` +
-            `  Line 9: # password fake-3\n\n${workspace}/.env.example:\n  Line 1: DB_PASSWORD=\n\n.env:\n  Line 1: DB_PASSWORD=fake-1\n`;
+            `  Line 9: # password fake-3\n\n${workspace}/.env.example:\n  Line 1: DB_PASSWORD=fake-4\n\n.env:\n  Line 1: DB_PASSWORD=fake-1\n\n` +
+            `${workspace}/prod.env:\n  Line 2: DB_PASSWORD=fake-5\n\nconfig/staging.env:\n  Line 1: DB_PASSWORD=fake-6\n`;
         const event = { tool: 'grep', input: { pattern: 'PASSWORD' }, status: 'completed',
-            result: { content: [{ type: 'text', text }], metadata: { matches: 6, truncated: false } } };
+            result: { content: [{ type: 'text', text }], metadata: { matches: 8, truncated: false } } };
         hooks['tool.execute.after'](event);
         const shown = event.result.content.map(part => part.text).join('\n');
-        assert.doesNotMatch(shown, /fake-1|fake-2|fake-3|\.git\/config|retired-root|\/\.env:/);
-        assert.match(shown, /^Found 2 matches/);
+        assert.doesNotMatch(shown, /fake-\d|\.git\/config|retired-root|\.env/);
+        assert.match(shown, /^Found 1 match\n/);
         assert.match(shown, /src\/db\.ts:\n {2}Line 1: const PASSWORD/);
-        assert.match(shown, /\.env\.example:\n {2}Line 1: DB_PASSWORD=/);
         assert.match(shown, /Glasshouse boundary: matches in files closed to the agent/);
-        assert.equal(event.result.metadata.matches, 2);
-        assert.equal(sent.length, 1);
-        assert.equal(sent[0].tool, 'grep');
-        assert.equal(sent[0].target, 'path');
-        assert.ok(['secret_file', 'git_folder'].includes(sent[0].rule));
+        assert.equal(event.result.metadata.matches, 1);
+        // One report for each kind of closed file: secret files and git folders, each with codes only.
+        assert.deepEqual(sent.map(report => report.rule).sort(), ['git_folder', 'secret_file']);
+        for (const report of sent) assert.deepEqual(Object.keys(report).sort(), ['rule', 'target', 'tool']);
+        assert.ok(sent.every(report => report.tool === 'grep' && report.target === 'path'));
         assert.ok(!JSON.stringify(sent).includes('PASSWORD') && !JSON.stringify(sent).includes('.env'));
 
         // A search with nothing closed in it is left as it was, and nothing is reported.
@@ -155,9 +166,29 @@ test('a search leaves out the matches in secret files and git folders, says so, 
         const plain = { tool: 'grep', input: { pattern: 'const' }, status: 'completed', result: { output } };
         hooks['tool.execute.after'](plain);
         assert.equal(plain.result.output, output);
-        assert.equal(sent.length, 1);
+        assert.equal(sent.length, 2, 'no further report');
     } finally {
         globalThis.fetch = realFetch;
         if (key === undefined) delete process.env.STUDIO_OPENCODE_RELAY_KEY; else process.env.STUDIO_OPENCODE_RELAY_KEY = key;
+    }
+});
+
+test('a search leaves out the matches in a file whose path the guard cannot check, as reading it would be refused', async () => {
+    const hooks = await hooksWith({});
+    // A file deleted while still open: its /proc/self/fd path exists, but cannot be resolved.
+    const gone = join(workspace, 'gone.txt');
+    writeFileSync(gone, 'x');
+    const fd = openSync(gone, 'r');
+    rmSync(gone);
+    try {
+        const output = `Found 2 matches\n/proc/self/fd/${fd}:\n  Line 1: DB_PASSWORD=fake-7\n\n${workspace}/src/db.ts:\n  Line 1: const PASSWORD = "x";\n`;
+        const event = { tool: 'grep', input: { pattern: 'PASSWORD' }, status: 'completed', result: { output, metadata: { matches: 2 } } };
+        hooks['tool.execute.after'](event);
+        assert.doesNotMatch(event.result.output, /fake-7|\/proc\/self/);
+        assert.match(event.result.output, /^Found 1 match\n/);
+        assert.match(event.result.output, /src\/db\.ts:\n {2}Line 1: const PASSWORD/);
+        assert.equal(event.result.metadata.matches, 1);
+    } finally {
+        closeSync(fd);
     }
 });
