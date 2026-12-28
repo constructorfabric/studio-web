@@ -47,6 +47,7 @@ impl SessionDriver for Runtime {
             gpus: 2,
             default: true,
             held: vec![],
+            runtime: None,
         }]
     }
     async fn image_present(&self) -> bool {

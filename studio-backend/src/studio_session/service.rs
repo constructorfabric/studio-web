@@ -1379,8 +1379,12 @@ impl SessionService {
             .await
     }
 
-    pub fn driver_name(&self) -> &str {
-        &self.cfg.driver
+    /// The driver `session` runs on: with VMs beside Pods (ADR-0096
+    /// amendment) the one its recorded runtime names.
+    pub fn driver_name_of(&self, session: &Session) -> String {
+        self.driver
+            .driver_of(&session.handle)
+            .unwrap_or_else(|| self.cfg.driver.clone())
     }
 
     pub async fn sizes(
@@ -1388,6 +1392,8 @@ impl SessionService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
     ) -> Vec<super::driver::SessionSize> {
+        // The platform's runtime choice applies without a restart.
+        self.driver.reload().await;
         self.driver.sizes(self.limits_org(ctx, workspace_id).await)
     }
 
@@ -1426,7 +1432,10 @@ impl SessionService {
         // the session is keyed by (workspace, person) instead of the
         // workspace alone.
         let runtime = crate::ide_runtime::resolve(self.cfg.ide.as_deref())?;
-        let owner = (self.driver.per_person()
+        // Where this launch runs is decided by the platform's current choice
+        // (ADR-0096 amendment), re-read now rather than at boot.
+        self.driver.reload().await;
+        let owner = (self.driver.per_person_for(requested_size.as_deref())
             || !runtime.can(crate::ide_runtime::Capability::SharedSession))
         .then(|| ctx.subject_id().to_string());
         // Until this create has reused or launched: a second one for the same
@@ -1728,6 +1737,14 @@ impl SessionService {
             ),
             None => sizes.into_iter().find(|s| s.default),
         };
+        // The Pod runtime's entry of a `both` catalogue stands for the
+        // cluster's own quantities (ADR-0085), as an unsized launch has them.
+        if size.as_ref().is_some_and(|s| {
+            s.id == super::routing::POD_SIZE
+                && s.runtime.as_deref() == Some(super::driver::RUNTIME_POD)
+        }) {
+            size = None;
+        }
         // One running session of the organization's limit (ADR-0085), held
         // from here to the launch's outcome. Refused: 429; unanswerable: 503.
         let leases = self
@@ -1782,7 +1799,8 @@ impl SessionService {
         // there (#1330), so a launch without one is refused too.
         if studio_kit_ports::composition::guaranteed(
             studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
-        ) && (self.cfg.session_api_bind.trim().is_empty() || !self.driver.egress_closed().await)
+        ) && (self.cfg.session_api_bind.trim().is_empty()
+            || !self.driver.egress_closed_for(size.as_ref()).await)
         {
             return Err(EgressNotClosed.into());
         }
@@ -2204,7 +2222,11 @@ impl SessionService {
         // tell us — a Pod is `Running` well before Theia binds — so it is
         // probed here, outside the cache lock, and remembered so the next
         // refresh keeps it (see [`Self::refresh`]).
-        if !self.driver.is_reachable(&session.address).await {
+        if !self
+            .driver
+            .is_reachable_at(&session.handle, &session.address)
+            .await
+        {
             return Some(session);
         }
         session.state = SessionState::Running;
@@ -2521,7 +2543,11 @@ impl SessionService {
                     cpu_millicores: u32::from(s.vcpus) * 1000,
                     memory_mib: s.memory_gib.saturating_mul(1024),
                 });
-            out.extend(records_of(&running, now, &self.cfg.driver, actual));
+            let driver = self
+                .driver
+                .driver_of(&session.handle)
+                .unwrap_or_else(|| self.cfg.driver.clone());
+            out.extend(records_of(&running, now, &driver, actual));
         }
         Ok(out)
     }
@@ -2861,6 +2887,7 @@ mod tests {
             gpus: 2,
             default: false,
             held: vec![],
+            runtime: None,
         };
         let org = Uuid::from_u128(1);
         let id = Uuid::from_u128(2);

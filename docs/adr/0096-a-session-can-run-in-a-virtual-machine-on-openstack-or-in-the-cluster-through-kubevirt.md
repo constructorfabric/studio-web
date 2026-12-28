@@ -8,7 +8,7 @@ date: 2026-12-21
 
 **ID**: `cpt-studio-adr-vm-sessions`
 
-Status: **accepted** · Date: 2026-12-21 · Amended: 2026-12-22 · Builds on `cpt-studio-adr-theia-sessions` (ADR-0003: the driver behind one contract), `cpt-studio-adr-a-desktop-session-keeps-the-secrets-on-the-server` (ADR-0027), `cpt-studio-adr-a-shared-session-is-many-people-each-as-themselves` (ADR-0030), `cpt-studio-adr-ide-runtime-port` (ADR-0080: the IDE is a kit behind a core port), `cpt-studio-adr-organization-limits` (ADR-0085), `cpt-studio-adr-the-ide-is-a-micro-frontend-of-the-portal` (ADR-0093) and `cpt-studio-adr-an-outside-client-drives-the-sessions-agent-through-studio` (ADR-0094: one door into a session) · Amends ADR-0003 (two more drivers) · Design: [`docs/design/vm-sessions.md`](../design/vm-sessions.md)
+Status: **accepted** · Date: 2026-12-21 · Amended: 2026-12-22, 2026-12-28 · Builds on `cpt-studio-adr-theia-sessions` (ADR-0003: the driver behind one contract), `cpt-studio-adr-a-desktop-session-keeps-the-secrets-on-the-server` (ADR-0027), `cpt-studio-adr-a-shared-session-is-many-people-each-as-themselves` (ADR-0030), `cpt-studio-adr-ide-runtime-port` (ADR-0080: the IDE is a kit behind a core port), `cpt-studio-adr-organization-limits` (ADR-0085), `cpt-studio-adr-the-ide-is-a-micro-frontend-of-the-portal` (ADR-0093) and `cpt-studio-adr-an-outside-client-drives-the-sessions-agent-through-studio` (ADR-0094: one door into a session) · Amends ADR-0003 (two more drivers) · Design: [`docs/design/vm-sessions.md`](../design/vm-sessions.md)
 
 The implementation amendment below takes precedence over earlier recommendations and open questions. Acceptance records the design choice. Deployment confirmation remains an operator exercise.
 
@@ -743,7 +743,8 @@ Flagged as `docs/agents/domain.md` asks. Each is amended when its phase lands.
 The virtualization kit owns provider selection, infrastructure clients, settings,
 tools and the administration screen. The core discovers a driver factory through
 the session port. An unconfigured deployment keeps its existing driver.
-A configuration change takes effect on backend restart. Drain live sessions
+A configuration change takes effect on backend restart (superseded by the
+2026-12-28 amendment below: it applies at the next launch). Drain live sessions
 before changing the provider, network, namespace or project. Never share a
 deployment's project or namespace with another Studio deployment.
 
@@ -781,6 +782,58 @@ deployment's project or namespace with another Studio deployment.
 8. Session tools use the same authorization as REST and return only session
    progress and identifiers. Size and pool configuration are available through
    the settings tools. Never give an agent the browser capability URL.
+
+## Amendment 2026-12-28: VMs are added beside Pods, chosen by the platform
+
+The owner's requirement: the vm-sessions kit **adds** virtual machines as a
+place to run IDE sessions and never takes running sessions as Pods away.
+Where sessions run is a platform-level choice of a platform administrator.
+
+Before this amendment a kit driver with valid settings replaced the cluster
+driver for every session of the installation after a restart, and invalid
+settings turned sessions off altogether. Now:
+
+1. **The cluster driver is always built** (Kubernetes, or Docker on a compose
+   stand). The kit's VM driver sits beside it, and a routing layer in the core
+   (`studio-backend/src/studio_session/routing.rs`) chooses per launch.
+2. **The platform's choice** is `runtime` in the kit's settings, on the
+   Virtual machines screen and through `ide_session_runtime_set` /
+   `ide_session_settings_set`: `pods` (the default, and what an installed but
+   unconfigured kit or a settings document saved before this amendment means),
+   `vms`, or `both`. With `both`, the size catalogue lists the Pod runtime as
+   one entry (`pod`, sized from the ADR-0085 session quantities) and each VM
+   size, each with its `runtime`; the person opening a session picks one in
+   the portal or in `ide_session_open`'s `size`. Without a pick the Pod entry
+   is the default: Pods stay the platform's default, VMs are added. The choice
+   is platform-wide; a per-organization narrowing would be read where the
+   routing resolves the choice for the organization a launch is counted
+   against, as `gpu_organizations` narrows VM sizes today.
+3. **No restart.** The core re-reads the kit's stored settings before sizes
+   are listed and before each launch. A changed document rebuilds the VM
+   driver; the replaced one is kept so its standby pool drains itself. With
+   `pods` chosen the VM driver is still built, with no standby machines, so
+   running VM sessions keep a driver.
+4. **Invalid or missing VM settings refuse only VM launches**, with the reason
+   (`503`, "virtual machine sessions are unavailable: …"); Pod launches go on.
+   With `vms` chosen and the settings broken, VM launches are refused, never
+   turned into Pods.
+5. **A running session stays on the runtime it started on.** A VM session's
+   handle is recorded as `vm:<provider handle>`; stop, inspect, reconnect,
+   the readiness probe, the launch stage, adoption after a restart and
+   metering reach the driver that launched it, whatever the choice is now. A
+   session's `driver` (REST and `ide_session`) names its own runtime.
+6. **Guarantees on both runtimes.** Closed session egress is asked of the
+   runtime the launch is routed to (`egress_closed_for`), so a Pod launch
+   needs the cluster's policy and a VM launch the provider's rules. The
+   session API allow-list, the IDE boundary policy, the transfers review and
+   the OpenCode-only agent are runtime-agnostic: they live in the session's
+   environment, the backend's session API listener and the IDE proxy, which
+   every session passes through. The launch's runtime is logged and appears
+   as the session's `driver` and the metering record's provider.
+
+Not covered: changing the provider (OpenStack to KubeVirt) while VM sessions
+run; stop them first, since the new driver does not know the old provider's
+machines. Two kits offering a session driver: the first is used.
 
 ## More Information
 

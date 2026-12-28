@@ -2,6 +2,8 @@
   "editor_session_launching": "Запускаем редактор…",
   "editor_launch_step_workspace": "Запускаем рабочее пространство",
   "editor_choose_size": "Выберите размер сессии",
+  "editor_runtime_pod": "Контейнер",
+  "editor_runtime_vm": "Виртуальная машина",
   "editor_launch_step_booting": "Запускаем виртуальную машину",
   "editor_launch_step_volume": "Подключаем том рабочего пространства",
   "editor_launch_step_clone": "Клонируем исходники",
