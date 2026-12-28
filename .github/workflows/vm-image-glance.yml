@@ -5,9 +5,11 @@
 # The containerDisk is what Studio Delivery's guest-image job published
 # (`<registry>/<repo>/cf-studio-session-vm[-<edition>]@sha256:<digest>`, or a
 # tag on it). The OpenStack project is reached with an application credential
-# held as secrets of the chosen GitHub environment:
-#   vars.OS_AUTH_URL (and optionally vars.OS_REGION_NAME),
-#   secrets.OS_APPLICATION_CREDENTIAL_ID, secrets.OS_APPLICATION_CREDENTIAL_SECRET.
+# held as repository secrets named after the target installation (so a fork
+# or a pull request from one never sees them):
+#   GLASSHOUSE_OS_AUTH_URL, GLASSHOUSE_OS_APPLICATION_CREDENTIAL_ID,
+#   GLASSHOUSE_OS_APPLICATION_CREDENTIAL_SECRET (optionally GLASSHOUSE_OS_REGION_NAME).
+# A repository administrator may move them into a protected environment later.
 # The job prints the Glance image id and SHA-512: the vm-sessions kit's
 # `image` and `sha512` settings.
 name: VM image to Glance
@@ -19,8 +21,8 @@ on:
         description: containerDisk reference (digest or tag) printed by the guest-image job
         required: true
         type: string
-      environment:
-        description: GitHub environment holding the installation's OpenStack credential
+      target:
+        description: Installation whose OpenStack project receives the image
         required: true
         type: choice
         default: glasshouse
@@ -37,14 +39,15 @@ permissions:
   packages: read
 
 concurrency:
-  group: vm-image-glance-${{ inputs.environment }}
+  group: vm-image-glance-${{ inputs.target }}
   cancel-in-progress: false
 
 jobs:
   publish:
-    name: Publish to Glance (${{ inputs.environment }})
+    name: Publish to Glance (${{ inputs.target }})
     runs-on: ubuntu-24.04
-    environment: ${{ inputs.environment }}
+    # Repository secrets: never from a fork or a pull request.
+    if: github.ref == 'refs/heads/main' && github.repository == 'constructorfabric/studio-web'
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -60,19 +63,19 @@ jobs:
         env:
           IMAGE: ${{ inputs.image }}
           PRUNE: ${{ inputs.prune }}
-          OS_AUTH_URL: ${{ vars.OS_AUTH_URL }}
-          OS_REGION_NAME: ${{ vars.OS_REGION_NAME }}
-          OS_APPLICATION_CREDENTIAL_ID: ${{ secrets.OS_APPLICATION_CREDENTIAL_ID }}
-          OS_APPLICATION_CREDENTIAL_SECRET: ${{ secrets.OS_APPLICATION_CREDENTIAL_SECRET }}
+          OS_AUTH_URL: ${{ secrets.GLASSHOUSE_OS_AUTH_URL }}
+          OS_REGION_NAME: ${{ secrets.GLASSHOUSE_OS_REGION_NAME }}
+          OS_APPLICATION_CREDENTIAL_ID: ${{ secrets.GLASSHOUSE_OS_APPLICATION_CREDENTIAL_ID }}
+          OS_APPLICATION_CREDENTIAL_SECRET: ${{ secrets.GLASSHOUSE_OS_APPLICATION_CREDENTIAL_SECRET }}
         run: |
           set -euo pipefail
-          [ -n "$OS_AUTH_URL" ] || { echo "::error::vars.OS_AUTH_URL is not set in this environment"; exit 1; }
+          [ -n "$OS_AUTH_URL" ] || { echo "::error::the auth URL secret for ${{ inputs.target }} is not set"; exit 1; }
           [ -n "$OS_REGION_NAME" ] || unset OS_REGION_NAME
           args=("$IMAGE")
           [ "$PRUNE" = "true" ] && args+=(--prune --apply)
           bash scripts/openstack/publish-session-image.sh "${args[@]}" | tee "$RUNNER_TEMP/publish.out"
           {
-            echo "### VM image in Glance (${{ inputs.environment }})"
+            echo "### VM image in Glance (${{ inputs.target }})"
             echo '```'
             tail -n 20 "$RUNNER_TEMP/publish.out"
             echo '```'
