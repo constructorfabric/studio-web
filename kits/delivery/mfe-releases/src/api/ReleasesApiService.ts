@@ -14,6 +14,10 @@ import { fetchProjectArtifacts, type ArtifactKind } from '@constructor-studio/pr
 import type {
   ArtifactNodePage,
   BuildConfiguration,
+  BuildOutputList,
+  EditionGuarantees,
+  OutputDownloadRequest,
+  OutputDownloadRequestList,
   BuildLog,
   BuildRefs,
   BuildSetupView,
@@ -296,6 +300,40 @@ export class ReleasesApiService extends BaseApiService {
       { repo: string; workflow: string; ref: string },
       { repo?: string; workflow?: string; ref?: string }
     >('POST', `/studio-artifact-ingest/v1/builds/dispatch?${project(projectId)}`);
+  }
+
+  /** What the project's builds made: CI artifacts and releases with their files. */
+  readonly outputs = this.protocol(RestEndpointProtocol).queryWith<BuildOutputList, ProjectParams>(
+    ({ projectId }) => `/studio-artifact-ingest/v1/outputs?${project(projectId)}`
+  );
+
+  /** A short-lived link to one output, once a reviewer approved it where build protection holds it. */
+  readonly outputDownload = this.protocol(RestEndpointProtocol).queryWith<
+    { url: string },
+    { projectId: string; outputId: string; asset: string | null }
+  >(({ projectId, outputId, asset }) => {
+    const query = asset ? `${project(projectId)}&asset_id=${enc(asset)}` : project(projectId);
+    return `/studio-artifact-ingest/v1/outputs/${enc(outputId)}/download?${query}`;
+  });
+
+  /* ── studio-kits: what the edition guarantees ── */
+
+  readonly edition = this.protocol(RestEndpointProtocol).query<EditionGuarantees>('/studio-kits/v1/edition');
+
+  /* ── studio-theia: reviewed downloads of build outputs (#1306) ── */
+
+  /** The caller's own download requests in the organization, newest first. Read with `staleTime: 0`. */
+  readonly myDownloads = this.protocol(RestEndpointProtocol).queryWith<
+    OutputDownloadRequestList,
+    { organizationId: string }
+  >(({ organizationId }) => `/studio-theia/v1/transfers/downloads?${org(organizationId)}&mine=true`);
+
+  /** Ask for a build output: a reviewer of the organization approves or declines it. */
+  requestOutputDownload() {
+    return this.rest.mutation<
+      OutputDownloadRequest,
+      { project_id: string; output_id: string; asset?: string; reason?: string }
+    >('POST', '/studio-theia/v1/transfers/downloads');
   }
 
   /* ── studio-tasks: a deploy's run ── */

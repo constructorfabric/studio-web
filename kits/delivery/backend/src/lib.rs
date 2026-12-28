@@ -124,6 +124,10 @@ mod placement; // a project's slug, namespaces and registry path (ADR-0062 §3, 
 pub(crate) mod port; // what another gear asks of this one directly
 mod preflight; // what a deploy checks before and while it installs
 mod preview; // a build tried in a namespace of its own, removed when it expires (ADR-0055)
+mod protection; // Glasshouse build protection: protected code and its masking (#1306)
+mod protection_deploy; // what a protected deploy may not turn on (#1306)
+mod protection_image; // the build Job's side of build protection (#1306)
+mod protection_push; // a checked image pushed from its OCI layout (#1306)
 mod readiness;
 mod realm; // the Keycloak realm a product's own Keycloak imports // what a build or a deploy checks before it is queued
 mod records; // the gear's own tables (ADR-0062)

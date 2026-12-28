@@ -314,10 +314,15 @@ impl Api {
     }
 
     /// What the request says of itself for the audit (ADR-0092 D6): this
-    /// API's channel and tool, or what the request being served said; and
-    /// that request's correlation id, so the events of both read together.
+    /// API's channel and tool, or what the request being served said; that
+    /// request's correlation id, so the events of both read together; and
+    /// the client's label and the IDE session it named, passed on, so a
+    /// tool's calls read with the client and session that made them (#1308).
     fn said(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        use crate::audit::{CHANNEL_HEADER, Channel, REQUEST_ID_HEADER, RequestFacts, TOOL_HEADER};
+        use crate::audit::{
+            CHANNEL_HEADER, CLIENT_HEADER, Channel, REQUEST_ID_HEADER, RequestFacts,
+            SESSION_HEADER, TOOL_HEADER,
+        };
         let facts = RequestFacts::current();
         let (channel, tool) = match self.channel {
             Some(channel) => (channel, self.tool.map(str::to_owned)),
@@ -332,8 +337,16 @@ impl Api {
                 req = req.header(TOOL_HEADER, tool);
             }
         }
-        if let Some(correlation) = facts.and_then(|f| f.correlation) {
-            req = req.header(REQUEST_ID_HEADER, correlation);
+        if let Some(facts) = facts {
+            if let Some(correlation) = facts.correlation {
+                req = req.header(REQUEST_ID_HEADER, correlation);
+            }
+            if let Some(client) = facts.client_label {
+                req = req.header(CLIENT_HEADER, client);
+            }
+            if let Some(session) = facts.session {
+                req = req.header(SESSION_HEADER, session);
+            }
         }
         req
     }

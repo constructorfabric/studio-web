@@ -79,6 +79,21 @@ pub struct Head {
     pub hash: String,
 }
 
+/// What a reviewer reads the trail by: each that is set narrows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Filter {
+    /// The IDE session the events came from (`x-studio-session`).
+    pub session: Option<String>,
+    /// The canonical person.
+    pub person: Option<String>,
+    /// The action, exactly (`file.read`).
+    pub action: Option<String>,
+    /// From this moment on.
+    pub from: Option<OffsetDateTime>,
+    /// Before this moment.
+    pub to: Option<OffsetDateTime>,
+}
+
 /// One kept event of a chain, as stored.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
@@ -135,6 +150,62 @@ impl Store {
                 record: e.event,
             })
             .collect())
+    }
+
+    /// `organization`'s events that `filter` takes, newest first, from
+    /// `offset`, `limit` at most, and how many it takes in all: what a
+    /// reviewer reads (one session's events, one person's).
+    pub async fn find(
+        &self,
+        organization: Uuid,
+        filter: &Filter,
+        offset: u64,
+        limit: u64,
+    ) -> anyhow::Result<(Vec<Link>, u64)> {
+        let conn = self.db.conn()?;
+        let mut cond = Condition::all();
+        if let Some(session) = &filter.session {
+            cond = cond.add(Expr::cust_with_values(
+                "event ->> 'session' = ?",
+                [session.clone()],
+            ));
+        }
+        if let Some(person) = &filter.person {
+            cond = cond.add(events::Column::Person.eq(person.clone()));
+        }
+        if let Some(action) = &filter.action {
+            cond = cond.add(events::Column::Action.eq(action.clone()));
+        }
+        if let Some(from) = filter.from {
+            cond = cond.add(events::Column::At.gte(from));
+        }
+        if let Some(to) = filter.to {
+            cond = cond.add(events::Column::At.lt(to));
+        }
+        let scope = AccessScope::for_tenant(organization);
+        let total = events::Entity::find()
+            .secure()
+            .scope_with(&scope)
+            .filter(cond.clone())
+            .count(&conn)
+            .await?;
+        let items = events::Entity::find()
+            .secure()
+            .scope_with(&scope)
+            .filter(cond)
+            .order_by(events::Column::Seq, Order::Desc)
+            .offset(offset)
+            .limit(limit)
+            .all(&conn)
+            .await?
+            .into_iter()
+            .map(|e| Link {
+                seq: e.seq,
+                hash: e.hash,
+                record: e.event,
+            })
+            .collect();
+        Ok((items, total))
     }
 
     /// Whether the database answers: a read of one head.

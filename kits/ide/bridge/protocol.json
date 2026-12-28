@@ -24,7 +24,8 @@
       "notifyEditor": "notify",
       "installKit": "install_kit",
       "agentAsk": "agent",
-      "agentRun": "agent"
+      "agentRun": "agent",
+      "readFile": "transfers"
     }
   },
   "capabilities": [
@@ -38,7 +39,8 @@
     "idle_report",
     "desktop",
     "frame_channel",
-    "agent"
+    "agent",
+    "transfers"
   ],
   "events": {
     "ingressHeaders": ["X-CFS-Theia-Token", "X-CFS-Ide-Token"],

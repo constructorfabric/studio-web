@@ -277,6 +277,7 @@ fn own_fields(entity: &str) -> Vec<(String, String, String)> {
         "commit" => &[author],
         "repository" => &[full_path],
         "finding" => &[
+            ("subject", "string", "The document it is a verdict on"),
             (
                 "recorded_at",
                 "timestamp",
@@ -814,6 +815,9 @@ impl ModelGraphStore {
         if let Some(repo) = q.repo {
             where_["repo"] = json!({"_eq": repo});
         }
+        if let Some(subject) = q.subject {
+            where_["subject"] = json!({"_eq": subject});
+        }
         let order = if q.by_updated {
             json!([{"field": "updated_at", "direction": "desc"}])
         } else {
@@ -821,6 +825,12 @@ impl ModelGraphStore {
         };
         let answers = self
             .query_types(ctx, q.type_filter, |entity| {
+                let where_ = match q.needle {
+                    Some(needle) => {
+                        json!({"_and": [where_.clone(), needle_where(entity, needle)]})
+                    }
+                    None => where_.clone(),
+                };
                 let mut body = json!({"type": entity, "where": where_, "order_by": order});
                 if single {
                     body["offset"] = json!(offset);
@@ -1149,6 +1159,47 @@ fn scope_where(scope: &str) -> Value {
     json!({"_or": [{"workspace_id": {"_eq": scope}}, {"project_id": {"_eq": scope}}]})
 }
 
+/// Whether the model can cut this page itself ([`ModelGraphStore::page_in_model`]):
+/// a `subject` only over findings, which declare it, and a search that
+/// cannot be a number's (the listing matches a number as text, which the
+/// model's integer field cannot).
+fn cut_by_model(q: &NodePageQuery<'_>) -> bool {
+    let subject_ok = q.subject.is_none()
+        || gts::resolve_listable_types(q.type_filter) == [gts::SPEC_FINDING_TYPE];
+    let needle_ok = q
+        .needle
+        .is_none_or(|n| !n.is_empty() && !n.chars().all(|c| c.is_ascii_digit()));
+    subject_ok && needle_ok
+}
+
+/// The listing's search (`q`, already lower-cased) as a `where` over the
+/// text fields `entity` declares of the four it matches: title, author,
+/// path and the repository's full path, each a case-insensitive substring.
+/// The listing matched them joined by spaces, so a match spanning two
+/// fields is the one thing this does not find.
+fn needle_where(entity: &str, needle: &str) -> Value {
+    let declared: Vec<String> = fields_of(entity).into_iter().map(|(n, ..)| n).collect();
+    let mut pattern = String::with_capacity(needle.len() + 2);
+    pattern.push('%');
+    for c in needle.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    pattern.push('%');
+    let any: Vec<Value> = ["title", "author", "path", "full_path"]
+        .into_iter()
+        .filter(|f| declared.iter().any(|d| d == f))
+        .map(|f| {
+            let mut one = serde_json::Map::new();
+            one.insert(f.to_owned(), json!({"_ilike": pattern}));
+            Value::Object(one)
+        })
+        .collect();
+    json!({ "_or": any })
+}
+
 /// The artifacts whose payload names `repo` as the repository they came
 /// from: `repo` is one of the fields every artifact type declares.
 fn repo_where(repo: &str) -> Value {
@@ -1328,6 +1379,32 @@ impl GraphStore for ModelGraph {
         let port = s.port()?;
         Ok(port
             .relations(ctx, &names)
+            .await?
+            .into_iter()
+            .filter_map(|(name, from, to)| {
+                let type_id = RELATIONS.iter().find(|(_, n, ..)| *n == name)?.0;
+                Some(GtsEdgeView {
+                    type_id: type_id.to_string(),
+                    from: artifact_id(&from),
+                    to: artifact_id(&to),
+                })
+            })
+            .collect())
+    }
+
+    async fn list_relations_among(
+        &self,
+        ctx: &SecurityContext,
+        ids: &HashSet<String>,
+    ) -> anyhow::Result<Vec<GtsEdgeView>> {
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.list_relations_among(ctx, ids).await;
+        }
+        let names: Vec<&str> = RELATIONS.iter().map(|(_, n, ..)| *n).collect();
+        let objects: Vec<String> = ids.iter().map(|id| object_id(id)).collect();
+        Ok(s.port()?
+            .relations_among(ctx, &names, &objects)
             .await?
             .into_iter()
             .filter_map(|(name, from, to)| {
@@ -1672,11 +1749,11 @@ impl GraphStore for ModelGraph {
         if !s.ready(ctx).await {
             return s.legacy.page(ctx, query).await;
         }
-        // `subject` is no field of the model's types, and the text search
-        // spans fields the model does not index: those pages are still cut
-        // here, as is a page after a cursor (an id, not a position).
-        if let (Some(scope), None, None, PageStart::Offset(offset)) =
-            (query.scope, query.subject, query.needle, query.start)
+        // `subject` is a field of findings only, and a number is matched as
+        // text: those pages, and a page after a cursor (an id, not a
+        // position), are still cut here.
+        if let (Some(scope), PageStart::Offset(offset)) = (query.scope, query.start)
+            && cut_by_model(query)
         {
             match s.page_in_model(ctx, scope, query, offset).await {
                 Ok(page) => return Ok(page),
