@@ -58,9 +58,9 @@ describe('GraphStatus', () => {
       startRun: () => ({ fetch: start }),
     });
     render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} modelKey="k1" t={t} />);
-    expect(await screen.findByText('status_realized')).toBeTruthy();
+    expect(await screen.findByText('check_confirmed')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('build_realization'));
-    fireEvent.click(screen.getByText('status_rebuild'));
+    fireEvent.click(screen.getByText('checks_run'));
     await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
     expect(start.mock.calls.map((c) => c[0])).toEqual([
       // the structure asks no model, so it names no key
@@ -91,6 +91,35 @@ describe('GraphStatus', () => {
     expect(screen.getByText('realized_stays')).toBeTruthy();
     fireEvent.click(screen.getByText('realized_hide'));
     expect(screen.queryByText('Stop')).toBeNull();
+  });
+
+  it('with the facts alone prepares the reviews, says at once that it runs, and folds beside a graph', async () => {
+    let accept: () => void = () => undefined;
+    const start = vi.fn((..._a: unknown[]) => new Promise((ok) => (accept = () => ok({}))));
+    const failed = { id: 'r3', job: 'contradictions', state: 'failed', error: 'no key', result: null, progress: null };
+    Object.assign(service, {
+      runs: ({ job }: { job: string }) => ({ fetch: () => Promise.resolve({ items: job === 'contradictions' ? [failed] : [], total: 0 }) }),
+      startRun: () => ({ fetch: start }),
+    });
+    const bar = (compact: boolean) => (
+      <GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} keyPicker={<i>key</i>} compact={compact} t={t} />
+    );
+    const { rerender } = render(bar(false));
+    expect(await screen.findByText('check_failed')).toBeTruthy();
+    expect(screen.queryByText('key')).toBeNull(); // the rules ask no model
+    fireEvent.click(screen.getByLabelText('build_facts'));
+    expect(screen.getByText('key')).toBeTruthy();
+    fireEvent.click(screen.getByText('checks_run'));
+    expect((screen.getByText('checks_running').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    accept();
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+    accept();
+    await screen.findByText('checks_run');
+    expect(start.mock.calls.map((c) => (c[0] as { job: string }).job)).toEqual(['index', 'prepare']);
+    rerender(bar(true));
+    expect(screen.queryByText('checks_run')).toBeNull();
+    fireEvent.click(screen.getByText(/checks_show/));
+    expect(screen.getByText('checks_run')).toBeTruthy();
   });
 
   it('a cancel that ends the run says the graph changed', async () => {

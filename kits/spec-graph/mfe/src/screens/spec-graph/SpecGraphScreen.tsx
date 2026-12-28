@@ -35,7 +35,7 @@ import { findingKey } from '../../model/scene';
 import { familyColour, familyOf } from '../../model/picture';
 import { documentsOf, invalid, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
 import { useSpecGraphTranslations } from '../../i18n';
-import { BuildChoice, DEFAULT_CAP, GraphStatus, startBuild, type BuildOptions } from './GraphStatus';
+import { asksModel, BuildChoice, DEFAULT_CAP, GraphStatus, startBuild, type BuildOptions } from './GraphStatus';
 import { findingActions, storedFindings } from './decisions';
 import { GraphView } from './GraphView';
 import { OntologyView } from './OntologyView';
@@ -371,8 +371,17 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
         </div>
       </header>
       {buildError && <p className={styles.error}>{buildError}</p>}
-      <GraphStatus projectId={projectId} nodes={nodes} onChanged={graphChanged} modelKey={modelKey} t={t} />
-      {keyPicker}
+      <GraphStatus
+        projectId={projectId}
+        nodes={nodes}
+        onChanged={graphChanged}
+        modelKey={modelKey}
+        keyPicker={keyPicker}
+        compact={!findingsView}
+        dismissed={dismissed.flatMap((d) => d.findings).filter((f) => f.rule.startsWith('contradiction.')).length}
+        t={t}
+      />
+      {view === 'pulls' && keyPicker}
       {/* the graph view has its own hint */}
       {view !== 'graph' && (
         <p className={styles.muted}>
@@ -664,13 +673,13 @@ const SetupForm: React.FC<{
           <p className={styles.muted}>
             {t('setup_scope_preview')} <code>{why ? t(why) : scopeOf(docs)}</code>
           </p>
-          <div className={styles.modes}>
+          <div className={styles.buildNow}>
             <label className={styles.radio}>
               <input type="checkbox" checked={buildNow} onChange={(e) => setBuildNow(e.target.checked)} />
               {t('setup_build')}
             </label>
             {buildNow && <BuildChoice value={build} onChange={setBuild} t={t} />}
-            {buildNow && (build.facts || build.contradictions || build.realization) && keyPicker}
+            {buildNow && asksModel(build) && keyPicker}
           </div>
           <div className={styles.rowActions}>
             <Button type="submit" disabled={busy || !!why}>

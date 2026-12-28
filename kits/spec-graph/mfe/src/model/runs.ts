@@ -31,7 +31,7 @@ export const lastSucceeded = (runs: readonly Run[]) => runs.find((r) => r.state 
 export function factsRead(runs: { prepare: Run[]; index: Run[]; contradictions: Run[] }): Run | null {
   return (
     lastSucceeded(runs.prepare) ??
-    lastSucceeded(runs.contradictions) ??
-    lastSucceeded(runs.index.filter((r) => typeof r.result?.facts === 'number'))
+    lastSucceeded(runs.index.filter((r) => typeof r.result?.facts === 'number')) ??
+    lastSucceeded(runs.contradictions)
   );
 }

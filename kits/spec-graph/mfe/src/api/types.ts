@@ -198,6 +198,8 @@ export interface Run {
     judged?: number;
     /** An index: the facts a model extracted; absent without one. */
     facts?: number;
+    /** An index run: the findings of the rules. */
+    findings?: number;
     /** A realization run's answers, the confirmed first. */
     answers?: RealizationAnswer[];
     /** False: the deployment has no embedding model, and facts were paired by exact names only. */
