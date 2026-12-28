@@ -23,7 +23,7 @@
 //
 // Needs: ORG_ID, WORKSPACE_ID, PROJECT_ID.
 import { Rate } from 'k6/metrics';
-import { call, cfg, defaultSteps, needIds, options as opts, preflight, summary, tagStep, think, items, pick } from '../lib/common.js';
+import { call, cfg, currentPhase, defaultSteps, needIds, options as opts, preflight, summary, tagStep, think, items, pick } from '../lib/common.js';
 import { API_PREFIX as P, ai, docs, mcp, mcpOk, project } from '../lib/routes.js';
 
 needIds('ORG_ID', 'WORKSPACE_ID', 'PROJECT_ID');
@@ -35,12 +35,12 @@ const audit = __ENV.GLASSHOUSE_AUDIT === '1' && cfg.allowWrites;
 
 function tool(name, args) {
   const res = mcp('tools/call', { name, arguments: args });
-  toolErrors.add(!mcpOk(res), { route: `mcp.${name}` });
+  toolErrors.add(!mcpOk(res), { route: `mcp.${name}`, phase: currentPhase() });
   return res;
 }
 
 const TOOLS = {
-  'mcp.domain_model_query': () => tool('domain_model_query', { type: __ENV.DM_TYPE || 'repository-file', project_id: project(), limit: 50 }),
+  'mcp.domain_model_query': () => tool('domain_model_query', { type: __ENV.DM_TYPE || 'project', project_id: project(), limit: 50 }),
   'mcp.project_activity': () => tool('project_activity', { project_id: project(), kind: 'all', limit: 50 }),
   'mcp.build_list': () => tool('build_list', { project_id: project(), limit: 20 }),
   'mcp.domain_model_types': () => tool('domain_model_types', {}),
@@ -49,7 +49,8 @@ const TOOLS = {
 function refusal() {
   return call('POST', `${P}/studio-theia/v1/agent-refusals`, {
     route: 'theia.agent_refusal',
-    body: { workspace_id: cfg.workspace, rule: 'internet', tool: 'shell', target: 'loadtest', count: 1 },
+    // target is one of path, command, url, none (kits/ide/backend/src/rest.rs AgentRefusalRequest).
+    body: { workspace_id: cfg.workspace, rule: 'internet', tool: 'webfetch', target: 'url', count: 1 },
     expect: [200, 202, 204],
   });
 }
@@ -63,7 +64,7 @@ const ROUTES = [
   ...(audit ? ['theia.agent_refusal'] : []),
 ];
 export const options = opts({ mode: 'vus', routes: ROUTES });
-options.thresholds.mcp_tool_errors = [{ threshold: `rate<${cfg.maxErrorRate}`, abortOnFail: true, delayAbortEval: '20s' }];
+options.thresholds['mcp_tool_errors{phase:load}'] = [{ threshold: `rate<${cfg.maxErrorRate}`, abortOnFail: true, delayAbortEval: '20s' }];
 
 export function setup() {
   const probes = {
@@ -74,8 +75,17 @@ export function setup() {
   for (const [route, fn] of Object.entries(TOOLS)) {
     probes[route] = () => {
       const res = fn();
-      // A tool the session cannot use answers 200 with isError: leave it out.
-      return mcpOk(res) ? res : { status: 422 };
+      // A tool the session cannot use answers 200 with isError: leave it out,
+      // saying why.
+      if (mcpOk(res)) return res;
+      let msg = '';
+      try {
+        const b = res.json();
+        msg = JSON.stringify((b.error && b.error.message) || (b.result && b.result.content) || b).slice(0, 200);
+      } catch (_) {
+        msg = String(res.body).slice(0, 200);
+      }
+      return { status: 422, body: JSON.stringify({ reason: `tool error: ${msg}` }) };
     };
   }
   if (audit) probes['theia.agent_refusal'] = refusal;

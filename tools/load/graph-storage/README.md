@@ -25,7 +25,7 @@ tools/load/graph-storage/
 | `glasshouse-session` | VUs (closed), one VU per IDE session | What the IDE and its agent ask of Studio through `/studio-api/*`, which the session gate forwards to `/cf/*` with the person's bearer token. MCP `tools/list`, then turns of `tools/call` (`domain_model_query`, `project_activity`, `build_list`, `domain_model_types`), a spec document read, a file listing. With `GLASSHOUSE_AUDIT=1` (and `ALLOW_WRITES=1`), each turn also posts `agent-refusals`, the guard's audit event. | only with `GLASSHOUSE_AUDIT=1`: audit rows |
 | `graph-hot` | arrival rate (open), one route per k6 run | The most expensive graph routes, one at a time, with iterations per second climbing through `STEPS`. The per-step table shows where p95 bends. | no |
 | `studio-author` | VUs (closed) | Each VU creates one project `loadtest-<RUN_ID>-<vu>`. The creation is minimal: no brief, repository, sources, kits or type, so nothing goes to a forge. Then each VU loops: create a spec document (an embedded graph object), edit it 1 to 3 times, move the project phase, read back through the model query. | yes: `ALLOW_WRITES=1` |
-| `seed` | 1 iteration | Gives an empty test organization something to read. It finds or creates the workspace `loadtest-ws` as an account-management tenant (the portal's own `POST /account-management/v1/tenants`), creates `SEED_PROJECTS` (10) projects `loadtest-seed-NN` with `SEED_DOCS` (5) spec documents each, and moves each project's phase once. It writes `seed.env` (`WORKSPACE_ID`, `PROJECT_ID`, `PROJECT_IDS`) to the results directory; pass it to later runs as `SEED_ENV=<file>`. Rerunning it is safe: the creations are idempotent by name. Seeded projects have no repositories, so the artifact routes (issues, edges, activity) read little. | yes: `ALLOW_WRITES=1` |
+| `seed` | 1 iteration | Gives an empty test organization something to read. It finds or creates the workspace `loadtest-ws` as an account-management tenant (the portal's own `POST /account-management/v1/tenants`). It creates `SEED_PROJECTS` (10) projects `loadtest-seed-NN` with `SEED_DOCS` (5) spec documents each: it asks for all the creations first, then waits for them. It moves each project's phase once. With `SEED_REPOS=1` it also seeds repositories; see "Seeding repositories" below. It writes `seed.env` (`WORKSPACE_ID`, `PROJECT_ID`, `PROJECT_IDS`, with the repository projects first) to the results directory; pass it to later runs as `SEED_ENV=<file>`. Rerunning it is safe: creations are keyed by name, and an existing repository is taken as it is. | yes: `ALLOW_WRITES=1` |
 | `cleanup` | 1 iteration | Deletes the documents of every project named `loadtest-<RUN_ID>-*` (or every `loadtest-*` with `CLEANUP_ALL=1`), then deletes the projects. | yes: `ALLOW_WRITES=1` |
 
 Every request carries two tags: `route:<name>` (for example `dm.query`, `ai.edges`) and `step:<n>`, the
@@ -33,7 +33,14 @@ ramp step it was sent in. The summary prints p50, p95, p99, max, request count, 
 route and per step. The full k6 summary goes to `<scenario>-<RUN_ID>.json`, and every sample to
 `<scenario>.csv.gz`.
 
-`graph-hot` routes (`HOT_ROUTE` for one, `HOT_ROUTES` for a list in `run.sh`). Default list:
+Setup probes are tagged `phase:probe` and every other request `phase:load`. Only `phase:load` counts
+toward the abort thresholds. A route whose probe fails is left out of the mix, and a log line gives its
+status and the refusal's reason, for example `probe mapping.plan: 400 (KIT_NOT_INSTALLED), left out of the
+mix`. The same goes for an MCP tool that answers `isError`. A project with no phase yet answers 404 on
+`GET /studio-kits/v1/project-phase`; that is expected, not an error.
+
+`graph-hot` routes: `ROUTES` in `run.sh` (alias `HOT_ROUTES`; `HOT_ROUTE` in the script itself).
+`ROUTES=<one route>` runs just that route, so a caller can renew the token between routes. Default list:
 `dm.types, dm.objects, dm.query, dm.query_projects, dm.objects_graph, dm.model_graph, ai.edges, ai.nodes_q,
 ai.source_activity, docs.spec_rows, org.metrics, org.rollups`. `ai.search` is available but not in the
 default list, because each call embeds the query text with the configured provider.
@@ -78,8 +85,29 @@ On an empty organization, seed it first and keep `seed.env`:
 
 ```sh
 STAND=test BASE_URL=https://<gateway> TOKEN_FILE=... TOKEN_CMD='<refresh command>' ORG_ID=<org> \
-ALLOW_WRITES=1 RESULTS_DIR=~/studio-load-results/seed ./run.sh seed
+ALLOW_WRITES=1 SEED_PROJECTS=100 SEED_DOCS=5 SEED_REPOS=1 SEED_REPO_PROJECTS=5 SEED_FILES=30 SEED_PRS=3 \
+RESULTS_DIR=~/studio-load-results/seed ./run.sh seed
 ```
+
+### Seeding repositories
+
+With `SEED_REPOS=1`, `seed` also creates `SEED_REPO_PROJECTS` (5) projects `loadtest-seed-repo-NN`. Each
+one gets a repository in the organization's **Git space**: the installation Gitea, inside the stand, so
+nothing reaches an outside forge. The steps:
+
+1. `GET /studio-connector/v1/git-space?organization_id=`. If the organization has no Git space,
+   `POST /studio-connector/v1/git-space-requests` asks for one. A platform administrator must approve
+   the request in Admin, unless the stand's Git space settings approve automatically. Until it is
+   approved, seed says so and skips repositories; run it again after approval.
+2. The project is created with `repository: {mode: new, connection_id, name, owner: <the Git space's
+   Gitea org>}`. When the repository already exists, `{mode: existing, …}` is used instead.
+3. `POST /studio-connector/v1/connections/{id}/files` writes `SEED_FILES` (30) files, one commit each,
+   then `SEED_PRS` (3) changes on branches, each with a pull request.
+4. `POST /studio-artifact-ingest/v1/sync` with the connection's `provider`, `base_url` and `secret_ref`.
+   This is the sync a push event queues; it runs in the background on the ingest queue.
+
+Give the ingest a few minutes before the read scenarios. Gitea has no Studio route to open issues, so the
+issue and comment graphs stay empty; repository, file, commit and pull-request graphs are real.
 
 A real run on one stand: the read scenarios, then the hot routes, then author and cleanup:
 
@@ -93,13 +121,25 @@ ALLOW_WRITES=1 RATE=5 \
 
 Start with `RATE=5`. Raise it to 10, 25, 50 in later runs only if the previous run stayed under the
 thresholds. To run one scenario, use `./run.sh studio-browse` (or `glasshouse-session`, `graph-hot`,
-`studio-author`, `cleanup`). Extra k6 flags go after the scenario name.
+`studio-author`, `seed`, `cleanup`). Extra k6 flags go after the scenario name. Run graph-hot one route
+per call, renewing the token in between:
 
-`run.sh` exit codes and what it says:
-- 0: finished.
+```sh
+for r in dm.types dm.objects dm.query dm.query_projects dm.objects_graph dm.model_graph ai.edges ai.nodes_q \
+         ai.source_activity docs.spec_rows org.metrics org.rollups; do
+  <renew TOKEN_FILE>; ROUTES=$r RATE=5 ./run.sh graph-hot || break
+done
+```
+
+`run.sh` exit codes and what it says. The code is the worst outcome among its k6 runs:
+- 0: finished, under the abort thresholds.
 - 3: the backend pod went unready. Everything stopped.
-- 4: the token was refused or expired. That scenario stopped and so did the run. Renew `TOKEN_FILE` and
-  rerun with the same `RUN_ID`.
+- 4: the token was refused or expired, also after one renewal with `TOKEN_CMD`. That scenario stopped and
+  so did the run. Renew `TOKEN_FILE` and rerun with the same `RUN_ID`.
+- 5: a k6 run stopped at an abort threshold. A caller climbing the ramp stops here: this is the knee or
+  past it.
+- 6: a script aborted for another reason: the stand did not answer, or no route passed its probe.
+- 7: any other k6 failure.
 
 Each k6 run ends in one of these states:
 - done;
@@ -123,7 +163,8 @@ Each k6 run ends in one of these states:
    - Project creation with `repository`, `sources`, `brief` or `kits`.
    - `studio-theia` operations: they commit and push inside the session container.
    - Anything gated by audit: kit installs, the boundary policy, platform grants.
-   This kit calls none of them.
+   No scenario calls any of them. Only `seed` with `SEED_REPOS=1` creates repositories and queues a
+   sync, once per repository and only against the stand's own Gitea.
 6. **Clean up after every run:** `ALLOW_WRITES=1 RUN_ID=<same> ./run.sh cleanup`. Wait 30 s after the
    author run first, because the rollups that cleanup reads are cached for 30 s; `run.sh all` waits for
    you.
@@ -139,6 +180,9 @@ account-management tenant. It does not delete graph objects (`organizations/tena
   `graph_storage`. The graph has no hard delete (upstream request 4).
 
 Expect `graph_storage` to grow a little with every author run.
+
+The seed's Gitea repositories also stay. Studio has no route that deletes a repository in the Git
+space, and a later seed takes them as they are. Delete them in Gitea if they must go.
 
 ## Route cost map (from code, ranked by expected cost)
 

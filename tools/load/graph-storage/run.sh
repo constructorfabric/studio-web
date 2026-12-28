@@ -4,7 +4,10 @@
 #   run.sh <scenario> [extra k6 args...]
 #
 # Scenarios: studio-browse, glasshouse-session, graph-hot (one k6 run per
-# route in HOT_ROUTES), studio-author (writes; ALLOW_WRITES=1), cleanup
+# route in ROUTES, alias HOT_ROUTES; ROUTES=<one route> runs just that one,
+# so a caller can renew the token between routes), seed (an empty
+# organization's test data; SEED_REPOS=1 adds Git repositories),
+# studio-author (writes; ALLOW_WRITES=1), cleanup
 # (deletes loadtest-<RUN_ID>-*; ALLOW_WRITES=1), all (the read scenarios,
 # then author and cleanup when ALLOW_WRITES=1, with a health check and a
 # cool-down between them), dry-run (parse every script and run one
@@ -67,7 +70,8 @@ DEFAULT_HOT="dm.types,dm.objects,dm.query,dm.query_projects,dm.objects_graph,dm.
 k6env=()
 for v in BASE_URL API_PREFIX ORG_ID WORKSPACE_ID PROJECT_ID PROJECT_IDS RATE STEPS DURATION RAMP \
          P95_MS MAX_ERROR_RATE THINK_MS ALLOW_WRITES HTTP_TIMEOUT MAX_VUS DM_TYPE DM_PROJECT_TYPE \
-         DM_INCLUDE SEARCH_TEXT AUTHOR_DOC_TYPE GLASSHOUSE_AUDIT CLEANUP_ALL SEED_PROJECTS SEED_DOCS; do
+         DM_INCLUDE SEARCH_TEXT AUTHOR_DOC_TYPE GLASSHOUSE_AUDIT CLEANUP_ALL SEED_PROJECTS SEED_DOCS \
+         SEED_REPOS SEED_REPO_PROJECTS SEED_FILES SEED_PRS; do
   if [ -n "${!v:-}" ]; then k6env+=(-e "$v=${!v}"); fi
 done
 
@@ -130,6 +134,13 @@ k6_once() {
   return "${PIPESTATUS[0]}"
 }
 
+# The run's exit code: the worst of its k6 runs. 5 when one stopped at an
+# abort threshold (a caller climbing the ramp stops there), 6 when one was
+# aborted by its script for another reason (no route answered its probe,
+# the stand did not answer), 7 for any other k6 failure.
+final=0
+worst() { [ "$1" -gt "$final" ] && final="$1"; return 0; }
+
 report() { # <name> <rc>
   local name="$1" rc="$2"
   case "$rc" in
@@ -137,6 +148,7 @@ report() { # <name> <rc>
     99)
       if grep -q 'ABORT thresholds crossed' "$results/$name.log"; then
         log "<< $name: stopped at an abort threshold (p95 > ${P95_MS:-3000} ms or errors > ${MAX_ERROR_RATE:-0.05})"
+        worst 5
       else
         log "<< $name: done; some routes or steps were over the line (see the summary)"
       fi ;;
@@ -145,19 +157,21 @@ report() { # <name> <rc>
         log "<< $name: the token was refused or has expired; stopping. Renew TOKEN_FILE and rerun with RUN_ID=$RUN_ID"
         stop_sampler; exit 4
       fi
-      log "<< $name: aborted by the script (see $name.log)" ;;
-    *) log "<< $name: k6 exit $rc" ;;
+      log "<< $name: aborted by the script (see $name.log)"; worst 6 ;;
+    *) log "<< $name: k6 exit $rc"; worst 7 ;;
   esac
   return 0
 }
 
 hot() {
-  local routes="${HOT_ROUTES:-$DEFAULT_HOT}" r
+  local routes="${ROUTES:-${HOT_ROUTES:-$DEFAULT_HOT}}" r
   IFS=',' read -ra list <<<"$routes"
+  local i=0
   for r in "${list[@]}"; do
+    [ "$i" -gt 0 ] && sleep "$COOLDOWN"
+    i=$((i + 1))
     health
     run_one graph-hot "graph-hot-$r" -e HOT_ROUTE="$r" "$@"
-    sleep "$COOLDOWN"
   done
 }
 
@@ -173,6 +187,7 @@ case "$scenario" in
       else log "inspect $s: FAILED"; rc=1; fi
       run_one "$s" "dry-$s" --vus 1 --iterations 1 "$@"
     done
+    # Each script is expected to stop at its preflight here.
     exit $rc
     ;;
   studio-browse|glasshouse-session|studio-author|cleanup|seed)
@@ -203,3 +218,5 @@ case "$scenario" in
   *) echo "unknown scenario: $scenario" >&2; exit 2 ;;
 esac
 log "results in $results"
+[ "$final" = 0 ] || log "exit $final"
+exit "$final"

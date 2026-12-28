@@ -55,14 +55,20 @@ export function setup() {
     'dm.query': () => dm.query({ type: 'project', limit: 1 }),
   };
   if (cfg.project) {
-    probes['phase.get'] = () => phaseGet(cfg.project);
+    // The probe only says whether the route exists; 404 (no phase yet) passes.
+    probes['phase.get'] = () => {
+      const r = phaseGet(cfg.project);
+      return r.status === 404 ? { status: 200 } : r;
+    };
   }
   const enabled = preflight(probes);
   return { enabled, docType: docType() };
 }
 
 function phaseGet(p) {
-  return call('GET', `${P}/studio-kits/v1/project-phase`, { route: 'phase.get', query: { project_id: p } });
+  // A project with no phase yet, or an organization without the lifecycle
+  // kit, answers 404: expected, not an error.
+  return call('GET', `${P}/studio-kits/v1/project-phase`, { route: 'phase.get', query: { project_id: p }, expect: [200, 404] });
 }
 
 function createProject() {

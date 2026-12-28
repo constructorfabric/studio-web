@@ -60,6 +60,15 @@ export const cfg = {
 
 export const PREFIX = 'loadtest-';
 
+// Requests made by the preflight are tagged phase:probe, all others
+// phase:load. Only phase:load counts towards the abort thresholds, so a
+// route the stand cannot serve is dropped by its probe instead of stopping
+// the run.
+let phase = 'load';
+export function currentPhase() {
+  return phase;
+}
+
 let scenarioSteps = '1,5,10,25,50';
 /** A scenario's own ramp, used when STEPS is not set. Call before options(). */
 export function defaultSteps(list) {
@@ -155,18 +164,18 @@ export function options({ mode = 'vus', routes = [], maxVUs } = {}) {
         };
   const thresholds = {
     // The abort conditions: a shared stand is not ours to push over.
-    http_req_failed: [{ threshold: `rate<${cfg.maxErrorRate}`, abortOnFail: true, delayAbortEval: '20s' }],
-    http_req_duration: [{ threshold: `p(95)<${cfg.p95Ms}`, abortOnFail: true, delayAbortEval: '20s' }],
+    'http_req_failed{phase:load}': [{ threshold: `rate<${cfg.maxErrorRate}`, abortOnFail: true, delayAbortEval: '20s' }],
+    'http_req_duration{phase:load}': [{ threshold: `p(95)<${cfg.p95Ms}`, abortOnFail: true, delayAbortEval: '20s' }],
   };
   for (const r of routes) {
-    thresholds[`http_req_duration{route:${r}}`] = [`p(95)<${cfg.p95Ms}`];
-    thresholds[`http_req_failed{route:${r}}`] = [`rate<${cfg.maxErrorRate}`];
-    thresholds[`http_reqs{route:${r}}`] = ['count>=0'];
+    thresholds[`http_req_duration{route:${r},phase:load}`] = [`p(95)<${cfg.p95Ms}`];
+    thresholds[`http_req_failed{route:${r},phase:load}`] = [`rate<${cfg.maxErrorRate}`];
+    thresholds[`http_reqs{route:${r},phase:load}`] = ['count>=0'];
   }
   for (const s of steps) {
-    thresholds[`http_req_duration{step:${s}}`] = [`p(95)<${cfg.p95Ms}`];
-    thresholds[`http_req_failed{step:${s}}`] = [`rate<${cfg.maxErrorRate}`];
-    thresholds[`http_reqs{step:${s}}`] = ['count>=0'];
+    thresholds[`http_req_duration{step:${s},phase:load}`] = [`p(95)<${cfg.p95Ms}`];
+    thresholds[`http_req_failed{step:${s},phase:load}`] = [`rate<${cfg.maxErrorRate}`];
+    thresholds[`http_reqs{step:${s},phase:load}`] = ['count>=0'];
   }
   return {
     scenarios: { main: scenario },
@@ -207,13 +216,13 @@ export function call(method, path, { route, query, body, expect = [200], headers
       body !== undefined ? { 'Content-Type': 'application/json' } : {},
       headers,
     ),
-    tags: { route, name: route },
+    tags: { route, name: route, phase },
     timeout: timeout || cfg.timeout,
     responseCallback: http.expectedStatuses(...expect),
   };
   const payload = body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body);
   const res = http.request(method, url, payload, params);
-  check(res, { [`${route} ${expect.join('|')}`]: (r) => expect.includes(r.status) }, { route });
+  check(res, { [`${route} ${expect.join('|')}`]: (r) => expect.includes(r.status) }, { route, phase });
   if (res.status === 401) {
     // A token that expired mid-run turns every later call into noise.
     exec.test.abort(`401 on ${route}: the token is missing, wrong or expired`);
@@ -261,7 +270,7 @@ export function preflight(probes) {
   const prefix = (env.API_PREFIX === undefined ? '/cf' : env.API_PREFIX).replace(/\/+$/, '');
   const ping = http.get(`${cfg.baseUrl}${prefix}/studio-organizations/v1/capabilities`, {
     headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/json' },
-    tags: { route: 'preflight', name: 'preflight' },
+    tags: { route: 'preflight', name: 'preflight', phase: 'probe' },
     timeout: '10s',
     responseCallback: http.expectedStatuses(200),
   });
@@ -272,25 +281,43 @@ export function preflight(probes) {
     exec.test.abort(`the token is refused (${ping.status}); nothing else was sent`);
   }
   const enabled = {};
-  for (const [route, fn] of Object.entries(probes)) {
-    let res;
-    try {
-      res = fn();
-    } catch (e) {
-      console.warn(`probe ${route}: skipped (${e.message})`);
-      continue;
+  phase = 'probe';
+  try {
+    for (const [route, fn] of Object.entries(probes)) {
+      let res;
+      try {
+        res = fn();
+      } catch (e) {
+        console.warn(`probe ${route}: skipped (${e.message})`);
+        continue;
+      }
+      if (res && res.status >= 200 && res.status < 300) {
+        enabled[route] = true;
+      } else {
+        console.warn(`probe ${route}: ${res ? res.status : 'no response'} ${why(res)}, left out of the mix`);
+      }
     }
-    if (res && res.status >= 200 && res.status < 300) {
-      enabled[route] = true;
-    } else {
-      console.warn(`probe ${route}: ${res ? res.status : 'no response'}, left out of the mix`);
-    }
+  } finally {
+    phase = 'load';
   }
   if (Object.keys(enabled).length === 0) {
     exec.test.abort('no route of this scenario answered its probe; check the ids in the environment');
   }
   console.log(`routes in the mix: ${Object.keys(enabled).join(', ')}`);
   return enabled;
+}
+
+// What a refusal says, short: the error's reason or code, or the start of the body.
+function why(res) {
+  if (!res || !res.body) return '';
+  try {
+    const b = JSON.parse(res.body);
+    const reason = b.reason || b.code || (b.error && (b.error.reason || b.error.code || b.error.message)) || b.title || b.detail;
+    if (reason) return `(${String(reason).slice(0, 160)})`;
+  } catch (_) {
+    // not JSON
+  }
+  return `(${String(res.body).slice(0, 160).replace(/\s+/g, ' ')})`;
 }
 
 export function needIds(...names) {
@@ -323,10 +350,10 @@ export function summary(name) {
     const per = (kind) => {
       const out = [];
       for (const [key, m] of Object.entries(data.metrics)) {
-        const mm = new RegExp(`^http_req_duration\\{${kind}:(.+)\\}$`).exec(key);
+        const mm = new RegExp(`^http_req_duration\\{${kind}:([^,}]+),phase:load\\}$`).exec(key);
         if (!mm) continue;
-        const failed = data.metrics[`http_req_failed{${kind}:${mm[1]}}`];
-        const reqs = data.metrics[`http_reqs{${kind}:${mm[1]}}`];
+        const failed = data.metrics[`http_req_failed{${kind}:${mm[1]},phase:load}`];
+        const reqs = data.metrics[`http_reqs{${kind}:${mm[1]},phase:load}`];
         const n = reqs ? reqs.values.count : undefined;
         // Per step, the rate is over the step's hold and ramp; per route, over the run.
         const secs = kind === 'step' ? seconds(cfg.ramp) + seconds(cfg.hold) : data.state.testRunDurationMs / 1000;
@@ -350,8 +377,10 @@ export function summary(name) {
     const crossed = Object.entries(data.metrics)
       .filter(([, m]) => m.thresholds && Object.values(m.thresholds).some((t) => !t.ok))
       .map(([k]) => k);
-    const abort = crossed.filter((k) => !k.includes('{'));
-    const info = crossed.filter((k) => k.includes('{'));
+    // The abort thresholds are the ones on phase:load alone; the rest are per route or step.
+    const isAbort = (k) => /^[a-z_]+\{phase:load\}$/.test(k);
+    const abort = crossed.filter(isAbort);
+    const info = crossed.filter((k) => !isAbort(k));
     rows.push(abort.length ? `ABORT thresholds crossed: ${abort.join(', ')}` : 'no abort threshold crossed');
     if (info.length) rows.push(`over the line (informational, per route/step): ${info.join(', ')}`);
     const file = `${cfg.summaryDir}/${name}-${cfg.runId}.json`;
