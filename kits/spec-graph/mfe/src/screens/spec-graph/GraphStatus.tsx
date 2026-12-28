@@ -82,8 +82,10 @@ export const GraphStatus: React.FC<{
   compact?: boolean;
   /** Contradictions somebody dismissed: confirmed by the judge, and not in the list. */
   dismissed?: number;
+  /** The rules' findings in force now, once read: the index counted those a judge has settled since. */
+  byRules?: number;
   t: Text;
-}> = ({ projectId, nodes, onChanged, modelKey, keyPicker, compact = false, dismissed = 0, t }) => {
+}> = ({ projectId, nodes, onChanged, modelKey, keyPicker, compact = false, dismissed = 0, byRules, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [runs, setRuns] = useState<Record<Job, Run[]>>({ index: [], prepare: [], contradictions: [], realization: [] });
   const [build, setBuild] = useState<BuildOptions>({ facts: false, contradictions: false, cap: DEFAULT_CAP });
@@ -208,7 +210,8 @@ export const GraphStatus: React.FC<{
       runs.index.filter((r) => !atFacts(r)),
       (r) => (
         <>
-          {typeof r.result?.findings === 'number' && `${t('check_findings', { count: r.result.findings })} `}
+          {typeof (byRules ?? r.result?.findings) === 'number' &&
+            `${t('check_findings', { count: byRules ?? r.result?.findings ?? 0 })} `}
           <span className={styles.muted}>{at(r)}</span>
         </>
       ),

@@ -144,6 +144,8 @@ export const GraphCanvas: React.FC<{
   const isHidden = (key: string, a: NodeAttrs) => (hide ? hide.has(key) : hidden.has(a.cat ?? a.kind));
   const hiddenRef = useRef(isHidden);
   const [hovered, setHovered] = useState<Hovered | null>(null);
+  // the renderer did not load, or has no WebGL to draw with
+  const [failed, setFailed] = useState(false);
   // the drawn nodes as a list of buttons (the keyboard's way to them), shown on demand
   const [listing, setListing] = useState(false);
   const open = useRef(onOpen);
@@ -164,6 +166,8 @@ export const GraphCanvas: React.FC<{
     revealed.current = revealRef.current;
     const at = [...focus].map((k) => s.getNodeDisplayData(k)).filter((d) => !!d);
     if (!at.length) return;
+    // it is below the controls: the page may show none of it
+    box.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
     const span = (v: number[]) => ({ mid: (Math.min(...v) + Math.max(...v)) / 2, size: Math.max(...v) - Math.min(...v) });
     const x = span(at.map((d) => d.x));
     const y = span(at.map((d) => d.y));
@@ -239,7 +243,10 @@ export const GraphCanvas: React.FC<{
             renderEdgeLabels: labelAll,
             edgeLabelSize: 11,
             edgeLabelColor: { color: '#64748b' },
-            minCameraRatio: 0.03,
+            // a small picture has nothing between its nodes to come so near to
+            minCameraRatio: few ? 0.25 : 0.03,
+            // it cannot be dragged out of sight
+            cameraPanBoundaries: true,
             maxCameraRatio: 3,
             defaultEdgeColor: '#cbd5e1',
             nodeReducer: (key, a) => {
@@ -277,7 +284,8 @@ export const GraphCanvas: React.FC<{
             },
           });
         } catch {
-          return; // no WebGL here (an old browser): nothing drawn
+          setFailed(true); // no WebGL here
+          return;
         }
         const s = r;
         const where = (node: string) => {
@@ -356,11 +364,20 @@ export const GraphCanvas: React.FC<{
           if (h) setHovered({ key: h, ...where(h), w: el.clientWidth, h: el.clientHeight });
         });
         sigma.current = s;
+        setFailed(false);
         show();
       })
-      .catch(() => undefined);
+      .catch(() => live && setFailed(true));
+    // the wheel scrolls the page, which the graph is only a part of: over it, it would zoom into the
+    // space between the nodes. With Ctrl or ⌘ (a pinch too), and in full screen, it zooms.
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) e.preventDefault();
+      else if (!document.fullscreenElement) e.stopPropagation();
+    };
+    el.addEventListener('wheel', wheel, { capture: true, passive: false });
     return () => {
       live = false;
+      el.removeEventListener('wheel', wheel, { capture: true });
       cancelAnimationFrame(pending);
       spreadRef.current = () => undefined;
       apartRef.current = null;
@@ -455,8 +472,10 @@ export const GraphCanvas: React.FC<{
             ? t('graph_showing', { shown: showing, nodes: g.order })
             : t('graph_size', { nodes: g.order, edges: g.size })}
           {layout === 'islands' ? ` · ${t('graph_clusters', { count: found.filter((c) => c.size >= 4).length })}` : ''}
+          {` · ${t('graph_wheel')}`}
         </span>
       </div>
+      {failed && <p className={styles.error}>{t('graph_failed')}</p>}
       <div className={styles.canvasWrap}>
         <div ref={box} className={styles.canvas} role="img" aria-label={t('graph_map')} data-nodes={g.order} />
         {h &&

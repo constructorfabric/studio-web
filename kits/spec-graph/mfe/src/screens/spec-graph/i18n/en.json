@@ -335,5 +335,7 @@
   "check_facts_read": "Read",
   "check_confirmed": "Confirmed: {count}",
   "build_rules": "Rules",
-  "build_rules_hint": "Broken links and anchors, requirements nothing realizes, superseded decisions. Always runs and builds the graph."
+  "build_rules_hint": "Broken links and anchors, requirements nothing realizes, superseded decisions. Always runs and builds the graph.",
+  "graph_wheel": "Ctrl/⌘ + wheel zooms",
+  "graph_failed": "The graph could not be drawn: the browser has no WebGL, or the page is out of date. Reload it, or open the nodes as a list."
 }

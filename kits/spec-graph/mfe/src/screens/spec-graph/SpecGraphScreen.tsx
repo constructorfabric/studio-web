@@ -31,7 +31,7 @@ import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { DocumentFindings, Finding, Ontology, SpecGraphCheck, SpecGraphProject } from '../../api/types';
 import { counts, decide, documentsInOrder, grouped, onlyRules, ruleCounts } from '../../model/findings';
 import { findingNode } from '../../model/graph';
-import { findingKey } from '../../model/scene';
+import { byOf, findingKey } from '../../model/scene';
 import { familyColour, familyOf } from '../../model/picture';
 import { documentsOf, invalid, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
 import { useSpecGraphTranslations } from '../../i18n';
@@ -379,6 +379,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
         keyPicker={keyPicker}
         compact={!findingsView}
         dismissed={dismissed.flatMap((d) => d.findings).filter((f) => f.rule.startsWith('contradiction.')).length}
+        byRules={docs ? docs.flatMap((d) => d.findings).filter((f) => byOf(f) === 'rules').length : undefined}
         t={t}
       />
       {view === 'pulls' && keyPicker}

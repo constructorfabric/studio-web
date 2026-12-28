@@ -282,6 +282,19 @@ describe('GraphView', () => {
     expect(await screen.findByText('text of doc:docs/far.md')).toBeTruthy();
   });
 
+  it('leaves the wheel to the page, and zooms with Ctrl', async () => {
+    await drawnView();
+    const canvas = screen.getByRole('img');
+    const zoomed = vi.fn();
+    const layer = canvas.appendChild(document.createElement('canvas'));
+    layer.addEventListener('wheel', zoomed); // as sigma listens
+    const page = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    layer.dispatchEvent(page);
+    expect([zoomed.mock.calls.length, page.defaultPrevented]).toEqual([0, false]);
+    layer.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true, ctrlKey: true }));
+    expect(zoomed).toHaveBeenCalledTimes(1);
+  });
+
   it('says the graph is not built yet, or why its types could not be read', async () => {
     const { rerender } = render(<GraphView projectId="p1" start={null} counts={{}} t={t} />);
     expect(screen.getByText('graph_empty')).toBeTruthy();
