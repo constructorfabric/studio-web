@@ -133,8 +133,10 @@ export class VendorAnswerIndex {
      * root itself when it is one), and the code files outside any repository.
      * The launch names the vendor's import revisions (STUDIO_VENDOR_REVISION,
      * comma-separated, from the vendor-code kit's record of what it copied:
-     * #1320); a repository is read at the ones it holds, and one that holds
-     * none counts every tracked code file as the vendor's (fail closed). Code
+     * #1320); a repository is read at them when it holds them all, one that
+     * holds only some is a problem (which of the others is its own cannot be
+     * told), and one that holds none counts every tracked code file as the
+     * vendor's (fail closed). Code
      * outside any repository has no history to tell, so it counts as the
      * vendor's too. What could not be read is in `problems`.
      */
@@ -197,8 +199,7 @@ export class VendorAnswerIndex {
             // not looked at (addRepository): an edit there cannot change the index.
             const files = held.length ? [] : git('ls-files', '-z').split('\0').filter(name => CODE.test(name))
                 .map(name => `${name}=${stamp(path.join(dir, name))}`);
-            const shallow = git('rev-parse', '--is-shallow-repository').trim();
-            parts.push(`${repository}@${git('rev-parse', '-q', '--verify', 'HEAD').trim()} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} ${shallow} [${held.join(',')}] ${files.join(',')}`);
+            parts.push(`${repository}@${git('rev-parse', '-q', '--verify', 'HEAD').trim()} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} [${held.join(',')}] ${files.join(',')}`);
         }
         for (const file of found.loose) {
             parts.push(`${file}=${stamp(path.join(root, file))}`);
@@ -340,12 +341,13 @@ export class VendorAnswerIndex {
                 throw new Error('a checkout is under way');
             }
             // The launch names the imports of every source, not which source
-            // holds which, so one a repository lacks may be another's. In a
-            // shallow clone it may instead be the history cut off: its files
-            // on disk can hold that import's lines with nothing to know them by.
-            if (held.length && held.length < new Set(revisions).size
-                && execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() !== 'false') {
-                this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} holds only part of its history, without every vendor import`);
+            // holds which. One this repository lacks may be another source's,
+            // or history its clone left out (a single branch, a shallow
+            // clone), whose lines are on disk with nothing to know them by.
+            // Which it is cannot be told, so a repository holding only some of
+            // them is not read at those: the index is incomplete.
+            if (held.length && held.length < new Set(revisions).size) {
+                this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} holds only some of the vendor imports the session names`);
                 return;
             }
             if (held.length) {

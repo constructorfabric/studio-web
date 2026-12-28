@@ -329,26 +329,36 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
             }
         });
 
-        it('refuses a shallow clone that lacks a vendor import, and reads one that holds them all', () => {
+        it('refuses a source holding only some of the vendor imports, as a single-branch or shallow clone does, and reads one holding them all', () => {
             const onlySecond = 'export const bankersRounding = (value: number) => Math.round(value * 2) / 2;';
             const origin = path.join(root, '..', `${path.basename(root)}-origin`);
             try {
                 const first = repository(origin, { 'src/price.ts': vendor });
                 const git = (...args: string[]) => execFileSync('git', args, { cwd: origin }).toString().trim();
-                git('checkout', '-qb', 'second');
+                const main = git('rev-parse', '--abbrev-ref', 'HEAD');
+                // The second import is on a branch of its own; its lines reach the main branch by a cherry-pick.
+                git('checkout', '-qb', 'second-import');
                 commit(origin, { 'src/price.ts': `${vendor}\n${onlySecond}\n` }, 'vendor v2');
                 const second = git('rev-parse', 'HEAD');
-                commit(origin, { 'src/loyalty.ts': company }, 'company code');
+                git('checkout', '-q', main);
+                commit(origin, { 'src/price.ts': `${vendor}\n${onlySecond}\n`, 'src/loyalty.ts': company }, 'company code, with the second import picked');
                 const env = { STUDIO_VENDOR_REVISION: `${first},${second}` };
-                // Both branch tips, one commit deep: the first import is held, the second is cut off,
-                // and the files on disk carry its lines.
-                execFileSync('git', ['clone', '-q', '--depth', '1', '--no-single-branch', '--branch', 'second', `file://${origin}`, path.join(root, 'shop')]);
-                const shallow = VendorAnswerIndex.forSession(root, env);
-                expect(shallow.problems).toEqual(['the source shop holds only part of its history, without every vendor import']);
+                const refused = ['the source shop holds only some of the vendor imports the session names'];
+
+                // As the IDE clones (a `file://` address, so git copies only what the branch needs): one
+                // branch, which holds the first import and not the second.
+                execFileSync('git', ['clone', '-q', '--no-tags', '--single-branch', '--branch', main, `file://${origin}`, path.join(root, 'shop')]);
+                const singleBranch = VendorAnswerIndex.forSession(root, env);
+                expect(singleBranch.problems).toEqual(refused);
                 const partial = VendorAnswerIndex.fingerprint(root, env);
 
+                // Both branch tips, one commit deep: the second import is held, the first is cut off.
                 fs.rmSync(path.join(root, 'shop'), { recursive: true, force: true });
-                execFileSync('git', ['clone', '-q', '--branch', 'second', origin, path.join(root, 'shop')]);
+                execFileSync('git', ['clone', '-q', '--depth', '1', '--no-single-branch', '--branch', main, `file://${origin}`, path.join(root, 'shop')]);
+                expect(VendorAnswerIndex.forSession(root, env).problems).toEqual(refused);
+
+                fs.rmSync(path.join(root, 'shop'), { recursive: true, force: true });
+                execFileSync('git', ['clone', '-q', '--branch', main, origin, path.join(root, 'shop')]);
                 const whole = VendorAnswerIndex.forSession(root, env);
                 expect(whole.problems).toEqual([]);
                 expect(whole.filter(onlySecond).withheld).toBe(1);
