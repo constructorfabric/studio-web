@@ -61,21 +61,27 @@ export function onPicture(p: Picture, key: string): string | null {
   return has(folded) ? folded : null;
 }
 
-/** The part of the picture up to `depth` steps from a node. */
-export function around(p: Picture, centre: string, depth: number): Picture {
+/** The nodes up to `depth` steps from those given, themselves among them. */
+export function within(p: Picture, from: string[], depth: number): Set<string> {
   const next = new Map<string, string[]>();
   const link = (a: string, b: string) => next.set(a, [...(next.get(a) ?? []), b]);
   for (const e of p.edges) {
     link(e.from, e.to);
     link(e.to, e.from);
   }
-  const reached = new Set([centre]);
-  let edge = [centre];
+  const reached = new Set(from);
+  let edge = from;
   for (let i = 0; i < depth; i += 1) {
     const further = edge.flatMap((k) => next.get(k) ?? []).filter((k) => !reached.has(k));
     edge = [...new Set(further)];
     edge.forEach((k) => reached.add(k));
   }
+  return reached;
+}
+
+/** The part of the picture up to `depth` steps from a node. */
+export function around(p: Picture, centre: string, depth: number): Picture {
+  const reached = within(p, [centre], depth);
   return {
     ...p,
     key: centre,

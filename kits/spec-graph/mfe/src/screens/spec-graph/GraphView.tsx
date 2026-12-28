@@ -4,8 +4,9 @@
  * requirements, design elements and decisions are drawn quiet; the findings in their family's
  * colour, linked to what they cite.
  *
- * How much is seen: **Depth**, the whole graph or 1 to 4 steps around the chosen node; and the
- * filters (GraphFilters), by node type and by kind of finding.
+ * How much is seen: **Depth**, a slider from 1 step to the whole graph, counted from the chosen
+ * node, which the graph is then drawn around, or with nothing chosen from every finding shown; and
+ * the filters (GraphFilters), by node type and by kind of finding.
  *
  * A node chosen, on the graph, by search, from the list beside it or with Show in graph on a
  * finding, lights up with what it is linked to while the rest stays in shade, and is read in the
@@ -22,7 +23,7 @@ import type { Picture, SearchHit } from '../../api/types';
 import { decide, documentsInOrder, type Decided } from '../../model/findings';
 import { documentOf, label } from '../../model/graph';
 import type { NodeAttrs } from '../../model/picture';
-import { around, fingerprintOf, hiddenOf, known, onPicture, sceneOf, switchesOf } from '../../model/scene';
+import { around, fingerprintOf, hiddenOf, known, onPicture, sceneOf, switchesOf, within } from '../../model/scene';
 import { useSpecGraphTranslations } from '../../i18n';
 import { findingActions, storedFindings } from './decisions';
 import { FindingRow } from './FindingCard';
@@ -37,8 +38,8 @@ type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
 // The gear's own sentence (a 503 names what to configure), not the transport's status line.
 const message = (e: unknown) => refusalText(e) ?? (e instanceof Error ? e.message : String(e));
 
-/** Steps around the chosen node; 0 is the whole graph. */
-const DEPTHS = [0, 1, 2, 3, 4] as const;
+/** The slider's last stop, after 1 to 4 steps: the whole graph. */
+const WHOLE = 5;
 /** The model's facts are thousands of nodes; what they found is drawn as findings. */
 const FACT_LAYER = ['fact', 'concept'];
 /** What is hidden at first. */
@@ -63,7 +64,7 @@ export const GraphView: React.FC<{
   // the project's findings; null when they could not be read
   const [stored, setStored] = useState<Decided | null>(null);
   const [allSections, setAllSections] = useState(false);
-  const [depth, setDepth] = useState<number>(0);
+  const [depth, setDepth] = useState<number>(WHOLE);
   const [colouring, setColouring] = useState<Colouring>('finding');
   const [off, setOff] = useState<ReadonlySet<string>>(() => new Set(HIDDEN));
   const [problemsOnly, setProblemsOnly] = useState(false);
@@ -106,15 +107,22 @@ export const GraphView: React.FC<{
   const absent = !!whole && !!asked && !!fingerprintOf(asked) && !onPicture(whole, asked);
   const chosen = absent && asked === start ? startAt : asked;
   const at = whole && chosen ? onPicture(whole, chosen) : null;
-  const centre = depth > 0 ? at : null;
+  const centre = depth < WHOLE ? at : null;
   const picture = useMemo(() => (whole && centre ? around(whole, centre, depth) : whole), [whole, centre, depth]);
   const hidden = useMemo(() => {
     if (!picture) return new Set<string>();
     const out = hiddenOf(picture, found, off, problemsOnly);
+    // nothing chosen: the steps are counted from the findings shown, and the rest is only hidden,
+    // so the graph stays where it was
+    if (!centre && depth < WHOLE) {
+      const findings = picture.nodes.map((n) => n.key).filter((k) => fingerprintOf(k) && !out.has(k));
+      const near = within(picture, findings, depth);
+      for (const n of picture.nodes) if (!near.has(n.key)) out.add(n.key);
+    }
     // the node in hand shows whatever the filters say
     if (at) out.delete(at);
     return out;
-  }, [picture, found, off, problemsOnly, at]);
+  }, [picture, found, off, problemsOnly, at, centre, depth]);
 
   if (empty) return <p className={styles.muted}>{t('graph_empty')}</p>;
   if (error) return <p className={styles.error}>{error}</p>;
@@ -139,7 +147,7 @@ export const GraphView: React.FC<{
   const beside = (key: string) => choose(key, true);
   const clear = () => {
     setTrail([]);
-    setDepth(0);
+    if (centre) setDepth(WHOLE);
   };
   const search = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,6 +204,9 @@ export const GraphView: React.FC<{
     const n = whole.nodes.find((x) => x.key === key)?.name;
     return n ? (key.startsWith('sec:') ? `§ ${n}` : n) : label(key);
   };
+  const hasFindings = whole.nodes.some((n) => fingerprintOf(n.key));
+  const depthText =
+    depth === WHOLE ? t('graph_depth_whole') : t(at ? 'graph_depth_steps' : 'graph_depth_findings', { depth });
   return (
     <>
       <p className={styles.muted}>{t('graph_hint')}</p>
@@ -212,23 +223,21 @@ export const GraphView: React.FC<{
             {t('graph_find')}
           </Button>
         </form>
-        <div className={styles.modes} role="group" aria-label={t('graph_depth')}>
-          <span>{t('graph_depth')}</span>
-          {DEPTHS.map((d) => (
-            <Button
-              key={d}
-              size="sm"
-              variant={(centre ? depth : 0) === d ? undefined : 'outline'}
-              aria-pressed={(centre ? depth : 0) === d}
-              // steps are counted from a node: choose one first
-              disabled={d > 0 && !at}
-              title={d > 0 ? t(at ? 'graph_depth_steps' : 'graph_depth_choose', { depth: d }) : undefined}
-              onClick={() => setDepth(d)}
-            >
-              {d === 0 ? t('graph_depth_whole') : d}
-            </Button>
-          ))}
-        </div>
+        <label className={styles.radio}>
+          {t('graph_depth')}
+          <input
+            type="range"
+            className={styles.depth}
+            min={1}
+            max={WHOLE}
+            step={1}
+            value={depth}
+            disabled={!at && !hasFindings}
+            aria-valuetext={depthText}
+            onChange={(e) => setDepth(Number(e.target.value))}
+          />
+          <span className={styles.depthText}>{depthText}</span>
+        </label>
         <label className={styles.radio}>
           {t('graph_colour')}
           <select className={styles.input} value={colouring} onChange={(e) => setColouring(e.target.value as Colouring)}>
@@ -282,7 +291,7 @@ export const GraphView: React.FC<{
           centre={centre ?? undefined}
           colouring={colouring}
           onOpen={(key) => choose(key)}
-          onClear={depth === 0 ? clear : undefined}
+          onClear={centre ? undefined : clear}
           selected={at}
           reveal={centre ? 0 : reveal}
           describe={describe}

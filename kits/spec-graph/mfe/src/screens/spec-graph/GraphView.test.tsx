@@ -224,14 +224,13 @@ describe('GraphView', () => {
 
   it('counts the depth from the chosen node, and walks back', async () => {
     await drawnView();
-    const step = (n: string) => screen.getByRole('button', { name: n }) as HTMLButtonElement;
-    expect(step('1').disabled).toBe(true); // from what? choose first
+    const depth = (n: number) => fireEvent.change(screen.getByRole('slider'), { target: { value: String(n) } });
     click(REQ);
     expect(await screen.findByText(`text of ${REQ}`)).toBeTruthy();
     expect(screen.getByText('graph_links_in {"count":2}')).toBeTruthy();
-    fireEvent.click(step('1'));
+    depth(1);
     await waitFor(() => expect(last().graph.nodes().sort()).toEqual([REQ, SVC, 'doc:docs/PRD.md'].sort()));
-    fireEvent.click(step('2'));
+    depth(2);
     await waitFor(() => expect(last().graph.nodes()).toContain('doc:docs/far.md'));
     // a neighbour in the panel is chosen on the graph, which is drawn around it
     fireEvent.click(screen.getByTitle(SVC));
@@ -240,6 +239,23 @@ describe('GraphView', () => {
     expect(await screen.findByText(`text of ${REQ}`)).toBeTruthy();
     fireEvent.click(screen.getByText(/graph_all_problems/));
     await waitFor(() => expect(last().graph.nodes()).toContain('finding:l1'));
+  });
+
+  it('counts the depth from the findings shown while nothing is chosen, the graph kept in place', async () => {
+    await drawnView();
+    const pictures = drawn.length;
+    const slider = screen.getByRole('slider') as HTMLInputElement;
+    expect(slider.getAttribute('aria-valuetext')).toBe('graph_depth_whole');
+    fireEvent.change(slider, { target: { value: '1' } });
+    expect(screen.getByText('graph_depth_findings {"depth":1}')).toBeTruthy();
+    expect(['sec:docs/PRD.md#keep', 'doc:docs/faq.md', 'doc:docs/PRD.md', REQ].map(seen)).toEqual(['seen', 'seen', 'hidden', 'hidden']);
+    fireEvent.change(slider, { target: { value: '3' } });
+    expect([REQ, SVC].map(seen)).toEqual(['seen', 'hidden']);
+    act(() => last().handlers.clickStage({ node: '' })); // nothing to let go: the depth stays
+    expect(slider.value).toBe('3');
+    fireEvent.change(slider, { target: { value: '5' } });
+    expect(seen(SVC)).toBe('seen');
+    expect(drawn.length).toBe(pictures);
   });
 
   it("reads a document with the findings on it, one citing it from elsewhere told apart", async () => {
