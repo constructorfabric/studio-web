@@ -40,6 +40,7 @@ use spec_graph_engine::explore::{
     neighbors, node, ontology_with_counts, overview, search, subgraph,
 };
 use spec_graph_engine::rules::{Decided, Scope};
+use spec_graph_engine::storage::Replace;
 use spec_graph_engine::stored::{metrics, stored_findings};
 use toolkit_db::migration_runner::run_migrations_for_testing;
 use toolkit_db::{ConnectOpts, connect_db};
@@ -156,8 +157,12 @@ fn hub_over(
 
 /// Somebody whose own tenant is not the project's.
 fn graph(hub: &ClientHub, project: Uuid) -> ProjectGraph {
+    graph_for(hub, project, 2)
+}
+
+fn graph_for(hub: &ClientHub, project: Uuid, who: u128) -> ProjectGraph {
     let ctx = SecurityContext::builder()
-        .subject_id(Uuid::from_u128(2))
+        .subject_id(Uuid::from_u128(who))
         .subject_tenant_id(HOME)
         .build()
         .unwrap();
@@ -250,6 +255,21 @@ async fn graph_storage_answers_as_the_memory_the_engine_is_tested_on() {
 #[ignore = "needs an empty Postgres with pgvector in $GRAPH_PG"]
 async fn graph_storage_over_postgres_answers_as_the_memory() {
     answers_as_the_memory(postgres().await).await;
+}
+
+/// Graph-storage lets only its first writer replace a scope.
+#[tokio::test]
+async fn whoever_indexes_next_replaces_the_graph() {
+    let (hub, _) = hub();
+    let scope = |generation| Batch {
+        replace: Some(Replace {
+            scope: "gear:orders".to_owned(),
+            generation,
+        }),
+        ..Batch::default()
+    };
+    graph_for(&hub, PROJECT, 2).write(scope(1)).await.unwrap();
+    graph_for(&hub, PROJECT, 3).write(scope(2)).await.unwrap();
 }
 
 async fn answers_as_the_memory((hub, pdp): (ClientHub, Arc<OnlyTheProject>)) {
