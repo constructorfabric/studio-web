@@ -37,6 +37,8 @@ The implementation amendment below takes precedence over earlier recommendations
   - [Consequences](#consequences)
   - [Confirmation](#confirmation)
 - [Implementation amendment](#implementation-amendment)
+- [Amendment 2026-12-28: VMs are added beside Pods, chosen by the platform](#amendment-2026-12-28-vms-are-added-beside-pods-chosen-by-the-platform)
+- [Amendment 2026-12-29: Setup from Studio](#amendment-2026-12-29-setup-from-studio)
 - [More Information](#more-information)
   - [Phases](#phases)
   - [Open questions](#open-questions)
@@ -834,6 +836,117 @@ settings turned sessions off altogether. Now:
 Not covered: changing the provider (OpenStack to KubeVirt) while VM sessions
 run; stop them first, since the new driver does not know the old provider's
 machines. Two kits offering a session driver: the first is used.
+
+## Amendment 2026-12-29: Setup from Studio
+
+Issue #1341. The owner's requirement: a platform administrator sets up VM
+sessions entirely from Studio, in the UI and through MCP, without CLI or CI
+steps and without typing identifiers. The Virtual machines screen had about
+twenty fields (UUIDs, JSON sizes, backend address, gateway URL, image id and
+SHA-512, security group). Now it has four steps: connect, check, choose sizes,
+choose where sessions run. The work is split into three parts that share one
+contract. A is the settings model, discovery, the screen and the guard. B is
+the Studio-managed security group and the readiness probe. C is the guest
+image in Glance.
+
+1. **The administrator gives only the cloud.** For OpenStack that is the
+   identity URL and an application credential; for KubeVirt it is the
+   namespace, the storage class and the pinned containerDisk. Every other
+   identifier is optional in the stored settings, and **unset means Studio
+   manages it**:
+
+   | Value | Who fills it |
+   |-------|--------------|
+   | `provider.project` | the credential's token, at connect and at every check (A) |
+   | `provider.network`, `provider.volume_type` | discovery, when the project has exactly one (A); otherwise the administrator picks one by name under Advanced |
+   | sizes' `vcpus`, `memory_gib` | the flavor picked for the row (A) |
+   | `provider.security_group` | Studio's own group, created and kept by the readiness check (B) |
+   | `backend_ip` | detected by the readiness probe (B) |
+   | `gateway_url` | the chart value that exposes the session API on an internal load balancer, checked by the probe (B) |
+   | `provider.image`, `provider.sha512` | the guest image of this Studio release, synced into Glance and pinned (C) |
+
+   Settings stored before this amendment, with every field set, still load
+   and launch unchanged. `validate()` checks the shape of what is set, so
+   saving works before everything is derived. `launchable()` checks that
+   every value a launch needs is resolved. The VM driver is built only after
+   that check passes, so until then only VM launches are refused, with the
+   missing value named (as in amendment 2026-12-28, item 4). When an
+   administrator saves and leaves a derived value out, the stored one is
+   kept. The readiness check is what replaces it.
+
+2. **Discovery.** `GET /studio-kits/v1/session-settings/discovery`
+   (`vm_discover`) signs in with the stored credential and lists the
+   project, the networks (external ones excluded) with their subnets and
+   CIDRs, the flavors (vCPU, memory, disk; a zero-disk flavor is marked
+   `boot_from_volume`, which is fine because Studio always boots from a root
+   volume), the volume types with the quota left, and what is left of the
+   compute and volume quotas. Networks and flavors must answer. Volume types
+   and quotas are shown as far as the cloud tells a project member.
+   `POST .../connect` (`vm_connect`) takes the URL and the credential. With no
+   credential, it reuses the stored one for the same URL. It signs in,
+   discovers, fills what has a single answer, proposes `standard` and
+   `large` sizes from the flavors when there are no sizes yet, and saves.
+   Connecting does not change where sessions run. To lend the stored
+   credential to this server-side work, the core's settings store gained
+   `SettingsStore::credential`. It is for platform administrators only, like
+   the rest of the store, and the secret never appears in a response.
+
+3. **Readiness.** `POST .../readiness` (`vm_check`) runs every registered
+   check in order. `GET .../readiness` and `vm_setup_status` read the last
+   report. The contract B and C implement is in
+   `kits/vm-sessions/backend/src/readiness.rs`:
+
+   - a check is a `readiness::Probe`, registered with
+     `inventory::submit! { readiness::Registration { order, probe: &MyProbe } }`;
+   - it has an `id()`, optionally `applies(&Settings)` (for a
+     provider-specific check), and `run(&mut Context) -> Check`. The returned
+     `Check { id, ok, detail, fix }` has a `fix` precise enough to act on:
+     the value to set, or the request to send to the infrastructure team;
+   - `Context` gives the settings being checked (mutable: a check sets the
+     value it manages, and the run saves what the checks leave), the stored
+     credential, an https-only HTTP client, a signed-in cloud session
+     (`ctx.cloud()`), and the answers of earlier checks (`ctx.passed(id)`);
+   - the order is: `cloud` at 0 (A: the credential signs in to the expected
+     project), then the image (C) and the security group (B), then the
+     probe of the backend → VM and VM → Studio paths (B), which needs both,
+     and `settings` at 1000 (A: `launchable()`). A run is never green
+     without at least one check;
+   - the report `{checked_at, ok, fingerprint, checks}` is saved in the
+     settings document under `readiness`, together with the derived values.
+     Only the check writes it: an administrator's save keeps the stored
+     report whatever the request carries. `fingerprint` is a hash of the
+     settings without the runtime choice, the report itself, GPU grants and
+     standby targets. A report made for other settings is outdated.
+
+4. **Where sessions run is guarded.** `pods` can always be saved, and so can
+   an unchanged choice, so a running installation is never locked out.
+   `both` is refused with `409` unless the stored report is green and its
+   fingerprint matches the settings being saved. `vms` also needs that
+   report to be at most 30 minutes old and the request to carry
+   `confirm_vms_only: true`, because no container starts after that. The
+   reasons are `VM_READINESS_REQUIRED`, `VM_READINESS_FAILED`,
+   `VM_READINESS_OUTDATED`, `VM_READINESS_STALE` and
+   `VM_CONFIRMATION_REQUIRED`. `ide_session_runtime_set` and
+   `ide_session_settings_set` take the same flag, so MCP and REST follow the
+   same rule. On the screen, Both and VMs only stay disabled with the reason
+   until the check is green. VMs only runs the check again when the green
+   one is 30 minutes old or more. It then asks in a dialog that says all new
+   sessions will run in VMs and containers will not start, and when the last
+   green check ran.
+
+5. **The screen.** ① Cloud (URL and credential; *connected · project
+   <name>*). ② Readiness, which renders whatever checks the report holds,
+   each with its fix, a Check button and a copyable request for the
+   infrastructure team. ③ Sizes as rows (name, vCPU, memory, flavor picked
+   from discovery). ④ Where sessions run (Containers / Both / VMs only).
+   Advanced, collapsed, holds the network, volume type, root and workspace
+   disks, GPU organizations, the egress allow-list, and overrides for the
+   backend address and the gateway URL.
+
+Not covered here: B's security group and probe, and C's image sync. Each
+lands as its own probe against this contract. This amendment does not
+handle connecting to a different project while sessions run in VMs: the
+runtime choice stays, so stop VM sessions first, as for a provider change.
 
 ## More Information
 

@@ -104,10 +104,44 @@ so it does not keep an image alive.
 
 ## 4. The kit's settings
 
-A platform administrator sets them in **Platform → VM sessions** (or through
-the MCP tool `ide_session_settings_set`), together with the application
-credential's id and secret. Omitted on a later change, the credential is
-kept.
+### From Studio (ADR-0096 amendment 2026-12-29)
+
+A platform administrator can do all of this on **Platform → Virtual
+machines**, or through MCP:
+
+1. **Cloud.** Enter the identity URL and the application credential from
+   step 1, then press **Connect** (`vm_connect`). Studio signs in, reads the
+   project, and picks the network and the volume type if the project has
+   only one of each. It also proposes sizes from the flavors. The screen
+   then shows *connected · project &lt;name&gt;*. `vm_discover` lists what
+   the project offers.
+2. **Readiness.** Press **Check** (`vm_check`). Each check comes back with a
+   fix when it fails. **Copy request** puts the failing checks into a text
+   you can send to the infrastructure team. The security group, the
+   backend address, the gateway URL and the guest image (with its checksum)
+   are values Studio manages, and the check fills them in. Until they are
+   known, only VM launches are refused, and the refusal names what is
+   missing.
+3. **Sizes.** Edit the sizes as rows: a name, and a flavor picked from the
+   list, which fills in vCPUs and memory.
+4. **Where sessions run.** Containers, Both, or VMs only. Both and VMs only
+   unlock once the check is green. VMs only also needs a check that is less
+   than 30 minutes old, and an explicit confirmation, because containers no
+   longer start after that (`confirm_vms_only: true` on
+   `ide_session_runtime_set`).
+
+The network, the volume type, the disks, GPU organizations and the egress
+allow-list are under **Advanced**. The table below lists every setting for
+an installation that sets them by hand (`ide_session_settings_set`). It
+also covers what a save keeps: a value Studio derives that the request
+leaves out keeps its stored value.
+
+### By hand
+
+A platform administrator can also set the values on the same screen or with
+the MCP tool `ide_session_settings_set`, together with the application
+credential's id and secret. If a later change omits the credential, the
+stored one is kept.
 
 | Setting | Value |
 |---|---|
