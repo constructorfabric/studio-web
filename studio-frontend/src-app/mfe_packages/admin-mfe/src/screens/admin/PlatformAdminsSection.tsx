@@ -41,6 +41,9 @@ export function PlatformAdminsSection() {
   const api = apiRegistry.getService(AdminApiService);
   const [admins, setAdmins] = useState<PlatformAdministrator[] | null>(null);
   const [identities, setIdentities] = useState<PlatformIdentity[]>([]);
+  // The directory stops at a ceiling (`truncated`), and can fail on its own.
+  const [partial, setPartial] = useState(false);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [subject, setSubject] = useState('');
@@ -64,10 +67,21 @@ export function PlatformAdminsSection() {
         setReadError(errText(e));
       }
     );
-    // The picker is a convenience: without the directory, an address still works.
+    // The picker is a convenience: without the directory, an address still
+    // works for somebody who has signed in, so its failure is shown, not fatal.
     api.platformIdentities.fetch({ staleTime: 0 }).then(
-      ({ items }) => live && setIdentities(items),
-      () => live && setIdentities([])
+      ({ items, truncated }) => {
+        if (!live) return;
+        setIdentities(items);
+        setPartial(Boolean(truncated));
+        setDirectoryError(null);
+      },
+      (e: unknown) => {
+        if (!live) return;
+        setIdentities([]);
+        setPartial(false);
+        setDirectoryError(errText(e));
+      }
     );
     return () => {
       live = false;
@@ -176,6 +190,19 @@ export function PlatformAdminsSection() {
         <CardContent className={styles.cardBody}>
           <h3 className={styles.subtitle}>{t('padm_grant_title')}</h3>
           <p className={styles.muted}>{t('padm_grant_about')}</p>
+          {directoryError && (
+            <div role="alert" className={styles.inline} data-platform-admin-directory-failed>
+              <ErrorLine>{t('padm_directory_failed', { error: directoryError })}</ErrorLine>
+              <Button size="sm" variant="outline" onClick={load}>
+                {t('retry')}
+              </Button>
+            </div>
+          )}
+          {partial && (
+            <p role="status" className={styles.muted} data-platform-admin-directory-partial>
+              {t('padm_directory_partial')}
+            </p>
+          )}
           <form
             className={styles.inline}
             onSubmit={(e) => {
@@ -191,7 +218,11 @@ export function PlatformAdminsSection() {
               data-platform-admin-pick
             >
               <NativeSelectOption value="" disabled>
-                {candidates.length === 0 ? t('padm_pick_none') : t('padm_pick')}
+                {directoryError
+                  ? t('padm_pick_unavailable')
+                  : candidates.length === 0
+                    ? t('padm_pick_none')
+                    : t('padm_pick')}
               </NativeSelectOption>
               {candidates.map((i) => (
                 <NativeSelectOption key={i.id} value={i.id}>

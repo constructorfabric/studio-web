@@ -111,6 +111,25 @@ describe('PlatformAdminsSection', () => {
     render(<PlatformAdminsSection />);
     await waitFor(() => expect(document.querySelector('[data-platform-admins-refused]')).not.toBeNull());
   });
+
+  it('says the directory failed instead of offering nobody, and keeps the address form', async () => {
+    serve([admin({})], { platformIdentities: read('identities', new Error('directory down')) });
+    render(<PlatformAdminsSection />);
+    await waitFor(() => expect(document.querySelector('[data-platform-admin-directory-failed]')).not.toBeNull());
+    expect(screen.getByText('padm_pick_unavailable')).toBeTruthy();
+    expect(screen.queryByText('padm_pick_none')).toBeNull();
+    expect(document.querySelector('[data-platform-admin-email]')).not.toBeNull();
+    fireEvent.click(within(document.querySelector('[data-platform-admin-directory-failed]') as HTMLElement).getByText('retry'));
+    await waitFor(() => expect(calls.filter((c) => c.what === 'identities')).toHaveLength(2));
+  });
+
+  it('warns when the directory lists only part of the users', async () => {
+    serve([admin({})], {
+      platformIdentities: read('identities', { items: [identity('kc-bob', 'Bob Builder')], truncated: true }),
+    });
+    render(<PlatformAdminsSection />);
+    await waitFor(() => expect(document.querySelector('[data-platform-admin-directory-partial]')).not.toBeNull());
+  });
 });
 
 describe('candidatesOf', () => {

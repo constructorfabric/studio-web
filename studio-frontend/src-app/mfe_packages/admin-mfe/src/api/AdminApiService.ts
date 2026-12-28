@@ -270,7 +270,7 @@ export class AdminApiService extends BaseApiService {
 
   /* ── studio-identity (platform administrator only) ── */
 
-  readonly platformIdentities = this.protocol(RestEndpointProtocol).query<{ items: PlatformIdentity[] }>(
+  readonly platformIdentities = this.protocol(RestEndpointProtocol).query<{ items: PlatformIdentity[]; truncated?: boolean }>(
     '/studio-identity/v1/users'
   );
 
