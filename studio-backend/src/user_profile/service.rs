@@ -72,6 +72,11 @@ pub const SOURCE_REQUEST: &str = "request";
 /// `membership.source` for a row the installation seeded from configuration.
 const SOURCE_BOOTSTRAP: &str = "bootstrap";
 
+/// `membership.source` for a root membership a platform administrator gave
+/// inside Studio (`platform_admins`), as opposed to `bootstrap`, which the
+/// installation's configuration seeds at every start.
+pub const SOURCE_PLATFORM_GRANT: &str = "platform_grant";
+
 /// `membership.source` for a row written because somebody signed in for the
 /// first time into a deployment that says its IdP's users are its members.
 const SOURCE_FIRST_LOGIN: &str = "first_login";
@@ -2306,6 +2311,57 @@ impl IdentityService {
             seeded += 1;
         }
         Ok(seeded)
+    }
+
+    /// Make `user_id` a platform administrator: a membership of the platform
+    /// root, written as a grant made inside Studio. The rules (who may, the
+    /// audit) are `platform_admins`'.
+    pub(crate) async fn record_platform_admin(&self, user_id: &str) -> Result<MembershipView> {
+        self.record_membership(
+            user_id,
+            &PLATFORM_ROOT_TENANT_ID.to_string(),
+            crate::access_config::ROLE_OWNER,
+            SOURCE_PLATFORM_GRANT,
+        )
+        .await
+    }
+
+    /// End `user_id`'s membership of the platform root: they are no longer a
+    /// platform administrator from the next request on. Nothing else they hold
+    /// is touched; the root has no connections or sessions of its own.
+    pub(crate) async fn end_platform_admin(&self, user_id: &str) -> Result<()> {
+        self.store
+            .delete_membership(user_id, &PLATFORM_ROOT_TENANT_ID.to_string())
+            .await?;
+        memberships_changed();
+        Ok(())
+    }
+
+    /// The people with a sign-in whose identity provider vouches for `email`,
+    /// each once. A person who never signed in has no such sign-in.
+    pub(crate) async fn people_with_verified_email(&self, email: &str) -> Result<Vec<String>> {
+        let mut people: Vec<String> = self
+            .store
+            .logins_with_verified_email(email)
+            .await?
+            .into_iter()
+            .map(|l| l.user_id)
+            .collect();
+        people.sort();
+        people.dedup();
+        Ok(people)
+    }
+
+    /// What the realm says about `subject`: `None` when it has no such user or
+    /// the realm cannot be asked (Keycloak admin unconfigured).
+    pub(crate) async fn realm_person_of(
+        &self,
+        subject: &str,
+    ) -> Result<Option<crate::identity_directory::RealmPerson>> {
+        let Some(Some(directory)) = self.federated.get() else {
+            return Ok(None);
+        };
+        directory.realm_person(subject).await
     }
 
     /// The organizations the person behind `subject` is a member of.

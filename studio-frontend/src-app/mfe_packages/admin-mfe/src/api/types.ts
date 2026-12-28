@@ -99,6 +99,28 @@ export interface PlatformIdentity {
   memberships?: DirectoryMembership[] | null;
 }
 
+/** One platform administrator (`GET /studio-user/v1/platform/administrators`). */
+export interface PlatformAdministrator {
+  person_id: string;
+  subjects: string[];
+  display_name?: string | null;
+  email?: string | null;
+  /** `installation`: named in the installation's configuration, seeded at every start. */
+  source: 'installation' | 'granted' | string;
+  revocable: boolean;
+  granted_by?: string | null;
+  granted_by_name?: string | null;
+  granted_at_epoch_ms?: number | null;
+  since_epoch_ms: number;
+}
+
+/** Who to make a platform administrator: exactly one of the three. */
+export interface GrantPlatformAdministrator {
+  person_id?: string;
+  subject?: string;
+  email?: string;
+}
+
 /** Somebody the caller shares an organization with (ADR-0036): no addresses. */
 export interface Colleague {
   org_id: string;
