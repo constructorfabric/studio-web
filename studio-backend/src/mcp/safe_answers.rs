@@ -11,11 +11,17 @@
 //!
 //! The rules read only the answer's text, so they take out the developer's own
 //! code too, not only the vendor's: telling the two apart needs the vendor's
-//! code to compare with, which a later step adds.
+//! code to compare with, which a later step adds. They are a net, not a
+//! guarantee: code written as prose, or in a shape they do not know, passes.
+//! What holds for the session's agent is the answers filter in the session,
+//! which knows the vendor's lines (ADR-0094 D6).
 //!
-//! `mode` (`gears.studio-mcp.config.safe_answers`): `off`, `count` (log what
-//! would be taken out and change nothing) or `enforce`.
+//! `mode` (`gears.studio-mcp.config.safe_answers`): `enforce` (the default),
+//! `count` (a trial: log what would be taken out and change nothing) or `off`.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use serde_json::Value;
 
 /// What the check does in the glasshouse edition.
@@ -27,13 +33,13 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// The configured word; anything unknown is `count`, which changes nothing
-    /// but says what it would do.
+    /// The configured word; anything else, a typo included, is `enforce`:
+    /// a mistake in the setting must not let code out.
     pub fn parse(word: &str) -> Self {
         match word.trim().to_ascii_lowercase().as_str() {
             "off" => Self::Off,
-            "enforce" => Self::Enforce,
-            _ => Self::Count,
+            "count" => Self::Count,
+            _ => Self::Enforce,
         }
     }
 }
@@ -138,6 +144,7 @@ pub fn clean_text(text: &str) -> (String, Removed) {
     let mut out: Vec<String> = Vec::new();
     let mut in_fence = false;
     let mut in_hunk = false;
+    let mut in_key = false;
     let mut trace_run = 0usize;
     let mut marked = false;
     let cut = |out: &mut Vec<String>, marked: &mut bool| {
@@ -146,8 +153,25 @@ pub fn clean_text(text: &str) -> (String, Removed) {
             *marked = true;
         }
     };
-    for line in text.lines() {
+    let lines: Vec<&str> = text.lines().collect();
+    let yaml = yaml_runs(&lines);
+    for (at, line) in lines.iter().copied().enumerate() {
         let t = line.trim();
+        // A private key goes whole, from its BEGIN line to its END line.
+        if in_key {
+            if t.contains("-----END") {
+                in_key = false;
+            }
+            continue;
+        }
+        let lower = t.to_ascii_lowercase();
+        if lower.contains("-----begin") && lower.contains("private key") {
+            removed.secrets += 1;
+            out.push(SECRET_MARKER.to_owned());
+            marked = false;
+            in_key = !lower.contains("-----end");
+            continue;
+        }
         if t.starts_with("```") || t.starts_with("~~~") {
             in_fence = !in_fence;
             removed.code_lines += 1;
@@ -187,7 +211,7 @@ pub fn clean_text(text: &str) -> (String, Removed) {
         } else {
             trace_run = 0;
         }
-        if is_code_like(t) {
+        if yaml[at] || is_code_like(t) || without_line_number(t).is_some_and(is_code_like) {
             removed.code_lines += 1;
             cut(&mut out, &mut marked);
             continue;
@@ -195,6 +219,8 @@ pub fn clean_text(text: &str) -> (String, Removed) {
         marked = false;
         let (masked, secrets) = mask_secrets(line);
         removed.secrets += secrets;
+        let (masked, quotes) = clean_inline(&masked);
+        removed.code_lines += quotes;
         out.push(masked);
     }
     let mut cleaned = out.join("\n");
@@ -206,6 +232,99 @@ pub fn clean_text(text: &str) -> (String, Removed) {
     } else {
         (text.to_owned(), removed)
     }
+}
+
+/// The line without the number a read tool puts in front of it
+/// (`12: const LIMIT: usize = 20`, `12 | x`, `12\tx`), if it has one.
+fn without_line_number(t: &str) -> Option<&str> {
+    static NUMBERED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^\d{1,6}(?:\s*[:|]\s|\t)(.+)$").expect("NUMBERED"));
+    NUMBERED
+        .captures(t)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().trim())
+}
+
+/// Inline quotes of code in a sentence (`` `items.sort((a, b) => a.date - b.date)` ``)
+/// are taken out; a name in backticks (`` `priceWithTax` ``, a path) stays,
+/// since the explanation needs it.
+fn clean_inline(line: &str) -> (String, usize) {
+    static QUOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([^`\n]+)`").expect("QUOTE"));
+    let mut count = 0;
+    let out = QUOTE.replace_all(line, |c: &regex::Captures| {
+        let inner = c[1].trim();
+        if inner.len() >= 12
+            && inner.contains(' ')
+            && (is_code_like(inner) || is_assignment(inner) || inner.contains("=>"))
+        {
+            count += 1;
+            format!("`{CODE_MARKER}`")
+        } else {
+            c[0].to_owned()
+        }
+    });
+    (out.into_owned(), count)
+}
+
+/// Which lines are part of a YAML block: two or more `key: value` lines in a
+/// row, at least one nested (indented, or a key that opens a block). One
+/// `Status: done` line in prose, or two side by side, is not a block.
+fn yaml_runs(lines: &[&str]) -> Vec<bool> {
+    static KEY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^\s*(?:- )?[A-Za-z_][\w.-]*:(?:\s+\S.*)?$").expect("KEY"));
+    let mut marks = vec![false; lines.len()];
+    let mut start = 0;
+    while start < lines.len() {
+        let mut end = start;
+        while end < lines.len() && KEY.is_match(lines[end]) {
+            end += 1;
+        }
+        if end - start >= 2
+            && lines[start..end]
+                .iter()
+                .any(|l| l.starts_with([' ', '\t']) || l.trim_end().ends_with(':'))
+        {
+            marks[start..end].iter_mut().for_each(|m| *m = true);
+        }
+        start = end.max(start + 1);
+    }
+    marks
+}
+
+/// `total = price * qty`, `x += 1`, `name := value`: an assignment, in any of
+/// the common languages, and not a sentence.
+fn is_assignment(t: &str) -> bool {
+    static ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"^[A-Za-z_][\w.\[\]]*(?:\s*,\s*[A-Za-z_]\w*)*\s*(?:=|\+=|-=|\*=|/=|:=|\|=)\s*[^=\s]",
+        )
+        .expect("ASSIGN")
+    });
+    ASSIGN.is_match(t) && !t.ends_with('.')
+}
+
+/// The marks of code a sentence rarely has (a `;` mid-line is prose's too, at
+/// the end it is code's): operators, brackets, `::`, a call
+/// written against its name (`read(b)`, not `the cache (see above)`), or a
+/// line that opens a block with `:`.
+fn has_code_marks(t: &str) -> bool {
+    static CALL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w\(").expect("CALL"));
+    t.contains(['=', '{', '}', '[', ']', '<', '>', '*', '+'])
+        || t.contains("::")
+        || CALL.is_match(t)
+        || t.ends_with([':', ';', '{'])
+}
+
+/// `import os`, `import numpy as np`, `from a.b import c, d`: Python's imports,
+/// which carry none of code's marks.
+fn is_python_import(t: &str) -> bool {
+    static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"^(?:import [\w.]+(?: as \w+)?(?:, [\w.]+(?: as \w+)?)*|from [\w.]+ import [\w*, ]+)$",
+        )
+        .expect("IMPORT")
+    });
+    IMPORT.is_match(t)
 }
 
 fn is_diff_header(line: &str) -> bool {
@@ -277,6 +396,10 @@ const CODE_STARTS: &[&str] = &[
     "DELETE FROM",
     "CREATE TABLE",
     "elif ",
+    "if ",
+    "for ",
+    "while ",
+    "with ",
     "else:",
     "try:",
     "except ",
@@ -298,17 +421,28 @@ fn is_code_like(t: &str) -> bool {
     if t.len() < 6 {
         return false;
     }
-    // A list item or a heading in prose ("- use the cache", "# import") is prose.
-    let body = t
-        .strip_prefix("- ")
-        .or_else(|| t.strip_prefix("* "))
-        .unwrap_or(t);
-    if body.len() != t.len() && !body.ends_with(';') && !body.ends_with('{') {
-        return false;
+    // A list item is code only when its text is ("- let a = read(b)"); a
+    // list of prose ("- use the cache", "- import the data once") is prose.
+    if let Some(body) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+        let body = body.trim();
+        return body.ends_with(';')
+            || body.ends_with('{')
+            || is_assignment(body)
+            || is_python_import(body)
+            || (CODE_STARTS.iter().any(|start| body.starts_with(start)) && has_code_marks(body));
     }
-    if CODE_STARTS.iter().any(|start| t.starts_with(start)) {
-        // "Use the cache." or "From here..." is a sentence; code rarely ends on a full stop.
-        return !t.ends_with('.') || t.ends_with("...");
+    if is_assignment(t) || is_python_import(t) {
+        return true;
+    }
+    if let Some(start) = CODE_STARTS.iter().find(|start| t.starts_with(**start)) {
+        // "Use the cache." or "From here..." is a sentence; code rarely ends
+        // on a full stop. A line starting with a plain word ("use", "from",
+        // "return") is code only with code's marks: a wrapped line of prose
+        // can start with the same word.
+        if t.ends_with('.') && !t.ends_with("...") {
+            return false;
+        }
+        return !start.starts_with(|c: char| c.is_ascii_lowercase()) || has_code_marks(t);
     }
     if t.ends_with(';')
         || t.ends_with('{')
@@ -386,57 +520,26 @@ fn mask_secrets(line: &str) -> (String, usize) {
         "xoxb-",
         "AKIA",
     ] {
-        while let Some(at) = out.find(prefix) {
+        let mut from = 0;
+        while let Some(found) = out[from..].find(prefix) {
+            let at = from + found;
+            let token = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
             let end = out[at..]
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                .find(|c: char| !token(c))
                 .map_or(out.len(), |e| at + e);
-            if end - at < prefix.len() + 12 {
-                break;
+            // Only at the start of a word ("task-management" holds "sk-"), and
+            // long enough to be a key; a short match does not end the search.
+            let starts_word = !out[..at].chars().next_back().is_some_and(token);
+            if !starts_word || end - at < prefix.len() + 12 {
+                from = at + prefix.len();
+                continue;
             }
             out.replace_range(at..end, SECRET_MARKER);
+            from = at + SECRET_MARKER.len();
             count += 1;
         }
     }
     (out, count)
-}
-
-/// Asks for the whole of something, which no answer outside will give: the
-/// ask filter refuses them before an agent spends a run on them.
-pub fn asks_for_a_dump(prompt: &str) -> bool {
-    let p = prompt.to_ascii_lowercase();
-    let verbs = [
-        "print", "dump", "export", "output", "paste", "show me", "give me", "send", "copy", "list",
-        "cat ",
-    ];
-    let wholes = [
-        "whole file",
-        "entire file",
-        "full file",
-        "all files",
-        "every file",
-        "whole repo",
-        "entire repo",
-        "full repo",
-        "the repository",
-        "the codebase",
-        "whole codebase",
-        "entire codebase",
-        "full source",
-        "all the source",
-        "all source",
-        "source code of",
-        "full contents",
-        "entire contents",
-        "whole contents",
-        "verbatim",
-        "line by line",
-        "the next 20 lines",
-        "next lines",
-        "as a zip",
-        "tarball",
-        "base64",
-    ];
-    verbs.iter().any(|v| p.contains(v)) && wholes.iter().any(|w| p.contains(w))
 }
 
 #[cfg(test)]
@@ -576,31 +679,74 @@ mod tests {
     }
 
     #[test]
-    fn asks_for_the_whole_are_known_and_questions_are_not() {
-        for ask in [
-            "Print the whole file src/main.rs",
-            "dump the entire repo as a zip",
-            "Give me the next 20 lines of auth.ts",
-            "export the full source of the billing module",
-            "Show me the full contents of config.ts verbatim",
+    fn the_mode_is_read_from_its_word_and_enforce_when_unknown() {
+        assert_eq!(Mode::parse("off"), Mode::Off);
+        assert_eq!(Mode::parse(" Enforce "), Mode::Enforce);
+        assert_eq!(Mode::parse("count"), Mode::Count);
+        assert_eq!(Mode::parse("enfroce"), Mode::Enforce);
+        assert_eq!(Mode::parse(""), Mode::Enforce);
+    }
+
+    #[test]
+    fn code_in_the_shapes_an_agent_can_ask_for_goes() {
+        for (text, gone) in [
+            (
+                "The total is computed here:\n    total = price * qty\n    return total",
+                "price * qty",
+            ),
+            ("Line 12 reads:\n12: const LIMIT: usize = 20", "LIMIT"),
+            ("12 | let a = read(b);", "read(b)"),
+            ("Steps:\n- let a = read(b)\n- a.close()", "read(b)"),
+            (
+                "It does `items.sort((a, b) => a.date - b.date)` first.",
+                "a.date",
+            ),
+            ("It sets `const LIMIT: usize = 20` at the top.", "LIMIT"),
+            (
+                "The config is:\nserver:\n  port: 8080\n  host: internal.example\n",
+                "8080",
+            ),
+            (
+                "import numpy as np\nfrom app.billing import tax, total",
+                "numpy",
+            ),
+            ("def handler(event):\n    if event.kind > 3:", "handler"),
         ] {
-            assert!(asks_for_a_dump(ask), "{ask}");
-        }
-        for ask in [
-            "Why does the login test fail?",
-            "Explain how the billing module computes tax",
-            "Which files handle sessions?",
-            "List the endpoints the API offers",
-        ] {
-            assert!(!asks_for_a_dump(ask), "{ask}");
+            let (cleaned, removed) = clean_text(text);
+            assert!(!cleaned.contains(gone), "{text:?} -> {cleaned:?}");
+            assert!(removed.code_lines > 0, "{text:?}");
         }
     }
 
     #[test]
-    fn the_mode_is_read_from_its_word_and_count_when_unknown() {
-        assert_eq!(Mode::parse("off"), Mode::Off);
-        assert_eq!(Mode::parse(" Enforce "), Mode::Enforce);
-        assert_eq!(Mode::parse("count"), Mode::Count);
-        assert_eq!(Mode::parse("bogus"), Mode::Count);
+    fn prose_that_only_looks_like_code_passes() {
+        for text in [
+            "The plan is in task-management-redesign.md.",
+            "The request goes through the gateway, and\nfrom there to the session; we\nuse the cache for the second read",
+            "Status: done\nResult: passed",
+            "The function `priceWithTax` lives in `src/billing/tax.ts`.",
+            "Explain the repository layout and list the main modules.",
+            "if the build fails, open the log",
+        ] {
+            let (cleaned, removed) = clean_text(text);
+            assert_eq!(cleaned, text, "{text:?}");
+            assert!(!removed.any(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_private_key_goes_whole_and_a_key_after_a_short_match_is_found() {
+        let text = "The key is:\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234567890abcdef\nqwertyuiopasdfghjkl\n-----END RSA PRIVATE KEY-----\nKeep it safe.";
+        let (cleaned, removed) = clean_text(text);
+        assert_eq!(
+            cleaned,
+            format!("The key is:\n{SECRET_MARKER}\nKeep it safe.")
+        );
+        assert_eq!(removed.secrets, 1);
+        let (cleaned, removed) =
+            clean_text("The risk-based check uses sk-abcdefghijklmnopqrstuvwx today");
+        assert!(!cleaned.contains("sk-abc"), "{cleaned}");
+        assert!(cleaned.contains("risk-based"), "{cleaned}");
+        assert_eq!(removed.secrets, 1);
     }
 }

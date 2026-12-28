@@ -97,9 +97,10 @@ pub struct McpConfig {
     /// tool registered (`sdk::ToolLimit`). Only a tool with a registered
     /// limit counts its calls; a name no gear registers is logged and left.
     pub tool_calls_per_hour: BTreeMap<String, u32>,
-    /// Safe answers in the glasshouse edition (`safe_answers.rs`): `off`,
-    /// `count` (log what would be taken out, change nothing) or `enforce`.
-    /// Other editions ignore it. The variable named by `safe_answers_env` wins.
+    /// Safe answers in the glasshouse edition (`safe_answers.rs`): `enforce`
+    /// (the default: what may not leave is taken out), `count` (a trial: log
+    /// what would be taken out, change nothing) or `off`. Other editions
+    /// ignore it. The variable named by `safe_answers_env` wins.
     pub safe_answers: String,
     pub safe_answers_env: String,
 }
@@ -115,7 +116,7 @@ impl Default for McpConfig {
             public_url: String::new(),
             public_url_env: "STUDIO_MCP_PUBLIC_URL".to_owned(),
             tool_calls_per_hour: BTreeMap::new(),
-            safe_answers: "count".to_owned(),
+            safe_answers: "enforce".to_owned(),
             safe_answers_env: "STUDIO_MCP_SAFE_ANSWERS".to_owned(),
         }
     }
