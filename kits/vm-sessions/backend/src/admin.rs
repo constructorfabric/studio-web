@@ -3,12 +3,12 @@ use std::sync::Arc;
 use axum::{Extension, Router};
 use serde_json::{Value, json};
 use studio_kit_ports::mcp::{Effect, Run, Tool, ToolError, ToolSet, object, required_text};
-use studio_kit_ports::org::OrgAuthority;
+use studio_kit_ports::org::{IDENTITY_INSTANCE_ID, OrgAuthority};
 use studio_kit_ports::runtime::{GEAR, KitFunction, KitHost, KitRoutes, Refusal};
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
-use toolkit::client_hub::ClientHub;
+use toolkit::client_hub::{ClientHub, ClientScope};
 use toolkit_security::SecurityContext;
 
 use crate::settings::{Provider, Settings};
@@ -125,7 +125,12 @@ fn view(record: Option<&PlatformSettings>) -> View {
 impl Admin {
     async fn authorize(&self, ctx: &SecurityContext) -> Result<&dyn SettingsStore, CanonicalError> {
         let denied = || (self.refused)(Refusal::Forbidden("PLATFORM_ADMIN_REQUIRED"));
-        let authority = self.hub.get::<dyn OrgAuthority>().map_err(|_| denied())?;
+        // Registered under the identity service's scope, as every other kit
+        // looks it up; unscoped, the lookup failed and refused everybody.
+        let authority = self
+            .hub
+            .get_scoped::<dyn OrgAuthority>(&ClientScope::gts_id(IDENTITY_INSTANCE_ID))
+            .map_err(|_| denied())?;
         if !authority.may_administer_platform(ctx).await {
             return Err(denied());
         }

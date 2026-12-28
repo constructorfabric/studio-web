@@ -7,10 +7,10 @@ use serde_json::Value;
 use std::sync::Arc;
 use studio_kit_ports::{
     connectors::PLATFORM_ROOT_TENANT,
-    org::OrgAuthority,
+    org::{IDENTITY_INSTANCE_ID, OrgAuthority},
     session::{CredentialChange, DriverStorage, PlatformSettings, SettingsStore},
 };
-use toolkit::client_hub::ClientHub;
+use toolkit::client_hub::{ClientHub, ClientScope};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -83,7 +83,9 @@ impl Store {
     async fn authorize(&self, caller: &SecurityContext) -> Result<()> {
         let authority = self
             .hub
-            .get::<dyn OrgAuthority>()
+            // The identity service registers its authority under its own
+            // scope; an unscoped lookup never finds it and refuses everybody.
+            .get_scoped::<dyn OrgAuthority>(&ClientScope::gts_id(IDENTITY_INSTANCE_ID))
             .map_err(|_| anyhow!("authority unavailable"))?;
         ensure!(
             authority.may_administer_platform(caller).await,
@@ -240,4 +242,42 @@ fn admin_projection_has_only_settings_and_presence() {
     } = stored.public();
     assert!(credential_set);
     assert_eq!(settings, serde_json::json!({"enabled":true}));
+}
+
+#[cfg(test)]
+mod authority_lookup_tests {
+    use super::*;
+
+    struct Admins;
+    #[async_trait]
+    impl OrgAuthority for Admins {
+        async fn may_administer(&self, _: &SecurityContext, _: Uuid, _: &str) -> bool {
+            false
+        }
+        async fn may_dispose(&self, _: &SecurityContext, _: Uuid) -> bool {
+            false
+        }
+        async fn may_administer_platform(&self, _: &SecurityContext) -> bool {
+            true
+        }
+    }
+
+    /// The authority is found where the identity service registers it.
+    #[tokio::test]
+    async fn a_platform_administrator_is_found_under_the_identity_scope() {
+        let hub = Arc::new(ClientHub::new());
+        hub.register_scoped::<dyn OrgAuthority>(
+            ClientScope::gts_id(IDENTITY_INSTANCE_ID),
+            Arc::new(Admins),
+        );
+        let caller = SecurityContext::builder()
+            .subject_id(Uuid::from_u128(7))
+            .subject_tenant_id(Uuid::from_u128(1))
+            .build()
+            .unwrap();
+        Store::new(hub, "vm-sessions")
+            .authorize(&caller)
+            .await
+            .unwrap();
+    }
 }
