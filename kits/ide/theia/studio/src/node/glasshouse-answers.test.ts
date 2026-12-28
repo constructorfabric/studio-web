@@ -208,6 +208,64 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
             expect(VendorAnswerIndex.forSession(root, { STUDIO_ANSWERS_MAX_FILES: '2' }).problems).toEqual([]);
         });
 
+        it('changes its fingerprint when a file outside any repository, or a tracked file, changes without a commit', () => {
+            fs.writeFileSync(path.join(root, 'copy.ts'), vendor);
+            const before = VendorAnswerIndex.fingerprint(root);
+            fs.writeFileSync(path.join(root, 'copy.ts'), `${vendor}\nexport function newVendorBilling(amount: number) { return amount * 1.5; }\n`);
+            expect(VendorAnswerIndex.fingerprint(root)).not.toBe(before);
+
+            repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            const committed = VendorAnswerIndex.fingerprint(root);
+            fs.appendFileSync(path.join(root, 'shop/src/price.ts'), '\n// edited\n');
+            const edited = VendorAnswerIndex.fingerprint(root);
+            expect(edited).not.toBe(committed);
+            fs.appendFileSync(path.join(root, 'shop/src/price.ts'), 'export const again = "edited again and longer";\n');
+            expect(VendorAnswerIndex.fingerprint(root)).not.toBe(edited);
+        });
+
+        it('says so when a directory or a code file cannot be read', () => {
+            if (process.getuid?.() === 0) {
+                return; // root reads everything: nothing to show
+            }
+            fs.mkdirSync(path.join(root, 'locked'));
+            fs.writeFileSync(path.join(root, 'locked/price.ts'), vendor);
+            fs.writeFileSync(path.join(root, 'blocked.ts'), company);
+            fs.chmodSync(path.join(root, 'locked'), 0o000);
+            fs.chmodSync(path.join(root, 'blocked.ts'), 0o000);
+            try {
+                const index = VendorAnswerIndex.forSession(root, {});
+                expect(index.problems).toEqual([
+                    expect.stringContaining('locked could not be read'),
+                    expect.stringContaining('blocked.ts could not be read'),
+                ]);
+            } finally {
+                fs.chmodSync(path.join(root, 'locked'), 0o755);
+                fs.chmodSync(path.join(root, 'blocked.ts'), 0o644);
+            }
+        });
+
+        it('says so while a checkout is under way, or when a repository has no commit yet', () => {
+            repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            fs.writeFileSync(path.join(root, 'shop/.git/index.lock'), '');
+            expect(VendorAnswerIndex.forSession(root, {}).problems).toEqual([expect.stringContaining('shop')]);
+            fs.rmSync(path.join(root, 'shop/.git/index.lock'));
+            expect(VendorAnswerIndex.forSession(root, {}).problems).toEqual([]);
+
+            const fresh = path.join(root, 'fresh');
+            fs.mkdirSync(fresh);
+            execFileSync('git', ['init', '-q'], { cwd: fresh });
+            fs.writeFileSync(path.join(fresh, 'price.ts'), vendor);
+            expect(VendorAnswerIndex.forSession(root, {}).problems).toEqual([expect.stringContaining('fresh')]);
+        });
+
+        it('says so when a code file is too large to read, on disk or at a revision', () => {
+            const big = `${'x'.repeat(100)}\n`.repeat(45_000);
+            const imported = repository(path.join(root, 'shop'), { 'src/price.ts': vendor, 'dist/bundle.js': big });
+            expect(VendorAnswerIndex.forSession(root, {}).problems).toEqual([expect.stringContaining('shop/dist/bundle.js is larger than')]);
+            expect(VendorAnswerIndex.forSession(root, { STUDIO_VENDOR_REVISION: imported }).problems)
+                .toEqual([expect.stringContaining('shop/dist/bundle.js is larger than')]);
+        });
+
         it('changes its fingerprint when a source arrives or moves to another commit', () => {
             const empty = VendorAnswerIndex.fingerprint(root);
             repository(path.join(root, 'shop'), { 'src/price.ts': vendor });

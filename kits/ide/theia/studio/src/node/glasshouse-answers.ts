@@ -22,12 +22,17 @@
 // than an unchecked one.
 
 import { execFileSync } from 'child_process';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
 /** Source files whose text counts as code. Documentation and data stay readable. */
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|rs|py|go|java|kt|cs|c|h|cpp|hpp|rb|php|swift|scala|vue|svelte|css|scss|sql|sh)$/;
-const MAX_FILE = 512 * 1024;
+/**
+ * A code file larger than this is not read; one there makes the index
+ * incomplete, not quietly smaller. Generated bundles run to a few MiB.
+ */
+const MAX_FILE = 4 * 1024 * 1024;
 /**
  * Code files read for one session, across all its sources; more is a problem,
  * not a silent cut. A larger codebase raises it (STUDIO_ANSWERS_MAX_FILES), at
@@ -102,8 +107,12 @@ export class VendorAnswerIndex {
         const blobs: Array<{ name: string; sha: string }> = [];
         for (const entry of listing) {
             const match = /^\d+ blob ([0-9a-f]+)\s+(\d+)\t(.+)$/.exec(entry);
-            if (match && CODE.test(match[3]) && Number(match[2]) <= MAX_FILE) {
-                blobs.push({ sha: match[1], name: match[3] });
+            if (match && CODE.test(match[3])) {
+                if (Number(match[2]) > MAX_FILE) {
+                    index.problem(`${prefix}${match[3]} is larger than ${MAX_FILE / 1024 / 1024} MiB`);
+                } else {
+                    blobs.push({ sha: match[1], name: match[3] });
+                }
             }
         }
         for (const { name, sha } of blobs) {
@@ -140,6 +149,9 @@ export class VendorAnswerIndex {
         if (found.truncated) {
             index.problem(`the workspace has more than ${MAX_DIRECTORIES} directories to look through`);
         }
+        for (const dir of found.unreadable) {
+            index.problem(`the directory ${dir} could not be read`);
+        }
         for (const repository of found.repositories) {
             index.addRepository(root, repository, revisions);
         }
@@ -150,20 +162,51 @@ export class VendorAnswerIndex {
     }
 
     /**
-     * What the index of `root` depends on: its repositories and the commit
-     * each has checked out. A source cloned after the index was built, or a
-     * pull, changes it.
+     * What the index of `root` depends on: each repository's checked-out
+     * commit, whether a checkout is under way, and the tracked files changed
+     * since the commit; and each code file outside any repository, by size
+     * and time. A source cloned after the index was built, a pull, or an edit
+     * changes it.
      */
     static fingerprint(root: string): string {
-        return VendorAnswerIndex.findSources(root).repositories.map(repository => {
-            let head = 'none';
+        const found = VendorAnswerIndex.findSources(root);
+        const parts: string[] = [];
+        const stamp = (file: string): string => {
             try {
-                head = execFileSync('git', ['rev-parse', '-q', '--verify', 'HEAD'], { cwd: path.join(root, repository), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+                const stat = fs.lstatSync(file);
+                return `${stat.size}:${stat.mtimeMs}`;
             } catch {
-                // No commit yet (mid-clone): the index of it is not complete either.
+                return 'gone';
             }
-            return `${repository}@${head}`;
-        }).join('\n');
+        };
+        for (const repository of found.repositories) {
+            const dir = path.join(root, repository);
+            const git = (...args: string[]): string => {
+                try {
+                    return execFileSync('git', args, { cwd: dir, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+                } catch {
+                    return '?';
+                }
+            };
+            const changed = git('status', '--porcelain=v1', '-z', '--untracked-files=no').split('\0').filter(Boolean)
+                .map(entry => `${entry}=${stamp(path.join(dir, entry.slice(3)))}`);
+            parts.push(`${repository}@${git('rev-parse', '-q', '--verify', 'HEAD').trim()} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} ${changed.join(',')}`);
+        }
+        for (const file of found.loose) {
+            parts.push(`${file}=${stamp(path.join(root, file))}`);
+        }
+        parts.push(...found.unreadable.map(dir => `unreadable:${dir}`));
+        return createHash('sha256').update(parts.join('\n')).digest('hex');
+    }
+
+    /** Whether git is writing the repository's index (a clone's first checkout, a pull). */
+    protected static checkingOut(dir: string): boolean {
+        try {
+            const gitDir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+            return fs.existsSync(path.join(gitDir, 'index.lock'));
+        } catch {
+            return false;
+        }
     }
 
     /**
@@ -171,21 +214,25 @@ export class VendorAnswerIndex {
      * code files outside any of them. Symbolic links are not followed; inside a
      * repository only NESTED_DEPTH levels are looked through.
      */
-    static findSources(root: string): { repositories: string[]; loose: string[]; truncated: boolean } {
+    static findSources(root: string): { repositories: string[]; loose: string[]; unreadable: string[]; truncated: boolean } {
         const repositories: string[] = [];
         const loose: string[] = [];
+        const unreadable: string[] = [];
         // `depth`: levels below the nearest repository; -1 outside any.
         const queue: Array<{ dir: string; depth: number }> = [{ dir: '.', depth: -1 }];
         let walked = 0;
         while (queue.length) {
             const { dir, depth } = queue.shift()!;
             if (++walked > MAX_DIRECTORIES) {
-                return { repositories, loose, truncated: true };
+                return { repositories, loose, unreadable, truncated: true };
             }
             let entries: fs.Dirent[];
             try {
                 entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true });
-            } catch {
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+                    unreadable.push(dir);
+                }
                 continue;
             }
             const isRepository = entries.some(entry => entry.name === '.git' && (entry.isDirectory() || entry.isFile()));
@@ -202,7 +249,7 @@ export class VendorAnswerIndex {
                 }
             }
         }
-        return { repositories, loose, truncated: false };
+        return { repositories, loose, unreadable, truncated: false };
     }
 
     protected readonly problemList: string[] = [];
@@ -238,6 +285,13 @@ export class VendorAnswerIndex {
             if (fs.realpathSync(top) !== fs.realpathSync(dir)) {
                 throw new Error('not a repository of its own yet');
             }
+            // Its first checkout writes the index under a lock, and until then
+            // `ls-files` lists nothing, successfully; a repository with no
+            // commit has nothing tracked to read either.
+            execFileSync('git', ['rev-parse', '-q', '--verify', 'HEAD^{commit}'], { cwd: dir, stdio: 'ignore' });
+            if (VendorAnswerIndex.checkingOut(dir)) {
+                throw new Error('a checkout is under way');
+            }
             if (held.length) {
                 for (const revision of held) {
                     this.addRevision(dir, revision, prefix);
@@ -246,7 +300,7 @@ export class VendorAnswerIndex {
                 this.addTracked(dir, prefix);
             }
         } catch {
-            this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} could not be read (still being cloned?)`);
+            this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} could not be read (still being cloned or checked out?)`);
         }
     }
 
@@ -264,11 +318,19 @@ export class VendorAnswerIndex {
         try {
             const file = path.join(dir, name);
             const stat = fs.lstatSync(file);
-            if (stat.isFile() && stat.size <= MAX_FILE && this.room()) {
+            if (!stat.isFile()) {
+                return;
+            }
+            if (stat.size > MAX_FILE) {
+                this.problem(`${prefix}${name} is larger than ${MAX_FILE / 1024 / 1024} MiB`);
+            } else if (this.room()) {
                 this.add(prefix + name, fs.readFileSync(file, 'utf8'));
             }
-        } catch {
-            // Deleted since the listing.
+        } catch (error) {
+            // Deleted since the listing is not a gap; anything else is.
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+                this.problem(`${prefix}${name} could not be read`);
+            }
         }
     }
 
