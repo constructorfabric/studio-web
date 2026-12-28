@@ -526,6 +526,8 @@ pub struct DownloadDto {
 #[toolkit_macros::api_dto(response)]
 pub struct DownloadListDto {
     pub items: Vec<DownloadDto>,
+    /// How many requests there are; the list is not paged, so `items.len()`.
+    pub total: u32,
 }
 
 pub(crate) fn dto(
@@ -1117,7 +1119,8 @@ async fn list_downloads(
         .map(|d| dto(at.tenant(), d, &ledger, limits))
         .collect();
     items.reverse();
-    Ok(Json(DownloadListDto { items }))
+    let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
+    Ok(Json(DownloadListDto { items, total }))
 }
 
 async fn decide_download(
@@ -1519,7 +1522,7 @@ pub fn register_routes(
     routes: TransferRoutes,
 ) -> Router {
     router = OperationBuilder::post("/studio-theia/v1/transfers/downloads")
-        .operation_id("studio_theia.request_download")
+        .operation_id("studio_theia.create_download")
         .summary("Ask to download a file out of the project's IDE session")
         .description(
             "Reads the file out of the caller's live IDE session on the project, checks it and \
@@ -1646,7 +1649,7 @@ pub fn register_routes(
         .register(router, openapi);
 
     router = OperationBuilder::get("/studio-theia/v1/inbox/downloads-awaiting-review")
-        .operation_id("studio_theia.inbox_downloads")
+        .operation_id("studio_theia.list_inbox_downloads_awaiting_review")
         .summary("Downloads out of IDE sessions waiting for the caller's review, for the Inbox")
         .description(
             "The caller's home organization's pending download requests (at most fifty, \

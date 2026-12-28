@@ -798,7 +798,7 @@ pub fn register_routes(
         .register(router, openapi);
 
     router = OperationBuilder::post("/studio-session/v1/sessions/{id}/git-token")
-        .operation_id("studio_session.session_git_token")
+        .operation_id("studio_session.create_git_token")
         .summary("The caller's own token for the organization's Git space in a session")
         .description(
             "Hands the caller's own short-lived token for the Git space of the session's \

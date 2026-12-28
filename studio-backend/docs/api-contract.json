@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 259,
+  "open_violations": 255,
   "operations": [
     {
       "method": "DELETE",
@@ -5648,7 +5648,7 @@
     {
       "method": "GET",
       "path": "/studio-theia/v1/inbox/downloads-awaiting-review",
-      "operation_id": "studio_theia.inbox_downloads",
+      "operation_id": "studio_theia.list_inbox_downloads_awaiting_review",
       "tag": "StudioTheia",
       "summary": "Downloads out of IDE sessions waiting for the caller's review, for the Inbox",
       "authenticated": true,
@@ -9644,7 +9644,7 @@
     {
       "method": "POST",
       "path": "/studio-session/v1/sessions/{id}/git-token",
-      "operation_id": "studio_session.session_git_token",
+      "operation_id": "studio_session.create_git_token",
       "tag": "StudioSessions",
       "summary": "The caller's own token for the organization's Git space in a session",
       "authenticated": true,
@@ -10010,7 +10010,7 @@
     {
       "method": "POST",
       "path": "/studio-theia/v1/transfers/downloads",
-      "operation_id": "studio_theia.request_download",
+      "operation_id": "studio_theia.create_download",
       "tag": "StudioTheia",
       "summary": "Ask to download a file out of the project's IDE session",
       "authenticated": true,
