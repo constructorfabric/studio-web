@@ -404,7 +404,8 @@ pub enum CredentialChange {
     Retain(serde_json::Value),
 }
 
-/// Bound to one registered kit by the host. No secret read or arbitrary key.
+/// Bound to one registered kit by the host. No arbitrary key; the secret is
+/// lent only to the kit's own server side ([`SettingsStore::credential`]).
 #[async_trait]
 pub trait SettingsStore: Send + Sync {
     async fn current(
@@ -417,6 +418,18 @@ pub trait SettingsStore: Send + Sync {
         settings: serde_json::Value,
         change: CredentialChange,
     ) -> anyhow::Result<PlatformSettings>;
+    /// The stored credential, for the kit's own calls to its provider on a
+    /// platform administrator's behalf (discovering the cloud, checking
+    /// readiness: ADR-0096 amendment 2026-12-29). Platform administrators
+    /// only, like the rest of this store; the kit never puts it in a
+    /// response. A host that does not lend it answers an error.
+    async fn credential(
+        &self,
+        caller: &toolkit_security::SecurityContext,
+    ) -> anyhow::Result<Option<(String, String)>> {
+        let _ = caller;
+        anyhow::bail!("this host does not lend the stored credential")
+    }
 }
 
 /// Only the session driver gets the credential at initialization. Launch records

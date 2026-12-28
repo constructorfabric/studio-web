@@ -1,153 +1,304 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
-import { createScreenTranslations, type TranslationModules } from '@constructor-studio/mfe-shared';
-import { SettingsApi, type SessionRuntime, type Update, type View } from './SettingsApi';
+import { createScreenTranslations, errorMessage, refusalText, type TranslationModules } from '@constructor-studio/mfe-shared';
+import { SettingsApi, type Discovery, type ReadinessReport, type SessionRuntime, type View } from './SettingsApi';
+import {
+  type Driver,
+  type FormState,
+  type SizeRow,
+  minutesAgo,
+  newRow,
+  requestText,
+  runtimeBlock,
+  runtimes,
+  stale,
+  stateOf,
+  updateOf,
+  withFlavor,
+} from './model';
 import styles from './SettingsScreen.module.css';
 
 const modules = import.meta.glob('./i18n/*.json') as TranslationModules;
 const useText = createScreenTranslations('vm_sessions', 'main', modules, './i18n');
-const cloudFields = { auth_url: 'auth', project: 'project', network: 'network', security_group: 'group', image: 'image', sha512: 'checksum' };
-const clusterFields = { namespace: 'namespace', storage_class: 'storage', image: 'image' };
-const initial = { standard: { vcpus: 4, memory_gib: 8, gpus: 0, warm: 0 } };
+const api = () => apiRegistry.getService(SettingsApi);
+const failure = (e: unknown): string => refusalText(e) ?? errorMessage(e);
 
-/** OpenStack's root volume size and its optional Cinder volume type; an empty type is left out. */
-function cloudDisks(driver: string, read: (key: string) => string): Record<string, string | number> {
-  if (driver !== 'openstack') return {};
-  const type = read('volume_type');
-  return { boot_gib: Number(read('boot_gib') || 40), ...(type ? { volume_type: type } : {}) };
-}
+type Busy = 'connect' | 'check' | 'save' | null;
 
-/** KubeVirt's optional namespace policy that closes the launchers' egress; an empty name is left out. */
-function clusterPolicy(driver: string, read: (key: string) => string): Record<string, string> {
-  if (driver !== 'kubevirt') return {};
-  const policy = read('egress_policy');
-  return policy ? { egress_policy: policy } : {};
-}
+/** Checks with a translated name; another check (a later one) shows its id. */
+const knownChecks = new Set(['cloud', 'image', 'security_group', 'backend_path', 'gateway_path', 'settings']);
 
-/** The closed egress allow-list: a JSON array, or nothing to keep egress open. */
-function egressOf(read: (key: string) => string): Pick<Update['settings'], 'egress_allow'> {
-  const text = read('egress_allow');
-  if (!text) return {};
-  const list = JSON.parse(text) as unknown;
-  if (!Array.isArray(list)) throw new Error('egress');
-  return { egress_allow: list as NonNullable<Update['settings']['egress_allow']> };
-}
-
-const runtimes: SessionRuntime[] = ['pods', 'vms', 'both'];
-
-/** Where sessions run; anything unknown is the default, pods. */
-function runtimeOf(read: (key: string) => string): SessionRuntime {
-  const value = read('runtime') as SessionRuntime;
-  return runtimes.includes(value) ? value : 'pods';
-}
-
-export function updateOf(form: FormData): Update {
-  const read = (key: string) => String(form.get(key) ?? '').trim();
-  const driver = read('driver');
-  const fields = driver === 'openstack' ? cloudFields : clusterFields;
-  const sizes = JSON.parse(read('sizes')) as Record<string, unknown>;
-  if (!sizes || Array.isArray(sizes) || !Object.prototype.hasOwnProperty.call(sizes, read('default_size'))) throw new Error('size');
-  const update: Update = {
-    settings: {
-      provider: { driver, ...Object.fromEntries(Object.keys(fields).map((key) => [key, read(key)])), ...cloudDisks(driver, read), ...clusterPolicy(driver, read) },
-      sizes,
-      backend_ip: read('backend_ip'),
-      default_size: read('default_size'),
-      workspace_gib: Number(read('workspace_gib')),
-      gpu_organizations: read('gpu_organizations').split(/\s+/).filter(Boolean),
-      ...egressOf(read),
-      ...(read('gateway_url') ? { gateway_url: read('gateway_url') } : {}),
-      runtime: runtimeOf(read),
-    },
-  };
-  if (driver === 'openstack' && (read('credential') || form.get('secret'))) {
-    update.application_credential_id = read('credential');
-    update.application_credential_secret = String(form.get('secret') ?? '');
-  }
-  return update;
-}
-
+/**
+ * Virtual machines, set up from Studio (ADR-0096 amendment 2026-12-29): ① the
+ * cloud, ② readiness, ③ sizes, ④ where sessions run; the rest under Advanced.
+ */
 export function SettingsScreen() {
   const { t, loading } = useText();
   const [view, setView] = useState<View>();
-  const [driver, setDriver] = useState('kubevirt');
+  const [form, setForm] = useState<FormState>(stateOf(null));
+  const [discovery, setDiscovery] = useState<Discovery | null>(null);
+  const [report, setReport] = useState<ReadinessReport | null>(null);
+  const [credential, setCredential] = useState({ id: '', secret: '' });
+  const [busy, setBusy] = useState<Busy>(null);
   const [message, setMessage] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  const adopt = useCallback((next: View) => {
+    setView(next);
+    setForm(stateOf(next.settings));
+    setReport(next.settings?.readiness ?? null);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    void apiRegistry.getService(SettingsApi).read.fetch({ staleTime: 0 }).then((result) => {
+    void api().read.fetch({ staleTime: 0 }).then((result) => {
       if (!active) return;
-      setDriver(String(result.settings?.provider.driver ?? 'kubevirt'));
-      setView(result);
-    }).catch(() => { if (active) setMessage('error'); });
-    return () => { active = false; };
+      adopt(result);
+      if (result.settings?.provider.driver === 'openstack' && result.credential_set) {
+        void api().discover.fetch({ staleTime: 0 }).then((found) => { if (active) setDiscovery(found); }).catch(() => undefined);
+      }
+    }).catch((e: unknown) => { if (active) setMessage(failure(e) || t('error')); });
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => { active = false; clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  if (loading || !view) return <p role="status">{t(message || 'loading')}</p>;
-  const current = view.settings;
-  const cloud = driver === 'openstack';
-  async function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    let update: Update;
-    try {
-      update = updateOf(new FormData(form));
-    } catch {
-      setMessage('invalid');
-      return;
-    }
-    setSaving(true);
+
+  if (loading || !view) return <p role="status">{message || t('loading')}</p>;
+  const cloud = form.driver === 'openstack';
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const setRow = (index: number, row: SizeRow) => set('rows', form.rows.map((r, i) => (i === index ? row : r)));
+  const block = runtimeBlock(report);
+  const flavors = discovery?.flavors ?? [];
+  const project = discovery?.project.name || report?.checks.find((c) => c.id === 'cloud' && c.ok)?.detail;
+
+  async function connect() {
+    setBusy('connect');
     setMessage('');
     try {
-      setView(await apiRegistry.getService(SettingsApi).save.fetch(update));
-      for (const key of ['secret', 'credential']) {
-        const input = form.elements.namedItem(key) as HTMLInputElement | null;
-        if (input) input.value = '';
-      }
-      setMessage('saved');
-    } catch {
-      setMessage('error');
+      const connected = await api().connect.fetch({
+        auth_url: form.auth_url.trim(),
+        ...(credential.id.trim() ? { application_credential_id: credential.id.trim(), application_credential_secret: credential.secret } : {}),
+      });
+      setDiscovery(connected.discovery);
+      adopt({ settings: connected.settings, credential_set: connected.credential_set });
+      setCredential({ id: '', secret: '' });
+      setMessage(t('connected_saved'));
+    } catch (e) {
+      setMessage(failure(e));
     } finally {
-      setSaving(false);
+      setBusy(null);
     }
   }
+
+  async function check(): Promise<ReadinessReport | null> {
+    setBusy('check');
+    setMessage('');
+    try {
+      const checked = await api().check.fetch(undefined);
+      // The check may have filled what Studio manages: read the settings again.
+      adopt(await api().read.fetch({ staleTime: 0 }));
+      setReport(checked.report);
+      setNow(Date.now());
+      return checked.report;
+    } catch (e) {
+      setMessage(failure(e));
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function save(confirmVmsOnly = false) {
+    let update;
+    try {
+      update = updateOf(form, { credential, confirmVmsOnly });
+    } catch (e) {
+      setMessage(t((e as Error).message === 'egress' ? 'invalid_egress' : 'invalid_sizes'));
+      return;
+    }
+    setBusy('save');
+    setMessage('');
+    try {
+      adopt(await api().save.fetch(update));
+      setCredential({ id: '', secret: '' });
+      setMessage(t('saved'));
+    } catch (e) {
+      setMessage(failure(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Save; leaving for Virtual machines only asks first, after a fresh check. */
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const switching = form.runtime === 'vms' && view?.settings?.runtime !== 'vms';
+    if (!switching) return save();
+    let latest = report;
+    if (stale(latest, Date.now())) latest = await check();
+    if (!latest?.ok) {
+      setMessage(t('readiness_failed'));
+      return;
+    }
+    setConfirming(true);
+  }
+
+  async function copyRequest() {
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(requestText(report, t('request_intro')));
+      setMessage(t('request_copied'));
+    } catch {
+      setMessage(t('request_copy_failed'));
+    }
+  }
+
   return (
-    <form className={styles.form} onSubmit={save}>
+    <form className={styles.form} onSubmit={submit}>
       <h1>{t('title')}</h1>
       <p>{t('description')}</p>
-      <fieldset disabled={saving}>
-        <label>{t('runtime')}<select name="runtime" defaultValue={current?.runtime ?? 'pods'}>
-          {runtimes.map((runtime) => <option key={runtime} value={runtime}>{t(`runtime_${runtime}`)}</option>)}
-        </select></label>
-        <small>{t('runtime_help')}</small>
-        <label>{t('provider')}<select name="driver" value={driver} onChange={(event) => setDriver(event.target.value)}>
-          <option value="kubevirt">KubeVirt</option><option value="openstack">OpenStack</option>
-        </select></label>
-        <label>{t('backend')}<input name="backend_ip" required defaultValue={current?.backend_ip} /></label>
-        <label>{t('gateway')}<input name="gateway_url" type="url" dir="ltr" defaultValue={current?.gateway_url ?? ''} /></label>
-        <small>{t('gateway_help')}</small>
-        {Object.entries(cloud ? cloudFields : clusterFields).map(([key, label]) => (
-          <label key={driver + key}>{t(label)}
-            <input name={key} required dir="ltr" defaultValue={current?.provider.driver === driver ? current.provider[key] : ''} />
+      <fieldset disabled={busy !== null} className={styles.steps}>
+        <section aria-labelledby="vm-cloud">
+          <h2 id="vm-cloud">{t('step_cloud')}</h2>
+          <label>{t('provider')}
+            <select value={form.driver} onChange={(e) => set('driver', e.target.value as Driver)}>
+              <option value="openstack">OpenStack</option><option value="kubevirt">KubeVirt</option>
+            </select>
           </label>
-        ))}
-        {cloud && <>
-          <label>{t('boot')}<input type="number" min="10" max="2048" name="boot_gib" required defaultValue={current?.provider.driver === 'openstack' ? current.provider.boot_gib ?? 40 : 40} /></label>
-          <label>{t('volume_type')}<input name="volume_type" dir="ltr" defaultValue={current?.provider.driver === 'openstack' ? current.provider.volume_type ?? '' : ''} /></label>
-          <label>{t('credential')}<input name="credential" autoComplete="off" required={!view.credential_set} /></label>
-          <label>{t('secret')}<input type="password" name="secret" autoComplete="new-password" required={!view.credential_set} /></label>
-          <p>{t(view.credential_set ? 'set' : 'unset')}</p>
-        </>}
-        {!cloud && <label>{t('egress_policy')}<input name="egress_policy" dir="ltr" defaultValue={current?.provider.driver === 'kubevirt' ? current.provider.egress_policy ?? '' : ''} /></label>}
-        <label>{t('egress')}<textarea dir="ltr" name="egress_allow" rows={4} defaultValue={current?.egress_allow ? JSON.stringify(current.egress_allow, null, 2) : ''} /></label>
-        <small>{t('egress_help')}</small>
-        <label>{t('disk')}<input type="number" min="1" name="workspace_gib" required defaultValue={current?.workspace_gib ?? 20} /></label>
-        <label>{t('default')}<input name="default_size" required defaultValue={current?.default_size ?? 'standard'} /></label>
-        <label>{t('sizes')}<textarea dir="ltr" name="sizes" rows={10} required defaultValue={JSON.stringify(current?.sizes ?? initial, null, 2)} /></label>
-        <small>{t('instructions')}</small>
-        <label>{t('grants')}<textarea dir="ltr" name="gpu_organizations" rows={3} defaultValue={current?.gpu_organizations.join('\n')} /></label>
-        <button type="submit">{t('save')}</button>
-        <output aria-live="polite">{message && t(message)}</output>
+          {cloud ? <>
+            <label>{t('auth')}<input name="auth_url" type="url" dir="ltr" required value={form.auth_url} onChange={(e) => set('auth_url', e.target.value)} /></label>
+            <label>{t('credential')}<input name="credential" autoComplete="off" dir="ltr" value={credential.id} onChange={(e) => setCredential((c) => ({ ...c, id: e.target.value }))} /></label>
+            <label>{t('secret')}<input type="password" name="secret" autoComplete="new-password" value={credential.secret} onChange={(e) => setCredential((c) => ({ ...c, secret: e.target.value }))} /></label>
+            <div className={styles.row}>
+              <button type="button" onClick={() => void connect()} disabled={!form.auth_url.trim() || (!view.credential_set && !(credential.id.trim() && credential.secret))}>
+                {t(busy === 'connect' ? 'connecting' : 'connect')}
+              </button>
+              <span role="status">{project ? t('connected', { project }) : t(view.credential_set ? 'set' : 'unset')}</span>
+            </div>
+          </> : <>
+            <label>{t('namespace')}<input name="namespace" dir="ltr" required value={form.namespace} onChange={(e) => set('namespace', e.target.value)} /></label>
+            <label>{t('storage')}<input name="storage_class" dir="ltr" required value={form.storage_class} onChange={(e) => set('storage_class', e.target.value)} /></label>
+            <label>{t('image')}<input name="image" dir="ltr" required value={form.image} onChange={(e) => set('image', e.target.value)} /></label>
+          </>}
+        </section>
+
+        <section aria-labelledby="vm-readiness">
+          <h2 id="vm-readiness">{t('step_readiness')}</h2>
+          {report ? <>
+            <p>{t(report.ok ? 'readiness_green' : 'readiness_red', { minutes: minutesAgo(report, now) })}</p>
+            <ul className={styles.checks}>
+              {report.checks.map((c) => (
+                <li key={c.id} data-ok={c.ok}>
+                  <strong>{c.ok ? '✓' : '✗'} {knownChecks.has(c.id) ? t(`check_${c.id}`) : c.id}</strong>
+                  <span>{c.detail}</span>
+                  {!c.ok && c.fix && <small>{c.fix}</small>}
+                </li>
+              ))}
+            </ul>
+          </> : <p>{t('readiness_none')}</p>}
+          <div className={styles.row}>
+            <button type="button" onClick={() => void check()} disabled={!view.settings}>{t(busy === 'check' ? 'checking' : 'check')}</button>
+            {report && !report.ok && <button type="button" onClick={() => void copyRequest()}>{t('request_copy')}</button>}
+          </div>
+        </section>
+
+        <section aria-labelledby="vm-sizes">
+          <h2 id="vm-sizes">{t('step_sizes')}</h2>
+          <table className={styles.sizes}>
+            <thead><tr>
+              <th>{t('default')}</th><th>{t('size_name')}</th>{cloud && <th>{t('flavor')}</th>}<th>{t('vcpus')}</th><th>{t('memory')}</th><th />
+            </tr></thead>
+            <tbody>
+              {form.rows.map((row, i) => (
+                <tr key={i}>
+                  <td><input type="radio" name="default_size" aria-label={t('default')} checked={form.default_size === row.name} onChange={() => set('default_size', row.name)} /></td>
+                  <td><input aria-label={t('size_name')} dir="ltr" required value={row.name} onChange={(e) => {
+                    if (form.default_size === row.name) set('default_size', e.target.value);
+                    setRow(i, { ...row, name: e.target.value });
+                  }} /></td>
+                  {cloud && <td>
+                    {flavors.length ? (
+                      <select aria-label={t('flavor')} value={row.flavor} onChange={(e) => setRow(i, withFlavor(row, flavors.find((f) => f.id === e.target.value)))}>
+                        {!flavors.some((f) => f.id === row.flavor) && <option value={row.flavor}>{row.flavor || '—'}</option>}
+                        {flavors.map((f) => <option key={f.id} value={f.id}>{t('flavor_option', { name: f.name, vcpus: f.vcpus, memory: f.memory_gib })}</option>)}
+                      </select>
+                    ) : <input aria-label={t('flavor')} dir="ltr" value={row.flavor} onChange={(e) => setRow(i, { ...row, flavor: e.target.value })} />}
+                  </td>}
+                  <td><input aria-label={t('vcpus')} type="number" min="1" value={row.vcpus} onChange={(e) => setRow(i, { ...row, vcpus: Number(e.target.value) })} /></td>
+                  <td><input aria-label={t('memory')} type="number" min="1" value={row.memory_gib} onChange={(e) => setRow(i, { ...row, memory_gib: Number(e.target.value) })} /></td>
+                  <td><button type="button" aria-label={t('size_remove')} onClick={() => set('rows', form.rows.filter((_, j) => j !== i))}>×</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button type="button" onClick={() => set('rows', [...form.rows, newRow(form.rows, flavors)])}>{t('size_add')}</button>
+        </section>
+
+        <section aria-labelledby="vm-runtime">
+          <h2 id="vm-runtime">{t('step_runtime')}</h2>
+          <div role="radiogroup" aria-labelledby="vm-runtime" className={styles.runtimes}>
+            {runtimes.map((runtime: SessionRuntime) => {
+              const blocked = runtime !== 'pods' && block !== null && view.settings?.runtime !== runtime;
+              return (
+                <label key={runtime} className={styles.inline}>
+                  <input type="radio" name="runtime" value={runtime} checked={form.runtime === runtime} disabled={blocked} onChange={() => set('runtime', runtime)} />
+                  {t(`runtime_${runtime}`)}
+                </label>
+              );
+            })}
+          </div>
+          <small>{block ? t(block) : t('runtime_help')}</small>
+        </section>
+
+        <details>
+          <summary>{t('advanced')}</summary>
+          <div className={styles.steps}>
+            {cloud && <>
+              <label>{t('network')}
+                {discovery?.networks.length ? (
+                  <select value={form.network} onChange={(e) => set('network', e.target.value)}>
+                    <option value="">—</option>
+                    {discovery.networks.map((n) => <option key={n.id} value={n.id}>{n.name || n.id}{n.subnets.length ? ` (${n.subnets.map((s) => s.cidr).join(', ')})` : ''}</option>)}
+                  </select>
+                ) : <input dir="ltr" value={form.network} onChange={(e) => set('network', e.target.value)} />}
+              </label>
+              <label>{t('volume_type')}
+                {discovery?.volume_types.length ? (
+                  <select value={form.volume_type} onChange={(e) => set('volume_type', e.target.value)}>
+                    <option value="">{t('volume_type_default')}</option>
+                    {discovery.volume_types.map((v) => <option key={v.id} value={v.name}>{v.gib_left === undefined ? v.name : t('volume_type_left', { name: v.name, gib: v.gib_left })}</option>)}
+                  </select>
+                ) : <input dir="ltr" value={form.volume_type} onChange={(e) => set('volume_type', e.target.value)} />}
+              </label>
+              <label>{t('boot')}<input type="number" min="10" max="2048" value={form.boot_gib} onChange={(e) => set('boot_gib', Number(e.target.value))} /></label>
+            </>}
+            {!cloud && <label>{t('egress_policy')}<input dir="ltr" value={form.egress_policy} onChange={(e) => set('egress_policy', e.target.value)} /></label>}
+            <label>{t('disk')}<input type="number" min="1" value={form.workspace_gib} onChange={(e) => set('workspace_gib', Number(e.target.value))} /></label>
+            <label>{t('grants')}<textarea dir="ltr" rows={3} value={form.gpu_organizations} onChange={(e) => set('gpu_organizations', e.target.value)} /></label>
+            <label>{t('egress')}<textarea dir="ltr" rows={4} value={form.egress_allow} onChange={(e) => set('egress_allow', e.target.value)} /></label>
+            <small>{t('egress_help')}</small>
+            <label>{t('backend')}<input dir="ltr" value={form.backend_ip} placeholder={t('derived')} onChange={(e) => set('backend_ip', e.target.value)} /></label>
+            <label>{t('gateway')}<input type="url" dir="ltr" value={form.gateway_url} placeholder={t('derived')} onChange={(e) => set('gateway_url', e.target.value)} /></label>
+            <small>{t('gateway_help')}</small>
+          </div>
+        </details>
+
+        <button type="submit">{t(busy === 'save' ? 'saving' : 'save')}</button>
+        <output aria-live="polite">{message}</output>
       </fieldset>
+
+      {confirming && report && (
+        <div role="dialog" aria-modal="true" aria-labelledby="vm-confirm" className={styles.dialog}>
+          <h2 id="vm-confirm">{t('confirm_title')}</h2>
+          <p>{t('confirm_body')}</p>
+          <p>{t('confirm_checked', { minutes: minutesAgo(report, now) })}</p>
+          <div className={styles.row}>
+            <button type="button" onClick={() => { setConfirming(false); void save(true); }}>{t('confirm_yes')}</button>
+            <button type="button" onClick={() => setConfirming(false)}>{t('confirm_no')}</button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

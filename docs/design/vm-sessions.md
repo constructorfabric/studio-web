@@ -1083,6 +1083,35 @@ always built, the kit's VM driver sits beside it, and
 - Per-organization choice: not now; it would narrow the choice in
   `Routing::choice_for` from the organization the launch is counted against.
 
+### 15.2 Setup from Studio (ADR-0096 amendment 2026-12-29)
+
+The kit's settings ask the administrator only for the cloud: the identity URL
+and an application credential (OpenStack), or the namespace, storage class
+and containerDisk (KubeVirt). Every other identifier is optional, and unset
+means Studio manages it:
+
+| Value | Filled by |
+|---|---|
+| `provider.project` | the credential's token, at connect and at every check |
+| `provider.network`, `provider.volume_type` | discovery, when the project has exactly one; otherwise picked by name under Advanced |
+| a size's `vcpus`, `memory_gib` | its flavor, read from discovery |
+| `provider.security_group` | the Studio-managed group (readiness, part B) |
+| `backend_ip`, `gateway_url` | the readiness probe and the chart's internal session API address (part B) |
+| `provider.image`, `provider.sha512` | the guest image of this release, synced into Glance (readiness, part C) |
+
+| Route (`/studio-kits/v1/session-settings…`) | MCP | What it does |
+|---|---|---|
+| `GET /discovery` | `vm_discover` | project, networks with subnets, flavors (`boot_from_volume` for zero-disk), volume types with quota left, quotas |
+| `POST /connect` | `vm_connect` | sign in, discover, fill what has a single answer, propose sizes, save |
+| `GET /readiness` | `vm_setup_status` (with the settings) | the last readiness report |
+| `POST /readiness` | `vm_check` | run every registered check (`readiness::Probe`, in `order`), save what they derive and the report |
+| `PUT` | `ide_session_settings_set`, `ide_session_runtime_set` | save; `vms`/`both` need a green report for these settings (`409` otherwise); `vms` also needs one under 30 minutes old and `confirm_vms_only: true` |
+
+A save keeps the stored readiness report and every derived value the request
+leaves out. Settings stored before the amendment still load and launch. A
+launch needs every value resolved (`Settings::launchable`); until then only
+VM launches are refused, with the missing value named.
+
 ## 16. MCP tools
 
 The same for every driver.
@@ -1095,7 +1124,11 @@ The same for every driver.
 | `ide_session_sizes` | the same | the sizes, whether the organization may use each, and why not | 2 |
 | `ide_session_pools` | platform administrator | each size's pool: `ready`, schedule, VMs by state, hours this week | 4 |
 | `ide_session_pool_set` | platform administrator | set `ready` and the schedule of a size | 4 |
-| `ide_session_runtime_set` | platform administrator | where sessions run: `pods`, `vms` or `both` (§15.1); applies at the next launch | amendment |
+| `ide_session_runtime_set` | platform administrator | where sessions run: `pods`, `vms` or `both` (§15.1); `vms`/`both` only after a green readiness check, `vms` with `confirm_vms_only` (§15.2); applies at the next launch | amendment |
+| `vm_setup_status` | platform administrator | whether the cloud is connected, its project, where sessions run, the last readiness report with each fix | amendment 2026-12-29 |
+| `vm_discover` | platform administrator | what the connected project offers: networks, flavors, volume types, quotas | amendment 2026-12-29 |
+| `vm_connect` | platform administrator | connect the cloud with the identity URL and an application credential; Studio picks single choices and proposes sizes | amendment 2026-12-29 |
+| `vm_check` | platform administrator | run the readiness check now and save what it derives | amendment 2026-12-29 |
 | `organization_limits`, `organization_limit_set` | platform administrator, account manager | ADR-0085's limits table, the session sizes and GPUs among them | 2, from the `quotas` kit |
 
 The stage is also the readiness run's phase, which `task_run` reads. With

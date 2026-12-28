@@ -218,7 +218,7 @@ impl Cloud for Cluster {
                 .remove(1);
         }
         self.post("networkpolicies",json!({"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":name},
-            "spec":{"podSelector":{"matchLabels":selector},"policyTypes":["Ingress"],"ingress":[{"from":[{"ipBlock":{"cidr":format!("{}/32",self.settings.backend_ip)}}],"ports":[{"protocol":"TCP","port":port}]}]}})).await?;
+            "spec":{"podSelector":{"matchLabels":selector},"policyTypes":["Ingress"],"ingress":[{"from":[{"ipBlock":{"cidr":format!("{}/32",self.settings.backend()?)}}],"ports":[{"protocol":"TCP","port":port}]}]}})).await?;
         let created: Result<()> = async {
             self.post("secrets",json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":name},"stringData":{"userdata":userdata}})).await?;
             self.post("services",json!({"apiVersion":"v1","kind":"Service","metadata":{"name":name},"spec":{"type":"ClusterIP","publishNotReadyAddresses":true,"selector":selector,"ports":[{"port":port,"targetPort":port}]}})).await?;

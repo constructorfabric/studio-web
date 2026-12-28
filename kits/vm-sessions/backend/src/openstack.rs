@@ -19,10 +19,55 @@ pub struct CloudApi {
     local: Option<String>,
 }
 
-struct Catalog<'a> {
+/// A signed-in session on the cloud: the token's service catalogue and the
+/// project the application credential is bound to.
+pub(crate) struct Catalog<'a> {
     http: &'a Client,
     services: Value,
     token: reqwest::header::HeaderValue,
+    /// The credential's project: its id and name.
+    pub project: (Uuid, String),
+}
+
+/// Sign in with an application credential at an identity endpoint
+/// (`https://<host>/v3`, with or without the version).
+pub(crate) async fn sign_in<'a>(
+    http: &'a Client,
+    auth_url: &str,
+    credential: &(String, String),
+) -> Result<Catalog<'a>> {
+    let root = auth_url.trim_end_matches('/').trim_end_matches("/v3");
+    let result = http
+        .post(format!("{root}/v3/auth/tokens"))
+        .json(&json!({
+            "auth":{"identity":{"methods":["application_credential"],"application_credential":{
+                "id":credential.0,"secret":credential.1
+            }}}
+        }))
+        .send()
+        .await
+        .map_err(|_| anyhow!("identity service unavailable"))?;
+    ensure!(
+        result.status().is_success(),
+        "application credential rejected"
+    );
+    let mut token = result
+        .headers()
+        .get("x-subject-token")
+        .ok_or_else(|| anyhow!("missing identity response"))?
+        .clone();
+    token.set_sensitive(true);
+    let body: Value = result.json().await?;
+    let project = &body["token"]["project"];
+    Ok(Catalog {
+        http,
+        services: body["token"]["catalog"].clone(),
+        token,
+        project: (
+            uuid(&project["id"])?,
+            project["name"].as_str().unwrap_or_default().to_owned(),
+        ),
+    })
 }
 
 impl CloudApi {
@@ -43,6 +88,7 @@ impl CloudApi {
                 services: Value::Array(["volumev3","image","compute","network"].map(|kind|
                     json!({"type":kind,"endpoints":[{"interface":"public","url":url}]})).into()),
                 token: reqwest::header::HeaderValue::from_static(""),
+                project: (Uuid::nil(), String::new()),
             });
         }
         let Provider::OpenStack {
@@ -51,38 +97,12 @@ impl CloudApi {
         else {
             anyhow::bail!("expected cloud settings")
         };
-        let root = auth_url.trim_end_matches('/').trim_end_matches("/v3");
-        let result = self
-            .http
-            .post(format!("{root}/v3/auth/tokens"))
-            .json(&json!({
-                "auth":{"identity":{"methods":["application_credential"],"application_credential":{
-                    "id":self.credential.0,"secret":self.credential.1
-                }}}
-            }))
-            .send()
-            .await
-            .map_err(|_| anyhow!("identity service unavailable"))?;
+        let catalog = sign_in(&self.http, auth_url, &self.credential).await?;
         ensure!(
-            result.status().is_success(),
-            "application credential rejected"
-        );
-        let mut token = result
-            .headers()
-            .get("x-subject-token")
-            .ok_or_else(|| anyhow!("missing identity response"))?
-            .clone();
-        token.set_sensitive(true);
-        let body: Value = result.json().await?;
-        ensure!(
-            uuid(&body["token"]["project"]["id"])? == *project,
+            project.is_none_or(|id| catalog.project.0 == id),
             "unexpected project"
         );
-        Ok(Catalog {
-            http: &self.http,
-            services: body["token"]["catalog"].clone(),
-            token,
-        })
+        Ok(catalog)
     }
 }
 
@@ -93,7 +113,7 @@ fn uuid(v: &Value) -> Result<Uuid> {
 }
 
 impl Catalog<'_> {
-    async fn call(
+    pub(crate) async fn call(
         &self,
         kind: &str,
         method: Method,
@@ -128,12 +148,12 @@ impl Catalog<'_> {
         }
         response(req).await
     }
-    async fn get(&self, kind: &str, path: &str) -> Result<Value> {
+    pub(crate) async fn get(&self, kind: &str, path: &str) -> Result<Value> {
         self.call(kind, Method::GET, path, None)
             .await?
             .ok_or_else(|| anyhow!("missing {kind} resource"))
     }
-    async fn post(&self, kind: &str, path: &str, body: Value) -> Result<Value> {
+    pub(crate) async fn post(&self, kind: &str, path: &str, body: Value) -> Result<Value> {
         self.call(kind, Method::POST, path, Some(body))
             .await?
             .ok_or_else(|| anyhow!("missing {kind} resource"))
@@ -268,18 +288,20 @@ impl Cloud for CloudApi {
     /// every egress rule inside the installation's allow-list. Without a list
     /// the installation has not closed egress, so the answer is `false`.
     async fn egress_closed(&self) -> Result<bool> {
-        let (Some(allow), Provider::OpenStack { security_group, .. }) =
+        let (Some(allow), Provider::OpenStack { .. }) =
             (&self.settings.egress_allow, &self.settings.provider)
         else {
             return Ok(false);
         };
+        let security_group = self.settings.provider.cloud()?.security_group;
+        let backend_ip = self.settings.backend()?;
         let group = self
             .auth()
             .await?
             .get("network", &format!("security-groups/{security_group}"))
             .await?;
         let rules = &group["security_group"]["security_group_rules"];
-        let backend = format!("{}/32", self.settings.backend_ip);
+        let backend = format!("{backend_ip}/32");
         let ingress_backend_only = rules
             .as_array()
             .into_iter()
@@ -291,13 +313,14 @@ impl Cloud for CloudApi {
                     && r["remote_group_id"].is_null()
                     && r["port_range_min"] == r["port_range_max"]
             });
-        Ok(ingress_backend_only
-            && crate::egress::group_closes(rules, self.settings.backend_ip, allow))
+        Ok(ingress_backend_only && crate::egress::group_closes(rules, backend_ip, allow))
     }
     async fn available(&self) -> Result<bool> {
-        let Provider::OpenStack { image, sha512, .. } = &self.settings.provider else {
+        let Provider::OpenStack { .. } = &self.settings.provider else {
             return Ok(false);
         };
+        let ids = self.settings.provider.cloud()?;
+        let (image, sha512) = (ids.image, ids.sha512);
         let info = self
             .auth()
             .await?
@@ -305,13 +328,10 @@ impl Cloud for CloudApi {
             .await?;
         Ok(info["status"] == "active"
             && info["os_hash_algo"] == "sha512"
-            && info["os_hash_value"] == *sha512)
+            && info["os_hash_value"] == sha512)
     }
     async fn create(&self, spec: &LaunchSpec, size: &Size, launch: Uuid) -> Result<Machine> {
         let Provider::OpenStack {
-            network,
-            security_group,
-            image,
             boot_gib,
             volume_type,
             ..
@@ -319,6 +339,13 @@ impl Cloud for CloudApi {
         else {
             anyhow::bail!("expected cloud settings")
         };
+        let crate::settings::CloudIds {
+            network,
+            security_group,
+            image,
+            ..
+        } = self.settings.provider.cloud()?;
+        let backend_ip = self.settings.backend()?;
         ensure!(
             self.available().await?,
             "image unavailable or checksum mismatch"
@@ -334,7 +361,7 @@ impl Cloud for CloudApi {
             );
             Uuid::parse_str(id)?
         } else {
-            *image
+            image
         };
         let group = api
             .get("network", &format!("security-groups/{security_group}"))
@@ -342,14 +369,14 @@ impl Cloud for CloudApi {
         let rules = &group["security_group"]["security_group_rules"];
         check_group(
             rules,
-            &format!("{}/32", self.settings.backend_ip),
+            &format!("{backend_ip}/32"),
             spec.runtime.container_port,
         )?;
         // Where the installation closes egress, a group changed since the last
         // answer stops the launch here too.
         if let Some(allow) = &self.settings.egress_allow {
             ensure!(
-                crate::egress::group_closes(rules, self.settings.backend_ip, allow),
+                crate::egress::group_closes(rules, backend_ip, allow),
                 "the session security group does not close egress"
             );
         }
@@ -431,12 +458,10 @@ impl Cloud for CloudApi {
             ensure!(fixed.is_private(), "invalid session address");
             let binding = api.get("network", &format!("ports/{port}")).await?;
             let binding = &binding["port"];
-            let Provider::OpenStack { network, .. } = &self.settings.provider else {
-                anyhow::bail!("expected cloud settings")
-            };
+            let network = self.settings.provider.cloud()?.network;
             ensure!(
                 binding["device_id"] == server["id"]
-                    && uuid(&binding["network_id"])? == *network
+                    && uuid(&binding["network_id"])? == network
                     && binding["fixed_ips"][0]["ip_address"] == meta["cf.studio.fixed_ip"],
                 "server port binding changed"
             );
@@ -518,11 +543,11 @@ async fn nova_uses_verified_image_and_releases_only_the_private_port() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "a".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("a".repeat(128)),
         boot_gib: 40,
         volume_type: Some("standard".into()),
     };
@@ -598,6 +623,7 @@ async fn cinder_creates_a_workspace_disk_and_waits_for_available() {
         http: &http,
         services: json!([{"type":"volumev3","endpoints":[{"interface":"public","url":local}]}]),
         token: reqwest::header::HeaderValue::from_static(""),
+        project: (Uuid::nil(), String::new()),
     };
     let (_, new) = api
         .volume(&crate::fake::launch(), 20, false, None)
@@ -619,11 +645,11 @@ async fn mismatched_linux_or_windows_pin_stops_before_provisioning() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "b".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("b".repeat(128)),
         boot_gib: crate::settings::DEFAULT_BOOT_GIB,
         volume_type: None,
     };
@@ -637,7 +663,7 @@ async fn mismatched_linux_or_windows_pin_stops_before_provisioning() {
     let spec = crate::fake::launch();
     assert!(api.create(&spec, &size, Uuid::nil()).await.is_err());
     if let Provider::OpenStack { sha512, .. } = &mut api.settings.provider {
-        *sha512 = "a".repeat(128);
+        *sha512 = Some("a".repeat(128));
     }
     size.windows_image = Some(Uuid::from_u128(9).to_string());
     size.windows_sha512 = Some("b".repeat(128));
@@ -657,11 +683,11 @@ async fn a_pooled_server_boots_from_its_root_volume_alone() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "a".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("a".repeat(128)),
         boot_gib: 60,
         volume_type: None,
     };
@@ -705,11 +731,11 @@ async fn a_typed_pooled_server_asks_for_the_microversion_that_takes_the_type() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "a".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("a".repeat(128)),
         boot_gib: 60,
         volume_type: Some("lowlatency".into()),
     };
@@ -740,11 +766,11 @@ async fn the_session_group_answers_whether_egress_is_closed() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "a".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("a".repeat(128)),
         boot_gib: 40,
         volume_type: None,
     };
