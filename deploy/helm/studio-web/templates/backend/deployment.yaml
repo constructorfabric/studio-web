@@ -300,6 +300,10 @@ spec:
             # Amendment 6): studio-kits forwards them through the gateway.
             - name: STUDIO_KIT_FUNCTION_GEARS
               value: {{ include "studio-web.kitFunctionGears" $ | quote }}
+            # The gateway they go through: this container's own listener, so a
+            # profile on another port than 8090 still reaches it.
+            - name: STUDIO_KIT_GEARS_GATEWAY_URL
+              value: "http://127.0.0.1:{{ $.Values.backend.port }}/cf"
             {{- end }}
             {{- end }}
             # What this release deployed, read per request by studio-assembly

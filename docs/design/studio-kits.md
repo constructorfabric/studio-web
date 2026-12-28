@@ -2004,6 +2004,14 @@ Dev; 8 needs 5; 9 needs 8.
    not a second kit, and a deployment chooses, kit by kit, whether a linked
    kit's function answers in process (the default) or through its gear
    (`STUDIO_KIT_FUNCTION_GEARS`, the chart's `backend.kitGears.functions`).
+   The acceptance changes with it: `kit_platform_shelf_preview` refuses the
+   built-in slug (`KIT_SLUG_TAKEN`), so it is no check here, and the pilot
+   is accepted when the gear's tests pass in its CI and, with
+   `backend.kitGears.functions` naming
+   `project-lifecycle: kit-project-lifecycle-phase`, Studio starts (its pair
+   check passes) and the kit's phase routes and MCP tools answer through the
+   gear as they do in process (`NO_SUCH_TRANSITION`, the PDP's 403); with
+   the pair removed they answer in process again.
    **Partly done** (2026-12-25): the gear's binary is
    `kits/project-lifecycle/gear` (the kit's handlers under
    `/kit-project-lifecycle-phase/v1/`, on `oop::run` and the remote ports,

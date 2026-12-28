@@ -23,8 +23,9 @@ until a release is cut.
   needs the name.
 - `authShared` adds `X-Studio-Client: portal` beside `X-Studio-Channel: ui`
   to a request to Studio's own origin, so the audit's trail names the client
-  (ADR-0094 D8, a label only). `STUDIO_CLIENT_HEADER` and
-  `STUDIO_CLIENT_PORTAL` name it.
+  (ADR-0094 D8, a label only); the shell labels its own requests the same
+  way. `@constructor-studio/mfe-shared` exports `STUDIO_CLIENT_HEADER`,
+  `STUDIO_CLIENT_PORTAL`, `STUDIO_CHANNEL_HEADER` and `STUDIO_CHANNEL_UI`.
 
 ## [0.2.0]
 

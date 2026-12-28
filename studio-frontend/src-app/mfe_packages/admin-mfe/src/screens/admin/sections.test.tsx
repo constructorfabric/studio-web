@@ -626,6 +626,98 @@ describe('Organizations', () => {
     });
   });
 
+  describe("a company's organization, with its first owner's address", () => {
+    const PLATFORM = '00000000-0000-0000-0000-000000000001';
+    const ORG = '0b5c9a8e-1f2d-4c3b-9a7e-6d5f4e3c2b1a';
+    const MADE = {
+      organization: { id: ORG, name: 'Globex' },
+      access_model: 'roles',
+      invitation: { id: 'i1', email: 'owner@globex.example', role: 'owner', expires_at_epoch_ms: 0, token: 'tok-once' },
+    };
+    /** A platform administrator; `onboard` answers each onboarding in turn. */
+    const asPlatformAdmin = (onboard: Array<unknown>, over: Record<string, unknown> = {}) =>
+      serve({
+        getMe: read('getMe', { subject_id: 's', subject_tenant_id: PLATFORM }),
+        getTenant: read('getTenant', tenant(PLATFORM, 'Platform', { tenant_type: 'root' })),
+        getOrganizations: read('getOrganizations', { items: [tenant('o1', 'Acme')] }),
+        onboardOrganization: {
+          fetch: (body: unknown) => {
+            calls.push({ what: 'onboardOrganization', body });
+            const answer = onboard.shift();
+            return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+          },
+        },
+        ...over,
+      });
+    const submit = async (name: string, owner: string, vendor = false) => {
+      fireEvent.click(await shown('[data-org-new]'));
+      fireEvent.change(screen.getByLabelText('org_create_name'), { target: { value: name } });
+      fireEvent.change(screen.getByLabelText('org_create_owner'), { target: { value: owner } });
+      if (vendor) fireEvent.click(await shown('[data-org-create-vendor]'));
+      fireEvent.click(screen.getByText('org_create'));
+    };
+    const listReads = () => calls.filter((c) => c.what === 'getOrganizations').length;
+
+    it('onboards through studio-organizations with the trimmed values, and shows the token until Done', async () => {
+      asPlatformAdmin([MADE]);
+      render(<OrganizationsSection />);
+      await submit('  Globex  ', '  owner@globex.example ');
+      await waitFor(() =>
+        expect(calls.find((c) => c.what === 'onboardOrganization')?.body).toEqual({
+          name: 'Globex',
+          first_owner_email: 'owner@globex.example',
+        })
+      );
+      expect(calls.some((c) => c.what === 'createTenant')).toBe(false);
+      expect((await shown('[data-org-onboarded-token]')).textContent).toBe('tok-once');
+      // Nothing closes the card but Done: the token is not shown again.
+      expect(document.querySelector(`[data-org-onboarded="${ORG}"]`)).toBeTruthy();
+      fireEvent.click(screen.getByText('org_onboarded_done'));
+      await waitFor(() => expect(document.querySelector('[data-org-onboarded-token]')).toBeNull());
+      expect(document.querySelector('[data-org-create]')).toBeNull();
+    });
+
+    it('finishes the organization a failed onboarding created, instead of creating another', async () => {
+      const unfinished = Object.assign(new Error('400'), {
+        response: {
+          status: 400,
+          data: {
+            detail: `the organization was created as ${ORG} but its first owner could not be invited: bad address. Repeat this request with its organization_id to finish it (organization_id=${ORG}), with a good address.`,
+          },
+        },
+      });
+      asPlatformAdmin([unfinished, MADE]);
+      render(<OrganizationsSection />);
+      await shown('[data-org-new]');
+      await waitFor(() => expect(listReads()).toBeGreaterThan(0));
+      const before = listReads();
+      await submit('Globex', 'owner@globex');
+      expect(await screen.findByText('org_onboard_unfinished')).toBeTruthy();
+      // The list is read again, so it shows the organization just created.
+      await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+
+      fireEvent.change(screen.getByLabelText('org_create_owner'), { target: { value: 'owner@globex.example' } });
+      fireEvent.click(screen.getByText('org_create'));
+      await waitFor(() =>
+        expect(calls.filter((c) => c.what === 'onboardOrganization').map((c) => c.body)).toEqual([
+          { name: 'Globex', first_owner_email: 'owner@globex' },
+          { name: 'Globex', first_owner_email: 'owner@globex.example', organization_id: ORG },
+        ])
+      );
+      expect((await shown('[data-org-onboarded-token]')).textContent).toBe('tok-once');
+      expect(calls.some((c) => c.what === 'createTenant')).toBe(false);
+    });
+
+    it('keeps the token when marking the organization a vendor fails after onboarding', async () => {
+      asPlatformAdmin([MADE], { setVendor: () => ({ fetch: () => Promise.reject(new Error('boom')) }) });
+      render(<OrganizationsSection />);
+      await submit('Globex', 'owner@globex.example', true);
+      expect((await shown('[data-org-onboarded-token]')).textContent).toBe('tok-once');
+      expect(await screen.findByText('org_onboarded_vendor_failed')).toBeTruthy();
+      expect(calls.filter((c) => c.what === 'onboardOrganization')).toHaveLength(1);
+    });
+  });
+
   it('flags same-named organizations for a platform administrator', async () => {
     serve({
       getMe: read('getMe', { subject_id: 's', subject_tenant_id: '00000000-0000-0000-0000-000000000001' }),
