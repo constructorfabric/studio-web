@@ -725,6 +725,32 @@ backend:
       approvalHours: 24          # how long an approval may be fetched
       keepDays: 30               # how long a request is kept
 
+  # The session API for VM sessions (vm-sessions kit, #1341): a second Service
+  # of type LoadBalancer exposing the session API listener's port alone
+  # (backend.sessions.apiPort, 8091) to the network the VMs run on. A VM on an
+  # OpenStack network cannot resolve the in-cluster Service name; this gives
+  # it a stable address, and the backend takes that address as the default
+  # of the kit's gateway_url (http://<address>:8091/cf) when the Virtual
+  # machines settings leave it unset. Turning it on also starts the listener
+  # where the session NetworkPolicy is open; Pod sessions keep their gateway.
+  # Only the session API port, never the API port: the listener lets a call on
+  # only on the session allow-list (docs/glasshouse/session-egress.md).
+  sessionApi:
+    vmService:
+      enabled: false
+      # The cloud's internal load balancer annotations, so the address stays
+      # on the private network. OpenStack (cloud-provider-openstack):
+      #   service.beta.kubernetes.io/openstack-internal-load-balancer: "true"
+      annotations: {}
+      # A reserved address for the load balancer, where the cloud takes one.
+      loadBalancerIP: ""
+      # Who may connect: the VM network's CIDR (e.g. 192.0.2.0/24). Empty
+      # leaves it to the cloud's default and the session security group.
+      loadBalancerSourceRanges: []
+      # The gateway URL the backend offers, fixed (http://192.0.2.10:8091/cf).
+      # Empty: the backend reads the Service's load balancer address.
+      gatewayUrl: ""
+
 # The one frontend (studio-frontend/: the FrontX shell and its kits, ADR-0069),
 # served at the root of `global.hostname` and of every `global.customDomains`
 # host by the main ingress. It replaced both the FrontX portal and the
