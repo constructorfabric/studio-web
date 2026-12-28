@@ -266,6 +266,64 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
                 .toEqual([expect.stringContaining('shop/dist/bundle.js is larger than')]);
         });
 
+        it('changes its fingerprint when the walk stops early, so a source past the limit is not missed', () => {
+            const limits = VendorAnswerIndex as unknown as { maxDirectories: number };
+            const saved = limits.maxDirectories;
+            fs.mkdirSync(path.join(root, 'a'));
+            try {
+                limits.maxDirectories = 3;
+                const whole = VendorAnswerIndex.fingerprint(root, {});
+                for (const dir of ['b', 'c']) {
+                    fs.mkdirSync(path.join(root, dir));
+                }
+                repository(path.join(root, 'zzz-source'), { 'billing.ts': vendor });
+                expect(VendorAnswerIndex.fingerprint(root, {})).not.toBe(whole);
+                expect(VendorAnswerIndex.forSession(root, {}).problems).toEqual([expect.stringContaining('more than 3 directories')]);
+            } finally {
+                limits.maxDirectories = saved;
+            }
+        });
+
+        it('changes its fingerprint when a source comes to hold a vendor revision (a fetch)', () => {
+            const origin = path.join(root, '..', `${path.basename(root)}-origin`);
+            try {
+                const imported = repository(origin, { 'src/price.ts': vendor });
+                commit(origin, { 'src/loyalty.ts': company }, 'company code');
+                execFileSync('git', ['clone', '-q', '--depth', '1', `file://${origin}`, path.join(root, 'shop')]);
+                const env = { STUDIO_VENDOR_REVISION: imported };
+                const shallow = VendorAnswerIndex.fingerprint(root, env);
+                execFileSync('git', ['fetch', '-q', '--unshallow'], { cwd: path.join(root, 'shop') });
+                expect(VendorAnswerIndex.fingerprint(root, env)).not.toBe(shallow);
+            } finally {
+                fs.rmSync(origin, { recursive: true, force: true });
+            }
+        });
+
+        it('counts a file once against the limit, however many vendor snapshots hold it', () => {
+            const first = repository(path.join(root, 'shop'), { 'src/price.ts': vendor, 'src/loyalty.ts': company });
+            commit(path.join(root, 'shop'), { 'src/price.ts': `${vendor}\n// v2\n` }, 'vendor v2');
+            const second = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.join(root, 'shop') }).toString().trim();
+            const index = VendorAnswerIndex.forSession(root, { STUDIO_VENDOR_REVISION: `${second},${first}`, STUDIO_ANSWERS_MAX_FILES: '2' });
+            expect(index.problems).toEqual([]);
+            expect(index.filter(vendor).withheld).toBeGreaterThan(0);
+        });
+
+        it('changes its fingerprint for an edit that keeps size and time, or one git is told to ignore', () => {
+            const loose = path.join(root, 'copy.ts');
+            fs.writeFileSync(loose, 'export const a = "first version of a file";\n');
+            const { atime, mtime } = fs.statSync(loose);
+            const before = VendorAnswerIndex.fingerprint(root, {});
+            fs.writeFileSync(loose, 'export const b = "other version of a file";\n');
+            fs.utimesSync(loose, atime, mtime);
+            expect(VendorAnswerIndex.fingerprint(root, {})).not.toBe(before);
+
+            repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            execFileSync('git', ['update-index', '--assume-unchanged', 'src/price.ts'], { cwd: path.join(root, 'shop') });
+            const hidden = VendorAnswerIndex.fingerprint(root, {});
+            fs.appendFileSync(path.join(root, 'shop/src/price.ts'), 'export const added = "while git looks away";\n');
+            expect(VendorAnswerIndex.fingerprint(root, {})).not.toBe(hidden);
+        });
+
         it('changes its fingerprint when a source arrives or moves to another commit', () => {
             const empty = VendorAnswerIndex.fingerprint(root);
             repository(path.join(root, 'shop'), { 'src/price.ts': vendor });

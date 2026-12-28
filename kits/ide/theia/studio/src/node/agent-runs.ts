@@ -182,7 +182,7 @@ export class AgentRuns {
         private readonly now: () => Date = () => new Date(),
         private readonly openCode?: OpenCodeAsk,
         private readonly answers: (root: string, env: NodeJS.ProcessEnv) => VendorAnswerIndex = VendorAnswerIndex.forSession,
-        private readonly sourcesNow: (root: string) => string = VendorAnswerIndex.fingerprint
+        private readonly sourcesNow: (root: string, env: NodeJS.ProcessEnv) => string = VendorAnswerIndex.fingerprint
     ) { }
 
     /** Start a turn and answer at once with its first snapshot. */
@@ -345,7 +345,7 @@ export class AgentRuns {
         if (!root) {
             throw new Error('no workspace to check the answer against, so it is not given');
         }
-        const fingerprint = this.sourcesNow(root);
+        const fingerprint = this.sourcesNow(root, this.env);
         if (this.vendorIndex?.fingerprint !== fingerprint) {
             this.vendorIndex = undefined;
             const index = this.answers(root, this.env);

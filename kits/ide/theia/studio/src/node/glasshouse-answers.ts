@@ -116,7 +116,7 @@ export class VendorAnswerIndex {
             }
         }
         for (const { name, sha } of blobs) {
-            if (!index.room()) {
+            if (!index.room(prefix + name)) {
                 return;
             }
             index.add(prefix + name, execFileSync('git', ['cat-file', 'blob', sha], { cwd: root, maxBuffer: MAX_FILE * 2 }).toString('utf8'));
@@ -144,10 +144,10 @@ export class VendorAnswerIndex {
         if (Number.isSafeInteger(limit) && limit > 0) {
             index.maxFiles = limit;
         }
-        const revisions = (env.STUDIO_VENDOR_REVISION ?? '').split(',').map(r => r.trim()).filter(r => REVISION.test(r));
+        const revisions = VendorAnswerIndex.revisionsOf(env);
         const found = VendorAnswerIndex.findSources(root);
         if (found.truncated) {
-            index.problem(`the workspace has more than ${MAX_DIRECTORIES} directories to look through`);
+            index.problem(`the workspace has more than ${VendorAnswerIndex.maxDirectories} directories to look through`);
         }
         for (const dir of found.unreadable) {
             index.problem(`the directory ${dir} could not be read`);
@@ -162,19 +162,22 @@ export class VendorAnswerIndex {
     }
 
     /**
-     * What the index of `root` depends on: each repository's checked-out
-     * commit, whether a checkout is under way, and the tracked files changed
-     * since the commit; and each code file outside any repository, by size
-     * and time. A source cloned after the index was built, a pull, or an edit
-     * changes it.
+     * What the index of `root` depends on: for each repository, its
+     * checked-out commit, whether a checkout is under way, which of the
+     * launch's vendor revisions it holds, and each tracked code file on disk;
+     * each code file outside any repository; and whether the walk stopped
+     * early. Files are stamped by size, modification and change time, so an
+     * edit counts even when git is told to ignore it. A source cloned after
+     * the index was built, a fetch, a pull or an edit changes it.
      */
-    static fingerprint(root: string): string {
+    static fingerprint(root: string, env: NodeJS.ProcessEnv = process.env): string {
         const found = VendorAnswerIndex.findSources(root);
+        const revisions = VendorAnswerIndex.revisionsOf(env);
         const parts: string[] = [];
         const stamp = (file: string): string => {
             try {
                 const stat = fs.lstatSync(file);
-                return `${stat.size}:${stat.mtimeMs}`;
+                return `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
             } catch {
                 return 'gone';
             }
@@ -188,15 +191,34 @@ export class VendorAnswerIndex {
                     return '?';
                 }
             };
-            const changed = git('status', '--porcelain=v1', '-z', '--untracked-files=no').split('\0').filter(Boolean)
-                .map(entry => `${entry}=${stamp(path.join(dir, entry.slice(3)))}`);
-            parts.push(`${repository}@${git('rev-parse', '-q', '--verify', 'HEAD').trim()} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} ${changed.join(',')}`);
+            const held = revisions.filter(revision => VendorAnswerIndex.holds(dir, revision));
+            const files = git('ls-files', '-z').split('\0').filter(name => CODE.test(name))
+                .map(name => `${name}=${stamp(path.join(dir, name))}`);
+            parts.push(`${repository}@${git('rev-parse', '-q', '--verify', 'HEAD').trim()} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} [${held.join(',')}] ${files.join(',')}`);
         }
         for (const file of found.loose) {
             parts.push(`${file}=${stamp(path.join(root, file))}`);
         }
         parts.push(...found.unreadable.map(dir => `unreadable:${dir}`));
+        if (found.truncated) {
+            parts.push('truncated');
+        }
         return createHash('sha256').update(parts.join('\n')).digest('hex');
+    }
+
+    /** The vendor's import revisions the launch names (STUDIO_VENDOR_REVISION, comma-separated). */
+    protected static revisionsOf(env: NodeJS.ProcessEnv): string[] {
+        return (env.STUDIO_VENDOR_REVISION ?? '').split(',').map(r => r.trim()).filter(r => REVISION.test(r));
+    }
+
+    /** Whether the repository at `dir` holds the commit `revision`. */
+    protected static holds(dir: string, revision: string): boolean {
+        try {
+            execFileSync('git', ['cat-file', '-e', `${revision}^{commit}`], { cwd: dir, stdio: 'ignore' });
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     /** Whether git is writing the repository's index (a clone's first checkout, a pull). */
@@ -223,7 +245,7 @@ export class VendorAnswerIndex {
         let walked = 0;
         while (queue.length) {
             const { dir, depth } = queue.shift()!;
-            if (++walked > MAX_DIRECTORIES) {
+            if (++walked > VendorAnswerIndex.maxDirectories) {
                 return { repositories, loose, unreadable, truncated: true };
             }
             let entries: fs.Dirent[];
@@ -252,8 +274,12 @@ export class VendorAnswerIndex {
         return { repositories, loose, unreadable, truncated: false };
     }
 
+    /** Directories walked before the walk stops (and the index is incomplete). */
+    protected static maxDirectories = MAX_DIRECTORIES;
     protected readonly problemList: string[] = [];
     protected maxFiles = MAX_FILES;
+    /** The files counted against the limit: each name once, however many snapshots hold it. */
+    protected readonly counted = new Set<string>();
 
     /** Why the index is not the whole of the session's code; empty when it is. */
     get problems(): readonly string[] {
@@ -270,14 +296,7 @@ export class VendorAnswerIndex {
     protected addRepository(root: string, repository: string, revisions: readonly string[]): void {
         const dir = path.join(root, repository);
         const prefix = repository === '.' ? '' : `${repository}/`;
-        const held = revisions.filter(revision => {
-            try {
-                execFileSync('git', ['cat-file', '-e', `${revision}^{commit}`], { cwd: dir, stdio: 'ignore' });
-                return true;
-            } catch {
-                return false;
-            }
-        });
+        const held = revisions.filter(revision => VendorAnswerIndex.holds(dir, revision));
         try {
             // A clone still under way has a `.git` git does not take yet; it
             // would answer for the repository around it, if any, and list nothing.
@@ -323,7 +342,7 @@ export class VendorAnswerIndex {
             }
             if (stat.size > MAX_FILE) {
                 this.problem(`${prefix}${name} is larger than ${MAX_FILE / 1024 / 1024} MiB`);
-            } else if (this.room()) {
+            } else if (this.room(prefix + name)) {
                 this.add(prefix + name, fs.readFileSync(file, 'utf8'));
             }
         } catch (error) {
@@ -334,9 +353,14 @@ export class VendorAnswerIndex {
         }
     }
 
-    /** Whether one more file fits; past the limit the index is incomplete, and says so. */
-    protected room(): boolean {
-        if (this.names.length < this.maxFiles) {
+    /**
+     * Whether the file `name` fits: one already counted (the same file at
+     * another vendor snapshot) always does; past the limit the index is
+     * incomplete, and says so.
+     */
+    protected room(name: string): boolean {
+        if (this.counted.has(name) || this.counted.size < this.maxFiles) {
+            this.counted.add(name);
             return true;
         }
         this.problem(`the session has more than ${this.maxFiles} code files to check (STUDIO_ANSWERS_MAX_FILES)`);
