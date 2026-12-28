@@ -119,6 +119,28 @@ describe('the Virtual machines screen', () => {
     expect(service.save.fetch).not.toHaveBeenCalled();
   });
 
+  it('follows a check that runs in the background until its report is in', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      load({ settings: settings(report(false)), credential_set: true });
+      const fresh = report(true);
+      service.check.fetch.mockResolvedValue({ report: report(false), running: true, started_at: nowSecs() });
+      service.readiness.fetch
+        .mockResolvedValueOnce({ report: report(false), running: true })
+        .mockResolvedValue({ report: fresh, running: false });
+      render(<SettingsScreen />);
+      fireEvent.click(await screen.findByRole('button', { name: 'check' }));
+      expect(await screen.findByText('check_running')).toBeTruthy();
+      service.read.fetch.mockResolvedValue({ settings: settings(fresh), credential_set: true });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await waitFor(() => expect(screen.getByText(/readiness_green/)).toBeTruthy());
+      expect(service.readiness.fetch).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('check_running')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('connects with the identity URL and credential and shows the project', async () => {
     load({ settings: null, credential_set: false });
     service.connect.fetch.mockResolvedValue({ settings: settings(), credential_set: true, discovery });

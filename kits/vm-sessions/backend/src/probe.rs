@@ -11,13 +11,19 @@
 //!    (`backend_ip`);
 //! 2. tries Studio's gateway URL and each `egress_allow` entry from the VM.
 //!
-//! Its checks, each with a fix: `cloud_api` (sign-in, endpoints, the
-//! network), `security_group` (the session group: reconciled where Studio
-//! manages it, checked where the settings name one), `probe` (the server
-//! itself: flavor, image, quota, boot), `network` (backend → VM on 3003),
-//! `backend_ip` (the detected address, offered to save), `gateway`
-//! (VM → Studio) and `egress_<n>`, one per allow-list entry. With them comes
-//! a plain-English request for the infrastructure team, without secrets.
+//! Two readiness checks ([`crate::readiness`]) live here:
+//!
+//! - `security_group` (order 200): Studio's own session group,
+//!   `studio-vm-sessions-<installation>`, created or reconciled and recorded
+//!   in `provider.security_group`; a group the settings name otherwise is
+//!   only checked, never changed.
+//! - the network paths (order 500), answered as `backend_path` (the cloud
+//!   API, the probe server, backend → VM on 3003, and the backend's address
+//!   as the VM sees it, recorded in `backend_ip`: the detected address is
+//!   what Studio's group admits), `gateway_path` (VM → Studio) and
+//!   `egress_<n>`, one per allow-list entry, each with a fix, plus a
+//!   plain-English request for the infrastructure team, without secrets
+//!   ([`crate::readiness::Report::request`]).
 //!
 //! Choices:
 //! - **Server**: the smallest enabled flavor with at least 1 GiB of memory
@@ -31,33 +37,29 @@
 //!   like the session group: ingress on 3003 from the private ranges (the
 //!   backend's NAT'd address is what the probe is there to learn, so it
 //!   cannot be the only one admitted; the poll needs a random token), and
-//!   the session group's egress, so `gateway` and `egress_<n>` test the same
-//!   paths a session gets.
+//!   the session group's egress, so `gateway_path` and `egress_<n>` test the
+//!   same paths a session gets.
 //! - **Always cleaned up**: the server, its port and the group are deleted
 //!   when the check ends, after five minutes at most, on error too; a check
 //!   first deletes what an interrupted earlier one left (tagged
 //!   [`PROBE_TAG`]).
-//! - **One at a time per backend replica**, in the background: a cloud boot
-//!   outlasts an HTTP call, so `POST` starts it and `GET` reads it.
+//! - **In the background**: a cloud boot outlasts an HTTP call, so the
+//!   readiness `POST` starts the run and its `GET` reads it (one at a time
+//!   per backend replica).
 use std::net::Ipv4Addr;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
-use axum::{Extension, Router};
+use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::Method;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
-use studio_kit_ports::mcp::{Effect, Run, Tool, ToolSet, object};
-use studio_kit_ports::runtime::{GEAR, Refusal};
-use toolkit::api::canonical_prelude::*;
-use toolkit::api::{OpenApiRegistry, OperationBuilder};
-use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use crate::egress::{EgressRule, Protocol};
 use crate::openstack::{Catalog, CloudApi, root_volume, uuid};
+use crate::readiness::{Check, Context, Probe, Registration};
 use crate::security_group::{self as group, PROBE_TAG, Rule};
 use crate::settings::{Provider, Settings};
 
@@ -72,48 +74,14 @@ const PRIVATE: [&str; 4] = [
     "192.168.0.0/16",
     "100.64.0.0/10",
 ];
-pub const PATH: &str = "/studio-kits/v1/session-settings/network-check";
 
-/// One readiness check's answer: the contract the Readiness screen reads
-/// (`readiness::Check` maps one to one).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CheckResult {
-    pub id: String,
-    pub ok: bool,
-    pub detail: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fix: Option<String>,
-}
-
-impl CheckResult {
-    fn ok(id: &str, detail: impl Into<String>) -> Self {
-        CheckResult {
-            id: id.into(),
-            ok: true,
-            detail: detail.into(),
-            fix: None,
-        }
-    }
-    fn failed(id: &str, detail: impl Into<String>, fix: impl Into<String>) -> Self {
-        CheckResult {
-            id: id.into(),
-            ok: false,
-            detail: detail.into(),
-            fix: Some(fix.into()),
-        }
-    }
-}
-
-/// The whole check's answer.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// The whole check's answer, before [`fold`] maps it onto the readiness
+/// report's ids.
+#[derive(Clone, Debug)]
 pub struct Report {
-    pub checks: Vec<CheckResult>,
+    pub checks: Vec<Check>,
     /// The backend's address as the VM saw it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detected_backend_ip: Option<Ipv4Addr>,
-    /// What to save to the settings to follow the check (`backend_ip`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub save: Option<Value>,
     /// A request for the infrastructure team, plain English, no secrets.
     pub infrastructure_request: String,
 }
@@ -525,53 +493,69 @@ async fn launch(
     }
 }
 
-/// The security group check, alone: what the Readiness screen shows.
-pub async fn security_group_check(cloud: &CloudApi, api: &Catalog<'_>) -> CheckResult {
+/// The `security_group` check: Studio's own group created or reconciled now
+/// (its id is what the settings record), or the group the settings name
+/// checked as it stands.
+pub async fn security_group_check(cloud: &CloudApi, api: &Catalog<'_>) -> (Check, Option<Uuid>) {
     let id = "security_group";
     match cloud.reconcile_group(api, PORT).await {
-        Ok(Some(outcome)) => CheckResult::ok(
-            id,
-            format!(
-                "Studio manages {}{}: {} rule(s) added, {} removed",
-                group::session_group_name(&group::installation()),
-                if outcome.created {
-                    " (created now)"
-                } else {
-                    ""
-                },
-                outcome.added,
-                outcome.removed
-            ),
-        ),
-        Err(e) => CheckResult::failed(
-            id,
-            format!("the Studio-managed session group could not be set up: {e}"),
-            "Give the application credential the right to manage security groups and their \
-             tags in the project (Neutron), and make sure backend_ip, the gateway URL (an IPv4 \
-             address where egress is closed) and the egress allow-list are valid",
-        ),
-        Ok(None) => match cloud.read_session_group(api).await {
-            Ok(Some(found)) => {
-                match cloud.check_session_rules(&found["security_group_rules"], PORT) {
-                    Ok(()) => CheckResult::ok(
-                        id,
-                        "the security group the settings name admits the backend alone",
-                    ),
-                    Err(e) => CheckResult::failed(
-                        id,
-                        format!("the security group the settings name is not usable: {e}"),
-                        "Correct its rules (ingress: TCP 3003 from backend_ip/32 only; egress: \
-                         the gateway and the egress allow-list), or clear the security group \
-                         setting to let Studio manage one",
-                    ),
-                }
-            }
-            Ok(None) | Err(_) => CheckResult::failed(
+        Ok(Some(outcome)) => (
+            Check::pass(
                 id,
-                "the security group the settings name cannot be read",
-                "Check the group id, or clear the setting to let Studio manage the group",
+                format!(
+                    "Studio manages {}{}: {} rule(s) added, {} removed{}",
+                    group::session_group_name(&group::installation()),
+                    if outcome.created {
+                        " (created now)"
+                    } else {
+                        ""
+                    },
+                    outcome.added,
+                    outcome.removed,
+                    if cloud.settings().backend_ip.is_none() {
+                        "; the backend's ingress follows once backend_path detects its address"
+                    } else {
+                        ""
+                    }
+                ),
             ),
-        },
+            Some(outcome.id),
+        ),
+        Err(e) => (
+            Check::fail(
+                id,
+                format!("the Studio-managed session group could not be set up: {e}"),
+                "Give the application credential the right to manage security groups and \
+                 their tags in the project (Neutron), and make sure the gateway URL (an IPv4 \
+                 address where egress is closed) and the egress allow-list are valid",
+            ),
+            None,
+        ),
+        Ok(None) => (
+            match cloud.read_session_group(api).await {
+                Ok(Some(found)) => {
+                    match cloud.check_session_rules(&found["security_group_rules"], PORT) {
+                        Ok(()) => Check::pass(
+                            id,
+                            "the security group the settings name admits the backend alone",
+                        ),
+                        Err(e) => Check::fail(
+                            id,
+                            format!("the security group the settings name is not usable: {e:#}"),
+                            "Correct its rules (ingress: TCP 3003 from backend_ip/32 only; \
+                             egress: the gateway and the egress allow-list); with no backend \
+                             address yet, check again once backend_path has detected it",
+                        ),
+                    }
+                }
+                Ok(None) | Err(_) => Check::fail(
+                    id,
+                    "the security group the settings name cannot be read",
+                    "Check the group id under Advanced",
+                ),
+            },
+            None,
+        ),
     }
 }
 
@@ -579,24 +563,21 @@ pub async fn security_group_check(cloud: &CloudApi, api: &Catalog<'_>) -> CheckR
 pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report {
     let mut checks = vec![];
     let not_run = |id: &str| {
-        CheckResult::failed(
+        Check::fail(
             id,
             "not run: an earlier check failed",
             "Fix the failed check above, then run the check again",
         )
     };
-    let finish = |checks: Vec<CheckResult>, detected: Option<Ipv4Addr>, subnet: Option<String>| {
+    let finish = |checks: Vec<Check>, detected: Option<Ipv4Addr>, subnet: Option<String>| {
         let request = infrastructure_request(target, &checks, detected, subnet.as_deref());
         Report {
-            save: detected
-                .filter(|d| Some(*d) != target.backend_ip)
-                .map(|d| json!({"backend_ip": d})),
             detected_backend_ip: detected,
             checks,
             infrastructure_request: request,
         }
     };
-    let later = |checks: &mut Vec<CheckResult>, from: &[&str]| {
+    let later = |checks: &mut Vec<Check>, from: &[&str]| {
         for id in from {
             checks.push(not_run(id));
         }
@@ -607,23 +588,14 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
     let api = match cloud.auth().await {
         Ok(api) => api,
         Err(e) => {
-            checks.push(CheckResult::failed(
+            checks.push(Check::fail(
                 "cloud_api",
                 format!("signing in failed: {e}"),
                 "Check the identity URL and the application credential: it must belong to the \
                  project, be unexpired, and not be restricted from the compute, network, image \
                  and volume services",
             ));
-            later(
-                &mut checks,
-                &[
-                    "security_group",
-                    "probe",
-                    "network",
-                    "backend_ip",
-                    "gateway",
-                ],
-            );
+            later(&mut checks, &["probe", "network", "backend_ip", "gateway"]);
             return finish(checks, None, None);
         }
     };
@@ -650,7 +622,7 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
         None => None,
     };
     match (&missing[..], &network) {
-        ([], Some(n)) => checks.push(CheckResult::ok(
+        ([], Some(n)) => checks.push(Check::pass(
             "cloud_api",
             format!(
                 "signed in to the project; compute, network, image and volume endpoints found; \
@@ -660,25 +632,16 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
             ),
         )),
         ([], None) => {
-            checks.push(CheckResult::failed(
+            checks.push(Check::fail(
                 "cloud_api",
                 format!("network {} is missing or not readable", target.network),
                 "Choose a network of the project the credential belongs to",
             ));
-            later(
-                &mut checks,
-                &[
-                    "security_group",
-                    "probe",
-                    "network",
-                    "backend_ip",
-                    "gateway",
-                ],
-            );
+            later(&mut checks, &["probe", "network", "backend_ip", "gateway"]);
             return finish(checks, None, subnet);
         }
         (gone, _) => {
-            checks.push(CheckResult::failed(
+            checks.push(Check::fail(
                 "cloud_api",
                 format!(
                     "the cloud lists no public endpoint for: {}",
@@ -687,20 +650,10 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
                 "Use a cloud (and a credential) whose catalogue has compute, network, image and \
                  volume endpoints",
             ));
-            later(
-                &mut checks,
-                &[
-                    "security_group",
-                    "probe",
-                    "network",
-                    "backend_ip",
-                    "gateway",
-                ],
-            );
+            later(&mut checks, &["probe", "network", "backend_ip", "gateway"]);
             return finish(checks, None, subnet);
         }
     }
-    checks.push(security_group_check(cloud, &api).await);
     sweep(&api, options.cleanup_wait).await;
     let mut made = Made::default();
     let mut seen = Seen::default();
@@ -726,7 +679,7 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
         .unwrap_or_else(|| "the session network".into());
     match (&launched, &seen.answer) {
         (Err(e), None) if e.to_string() != "timeout" => {
-            checks.push(CheckResult::failed(
+            checks.push(Check::fail(
                 "probe",
                 e.to_string(),
                 "Make sure the project has quota for one more small server, port and volume, \
@@ -736,13 +689,13 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
             later(&mut checks, &["network", "backend_ip", "gateway"]);
             return finish(checks, None, subnet);
         }
-        _ => checks.push(CheckResult::ok(
+        _ => checks.push(Check::pass(
             "probe",
             "the probe server was created and deleted",
         )),
     }
     let Some(answer) = seen.answer else {
-        checks.push(CheckResult::failed(
+        checks.push(Check::fail(
             "network",
             format!(
                 "the backend could not reach the probe VM at {fixed}:{PORT} within five minutes"
@@ -755,23 +708,23 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
         later(&mut checks, &["backend_ip", "gateway"]);
         return finish(checks, None, subnet);
     };
-    checks.push(CheckResult::ok(
+    checks.push(Check::pass(
         "network",
         format!("the backend reached the probe VM at {fixed}:{PORT}"),
     ));
     let detected: Option<Ipv4Addr> = answer["source"].as_str().and_then(|s| s.parse().ok());
     checks.push(match (detected, target.backend_ip) {
-        (Some(d), _) if !d.is_private() => CheckResult::failed(
+        (Some(d), _) if !d.is_private() => Check::fail(
             "backend_ip",
             format!("the VM sees the backend connect from {d}, a public address"),
             "Ask the infrastructure team to route the backend's traffic to the session network \
              privately, from one fixed private address",
         ),
-        (Some(d), Some(saved)) if d == saved => CheckResult::ok(
+        (Some(d), Some(saved)) if d == saved => Check::pass(
             "backend_ip",
             format!("the VM sees the backend connect from {d}, the saved backend_ip"),
         ),
-        (Some(d), saved) => CheckResult::failed(
+        (Some(d), saved) => Check::fail(
             "backend_ip",
             format!(
                 "the VM sees the backend connect from {d}; saved: {}",
@@ -783,7 +736,7 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
                  egress gateway) for the backend's traffic to the session network"
             ),
         ),
-        (None, _) => CheckResult::failed(
+        (None, _) => Check::fail(
             "backend_ip",
             "the probe did not report the backend's address",
             "Run the check again",
@@ -796,15 +749,15 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
         Some((r["ok"].as_bool()?, r["detail"].as_str()?.to_owned()))
     };
     checks.push(match (&target.gateway_url, outcome("gateway")) {
-        (None, _) => CheckResult::failed(
+        (None, _) => Check::fail(
             "gateway",
             "no gateway URL: a VM has no address to reach Studio on",
             "Enable backend.sessionApi.vmService in the chart (an internal load balancer on \
              the session API port, 8091), or set gateway_url to an address the session network \
              reaches",
         ),
-        (Some(_), Some((true, detail))) => CheckResult::ok("gateway", detail),
-        (Some(url), result) => CheckResult::failed(
+        (Some(_), Some((true, detail))) => Check::pass("gateway", detail),
+        (Some(url), result) => Check::fail(
             "gateway",
             match result {
                 Some((_, detail)) => format!("the VM could not reach {url}: {detail}"),
@@ -837,7 +790,7 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
             .map(|(_, s)| s)
             .collect();
         checks.push(if !failures.is_empty() {
-            CheckResult::failed(
+            Check::fail(
                 &id,
                 format!(
                     "the VM could not reach {}: {}",
@@ -856,7 +809,7 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
                 ),
             )
         } else if passed.is_empty() && !skips.is_empty() {
-            CheckResult::ok(
+            Check::pass(
                 &id,
                 format!(
                     "not tested: {}",
@@ -868,13 +821,13 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
                 ),
             )
         } else if passed.is_empty() {
-            CheckResult::failed(
+            Check::fail(
                 &id,
                 "the VM did not finish this test",
                 "Run the check again",
             )
         } else {
-            CheckResult::ok(&id, passed.join("; "))
+            Check::pass(&id, passed.join("; "))
         });
     }
     finish(checks, detected, subnet)
@@ -885,7 +838,7 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
 /// secret.
 pub fn infrastructure_request(
     target: &Target,
-    checks: &[CheckResult],
+    checks: &[Check],
     detected: Option<Ipv4Addr>,
     subnet: Option<&str>,
 ) -> String {
@@ -951,238 +904,187 @@ pub fn infrastructure_request(
     lines.join("\n")
 }
 
-/// The credential the running driver was built with, by identity URL and
-/// project: the check may use it for settings of the same cloud and project,
-/// as saving them may retain it. Kept in this kit, never returned.
-/// An identity URL, a project, and the credential for them.
-type Kept = (String, Uuid, (String, String));
-static CREDENTIAL: Mutex<Option<Kept>> = Mutex::new(None);
-
-pub fn remember(auth_url: &str, project: Uuid, credential: (String, String)) {
-    if let Ok(mut kept) = CREDENTIAL.lock() {
-        *kept = Some((auth_url.to_owned(), project, credential));
-    }
-}
-
-fn remembered(auth_url: &str, project: Uuid) -> Option<(String, String)> {
-    CREDENTIAL
-        .lock()
-        .ok()?
-        .as_ref()
-        .filter(|(url, id, _)| url == auth_url && *id == project)
-        .map(|(_, _, c)| c.clone())
-}
-
-/// The latest check on this replica.
-#[derive(Clone, Default, Serialize)]
-struct Status {
-    state: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    started_epoch_secs: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    report: Option<Report>,
-}
-
-static STATUS: Mutex<Option<Status>> = Mutex::new(None);
-
-fn status() -> Status {
-    STATUS
-        .lock()
-        .ok()
-        .and_then(|s| s.clone())
-        .unwrap_or(Status {
-            state: "none",
-            ..Default::default()
-        })
-}
-
-#[toolkit_macros::api_dto(request)]
-struct VmNetworkCheckRequest {
-    settings: Option<Value>,
-    application_credential_id: Option<String>,
-    application_credential_secret: Option<String>,
-}
-
-#[toolkit_macros::api_dto(response)]
-struct VmNetworkCheckStatus {
-    /// `none`, `running` or `done`.
-    state: String,
-    started_epoch_secs: Option<u64>,
-    report: Option<Value>,
-}
-
-fn view(status: Status) -> VmNetworkCheckStatus {
-    VmNetworkCheckStatus {
-        state: status.state.into(),
-        started_epoch_secs: status.started_epoch_secs,
-        report: status.report.map(|r| json!(r)),
-    }
-}
-
-async fn get_check(
-    Extension(ctx): Extension<SecurityContext>,
-    Extension(admin): Extension<crate::admin::Admin>,
-) -> ApiResult<JsonBody<VmNetworkCheckStatus>> {
-    admin.authorize(&ctx).await?;
-    Ok(Json(view(status())))
-}
-
-async fn start_check(
-    Extension(ctx): Extension<SecurityContext>,
-    Extension(admin): Extension<crate::admin::Admin>,
-    Json(body): Json<VmNetworkCheckRequest>,
-) -> ApiResult<JsonBody<VmNetworkCheckStatus>> {
-    let vault = admin.authorize(&ctx).await?;
-    let invalid = |m: &str| (admin.refused)(Refusal::Invalid(m.into()));
-    let raw = match body.settings {
-        Some(raw) => raw,
-        None => vault
-            .current(&ctx)
-            .await
-            .map_err(|e| (admin.refused)(e.into()))?
-            .map(|r| r.settings)
-            .ok_or_else(|| invalid("Save the cloud settings first, or send them with the check"))?,
-    };
-    let mut settings: Settings =
-        serde_json::from_value(raw).map_err(|_| invalid("Invalid settings"))?;
-    settings
-        .validate()
-        .map_err(|e| (admin.refused)(Refusal::Invalid(e.to_string())))?;
+/// The settings as a check sees them: the gateway URL defaults to the
+/// chart's session API Service for VMs, as for the driver, without being
+/// saved (the chart may move it).
+async fn effective(settings: &Settings) -> Settings {
+    let mut settings = settings.clone();
     if settings.gateway_url.is_none() {
         settings.gateway_url = crate::gateway::default_url().await;
     }
-    let Provider::OpenStack {
-        auth_url, project, ..
-    } = &settings.provider
-    else {
-        return Err(invalid("The network check is for OpenStack"));
-    };
-    let credential = match (
-        body.application_credential_id,
-        body.application_credential_secret,
-    ) {
-        (Some(id), Some(secret)) if !id.trim().is_empty() && !secret.trim().is_empty() => {
-            (id, secret)
-        }
-        (None, None) => project.and_then(|p| remembered(auth_url, p)).ok_or_else(|| {
-            invalid("Send the application credential with the check, or save the settings with it first")
-        })?,
-        _ => return Err(invalid("Send both the credential id and its secret")),
-    };
-    let target = Target::of(&settings).map_err(|e| invalid(&e.to_string()))?;
-    let cloud =
-        CloudApi::new(settings, credential).map_err(|e| (admin.refused)(Refusal::Internal(e)))?;
-    {
-        let mut current = STATUS.lock().map_err(|_| invalid("busy"))?;
-        if current.as_ref().is_some_and(|s| s.state == "running") {
-            return Ok(Json(view(current.clone().unwrap_or_default())));
-        }
-        *current = Some(Status {
-            state: "running",
-            started_epoch_secs: SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .ok()
-                .map(|d| d.as_secs()),
-            report: None,
-        });
+    settings
+}
+
+fn openstack(settings: &Settings) -> bool {
+    matches!(settings.provider, Provider::OpenStack { .. })
+}
+
+/// `security_group` (order 200): Studio's own session group, created or
+/// reconciled and recorded in `provider.security_group`; a group the
+/// settings name is only checked.
+struct SecurityGroupProbe;
+
+#[async_trait]
+impl Probe for SecurityGroupProbe {
+    fn id(&self) -> &'static str {
+        "security_group"
     }
-    let cloud = Arc::new(cloud);
-    tokio::spawn(async move {
+    fn applies(&self, settings: &Settings) -> bool {
+        openstack(settings)
+    }
+    async fn run(&self, ctx: &mut Context) -> Check {
+        let id = self.id();
+        let cloud = match ctx.cloud_api(effective(&ctx.settings).await) {
+            Ok(cloud) => cloud,
+            Err(e) => {
+                return Check::fail(
+                    id,
+                    format!("{e:#}"),
+                    "Connect the cloud with an application credential (Cloud, or vm_connect)",
+                );
+            }
+        };
+        let api = match cloud.auth().await {
+            Ok(api) => api,
+            Err(e) => {
+                return Check::fail(
+                    id,
+                    format!("{e:#}"),
+                    "Check the identity URL and the application credential (Cloud, or vm_connect)",
+                );
+            }
+        };
+        let (check, managed) = security_group_check(&cloud, &api).await;
+        if let (Some(group), Provider::OpenStack { security_group, .. }) =
+            (managed, &mut ctx.settings.provider)
+        {
+            *security_group = Some(group);
+        }
+        check
+    }
+}
+
+/// The network paths (order 500): a short-lived probe server ([`run`]),
+/// answered as `backend_path` (returned: backend → VM on 3003, and the
+/// backend's address as the VM sees it, recorded in `backend_ip`; that
+/// detected address is what Studio's group admits), then `gateway_path`
+/// (VM → Studio) and `egress_<n>`, with the request for the infrastructure
+/// team.
+struct NetworkProbe;
+
+#[async_trait]
+impl Probe for NetworkProbe {
+    fn id(&self) -> &'static str {
+        "backend_path"
+    }
+    fn applies(&self, settings: &Settings) -> bool {
+        openstack(settings)
+    }
+    async fn run(&self, ctx: &mut Context) -> Check {
+        let settings = effective(&ctx.settings).await;
+        let started = Target::of(&settings).and_then(|t| Ok((ctx.cloud_api(settings)?, t)));
+        let (cloud, target) = match started {
+            Ok(started) => started,
+            Err(e) => {
+                ctx.more.push(not_run("gateway_path"));
+                return Check::fail(
+                    "backend_path",
+                    format!("{e:#}"),
+                    "Fix the checks above (the cloud, the network under Advanced), then check \
+                     again",
+                );
+            }
+        };
         let report = run(&cloud, &target, &Options::default()).await;
-        if let Ok(mut current) = STATUS.lock() {
-            let started = current.as_ref().and_then(|s| s.started_epoch_secs);
-            *current = Some(Status {
-                state: "done",
-                started_epoch_secs: started,
-                report: Some(report),
-            });
+        let (main, more, detected) = fold(&report, &target);
+        ctx.more = more;
+        ctx.request = Some(report.infrastructure_request);
+        let Some(detected) = detected.filter(|_| main.ok) else {
+            return main;
+        };
+        ctx.settings.backend_ip = Some(detected);
+        // Studio's group follows the detected address now rather than at the
+        // next launch.
+        let mut main = main;
+        if let Ok(cloud) = ctx.cloud_api(effective(&ctx.settings).await) {
+            let followed = match cloud.auth().await {
+                Ok(api) => cloud.reconcile_group(&api, PORT).await.map(|_| ()),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = followed {
+                main.detail.push_str(&format!(
+                    "; the session group takes the address at the next launch ({e:#})"
+                ));
+            }
         }
-    });
-    Ok(Json(view(status())))
-}
-
-/// The check's routes, on the settings' router: `POST` starts a check (or
-/// answers the running one), `GET` reads the latest.
-pub fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router {
-    let router = OperationBuilder::get(PATH)
-        .operation_id("studio_kits.get_vm_network_check")
-        .summary("Read the latest VM network check")
-        .description("Platform administrators only. The latest check on this backend replica.")
-        .tag("StudioKits")
-        .authenticated()
-        .require_license_features::<crate::admin::License>([])
-        .handler(get_check)
-        .json_response_with_schema::<VmNetworkCheckStatus>(openapi, StatusCode::OK, "Check")
-        .error_401(openapi)
-        .error_403(openapi)
-        .error_500(openapi)
-        .register(router, openapi);
-    OperationBuilder::post(PATH)
-        .operation_id("studio_kits.start_vm_network_check")
-        .summary("Start a VM network check")
-        .description(
-            "Platform administrators only. Boots a short-lived probe server (deleted afterwards, \
-             five minutes at most) to test the cloud API, backend to VM, the backend's address, \
-             VM to Studio and each egress entry. Optional unsaved settings and credential.",
-        )
-        .tag("StudioKits")
-        .authenticated()
-        .require_license_features::<crate::admin::License>([])
-        .json_request::<VmNetworkCheckRequest>(openapi, "Optional settings and credential")
-        .handler(start_check)
-        .json_response_with_schema::<VmNetworkCheckStatus>(openapi, StatusCode::OK, "Check")
-        .error_400(openapi)
-        .error_401(openapi)
-        .error_403(openapi)
-        .error_500(openapi)
-        .register(router, openapi)
-}
-
-inventory::submit! {
-    ToolSet {
-        gear: GEAR,
-        order: 153,
-        tools: || vec![Tool {
-            name: "vm_network_check",
-            description: "Check whether VM sessions can work in the cloud: boots a short-lived probe VM \
-                (deleted afterwards, at most five minutes) and tests the cloud API, the security group, \
-                backend to VM on 3003, the backend's address as the VM sees it (save it as backend_ip \
-                with ide_session_settings_set), VM to Studio (gateway) and each egress entry. Each \
-                check has a fix; infrastructure_request is a text for the infrastructure team. Waits \
-                up to 90 s; if state is still running, call again with result_only. Optional unsaved \
-                settings and credential; without them the saved ones.",
-            input_schema: || object(json!({
-                "settings": {"type": "object"},
-                "application_credential_id": {"type": "string"},
-                "application_credential_secret": {"type": "string", "writeOnly": true},
-                "result_only": {"type": "boolean", "description": "Only wait for and read the latest check; start none."}
-            }), &[]),
-            effect: Effect::Write,
-            experimental: true,
-            run: Run::Custom(|api, mut args| Box::pin(async move {
-                let result_only = args.remove("result_only").and_then(|v| v.as_bool()).unwrap_or(false);
-                let mut answer = if result_only {
-                    api.get(PATH, &[]).await?
-                } else {
-                    api.post(PATH, &[], &Value::Object(args)).await?
-                };
-                for _ in 0..18 {
-                    if answer["state"] != "running" {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                    answer = api.get(PATH, &[]).await?;
-                }
-                Ok(answer)
-            })),
-        }],
+        main
     }
 }
+
+fn not_run(id: &str) -> Check {
+    Check::fail(
+        id,
+        "not run: an earlier check failed",
+        "Fix the failed check above, then run the check again",
+    )
+}
+
+/// The probe's answers on the readiness report's ids: `backend_path` from
+/// the cloud API, the probe server, backend → VM and the backend's address;
+/// `gateway_path` from the gateway; `egress_<n>` as they are. With the
+/// address to record when `backend_path` passes.
+fn fold(report: &Report, target: &Target) -> (Check, Vec<Check>, Option<Ipv4Addr>) {
+    let by = |id: &str| report.checks.iter().find(|c| c.id == id);
+    let renamed = |c: &Check, id: &str| Check {
+        id: id.into(),
+        ..c.clone()
+    };
+    let failed = ["cloud_api", "probe", "network", "backend_ip"]
+        .into_iter()
+        .filter_map(by)
+        .find(|c| !c.ok && !c.detail.starts_with("not run"));
+    let detected = report.detected_backend_ip.filter(Ipv4Addr::is_private);
+    let main = match (failed, detected) {
+        (Some(c), _) if c.id != "backend_ip" => renamed(c, "backend_path"),
+        (_, Some(d)) => Check::pass(
+            "backend_path",
+            format!(
+                "{}; the VM sees the backend connect from {d}{}",
+                by("network").map_or("the backend reached the probe VM", |c| c.detail.as_str()),
+                match target.backend_ip {
+                    Some(saved) if saved == d => String::new(),
+                    Some(saved) => format!(", recorded as backend_ip (was {saved})"),
+                    None => ", recorded as backend_ip".into(),
+                }
+            ),
+        ),
+        (Some(c), None) => renamed(c, "backend_path"),
+        (None, None) => Check::fail(
+            "backend_path",
+            "the probe did not report the backend's address",
+            "Run the check again",
+        ),
+    };
+    let mut more =
+        vec![by("gateway").map_or_else(|| not_run("gateway_path"), |c| renamed(c, "gateway_path"))];
+    more.extend(
+        report
+            .checks
+            .iter()
+            .filter(|c| c.id.starts_with("egress_"))
+            .cloned(),
+    );
+    (main, more, detected)
+}
+
+inventory::submit! { Registration { order: 200, probe: &SecurityGroupProbe } }
+inventory::submit! { Registration { order: 500, probe: &NetworkProbe } }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fake_cloud;
+    use axum::{Json, Router};
 
     fn target(allow: Option<Value>) -> Target {
         Target {
@@ -1242,7 +1144,7 @@ mod tests {
         format!("http://{addr}")
     }
 
-    fn by_id<'a>(report: &'a Report, id: &str) -> &'a CheckResult {
+    fn by_id<'a>(report: &'a Report, id: &str) -> &'a Check {
         report.checks.iter().find(|c| c.id == id).unwrap()
     }
 
@@ -1282,10 +1184,13 @@ mod tests {
             "egress_3/8091": {"ok": true, "detail": "connected to 192.0.2.10:8091"}
         }}))
         .await;
-        let report = run(&cloud(&local, &t), &t, &quick(Some(reach))).await;
+        let cloud = cloud(&local, &t);
+        let api = cloud.auth().await.unwrap();
+        let (group_check, managed) = security_group_check(&cloud, &api).await;
+        assert!(group_check.ok, "{group_check:?}");
+        let report = run(&cloud, &t, &quick(Some(reach))).await;
         for id in [
             "cloud_api",
-            "security_group",
             "probe",
             "network",
             "gateway",
@@ -1299,8 +1204,21 @@ mod tests {
         let ip = by_id(&report, "backend_ip");
         assert!(!ip.ok && ip.fix.as_deref().unwrap().contains("10.0.0.7"));
         assert_eq!(report.detected_backend_ip, Some(Ipv4Addr::new(10, 0, 0, 7)));
-        assert_eq!(report.save, Some(json!({"backend_ip": "10.0.0.7"})));
         assert!(by_id(&report, "egress_2").detail.contains("not tested"));
+        // On the readiness report: backend_path passes and records the
+        // detected address; the paths follow it.
+        let (main, more, detected) = fold(&report, &t);
+        assert!(main.ok && main.id == "backend_path", "{main:?}");
+        assert!(
+            main.detail
+                .contains("recorded as backend_ip (was 10.0.0.1)")
+        );
+        assert_eq!(detected, Some(Ipv4Addr::new(10, 0, 0, 7)));
+        assert_eq!(
+            more.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["gateway_path", "egress_1", "egress_2", "egress_3"]
+        );
+        assert!(more.iter().all(|c| c.ok), "{more:?}");
         assert_cleaned(&state);
         let s = state.lock().unwrap();
         // The smallest flavor with 1 GiB, the smallest cloud-init image, its
@@ -1335,6 +1253,7 @@ mod tests {
             .values()
             .find(|g| g["name"] == group::session_group_name(&group::installation()).as_str())
             .unwrap();
+        assert_eq!(managed, Some(uuid(&session["id"]).unwrap()));
         assert!(crate::egress::group_closes(
             &session["security_group_rules"],
             Ipv4Addr::new(10, 0, 0, 1),
@@ -1354,6 +1273,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_group_check_records_studios_group_and_leaves_another_alone() {
+        let (local, state) = fake_cloud::start().await;
+        let t = target(None);
+        let mut ctx = Context {
+            settings: cloud(&local, &t).settings().clone(),
+            credential: None,
+            http: reqwest::Client::new(),
+            done: vec![],
+            more: vec![],
+            request: None,
+            local: Some(local.clone()),
+        };
+        let check = SecurityGroupProbe.run(&mut ctx).await;
+        assert!(check.ok, "{check:?}");
+        let Provider::OpenStack {
+            security_group: Some(recorded),
+            ..
+        } = ctx.settings.provider
+        else {
+            panic!("the group is not recorded")
+        };
+        // Recorded, it is still Studio's: reconciled again, not just checked.
+        let cloud = ctx.cloud_api(ctx.settings.clone()).unwrap();
+        let api = cloud.auth().await.unwrap();
+        assert_eq!(cloud.named_group(&api).await, None);
+        let again = SecurityGroupProbe.run(&mut ctx).await;
+        assert!(
+            again.ok && again.detail.starts_with("Studio manages"),
+            "{again:?}"
+        );
+        // Another group the settings name is only checked, never changed.
+        let theirs: Uuid = state
+            .lock()
+            .unwrap()
+            .group("theirs", &[], vec![])
+            .parse()
+            .unwrap();
+        assert_ne!(theirs, recorded);
+        if let Provider::OpenStack { security_group, .. } = &mut ctx.settings.provider {
+            *security_group = Some(theirs);
+        }
+        let cloud = ctx.cloud_api(ctx.settings.clone()).unwrap();
+        assert_eq!(cloud.named_group(&api).await, Some(theirs));
+        let named = SecurityGroupProbe.run(&mut ctx).await;
+        assert!(
+            !named.ok && named.detail.contains("the settings name"),
+            "{named:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn an_unreachable_vm_fails_the_network_and_still_cleans_up() {
         let (local, state) = fake_cloud::start().await;
         with_cloud_image(&state);
@@ -1369,6 +1339,12 @@ mod tests {
         assert!(network.fix.as_deref().unwrap().contains("TCP 3003"));
         assert!(by_id(&report, "gateway").detail.starts_with("not run"));
         assert!(report.infrastructure_request.contains("- network:"));
+        // backend_path carries the network's answer; nothing is recorded.
+        let (main, more, detected) = fold(&report, &t);
+        assert!(!main.ok && main.fix.as_deref().unwrap().contains("TCP 3003"));
+        assert_eq!(detected, None);
+        assert_eq!(more[0].id, "gateway_path");
+        assert!(!more[0].ok);
         assert_cleaned(&state);
     }
 
@@ -1423,7 +1399,6 @@ mod tests {
         .await;
         let report = run(&cloud(&local, &t), &t, &quick(Some(reach))).await;
         assert!(by_id(&report, "backend_ip").ok);
-        assert_eq!(report.save, None);
         let s = state.lock().unwrap();
         assert!(!s.servers.contains_key("left"));
         // Another installation's probe is not this one's to delete.

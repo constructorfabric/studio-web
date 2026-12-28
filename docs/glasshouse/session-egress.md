@@ -105,12 +105,13 @@ network can neither resolve nor reach. The operator:
    address, `backend_ip`: the guest and the session group accept the session
    port from that address alone.
 
-Where the settings name no security group, Studio manages the session group
-itself and keeps it to exactly these paths: ingress on 3003 from `backend_ip`,
-egress to the gateway and the allow-list, nothing else. The network check
-(`vm_network_check`, on the Virtual machines screen as Check) boots a probe
-VM that reports the backend's address as the VM sees it and whether the
-gateway and each entry are reachable, with a request text for the
+Where the settings name no security group (or Studio's own), Studio manages
+the session group itself and keeps it to exactly these paths: ingress on
+3003 from `backend_ip`, egress to the gateway and the allow-list, nothing
+else. The readiness check (`vm_check`, on the Virtual machines screen as
+Check) boots a probe VM that reports the backend's address as the VM sees
+it (recorded as `backend_ip`) and whether the gateway (`gateway_path`) and
+each entry (`egress_<n>`) are reachable, with a request text for the
 infrastructure team
 ([vm-sessions §13.2](../design/vm-sessions.md#132-openstack)).
 

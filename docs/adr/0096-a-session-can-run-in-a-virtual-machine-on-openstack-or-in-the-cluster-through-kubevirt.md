@@ -862,7 +862,7 @@ image in Glance.
    | sizes' `vcpus`, `memory_gib` | the flavor picked for the row (A) |
    | `provider.security_group` | Studio's own group, created and kept by the readiness check (B) |
    | `backend_ip` | detected by the readiness probe (B) |
-   | `gateway_url` | the chart value that exposes the session API on an internal load balancer, checked by the probe (B) |
+   | `gateway_url` | the chart value that exposes the session API on an internal load balancer, read at each driver build and check and not stored, so a moved address follows; checked by the probe (B) |
    | `provider.image`, `provider.sha512` | the guest image of this Studio release, synced into Glance and pinned (C) |
 
    Settings stored before this amendment, with every field set, still load
@@ -892,8 +892,9 @@ image in Glance.
    the rest of the store, and the secret never appears in a response.
 
 3. **Readiness.** `POST .../readiness` (`vm_check`) runs every registered
-   check in order. `GET .../readiness` and `vm_setup_status` read the last
-   report. The contract B and C implement is in
+   check in order, in the background (see item 6). `GET .../readiness` and
+   `vm_setup_status` read the last report and whether a run is going on.
+   The contract B and C implement is in
    `kits/vm-sessions/backend/src/readiness.rs`:
 
    - a check is a `readiness::Probe`, registered with
@@ -943,10 +944,47 @@ image in Glance.
    disks, GPU organizations, the egress allow-list, and overrides for the
    backend address and the gateway URL.
 
-Not covered here: B's security group and probe, and C's image sync. Each
-lands as its own probe against this contract. This amendment does not
-handle connecting to a different project while sessions run in VMs: the
-runtime choice stays, so stop VM sessions first, as for a provider change.
+6. **B and C on this contract: one readiness flow.** The checks run in
+   this order, each filling only what it manages:
+
+   | Order | Check | Part | Fills |
+   |---|---|---|---|
+   | 0 | `cloud` | A | `provider.project` |
+   | 100 | `image`: this release's guest image active in Glance; when it is missing the check starts the sync and fails with its progress | C | `provider.image`, `provider.sha512` |
+   | 200 | `security_group`: Studio's own group created or reconciled | B | `provider.security_group` |
+   | 500 | `backend_path` (the cloud API, the probe server, backend → VM on 3003, the backend's address as the VM sees it), then `gateway_path` and `egress_<n>` | B | `backend_ip` |
+   | 1000 | `settings` | A | |
+
+   - A check that fails leaves the settings as it found them, so a run
+     that stops partway saves only what the passed checks produced. A
+     probe may add answers after its own (`gateway_path`, `egress_<n>`)
+     and the report's `request`: a plain-English request for the
+     infrastructure team, which **Copy request** leads with.
+   - The detected backend address is authoritative: it replaces a
+     different stored `backend_ip`, and Studio's group follows it at once.
+   - A filled value is still Studio's. A security group the settings name
+     is Studio's when it is Studio's own group (its name and tags); any
+     other is the administrator's and is only checked. An image is
+     Studio's when it is a Studio guest image of this repository
+     (`cf_studio_artifact`); after an upgrade the backend syncs the new
+     release's image and launches move to it once it is pinned. An
+     administrator's own image is checked and kept. A launch whose image
+     is Studio's and not synced yet is refused with that reason.
+   - The probe boots a server, so the run is in the background: the POST
+     starts it or answers the running one; the GET says `running`;
+     `vm_check` waits up to 90 seconds (MCP calls end at 120) and then
+     answers `running: true`, and `result_only` follows it. One run at a
+     time per backend replica. If an administrator saves while it runs,
+     their settings stay and get only the report, which is then outdated.
+   - MCP stays lean: the network check is `vm_check` (no separate tool or
+     route), and the image sync is one tool, `vm_image_sync` with
+     `action` `status`, `start` or `cancel`, over
+     `/studio-kits/v1/session-image-sync`.
+
+This amendment does not handle connecting to a different project while
+sessions run in VMs: the runtime choice stays, so stop VM sessions first, as
+for a provider change. Nor does a save turn a filled value back into
+"Studio manages it": a request that leaves a value out keeps the stored one.
 
 ## More Information
 

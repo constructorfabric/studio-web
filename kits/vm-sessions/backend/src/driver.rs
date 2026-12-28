@@ -221,7 +221,6 @@ impl DriverFactory for Factory {
         let Some((raw, credential)) = config else {
             return Ok(None);
         };
-        let credential_kept = credential.clone();
         let mut settings: Settings = serde_json::from_value(raw)?;
         settings.validate()?;
         // The guest image of this release, synced into the cloud where the
@@ -258,13 +257,6 @@ impl DriverFactory for Factory {
             egress: Default::default(),
         });
         pool::start(&driver, runtime);
-        if let Provider::OpenStack {
-            auth_url, project, ..
-        } = &driver.settings.provider
-            && let (Some(project), Some(credential)) = (project, &credential_kept)
-        {
-            crate::probe::remember(auth_url, *project, credential.clone());
-        }
         let prepared = driver.clone();
         let port = runtime.container_port;
         tokio::spawn(async move {

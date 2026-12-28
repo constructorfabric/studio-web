@@ -497,6 +497,22 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-kits/v1/session-image-sync",
+      "operation_id": "studio_kits.cancel_session_image_sync",
+      "tag": "StudioKits",
+      "summary": "Cancel the VM guest image sync",
+      "authenticated": true,
+      "responses": [
+        "VmImageSyncView"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-organizations/v1/access-grants",
       "operation_id": "studio_organizations.delete_access_grant",
       "tag": "StudioOrganizations",
@@ -4155,6 +4171,22 @@
       "authenticated": true,
       "responses": [
         "ProjectRepositoryListDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/session-image-sync",
+      "operation_id": "studio_kits.get_session_image_sync",
+      "tag": "StudioKits",
+      "summary": "Read the VM guest image sync",
+      "authenticated": true,
+      "responses": [
+        "VmImageSyncView"
       ],
       "errors": [
         "401",
@@ -9047,6 +9079,23 @@
         "KitInstallationDto"
       ],
       "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/session-image-sync",
+      "operation_id": "studio_kits.start_session_image_sync",
+      "tag": "StudioKits",
+      "summary": "Publish this release's VM guest image into Glance",
+      "authenticated": true,
+      "responses": [
+        "VmImageSyncView"
+      ],
+      "errors": [
+        "400",
         "401",
         "403",
         "500"

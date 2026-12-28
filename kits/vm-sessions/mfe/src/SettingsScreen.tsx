@@ -25,6 +25,10 @@ const failure = (e: unknown): string => refusalText(e) ?? errorMessage(e);
 
 type Busy = 'connect' | 'check' | 'save' | null;
 
+/** How often a running check is read, and how long the screen follows it. */
+const CHECK_POLL_MS = 5_000;
+const CHECK_WAIT_MS = 15 * 60_000;
+
 /** Checks with a translated name; another check (a later one) shows its id. */
 const knownChecks = new Set(['cloud', 'image', 'security_group', 'backend_path', 'gateway_path', 'settings']);
 
@@ -95,7 +99,19 @@ export function SettingsScreen() {
     setBusy('check');
     setMessage('');
     try {
-      const checked = await api().check.fetch(undefined);
+      // The check runs in the background (a probe VM boots, a few minutes):
+      // the POST starts it or answers the one running, the GET follows it.
+      let checked = await api().check.fetch(undefined);
+      for (let waited = 0; checked.running && waited < CHECK_WAIT_MS; waited += CHECK_POLL_MS) {
+        setMessage(t('check_running'));
+        await new Promise((done) => setTimeout(done, CHECK_POLL_MS));
+        checked = await api().readiness.fetch({ staleTime: 0 });
+      }
+      if (checked.running) {
+        setMessage(t('check_still_running'));
+        return null;
+      }
+      setMessage(checked.error ?? '');
       // The check may have filled what Studio manages: read the settings again.
       adopt(await api().read.fetch({ staleTime: 0 }));
       setReport(checked.report);

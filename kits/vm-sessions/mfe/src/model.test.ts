@@ -110,4 +110,19 @@ describe('readiness on the screen', () => {
     expect(text).toContain('- image: missing\n  Allow image upload');
     expect(text).not.toContain('cloud');
   });
+
+  it("leads with the network check's own request and adds the other failing checks", () => {
+    const red = report(false);
+    const withPaths: ReadinessReport = {
+      ...red,
+      request: 'Constructor Studio runs IDE sessions as virtual machines ...',
+      checks: [...red.checks, { id: 'backend_path', ok: false, detail: 'unreachable', fix: 'Ask for a route' }],
+    };
+    const text = requestText(withPaths, 'Please:');
+    expect(text.startsWith('Constructor Studio runs IDE sessions')).toBe(true);
+    expect(text).toContain('- image: missing');
+    expect(text).not.toContain('backend_path');
+    expect(requestText({ ...withPaths, checks: withPaths.checks.filter((c) => c.id !== 'image') }, 'Please:'))
+      .toBe(withPaths.request);
+  });
 });

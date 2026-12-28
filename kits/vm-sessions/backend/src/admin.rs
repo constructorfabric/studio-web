@@ -40,6 +40,8 @@ inventory::submit! {
             storage: host.settings.clone().ok_or_else(|| anyhow::anyhow!("platform settings unavailable"))?,
             refused: host.refused,
             http: crate::driver::client().https_only(true).build()?,
+            checks: readiness::registered,
+            running: Default::default(),
         })),
     }
 }
@@ -165,11 +167,28 @@ inventory::submit! {
             },
             Tool {
                 name: "vm_check",
-                description: "Run the VM readiness check now: the cloud sign-in, what Studio manages (guest image, security group, network paths) and whether every value a launch needs is set. Saves what the checks derive and the report; each failing check carries its fix.",
-                input_schema: || object(json!({}), &[]),
+                description: "Run the VM readiness check: the cloud sign-in, the guest image of this release in Glance (a missing one starts syncing), the Studio-managed security group, the network paths a short-lived probe VM tests (backend to VM on 3003, VM to Studio's gateway, each egress entry) and whether every value a launch needs is set. Saves what passed checks derive (image, security group, backend_ip) and the report; each failing check carries its fix, and request is a text for the infrastructure team. The probe boots a VM, so the check runs in the background: this waits up to 90 s, then answers running: true; call again with result_only to read it.",
+                input_schema: || object(json!({
+                    "result_only": {"type": "boolean", "description": "Only wait for and read the latest check; start none."}
+                }), &[]),
                 effect: Effect::Write,
                 experimental: true,
-                run: Run::Custom(|api, _| Box::pin(async move { api.post(READINESS, &[], &json!({})).await })),
+                run: Run::Custom(|api, args| Box::pin(async move {
+                    let result_only = args.get("result_only").and_then(Value::as_bool).unwrap_or(false);
+                    let mut answer = if result_only {
+                        api.get(READINESS, &[]).await?
+                    } else {
+                        api.post(READINESS, &[], &json!({})).await?
+                    };
+                    for _ in 0..18 {
+                        if answer["running"] != true {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                        answer = api.get(READINESS, &[]).await?;
+                    }
+                    Ok(answer)
+                })),
             },
         ],
     }
@@ -197,6 +216,7 @@ fn setup_status(view: &Value, readiness: &Value) -> Value {
         "project": settings["provider"]["project"].clone(),
         "runtime": settings.get("runtime").cloned().unwrap_or_else(|| json!("pods")),
         "ready": report["ok"] == true,
+        "checking": readiness["running"] == true,
         "readiness": report.clone(),
     })
 }
@@ -208,6 +228,19 @@ pub(crate) struct Admin {
     pub(crate) refused: fn(Refusal) -> CanonicalError,
     /// The provider's APIs: https only outside tests.
     pub(crate) http: Client,
+    /// The readiness checks a run takes ([`readiness::registered`]).
+    checks: fn() -> Vec<&'static readiness::Registration>,
+    /// The readiness run on this replica: a run boots a probe server and
+    /// outlasts an HTTP call.
+    running: Arc<std::sync::Mutex<RunState>>,
+}
+
+#[derive(Default)]
+struct RunState {
+    /// When the run in progress started, if one is.
+    started_at: Option<u64>,
+    /// Why the last run's report could not be saved.
+    error: Option<String>,
 }
 
 #[toolkit_macros::api_dto(request)]
@@ -243,8 +276,15 @@ struct VmConnectView {
 
 #[toolkit_macros::api_dto(response)]
 struct VmReadinessView {
-    /// The last readiness check; absent before the first.
+    /// The last finished readiness check; absent before the first.
     report: Option<VmReadinessReport>,
+    /// A check is running on this backend (it boots a probe server, a few
+    /// minutes); `report` is still the previous one.
+    running: bool,
+    /// When the running check started, seconds since the epoch.
+    started_at: Option<u64>,
+    /// Why the last check's report could not be saved, if it could not.
+    error: Option<String>,
 }
 
 fn view(record: Option<&PlatformSettings>) -> View {
@@ -600,15 +640,71 @@ async fn discovery(
     Ok(Json(found))
 }
 
+impl Admin {
+    fn readiness_view(&self, current: Option<&PlatformSettings>) -> VmReadinessView {
+        let (started_at, error) = self
+            .running
+            .lock()
+            .map(|r| (r.started_at, r.error.clone()))
+            .unwrap_or_default();
+        VmReadinessView {
+            report: readiness::stored(current.map(|c| &c.settings)),
+            running: started_at.is_some(),
+            started_at,
+            error,
+        }
+    }
+}
+
 async fn readiness_get(
     Extension(ctx): Extension<SecurityContext>,
     Extension(admin): Extension<Admin>,
 ) -> ApiResult<JsonBody<VmReadinessView>> {
     let vault = admin.authorize(&ctx).await?;
     let current = vault.current(&ctx).await.map_err(|e| admin.internal(e))?;
-    Ok(Json(VmReadinessView {
-        report: readiness::stored(current.as_ref().map(|c| &c.settings)),
-    }))
+    Ok(Json(admin.readiness_view(current.as_ref())))
+}
+
+/// Clears the running mark however the run ends.
+struct RunMark(Arc<std::sync::Mutex<RunState>>);
+impl Drop for RunMark {
+    fn drop(&mut self) {
+        if let Ok(mut running) = self.0.lock() {
+            running.started_at = None;
+        }
+    }
+}
+
+/// Save what a readiness run produced. Settings changed while it ran (an
+/// administrator's save) keep their values and get only the report, which
+/// is then outdated for them ([`readiness::guard`]).
+async fn save_checked(
+    admin: &Admin,
+    ctx: &SecurityContext,
+    started: PlatformSettings,
+    checked: Settings,
+) -> anyhow::Result<()> {
+    let change = |record: &PlatformSettings| {
+        if record.credential_set {
+            CredentialChange::Retain(record.settings.clone())
+        } else {
+            CredentialChange::Clear
+        }
+    };
+    let vault = admin.storage.as_ref();
+    let now = vault.current(ctx).await?;
+    match now {
+        Some(now) if now.settings == started.settings => {
+            vault.save(ctx, json!(checked), change(&now)).await?;
+        }
+        Some(now) => {
+            let mut settings = now.settings.clone();
+            settings["readiness"] = json!(checked.readiness);
+            vault.save(ctx, settings, change(&now)).await?;
+        }
+        None => {}
+    }
+    Ok(())
 }
 
 async fn readiness_run(
@@ -630,18 +726,34 @@ async fn readiness_run(
             .map_err(|e| admin.internal(e))?,
         _ => None,
     };
-    let checked = readiness::run(settings, credential, admin.http.clone()).await;
-    let change = if current.credential_set {
-        CredentialChange::Retain(current.settings)
-    } else {
-        CredentialChange::Clear
-    };
-    let report = checked.readiness.clone();
-    vault
-        .save(&ctx, json!(checked), change)
-        .await
-        .map_err(|e| admin.internal(e))?;
-    Ok(Json(VmReadinessView { report }))
+    {
+        let mut running = admin
+            .running
+            .lock()
+            .map_err(|_| admin.internal(anyhow::anyhow!("readiness state poisoned")))?;
+        if running.started_at.is_some() {
+            drop(running);
+            return Ok(Json(admin.readiness_view(Some(&current))));
+        }
+        *running = RunState {
+            started_at: Some(readiness::now()),
+            error: None,
+        };
+    }
+    let mark = RunMark(admin.running.clone());
+    let view = admin.readiness_view(Some(&current));
+    let checks = (admin.checks)();
+    let task = admin.clone();
+    tokio::spawn(async move {
+        let _mark = mark;
+        let checked = readiness::run_with(&checks, settings, credential, task.http.clone()).await;
+        if let Err(e) = save_checked(&task, &ctx, current, checked).await
+            && let Ok(mut running) = task.running.lock()
+        {
+            running.error = Some(format!("the report could not be saved: {e:#}"));
+        }
+    });
+    Ok(Json(view))
 }
 
 pub(crate) struct License;
@@ -726,8 +838,9 @@ impl KitRoutes for Admin {
             .operation_id("studio_kits.get_session_readiness")
             .summary("The last virtual machine readiness check")
             .description(
-                "Platform administrators only. The stored report of the last check, with each \
-                 check's fix; absent before the first. Running one is the POST.",
+                "Platform administrators only. The stored report of the last finished check, \
+                 with each check's fix (absent before the first), and whether a check is running \
+                 now. Running one is the POST.",
             )
             .tag("StudioKits")
             .authenticated()
@@ -742,7 +855,9 @@ impl KitRoutes for Admin {
             .operation_id("studio_kits.run_session_readiness")
             .summary("Run the virtual machine readiness check")
             .description(
-                "Platform administrators only. Saves what the checks derive and the report.",
+                "Platform administrators only. Starts the check in the background (a probe \
+                 server boots, a few minutes) or answers the one running; the GET reads it. \
+                 Saves what the passed checks derive and the report.",
             )
             .tag("StudioKits")
             .authenticated()
@@ -753,8 +868,8 @@ impl KitRoutes for Admin {
             .error_401(openapi)
             .error_403(openapi)
             .error_500(openapi)
-            .register(router, openapi);
-        crate::probe::register(router, openapi).layer(Extension(self.clone()))
+            .register(router, openapi)
+            .layer(Extension(self.clone()))
     }
 }
 
@@ -837,6 +952,8 @@ fn every_route_the_function_serves_is_claimed_in_the_kit_json() {
         storage: Arc::new(Unread),
         refused: unanswered,
         http: Client::new(),
+        checks: readiness::registered,
+        running: Default::default(),
     };
     let openapi = toolkit::api::OpenApiRegistryImpl::new();
     let _router = admin.register_rest(Router::new(), &openapi);
@@ -902,6 +1019,7 @@ fn a_save_keeps_what_studio_derived_and_the_stored_report() {
         ok: true,
         fingerprint: previous.fingerprint(),
         checks: vec![],
+        request: None,
     });
     // The screen sends only what the administrator edits.
     let mut next: Settings = serde_json::from_value(json!({
@@ -1054,6 +1172,25 @@ mod flow_tests {
             .unwrap()
     }
 
+    /// A readiness run, started and waited for: it runs in the background.
+    async fn run_check(admin: &Admin) -> VmReadinessView {
+        let Json(started) = readiness_run(Extension(ctx()), Extension(admin.clone()))
+            .await
+            .unwrap();
+        assert!(started.running && started.started_at.is_some());
+        for _ in 0..500 {
+            let Json(view) = readiness_get(Extension(ctx()), Extension(admin.clone()))
+                .await
+                .unwrap();
+            if !view.running {
+                assert_eq!(view.error, None);
+                return view;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the readiness run did not finish");
+    }
+
     #[tokio::test]
     async fn connect_discovers_saves_and_the_runtime_waits_for_a_green_check() {
         let (local, _) = crate::fake::server().await;
@@ -1068,6 +1205,14 @@ mod flow_tests {
             storage: store.clone(),
             refused,
             http: crate::driver::client().build().unwrap(),
+            // The kit's own checks: what B and C manage is faked below.
+            checks: || {
+                readiness::registered()
+                    .into_iter()
+                    .filter(|r| matches!(r.probe.id(), "cloud" | "settings"))
+                    .collect()
+            },
+            running: Default::default(),
         };
         let auth_url = format!("{local}/v3");
         // A rejected credential saves nothing.
@@ -1155,9 +1300,7 @@ mod flow_tests {
         let refused = put_runtime("both", false).await.err().unwrap();
         assert!(format!("{refused:?}").contains("VM_READINESS_REQUIRED"));
         // The check runs: signed in, but what B and C manage is not there.
-        let Json(checked) = readiness_run(Extension(ctx()), Extension(admin.clone()))
-            .await
-            .unwrap();
+        let checked = run_check(&admin).await;
         let report = checked.report.unwrap();
         assert!(!report.ok);
         assert!(report.checks.iter().any(|c| c.id == "cloud" && c.ok));
@@ -1178,9 +1321,7 @@ mod flow_tests {
             settings["provider"]["image"] = json!(uuid::Uuid::from_u128(4));
             settings["provider"]["sha512"] = json!("a".repeat(128));
         }
-        let Json(checked) = readiness_run(Extension(ctx()), Extension(admin.clone()))
-            .await
-            .unwrap();
+        let checked = run_check(&admin).await;
         assert!(checked.report.unwrap().ok);
         let _ = put_runtime("both", false).await.unwrap();
         let refused = put_runtime("vms", false).await.err().unwrap();

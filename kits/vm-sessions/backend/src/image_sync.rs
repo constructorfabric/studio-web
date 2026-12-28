@@ -31,13 +31,14 @@
 //! and cancellation. It starts when the driver is configured with cloud
 //! settings that leave the image to Studio, and on demand: REST under
 //! [`SYNC_PATH`] and the MCP tools `vm_image_sync*`.
+use std::collections::HashSet;
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, anyhow, bail, ensure};
-use axum::extract::Query;
+use async_trait::async_trait;
 use axum::{Extension, Router};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
@@ -46,7 +47,7 @@ use reqwest::{Client, Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256, Sha512};
-use studio_kit_ports::mcp::{Effect, Run, Tool, ToolSet, object};
+use studio_kit_ports::mcp::{Effect, Run, Tool, ToolError, ToolSet, object};
 use studio_kit_ports::org::{IDENTITY_INSTANCE_ID, OrgAuthority};
 use studio_kit_ports::runtime::{GEAR, KitFunction, KitHost, KitRoutes, Refusal};
 use tokio::sync::mpsc;
@@ -58,6 +59,7 @@ use toolkit::client_hub::{ClientHub, ClientScope};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use crate::readiness::{Check, Context, Probe, Registration};
 use crate::settings::{Provider, Settings};
 
 /// The containerDisk to publish, whole (`<registry>/<path>/cf-studio-session-vm…:<tag>`
@@ -1023,36 +1025,14 @@ impl Cloud {
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(300))
             .build()?;
-        let root = cloud.auth_url.trim_end_matches('/').trim_end_matches("/v3");
-        let reply = http
-            .post(format!("{root}/v3/auth/tokens"))
-            .timeout(Duration::from_secs(30))
-            .json(
-                &json!({"auth":{"identity":{"methods":["application_credential"],
-                "application_credential":{"id":credential.0,"secret":credential.1}}}}),
-            )
-            .send()
-            .await
-            .map_err(|_| anyhow!("identity service unavailable"))?;
-        ensure!(
-            reply.status().is_success(),
-            "application credential rejected"
-        );
-        let token = reply
-            .headers()
-            .get("x-subject-token")
-            .ok_or_else(|| anyhow!("missing identity response"))?
-            .to_str()?
-            .to_owned();
-        let body: Value = reply.json().await?;
+        // One sign-in for the kit ([`crate::openstack::sign_in`]).
+        let catalog = crate::openstack::sign_in(&http, &cloud.auth_url, credential).await?;
         if let Some(project) = cloud.project {
-            ensure!(
-                body["token"]["project"]["id"].as_str() == Some(project.to_string().as_str()),
-                "unexpected project"
-            );
+            ensure!(catalog.project.0 == project, "unexpected project");
         }
         let endpoint = |kind: &str, version: &str| -> Result<String> {
-            let url = body["token"]["catalog"]
+            let url = catalog
+                .services
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -1067,10 +1047,15 @@ impl Cloud {
             }
             Ok(base)
         };
+        let (image, compute, token) = (
+            endpoint("image", "/v2")?,
+            endpoint("compute", "/v2.1")?,
+            catalog.token.clone(),
+        );
         Ok(Self {
-            image: endpoint("image", "/v2")?,
-            compute: endpoint("compute", "/v2.1")?,
-            token: secret(&token)?,
+            image,
+            compute,
+            token,
             http,
         })
     }
@@ -1523,16 +1508,6 @@ impl SyncStatus {
     }
 }
 
-/// A readiness check's answer (#1341 part A's registry takes these).
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct CheckResult {
-    pub id: &'static str,
-    pub ok: bool,
-    pub detail: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fix: Option<String>,
-}
-
 #[derive(Clone)]
 struct Config {
     settings: Settings,
@@ -1552,6 +1527,10 @@ pub struct ImageSync {
     pinned: Mutex<Option<Pinned>>,
     /// The release's artifact once resolved, for the readiness check.
     resolved: Mutex<Option<Artifact>>,
+    /// Images the settings may name that are Studio guest images (the sync's
+    /// or the fallback script's, [`studio_image`]): such a setting is
+    /// Studio's to replace, unlike an administrator's own image.
+    studio: Mutex<HashSet<Uuid>>,
 }
 
 /// The backend's one sync.
@@ -1560,16 +1539,22 @@ pub fn installation() -> &'static Arc<ImageSync> {
     ONE.get_or_init(|| Arc::new(ImageSync::new(env_from_process)))
 }
 
-/// The image and SHA-512 a launch boots: the administrator's pin, else the
-/// one this backend synced for the same cloud. `None`: no image yet.
+/// The image and SHA-512 a launch boots: the administrator's own image,
+/// else the one this backend synced for the same cloud (also where the
+/// settings record a Studio guest image, possibly of an earlier release).
+/// `None`: no image yet.
 pub fn effective_image(settings: &Settings) -> Option<(Uuid, String)> {
-    let cloud = cloud_settings(settings)?;
-    cloud.explicit.clone().or_else(|| {
-        lock(&installation().pinned)
-            .as_ref()
-            .filter(|p| p.cloud == cloud_key(&cloud))
-            .map(|p| (p.image, p.sha512.clone()))
-    })
+    installation().effective(settings)
+}
+
+/// Whether a Glance image is a Studio guest image of this repository: made
+/// by the sync or by the fallback script, both of which set
+/// `cf_studio_artifact` to `<repository>@<digest>`.
+fn studio_image(info: &Value, repo: &str) -> bool {
+    info["cf_studio_artifact"]
+        .as_str()
+        .and_then(|a| a.split_once('@'))
+        .is_some_and(|(r, _)| r == repo)
 }
 
 fn now() -> u64 {
@@ -1591,7 +1576,32 @@ impl ImageSync {
             progress: Progress::default(),
             pinned: Mutex::new(None),
             resolved: Mutex::new(None),
+            studio: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// The cloud settings as the sync takes them: an image the settings
+    /// record that is known to be a Studio guest image is left to Studio.
+    fn cloud_of(&self, settings: &Settings) -> Option<CloudSettings> {
+        let mut cloud = cloud_settings(settings)?;
+        if cloud
+            .explicit
+            .as_ref()
+            .is_some_and(|(id, _)| lock(&self.studio).contains(id))
+        {
+            cloud.explicit = None;
+        }
+        Some(cloud)
+    }
+
+    fn effective(&self, settings: &Settings) -> Option<(Uuid, String)> {
+        let cloud = self.cloud_of(settings)?;
+        cloud.explicit.clone().or_else(|| {
+            lock(&self.pinned)
+                .as_ref()
+                .filter(|p| p.cloud == cloud_key(&cloud))
+                .map(|p| (p.image, p.sha512.clone()))
+        })
     }
 
     fn env(&self) -> Result<Env> {
@@ -1604,9 +1614,11 @@ impl ImageSync {
 
     /// The driver's settings and credential, each time it is configured. With
     /// cloud settings that leave the image to Studio and no image pinned for
-    /// that cloud yet, the sync starts.
+    /// that cloud yet, the sync starts. An image the settings record is
+    /// looked up first: a Studio guest image (an earlier release's, after an
+    /// upgrade) is Studio's to replace, so the sync starts then too.
     pub fn configure(self: &Arc<Self>, settings: &Settings, credential: Option<&(String, String)>) {
-        let cloud = cloud_settings(settings);
+        let cloud = self.cloud_of(settings);
         let config = match (&cloud, credential) {
             (Some(_), Some(c)) => Some(Config {
                 settings: settings.clone(),
@@ -1621,8 +1633,38 @@ impl ImageSync {
         let pinned_here = lock(&self.pinned)
             .as_ref()
             .is_some_and(|p| p.cloud == cloud_key(&cloud));
-        if cloud.explicit.is_none() && !pinned_here {
-            let _ = self.start();
+        match (&cloud.explicit, config) {
+            (None, _) if !pinned_here => {
+                let _ = self.start();
+            }
+            (Some((image, _)), Some(config)) => {
+                let (this, image) = (self.clone(), *image);
+                tokio::spawn(async move { this.classify(image, &cloud, &config).await });
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the image the settings record is a Studio guest image; if so
+    /// it is remembered as Studio's and this release's is synced.
+    async fn classify(self: Arc<Self>, image: Uuid, cloud: &CloudSettings, config: &Config) {
+        let Ok(env) = self.env() else { return };
+        let Ok(reference) = Reference::parse(&env.reference) else {
+            return;
+        };
+        let Ok(api) = Cloud::open(cloud, &config.credential, &env).await else {
+            return;
+        };
+        if let Ok(Some(info)) = api.image(image).await
+            && studio_image(&info, &reference.repo())
+        {
+            lock(&self.studio).insert(image);
+            let pinned_here = lock(&self.pinned)
+                .as_ref()
+                .is_some_and(|p| p.cloud == cloud_key(cloud));
+            if !pinned_here {
+                let _ = self.start();
+            }
         }
     }
 
@@ -1692,7 +1734,7 @@ impl ImageSync {
     }
 
     async fn run(self: Arc<Self>, config: Config, token: CancellationToken) {
-        let Some(cloud) = cloud_settings(&config.settings) else {
+        let Some(cloud) = self.cloud_of(&config.settings) else {
             return self.finish(
                 JobState::Failed,
                 None,
@@ -1703,7 +1745,7 @@ impl ImageSync {
             lock(&self.status).attempt = attempt;
             let created: Mutex<Option<(Cloud, Uuid)>> = Mutex::new(None);
             let result = tokio::select! {
-                r = self.once(&cloud, &config.credential, &created) => Some(r),
+                r = self.once(&cloud, &config, &created) => Some(r),
                 () = token.cancelled() => None,
             };
             match result {
@@ -1745,13 +1787,27 @@ impl ImageSync {
     async fn once(
         &self,
         cloud: &CloudSettings,
-        credential: &(String, String),
+        config: &Config,
         created: &Mutex<Option<(Cloud, Uuid)>>,
     ) -> Result<SyncOutcome> {
         let env = self.env()?;
-        let mut keep: Vec<Uuid> = cloud.explicit.iter().map(|(id, _)| *id).collect();
+        // What the settings record (also a Studio image launches still boot
+        // until this sync pins its own) and the current pin stay.
+        let mut keep: Vec<Uuid> = cloud_settings(&config.settings)
+            .and_then(|c| c.explicit)
+            .map(|(id, _)| id)
+            .into_iter()
+            .collect();
         keep.extend(lock(&self.pinned).as_ref().map(|p| p.image));
-        let outcome = publish(&env, cloud, credential, &keep, &self.progress, created).await?;
+        let outcome = publish(
+            &env,
+            cloud,
+            &config.credential,
+            &keep,
+            &self.progress,
+            created,
+        )
+        .await?;
         Ok(outcome)
     }
 
@@ -1773,155 +1829,185 @@ impl ImageSync {
         Ok(art)
     }
 
-    /// Readiness check `guest_image`: ok when the image launches boot is this
-    /// release's and active in Glance with the build's SHA-512.
-    pub async fn check(&self) -> CheckResult {
-        let answer = |ok: bool, detail: String, fix: Option<&str>| CheckResult {
-            id: "guest_image",
-            ok,
-            detail,
-            fix: fix.map(str::to_owned),
-        };
-        let Some(config) = lock(&self.config).clone() else {
-            return answer(
-                false,
-                "no OpenStack cloud is connected".into(),
-                Some("Connect the cloud with an application credential."),
+    /// The readiness check `image` for `settings`: this release's guest image
+    /// active in Glance with the build's SHA-512, and the image and checksum
+    /// to record in the settings. Where it is not there yet the sync starts
+    /// (or goes on) and the check fails with its progress. An image of the
+    /// administrator's own (not a Studio guest image) is only checked.
+    pub(crate) async fn readiness(
+        self: &Arc<Self>,
+        settings: &Settings,
+        credential: Option<&(String, String)>,
+    ) -> (Check, Option<(Uuid, String)>) {
+        const ID: &str = "image";
+        let fail = |detail: String, fix: &str| (Check::fail(ID, detail, fix), None);
+        let reached =
+            "Check the identity URL and the application credential (Cloud, or vm_connect)";
+        let Some(credential) = credential else {
+            return fail(
+                "no application credential is stored".into(),
+                "Connect the cloud with an application credential (Cloud, or vm_connect)",
             );
         };
-        let Some(cloud) = cloud_settings(&config.settings) else {
-            return answer(
-                false,
-                "no OpenStack cloud is connected".into(),
-                Some("Connect the cloud with an application credential."),
+        let Some(mut cloud) = cloud_settings(settings) else {
+            return fail(
+                "not an OpenStack cloud".into(),
+                "Connect an OpenStack cloud",
             );
         };
         let env = match self.env() {
             Ok(env) => env,
             Err(e) => {
-                return answer(
-                    false,
+                return fail(
                     format!("this backend cannot name its guest image: {e:#}"),
-                    Some(
-                        "Set the chart value backend.vmSessions.guestImage to this release's containerDisk.",
-                    ),
+                    "Set the chart value backend.vmSessions.guestImage to this release's \
+                     containerDisk",
                 );
             }
         };
         let art = match self.release_artifact(&env).await {
             Ok(art) => art,
             Err(e) => {
-                return answer(
-                    false,
+                return fail(
                     format!(
                         "this release's guest image {} cannot be read: {e:#}",
                         env.reference
                     ),
-                    Some(
-                        "Let the backend reach the image registry, give it a pull credential (appSecrets key vm_guest_registry_auth), or publish the guest image with the delivery workflow's session_vm_images.",
-                    ),
+                    "Let the backend reach the image registry, give it a pull credential \
+                     (appSecrets key vm_guest_registry_auth), or publish the guest image with \
+                     the delivery workflow's session_vm_images",
                 );
             }
         };
-        let running = lock(&self.cancel).is_some();
-        let pinned = cloud.explicit.clone().or_else(|| {
-            lock(&self.pinned)
-                .as_ref()
-                .filter(|p| p.cloud == cloud_key(&cloud))
-                .map(|p| (p.image, p.sha512.clone()))
-        });
-        let Some((image, sha512)) = pinned else {
-            if running {
-                let s = self.status();
-                return answer(
-                    false,
-                    format!(
-                        "the guest image is being synced ({}, {} of {} MiB)",
-                        s.phase.unwrap_or_default(),
-                        s.bytes_done >> 20,
-                        s.bytes_total.unwrap_or(0) >> 20
-                    ),
-                    Some("Wait for the image sync to finish."),
-                );
-            }
-            let last = lock(&self.status).error.clone();
-            return answer(
-                false,
-                match last {
-                    Some(e) => format!("the last image sync failed: {e}"),
-                    None => "no guest image of this release is in the cloud yet".into(),
-                },
-                Some("Run the image sync (vm_image_sync)."),
-            );
-        };
-        let fix_other = if cloud.explicit.is_some() {
-            "Clear the image setting so Studio manages the guest image, or run the image sync and pin its image."
-        } else {
-            "Run the image sync (vm_image_sync)."
-        };
-        let api = match Cloud::open(&cloud, &config.credential, &env).await {
+        let repo = art
+            .artifact
+            .split_once('@')
+            .map_or(art.artifact.as_str(), |(r, _)| r)
+            .to_owned();
+        let api = match Cloud::open(&cloud, credential, &env).await {
             Ok(api) => api,
-            Err(e) => {
-                return answer(
-                    false,
-                    format!("the cloud cannot be reached: {e:#}"),
-                    Some("Check the identity URL and the application credential."),
-                );
-            }
+            Err(e) => return fail(format!("the cloud cannot be reached: {e:#}"), reached),
         };
-        let info = match api.image(image).await {
-            Ok(Some(info)) => info,
-            Ok(None) => {
-                return answer(
-                    false,
-                    format!("image {image} is not in Glance"),
-                    Some(fix_other),
-                );
+        if let Some((image, sha512)) = cloud.explicit.clone() {
+            match api.image(image).await {
+                Err(e) => return fail(format!("Glance cannot be read: {e:#}"), reached),
+                Ok(Some(info)) if !studio_image(&info, &repo) => {
+                    // The administrator's own image: launches boot it as it is.
+                    return if info["status"] == "active" && hash_matches(&info, &sha512) {
+                        (
+                            Check::pass(
+                                ID,
+                                format!(
+                                    "image {image} the settings name is active with its SHA-512 \
+                                     (not a Studio guest image: Studio leaves it as it is)"
+                                ),
+                            ),
+                            None,
+                        )
+                    } else {
+                        fail(
+                            format!(
+                                "image {image} the settings name is not active with the SHA-512 \
+                                 they give"
+                            ),
+                            "Correct the image and its SHA-512 under Advanced",
+                        )
+                    };
+                }
+                // A Studio guest image (perhaps an earlier release's), or one
+                // gone from Glance: Studio's to replace.
+                Ok(_) => {
+                    lock(&self.studio).insert(image);
+                    cloud.explicit = None;
+                }
             }
-            Err(e) => {
-                return answer(
-                    false,
-                    format!("Glance cannot be read: {e:#}"),
-                    Some("Check the identity URL and the application credential."),
-                );
+        }
+        let key = cloud_key(&cloud);
+        let pinned = lock(&self.pinned)
+            .clone()
+            .filter(|p| p.cloud == key && p.artifact == art.artifact);
+        if let Some(pin) = pinned {
+            match api.image(pin.image).await {
+                Ok(Some(info))
+                    if info["status"] == "active" && hash_matches(&info, &pin.sha512) =>
+                {
+                    return (
+                        Check::pass(
+                            ID,
+                            format!("image {} of {} is active", pin.image, art.artifact),
+                        ),
+                        Some((pin.image, pin.sha512)),
+                    );
+                }
+                // Gone or changed in Glance: synced again below.
+                Ok(_) => {
+                    lock(&self.pinned).take();
+                }
+                Err(e) => return fail(format!("Glance cannot be read: {e:#}"), reached),
             }
+        }
+        // Not in place: sync it (or follow the sync running).
+        let last = self.status();
+        *lock(&self.config) = Some(Config {
+            settings: settings.clone(),
+            credential: credential.clone(),
+        });
+        let status = match self.start() {
+            Ok(status) => status,
+            Err(e) => return fail(format!("{e:#}"), reached),
         };
-        if info["status"] != "active" {
-            return answer(
-                false,
+        let progress = match status.bytes_total {
+            Some(total) if total > 0 => format!(
+                ", {}% ({} of {} MiB)",
+                status.bytes_done.saturating_mul(100) / total,
+                status.bytes_done >> 20,
+                total >> 20
+            ),
+            _ => status.phase.map(|p| format!(", {p}")).unwrap_or_default(),
+        };
+        let detail = match (last.state, last.error) {
+            (JobState::Failed, Some(e)) => {
                 format!(
-                    "image {image} is {}, not active",
-                    info["status"].as_str().unwrap_or("unknown")
-                ),
-                Some(fix_other),
-            );
-        }
-        if !hash_matches(&info, &sha512) || sha512 != art.sha512 {
-            return answer(
-                false,
-                format!("image {image} does not carry this release's SHA-512"),
-                Some(fix_other),
-            );
-        }
-        if info["cf_studio_artifact"] != art.artifact.as_str() {
-            return answer(
-                false,
-                format!(
-                    "image {image} is of another release ({})",
-                    info["cf_studio_artifact"]
-                        .as_str()
-                        .unwrap_or("not a Studio guest image")
-                ),
-                Some(fix_other),
-            );
-        }
-        answer(
-            true,
-            format!("image {image} of {} is active", art.artifact),
-            None,
+                    "the last image sync failed ({e}); syncing {} again{progress}",
+                    art.artifact
+                )
+            }
+            _ => format!("syncing {} into Glance{progress}", art.artifact),
+        };
+        fail(
+            detail,
+            "Wait for the sync to finish (vm_image_sync shows its progress), then check again",
         )
     }
 }
+
+/// `image` (order 100): this release's guest image in Glance, recorded in
+/// `provider.image` and `provider.sha512` ([`ImageSync::readiness`]).
+struct ImageProbe;
+
+#[async_trait]
+impl Probe for ImageProbe {
+    fn id(&self) -> &'static str {
+        "image"
+    }
+    fn applies(&self, settings: &Settings) -> bool {
+        matches!(settings.provider, Provider::OpenStack { .. })
+    }
+    async fn run(&self, ctx: &mut Context) -> Check {
+        let (check, record) = installation()
+            .readiness(&ctx.settings, ctx.credential.as_ref())
+            .await;
+        if let (Some((id, sum)), Provider::OpenStack { image, sha512, .. }) =
+            (record, &mut ctx.settings.provider)
+        {
+            *image = Some(id);
+            *sha512 = Some(sum);
+        }
+        check
+    }
+}
+
+inventory::submit! { Registration { order: 100, probe: &ImageProbe } }
 
 // ---------------------------------------------------------------- REST + MCP
 
@@ -1940,35 +2026,23 @@ inventory::submit! {
     ToolSet {
         gear: GEAR,
         order: 153,
-        tools: || vec![
-            Tool {
-                name: "vm_image_sync",
-                description: "Publish this Studio release's VM guest image into the cloud's Glance (reuses one already there; prunes old releases). Runs in the background: follow with vm_image_sync_status.",
-                input_schema: || object(json!({}), &[]),
-                effect: Effect::Write,
-                experimental: true,
-                run: Run::Custom(|api, _| Box::pin(async move { api.post(SYNC_PATH, &[], &json!({})).await })),
-            },
-            Tool {
-                name: "vm_image_sync_status",
-                description: "Read the VM guest image sync: state, progress, the pinned image. check=true adds the guest_image readiness check.",
-                input_schema: || object(json!({"check": {"type": "boolean"}}), &[]),
-                effect: Effect::Read,
-                experimental: true,
-                run: Run::Custom(|api, args| Box::pin(async move {
-                    let check = args.get("check").and_then(Value::as_bool).unwrap_or(false);
-                    api.get(SYNC_PATH, &[("check".into(), check.to_string())]).await
-                })),
-            },
-            Tool {
-                name: "vm_image_sync_cancel",
-                description: "Cancel the running VM guest image sync; a half-uploaded image is deleted.",
-                input_schema: || object(json!({}), &[]),
-                effect: Effect::Write,
-                experimental: true,
-                run: Run::Custom(|api, _| Box::pin(async move { api.delete(SYNC_PATH, &[]).await })),
-            },
-        ],
+        tools: || vec![Tool {
+            name: "vm_image_sync",
+            description: "This Studio release's VM guest image in the cloud's Glance: action status (default) reads the sync (state, progress, the pinned image); start publishes it (reuses one already there, prunes old releases) in the background; cancel stops it and deletes a half-uploaded image. vm_check starts it too where the image is missing.",
+            input_schema: || object(json!({
+                "action": {"type": "string", "enum": ["status", "start", "cancel"]}
+            }), &[]),
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Custom(|api, args| Box::pin(async move {
+                match args.get("action").and_then(Value::as_str).unwrap_or("status") {
+                    "status" => api.get(SYNC_PATH, &[]).await,
+                    "start" => api.post(SYNC_PATH, &[], &json!({})).await,
+                    "cancel" => api.delete(SYNC_PATH, &[]).await,
+                    _ => Err(ToolError::new("action must be status, start or cancel")),
+                }
+            })),
+        }],
     }
 }
 
@@ -1998,38 +2072,23 @@ struct VmImageSyncView {
     sync: Value,
     /// The image launches boot where the settings leave it to Studio.
     pinned: Option<Value>,
-    /// The `guest_image` readiness check, when asked for.
-    check: Option<Value>,
 }
 
-#[derive(Deserialize)]
-struct CheckQuery {
-    check: Option<bool>,
-}
-
-fn sync_view(sync: &ImageSync, check: Option<CheckResult>) -> VmImageSyncView {
+fn sync_view(sync: &ImageSync) -> VmImageSyncView {
     VmImageSyncView {
         sync: json!(sync.status()),
         pinned: sync
             .pinned()
             .map(|p| json!({"image_id": p.image, "sha512": p.sha512, "artifact": p.artifact})),
-        check: check.map(|c| json!(c)),
     }
 }
 
 async fn get_sync(
     Extension(ctx): Extension<SecurityContext>,
     Extension(routes): Extension<SyncRoutes>,
-    Query(query): Query<CheckQuery>,
 ) -> ApiResult<JsonBody<VmImageSyncView>> {
     routes.authorize(&ctx).await?;
-    let sync = installation();
-    let check = if query.check.unwrap_or(false) {
-        Some(sync.check().await)
-    } else {
-        None
-    };
-    Ok(Json(sync_view(sync, check)))
+    Ok(Json(sync_view(installation())))
 }
 
 async fn start_sync(
@@ -2045,7 +2104,7 @@ async fn start_sync(
             "VM_SETTINGS_MISSING",
         ))
     })?;
-    Ok(Json(sync_view(sync, None)))
+    Ok(Json(sync_view(sync)))
 }
 
 async fn cancel_sync(
@@ -2055,7 +2114,7 @@ async fn cancel_sync(
     routes.authorize(&ctx).await?;
     let sync = installation();
     sync.cancel();
-    Ok(Json(sync_view(sync, None)))
+    Ok(Json(sync_view(sync)))
 }
 
 struct License;
@@ -2068,28 +2127,23 @@ impl LicenseFeature for License {}
 
 impl KitRoutes for SyncRoutes {
     fn register_rest(&self, router: Router, openapi: &dyn OpenApiRegistry) -> Router {
-        let router = OperationBuilder::get(SYNC_PATH)
+        let router = OperationBuilder::get("/studio-kits/v1/session-image-sync")
             .operation_id("studio_kits.get_session_image_sync")
             .summary("Read the VM guest image sync")
             .description(
-                "Platform administrators only. check=true adds the guest_image readiness check.",
+                "Platform administrators only. The sync's state and progress and the image it \
+                 pinned; the readiness check (image) says whether it is in place.",
             )
             .tag("StudioKits")
             .authenticated()
             .require_license_features::<License>([])
-            .query_param_typed(
-                "check",
-                false,
-                "Run the guest_image readiness check",
-                "boolean",
-            )
             .handler(get_sync)
             .json_response_with_schema::<VmImageSyncView>(openapi, StatusCode::OK, "Sync")
             .error_401(openapi)
             .error_403(openapi)
             .error_500(openapi)
             .register(router, openapi);
-        let router = OperationBuilder::post(SYNC_PATH)
+        let router = OperationBuilder::post("/studio-kits/v1/session-image-sync")
             .operation_id("studio_kits.start_session_image_sync")
             .summary("Publish this release's VM guest image into Glance")
             .description("Platform administrators only. Starts the background sync, or answers the one running.")
@@ -2103,7 +2157,7 @@ impl KitRoutes for SyncRoutes {
             .error_403(openapi)
             .error_500(openapi)
             .register(router, openapi);
-        OperationBuilder::delete(SYNC_PATH)
+        OperationBuilder::delete("/studio-kits/v1/session-image-sync")
             .operation_id("studio_kits.cancel_session_image_sync")
             .summary("Cancel the VM guest image sync")
             .description("Platform administrators only. A half-uploaded image is deleted.")

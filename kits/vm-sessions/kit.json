@@ -15,14 +15,12 @@
       "GET /studio-kits/v1/session-settings",
       "GET /studio-kits/v1/session-settings/discovery",
       "GET /studio-kits/v1/session-settings/readiness",
-      "GET /studio-kits/v1/session-settings/network-check",
       "GET /studio-kits/v1/session-image-sync"
     ],
     "writes": [
       "PUT /studio-kits/v1/session-settings",
       "POST /studio-kits/v1/session-settings/connect",
       "POST /studio-kits/v1/session-settings/readiness",
-      "POST /studio-kits/v1/session-settings/network-check",
       "POST /studio-kits/v1/session-image-sync",
       "DELETE /studio-kits/v1/session-image-sync"
     ]
@@ -49,16 +47,12 @@
         "vm_discover",
         "vm_connect",
         "vm_check",
-        "vm_network_check",
-        "vm_image_sync",
-        "vm_image_sync_status",
-        "vm_image_sync_cancel"
+        "vm_image_sync"
       ],
       "routes": [
         "PUT /studio-kits/v1/session-settings",
         "POST /studio-kits/v1/session-settings/connect",
         "POST /studio-kits/v1/session-settings/readiness",
-        "POST /studio-kits/v1/session-settings/network-check",
         "POST /studio-kits/v1/session-image-sync",
         "DELETE /studio-kits/v1/session-image-sync"
       ]

@@ -162,8 +162,18 @@ export function stale(report: ReadinessReport | null | undefined, nowMs: number)
   return !report || minutesAgo(report, nowMs) >= VMS_ONLY_FRESH_MINUTES;
 }
 
-/** A request for the infrastructure team: every failing check with its fix, ready to paste. */
+/** The checks of the network paths, which the backend's own request text covers. */
+const pathCheck = (id: string) => id === 'backend_path' || id === 'gateway_path' || id.startsWith('egress_');
+
+/**
+ * A request for the infrastructure team, ready to paste: the network check's own
+ * request when the report carries one, then every other failing check with its fix.
+ */
 export function requestText(report: ReadinessReport, intro: string): string {
+  const lines = (checks: ReadinessReport['checks']) =>
+    checks.map((c) => `- ${c.id}: ${c.detail}${c.fix ? `\n  ${c.fix}` : ''}`);
   const failing = report.checks.filter((c) => !c.ok);
-  return [intro, '', ...failing.map((c) => `- ${c.id}: ${c.detail}${c.fix ? `\n  ${c.fix}` : ''}`)].join('\n');
+  if (!report.request) return [intro, '', ...lines(failing)].join('\n');
+  const others = failing.filter((c) => !pathCheck(c.id));
+  return [report.request, ...(others.length ? ['', intro, '', ...lines(others)] : [])].join('\n');
 }

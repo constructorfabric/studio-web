@@ -108,6 +108,19 @@ impl CloudApi {
 }
 
 impl CloudApi {
+    /// The guest image a launch boots and its SHA-512
+    /// ([`crate::image_sync::effective_image`]): the administrator's own, or
+    /// this release's as Studio synced it.
+    fn guest_image(&self) -> Result<(Uuid, String)> {
+        self.settings.provider.cloud()?;
+        crate::image_sync::effective_image(&self.settings).ok_or_else(|| {
+            anyhow!(
+                "VM sessions are not ready: the guest image of this Studio release is not synced \
+                 yet; it syncs in the background (vm_image_sync shows its progress)"
+            )
+        })
+    }
+
     /// The settings the client was built with.
     pub(crate) fn settings(&self) -> &Settings {
         &self.settings
@@ -116,21 +129,20 @@ impl CloudApi {
     /// The security group the settings name for sessions, `None` where Studio
     /// manages it ([`crate::security_group`]): unset, or the id of Studio's
     /// own group (the readiness check records it there), which carries
-    /// Studio's name and tags. Any other group is the administrator's and is
-    /// only checked, never changed.
-    pub(crate) async fn named_group(&self, api: &Catalog<'_>) -> Result<Option<Uuid>> {
+    /// Studio's name and tags. Any other group, or one Studio cannot tell
+    /// is its own, is the administrator's: only checked, never changed.
+    pub(crate) async fn named_group(&self, api: &Catalog<'_>) -> Option<Uuid> {
         let Provider::OpenStack {
             security_group: Some(id),
             ..
         } = &self.settings.provider
         else {
-            return Ok(None);
+            return None;
         };
-        let managed = self.managed_group(api).await?;
-        Ok(match managed {
-            Some(group) if uuid(&group["id"]).is_ok_and(|m| m == *id) => None,
+        match self.managed_group(api).await {
+            Ok(Some(group)) if uuid(&group["id"]).is_ok_and(|m| m == *id) => None,
             _ => Some(*id),
-        })
+        }
     }
 
     /// Studio's own session group, if it exists (`security_group` of
@@ -172,7 +184,7 @@ impl CloudApi {
         api: &Catalog<'_>,
         port: u16,
     ) -> Result<Option<crate::security_group::Outcome>> {
-        if self.named_group(api).await?.is_some() {
+        if self.named_group(api).await.is_some() {
             return Ok(None);
         }
         let installation = crate::security_group::installation();
@@ -189,7 +201,7 @@ impl CloudApi {
     /// The session group as it stands (`security_group` of Neutron's answer),
     /// without changing it: the named one, or the managed one if it exists.
     pub(crate) async fn read_session_group(&self, api: &Catalog<'_>) -> Result<Option<Value>> {
-        if let Some(id) = self.named_group(api).await? {
+        if let Some(id) = self.named_group(api).await {
             return Ok(Some(
                 api.get("network", &format!("security-groups/{id}")).await?["security_group"]
                     .clone(),
@@ -202,13 +214,25 @@ impl CloudApi {
     /// must already admit the backend alone (and close egress where the list
     /// is set); a managed one is reconciled first, then checked the same way.
     async fn session_group(&self, api: &Catalog<'_>, port: u16) -> Result<Uuid> {
-        self.reconcile_group(api, port).await?;
-        let group = self
-            .read_session_group(api)
-            .await?
-            .ok_or_else(|| anyhow!("the session security group is missing"))?;
+        let named = self.named_group(api).await;
+        if named.is_none() {
+            self.reconcile_group(api, port).await?;
+        }
+        let group = match named {
+            Some(id) => {
+                api.get("network", &format!("security-groups/{id}")).await?["security_group"]
+                    .clone()
+            }
+            None => self
+                .managed_group(api)
+                .await?
+                .ok_or_else(|| anyhow!("the session security group is missing"))?,
+        };
         self.check_session_rules(&group["security_group_rules"], port)?;
-        uuid(&group["id"])
+        match named {
+            Some(id) => Ok(id),
+            None => uuid(&group["id"]),
+        }
     }
 
     /// A session group's rules as a launch needs them: the backend's ingress
@@ -462,8 +486,7 @@ impl Cloud for CloudApi {
         let Provider::OpenStack { .. } = &self.settings.provider else {
             return Ok(false);
         };
-        let ids = self.settings.provider.cloud()?;
-        let (image, sha512) = (ids.image, ids.sha512);
+        let (image, sha512) = self.guest_image()?;
         let info = self
             .auth()
             .await?
@@ -482,7 +505,8 @@ impl Cloud for CloudApi {
         else {
             anyhow::bail!("expected cloud settings")
         };
-        let crate::settings::CloudIds { network, image, .. } = self.settings.provider.cloud()?;
+        let network = self.settings.provider.cloud()?.network;
+        let (image, _) = self.guest_image()?;
         ensure!(
             self.available().await?,
             "image unavailable or checksum mismatch"

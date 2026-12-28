@@ -41,6 +41,8 @@ export interface ReadinessReport {
   ok: boolean;
   fingerprint: string;
   checks: ReadinessCheck[];
+  /** A request for the infrastructure team the network check wrote, plain text. */
+  request?: string;
 }
 
 export interface View {
@@ -86,7 +88,14 @@ export interface Connected {
 }
 
 export interface ReadinessView {
+  /** The last finished check. */
   report: ReadinessReport | null;
+  /** A check is running on the backend (a probe VM boots); `report` is the previous one. */
+  running?: boolean;
+  /** Seconds since the epoch. */
+  started_at?: number | null;
+  /** Why the last check's report could not be saved. */
+  error?: string | null;
 }
 
 export class SettingsApi extends BaseApiService {

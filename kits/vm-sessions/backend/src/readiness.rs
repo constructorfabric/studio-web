@@ -76,6 +76,11 @@ pub struct VmReadinessReport {
     /// other settings is outdated.
     pub fingerprint: String,
     pub checks: Vec<VmReadinessCheck>,
+    /// A request for the infrastructure team, plain English and without
+    /// secrets, when a check found something only they can change (the
+    /// network paths' probe writes it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
 }
 
 /// [`VmReadinessReport`] under the name the checks use.
@@ -93,6 +98,15 @@ pub struct Context {
     pub http: Client,
     /// The answers of the checks before this one.
     pub done: Vec<Check>,
+    /// Further answers of the running check, after the one it returns: a
+    /// probe that tests several paths reports each (`gateway_path`,
+    /// `egress_<n>`).
+    pub more: Vec<Check>,
+    /// The request for the infrastructure team ([`Report::request`]).
+    pub request: Option<String>,
+    /// Tests point the provider's APIs at a stand-in.
+    #[cfg(test)]
+    pub(crate) local: Option<String>,
 }
 
 impl Context {
@@ -120,6 +134,19 @@ impl Context {
     pub fn passed(&self, id: &str) -> bool {
         self.done.iter().any(|c| c.id == id && c.ok)
     }
+    /// The cloud's API client for `settings` with the stored credential, as
+    /// the driver builds it (the managed security group, the probe server).
+    pub(crate) fn cloud_api(&self, settings: Settings) -> Result<crate::openstack::CloudApi> {
+        #[cfg(test)]
+        if let Some(url) = &self.local {
+            return Ok(crate::openstack::CloudApi::local(settings, url.clone()));
+        }
+        let credential = self
+            .credential
+            .clone()
+            .ok_or_else(|| anyhow!("no application credential is stored"))?;
+        crate::openstack::CloudApi::new(settings, credential)
+    }
 }
 
 /// A readiness check.
@@ -137,9 +164,9 @@ pub trait Probe: Send + Sync {
     async fn run(&self, ctx: &mut Context) -> Check;
 }
 
-/// A check in the readiness run, taken in `order`: `cloud` is 0 and
-/// `settings` 1000; the image (C) and the security group (B) come before
-/// the paths' probe (B), which needs both.
+/// A check in the readiness run, taken in `order`: `cloud` 0, `image` 100
+/// ([`crate::image_sync`]), `security_group` 200 and the network paths 500
+/// ([`crate::probe`]), `settings` 1000.
 pub struct Registration {
     pub order: u16,
     pub probe: &'static dyn Probe,
@@ -157,33 +184,53 @@ pub fn now() -> u64 {
 }
 
 /// Run every applicable check in order. The settings come back with what
-/// the checks derived and the report in `readiness`.
+/// the passed checks derived and the report in `readiness`: a check that
+/// fails leaves the settings as it found them, so a run that stops partway
+/// keeps only what the checks before it produced.
 pub async fn run(
     settings: Settings,
     credential: Option<(String, String)>,
     http: Client,
 ) -> Settings {
-    let mut probes: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
-    probes.sort_by_key(|r| (r.order, r.probe.id()));
-    run_with(&probes, settings, credential, http).await
+    run_with(&registered(), settings, credential, http).await
 }
 
-async fn run_with(
+/// Every registered check, in order.
+pub fn registered() -> Vec<&'static Registration> {
+    let mut probes: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
+    probes.sort_by_key(|r| (r.order, r.probe.id()));
+    probes
+}
+
+pub(crate) async fn run_with(
     probes: &[&Registration],
     settings: Settings,
     credential: Option<(String, String)>,
     http: Client,
 ) -> Settings {
-    let mut ctx = Context {
+    let ctx = Context {
         settings,
         credential,
         http,
         done: vec![],
+        more: vec![],
+        request: None,
+        #[cfg(test)]
+        local: None,
     };
+    run_in(probes, ctx).await
+}
+
+async fn run_in(probes: &[&Registration], mut ctx: Context) -> Settings {
     for registration in probes {
         if registration.probe.applies(&ctx.settings) {
+            let before = ctx.settings.clone();
             let check = registration.probe.run(&mut ctx).await;
+            if !check.ok {
+                ctx.settings = before;
+            }
             ctx.done.push(check);
+            ctx.done.append(&mut ctx.more);
         }
     }
     let mut settings = ctx.settings;
@@ -192,6 +239,7 @@ async fn run_with(
         ok: !ctx.done.is_empty() && ctx.done.iter().all(|c| c.ok),
         fingerprint: settings.fingerprint(),
         checks: ctx.done,
+        request: ctx.request,
     });
     settings
 }
@@ -356,6 +404,7 @@ mod tests {
             ok: true,
             fingerprint: settings.fingerprint(),
             checks: vec![Check::pass("settings", "ok")],
+            request: None,
         });
         s
     }
@@ -499,6 +548,43 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["backend_path", "settings"]
         );
+    }
+
+    struct FillsThenFails;
+    #[async_trait]
+    impl Probe for FillsThenFails {
+        fn id(&self) -> &'static str {
+            "backend_path"
+        }
+        async fn run(&self, ctx: &mut Context) -> Check {
+            ctx.settings.backend_ip = Some("10.0.0.9".parse().unwrap());
+            ctx.more.push(Check::pass("gateway_path", "reached"));
+            ctx.request = Some("Please route 3003.".into());
+            Check::fail("backend_path", "unreachable", "ask for a route")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_check_keeps_nothing_it_filled_and_reports_its_paths() {
+        let mut s = crate::fake::settings();
+        s.backend_ip = None;
+        let fails = Registration {
+            order: 500,
+            probe: &FillsThenFails,
+        };
+        let done = run_with(&[&fails], s, None, Client::new()).await;
+        assert_eq!(done.backend_ip, None);
+        let report = done.readiness.unwrap();
+        assert_eq!(
+            report
+                .checks
+                .iter()
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>(),
+            ["backend_path", "gateway_path"]
+        );
+        assert!(!report.ok);
+        assert_eq!(report.request.as_deref(), Some("Please route 3003."));
     }
 
     #[test]

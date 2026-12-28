@@ -27,6 +27,8 @@
   "check_settings": "Everything a launch needs",
   "check": "Check",
   "checking": "Checking…",
+  "check_running": "Checking the cloud: a short-lived probe VM boots, a few minutes…",
+  "check_still_running": "The check is still running; press Check again to follow it.",
   "request_copy": "Copy request for the infrastructure team",
   "request_intro": "Studio VM sessions: please arrange the following.",
   "request_copied": "Request copied.",

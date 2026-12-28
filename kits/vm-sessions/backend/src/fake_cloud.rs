@@ -217,5 +217,6 @@ pub fn catalog<'a>(http: &'a Client, local: &str) -> Catalog<'a> {
                 .into(),
         ),
         token: reqwest::header::HeaderValue::from_static(""),
+        project: (Uuid::from_u128(1), "studio".into()),
     }
 }

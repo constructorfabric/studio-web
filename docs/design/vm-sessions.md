@@ -549,8 +549,14 @@ KubeVirt.
      deleted;
   4. compares Glance's own SHA-512 (`os_hash_value`) with the build's and
      pins the image for launches. The id is the pin: Glance refuses to
-     replace an active image's data. An administrator's own `image` and
-     `sha512` in the settings win and are never synced over;
+     replace an active image's data. The readiness check `image` records
+     it in the settings (`provider.image`, `provider.sha512`). An image the
+     settings name that is not a Studio guest image (no
+     `cf_studio_artifact` of this repository) is the administrator's: it
+     wins and is never synced over. A Studio guest image there, an earlier
+     release's after an upgrade, is Studio's to replace: the backend looks
+     it up when the driver is built, syncs this release's and launches move
+     to it once it is pinned;
   5. prunes this repository's images of releases older than the previous
      two that no server boots from and no setting names. A release is one
      `cf_studio_artifact`; a failed Nova lookup stops pruning, and the
@@ -559,11 +565,14 @@ KubeVirt.
   It runs as a background job, one at a time, with progress, three
   attempts (a hash mismatch is not retried) and cancellation, which
   deletes a half-uploaded image. It starts when the driver is configured
-  with cloud settings that leave the image to Studio, and on demand: REST
-  `GET|POST|DELETE /studio-kits/v1/session-image-sync` and the MCP tools
-  `vm_image_sync`, `vm_image_sync_status` and `vm_image_sync_cancel`. The
-  readiness check `guest_image` is ok when the image launches boot is this
-  release's, active, with the build's SHA-512.
+  with cloud settings that leave the image to Studio, when the readiness
+  check `image` finds this release's image missing, and on demand: REST
+  `GET|POST|DELETE /studio-kits/v1/session-image-sync` and the MCP tool
+  `vm_image_sync` (`action`: `status`, `start`, `cancel`). The check `image`
+  is ok when this release's image is active in Glance with the build's
+  SHA-512, and fails with the sync's progress while it is syncing. A launch
+  where the settings leave the image to Studio and nothing is pinned yet is
+  refused with "the guest image of this Studio release is not synced yet".
 
   Fallbacks, for a backend that cannot reach the registry or the cloud's
   image API: `scripts/openstack/publish-session-image.sh` (the reference
@@ -827,12 +836,14 @@ to 150. A GPU size has no pool unless the owner asks for one.
 - **The backend range** is the cluster's egress range unless the cluster gives
   the backend a fixed egress address (recommended). The gate's token is the
   second lock.
-- **Studio manages the group where the settings name none** (#1341). The
-  driver ensures `studio-vm-sessions-<installation>` in the project, tagged
+- **Studio manages the group where the settings name none, or name Studio's
+  own** (#1341; the readiness check records the group's id in
+  `provider.security_group`). The driver ensures `studio-vm-sessions-<installation>` in the project, tagged
   `cf-studio-vm-sessions` and `cf-studio-installation-<installation>` (eight
   hex digits of SHA-256 over `STUDIO_INSTALLATION_ID`, which the chart sets
   to `<namespace>/<release>`, so installations sharing a project keep apart
-  groups). It holds exactly: ingress TCP 3003 from `backend_ip/32`; where
+  groups). It holds exactly: ingress TCP 3003 from `backend_ip/32` (none
+  until the readiness check has detected the address); where
   `egress_allow` is set, egress TCP to the gateway URL's address and port and
   each entry of the list, one rule per port (DNS only where the list names
   it); where it is unset (egress not closed), one IPv4 "any" egress rule.
@@ -841,23 +852,16 @@ to 150. A GPU size has no pool unless the owner asks for one.
   changed settings and again before every launch, adding missing rules before
   removing extra ones, so a running session keeps its paths; a hand-made rule
   is reverted. It never touches a group without both tags, and two groups
-  with both tags are an error, not a guess. A group the settings name is
-  still only checked, never changed.
+  with both tags are an error, not a guess. Any other group the settings
+  name (or one Studio cannot tell is its own) is only checked, never
+  changed.
 
-#### The network check (`vm_network_check`, #1341)
+#### The network paths: part of the readiness check (#1341)
 
-A platform administrator asks whether VM sessions can work in this cloud
-before turning them on. `POST /studio-kits/v1/session-settings/network-check`
-starts a check in the background (a cloud boot outlasts an HTTP call) and
-`GET` on the same path reads the latest one; the MCP tool `vm_network_check`
-starts one and waits up to 90 seconds (`result_only` reads the latest).
-Either may carry unsaved settings and an application credential; without them
-the saved settings and the credential the running driver holds are used (the
-latter only for the same identity URL and project, as saving would retain
-it). IDE sessions keep the backend at one replica, so the check's state lives
-in the backend process.
-
-The check boots one short-lived probe server:
+Whether VM sessions can work in this cloud is answered by the readiness check
+(§15.2): after `cloud` (0) and `image` (100) come `security_group` (200, the
+managed group above, created or reconciled and recorded) and the network
+paths (500). The paths' check boots one short-lived probe server:
 
 - the smallest enabled flavor with at least 1 GiB of memory (else 512 MiB),
   booted from a volume of the settings' volume type, deleted with the server;
@@ -884,19 +888,16 @@ too; a check first deletes what an interrupted earlier one left.
 
 | Check | Passes when | The fix it offers |
 |---|---|---|
-| `cloud_api` | the credential signs in, the catalogue has compute, network, image and volume endpoints, the network is readable | the identity URL, the credential's project and restrictions |
-| `security_group` | the managed group is reconciled, or the named group admits the backend alone and closes egress where the list is set | the credential's Neutron rights, or the named group's rules |
-| `probe` | the probe server was created | quota, a flavor, an image to boot |
-| `network` | the backend reached the probe on 3003 | a route from the cluster to the subnet on TCP 3003 |
-| `backend_ip` | the address the VM saw is the saved one | save the detected address (offered as `save`); a fixed SNAT where it changes |
-| `gateway` | the VM got an HTTP answer from the gateway URL | `backend.sessionApi.vmService`, or a gateway the subnet reaches |
+| `security_group` | the managed group is created or reconciled (its id is recorded), or the named group admits the backend alone and closes egress where the list is set | the credential's Neutron rights, or the named group's rules |
+| `backend_path` | the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once) | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
+| `gateway_path` | the VM got an HTTP answer from the gateway URL | `backend.sessionApi.vmService`, or a gateway the subnet reaches |
 | `egress_<n>` | the VM reached entry n on its ports | a route to the entry |
 
-With the checks comes `infrastructure_request`, a plain-English request for
-the infrastructure team: the project and network ids, the subnet, the
-backend's address as seen, the gateway and each entry, and what failed. It
-holds no secret. Each check is `{id, ok, detail, fix}`, what the Readiness
-screen reads.
+With them comes the report's `request`, a plain-English request for the
+infrastructure team: the project and network ids, the subnet, the backend's
+address as seen, the gateway and each entry, and what failed. It holds no
+secret; **Copy request** on the screen leads with it and adds the other
+failing checks.
 
 ### 13.3 `kubevirt`
 
@@ -1033,8 +1034,9 @@ fixes it (`gatewayUrl`), else the Service's load balancer address, read from
 its status (a Role lets the backend `get` that one Service),
 `http://<address>:8091/cf`. Where egress is closed that address must still be
 IPv4 and inside the egress (above). The backend reads it when it builds the driver (at
-start and on each settings save) and for each network check: a load balancer
-address the cloud assigns later is taken at the next save or restart.
+start and on each settings save) and for each readiness check, without
+saving it: a load balancer address the cloud assigns later is taken at the
+next save or restart.
 
 The other direction needs a stable address too. The backend dials the VM's
 session port, and the guest and the session group accept that port from
@@ -1204,17 +1206,38 @@ means Studio manages it:
 | `provider.project` | the credential's token, at connect and at every check |
 | `provider.network`, `provider.volume_type` | discovery, when the project has exactly one; otherwise picked by name under Advanced |
 | a size's `vcpus`, `memory_gib` | its flavor, read from discovery |
-| `provider.security_group` | the Studio-managed group (readiness, part B) |
-| `backend_ip`, `gateway_url` | the readiness probe and the chart's internal session API address (part B) |
-| `provider.image`, `provider.sha512` | the guest image of this release, synced into Glance (readiness, part C) |
+| `provider.security_group` | the Studio-managed group (readiness `security_group`, part B) |
+| `backend_ip` | the address the probe VM sees the backend connect from (readiness `backend_path`, part B) |
+| `gateway_url` | not stored: the chart's internal session API address, read at each driver build and check (part B) |
+| `provider.image`, `provider.sha512` | the guest image of this release, synced into Glance (readiness `image`, part C) |
 
 | Route (`/studio-kits/v1/session-settings…`) | MCP | What it does |
 |---|---|---|
 | `GET /discovery` | `vm_discover` | project, networks with subnets, flavors (`boot_from_volume` for zero-disk), volume types with quota left, quotas |
 | `POST /connect` | `vm_connect` | sign in, discover, fill what has a single answer, propose sizes, save |
-| `GET /readiness` | `vm_setup_status` (with the settings) | the last readiness report |
-| `POST /readiness` | `vm_check` | run every registered check (`readiness::Probe`, in `order`), save what they derive and the report |
+| `GET /readiness` | `vm_setup_status` (with the settings) | the last finished report, and whether a check is running |
+| `POST /readiness` | `vm_check` | start every registered check (`readiness::Probe`, in `order`) in the background, or answer the running one; save what the passed checks derive and the report |
 | `PUT` | `ide_session_settings_set`, `ide_session_runtime_set` | save; `vms`/`both` need a green report for these settings (`409` otherwise); `vms` also needs one under 30 minutes old and `confirm_vms_only: true` |
+
+The checks, in order:
+
+| Order | Check | Part | Records |
+|---|---|---|---|
+| 0 | `cloud`: the credential signs in to the project the settings name | A | `provider.project` |
+| 100 | `image`: this release's guest image active in Glance; a missing one starts the sync and the check fails with its progress (§9.3) | C | `provider.image`, `provider.sha512` |
+| 200 | `security_group`: the managed group created or reconciled; a named one checked (§13.2) | B | `provider.security_group` |
+| 500 | `backend_path`, then `gateway_path` and `egress_<n>`: the probe server (§13.2), with the report's `request` | B | `backend_ip` |
+| 1000 | `settings`: every value a launch needs is resolved (`launchable()`) | A | |
+
+A check that fails leaves the settings as it found them, so a run that
+stops partway saves only what the passed checks produced. The probe boots a
+server, a few minutes, so the run is in the background: the POST starts it
+(or answers the running one), the GET reads `running`, `started_at` and the
+last finished report, `vm_check` waits up to 90 seconds and then answers
+`running: true` (`result_only` follows it), and the screen polls. One run at
+a time per backend replica (IDE sessions keep one). The report is saved
+when the run ends; if an administrator saved other settings meanwhile, they
+are kept and get only the report, which is then outdated for them.
 
 A save keeps the stored readiness report and every derived value the request
 leaves out. Settings stored before the amendment still load and launch. A
@@ -1237,8 +1260,8 @@ The same for every driver.
 | `vm_setup_status` | platform administrator | whether the cloud is connected, its project, where sessions run, the last readiness report with each fix | amendment 2026-12-29 |
 | `vm_discover` | platform administrator | what the connected project offers: networks, flavors, volume types, quotas | amendment 2026-12-29 |
 | `vm_connect` | platform administrator | connect the cloud with the identity URL and an application credential; Studio picks single choices and proposes sizes | amendment 2026-12-29 |
-| `vm_check` | platform administrator | run the readiness check now and save what it derives | amendment 2026-12-29 |
-| `vm_network_check` | platform administrator | the network check (§13.2): boots a probe VM, answers each check with a fix, the detected `backend_ip` and a request for the infrastructure team | #1341 |
+| `vm_check` | platform administrator | run the readiness check (§15.2): image, security group, the network paths a probe VM tests, every value a launch needs; saves what passed checks derive; waits up to 90 s, then `running` (`result_only` follows it) | amendment 2026-12-29 |
+| `vm_image_sync` | platform administrator | this release's guest image in Glance (§9.3): `status` (default), `start`, `cancel` | amendment 2026-12-29 |
 | `organization_limits`, `organization_limit_set` | platform administrator, account manager | ADR-0085's limits table, the session sizes and GPUs among them | 2, from the `quotas` kit |
 
 The stage is also the readiness run's phase, which `task_run` reads. With

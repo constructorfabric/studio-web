@@ -678,13 +678,27 @@ async fn pruning_keeps_two_previous_releases_and_what_is_in_use() {
     assert!(left.contains(&outcome.image_id));
 }
 
+fn recorded(settings: &Settings, image: Uuid, sum: &str) -> Settings {
+    let mut settings = settings.clone();
+    if let Provider::OpenStack {
+        image: i,
+        sha512: s,
+        ..
+    } = &mut settings.provider
+    {
+        *i = Some(image);
+        *s = Some(sum.to_owned());
+    }
+    settings
+}
+
 #[tokio::test]
-async fn the_job_pins_this_release_and_the_check_says_so() {
+async fn the_job_pins_this_release_and_the_check_records_it() {
     let (host, fake) = fake(publish_disk(disk(30_000), None)).await;
     let sync = test_sync(&host);
-    // Nothing connected: the check says what to do first.
-    let before = sync.check().await;
-    assert!(!before.ok && before.fix.is_some());
+    // No credential: the check says what to do first.
+    let (before, record) = sync.readiness(&managed_settings(), None).await;
+    assert!(!before.ok && before.fix.is_some() && record.is_none());
 
     let settings = managed_settings();
     sync.configure(&settings, Some(&credential()));
@@ -698,25 +712,34 @@ async fn the_job_pins_this_release_and_the_check_says_so() {
         (outcome.image_id, outcome.sha512.as_str())
     );
 
-    let check = sync.check().await;
-    assert_eq!(check.id, "guest_image");
+    let (check, record) = sync.readiness(&settings, Some(&credential())).await;
+    assert_eq!(check.id, "image");
     assert!(check.ok, "{check:?}");
+    assert_eq!(record, Some((outcome.image_id, outcome.sha512.clone())));
 
-    // Configured again for the same cloud: the pin holds, nothing restarts.
+    // Configured again with the image recorded: the pin holds, nothing
+    // restarts, and launches boot it.
+    let settings = recorded(&settings, outcome.image_id, &outcome.sha512);
     sync.configure(&settings, Some(&credential()));
     assert_eq!(sync.status().state, JobState::Succeeded);
-
-    // The image goes away in the cloud: the check sees it.
-    fake.lock().unwrap().images.clear();
-    let gone = sync.check().await;
-    assert!(
-        !gone.ok && gone.detail.contains("not in Glance"),
-        "{gone:?}"
+    assert_eq!(
+        sync.effective(&settings),
+        Some((outcome.image_id, outcome.sha512.clone()))
     );
+
+    // The image goes away in the cloud: the check syncs it again.
+    fake.lock().unwrap().images.clear();
+    let (gone, record) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(!gone.ok && gone.detail.contains("syncing"), "{gone:?}");
+    assert_eq!(record, None);
+    assert_eq!(settled(&sync).await.state, JobState::Succeeded);
+    let (again, record) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(again.ok, "{again:?}");
+    assert!(record.is_some());
 }
 
 #[tokio::test]
-async fn an_explicit_pin_of_another_release_is_reported_and_not_replaced_unasked() {
+async fn a_studio_image_of_an_earlier_release_in_the_settings_is_replaced() {
     let (host, fake) = fake(publish_disk(disk(10_000), None)).await;
     let old = old_image(
         "cf-studio-session-vm-aaaaaaaaaaa1",
@@ -724,21 +747,69 @@ async fn an_explicit_pin_of_another_release_is_reported_and_not_replaced_unasked
     );
     let old_id: Uuid = old["id"].as_str().unwrap().parse().unwrap();
     fake.lock().unwrap().images.push(old);
-    let mut settings = managed_settings();
-    if let Provider::OpenStack { image, sha512, .. } = &mut settings.provider {
-        *image = Some(old_id);
-        *sha512 = Some("e".repeat(128));
+    let settings = recorded(&managed_settings(), old_id, &"e".repeat(128));
+    let sync = test_sync(&host);
+    // Until the backend knows it is a Studio image, launches boot it as set.
+    assert_eq!(sync.effective(&settings).map(|(id, _)| id), Some(old_id));
+    sync.configure(&settings, Some(&credential()));
+    for _ in 0..500 {
+        if sync.status().state != JobState::Idle {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    let status = settled(&sync).await;
+    assert_eq!(status.state, JobState::Succeeded, "{status:?}");
+    let new = status.outcome.unwrap();
+    assert_ne!(new.image_id, old_id);
+    // Launches move to this release's image; the check records it.
+    assert_eq!(
+        sync.effective(&settings).map(|(id, _)| id),
+        Some(new.image_id)
+    );
+    let (check, record) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(check.ok, "{check:?}");
+    assert_eq!(record, Some((new.image_id, new.sha512)));
+    // The image the settings still name is not pruned under them.
+    assert!(
+        fake.lock()
+            .unwrap()
+            .images
+            .iter()
+            .any(|i| i["id"] == json!(old_id))
+    );
+}
+
+#[tokio::test]
+async fn an_administrators_own_image_is_checked_and_kept() {
+    let (host, fake) = fake(publish_disk(disk(10_000), None)).await;
+    let own = Uuid::new_v4();
+    fake.lock()
+        .unwrap()
+        .images
+        .push(json!({"id": own, "name": "custom-guest",
+        "status": "active", "visibility": "private",
+        "os_hash_algo": "sha512", "os_hash_value": "f".repeat(128)}));
+    let settings = recorded(&managed_settings(), own, &"f".repeat(128));
     let sync = test_sync(&host);
     sync.configure(&settings, Some(&credential()));
+    tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(
         sync.status().state,
         JobState::Idle,
-        "an administrator's pin is not synced over"
+        "an administrator's image is not synced over"
     );
-    let check = sync.check().await;
-    assert!(!check.ok, "{check:?}");
-    assert!(check.fix.unwrap().contains("Clear the image setting"));
+    let (check, record) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(check.ok, "{check:?}");
+    assert_eq!(
+        record, None,
+        "nothing to record: the settings keep their image"
+    );
+    assert_eq!(sync.effective(&settings).map(|(id, _)| id), Some(own));
+    // Its checksum stops matching: the check says so.
+    let wrong = recorded(&managed_settings(), own, &"0".repeat(128));
+    let (check, _) = sync.readiness(&wrong, Some(&credential())).await;
+    assert!(!check.ok && check.fix.unwrap().contains("Advanced"));
 }
 
 #[tokio::test]
@@ -824,11 +895,8 @@ fn the_sync_routes_are_claimed_in_the_kit_json() {
         };
         assert!(claimed, "{route} is not claimed");
     }
-    for tool in [
-        "vm_image_sync",
-        "vm_image_sync_status",
-        "vm_image_sync_cancel",
-    ] {
-        assert!(tools.iter().any(|t| t == tool), "{tool} is not claimed");
-    }
+    assert!(
+        tools.iter().any(|t| t == "vm_image_sync"),
+        "vm_image_sync is not claimed"
+    );
 }
