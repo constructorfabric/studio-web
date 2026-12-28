@@ -129,6 +129,19 @@ impl TenantReach for Reaches {
     async fn reach_for_run(&self, _: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
         Err(NotReached::Refused(tenant))
     }
+    async fn as_gear(
+        &self,
+        within: &Reached,
+        gear: &str,
+        tenant: Uuid,
+    ) -> Result<SecurityContext, NotReached> {
+        assert_eq!((within.tenant(), gear), (tenant, "studio-spec-graph"));
+        let itself = SecurityContext::builder()
+            .subject_id(Uuid::from_u128(9))
+            .subject_tenant_id(tenant)
+            .build();
+        Ok(itself.unwrap())
+    }
 }
 
 fn files(texts: &[(&str, &str)]) -> Files {
@@ -240,7 +253,9 @@ async fn a_project_is_checked_indexed_and_decided_on_without_a_model() {
     assert_eq!((before.revision.as_str(), before.dismissed), ("main", 0));
     assert_eq!(findings(&st, false).await.total, 0);
 
-    let ctx = TaskContext::for_tests(json!({}), who());
+    let mut ctx = TaskContext::for_tests(json!({}), who());
+    let home = Reached::vouch(voucher(), &who(), PROJECT).unwrap();
+    ctx.reach = Some(RunReach::vouch(voucher(), home, None));
     let done = IndexTask(Arc::clone(&st)).run(&ctx).await;
     let TaskOutcome::Done { result, .. } = done else {
         panic!("{done:?}");

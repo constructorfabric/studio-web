@@ -166,7 +166,15 @@ fn graph_for(hub: &ClientHub, project: Uuid, who: u128) -> ProjectGraph {
         .subject_tenant_id(HOME)
         .build()
         .unwrap();
-    ProjectGraph::of(hub, ctx, project).unwrap()
+    let writer = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(9))
+        .subject_tenant_id(project)
+        .build()
+        .unwrap();
+    ProjectGraph {
+        writer: Some(writer),
+        ..ProjectGraph::of(hub, ctx, project).unwrap()
+    }
 }
 
 /// In any order: graph-storage gives rows in the order of its own ids.
@@ -270,6 +278,10 @@ async fn whoever_indexes_next_replaces_the_graph() {
     };
     graph_for(&hub, PROJECT, 2).write(scope(1)).await.unwrap();
     graph_for(&hub, PROJECT, 3).write(scope(2)).await.unwrap();
+    // one opened to read writes nothing
+    let ctx = graph_for(&hub, PROJECT, 2).ctx;
+    let read = ProjectGraph::of(&hub, ctx, PROJECT).unwrap();
+    assert!(read.write(scope(3)).await.is_err());
 }
 
 async fn answers_as_the_memory((hub, pdp): (ClientHub, Arc<OnlyTheProject>)) {

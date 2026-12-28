@@ -2,9 +2,10 @@
 //!
 //! The graph lies in the project's own tenant. It is read as the person or
 //! service asking, about that tenant (`in_tenant`): graph-storage asks the PDP
-//! whether they reach it. It is written as the kit itself, whoever asked:
-//! graph-storage lets only its first writer replace a scope, and the routes
-//! and the runs have checked by then that the asker reaches the project.
+//! whether they reach it. It is written as the kit's gear, whoever asked:
+//! graph-storage lets only its first writer replace a scope. The core gives
+//! that identity on its proof that the asker reaches the project
+//! (`TenantReach::as_gear`, ADR-0079 Amendment 3).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,6 +21,7 @@ use spec_graph_engine::ontology;
 use spec_graph_engine::storage::{
     Batch, Direction, Link, Row, Storage, StorageError, Walk, Walked,
 };
+use studio_kit_ports::reach::{self, Reached};
 use toolkit::client_hub::ClientHub;
 use toolkit_canonical_errors::CanonicalError;
 use toolkit_odata::{CursorV1, ODataQuery, Page};
@@ -35,32 +37,49 @@ const MOST_CANDIDATES: u32 = 50;
 /// Before a write that ran out of time is sent again.
 const AGAIN: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(20)];
 
-/// Whose the graphs are in graph-storage. Never to change: a graph written
-/// under another id could not be replaced any more.
-const WRITER: Uuid = Uuid::from_u128(0x46f0_b903_3a06_4490_9f33_64bb_f95e_1fa6);
+/// Whose the graphs are in graph-storage. Never to change: the core makes the
+/// writer's id from it, and a graph written under another could not be
+/// replaced any more.
+const GEAR: &str = "studio-spec-graph";
 
 pub struct ProjectGraph {
     client: Arc<dyn GraphStorageClientV1>,
     ctx: SecurityContext,
-    writer: SecurityContext,
+    /// `None`: opened to read.
+    writer: Option<SecurityContext>,
 }
 
 impl ProjectGraph {
-    /// `None` where the deployment has no graph-storage.
+    /// To read; `None` where the deployment has no graph-storage.
     pub fn of(hub: &ClientHub, ctx: SecurityContext, project_id: Uuid) -> Option<Self> {
         let client = hub.get::<dyn GraphStorageClientV1>().ok()?;
-        let writer = SecurityContext::builder()
-            .subject_id(WRITER)
-            .subject_type("service")
-            .subject_tenant_id(project_id)
-            .token_scopes(vec!["*".to_owned()])
-            .build()
-            .ok()?;
         Some(Self {
             client: client.in_tenant(project_id),
             ctx,
-            writer,
+            writer: None,
         })
+    }
+
+    /// To read as `ctx` and write as the gear, in the project `reached` proves.
+    pub async fn to_write(
+        hub: &ClientHub,
+        ctx: SecurityContext,
+        reached: &Reached,
+    ) -> anyhow::Result<Self> {
+        let project = reached.tenant();
+        let graph = Self::of(hub, ctx, project)
+            .ok_or_else(|| anyhow::anyhow!("graph-storage is not part of this deployment"))?;
+        let writer = reach::as_gear(hub, reached, GEAR, project).await?;
+        Ok(Self {
+            writer: Some(writer),
+            ..graph
+        })
+    }
+
+    fn writer(&self) -> Result<&SecurityContext, StorageError> {
+        self.writer
+            .as_ref()
+            .ok_or_else(|| StorageError::Other("the graph was opened to read".into()))
     }
 }
 
@@ -122,7 +141,7 @@ impl Storage for ProjectGraph {
             ..TypeRegistrationOptions::default()
         };
         self.client
-            .register_types_with(&self.writer, types, options)
+            .register_types_with(self.writer()?, types, options)
             .await
             .map(|_| ())
             .map_err(failed)
@@ -255,7 +274,7 @@ impl Storage for ProjectGraph {
         // too busy to embed what it was given: once more, the same
         let mut waits = AGAIN.iter();
         loop {
-            let written = self.client.ingest(&self.writer, request.clone()).await;
+            let written = self.client.ingest(self.writer()?, request.clone()).await;
             match (written.map_err(failed), waits.next()) {
                 (Err(StorageError::OutOfTime), Some(wait)) => tokio::time::sleep(*wait).await,
                 (written, _) => return written.map(|_| ()),
@@ -264,12 +283,18 @@ impl Storage for ProjectGraph {
     }
 
     async fn delete_node(&self, key: &str) -> Result<(), StorageError> {
-        let gone = self.client.delete_node(&self.writer, &key.to_owned()).await;
+        let gone = self
+            .client
+            .delete_node(self.writer()?, &key.to_owned())
+            .await;
         gone.map(|_| ()).map_err(|e| failed_at(key, e))
     }
 
     async fn delete_edge(&self, key: &str) -> Result<(), StorageError> {
-        let gone = self.client.delete_edge(&self.writer, &key.to_owned()).await;
+        let gone = self
+            .client
+            .delete_edge(self.writer()?, &key.to_owned())
+            .await;
         gone.map(|_| ()).map_err(|e| failed_at(key, e))
     }
 }

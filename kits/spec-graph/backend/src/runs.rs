@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use spec_graph_engine::storage::StorageError;
-use studio_kit_ports::reach::Reached;
+use studio_kit_ports::reach::{Reached, RunReach};
 use studio_kit_ports::tasks::{
     NewRun, RecentRuns, RunRecord, RunState, TASK_QUEUE_INSTANCE_ID, TaskContext, TaskHandler,
     TaskOutcome, TaskQueue,
@@ -61,8 +61,10 @@ impl IndexTask {
         let said = |e: toolkit_canonical_errors::CanonicalError| Stopped::Other(e.into());
         let project = st.project(id).await.map_err(said)?;
         let commit = st.head(&ctx.security, &project, None).await.map_err(said)?;
-        let graph = ProjectGraph::of(&st.hub, ctx.security.clone(), id)
-            .ok_or_else(|| anyhow::anyhow!("graph-storage is not part of this deployment"))?;
+        let reached = ctx.reach.as_ref().map(RunReach::home).ok_or_else(|| {
+            anyhow::anyhow!("the run came without the core's proof of its project")
+        })?;
+        let graph = ProjectGraph::to_write(&st.hub, ctx.security.clone(), reached).await?;
         let judgments = FromModels::read(&graph).await?.into_judgments();
         let result = indexed(project, commit, &graph, judgments, &Progress(ctx))
             .await?

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use studio_kit_ports::models::{KeyOption, ModelProviders};
+use studio_kit_ports::reach::reach;
 use tokio::sync::Semaphore;
 use tokio::time::MissedTickBehavior;
 use toolkit_security::SecurityContext;
@@ -156,8 +157,10 @@ async fn work(
     };
     let revision = commit.0.commit().to_owned();
     store.beat(asked.project, id, None, Some(revision)).await?;
-    let graph = ProjectGraph::of(&st.hub, ctx.clone(), asked.project)
-        .ok_or_else(|| anyhow::anyhow!("graph-storage is not part of this deployment"))?;
+    let reached = reach(&st.hub, &ctx, asked.project)
+        .await
+        .map_err(anyhow::Error::from)?;
+    let graph = ProjectGraph::to_write(&st.hub, ctx.clone(), &reached).await?;
     let embedder = if job.needs_vectors() {
         st.embedders.get().await?
     } else {
