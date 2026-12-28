@@ -70,7 +70,7 @@ inventory::submit! {
             },
             Tool {
                 name: "ide_session_settings_set",
-                description: "Replace the platform VM settings. Omit the credential to retain it for the same project and identity endpoint.",
+                description: "Replace the platform VM settings. settings.gateway_url is the base URL a VM reaches Studio's session API on (required where session egress is closed). Omit the credential to retain it for the same project and identity endpoint.",
                 input_schema: || object(json!({
                     "settings": {"type":"object"},
                     "application_credential_id": {"type":"string"},
@@ -160,6 +160,18 @@ async fn put(
     settings
         .validate()
         .map_err(|e| (admin.refused)(Refusal::Invalid(e.to_string())))?;
+    // Where closed session egress is guaranteed, a gateway URL the guests
+    // could not reach is refused now rather than at every launch. Unset, it
+    // saves: a launch says what is missing.
+    if settings.gateway_url.is_some()
+        && studio_kit_ports::composition::guaranteed(
+            studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
+        )
+    {
+        settings
+            .guest_gateway(true)
+            .map_err(|e| (admin.refused)(Refusal::Invalid(e.to_string())))?;
+    }
     let current: Option<PlatformSettings> = vault
         .current(&ctx)
         .await
