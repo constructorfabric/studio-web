@@ -275,9 +275,6 @@ mod authority_lookup_tests {
             .subject_tenant_id(Uuid::from_u128(1))
             .build()
             .unwrap();
-        Store::new(hub, "vm-sessions")
-            .authorize(&caller)
-            .await
-            .unwrap();
+        Store::new(hub, "a-kit").authorize(&caller).await.unwrap();
     }
 }

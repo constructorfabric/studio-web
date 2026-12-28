@@ -1099,6 +1099,11 @@ impl GitSpaceService {
         let access = self.backing.admin_access(&install).await?;
         let admin = GiteaAdmin::new(self.http.clone(), &access.base_url, &access.token);
         let config = self.runner_config().await?;
+        // No stored settings and no deployment variables: an unconfigured
+        // installation, answered as such rather than as an internal error.
+        if matches!(config, RunnerConfig::Environment) && !runner_config::environment_set() {
+            return Err(Refusal::NoRunnerSettings.into());
+        }
         Ok(super::runners::reconcile(
             &admin,
             self.backing.as_ref(),
