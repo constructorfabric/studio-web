@@ -48,6 +48,7 @@ export function updateOf(form: FormData): Update {
       workspace_gib: Number(read('workspace_gib')),
       gpu_organizations: read('gpu_organizations').split(/\s+/).filter(Boolean),
       ...egressOf(read),
+      ...(read('gateway_url') ? { gateway_url: read('gateway_url') } : {}),
     },
   };
   if (driver === 'openstack' && (read('credential') || form.get('secret'))) {
@@ -109,6 +110,8 @@ export function SettingsScreen() {
           <option value="kubevirt">KubeVirt</option><option value="openstack">OpenStack</option>
         </select></label>
         <label>{t('backend')}<input name="backend_ip" required defaultValue={current?.backend_ip} /></label>
+        <label>{t('gateway')}<input name="gateway_url" type="url" dir="ltr" defaultValue={current?.gateway_url ?? ''} /></label>
+        <small>{t('gateway_help')}</small>
         {Object.entries(cloud ? cloudFields : clusterFields).map(([key, label]) => (
           <label key={driver + key}>{t(label)}
             <input name={key} required dir="ltr" defaultValue={current?.provider.driver === driver ? current.provider[key] : ''} />

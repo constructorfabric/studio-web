@@ -79,6 +79,34 @@ which tools a session's agent may call is decided at the tool, not by route.
 A tool's own requests go from the MCP gear to the API inside the backend and
 do not pass the listener.
 
+### VM sessions reach the listener on a stable address
+
+A session in a virtual machine (the `vm-sessions` kit) gets the same
+environment, and the listener's address in it is the in-cluster Service name
+(`http://<release>-backend:8091/cf`), which a VM on an OpenStack tenant
+network can neither resolve nor reach. The operator:
+
+1. exposes the session API port (8091) to the VM network on a stable
+   address, through an internal load balancer Service or a NodePort behind a
+   fixed address; only that port, never the API port;
+2. sets the kit's **`gateway_url`** to it (`http://192.0.2.10:8091/cf`) on
+   the Virtual machines screen or through `ide_session_settings_set`. The
+   driver moves every Studio URL of the session's environment onto it
+   (`STUDIO_GATEWAY_URL`, the model proxy's `ANTHROPIC_BASE_URL` and
+   `OPENAI_BASE_URL`, any other value under the gateway) before it reaches
+   the guest;
+3. lets the guest reach that address: it must be `backend_ip` or lie in a
+   TCP entry of `egress_allow` with its port, and the session security group
+   must allow the same;
+4. gives the backend's traffic towards the VM network one fixed source
+   address, `backend_ip`: the guest and the session group accept the session
+   port from that address alone.
+
+Where the edition guarantees `session-egress-closed`, a VM launch without
+`gateway_url`, with a host name instead of an IPv4 address, or with an
+address the egress does not reach is refused with the reason
+([vm-sessions §13.6](../design/vm-sessions.md#136-how-a-vm-session-reaches-studio)).
+
 ## Pushes to the installation Git are audited
 
 The organization's Git space has an organization webhook in Gitea
@@ -175,7 +203,8 @@ security group against the kit's `egress_allow` list, on KubeVirt the
 namespace policy the kit's `provider.egress_policy` names
 ([vm-sessions §13.5](../design/vm-sessions.md#135-what-isolates-what)).
 Without that setting a VM session is refused where the edition guarantees
-closed egress.
+closed egress. So is one without the kit's `gateway_url`
+inside that egress (see above).
 
 ## Settings
 
