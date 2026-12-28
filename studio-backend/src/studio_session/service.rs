@@ -757,21 +757,25 @@ impl SessionService {
     }
 
     /// What the session must be told of the code it opens that only a kit
-    /// knows, for the repository its workspace root names: the vendor's
-    /// import revision, which the Glasshouse answers filter reads (#1320), as
-    /// the kit that knows answers it ([`super::sdk::SessionCodeOrigin`]).
-    /// Nothing when no kit answers.
+    /// knows, for every repository it opens (the workspace root's and each
+    /// git source's, #1333): the vendor's import revisions, which the
+    /// Glasshouse answers filter reads (#1320), as the kit that knows answers
+    /// it ([`super::sdk::SessionCodeOrigin`]). Nothing when no kit answers or
+    /// the session opens no repository.
     async fn code_origin_env(
         &self,
         ctx: &SecurityContext,
         workspace_id: Uuid,
-        repository_url: &str,
+        repository_urls: &[String],
     ) -> Vec<String> {
+        if repository_urls.is_empty() {
+            return Vec::new();
+        }
         let Some(hub) = self.hub.read().await.clone() else {
             return Vec::new();
         };
         match hub.get::<dyn super::sdk::SessionCodeOrigin>() {
-            Ok(origin) => origin.origin_env(ctx, workspace_id, repository_url).await,
+            Ok(origin) => origin.origin_env(ctx, workspace_id, repository_urls).await,
             Err(_) => Vec::new(),
         }
     }
@@ -1383,9 +1387,6 @@ impl SessionService {
             if let Some(t) = &root.token {
                 env.push(format!("STUDIO_ROOT_TOKEN={t}"));
             }
-            if let Some(url) = root.url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
-                env.extend(self.code_origin_env(ctx, workspace_id, url).await);
-            }
         }
         // Git sources for the entrypoint to clone (JSON; tokens included —
         // env-only, never persisted in the registry or the toml).
@@ -1408,6 +1409,26 @@ impl SessionService {
                 serde_json::Value::Array(git_sources)
             ));
         }
+        // The repositories the session opens, as configured (before any URL
+        // rewrite), so the kit that copied a vendor's code into one of them
+        // can name its import revisions (#1320, #1333).
+        let repository_urls: Vec<String> = root_repo
+            .iter()
+            .filter_map(|root| root.url.as_deref())
+            .chain(
+                repos
+                    .iter()
+                    .filter(|r| r.kind == RepoKind::Git)
+                    .filter_map(|r| r.url.as_deref()),
+            )
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_owned)
+            .collect();
+        env.extend(
+            self.code_origin_env(ctx, workspace_id, &repository_urls)
+                .await,
+        );
 
         // Per launch, and on the runtime so every replica and every listing agree.
         let launch_id = Uuid::new_v4();

@@ -361,14 +361,15 @@ pub type DriverConfig = (serde_json::Value, Option<(String, String)>);
 /// ADR-0094 D11, #1320). Contributed on the ClientHub by that kit; absent, a
 /// session is told nothing and the filter counts every tracked code file as
 /// the vendor's. Asked as the person launching, for the session's
-/// `workspace_id` and the repository it opens (`repository_url`, as the
-/// workspace's root names it). Only revisions, never content.
+/// `workspace_id` and every repository it opens (`repository_urls`: the
+/// workspace's root, when it names one, and each git source, as configured;
+/// #1333). Only revisions, never content.
 #[async_trait]
 pub trait SessionCodeOrigin: Send + Sync {
     async fn origin_env(
         &self,
         caller: &toolkit_security::SecurityContext,
         workspace_id: Uuid,
-        repository_url: &str,
+        repository_urls: &[String],
     ) -> Vec<String>;
 }

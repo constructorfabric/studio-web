@@ -107,4 +107,114 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
             fs.rmSync(root, { recursive: true, force: true });
         }
     });
+    describe("in a session's workspace, where the sources are repositories under a plain root (#1333)", () => {
+        /** A repository at `dir` with `files` committed; answers its HEAD. */
+        function repository(dir: string, files: Record<string, string>): string {
+            fs.mkdirSync(dir, { recursive: true });
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: dir }).toString().trim();
+            git('init', '-q');
+            git('config', 'user.email', 'test@example.invalid');
+            git('config', 'user.name', 'test');
+            git('config', 'core.autocrlf', 'false');
+            commit(dir, files, 'vendor import');
+            return git('rev-parse', 'HEAD');
+        }
+        function commit(dir: string, files: Record<string, string>, message: string): void {
+            for (const [name, text] of Object.entries(files)) {
+                fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+                fs.writeFileSync(path.join(dir, name), text);
+            }
+            execFileSync('git', ['add', '.'], { cwd: dir });
+            execFileSync('git', ['commit', '-qm', message], { cwd: dir });
+        }
+        let root = '';
+        beforeEach(() => {
+            root = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-workspace-'));
+        });
+        afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+        it('reads every source under the root: a vendor line from any of them is withheld', () => {
+            repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            repository(path.join(root, 'group/billing'), { 'lib/loyalty.ts': company });
+            const index = VendorAnswerIndex.forSession(root, {});
+            expect(index.problems).toEqual([]);
+            expect(index.filter(vendor).withheld).toBeGreaterThan(0);
+            expect(index.filter(company).withheld).toBeGreaterThan(0);
+            expect(index.filter(vendor).files).toEqual(['shop/src/price.ts']);
+        });
+
+        it("reads each source at the vendor's revisions it holds; one holding none counts every tracked file", () => {
+            const imported = repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            commit(path.join(root, 'shop'), { 'src/loyalty.ts': company }, 'company code');
+            const other = 'export function shippingCost(weight: number): number {\n    return weight * 4.5;\n}\n';
+            repository(path.join(root, 'tools'), { 'ship.ts': other });
+            const index = VendorAnswerIndex.forSession(root, { STUDIO_VENDOR_REVISION: imported });
+            expect(index.problems).toEqual([]);
+            expect(index.filter(vendor).withheld).toBeGreaterThan(0);
+            expect(index.filter(company).withheld).toBe(0);
+            expect(index.filter(other).withheld).toBeGreaterThan(0);
+        });
+
+        it('counts code outside any repository as the vendor\'s, and the root when it is a repository', () => {
+            fs.mkdirSync(path.join(root, 'copied'));
+            fs.writeFileSync(path.join(root, 'copied/price.ts'), vendor);
+            expect(VendorAnswerIndex.forSession(root, {}).filter(vendor).withheld).toBeGreaterThan(0);
+
+            const rooted = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-rooted-'));
+            try {
+                repository(rooted, { 'src/price.ts': vendor });
+                repository(path.join(rooted, 'nested'), { 'lib/loyalty.ts': company });
+                const index = VendorAnswerIndex.forSession(rooted, {});
+                expect(index.filter(vendor).files).toEqual(['src/price.ts']);
+                expect(index.filter(company).files).toEqual(['nested/lib/loyalty.ts']);
+            } finally {
+                fs.rmSync(rooted, { recursive: true, force: true });
+            }
+        });
+
+        it('says what it could not read, so the session can give no answer instead of an unchecked one', () => {
+            repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            fs.mkdirSync(path.join(root, 'cloning/.git'), { recursive: true });
+            const index = VendorAnswerIndex.forSession(root, {});
+            expect(index.problems).toEqual([expect.stringContaining('cloning')]);
+            expect(index.filter(vendor).withheld).toBeGreaterThan(0);
+
+            // Also inside a root that is a repository, where git would answer for the root instead.
+            const rooted = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-rooted-'));
+            try {
+                repository(rooted, { 'src/loyalty.ts': company });
+                fs.mkdirSync(path.join(rooted, 'cloning/.git'), { recursive: true });
+                expect(VendorAnswerIndex.forSession(rooted, {}).problems).toEqual([expect.stringContaining('cloning')]);
+            } finally {
+                fs.rmSync(rooted, { recursive: true, force: true });
+            }
+        });
+
+        it("finds a source a few levels inside another, but does not walk a repository's build output", () => {
+            repository(path.join(root, 'workspace'), { 'README.ts': company });
+            repository(path.join(root, 'workspace/.workspace-sources/shop'), { 'src/price.ts': vendor });
+            const build = path.join(root, 'workspace/target/debug/build/deep/out');
+            fs.mkdirSync(build, { recursive: true });
+            fs.mkdirSync(path.join(build, '.git'));
+            const found = VendorAnswerIndex.findSources(root);
+            expect(found.repositories).toEqual(['workspace', 'workspace/.workspace-sources/shop']);
+            expect(VendorAnswerIndex.forSession(root, {}).problems).toEqual([]);
+        });
+
+        it('says so when there is more code than it may hold, rather than checking part of it', () => {
+            repository(path.join(root, 'shop'), { 'src/price.ts': vendor, 'src/loyalty.ts': company });
+            expect(VendorAnswerIndex.forSession(root, { STUDIO_ANSWERS_MAX_FILES: '1' }).problems)
+                .toEqual([expect.stringContaining('more than 1 code files')]);
+            expect(VendorAnswerIndex.forSession(root, { STUDIO_ANSWERS_MAX_FILES: '2' }).problems).toEqual([]);
+        });
+
+        it('changes its fingerprint when a source arrives or moves to another commit', () => {
+            const empty = VendorAnswerIndex.fingerprint(root);
+            repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            const one = VendorAnswerIndex.fingerprint(root);
+            expect(one).not.toBe(empty);
+            commit(path.join(root, 'shop'), { 'src/loyalty.ts': company }, 'company code');
+            expect(VendorAnswerIndex.fingerprint(root)).not.toBe(one);
+        });
+    });
 });

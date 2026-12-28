@@ -6,7 +6,8 @@
 //!
 //! Asked by the core's studio-session at launch
 //! (`studio_kit_ports::session::SessionCodeOrigin`), as the person launching,
-//! for the session's workspace and the repository its root names. The
+//! for the session's workspace and every repository it opens (its root's and
+//! each git source's, #1333). The
 //! revisions are this kit's own record of what it copied: the commits of the
 //! snapshots on the share's versions (`share::CopiedPart::commit`), never a
 //! commit message or anything else in the repository, which a session could
@@ -14,7 +15,7 @@
 //! like the model guard (`model_guard`).
 //!
 //! Told nothing when the workspace holds no vendor's share, when no share's
-//! copy is that repository, or when the records cannot be read: the filter
+//! copy is one of those repositories, or when the records cannot be read: the filter
 //! then counts every tracked code file as the vendor's (fail closed).
 
 use std::sync::Arc;
@@ -63,11 +64,13 @@ fn same_repository(url: &str, clone_url: Option<&str>, target: Option<&str>) -> 
         .is_some_and(|t| key.ends_with(&format!("/{t}")))
 }
 
-/// The revisions of vendor code copied into the repository at `url` by the
-/// shares whose company project went to `workspace`, newest version first,
-/// each once: only commit ids, so nothing else can reach the session's
-/// environment.
-pub fn vendor_revisions(vendor: &Ledger, workspace: Uuid, url: &str) -> Vec<String> {
+/// The revisions of vendor code copied into any of the repositories at
+/// `urls` (every repository a session opens, #1333) by the shares whose
+/// company project went to `workspace`, newest version first, each once: only
+/// commit ids, so nothing else can reach the session's environment. The
+/// session's filter reads each repository at the revisions it holds, so one
+/// list serves them all.
+pub fn vendor_revisions(vendor: &Ledger, workspace: Uuid, urls: &[String]) -> Vec<String> {
     let mut found: Vec<(u32, String)> = Vec::new();
     for share in vendor
         .given
@@ -86,11 +89,13 @@ pub fn vendor_revisions(vendor: &Ledger, workspace: Uuid, url: &str) -> Vec<Stri
                 if commit.len() < 7 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
                     continue;
                 }
-                if same_repository(
-                    url,
-                    part.clone_url.as_deref(),
-                    part.target_repository.as_deref(),
-                ) {
+                if urls.iter().any(|url| {
+                    same_repository(
+                        url,
+                        part.clone_url.as_deref(),
+                        part.target_repository.as_deref(),
+                    )
+                }) {
                     found.push((version.number, commit.to_ascii_lowercase()));
                 }
             }
@@ -120,7 +125,7 @@ impl ShareSessionOrigin {
         &self,
         caller: &SecurityContext,
         workspace: Uuid,
-        url: &str,
+        urls: &[String],
     ) -> anyhow::Result<Vec<String>> {
         let reach = self
             .hub
@@ -144,7 +149,7 @@ impl ShareSessionOrigin {
             .map_err(|e| anyhow::anyhow!("the workspace's mark is unreadable: {e}"))?;
         let vendor =
             store::ledger(records.as_ref(), &at, origin.shared_from_organization_id).await?;
-        Ok(vendor_revisions(&vendor, workspace, url))
+        Ok(vendor_revisions(&vendor, workspace, urls))
     }
 }
 
@@ -154,9 +159,9 @@ impl SessionCodeOrigin for ShareSessionOrigin {
         &self,
         caller: &SecurityContext,
         workspace_id: Uuid,
-        repository_url: &str,
+        repository_urls: &[String],
     ) -> Vec<String> {
-        match self.revisions(caller, workspace_id, repository_url).await {
+        match self.revisions(caller, workspace_id, repository_urls).await {
             Ok(revisions) if !revisions.is_empty() => {
                 vec![format!("{ENV}={}", revisions.join(","))]
             }

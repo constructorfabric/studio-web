@@ -225,6 +225,34 @@ describe('stepOf', () => {
             }
         });
 
+        it('gives no answer when the vendor code could not all be read, and reads again when the sources change (#1333)', async () => {
+            const env = { STUDIO_SESSION_AGENTS: 'opencode', THEIA_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'gh-state-')) };
+            let sources = 'shop@none';
+            let built = 0;
+            const answers = () => {
+                built++;
+                const index = vendorIndex();
+                if (sources === 'shop@none') {
+                    (index as unknown as { problem(why: string): void }).problem('the source shop could not be read (still being cloned?)');
+                }
+                return index;
+            };
+            const runs = new AgentRuns(neverCodex, env, undefined, fakeOpenCode(`Here:\n${vendorLine}`), answers, () => sources);
+
+            const refused = await settle(runs, runs.ask(ask).runId);
+            expect(refused.status).toBe('failed');
+            expect(refused.answer).toBeUndefined();
+            expect(refused.error).toContain('the answer is not given');
+            expect(refused.error).not.toContain('priceWithTax');
+
+            sources = 'shop@abc123';
+            const answered = await settle(runs, runs.ask(ask).runId);
+            expect(answered.status).toBe('done');
+            expect(answered.answer).not.toContain('priceWithTax');
+            await settle(runs, runs.ask(ask).runId);
+            expect(built).toBe(2);
+        });
+
         it('refuses Codex, and a turn that writes, even where OpenCode can run', () => {
             const runs = new AgentRuns(neverCodex, { STUDIO_SESSION_AGENTS: 'opencode' }, undefined, fakeOpenCode('x'), vendorIndex);
             expect(() => runs.ask({ ...ask, agent: 'codex' })).toThrow(AgentNotAllowedError);

@@ -116,9 +116,63 @@ fn the_session_is_told_the_commits_of_its_repository_s_copies() {
         received: Vec::new(),
     };
     assert_eq!(
-        vendor_revisions(&ledger, WORKSPACE, "https://git.example/Acme/App"),
+        vendor_revisions(
+            &ledger,
+            WORKSPACE,
+            &["https://git.example/Acme/App".to_owned()]
+        ),
         ["aaaaaaa1", "bbbbbbb2"]
     );
-    assert!(vendor_revisions(&ledger, WORKSPACE, "https://git.example/acme/elsewhere").is_empty());
-    assert!(vendor_revisions(&ledger, Uuid::from_u128(0x99), URL).is_empty());
+    assert!(
+        vendor_revisions(
+            &ledger,
+            WORKSPACE,
+            &["https://git.example/acme/elsewhere".to_owned()]
+        )
+        .is_empty()
+    );
+    assert!(vendor_revisions(&ledger, Uuid::from_u128(0x99), &[URL.to_owned()]).is_empty());
+}
+
+/// A session whose sources are several repositories is told the copies' commits
+/// of any of them, newest version first, once each (#1333); a repository it
+/// does not open adds nothing.
+#[test]
+fn the_session_is_told_the_commits_of_every_repository_it_opens() {
+    let other = "https://git.example/acme/other.git";
+    let ledger = Ledger {
+        given: vec![share(
+            1,
+            WORKSPACE,
+            vec![
+                version(
+                    1,
+                    vec![part(PartState::Copied, "aaaaaaa1", Some(URL), None)],
+                ),
+                version(
+                    2,
+                    vec![
+                        part(PartState::Copied, "ccccccc3", Some(other), None),
+                        part(
+                            PartState::Copied,
+                            "fffffff6",
+                            Some("https://git.example/acme/unopened.git"),
+                            None,
+                        ),
+                    ],
+                ),
+            ],
+        )],
+        received: Vec::new(),
+    };
+    let opened = [URL.to_owned(), other.to_owned()];
+    assert_eq!(
+        vendor_revisions(&ledger, WORKSPACE, &opened),
+        ["ccccccc3", "aaaaaaa1"]
+    );
+    assert_eq!(
+        vendor_revisions(&ledger, WORKSPACE, &[URL.to_owned()]),
+        ["aaaaaaa1"]
+    );
+    assert!(vendor_revisions(&ledger, WORKSPACE, &[]).is_empty());
 }

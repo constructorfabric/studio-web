@@ -12,6 +12,14 @@
 // (a git revision, `fromGitRevision`). Without one, every tracked code file
 // counts as the vendor's: the filter fails closed, and the company's code is
 // withheld with it until the session knows the revision.
+//
+// Where: every source of the session (#1333). A session's workspace root is
+// usually a plain directory and its sources are repositories under it
+// (`/workspace/<name>`, cloned behind the running IDE), so the index reads
+// each repository it finds there, and code files outside any repository too.
+// When it cannot read all of it (a repository mid-clone, more code than it
+// can hold), it says so (`problems`), and the session gives no answer rather
+// than an unchecked one.
 
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
@@ -20,7 +28,23 @@ import * as path from 'path';
 /** Source files whose text counts as code. Documentation and data stay readable. */
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|rs|py|go|java|kt|cs|c|h|cpp|hpp|rb|php|swift|scala|vue|svelte|css|scss|sql|sh)$/;
 const MAX_FILE = 512 * 1024;
+/**
+ * Code files read for one session, across all its sources; more is a problem,
+ * not a silent cut. A larger codebase raises it (STUDIO_ANSWERS_MAX_FILES), at
+ * the cost of the session's memory.
+ */
 const MAX_FILES = 8000;
+/** Directories walked to find the session's sources (as the repository discovery does). */
+const MAX_DIRECTORIES = 50_000;
+/** Never walked: git's own data, and installed dependencies (not the vendor's code as shipped in a source). */
+const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules']);
+/**
+ * How deep a repository is looked into for repositories of its own (a CLI
+ * workspace's `.workspace-sources/<name>`): its tracked files are read through
+ * git, so the walk need not go through its build output (`target/`, `dist/`).
+ */
+const NESTED_DEPTH = 3;
+const REVISION = /^[0-9a-f]{7,64}$/i;
 /** An inline quote this short says nothing about where it came from (`self`, `Ok(())`). */
 const MIN_INLINE = 12;
 
@@ -68,7 +92,7 @@ export class VendorAnswerIndex {
         return index;
     }
 
-    protected addRevision(root: string, revision: string): void {
+    protected addRevision(root: string, revision: string, prefix = ''): void {
         const index = this;
         if (!/^[A-Za-z0-9._/-]+$/.test(revision) || revision.startsWith('-')) {
             throw new Error(`not a git revision: ${revision}`);
@@ -82,50 +106,179 @@ export class VendorAnswerIndex {
                 blobs.push({ sha: match[1], name: match[3] });
             }
         }
-        for (const { name, sha } of blobs.slice(0, MAX_FILES)) {
-            index.add(name, execFileSync('git', ['cat-file', 'blob', sha], { cwd: root, maxBuffer: MAX_FILE * 2 }).toString('utf8'));
+        for (const { name, sha } of blobs) {
+            if (!index.room()) {
+                return;
+            }
+            index.add(prefix + name, execFileSync('git', ['cat-file', 'blob', sha], { cwd: root, maxBuffer: MAX_FILE * 2 }).toString('utf8'));
         }
     }
 
-    /** Every tracked code file of the workspace: the fail-closed reading, when the import revision is unknown. */
+    /** Every code file of the session's sources, none taken at a revision: the fail-closed reading, when the import revision is unknown. */
     static fromWorkspace(root: string): VendorAnswerIndex {
+        return VendorAnswerIndex.forSession(root, {});
+    }
+
+    /**
+     * The index for a session (#1333): every repository under `root` (the
+     * root itself when it is one), and the code files outside any repository.
+     * The launch names the vendor's import revisions (STUDIO_VENDOR_REVISION,
+     * comma-separated, from the vendor-code kit's record of what it copied:
+     * #1320); a repository is read at the ones it holds, and one that holds
+     * none counts every tracked code file as the vendor's (fail closed). Code
+     * outside any repository has no history to tell, so it counts as the
+     * vendor's too. What could not be read is in `problems`.
+     */
+    static forSession(root: string, env: NodeJS.ProcessEnv = process.env): VendorAnswerIndex {
         const index = new VendorAnswerIndex();
-        let names: string[] = [];
-        try {
-            names = execFileSync('git', ['ls-files', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024 }).toString().split('\0');
-        } catch {
-            // Not a repository: nothing is known as vendor code.
+        const limit = Number.parseInt(env.STUDIO_ANSWERS_MAX_FILES ?? '', 10);
+        if (Number.isSafeInteger(limit) && limit > 0) {
+            index.maxFiles = limit;
         }
-        for (const name of names.filter(candidate => CODE.test(candidate)).slice(0, MAX_FILES)) {
-            try {
-                const file = path.join(root, name);
-                if (fs.statSync(file).size <= MAX_FILE) {
-                    index.add(name, fs.readFileSync(file, 'utf8'));
-                }
-            } catch {
-                // Deleted since the listing.
-            }
+        const revisions = (env.STUDIO_VENDOR_REVISION ?? '').split(',').map(r => r.trim()).filter(r => REVISION.test(r));
+        const found = VendorAnswerIndex.findSources(root);
+        if (found.truncated) {
+            index.problem(`the workspace has more than ${MAX_DIRECTORIES} directories to look through`);
+        }
+        for (const repository of found.repositories) {
+            index.addRepository(root, repository, revisions);
+        }
+        for (const file of found.loose) {
+            index.addFile(root, file);
         }
         return index;
     }
 
     /**
-     * The index for a session: the vendor's import revisions when the launch
-     * names them (STUDIO_VENDOR_REVISION, comma-separated, from the vendor-code
-     * kit's record of what it copied: #1320), otherwise every tracked code
-     * file. A revision the clone does not hold, or one that is not a revision,
-     * falls back to every tracked code file too: the filter fails closed.
+     * What the index of `root` depends on: its repositories and the commit
+     * each has checked out. A source cloned after the index was built, or a
+     * pull, changes it.
      */
-    static forSession(root: string, env: NodeJS.ProcessEnv = process.env): VendorAnswerIndex {
-        const revisions = (env.STUDIO_VENDOR_REVISION ?? '').split(',').map(r => r.trim()).filter(Boolean);
-        if (revisions.length === 0) {
-            return VendorAnswerIndex.fromWorkspace(root);
+    static fingerprint(root: string): string {
+        return VendorAnswerIndex.findSources(root).repositories.map(repository => {
+            let head = 'none';
+            try {
+                head = execFileSync('git', ['rev-parse', '-q', '--verify', 'HEAD'], { cwd: path.join(root, repository), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+            } catch {
+                // No commit yet (mid-clone): the index of it is not complete either.
+            }
+            return `${repository}@${head}`;
+        }).join('\n');
+    }
+
+    /**
+     * The repositories under `root` (relative paths, `.` for the root) and the
+     * code files outside any of them. Symbolic links are not followed; inside a
+     * repository only NESTED_DEPTH levels are looked through.
+     */
+    static findSources(root: string): { repositories: string[]; loose: string[]; truncated: boolean } {
+        const repositories: string[] = [];
+        const loose: string[] = [];
+        // `depth`: levels below the nearest repository; -1 outside any.
+        const queue: Array<{ dir: string; depth: number }> = [{ dir: '.', depth: -1 }];
+        let walked = 0;
+        while (queue.length) {
+            const { dir, depth } = queue.shift()!;
+            if (++walked > MAX_DIRECTORIES) {
+                return { repositories, loose, truncated: true };
+            }
+            let entries: fs.Dirent[];
+            try {
+                entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true });
+            } catch {
+                continue;
+            }
+            const isRepository = entries.some(entry => entry.name === '.git' && (entry.isDirectory() || entry.isFile()));
+            if (isRepository) {
+                repositories.push(dir);
+            }
+            const level = isRepository ? 0 : depth;
+            for (const entry of entries) {
+                const name = dir === '.' ? entry.name : path.join(dir, entry.name);
+                if (entry.isDirectory() && !SKIPPED_DIRECTORIES.has(entry.name) && level < NESTED_DEPTH) {
+                    queue.push({ dir: name, depth: level < 0 ? -1 : level + 1 });
+                } else if (entry.isFile() && level < 0 && CODE.test(entry.name)) {
+                    loose.push(name);
+                }
+            }
         }
+        return { repositories, loose, truncated: false };
+    }
+
+    protected readonly problemList: string[] = [];
+    protected maxFiles = MAX_FILES;
+
+    /** Why the index is not the whole of the session's code; empty when it is. */
+    get problems(): readonly string[] {
+        return this.problemList;
+    }
+
+    protected problem(why: string): void {
+        if (!this.problemList.includes(why)) {
+            this.problemList.push(why);
+        }
+    }
+
+    /** One repository of the session: at the vendor revisions it holds, else every tracked code file. */
+    protected addRepository(root: string, repository: string, revisions: readonly string[]): void {
+        const dir = path.join(root, repository);
+        const prefix = repository === '.' ? '' : `${repository}/`;
+        const held = revisions.filter(revision => {
+            try {
+                execFileSync('git', ['cat-file', '-e', `${revision}^{commit}`], { cwd: dir, stdio: 'ignore' });
+                return true;
+            } catch {
+                return false;
+            }
+        });
         try {
-            return VendorAnswerIndex.fromGitRevision(root, revisions);
+            // A clone still under way has a `.git` git does not take yet; it
+            // would answer for the repository around it, if any, and list nothing.
+            const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+            if (fs.realpathSync(top) !== fs.realpathSync(dir)) {
+                throw new Error('not a repository of its own yet');
+            }
+            if (held.length) {
+                for (const revision of held) {
+                    this.addRevision(dir, revision, prefix);
+                }
+            } else {
+                this.addTracked(dir, prefix);
+            }
         } catch {
-            return VendorAnswerIndex.fromWorkspace(root);
+            this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} could not be read (still being cloned?)`);
         }
+    }
+
+    /** Every tracked code file of one repository, as it is on disk. */
+    protected addTracked(dir: string, prefix: string): void {
+        const names = execFileSync('git', ['ls-files', '-z'], { cwd: dir, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+            .toString().split('\0').filter(name => CODE.test(name));
+        for (const name of names) {
+            this.addFile(dir, name, prefix);
+        }
+    }
+
+    /** A code file on disk; `prefix` names its source in the index. */
+    protected addFile(dir: string, name: string, prefix = ''): void {
+        try {
+            const file = path.join(dir, name);
+            const stat = fs.lstatSync(file);
+            if (stat.isFile() && stat.size <= MAX_FILE && this.room()) {
+                this.add(prefix + name, fs.readFileSync(file, 'utf8'));
+            }
+        } catch {
+            // Deleted since the listing.
+        }
+    }
+
+    /** Whether one more file fits; past the limit the index is incomplete, and says so. */
+    protected room(): boolean {
+        if (this.names.length < this.maxFiles) {
+            return true;
+        }
+        this.problem(`the session has more than ${this.maxFiles} code files to check (STUDIO_ANSWERS_MAX_FILES)`);
+        return false;
     }
 
     get size(): number {
