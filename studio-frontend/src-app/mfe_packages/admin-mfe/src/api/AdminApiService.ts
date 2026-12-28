@@ -128,10 +128,12 @@ export class AdminApiService extends BaseApiService {
   >('POST', '/account-management/v1/tenants');
 
   /** A platform administrator creates an organization for a company and
-   *  invites its first owner (#1311); the token comes back once. */
+   *  invites its first owner (#1311); the token comes back once. With
+   *  `organization_id`, it finishes one an earlier attempt created and left
+   *  unfinished, instead of creating another. */
   readonly onboardOrganization = this.protocol(RestEndpointProtocol).mutation<
     OnboardedOrganization,
-    { name: string; first_owner_email: string; access_model?: 'roles' | 'tenant' }
+    { name: string; first_owner_email: string; access_model?: 'roles' | 'tenant'; organization_id?: string }
   >('POST', '/studio-organizations/v1/organization-onboardings');
 
   /** Rename: `name` is the only mutable field (RFC 7396 merge patch). */

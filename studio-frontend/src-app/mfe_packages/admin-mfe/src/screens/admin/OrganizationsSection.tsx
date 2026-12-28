@@ -219,6 +219,12 @@ export function OrganizationsSection() {
   );
 }
 
+/** The organization a failed onboarding reports it created and left
+ *  unfinished: its refusal says to repeat with `organization_id=<id>`. */
+export function unfinishedOrganization(said: string): string | null {
+  return /organization_id=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(said)?.[1] ?? null;
+}
+
 function CreateOrganization({
   parentId,
   onCreated,
@@ -238,51 +244,87 @@ function CreateOrganization({
   const [error, setError] = useState<string | null>(null);
   /** The company's organization just made, its invitation shown once. */
   const [onboarded, setOnboarded] = useState<OnboardedOrganization | null>(null);
+  /** The organization a failed onboarding created: the next attempt finishes
+   *  it instead of creating another. */
+  const [unfinished, setUnfinished] = useState<string | null>(null);
+
+  const markVendor = async (api: AdminApiService, id: string) => {
+    await api.setVendor(id).fetch({ vendor: true });
+    // The shell's tabs read the flag too (Shared with): read it again.
+    invalidateOrganizationVendor(cache, id);
+  };
+
+  const onboard = async (api: AdminApiService, firstOwner: string) => {
+    let made: OnboardedOrganization;
+    try {
+      // Through studio-organizations: the tenant, role-based access and the
+      // first owner's invitation, audited, whatever self-service says.
+      made = await api.onboardOrganization.fetch({
+        name: name.trim(),
+        first_owner_email: firstOwner,
+        ...(unfinished ? { organization_id: unfinished } : {}),
+      });
+    } catch (err) {
+      const said = errText(err);
+      const id = unfinishedOrganization(said) ?? unfinished;
+      if (id) {
+        // Created, not finished: the list shows it, and Create finishes it.
+        setUnfinished(id);
+        setError(t('org_onboard_unfinished', { error: said }));
+        onCreated();
+      } else {
+        setError(said);
+      }
+      return;
+    }
+    // The token comes back once: keep it before anything else can fail, and
+    // keep the card open until it is copied.
+    setUnfinished(null);
+    setName('');
+    setOwner('');
+    setOnboarded(made);
+    onCreated();
+    if (vendor) {
+      try {
+        await markVendor(api, made.organization.id);
+      } catch (err) {
+        setError(t('org_onboarded_vendor_failed', { error: errText(err) }));
+      }
+    }
+    setVendor(false);
+  };
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     const api = apiRegistry.getService(AdminApiService);
-    let created: { id: string } | null = null;
     const firstOwner = owner.trim();
     try {
-      let made: OnboardedOrganization | null = null;
       if (firstOwner) {
-        // Through studio-organizations: the tenant, role-based access and the
-        // first owner's invitation, audited, whatever self-service says.
-        made = await api.onboardOrganization.fetch({ name: name.trim(), first_owner_email: firstOwner });
-        created = { id: made.organization.id };
-      } else {
+        await onboard(api, firstOwner);
+        return;
+      }
+      let created: { id: string } | null = null;
+      try {
         created = await api.createTenant.fetch({
           name: name.trim(),
           parent_id: parentId,
           tenant_type: TENANT_TYPES.organization,
         });
-      }
-      if (vendor) {
-        await api.setVendor(created.id).fetch({ vendor: true });
-        // The shell's tabs read the flag too (Shared with): read it again.
-        invalidateOrganizationVendor(cache, created.id);
-      }
-      setName('');
-      setOwner('');
-      setVendor(false);
-      if (made) {
-        // The token is shown once: keep the card open until it is copied.
-        setOnboarded(made);
-        onCreated();
-      } else {
-        onDone();
-      }
-    } catch (err) {
-      if (created) {
-        // Created, not marked: say so, and let the list show it.
+        if (vendor) await markVendor(api, created.id);
         setName('');
-        setError(t('org_create_vendor_failed', { error: errText(err) }));
-        onCreated();
-      } else {
-        setError(errText(err));
+        setVendor(false);
+        onDone();
+      } catch (err) {
+        if (created) {
+          // Created, not marked: say so, and let the list show it.
+          setName('');
+          setError(t('org_create_vendor_failed', { error: errText(err) }));
+          onCreated();
+        } else {
+          setError(errText(err));
+        }
       }
     } finally {
       setBusy(false);
@@ -316,12 +358,14 @@ function CreateOrganization({
             <Button
               onClick={() => {
                 setOnboarded(null);
+                setError(null);
                 onDone();
               }}
             >
               {t('org_onboarded_done')}
             </Button>
           </div>
+          {error && <ErrorLine>{error}</ErrorLine>}
         </CardContent>
       </Card>
     );
@@ -354,7 +398,7 @@ function CreateOrganization({
             <Checkbox checked={vendor} onCheckedChange={(v) => setVendor(v === true)} data-org-create-vendor />
             {t('org_create_vendor')}
           </label>
-          <Button type="submit" disabled={busy || !name.trim()}>
+          <Button type="submit" disabled={busy || !name.trim() || (unfinished !== null && !owner.trim())}>
             {t('org_create')}
           </Button>
         </form>
