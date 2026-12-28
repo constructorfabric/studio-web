@@ -37,7 +37,7 @@ use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::tenant_delete::{RemoveError, Removed, Remover, STRUCTURE_PRIVILEGE};
+use super::tenant_delete::{ProjectGraphs, RemoveError, Removed, Remover, STRUCTURE_PRIVILEGE};
 use crate::user_profile::{
     AssignmentRecorder, MembershipEvictor, OrgAuthority, OrganizationReader, OrganizationRequest,
     OrganizationRequests, RequestRefusal,
@@ -147,6 +147,10 @@ pub struct Deletion {
     pub workspaces: usize,
     pub projects: usize,
     pub sessions: usize,
+    /// Graph rows graph-storage removed so far for its projects' tenants.
+    pub graph_rows: u64,
+    /// Projects whose graph graph-storage is still removing.
+    pub graphs_pending: usize,
 }
 
 /// What choosing an organization's CI came to (ADR-0090 §3).
@@ -186,6 +190,12 @@ pub struct OrganizationService {
     /// Where a new organization's domain model is prepared; `None` in tests
     /// and in a build without the domain model.
     hub: Option<Arc<toolkit::client_hub::ClientHub>>,
+    /// Where a deleted project's graph is offboarded, when not resolved from
+    /// the hub: a test's.
+    graphs: Option<Arc<dyn ProjectGraphs>>,
+    /// The read model a deleted project's rows are dropped from, when not
+    /// resolved from the hub: a test's.
+    read_model: Option<Arc<dyn crate::domain_model::mirror::TenantReadModel>>,
 }
 
 /// An organization onboarded for somebody else, and its first owner's
@@ -249,7 +259,27 @@ impl OrganizationService {
             reader,
             platform_root,
             hub: None,
+            graphs: None,
+            read_model: None,
         }
+    }
+
+    /// Offboard a deleted project's graph through `graphs` rather than the
+    /// graph-storage client the hub resolves.
+    #[cfg(test)]
+    pub(crate) fn with_project_graphs(mut self, graphs: Arc<dyn ProjectGraphs>) -> Self {
+        self.graphs = Some(graphs);
+        self
+    }
+
+    /// Drop a deleted project's read-model rows through `read_model`.
+    #[cfg(test)]
+    pub(crate) fn with_read_model(
+        mut self,
+        read_model: Arc<dyn crate::domain_model::mirror::TenantReadModel>,
+    ) -> Self {
+        self.read_model = Some(read_model);
+        self
     }
 
     /// Prepare each new organization's domain model through the gear the hub
@@ -1219,16 +1249,21 @@ impl OrganizationService {
         cascade: bool,
     ) -> Result<Deletion, RemoveError> {
         let sessions = self.project_sessions();
+        let graphs = self.project_graphs();
+        let read_model = self.read_model();
         // Also the check that this is an organization: a workspace and a
         // project are tenants too, and this route must not be a way to delete
         // one of those by naming it an organization.
         let held = Remover {
             am: self.am.as_ref(),
             sessions: sessions.as_deref(),
+            graphs: graphs.as_deref(),
+            read_model: read_model.as_deref(),
         }
         .organization_contents(ctx, org_id, cascade)
         .await?;
         self.announce_deleted(org_id, &held.deleted);
+        self.audit_graphs(ctx, Some(org_id), &held).await;
 
         let evicted = self
             .evictions
@@ -1240,12 +1275,15 @@ impl OrganizationService {
         })?;
         // Its own channel: whoever still has it on screen leaves it.
         self.announce_deleted(org_id, &[(org_id, ORGANIZATION_TENANT_TYPE)]);
+        let held = held.graphs_settled()?;
         Ok(Deletion {
             people: evicted.people,
             connections: evicted.connections,
             workspaces: held.workspaces,
             projects: held.projects,
             sessions: held.sessions,
+            graph_rows: held.graph_rows(),
+            graphs_pending: held.graphs_pending(),
         })
     }
 
@@ -1272,16 +1310,21 @@ impl OrganizationService {
     ) -> Result<Removed, RemoveError> {
         let org = super::sdk::organization_of(self.am.as_ref(), ctx, project).await;
         let sessions = self.project_sessions();
+        let graphs = self.project_graphs();
+        let read_model = self.read_model();
         let removed = Remover {
             am: self.am.as_ref(),
             sessions: sessions.as_deref(),
+            graphs: graphs.as_deref(),
+            read_model: read_model.as_deref(),
         }
         .project(ctx, project)
         .await?;
         if let Some(org) = org {
             self.announce_deleted(org, &removed.deleted);
         }
-        Ok(removed)
+        self.audit_graphs(ctx, org, &removed).await;
+        removed.graphs_settled()
     }
 
     /// Delete a workspace; with `cascade`, its projects first. The route
@@ -1294,16 +1337,21 @@ impl OrganizationService {
     ) -> Result<Removed, RemoveError> {
         let org = super::sdk::organization_of(self.am.as_ref(), ctx, workspace).await;
         let sessions = self.project_sessions();
+        let graphs = self.project_graphs();
+        let read_model = self.read_model();
         let removed = Remover {
             am: self.am.as_ref(),
             sessions: sessions.as_deref(),
+            graphs: graphs.as_deref(),
+            read_model: read_model.as_deref(),
         }
         .workspace(ctx, workspace, cascade)
         .await?;
         if let Some(org) = org {
             self.announce_deleted(org, &removed.deleted);
         }
-        Ok(removed)
+        self.audit_graphs(ctx, org, &removed).await;
+        removed.graphs_settled()
     }
 
     /// The session gear's port, where container sessions run.
@@ -1314,6 +1362,73 @@ impl OrganizationService {
             hub.get::<dyn crate::studio_session::sdk::ProjectSessionsClientV1>()
                 .ok()
         })
+    }
+
+    /// Where a deleted project's graph is offboarded: graph-storage's client
+    /// on the hub, where the gear is linked.
+    fn project_graphs(&self) -> Option<Arc<dyn ProjectGraphs>> {
+        if let Some(graphs) = &self.graphs {
+            return Some(Arc::clone(graphs));
+        }
+        #[cfg(feature = "graph")]
+        {
+            let client = self
+                .hub
+                .as_ref()?
+                .get::<dyn graph_storage_sdk::GraphStorageClientV1>()
+                .ok()?;
+            Some(Arc::new(super::tenant_graph::GraphStorageOffboarding {
+                client,
+            }))
+        }
+        #[cfg(not(feature = "graph"))]
+        None
+    }
+
+    /// The domain model's read model, where it has a database.
+    fn read_model(&self) -> Option<Arc<dyn crate::domain_model::mirror::TenantReadModel>> {
+        if let Some(read_model) = &self.read_model {
+            return Some(Arc::clone(read_model));
+        }
+        self.hub
+            .as_ref()?
+            .get::<dyn crate::domain_model::mirror::TenantReadModel>()
+            .ok()
+    }
+
+    /// `project_graph.offboarded`, one per deleted project whose graph was
+    /// asked for, in `org`'s trail (the project's own when it hangs under no
+    /// organization): counts only.
+    async fn audit_graphs(&self, ctx: &SecurityContext, org: Option<Uuid>, removed: &Removed) {
+        let Some(audit) = self.audit() else { return };
+        for graph in &removed.graphs {
+            let tenant = org.unwrap_or(graph.project);
+            let event = crate::audit::AuditEvent::new(
+                ctx,
+                tenant,
+                super::access_audit::GEAR,
+                super::access_audit::PROJECT_GRAPH_OFFBOARDED,
+            )
+            .on(graph.project.to_string());
+            let event = match &graph.outcome {
+                Ok(r) => event.with(serde_json::json!({
+                    "complete": r.complete,
+                    "nodes": r.nodes,
+                    "edges": r.edges,
+                    "types": r.types,
+                    "rows": r.rows,
+                    "failed_steps": r.failures,
+                })),
+                Err(_) => {
+                    let mut event = event.with(serde_json::json!({
+                        "reason": "graph-storage could not be asked to remove the graph",
+                    }));
+                    event.outcome = studio_kit_ports::audit::Outcome::Failed;
+                    event
+                }
+            };
+            audit.note(ctx, event).await;
+        }
     }
 
     /// `tenant.deleted` on `org`'s channel, one per tenant that went.

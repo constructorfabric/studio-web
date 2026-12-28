@@ -1337,6 +1337,11 @@ fn removal_refused(error: RemoveError, what: &str, id: Uuid) -> CanonicalError {
         RemoveError::Refused(_) => OrganizationError::invalid_argument()
             .with_constraint(message)
             .create(),
+        // The tenants are gone; graph-storage could not be asked to remove a
+        // project's graph. Deleting that project again finishes it.
+        RemoveError::Graph { .. } => CanonicalError::service_unavailable()
+            .with_detail(message)
+            .create(),
     }
 }
 
@@ -1365,6 +1370,8 @@ async fn delete_organization(
         workspaces_removed = gone.workspaces,
         projects_removed = gone.projects,
         sessions_ended = gone.sessions,
+        graph_rows_removed = gone.graph_rows,
+        graphs_still_removing = gone.graphs_pending,
         "studio-organizations: organization deleted"
     );
     Ok(StatusCode::NO_CONTENT)
@@ -1395,6 +1402,8 @@ async fn delete_workspace(
         workspace = %workspace,
         projects_removed = gone.projects,
         sessions_ended = gone.sessions,
+        graph_rows_removed = gone.graph_rows(),
+        graphs_still_removing = gone.graphs_pending(),
         "studio-organizations: workspace deleted"
     );
     Ok(StatusCode::NO_CONTENT)
@@ -1418,6 +1427,8 @@ async fn delete_project(
     tracing::info!(
         project = %project,
         sessions_ended = gone.sessions,
+        graph_rows_removed = gone.graph_rows(),
+        graphs_still_removing = gone.graphs_pending(),
         "studio-organizations: project deleted"
     );
     Ok(StatusCode::NO_CONTENT)
