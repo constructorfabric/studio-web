@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Picture } from '../api/types';
 import {
   apart,
+  labelPlace,
   areaOf,
   clusters,
   ontologyPicture,
@@ -255,6 +256,17 @@ describe('graph pictures for sigma', () => {
     const kept = apart([at('a', 0, 0), at('b', 50, 6), at('c', 0, 30), at('d', 90, 34)]);
     expect([...kept]).toEqual(['a', 'c']);
     expect([...apart([at('b', 50, 6), at('a', 0, 0)])]).toEqual(['b']);
+  });
+
+  it('puts a label on the side of its node with room for it', () => {
+    expect(labelPlace(100, 5, 80, 400)).toEqual({ at: 108, width: 80 }); // right of the node
+    expect(labelPlace(350, 5, 80, 400)).toEqual({ at: 262, width: 80 }); // the edge would cut it: left
+    expect(labelPlace(150, 5, 300, 400)).toEqual({ at: 158, width: 238 }); // room on neither side: cut on the wider
+    expect(labelPlace(250, 5, 300, 400)).toEqual({ at: 4, width: 238 });
+    expect(labelPlace(450, 5, 80, 400)).toEqual({ at: 458, width: 80 }); // out of sight: as it was
+    // a label moved left covers what is there
+    const at = (key: string, x: number) => ({ key, x, y: 0, r: 5, width: 80 });
+    expect([...apart([at('edge', 350), at('there', 200)], 20, 400)]).toEqual(['edge']);
   });
 
   it("ends a document's label with its file in the focus, once", () => {

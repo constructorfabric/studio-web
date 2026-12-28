@@ -21,6 +21,7 @@ import {
   colourBy,
   focusLabel,
   focusOf,
+  labelPlace,
   layoutAround,
   layoutIslands,
   leaders,
@@ -83,6 +84,40 @@ function useLaidOut(picture: Picture, layout: 'around' | 'islands', centre?: str
 
 /** A picture of so few nodes names each of them, however small they are drawn. */
 const ALL_NAMED = 40;
+
+/** A node's name beside it, on the side with room for it; `lifted`: on a card, for the node in hand. */
+function drawLabel(
+  pen: CanvasRenderingContext2D,
+  a: { x: number; y: number; size: number; label: string | null; color: string },
+  s: { labelSize: number; labelFont: string; labelWeight: string; labelColor: { color?: string } },
+  room: number,
+  lifted = false,
+) {
+  pen.font = `${s.labelWeight} ${s.labelSize}px ${s.labelFont}`;
+  let text = a.label ?? '';
+  const full = pen.measureText(text).width;
+  const { at, width } = labelPlace(a.x, a.size, full, room);
+  if (width < full) {
+    let n = Math.floor((text.length * width) / full);
+    while (n > 0 && pen.measureText(`${text.slice(0, n)}…`).width > width) n -= 1;
+    text = n > 0 ? `${text.slice(0, n)}…` : '';
+  }
+  if (lifted) {
+    const half = s.labelSize / 2 + 3;
+    pen.save();
+    pen.fillStyle = '#fff';
+    pen.shadowBlur = 8;
+    pen.shadowColor = '#000';
+    pen.beginPath();
+    pen.arc(a.x, a.y, a.size + 2, 0, Math.PI * 2);
+    if (text) pen.rect(at - 3, a.y - half, width + 6, half * 2);
+    pen.fill();
+    pen.restore();
+  }
+  if (!text) return;
+  pen.fillStyle = lifted ? '#0f172a' : (s.labelColor.color ?? '#0f172a');
+  pen.fillText(text, at, a.y + s.labelSize / 3);
+}
 
 export const GraphCanvas: React.FC<{
   picture: Picture;
@@ -239,6 +274,8 @@ export const GraphCanvas: React.FC<{
             labelSize: 12,
             labelFont: 'Inter Variable, Inter, ui-sans-serif, system-ui, sans-serif',
             labelColor: { color: ink },
+            defaultDrawNodeLabel: (pen, a, s) => drawLabel(pen, a, s, el.clientWidth),
+            defaultDrawNodeHover: (pen, a, s) => drawLabel(pen, a, s, el.clientWidth, true),
             zIndex: true,
             renderEdgeLabels: labelAll,
             edgeLabelSize: 11,
@@ -318,9 +355,9 @@ export const GraphCanvas: React.FC<{
         let far = ratioRef.current > 0.5;
         // recount the labels to show; true when they changed
         const recount = () => {
-          const leads = labelAll ? null : apart(boxes(ranked, (k) => g.getNodeAttribute(k, 'label')));
+          const leads = labelAll ? null : apart(boxes(ranked, (k) => g.getNodeAttribute(k, 'label')), undefined, el.clientWidth);
           const focus = focusRef.current;
-          const focused = focus ? apart(boxes(focusOrder(focus), (k) => focusLabel(g.getNodeAttributes(k)))) : null;
+          const focused = focus ? apart(boxes(focusOrder(focus), (k) => focusLabel(g.getNodeAttributes(k))), undefined, el.clientWidth) : null;
           const changed = !same(leads, apartRef.current) || !same(focused, focusApartRef.current);
           apartRef.current = leads;
           focusApartRef.current = focused;

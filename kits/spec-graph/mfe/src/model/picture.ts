@@ -322,18 +322,33 @@ export function focusLabel(a: Pick<NodeAttrs, 'kind' | 'label' | 'path'>): strin
 }
 
 /**
- * Which labels to draw so none covers another: each label is a box right of its node on the screen
+ * Where a label's text goes on a canvas `room` wide: right of its node; left of it where the edge
+ * would cut it; and when neither side has the room, on the wider one, as much of it as fits.
+ */
+export function labelPlace(x: number, r: number, width: number, room: number): { at: number; width: number } {
+  const right = x + r + 3;
+  const onRight = room - right - 4;
+  const onLeft = x - r - 3 - 4;
+  if (x < 0 || x > room || width <= onRight) return { at: right, width };
+  const fits = Math.min(width, Math.max(onLeft, onRight));
+  return { at: fits <= onLeft ? x - r - 3 - fits : right, width: fits };
+}
+
+/**
+ * Which labels to draw so none covers another: each label is a box beside its node on the screen
  * with a little margin (`x`, `y` its node's centre, `r` the node's radius, `width` the text's), taken in the given order
  * (the most important first) and kept when it overlaps no box kept before it.
  */
 export function apart(
   labels: { key: string; x: number; y: number; r: number; width: number }[],
   height = 20,
+  room = Infinity,
 ): Set<string> {
   const kept: { x0: number; x1: number; y0: number; y1: number }[] = [];
   const out = new Set<string>();
   for (const l of labels) {
-    const b = { x0: l.x - l.r - 6, x1: l.x + l.r + 10 + l.width, y0: l.y - height / 2, y1: l.y + height / 2 };
+    const { at, width } = labelPlace(l.x, l.r, l.width, room);
+    const b = { x0: Math.min(l.x - l.r, at) - 6, x1: Math.max(l.x + l.r, at + width) + 7, y0: l.y - height / 2, y1: l.y + height / 2 };
     if (kept.some((k) => b.x0 < k.x1 && k.x0 < b.x1 && b.y0 < k.y1 && k.y0 < b.y1)) continue;
     kept.push(b);
     out.add(l.key);
