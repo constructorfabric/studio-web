@@ -39,8 +39,8 @@ export interface BoundaryPolicy {
     /**
      * What guards the protected paths around an allowed command, which runs code the guard does not see:
      * `restore` puts back what the command changed (the default); `lock` makes them read-only while it runs
-     * (Landlock, Linux 6.2+; elsewhere it falls back to `restore`), which also stops builds adding files beside a
-     * protected one; `off` does neither.
+     * (Landlock, Linux 6.2+), which also stops builds adding files beside a
+     * protected one; `off` does neither. Without Landlock, no agent command runs unless it is `off`.
      */
     commandMode: BoundaryCommandMode;
 }

@@ -253,8 +253,8 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
 COPY --from=cfs /usr/local/ /usr/local/
 COPY --from=cfs /opt/cfs/ /opt/cfs/
 # The same Python runs the agent guard's locked shell (opencode/glasshouse-guard/shell/bash, which looks for
-# /usr/local/bin/python3). Without it a boundary policy's commandMode "lock" quietly falls back to
-# copy-and-restore, so the build fails instead.
+# /usr/local/bin/python3). Without it the guard finds no Landlock and runs no agent command under a boundary
+# policy, so the build fails instead.
 RUN /usr/local/bin/python3 -I -c "import ctypes; ctypes.CDLL(None, use_errno=True).syscall"
 # The proxy updates cache provenance before it runs a command. The cache must
 # therefore be writable by the non-root `node` session user; otherwise even

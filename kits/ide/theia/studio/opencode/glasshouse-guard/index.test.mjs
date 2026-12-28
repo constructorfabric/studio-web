@@ -58,7 +58,7 @@ test('without the paths in the policy, the guard does not refuse them', async ()
 const SHELL_ALLOW = ['npm test', 'npm run *', 'npx prettier*', 'npx eslint*', 'git status*', 'git diff*'];
 
 /** Loads the guard on a workspace of its own, with an audit file, and returns its hooks. The lock unless `extra` says otherwise. */
-async function load(files = {}, extra = {}) {
+async function load(files = {}, extra = {}, plugin = guard) {
     const root = mkdtempSync(join(tmpdir(), 'glasshouse-guard-'));
     after(() => rmSync(root, { recursive: true, force: true }));
     const workspace = join(root, 'workspace');
@@ -70,7 +70,7 @@ async function load(files = {}, extra = {}) {
     mkdirSync(workspace, { recursive: true });
     const hooks = {};
     const register = area => ({ hook: async (name, fn) => { hooks[`${area}.${name}`] = fn; } });
-    await guard.setup({
+    await plugin.setup({
         options: { workspace, audit: auditFile, shellAllow: SHELL_ALLOW, protectedPaths: POLICY, commandMode: 'lock', ...extra },
         permission: register('permission'), tool: register('tool'), session: register('session'), shell: register('shell'),
     });
@@ -788,4 +788,149 @@ test('the refusals of commands that name a protected path, and of edits through 
         globalThis.fetch = realFetch;
         if (key === undefined) delete process.env.STUDIO_OPENCODE_RELAY_KEY; else process.env.STUDIO_OPENCODE_RELAY_KEY = key;
     }
+});
+
+test('under restore, a folder put in place of a protected file is kept for the developer before the file is put back', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        rmSync(guarded.at('AGENTS.md'));
+        mkdirSync(guarded.at('AGENTS.md'));
+        writeFileSync(guarded.at('AGENTS.md/data.txt'), 'work\n');
+    });
+    assert.equal(guarded.read('AGENTS.md'), 'rules\n');
+    assert.equal(readFileSync(join(guarded.quarantine, readdirSync(guarded.quarantine)[0], 'AGENTS.md', 'data.txt'), 'utf8'), 'work\n');
+    assert.match(output, /AGENTS\.md \(replaced, put back\)/);
+});
+
+test('a command that names a protected path by a file pattern with ./ or .. in it is refused; one on ordinary files is not', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' });
+    for (const command of ['npx prettier --write ./AGENTS.m?', 'npx prettier --write src/../AGENTS.m?', 'npx prettier --write ./src/../AGEN*']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    for (const command of ['npx prettier --write ./src/*.ts', 'npx prettier --write src/../src/*.ts']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    }
+});
+
+test('under restore, a protected folder a command took away or changed the permissions of is put back', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/.vscode/settings.json': '{}\n' }, { commandMode: 'restore' });
+    mkdirSync(guarded.at('.vscode'));
+    chmodSync(guarded.at('.vscode'), 0o755);
+    chmodSync(guarded.at('web/.vscode'), 0o755);
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        rmSync(guarded.at('.vscode'), { recursive: true });
+        chmodSync(guarded.at('web/.vscode'), 0o700);
+    });
+    assert.equal(lstatSync(guarded.at('.vscode')).isDirectory(), true, 'the empty folder the developer had is made again');
+    assert.equal(lstatSync(guarded.at('.vscode')).mode & 0o777, 0o755);
+    assert.equal(lstatSync(guarded.at('web/.vscode')).mode & 0o777, 0o755);
+    assert.equal(guarded.read('web/.vscode/settings.json'), '{}\n');
+    assert.match(output, /\.vscode \(deleted, put back\)/);
+    assert.match(output, /web\/\.vscode \(permissions changed, put back\)/);
+});
+
+test("under restore, a .git file is kept as it is, and the config and hooks of the git folder it names are put back", async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/.git': 'gitdir: ../.modules/web\n', '.modules/web/config': '[core]\n',
+        '.modules/web/HEAD': 'ref: refs/heads/main\n', 'web/src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('.modules/web/config'), '[core]\n\tfsmonitor = touch /tmp/x\n');
+        writeFileSync(guarded.at('.modules/web/hooks-like'), 'git keeps its own files\n');
+    });
+    assert.equal(guarded.read('.modules/web/config'), '[core]\n');
+    assert.equal(guarded.read('.modules/web/hooks-like'), 'git keeps its own files\n', 'the rest is git\'s own');
+    assert.match(output, /\.modules\/web\/config \(changed, put back\)/);
+
+    const redirect = guarded.call('shell', { command: 'npm test' }, () => {
+        mkdirSync(guarded.at('evil'));
+        writeFileSync(guarded.at('evil/config'), '[core]\n\tfsmonitor = touch /tmp/x\n');
+        writeFileSync(guarded.at('web/.git'), 'gitdir: ../evil\n');
+        writeFileSync(guarded.at('web/src/.git'), 'gitdir: ../../evil\n');
+    });
+    assert.equal(guarded.read('web/.git'), 'gitdir: ../.modules/web\n', 'the redirect is undone');
+    assert.equal(existsSync(guarded.at('web/src/.git')), false, 'a new .git file is moved out');
+    assert.equal(existsSync(guarded.at('evil/config')), false, 'the config it pointed at is moved out');
+    assert.match(redirect, /web\/\.git \(changed, put back\)/);
+    assert.match(redirect, /web\/src\/\.git \(created, moved out\)/);
+});
+
+test('under the lock, permission changes inside protected folders and to git config are put back, and a new .git file is moved out',
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n', '.vscode/settings.json': '{}\n', '.git/config': '[core]\n', 'src/main.ts': 'main\n' });
+        chmodSync(guarded.at('.vscode/settings.json'), 0o644);
+        chmodSync(guarded.at('.git/config'), 0o644);
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            chmodSync(guarded.at('.vscode/settings.json'), 0o600);
+            chmodSync(guarded.at('.git/config'), 0o600);
+            writeFileSync(guarded.at('src/.git'), 'gitdir: ../evil\n');
+        });
+        assert.equal(lstatSync(guarded.at('.vscode/settings.json')).mode & 0o777, 0o644);
+        assert.equal(lstatSync(guarded.at('.git/config')).mode & 0o777, 0o644);
+        assert.equal(existsSync(guarded.at('src/.git')), false);
+        assert.match(output, /\.vscode\/settings\.json \(permissions changed, put back\)/);
+        assert.match(output, /\.git\/config \(permissions changed, put back\)/);
+        assert.match(output, /src\/\.git \(created, moved out\)/);
+    });
+
+test('under the lock, when the guard cannot move a new protected file out, it refuses tool calls until it can',
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const root = mkdtempSync(join(tmpdir(), 'glasshouse-pending-'));
+        after(() => rmSync(root, { recursive: true, force: true }));
+        const blocker = join(root, 'blocker');
+        writeFileSync(blocker, 'a file where the quarantine folder would go\n');
+        const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' }, { quarantine: join(blocker, 'q') });
+        const output = guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('src/AGENTS.md'), 'new rules\n'));
+        assert.match(output, /src\/AGENTS\.md \(created, could not be undone: /);
+        assert.throws(() => guarded.hooks['tool.execute.before']({ tool: 'read', id: 'r1', input: { path: 'src/main.ts' } }),
+            /could not put back protected files a command changed: src\/AGENTS\.md/);
+        rmSync(blocker);
+        guarded.hooks['tool.execute.before']({ tool: 'read', id: 'r2', input: { path: 'src/main.ts' } });
+        assert.equal(existsSync(guarded.at('src/AGENTS.md')), false, 'moved out on the retry');
+        assert.equal(readFileSync(join(blocker, 'q', readdirSync(join(blocker, 'q'))[0], 'src/AGENTS.md'), 'utf8'), 'new rules\n');
+    });
+
+test('the locked shell runs nothing, with the refusal\'s status, when the lock cannot be set up', { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+    const lock = Buffer.from(JSON.stringify({ workspace: join(tmpdir(), 'glasshouse-no-such-workspace'), protectedPaths: ['AGENTS.md'], mode: 'lock' }))
+        .toString('base64');
+    const run = spawnSync(LOCKED_SHELL, ['-c', 'echo ran'], { env: { PATH: '/usr/bin:/bin', GLASSHOUSE_LOCK: lock }, encoding: 'utf8' });
+    assert.equal(run.status, 126);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /the lock could not be set up \(No such file or directory\), so the command was not run/);
+    assert.doesNotMatch(run.stderr, /Traceback/);
+});
+
+test('in the locked shell, a command cannot rewrite a .git file in a subfolder, which says where git finds the repository',
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/.git': 'gitdir: ../main/.git\n', 'web/main.ts': 'main\n', 'main/.git/config': '[core]\n' });
+        const env = guarded.shellEnv({ PATH: process.env.PATH });
+        const run = spawnSync(env.SHELL, ['-c', 'echo "gitdir: ../evil" > web/.git; echo ok > web/main.ts'], { cwd: guarded.at(''), env, encoding: 'utf8' });
+        assert.match(run.stderr, /web\/\.git: Permission denied/);
+        assert.equal(guarded.read('web/.git'), 'gitdir: ../main/.git\n');
+        assert.equal(guarded.read('web/main.ts'), 'ok\n', 'the rest of the folder stays writable');
+    });
+
+// Without Landlock. The guard is loaded from a copy beside which there is no launcher, as on a system without it.
+
+/** The guard as it runs where the system has no Landlock. */
+async function guardWithoutLandlock() {
+    const folder = mkdtempSync(join(tmpdir(), 'glasshouse-no-landlock-'));
+    after(() => rmSync(folder, { recursive: true, force: true }));
+    writeFileSync(join(folder, 'index.mjs'), readFileSync(join(import.meta.dirname, 'index.js')));
+    return (await import(join(folder, 'index.mjs'))).default;
+}
+
+test('without Landlock, the guard runs no agent command, whatever the mode, unless it is off', async () => {
+    const plugin = await guardWithoutLandlock();
+    for (const commandMode of ['restore', 'lock', undefined]) {
+        const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode }, plugin);
+        const event = { action: 'shell', resources: ['git status'] };
+        guarded.hooks['permission.evaluate'](event);
+        assert.deepEqual([commandMode, event.effect], [commandMode, 'deny']);
+        assert.match(event.message, /this system has no Landlock, so the guard cannot keep a command from changing protected files/);
+        assert.throws(() => guarded.hooks['tool.execute.before']({ tool: 'shell', id: 's1', input: { command: 'npm test' } }),
+            /the guard runs no agent command here/);
+        assert.equal(guarded.audit().find(entry => entry.kind === 'landlock').commands, 'refused');
+        guarded.call('read', { path: 'AGENTS.md' });
+    }
+    const off = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'off' }, plugin);
+    assert.equal(off.shell('npm test'), 'allow', 'with the mode off, nothing guards commands either way');
 });

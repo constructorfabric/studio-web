@@ -180,8 +180,15 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   this mode, so the guard also puts back each repository's `.git/config`,
   `.git/config.worktree`, each linked worktree's
   `.git/worktrees/<name>/config.worktree` and `.git/hooks/`, which decide what
-  git runs later, outside any lock. The agent cannot edit a protected file through a hard link
+  git runs later, outside any lock. A `.git` file (a linked worktree, a
+  submodule) is put back too, with the config and hooks of the git folder it
+  names when that is in the workspace. The agent cannot edit a protected file through a hard link
   a command made to it;
+- where the kernel has no Landlock, the guard could find what a command
+  leaves running only by a mark in its environment, which a process can
+  clear, and so change a protected file after the check: there, unless
+  `commandMode` is `off`, the guard runs no agent command at all (it says so
+  to the agent, and its audit's `landlock` entry says `commands: refused`);
 - `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has
   Python 3 (the image build checks it), the guard sets OpenCode's `SHELL` to
   `glasshouse-guard/shell/bash`, which runs `landlock.py --shell`. The
@@ -207,8 +214,7 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
     workspace-top folders `CARGO_TARGET_DIR` and `CARGO_HOME` name) at the
     workspace's top before a command and removes those left empty; that does
     not help inside a repository. This is why `restore` is the default;
-  - without Landlock ABI 3, `lock` falls back to `restore`, and the agent is
-    told the files are restored, not locked;
+  - without Landlock ABI 3, no agent command runs (see above);
   - from Landlock ABI 6 (Linux 6.12) a locked command also cannot send
     signals to, or connect to the abstract Unix sockets of, processes outside
     its lock. Network access (ABI 4, by port only) and pathname Unix sockets

@@ -93,7 +93,7 @@ file kind, no terminal.
 | `protectedPaths` | none | Workspace files the agent cannot change, `*` globs. |
 | `textFiles` | none | Extensions "text files only" shows, such as `["txt", "md", "csv"]`. |
 | `terminal` | `false` | The terminal stays available while the boundary is on. |
-| `commandMode` | `restore` | What guards `protectedPaths` around an allowed command, which runs the project's own code: `restore` puts back what it changed, and where Landlock is usable runs the command with only the workspace and its temp folder writable; `lock` makes them read-only while it runs (Landlock, Linux 6.2+; elsewhere it restores), which also stops the command adding or removing files in a folder that holds a protected one, where builds write; `off` does neither. |
+| `commandMode` | `restore` | What guards `protectedPaths` around an allowed command, which runs the project's own code: `restore` puts back what it changed, and where Landlock is usable runs the command with only the workspace and its temp folder writable; `lock` makes them read-only while it runs (Landlock, Linux 6.2+), which also stops the command adding or removing files in a folder that holds a protected one, where builds write; `off` does neither. Where the system has no Landlock, no agent command runs unless it is `off`. |
 
 A session launched without the variable, by a backend from before #1146, gets
 the old built-in Glasshouse lists when the IDE is opened with

@@ -116,7 +116,8 @@ def plan(workspace, patterns):
         folders[:] = kept
         for name in files:
             child = f"{rel}/{name}" if rel else name
-            if protected_entry(child):
+            # A .git file (a linked worktree, a submodule) says where git finds the repository: read-only like .git.
+            if name == ".git" or protected_entry(child):
                 found.append(child)
     for entry in found:
         parts = entry.split("/")
@@ -278,13 +279,15 @@ def main(argv):
         mode = policy.get("mode", "lock")
     except (KeyError, ValueError, TypeError, AttributeError):
         return refuse("the shell was started without the boundary's policy")
-    if mode == "outer":
-        folders, files = [workspace], []
-    elif mode == "lock":
-        folders, files, _ = plan(workspace, patterns)
-    else:
+    if mode not in ("outer", "lock"):
         return refuse(f"the boundary's policy names no lock this launcher knows ({mode!r})")
-    restrict(folders, files, version, workspace, scratch)
+    # Setting up the lock can fail (the workspace gone, no file descriptors left): then nothing runs, with the
+    # refusal's status, never a traceback.
+    try:
+        folders, files = ([workspace], []) if mode == "outer" else plan(workspace, patterns)[:2]
+        restrict(folders, files, version, workspace, scratch)
+    except OSError as error:
+        return refuse(f"the lock could not be set up ({os.strerror(error.errno) if error.errno else error})")
     bash = next((path for path in BASH if os.path.exists(path)), "/bin/sh")
     return run(bash, argv[2:])
 

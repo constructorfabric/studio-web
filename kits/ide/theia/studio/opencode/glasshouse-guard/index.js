@@ -25,11 +25,15 @@
 // the workspace, into a quarantine folder the developer can look at. The lock
 // also stops a command adding or removing anything in a folder that holds
 // protected files, which is where builds write (dist, .next, Cargo.lock): so
-// "restore" is the default until builds pass under it. Under "restore" (or
-// "lock" without Landlock), the guard keeps a copy of the protected files
+// "restore" is the default until builds pass under it. Under "restore", the
+// guard keeps a copy of the protected files
 // around commands and puts back what changed, keeping the changed version in
 // the quarantine: a safety net, not a lock, and the agent is told so.
 // Processes a command leaves running are ended before the check either way.
+//
+// Without Landlock the guard could find what a command leaves running only by the mark in its environment, which a
+// process can clear, and so change a protected file after the check: there, unless the mode is "off", the guard
+// runs no agent command at all.
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -209,13 +213,15 @@ export default {
     // What guards the protected paths around a command (see the top of this file); anything else is the default.
     const mode = COMMAND_MODES.includes(options.commandMode) ? options.commandMode : "restore";
     // Landlock, when the system has it: every shell OpenCode starts is the launcher's, so each command, and
-    // everything it starts, runs under its lock; the command itself is not changed. Without it, "lock" falls back to
-    // "restore", and the agent is told why, and "restore" puts files back with nothing locked.
+    // everything it starts, runs under its lock; the command itself is not changed. Without it, no command runs
+    // (see the top of this file).
     const python = PYTHONS.find((path) => existsSync(path));
     const probe = mode !== "off" && python && existsSync(LAUNCHER) && existsSync(LOCKED_SHELL)
       ? spawnSync(python, [LAUNCHER, "--probe"], { encoding: "utf8", timeout: 10_000 })
       : undefined;
     const landlock = probe?.status === 0;
+    // Without Landlock nothing ends a process a command leaves running that clears the mark: no command runs.
+    const refuseCommands = !landlock && mode !== "off";
     // The protected paths read-only while a command runs.
     const locked = mode === "lock" && landlock;
     // A command runs in the launcher's shell: under "lock" with the protected paths locked, under "restore" with the
@@ -244,7 +250,8 @@ export default {
       }
     };
 
-    audit({ kind: "landlock", mode, available: landlock, lock: locked ? "files" : fenced ? "outer" : "none", abi: Number(probe?.stdout?.trim()) || 0 });
+    audit({ kind: "landlock", mode, available: landlock, lock: locked ? "files" : fenced ? "outer" : "none", abi: Number(probe?.stdout?.trim()) || 0,
+      commands: refuseCommands ? "refused" : "run" });
 
     /** Tells the organization's audit, through the relay, that a call was refused: codes only. */
     const report = (rule, tool, target) => {
@@ -332,12 +339,16 @@ export default {
         }
         if (value === "") continue;
         if (/[*?[{]/.test(value)) {
-          const pattern = filePattern(value);
+          // As written, and with ./ and .. taken out as bash would resolve them (./AGENTS.m?, src/../AGENTS.m?): the
+          // wildcards are ordinary characters to the path functions, so they stay.
+          const patterns = [filePattern(value)];
+          const normal = relative(workspace, resolve(workspace, value)).split(sep).join("/");
+          if (normal !== "" && !normal.startsWith("..") && !isAbsolute(normal)) patterns.push(filePattern(normal));
           if (!present) {
             const now = protectedEntries("names");
-            present = [...now.keys(), ...now.folders];
+            present = [...now.keys(), ...now.folders.keys()];
           }
-          const match = present.find((name) => pattern.test(name) || pattern.test(join(workspace, name)));
+          const match = present.find((name) => patterns.some((pattern) => pattern.test(name) || pattern.test(join(workspace, name))));
           if (match) return match;
           continue;
         }
@@ -361,8 +372,11 @@ export default {
      */
     const protectedEntries = (copy) => {
       const found = new Map();
-      // The protected folders there now, empty ones included: restore() takes away only those a command made.
-      found.folders = new Set();
+      // The protected folders there now, empty ones included, with their permissions: restore() takes away only those
+      // a command made, and puts back those it removed or changed the permissions of.
+      found.folders = new Map();
+      // The git folders already noted: one a .git file names may also be found on the way.
+      const gitSeen = new Set();
       let bytes = 0;
       const folders = [workspace];
       while (folders.length > 0) {
@@ -374,10 +388,21 @@ export default {
           const name = relative(workspace, path).split(sep).join("/");
           const wholeFolder = isProtected(`${name}/-`);
           if (entry.isDirectory()) {
-            if (wholeFolder) found.folders.add(name);
-            if (entry.name === ".git" && !locked) gitEntries(path, name);
-            else if (wholeFolder && copy === false) found.set(name, { hash: "folder", mode: modeOf(path) });
-            else if (!SKIPPED_FOLDERS.has(entry.name)) folders.push(path);
+            if (wholeFolder) found.folders.set(name, modeOf(path));
+            if (entry.name === ".git") gitEntries(path, name);
+            else {
+              // The lock compares names and permissions only, the folder's own included; it goes inside too, as
+              // chmod reaches the files in it.
+              if (wholeFolder && copy === false) found.set(name, { hash: "folder", mode: modeOf(path) });
+              if (!SKIPPED_FOLDERS.has(entry.name)) folders.push(path);
+            }
+            continue;
+          }
+          // A .git file (a linked worktree, a submodule) or link tells git where the repository's folder is: it is
+          // kept as it is, and the config and hooks of the folder it names are kept too.
+          if (entry.name === ".git") {
+            record(name, path, entry);
+            gitLink(path);
             continue;
           }
           if (!isProtected(name) && !wholeFolder) continue;
@@ -385,6 +410,38 @@ export default {
         }
       }
       return found;
+
+      /** The git folders a .git file or link names, inside the workspace: what it points at, and its commondir. */
+      function gitLink(path) {
+        let target;
+        try {
+          if (lstatSync(path).isSymbolicLink()) target = realpathSync(path);
+          else {
+            const text = readFileSync(path, "utf8").slice(0, 4096);
+            const named = text.match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
+            if (named) target = realpathSync(resolve(dirname(path), named));
+          }
+        } catch {
+          return;
+        }
+        if (!target) return;
+        const inWorkspace = (real) => {
+          const inside = relative(workspace, real);
+          return inside !== "" && !inside.startsWith("..") && !isAbsolute(inside) ? inside.split(sep).join("/") : undefined;
+        };
+        // Outside the workspace, a command cannot write there under the outer lock; the .git file itself is kept.
+        const gitName = inWorkspace(target);
+        if (!gitName) return;
+        try { if (!lstatSync(target).isDirectory()) return; } catch { return; }
+        gitEntries(target, gitName);
+        try {
+          const common = realpathSync(resolve(target, readFileSync(join(target, "commondir"), "utf8").trim()));
+          const commonName = inWorkspace(common);
+          if (commonName && lstatSync(common).isDirectory()) gitEntries(common, commonName);
+        } catch {
+          // No commondir: the folder is the repository's own.
+        }
+      }
 
       /** Notes one entry, with its content while the copies stay within COPY_LIMIT. */
       function record(name, path, entry) {
@@ -415,6 +472,8 @@ export default {
        * of each of its linked worktrees (.git/worktrees/NAME/config.worktree), which git reads for that worktree.
        */
       function gitEntries(git, gitName) {
+        if (gitSeen.has(gitName)) return;
+        gitSeen.add(gitName);
         for (const item of GIT_RUNS) {
           const path = join(git, item);
           let info;
@@ -528,7 +587,7 @@ export default {
         }
       }
       // A protected folder the command made that holds no file, an empty src/.vscode: moved out too.
-      for (const folder of [...now.folders].sort()) {
+      for (const folder of [...now.folders.keys()].sort()) {
         if (before.folders?.has(folder) || [...before.keys()].some((was) => was.startsWith(`${folder}/`))
           || changes.some((change) => folder === change.name || folder.startsWith(`${change.name}/`))
           || !existsSync(join(workspace, folder)) || holdsFiles(join(workspace, folder))) continue;
@@ -538,18 +597,43 @@ export default {
           changes.push({ name: folder, change: "created", failed: String(error?.code ?? error) });
         }
       }
+      // A protected folder that was there before, an empty .vscode included: made again if the command took it away,
+      // with its permissions put back; parents first, so the files below can be put back in it.
+      for (const [folder, mode] of [...(before.folders ?? [])].sort(([a], [b]) => a.localeCompare(b))) {
+        const path = join(workspace, folder);
+        const is = now.folders.get(folder);
+        if (is !== undefined && is === mode) continue;
+        const change = is === undefined ? "deleted" : "permissions changed";
+        try {
+          clearPath(folder);
+          let info;
+          try { info = lstatSync(path); } catch { /* gone */ }
+          // What took its place (a file, a link) went out with the new entries above; anything left goes too.
+          const kept = info && !info.isDirectory() ? keep(folder, stamp) : undefined;
+          if (!info || kept) mkdirSync(path, { recursive: true });
+          if (mode !== undefined) chmodSync(path, mode);
+          changes.push({ name: folder, change, kept });
+        } catch (error) {
+          changes.push({ name: folder, change, failed: String(error?.code ?? error) });
+        }
+      }
       for (const [name, was] of before) {
         const is = now.get(name);
         if (is && is.hash === was.hash) continue;
-        const change = is ? "changed" : "deleted";
+        let change = is ? "changed" : "deleted";
         if (was.data === undefined && was.link === undefined) {
           changes.push({ name, change, failed: NO_COPY });
           continue;
         }
         const path = join(workspace, name);
         try {
-          const kept = is ? keep(name, stamp, true) : undefined;
+          // A link on the way out first; then whatever stands at the path now, a folder put in place of the file
+          // included, is kept for the developer before the file is put back: nothing is removed without a copy.
           clearPath(name);
+          let there = false;
+          try { lstatSync(path); there = true; } catch { /* gone */ }
+          if (there && !is) change = "replaced";
+          const kept = there ? keep(name, stamp, true) : undefined;
           rmSync(path, { force: true, recursive: true });
           mkdirSync(dirname(path), { recursive: true });
           if (was.link !== undefined) symlinkSync(was.link, path);
@@ -627,8 +711,9 @@ export default {
     const running = new Map();
     // Without the lock: the copy of the protected files taken when the first of the running commands started.
     let baseline;
-    // Without the lock: a copy whose restore failed (the quarantine could not be written). It is kept, not replaced
-    // by the changed files, and put back before the next tool call runs; until then, tool calls are refused.
+    // A copy whose restore failed (the quarantine could not be written), or under the lock, the entries before a
+    // command whose sweep failed. It is kept, not replaced by what the command left, and put back (swept again)
+    // before the next tool call runs; until then, tool calls are refused.
     let pending;
     const stampFor = (key) => `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(key).replace(/[^\w-]/g, "").slice(0, 40)}`;
     const failedRestore = (changes) => changes.some((change) => change.failed && change.failed !== NO_COPY);
@@ -713,6 +798,11 @@ export default {
         return deny(event, "outside_workspace", "path", `${resources.join(", ")} is outside the workspace.`);
       }
       if (action === "shell") {
+        if (refuseCommands) {
+          return deny(event, "shell_not_allowed", "command", "this system has no Landlock, so the guard cannot keep a command " +
+            "from changing protected files or leaving a process behind that changes them later, and runs no agent command " +
+            "here. Ask the developer to run it.");
+        }
         for (const command of resources) {
           if (SHELL_META.test(command) || !shellAllow.some((pattern) => pattern.test(command.trim()))) {
             return deny(event, "shell_not_allowed", "command", `the command "${command}" is not on the allowed list; ${allowedText}. ` +
@@ -741,7 +831,8 @@ export default {
     await ctx.tool.hook("execute.before", (event) => {
       // A restore that failed is tried again first; nothing runs on top of changed protected files.
       if (pending) {
-        const changes = restore(pending, stampFor(`retry-${event.id ?? event.tool}`));
+        const stamp = stampFor(`retry-${event.id ?? event.tool}`);
+        const changes = locked ? sweep(pending, stamp) : restore(pending, stamp);
         audit({ kind: "restored", command: "retry", changes });
         if (failedRestore(changes)) {
           const reason = `the guard could not put back protected files a command changed: ${describe(changes.filter((change) => change.failed))}. ` +
@@ -756,6 +847,11 @@ export default {
       if (event.tool === "shell") {
         const command = String(event.input?.command ?? "").trim();
         if (mode === "off") return;
+        if (refuseCommands) {
+          const reason = "this system has no Landlock, so the guard runs no agent command here. Ask the developer to run it.";
+          audit({ kind: "denied", action: "shell", resources: [command], reason });
+          throw new Error(PREFIX + reason);
+        }
         if (locked) {
           if (!READ_ONLY_COMMAND.test(command)) makeOutputFolders();
           running.set(event.id ?? command, { command, entries: protectedEntries(false), processes: markedProcesses() });
@@ -811,7 +907,11 @@ export default {
       // once the last of the commands running together has finished.
       const stamp = stampFor(key);
       let changes = [];
-      if (locked) changes = job.entries ? sweep(job.entries, stamp) : [];
+      if (locked) {
+        changes = job.entries ? sweep(job.entries, stamp) : [];
+        // The earliest such entries are kept when commands running together both fail.
+        if (failedRestore(changes)) pending ??= job.entries;
+      }
       else if (running.size === 0 && baseline) {
         changes = restore(baseline, stamp);
         pending = failedRestore(changes) ? baseline : undefined;
@@ -826,9 +926,7 @@ export default {
           notes.push(`the command changed protected files: ${describe(changes)}` +
             (changes.some((change) => change.kept) ? `; the versions it left are kept for the developer in ${quarantine}` : ""));
           if (!locked) {
-            notes.push(mode === "lock"
-              ? "this system cannot lock the protected files, so the guard puts them back after each command instead"
-              : "the guard puts the protected files back after each command");
+            notes.push("the guard puts the protected files back after each command");
           }
         }
         notes.push("protected files decide what the agent and the checks may run; the developer edits them by hand. " +
