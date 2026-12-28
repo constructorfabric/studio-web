@@ -281,9 +281,27 @@ to the platform and authenticated by the gear.
 | `credstore` (`cpt-studio-component-platform-feature-gears`) | `CredStoreClientV1` | Source tokens, as the caller |
 | `cpt-studio-component-connector` | `connectors::sdk::Connectors` (the one `ConnectorService`, resolved from the ClientHub; only its catalogue is read) | The connection a pushed source syncs through |
 | `cpt-studio-component-tasks` | `TaskQueue`, resolved per push | The `artifact.ingest` run |
+| `cpt-studio-component-connector` | `repositories::Repositories` (`ensure_owned`, `create`, `locate`), `git::GitConnections` | The `repository` step of a project's creation |
 
 All three gear clients are required: the gear fails the boot rather than answer
 500s without them.
+
+#### The `repository` step of a project's creation
+
+The gear does the `repository` step of a project's creation run
+(studio-organizations, `organizations.project_create`) through the core's
+creation-step port (`creation::CreationStep`, ADR-0079 Amendment 4), on the
+core's proof of the organization the project is created in. A `new`
+repository is made through the plan's connection, which the organization must
+own (`ensure_owned`; an inherited one is refused); an `existing` one is
+attached after the same check. Either becomes the project's source marked
+`gears_here` in its config (`sources::update_config`,
+`source_roles::set_gears_here`), cloned from the connection's host. A retried
+run takes the source an earlier attempt marked. The `MadeRepo` it answers is
+what the steps after it get: the Product kit's starter gear (`scaffold`) is
+written into it, and `sources` protects its branch. The step was the Product
+kit's until 2026-12-28; it is the Git kit's so that every edition with Git,
+Glasshouse among them, creates a project with a new repository.
 
 ### 3.5 External Dependencies
 
