@@ -100,6 +100,11 @@ impl Guard {
         }
     }
 
+    /// The audit this proxy writes to; `None` for a test's guard.
+    pub fn audit(&self) -> Option<&Audit> {
+        self.audit.as_ref()
+    }
+
     /// For a test: how long the guard may take.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;

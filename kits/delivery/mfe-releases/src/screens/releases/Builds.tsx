@@ -45,6 +45,7 @@ import { recordedProgress } from '../../model/environment-targets';
 import { ResearchProgress } from './ResearchProgress';
 import { buildsHint } from '../../model/pipeline';
 import { ROUTES } from '../../model/path';
+import { BuildOutputs } from './BuildOutputs';
 import { CiRunsGrid, ProductBuildsGrid, STAGE_MARK } from './BuildsGrids';
 import { ErrorLine, errText, useApi, useReleases } from './parts';
 import { NextLine } from './NextLine';
@@ -206,6 +207,8 @@ export function ProjectBuilds({
         />
       </details>
       )}
+      {/* Glasshouse only: a build's file leaves through a reviewed download. */}
+      <BuildOutputs round={round} />
     </section>
   );
 }

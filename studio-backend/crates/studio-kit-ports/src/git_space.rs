@@ -251,6 +251,64 @@ pub trait GitSpaceProvider: Send + Sync + 'static {
     /// Organization `org`'s space once it is ready, read as Studio: for the
     /// core's [`GitSpaces`](crate::git::GitSpaces), which a kit writes into.
     async fn space_of(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>>;
+
+    /// A short-lived token of the person `reached` proves (its caller), for
+    /// cloning, fetching and pushing in the space of the organization it
+    /// reached (#1330): the host account linked to that person, made on
+    /// first need, with write in the space while they are a member. The
+    /// host then names the person on what they push. `None` when the
+    /// provider has no personal accounts, the caller is no person, or the
+    /// space is not ready. The core asks it only after it checked the
+    /// person reaches the project, for IDE session `session`, whose end
+    /// takes the token with it ([`Self::end_session_tokens`]).
+    async fn person_token(
+        &self,
+        _reached: &Reached,
+        _session: Uuid,
+    ) -> anyhow::Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// The caller works in project `project` of the tenant `reached` proves:
+    /// their own account gets write on the repositories of the space among
+    /// `repositories` (the project's clone URLs), and on no other project's.
+    /// The core asks it, after it checked the person reaches the project and
+    /// opens its sessions, before [`Self::person_token`].
+    async fn admit_to_project(
+        &self,
+        _reached: &Reached,
+        _project: Uuid,
+        _repositories: &[String],
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// `person`'s access to `projects` was taken away or narrowed: their own
+    /// account loses those projects' repositories. Best-effort, asked by the
+    /// core.
+    async fn leave_projects(&self, _person: Uuid, _projects: &[Uuid]) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// IDE session `session` ended: the tokens [`Self::person_token`] made
+    /// for `person` in it go. Best-effort, asked by the core.
+    async fn end_session_tokens(&self, _person: Uuid, _session: Uuid) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// The Studio person linked to host account `account` (the id the
+    /// host's events name), as [`Self::person_token`] linked them; `None`
+    /// when the account is nobody's.
+    async fn person_of(&self, _org: Uuid, _account: i64) -> anyhow::Result<Option<Uuid>> {
+        Ok(None)
+    }
+
+    /// Person `person` no longer belongs to organization `org`: their
+    /// account loses its access to the space, and its tokens go once it
+    /// belongs to no space. Called by the core after the membership ended.
+    async fn forget_person(&self, _org: Uuid, _person: Uuid) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 /* ── The core's catalogue, as a provider writes through it ── */

@@ -5,7 +5,7 @@
   "icon": "lucide:scroll-text",
   "organization_removable": false,
   "name": "Audit",
-  "description": "An audit trail of who did what, in which organization, when and how, kept in each organization's append-only chain where every event is linked to the one before it. An organization sends its trail to its SIEM through a SIEM connection (an HTTPS webhook or syslog over TLS; OCSF, JSON or CEF), or lets the SIEM read it from a position in the chain. Rules the organization tunes watch the trail for suspicious activity (bursts of reads, repeated downloads or refusals, an agent reading too much, off-hours activity, a new client) and alert its reviewers in their Inbox. It works at organization level and has no screen; an agent reads and acts through its tools. It needs its own database; where the edition guarantees the audit, an action whose event is not kept is refused and Studio does not start without it.",
+  "description": "An audit trail of who did what, in which organization, when and how, kept in each organization's append-only chain where every event is linked to the one before it. An organization sends its trail to its SIEM through a SIEM connection (an HTTPS webhook or syslog over TLS; OCSF, JSON or CEF), or lets the SIEM read it from a position in the chain. Rules the organization tunes watch the trail for suspicious activity (bursts of reads, repeated downloads or refusals, an agent reading too much, off-hours activity, a new client) and alert its reviewers in their Inbox. A reviewer reads the trail by session, person or action. It works at organization level and has no screen; an agent reads and acts through its tools. It needs its own database; where the edition guarantees the audit, an action whose event is not kept is refused and Studio does not start without it.",
   "category": "platform",
   "publisher": "Constructor Fabric",
   "levels": [
@@ -35,6 +35,10 @@
     {
       "name": "audit_export_read",
       "description": "Read the organization's audit after a position in its chain"
+    },
+    {
+      "name": "audit_events",
+      "description": "Read the organization's audit as a reviewer: one session's events, one person's, one action's"
     },
     {
       "name": "audit_alerts",
@@ -69,6 +73,7 @@
       "GET /studio-audit/v1/status",
       "GET /studio-audit/v1/exports",
       "GET /studio-audit/v1/export",
+      "GET /studio-audit/v1/events",
       "GET /studio-audit/v1/alerts",
       "GET /studio-audit/v1/alert-rules",
       "GET /studio-audit/v1/inbox/alerts"
@@ -98,6 +103,7 @@
         "audit_export_patch",
         "audit_export_delete",
         "audit_export_read",
+        "audit_events",
         "audit_alerts",
         "audit_alert_resolve",
         "audit_alert_rules",

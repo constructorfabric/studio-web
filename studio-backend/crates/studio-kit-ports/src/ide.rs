@@ -67,10 +67,13 @@ pub enum Capability {
     /// Run the session's AI coding agent for a caller and hand back its
     /// answer, without a browser on the IDE (ADR-0082).
     Agent,
+    /// Read one workspace file for the backend, which serves it out of the
+    /// session once a reviewer approved the download (#1305).
+    Transfers,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 11] = [
+    pub const ALL: [Capability; 12] = [
         Capability::OpenFile,
         Capability::OpenDocument,
         Capability::Notify,
@@ -82,6 +85,7 @@ impl Capability {
         Capability::Desktop,
         Capability::FrameChannel,
         Capability::Agent,
+        Capability::Transfers,
     ];
 
     /// The wire name (`kits/ide/bridge/protocol.json`, `capabilities`).
@@ -98,6 +102,7 @@ impl Capability {
             Self::Desktop => "desktop",
             Self::FrameChannel => "frame_channel",
             Self::Agent => "agent",
+            Self::Transfers => "transfers",
         }
     }
 
@@ -115,6 +120,7 @@ impl Capability {
             Self::Desktop => "open in a desktop app",
             Self::FrameChannel => "talk to the portal page it is shown in",
             Self::Agent => "run its AI agent for a caller outside the IDE",
+            Self::Transfers => "hand a file to Studio for an approved download",
         }
     }
 }
@@ -132,6 +138,7 @@ pub fn method_capability(method: &str) -> Option<Capability> {
         "notifyEditor" => Some(Capability::Notify),
         "installKit" => Some(Capability::InstallKit),
         "agentAsk" | "agentRun" => Some(Capability::Agent),
+        "readFile" => Some(Capability::Transfers),
         _ => None,
     }
 }
@@ -164,6 +171,125 @@ pub struct IdeRuntime {
 }
 
 inventory::collect!(IdeRuntime);
+
+/// The HTTP paths of an IDE's own page, under the session's gate, that move
+/// a file between the session and the browser (#1305), as the runtime's kit
+/// registers them. The core's IDE proxy is the only way a browser reaches a
+/// proxied session, so it is where they are held: where the edition
+/// guarantees reviewed transfers ([`crate::composition::TRANSFERS_REVIEWED`])
+/// a download path is refused and an upload path is recorded in the audit.
+///
+/// A path is matched against the request's path under the session, without
+/// the leading `/` and without the query; one ending in `/` matches every
+/// path under it as well as itself without the slash.
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::ide::IdeTransferPaths {
+///         runtime: "theia",
+///         downloads: &["files/"],
+///         uploads: &["file-upload"],
+///     }
+/// }
+/// ```
+#[derive(Debug)]
+pub struct IdeTransferPaths {
+    /// The [`IdeRuntime::id`] the paths are of.
+    pub runtime: &'static str,
+    /// Paths that hand a session's file (or an archive of several) to the
+    /// browser.
+    pub downloads: &'static [&'static str],
+    /// Paths that write a file from the browser into the session.
+    pub uploads: &'static [&'static str],
+}
+
+inventory::collect!(IdeTransferPaths);
+
+/// Which way a request under an IDE session moves a file, by the paths its
+/// runtime registered ([`IdeTransferPaths`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferPath {
+    /// Out of the session, to the browser.
+    Download,
+    /// Into the session, from the browser.
+    Upload,
+}
+
+/// Whether `path` (under the session, no leading `/`, no query) of a session
+/// running `runtime` is one of the runtime's transfer paths.
+///
+/// The path is compared as a web server would route it: case folded (Express
+/// routes ignore case), empty and `.` segments dropped, `..` applied, a
+/// trailing `/` kept. So `FILES/`, `./files` and `x/../files` are the download
+/// path too.
+pub fn transfer_path(runtime: &str, path: &str) -> Option<TransferPath> {
+    let path = routed(path);
+    let path = path.as_str();
+    let matches = |pattern: &&str| match pattern.strip_suffix('/') {
+        Some(dir) => path == dir || path.starts_with(*pattern),
+        None => path == *pattern,
+    };
+    inventory::iter::<IdeTransferPaths>
+        .into_iter()
+        .filter(|p| p.runtime == runtime)
+        .find_map(|p| {
+            if p.downloads.iter().any(matches) {
+                Some(TransferPath::Download)
+            } else if p.uploads.iter().any(matches) {
+                Some(TransferPath::Upload)
+            } else {
+                None
+            }
+        })
+}
+
+/// `path` as a router sees it: lower case, no leading `/`, no empty or `.`
+/// segment, `..` applied (never above the root), a trailing `/` kept.
+fn routed(path: &str) -> String {
+    let lower = path.to_ascii_lowercase();
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in lower.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            s => segments.push(s),
+        }
+    }
+    let mut out = segments.join("/");
+    if lower.ends_with('/') && !out.is_empty() {
+        out.push('/');
+    }
+    out
+}
+
+#[cfg(test)]
+mod transfer_path_tests {
+    use super::*;
+
+    inventory::submit! {
+        IdeTransferPaths {
+            runtime: "test-ide",
+            downloads: &["files/"],
+            uploads: &["file-upload"],
+        }
+    }
+
+    #[test]
+    fn a_transfer_path_is_matched_as_a_router_would_route_it() {
+        let at = |p| transfer_path("test-ide", p);
+        assert_eq!(at("files"), Some(TransferPath::Download));
+        assert_eq!(at("files/download"), Some(TransferPath::Download));
+        assert_eq!(at("/FILES/"), Some(TransferPath::Download));
+        assert_eq!(at("x/../files"), Some(TransferPath::Download));
+        assert_eq!(at(".//files"), Some(TransferPath::Download));
+        assert_eq!(at("file-upload"), Some(TransferPath::Upload));
+        assert_eq!(at("filesystem"), None);
+        assert_eq!(at("index.html"), None);
+        assert_eq!(transfer_path("other-ide", "files"), None);
+    }
+}
 
 impl IdeRuntime {
     pub fn can(&self, capability: Capability) -> bool {

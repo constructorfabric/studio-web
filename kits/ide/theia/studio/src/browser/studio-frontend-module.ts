@@ -1,4 +1,5 @@
 import { ContainerModule } from '@theia/core/shared/inversify';
+import { rebindShellTerminalServer } from './git-token-terminal';
 import { StudioContribution } from './studio-contribution';
 import { ApplicationShell, bindViewContribution, FrontendApplicationContribution, LabelProviderContribution, OpenHandler, SaveableService, WidgetFactory, WebSocketConnectionProvider } from '@theia/core/lib/browser';
 import { TabBarToolbarContribution } from '@theia/core/lib/browser/shell/tab-bar-toolbar';
@@ -81,6 +82,7 @@ import { StudioModeLayout } from './studio-mode-layout';
 import { GlasshouseWorkbench } from './glasshouse-workbench';
 import { PortalOpenRequests } from './portal-open-requests';
 import { GlasshouseBoundaryContribution, GlasshouseOpenGuard, GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA } from './glasshouse-boundary';
+import { TransferContribution } from './transfer-contribution';
 import { GlasshouseTerminalContribution } from './glasshouse-terminal-contribution';
 import { GlasshousePhoneLayout, StudioSidePanelHandler, StudioWidgetAreaResolver } from './glasshouse-phone';
 import { WidgetAreaResolverImpl } from '@theia/core/lib/browser/perspective-service';
@@ -179,6 +181,8 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
     bind(FrontendApplicationContribution).toService(StudioModeLayout);
     if (!environment.electron.is()) {
         rebind(TerminalFrontendContribution).to(GlasshouseTerminalContribution).inSingletonScope();
+        // A session's terminals push to the installation Git as their window's person (#1330).
+        rebindShellTerminalServer(rebind);
         bind(GlasshouseWorkbench).toSelf().inSingletonScope();
         bind(FrontendApplicationContribution).toService(GlasshouseWorkbench);
         bind(CommandContribution).toService(GlasshouseWorkbench);
@@ -188,6 +192,10 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
         bind(PreferenceContribution).toConstantValue({ schema: GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA });
         bind(GlasshouseOpenGuard).toSelf().inSingletonScope();
         bind(OpenHandler).toService(GlasshouseOpenGuard);
+        // Reviewed downloads out of the session (#1305): ask, and fetch once.
+        bind(TransferContribution).toSelf().inSingletonScope();
+        bind(CommandContribution).toService(TransferContribution);
+        bind(MenuContribution).toService(TransferContribution);
         // The Glasshouse modes on a narrow screen: one view at a time (glasshouse-phone.ts).
         bind(GlasshousePhoneLayout).toSelf().inSingletonScope();
         bind(FrontendApplicationContribution).toService(GlasshousePhoneLayout);

@@ -615,5 +615,22 @@
   "settings_build_on_choice_hint": "An environment is chosen on the Build tab, with the plan's parts.",
   "settings_build_open": "Open Build",
   "settings_build_read_failed": "The project's build configuration could not be read.",
-  "settings_build_save_failed": "Could not change where the project builds. {reason}"
+  "settings_build_save_failed": "Could not change where the project builds. {reason}",
+  "build_outputs_title": "Files the builds made",
+  "build_outputs_about": "A file leaves only through a reviewed download: ask for it, and an organization's reviewer approves or declines it.",
+  "build_output_artifact": "CI artifact",
+  "build_output_release": "Release file",
+  "build_output_state_pending": "Waiting for review",
+  "build_output_state_approved": "Approved",
+  "build_output_state_declined": "Declined",
+  "build_output_state_served": "Downloaded",
+  "build_output_request": "Request download",
+  "build_output_reason": "Why you need it (for the reviewer)",
+  "build_output_send": "Send request",
+  "build_output_sending": "Sending…",
+  "build_output_cancel": "Cancel",
+  "build_output_waiting": "A reviewer of the organization decides it in the Inbox.",
+  "build_output_download": "Download",
+  "build_output_expires": "Approved for one download until {when}.",
+  "build_output_declined_note": "Reviewer's note: {note}"
 }

@@ -246,6 +246,24 @@ pub trait DomainObjects: Send + Sync {
         anyhow::bail!("relation reads are not offered here")
     }
 
+    /// [`Self::relations`] narrowed to the relations whose both ends are
+    /// among `ids`, read from those objects' edges. Defaulted to the
+    /// tenant's relations narrowed here.
+    async fn relations_among(
+        &self,
+        ctx: &SecurityContext,
+        names: &[&str],
+        ids: &[String],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        let among: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        Ok(self
+            .relations(ctx, names)
+            .await?
+            .into_iter()
+            .filter(|(_, from, to)| among.contains(from.as_str()) && among.contains(to.as_str()))
+            .collect())
+    }
+
     /// Make the caller's organization's model carry exactly kit `slug`'s
     /// overlay at `version` (ADR-0067 §6): install or upgrade with an
     /// overlay, uninstall with `None`. A conflict or a malformed overlay is a
@@ -602,6 +620,18 @@ impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
         names: &[&str],
     ) -> anyhow::Result<Vec<(String, String, String)>> {
         self.0.relations(ctx, names).await.map_err(kit_error)
+    }
+
+    async fn relations_among(
+        &self,
+        ctx: &SecurityContext,
+        names: &[&str],
+        ids: &[String],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        self.0
+            .relations_among(ctx, names, ids)
+            .await
+            .map_err(kit_error)
     }
 
     async fn search(
@@ -977,6 +1007,15 @@ impl DomainObjects for Objects {
         self.0.relations_named(ctx, names).await
     }
 
+    async fn relations_among(
+        &self,
+        ctx: &SecurityContext,
+        names: &[&str],
+        ids: &[String],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        self.0.relations_named_among(ctx, names, ids).await
+    }
+
     async fn entity_types(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<(String, bool)>> {
         self.0.entity_kinds(ctx).await
     }
@@ -1239,6 +1278,15 @@ impl DomainObjects for KeptByGear {
         names: &[&str],
     ) -> anyhow::Result<Vec<(String, String, String)>> {
         self.0.relations(&as_gear(ctx)?, names).await
+    }
+
+    async fn relations_among(
+        &self,
+        ctx: &SecurityContext,
+        names: &[&str],
+        ids: &[String],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        self.0.relations_among(&as_gear(ctx)?, names, ids).await
     }
 
     async fn sync_kit_model(

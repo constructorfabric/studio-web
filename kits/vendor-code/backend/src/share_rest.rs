@@ -178,6 +178,15 @@ pub struct ProjectShareModelsRequest {
     pub models: Option<Vec<String>>,
 }
 
+/// The vendor's files a share's copies may ship as they are in a running
+/// product (#1306): `*` globs on repository paths (`public/*`). Empty for
+/// none.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectShareRuntimePathsRequest {
+    pub runtime_paths: Vec<String>,
+}
+
 /// Where an accepted share's company project goes (ADR-0086 Amendment 3).
 /// Neither: the vendor's workspace, made as `<vendor> — projects` when the
 /// company has none.
@@ -326,6 +335,9 @@ pub struct ProjectShareDto {
     pub allowed_models: Option<Vec<String>>,
     /// The company's narrowing of them: a model must be on both lists.
     pub company_models: Option<Vec<String>>,
+    /// The vendor's files the share's copies may ship as they are in a
+    /// running product (#1306), as globs on repository paths.
+    pub runtime_paths: Vec<String>,
 }
 
 /// A workspace of the company organization, as the vendor's share sees it.
@@ -543,6 +555,7 @@ pub fn share_dto(s: &ProjectShare, seen: Seen) -> ProjectShareDto {
         project_error: None,
         allowed_models: s.allowed_models.clone(),
         company_models: s.company_models.clone(),
+        runtime_paths: s.runtime_paths.clone(),
     }
 }
 
@@ -687,6 +700,21 @@ async fn set_models(
 ) -> ApiResult<JsonBody<ProjectShareDto>> {
     let share = ports(&st, &headers)?
         .set_models(&ctx, id, q.organization_id, req.models)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(share_dto(&share, Seen::Vendor)))
+}
+
+async fn set_runtime_paths(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+    Json(req): Json<ProjectShareRuntimePathsRequest>,
+) -> ApiResult<JsonBody<ProjectShareDto>> {
+    let share = ports(&st, &headers)?
+        .set_runtime_paths(&ctx, id, q.organization_id, req.runtime_paths)
         .await
         .map_err(refusal)?;
     Ok(Json(share_dto(&share, Seen::Vendor)))
@@ -1247,6 +1275,31 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .query_param("organization_id", false, ORG_PARAM)
         .handler(set_models)
         .json_request::<ProjectShareModelsRequest>(openapi, "The list")
+        .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-vendor-code/v1/shares/{share_id}/runtime-paths")
+        .operation_id("studio_vendor_code.update_share_runtime_paths")
+        .summary("Set which of the vendor's files may ship in a running product")
+        .description(
+            "The vendor's files the share's copies may ship as they are in a company's running \
+             product (static assets, `public/*`), as `*` globs on repository paths. Where the \
+             edition guarantees build protection, a company's build is refused when its image \
+             carries any other copy of the vendor's files. An empty list allows none. Vendor \
+             side only: the company cannot widen it.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(set_runtime_paths)
+        .json_request::<ProjectShareRuntimePathsRequest>(openapi, "The paths")
         .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
         .error_400(openapi)
         .error_401(openapi)

@@ -65,6 +65,28 @@ inventory::submit! {
     }
 }
 
+// What an IDE session calls of this kit's gears through its `/studio-api`
+// bridge where the edition guarantees closed session egress (#1330): a
+// Studio document opened, saved and checked in the IDE, the project's
+// document bindings, a quality analysis started and its verdicts, and the
+// specification model the IDE shows. Documents stay in Studio.
+inventory::submit! {
+    studio_kit_ports::session_api::SessionApiRoutes {
+        kit: Some("project-specs"),
+        routes: &[
+            "GET /studio-documents/v1/workspaces/{workspace_id}/documents/{id}",
+            "PUT /studio-documents/v1/workspaces/{workspace_id}/documents/{id}",
+            "POST /studio-documents/v1/workspaces/{workspace_id}/documents/{id}/validate",
+            "GET /studio-documents/v1/workspaces/{workspace_id}/document-bindings",
+            "GET /studio-documents/v1/workspaces/{workspace_id}/projects/{project_id}/document-bindings",
+            "POST /studio-documents/v1/workspaces/{workspace_id}/projects/{project_id}/quality/{detector}",
+            "GET /studio-documents/v1/spec-model",
+            "GET /studio-documents/v1/spec-model/{*rest}",
+            "GET /studio-spec-quality/v1/verdicts",
+        ],
+    }
+}
+
 use studio_kit_ports::composition;
 use studio_kit_ports::mcp as mcp_port;
 

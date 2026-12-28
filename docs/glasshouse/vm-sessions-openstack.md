@@ -119,7 +119,8 @@ kept.
 | `provider.image`, `provider.sha512` | the id and the SHA-512 the publish script printed |
 | `provider.boot_gib` | the root volume's size, 10–2048 GiB (default 40) |
 | `provider.volume_type` | a Cinder type the project **has quota for** |
-| `backend_ip` | the backend's private address, as the sessions reach it |
+| `backend_ip` | the backend's private address, as the sessions reach it; the backend's traffic to the session network must leave from it (a fixed source address) |
+| `gateway_url` | the backend's session API (port 8091) as a VM reaches it, on a stable address an internal load balancer or a NodePort gives it: `http://<session-api-address>:8091/cf`. Every Studio URL of the session's environment moves onto it. Required where session egress is closed; there an IPv4 address that is `backend_ip` or in a TCP entry of `egress_allow` ([vm-sessions §13.6](../design/vm-sessions.md#136-how-a-vm-session-reaches-studio)) |
 | `sizes.<id>.flavor` | a flavor per size |
 | `workspace_gib` | each session's workspace volume |
 | `egress_allow` | where the edition closes session egress (Glasshouse, #1224): the destinations a session may reach beside the backend, e.g. `[{"cidr": "<dns-resolver>/32", "protocol": "udp", "ports": [53]}, {"cidr": "<git-host>/32", "ports": [443]}, {"cidr": "<model-proxy>/32", "ports": [443]}]`. Leave it out to keep egress open |

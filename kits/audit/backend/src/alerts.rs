@@ -8,7 +8,9 @@
 //!   (`*` a wildcard), outcomes and channels, by one person or in one
 //!   session, within `window_secs`: a burst of file reads, repeated
 //!   downloads, refusals in a row (the boundary, the model filter, transfer
-//!   limits), an agent reading far more than its task;
+//!   limits), an agent reading far more than its task. An event that
+//!   stands for several (a session's relay folds a minute of the agent's
+//!   tool calls into one, with `detail.count`) counts as that many;
 //! - **off_hours**: a person acting outside the organization's working hours
 //!   (its UTC offset; weekends optional);
 //! - **new_client**: a person acting from a client (`x-studio-client`) not
@@ -129,14 +131,28 @@ impl Default for Rule {
     }
 }
 
-const READS: &[&str] = &[
-    "file.read",
-    "file.opened",
-    "*.file_read",
-    "*.file_opened",
-    "document.read",
-    "*.document_read",
-];
+/// What the file-read rules count: `file.read`, the one action every writer
+/// of a file read uses (#1310). Today that is the IDE session's agent reading
+/// a workspace file (`studio-theia`, through its relay, a minute folded into
+/// one event). A person's own reads inside the IDE stay in the session's
+/// container and are not in the trail; their downloads are, as
+/// `*.downloaded` (`artifact_output.downloaded`), which `repeated_downloads`
+/// counts.
+const READS: &[&str] = &["file.read"];
+
+/// The most one event counts for: what a writer may fold into one.
+const MAX_WEIGHT: u64 = 10_000;
+
+/// How many occurrences `record` stands for: its `detail.count`, 1 without
+/// one.
+pub fn weight(record: &Value) -> u64 {
+    record
+        .get("detail")
+        .and_then(|d| d.get("count"))
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .clamp(1, MAX_WEIGHT)
+}
 
 fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
@@ -147,7 +163,7 @@ pub fn default_rules() -> Vec<Rule> {
     vec![
         Rule {
             id: "bulk_reads".into(),
-            summary: "A burst of file reads or opens by one person".into(),
+            summary: "A burst of file reads by one person (today: their session agent's)".into(),
             actions: strings(READS),
             threshold: 200,
             window_secs: 600,
@@ -568,7 +584,7 @@ impl Alerts {
     }
 
     /// The events `rule` counts for `key` within `[from, to]`, newest first,
-    /// `limit` at most.
+    /// `limit` at most, each with its [`weight`].
     async fn matching(
         &self,
         organization: Uuid,
@@ -577,7 +593,7 @@ impl Alerts {
         from: OffsetDateTime,
         to: OffsetDateTime,
         limit: u64,
-    ) -> anyhow::Result<Vec<(i64, String)>> {
+    ) -> anyhow::Result<Vec<(i64, String, u64)>> {
         let conn = self.db.conn()?;
         let mut cond = Condition::all()
             .add(events::Column::At.gte(from))
@@ -620,7 +636,7 @@ impl Alerts {
             .all(&conn)
             .await?
             .into_iter()
-            .map(|e| (e.seq, e.id.to_string()))
+            .map(|e| (e.seq, e.id.to_string(), weight(&e.event)))
             .collect())
     }
 
@@ -772,7 +788,10 @@ impl Watcher {
                         u64::from(rule.threshold),
                     )
                     .await?;
-                if (found.len() as u64) < u64::from(rule.threshold)
+                // Each event weighs at least 1, so `threshold` of them always
+                // suffice; fewer may still reach it by their counts.
+                let counted: u64 = found.iter().map(|(_, _, w)| w).sum();
+                if counted < u64::from(rule.threshold)
                     || self
                         .alerts
                         .raised_since(organization, &rule.id, &key, from)
@@ -780,9 +799,13 @@ impl Watcher {
                 {
                     return Ok(());
                 }
-                let listed: Vec<(i64, String)> = found.into_iter().take(LISTED as usize).collect();
+                let listed: Vec<(i64, String)> = found
+                    .into_iter()
+                    .take(LISTED as usize)
+                    .map(|(seq, id, _)| (seq, id))
+                    .collect();
                 let summary = format!(
-                    "{}: {} events within {} min",
+                    "{}: {} or more within {} min",
                     rule.summary,
                     rule.threshold,
                     rule.window_secs / 60

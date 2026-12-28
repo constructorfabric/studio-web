@@ -103,6 +103,22 @@ fn models() -> Value {
     )
 }
 
+fn runtime_paths() -> Value {
+    object(
+        json!({
+            "share_id": { "type": "string", "description": SHARE },
+            "organization_id": { "type": "string", "description": ORG },
+            "runtime_paths": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Globs on repository paths (`public/*`, `*/static/*`) of the \
+                    vendor's files that ship as they are in a running product. Empty for none."
+            }
+        }),
+        &["share_id", "runtime_paths"],
+    )
+}
+
 fn invitations() -> Value {
     object(
         json!({
@@ -249,6 +265,20 @@ pub fn tools() -> Vec<Tool> {
             experimental: true,
             run: Run::Put {
                 path: "/studio-vendor-code/v1/shares/{share_id}/models",
+                query: Q,
+            },
+        },
+        Tool {
+            name: "project_share_runtime_paths",
+            description: "Set, as the vendor, which of its files a share's copies may ship as \
+                they are in a company's running product (static assets, public/*), as globs on \
+                repository paths. Under build protection a company's image carrying any other \
+                copy of the vendor's files is refused; the company cannot widen the list.",
+            input_schema: runtime_paths,
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-vendor-code/v1/shares/{share_id}/runtime-paths",
                 query: Q,
             },
         },

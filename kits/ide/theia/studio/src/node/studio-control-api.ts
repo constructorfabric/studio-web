@@ -34,10 +34,14 @@ import {
 } from '../common/studio-protocol';
 import { IDE_CONTROL, IDE_PROTOCOL_VERSION, THEIA_CAPABILITIES } from '../common/ide-bridge-names';
 import { AgentHarness, AgentNotAllowedError, AgentRuns, AgentSandbox } from './agent-runs';
+import { WorkspaceFileRead } from './transfer-read';
 
 export const STUDIO_CONTROL_BASE_PATH = IDE_CONTROL.v1.path;
 export const STUDIO_CONTROL_TOKEN_HEADER = IDE_CONTROL.v1.header;
 export const STUDIO_CONTROL_TOKEN_ENV = IDE_CONTROL.v1.tokenEnv;
+
+/** The most `readFile` hands over in one answer, whatever the backend asks. */
+export const READ_FILE_MAX_BYTES = 25 * 1024 * 1024;
 
 export interface StudioControlRuntimeStatus {
     readonly ready: boolean;
@@ -71,6 +75,11 @@ export interface StudioControlContext {
     notifyEditor(request: StudioNotifyEditorRequest): Promise<StudioNotifyEditorResult>;
     openDocument(request: StudioOpenDocumentRequest): Promise<StudioOpenDocumentResult>;
     installKit(request: StudioKitInstallRequest): Promise<StudioKitInstallResult>;
+    /**
+     * One workspace file for the backend's reviewed download (#1305), at most
+     * `maxBytes`. Absent: the control API answers `readFile` with 404.
+     */
+    readFile?(relativePath: string, maxBytes: number): Promise<WorkspaceFileRead>;
 }
 
 /**
@@ -215,6 +224,18 @@ function controlRouter(
         repositoryId: optionalString(req.body?.repositoryId),
         shelfFiles: req.body?.shelfFiles
     }));
+
+    // readFile hands the backend one workspace file for a download a reviewer
+    // approves (#1305). Only the backend holds this API's token; the browser's
+    // own download endpoint is refused by the backend's proxy where transfers
+    // are reviewed.
+    const readFile = context.readFile?.bind(context);
+    if (readFile) {
+        handle(router, '/readFile', async req => readFile(
+            asString(req.body?.path),
+            Math.max(0, Math.min(asNumber(req.body?.maxBytes), READ_FILE_MAX_BYTES))
+        ));
+    }
 
     // agentAsk starts a turn of the IDE's own coding agent for a caller outside
     // the IDE (ADR-0082) and answers at once; agentRun reads where it stands.

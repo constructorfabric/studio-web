@@ -642,6 +642,13 @@ pub struct ProjectShare {
     /// to the share is; none when the company did not narrow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub company_models: Option<Vec<String>>,
+    /// The vendor's files that ship as they are in a company's running
+    /// product (static assets, `public/…`), as `*` globs on their repository
+    /// paths (#1306): build protection lets an image carry these and refuses
+    /// any other copy of the vendor's files. Set by the vendor alone; the
+    /// company cannot widen it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtime_paths: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -738,6 +745,7 @@ impl ProjectShare {
             company_workspace_id: None,
             allowed_models: None,
             company_models: None,
+            runtime_paths: Vec::new(),
         }
     }
 
