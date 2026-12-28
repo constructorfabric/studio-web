@@ -1,0 +1,2125 @@
+//! The guest image of this backend's own release, published by the backend
+//! into the installation's Glance (docs/design/vm-sessions.md §9.3, #1341
+//! part C). What `scripts/openstack/publish-session-image.sh` and the
+//! `vm-image-glance` workflow do by hand, done here so nobody runs them; both
+//! stay as fallbacks.
+//!
+//! One sync:
+//!   1. names the containerDisk of this release: the chart's
+//!      `backend.vmSessions.guestImage` ([`GUEST_IMAGE_ENV`]) or, unset, the
+//!      session image's registry, path and tag with the edition's name
+//!      (`cf-studio-session-vm[-<edition>]`), which the delivery workflow
+//!      tags like the session image;
+//!   2. reads it from the registry over its HTTP API (anonymous, or with the
+//!      pull credential [`REGISTRY_AUTH_ENV`]; no Docker daemon), checking the
+//!      manifest and config digests, and takes the build's SHA-512, session
+//!      image and revision from the config's labels;
+//!   3. reuses an active private image of the same artifact whose Glance
+//!      SHA-512 is the build's; otherwise creates one (qcow2, bare, the
+//!      `cf_studio_*` properties and the guest hints) and streams the disk to
+//!      `PUT /v2/images/{id}/file` straight out of the gzip'd layer, chunked,
+//!      never holding the disk in memory; a disk whose SHA-512 is not the
+//!      build's aborts the upload before its last chunk, and a new image that
+//!      fails anywhere is deleted;
+//!   4. checks Glance's own `os_hash_value` against the build's SHA-512 and
+//!      pins the image for launches ([`ImageSync::pinned`]);
+//!   5. prunes this repository's images of releases older than the previous
+//!      two that no server boots from and no setting names.
+//!
+//! The job runs in the background, one at a time per backend (the backend
+//! runs one replica while sessions are on), with progress, three attempts
+//! and cancellation. It starts when the driver is configured with cloud
+//! settings that leave the image to Studio, and on demand: REST under
+//! [`SYNC_PATH`] and the MCP tools `vm_image_sync*`.
+use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Result, anyhow, bail, ensure};
+use axum::extract::Query;
+use axum::{Extension, Router};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use futures_util::StreamExt;
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue, WWW_AUTHENTICATE};
+use reqwest::{Client, Method, StatusCode};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256, Sha512};
+use studio_kit_ports::mcp::{Effect, Run, Tool, ToolSet, object};
+use studio_kit_ports::org::{IDENTITY_INSTANCE_ID, OrgAuthority};
+use studio_kit_ports::runtime::{GEAR, KitFunction, KitHost, KitRoutes, Refusal};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use toolkit::api::canonical_prelude::*;
+use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
+use toolkit::api::{OpenApiRegistry, OperationBuilder};
+use toolkit::client_hub::{ClientHub, ClientScope};
+use toolkit_security::SecurityContext;
+use uuid::Uuid;
+
+use crate::settings::{Provider, Settings};
+
+/// The containerDisk to publish, whole (`<registry>/<path>/cf-studio-session-vm…:<tag>`
+/// or `…@sha256:<digest>`): the chart's `backend.vmSessions.guestImage`.
+pub const GUEST_IMAGE_ENV: &str = "STUDIO_VM_GUEST_IMAGE";
+/// The registry pull credential, `<user>:<token>` (or a bare bearer token):
+/// the chart's appSecrets key `vm_guest_registry_auth`. Unset, anonymous.
+pub const REGISTRY_AUTH_ENV: &str = "STUDIO_VM_GUEST_REGISTRY_AUTH";
+const SESSION_IMAGE_ENV: &str = "STUDIO_SESSION_IMAGE";
+const EDITION_ENV: &str = "STUDIO_EDITION";
+/// The containerDisk's repository name for the studio edition; another
+/// edition's is `cf-studio-session-vm-<edition>`.
+const NAME: &str = "cf-studio-session-vm";
+/// The file the containerDisk's one layer carries (kits/vm-sessions/image/Containerfile).
+const DISK: &str = "disk/session.qcow2";
+/// Releases kept besides the current one.
+const KEEP_PREVIOUS: usize = 2;
+const ATTEMPTS: u32 = 3;
+/// Where the REST surface lives; claimed in kit.json.
+pub const SYNC_PATH: &str = "/studio-kits/v1/session-image-sync";
+
+// ---------------------------------------------------------------- reference
+
+/// An image reference, `host[:port]/path[:tag][@sha256:…]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference {
+    pub registry: String,
+    pub repository: String,
+    pub tag: Option<String>,
+    pub digest: Option<String>,
+}
+
+impl Reference {
+    pub fn parse(text: &str) -> Result<Self> {
+        let text = text.trim();
+        ensure!(
+            !text.is_empty() && !text.contains(char::is_whitespace),
+            "an image reference has no spaces"
+        );
+        let (rest, digest) = match text.split_once('@') {
+            Some((rest, digest)) => {
+                ensure!(
+                    digest
+                        .strip_prefix("sha256:")
+                        .is_some_and(|h| h.len() == 64 && h.bytes().all(lower_hex)),
+                    "an image digest is sha256:<64 lowercase hex>"
+                );
+                (rest, Some(digest.to_owned()))
+            }
+            None => (text, None),
+        };
+        let (path, tag) = match rest.rsplit_once(':') {
+            Some((path, tag)) if !tag.contains('/') => (path, Some(tag.to_owned())),
+            _ => (rest, None),
+        };
+        let (registry, repository) = path
+            .split_once('/')
+            .filter(|(host, _)| host.contains('.') || host.contains(':') || *host == "localhost")
+            .ok_or_else(|| anyhow!("an image reference names its registry host: {text}"))?;
+        ensure!(
+            !repository.is_empty()
+                && repository.split('/').all(|s| {
+                    !s.is_empty()
+                        && s.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b)
+                        })
+                })
+                && tag.as_deref().is_none_or(|t| {
+                    !t.is_empty()
+                        && t.len() <= 128
+                        && t.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                }),
+            "invalid image reference {text}"
+        );
+        ensure!(
+            tag.is_some() || digest.is_some(),
+            "an image reference needs a tag or a digest: {text}"
+        );
+        Ok(Self {
+            registry: registry.to_owned(),
+            repository: repository.to_owned(),
+            tag,
+            digest,
+        })
+    }
+
+    /// `host/path`, as `cf_studio_artifact` starts.
+    pub fn repo(&self) -> String {
+        format!("{}/{}", self.registry, self.repository)
+    }
+
+    /// The last path segment: `cf-studio-session-vm[-<edition>]`.
+    fn name(&self) -> &str {
+        self.repository
+            .rsplit('/')
+            .next()
+            .unwrap_or(&self.repository)
+    }
+
+    /// What the names of this repository's Glance images start with.
+    fn glance_prefix(&self) -> String {
+        format!("{}-", self.name())
+    }
+}
+
+fn lower_hex(b: u8) -> bool {
+    b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
+}
+
+/// The containerDisk of this backend's release: `guest` when the chart names
+/// one, else the session image's registry and path with the edition's name
+/// and the session image's tag (the delivery workflow tags the containerDisk
+/// like the session image it carries).
+pub fn release_reference(
+    guest: Option<&str>,
+    session: Option<&str>,
+    edition: Option<&str>,
+) -> Result<String> {
+    if let Some(guest) = guest.map(str::trim).filter(|g| !g.is_empty()) {
+        Reference::parse(guest)?;
+        return Ok(guest.to_owned());
+    }
+    let session = session
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            anyhow!("this backend knows no session image to name its guest image after")
+        })?;
+    let parsed = Reference::parse(session)?;
+    let tag = parsed.tag.ok_or_else(|| {
+        anyhow!("the session image is pinned by digest only, so its guest image has no tag to find")
+    })?;
+    let prefix = parsed
+        .repository
+        .rsplit_once('/')
+        .map(|(p, _)| format!("{p}/"))
+        .unwrap_or_default();
+    let name = match edition.map(str::trim).filter(|e| !e.is_empty()) {
+        None | Some("studio") => NAME.to_owned(),
+        Some(e) => {
+            ensure!(
+                e.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "invalid edition {e}"
+            );
+            format!("{NAME}-{e}")
+        }
+    };
+    Ok(format!("{}/{prefix}{name}:{tag}", parsed.registry))
+}
+
+/// What one sync works from: the release's containerDisk and the pull
+/// credential. Production reads the backend's environment.
+#[derive(Clone, Default)]
+pub struct Env {
+    pub reference: String,
+    pub registry_auth: Option<String>,
+    /// A test's fake Glance and Nova, instead of Keystone's catalog.
+    #[cfg(test)]
+    pub cloud: Option<String>,
+}
+
+fn env_from_process() -> Result<Env> {
+    let var = |name| std::env::var(name).ok();
+    Ok(Env {
+        reference: release_reference(
+            var(GUEST_IMAGE_ENV).as_deref(),
+            var(SESSION_IMAGE_ENV).as_deref(),
+            var(EDITION_ENV).as_deref(),
+        )?,
+        registry_auth: var(REGISTRY_AUTH_ENV).filter(|a| !a.trim().is_empty()),
+        #[cfg(test)]
+        cloud: None,
+    })
+}
+
+// ---------------------------------------------------------------- errors
+
+/// A failure a retry does not mend: a hash that does not match, an image that
+/// is not a guest image build.
+#[derive(Debug)]
+struct Permanent(String);
+
+impl std::fmt::Display for Permanent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Permanent {}
+
+fn permanent(message: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(Permanent(message.into()))
+}
+
+fn is_permanent(error: &anyhow::Error) -> bool {
+    error.chain().any(|c| c.is::<Permanent>())
+}
+
+// ---------------------------------------------------------------- registry
+
+/// One blob or manifest as a manifest names it.
+#[derive(Clone, Debug, Deserialize)]
+struct Descriptor {
+    #[serde(rename = "mediaType", default)]
+    media_type: String,
+    digest: String,
+    #[serde(default)]
+    size: u64,
+}
+
+/// The release's containerDisk, as the registry describes it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Artifact {
+    /// `host/path@sha256:…`: what `cf_studio_artifact` holds.
+    pub artifact: String,
+    pub sha512: String,
+    pub session_image: String,
+    pub revision: String,
+    layer_digest: String,
+    layer_media_type: String,
+    layer_size: u64,
+}
+
+const MANIFEST_TYPES: &str = "application/vnd.oci.image.index.v1+json, \
+    application/vnd.oci.image.manifest.v1+json, \
+    application/vnd.docker.distribution.manifest.list.v2+json, \
+    application/vnd.docker.distribution.manifest.v2+json";
+
+struct Registry {
+    http: Client,
+    base: String,
+    repository: String,
+    basic: Option<HeaderValue>,
+    token: Option<HeaderValue>,
+}
+
+impl Registry {
+    fn new(reference: &Reference, auth: Option<&str>) -> Result<Self> {
+        let local = cfg!(test) && reference.registry.starts_with("127.0.0.1:");
+        let scheme = if local { "http" } else { "https" };
+        // Registries redirect blobs to a CDN; reqwest drops Authorization on
+        // a redirect to another host.
+        let http = Client::builder()
+            .https_only(!local)
+            .redirect(reqwest::redirect::Policy::limited(5))
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(120))
+            .build()?;
+        let (basic, token) = match auth.map(str::trim).filter(|a| !a.is_empty()) {
+            None => (None, None),
+            Some(a) if a.contains(':') => (
+                Some(secret(&format!("Basic {}", STANDARD.encode(a)))?),
+                None,
+            ),
+            Some(a) => (None, Some(secret(&format!("Bearer {a}"))?)),
+        };
+        Ok(Self {
+            http,
+            base: format!("{scheme}://{}", reference.registry),
+            repository: reference.repository.clone(),
+            basic,
+            token,
+        })
+    }
+
+    async fn get(&mut self, path: &str, accept: &str) -> Result<reqwest::Response> {
+        let url = format!("{}/v2/{}/{path}", self.base, self.repository);
+        for _ in 0..2 {
+            let mut request = self.http.get(&url).header(ACCEPT, accept);
+            if let Some(token) = &self.token {
+                request = request.header(AUTHORIZATION, token.clone());
+            }
+            let reply = request
+                .send()
+                .await
+                .map_err(|e| anyhow!("the image registry is unreachable: {e}"))?;
+            if reply.status() == StatusCode::UNAUTHORIZED && self.token.is_none() {
+                let challenge = reply
+                    .headers()
+                    .get(WWW_AUTHENTICATE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_owned();
+                self.token = Some(self.login(&challenge).await?);
+                continue;
+            }
+            match reply.status() {
+                s if s.is_success() => return Ok(reply),
+                StatusCode::NOT_FOUND => {
+                    return Err(permanent(format!(
+                        "the registry has no {}/{path}: this release's guest image is not \
+                         published (the delivery workflow's session_vm_images)",
+                        self.repository
+                    )));
+                }
+                s => bail!("the image registry answered HTTP {s} for {path}"),
+            }
+        }
+        bail!("the image registry refused the pull credential")
+    }
+
+    /// A token for the registry's challenge (the distribution token flow).
+    async fn login(&self, challenge: &str) -> Result<HeaderValue> {
+        let (scheme, params) = challenge.split_once(' ').unwrap_or((challenge, ""));
+        if scheme.eq_ignore_ascii_case("basic") {
+            return self.basic.clone().ok_or_else(|| {
+                anyhow!("the image registry needs a pull credential ({REGISTRY_AUTH_ENV})")
+            });
+        }
+        ensure!(
+            scheme.eq_ignore_ascii_case("bearer"),
+            "the image registry asks for an unsupported authentication"
+        );
+        let params = challenge_params(params);
+        let find = |key: &str| {
+            params
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        };
+        let realm =
+            find("realm").ok_or_else(|| anyhow!("the registry's challenge names no realm"))?;
+        let realm_url = reqwest::Url::parse(&realm)?;
+        ensure!(
+            realm_url.scheme() == "https" || (cfg!(test) && realm_url.scheme() == "http"),
+            "the registry's token service is not https"
+        );
+        let scope = find("scope").unwrap_or_else(|| format!("repository:{}:pull", self.repository));
+        let mut query = vec![("scope", scope)];
+        if let Some(service) = find("service") {
+            query.push(("service", service));
+        }
+        let mut request = self.http.get(realm_url).query(&query);
+        if let Some(basic) = &self.basic {
+            request = request.header(AUTHORIZATION, basic.clone());
+        }
+        let reply = request
+            .send()
+            .await
+            .map_err(|e| anyhow!("the registry's token service is unreachable: {e}"))?;
+        ensure!(
+            reply.status().is_success(),
+            "the registry's token service answered HTTP {}{}",
+            reply.status(),
+            if self.basic.is_none() {
+                " to an anonymous pull"
+            } else {
+                ""
+            }
+        );
+        let body: Value = reply.json().await?;
+        let token = body["token"]
+            .as_str()
+            .or_else(|| body["access_token"].as_str())
+            .ok_or_else(|| anyhow!("the registry's token service gave no token"))?;
+        secret(&format!("Bearer {token}"))
+    }
+
+    async fn manifest(&mut self, reference: &str) -> Result<(Vec<u8>, Value)> {
+        let reply = self
+            .get(&format!("manifests/{reference}"), MANIFEST_TYPES)
+            .await?;
+        let header_type = reply
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let bytes = limited(reply, 4 << 20).await?;
+        let mut doc: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| permanent("the registry's manifest is not JSON"))?;
+        if doc.get("mediaType").is_none() {
+            doc["mediaType"] = json!(header_type);
+        }
+        Ok((bytes, doc))
+    }
+
+    async fn blob(&mut self, digest: &str) -> Result<reqwest::Response> {
+        self.get(&format!("blobs/{digest}"), "*/*").await
+    }
+
+    /// The containerDisk `reference` names, checked digest by digest.
+    async fn resolve(&mut self, reference: &Reference) -> Result<Artifact> {
+        let wanted = reference
+            .digest
+            .clone()
+            .or_else(|| reference.tag.clone())
+            .ok_or_else(|| anyhow!("no tag or digest"))?;
+        let (bytes, mut doc) = self.manifest(&wanted).await?;
+        let digest = sha256_digest(&bytes);
+        if let Some(pinned) = &reference.digest {
+            ensure!(
+                *pinned == digest,
+                permanent("the manifest does not match its digest")
+            );
+        }
+        let artifact = format!("{}@{digest}", reference.repo());
+        if is_index(&doc) {
+            let chosen = pick(&doc)?;
+            let (bytes, inner) = self.manifest(&chosen.digest).await?;
+            ensure!(
+                sha256_digest(&bytes) == chosen.digest,
+                permanent("the image manifest does not match its digest")
+            );
+            doc = inner;
+        }
+        let config: Descriptor = serde_json::from_value(doc["config"].clone())
+            .map_err(|_| permanent("the manifest names no config"))?;
+        let config_bytes = limited(self.blob(&config.digest).await?, 4 << 20).await?;
+        ensure!(
+            sha256_digest(&config_bytes) == config.digest,
+            permanent("the image config does not match its digest")
+        );
+        let config_doc: Value = serde_json::from_slice(&config_bytes)
+            .map_err(|_| permanent("the image config is not JSON"))?;
+        let labels = &config_doc["config"]["Labels"];
+        let annotations = &doc["annotations"];
+        let field = |key: &str| {
+            labels[key]
+                .as_str()
+                .or_else(|| annotations[key].as_str())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let sha512 = field("studio.disk.sha512");
+        ensure!(
+            sha512.len() == 128 && sha512.bytes().all(lower_hex),
+            permanent("the image carries no studio.disk.sha512 label: not a guest image build")
+        );
+        let session_image = field("studio.session.image");
+        ensure!(
+            session_image.contains("@sha256:"),
+            permanent("the image carries no pinned studio.session.image label")
+        );
+        let layers: Vec<Descriptor> = serde_json::from_value(doc["layers"].clone())
+            .map_err(|_| permanent("the manifest names no layers"))?;
+        // FROM scratch + one COPY: the disk is in the last (only) layer.
+        let layer = layers
+            .last()
+            .cloned()
+            .ok_or_else(|| permanent("the containerDisk has no layer"))?;
+        Ok(Artifact {
+            artifact,
+            sha512,
+            session_image,
+            revision: field("org.opencontainers.image.revision"),
+            layer_digest: layer.digest,
+            layer_media_type: layer.media_type,
+            layer_size: layer.size,
+        })
+    }
+}
+
+fn secret(value: &str) -> Result<HeaderValue> {
+    let mut header = HeaderValue::from_str(value)?;
+    header.set_sensitive(true);
+    Ok(header)
+}
+
+fn sha256_digest(bytes: &[u8]) -> String {
+    format!("sha256:{}", hex::encode(Sha256::digest(bytes)))
+}
+
+fn is_index(doc: &Value) -> bool {
+    doc["manifests"].is_array()
+        || matches!(
+            doc["mediaType"].as_str(),
+            Some(
+                "application/vnd.oci.image.index.v1+json"
+                    | "application/vnd.docker.distribution.manifest.list.v2+json"
+            )
+        )
+}
+
+/// The linux/amd64 image of an index, attestations left out; or its one image.
+fn pick(index: &Value) -> Result<Descriptor> {
+    let images: Vec<&Value> = index["manifests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["annotations"]["vnd.docker.reference.type"] != "attestation-manifest")
+        .collect();
+    let chosen = images
+        .iter()
+        .find(|m| m["platform"]["os"] == "linux" && m["platform"]["architecture"] == "amd64")
+        .or(match images.as_slice() {
+            [one] => Some(one),
+            _ => None,
+        })
+        .ok_or_else(|| permanent("the image index has no linux/amd64 image"))?;
+    serde_json::from_value((*chosen).clone()).map_err(|_| permanent("invalid image index"))
+}
+
+/// `realm="…",service="…",scope="…"`, commas inside quotes kept.
+fn challenge_params(text: &str) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let Some((key, after)) = rest.split_once('=') else {
+            break;
+        };
+        let key = key
+            .trim()
+            .trim_start_matches(',')
+            .trim()
+            .to_ascii_lowercase();
+        let (value, tail) = if let Some(quoted) = after.strip_prefix('"') {
+            match quoted.split_once('"') {
+                Some((v, tail)) => (v.to_owned(), tail),
+                None => (quoted.to_owned(), ""),
+            }
+        } else {
+            match after.split_once(',') {
+                Some((v, tail)) => (v.trim().to_owned(), tail),
+                None => (after.trim().to_owned(), ""),
+            }
+        };
+        out.push((key, value));
+        rest = tail.trim_start_matches(|c: char| c == ',' || c.is_whitespace());
+    }
+    out
+}
+
+async fn limited(reply: reqwest::Response, cap: usize) -> Result<Vec<u8>> {
+    let mut stream = reply.bytes_stream();
+    let mut out = vec![];
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| anyhow!("reading from the registry failed: {e}"))?;
+        ensure!(
+            out.len() + chunk.len() <= cap,
+            permanent("a manifest or config is too large")
+        );
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- tar
+
+/// A tar stream, written to it in pieces, with one entry's bytes taken out
+/// into `out` as they arrive. Ustar, PAX (`path`, `size`) and GNU long names.
+struct TarTake {
+    want: &'static str,
+    state: TarState,
+    header: Vec<u8>,
+    meta: Vec<u8>,
+    long_name: Option<String>,
+    pax_path: Option<String>,
+    pax_size: Option<u64>,
+    /// The wanted entry's size, once its header is read.
+    found: Option<u64>,
+    /// The wanted entry is wholly taken.
+    done: bool,
+    out: Vec<u8>,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Skip,
+    Take,
+    Pax,
+    LongName,
+}
+
+enum TarState {
+    Header,
+    Data {
+        remaining: u64,
+        pad: u64,
+        kind: Kind,
+    },
+    Pad(u64),
+    End,
+}
+
+impl TarTake {
+    fn new(want: &'static str) -> Self {
+        Self {
+            want,
+            state: TarState::Header,
+            header: Vec::with_capacity(512),
+            meta: vec![],
+            long_name: None,
+            pax_path: None,
+            pax_size: None,
+            found: None,
+            done: false,
+            out: vec![],
+        }
+    }
+
+    fn header(&mut self) -> std::io::Result<()> {
+        let h = std::mem::take(&mut self.header);
+        if h.iter().all(|b| *b == 0) {
+            self.state = TarState::End;
+            return Ok(());
+        }
+        let invalid = |m: &str| std::io::Error::other(format!("the disk layer is not a tar: {m}"));
+        let stored = octal(&h[148..156]).ok_or_else(|| invalid("checksum"))?;
+        let sum: u64 = h
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                if (148..156).contains(&i) {
+                    32
+                } else {
+                    u64::from(*b)
+                }
+            })
+            .sum();
+        if sum != stored {
+            return Err(invalid("checksum"));
+        }
+        let text = |bytes: &[u8]| {
+            let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+            String::from_utf8_lossy(&bytes[..end]).into_owned()
+        };
+        let mut name = text(&h[0..100]);
+        if &h[257..262] == b"ustar" {
+            let prefix = text(&h[345..500]);
+            if !prefix.is_empty() {
+                name = format!("{prefix}/{name}");
+            }
+        }
+        let typeflag = h[156];
+        let size = match self.pax_size.take() {
+            Some(size) if !matches!(typeflag, b'x' | b'g' | b'L') => size,
+            _ => size_field(&h[124..136]).ok_or_else(|| invalid("size"))?,
+        };
+        let kind = match typeflag {
+            b'x' => Kind::Pax,
+            b'L' => Kind::LongName,
+            b'g' => Kind::Skip,
+            b'0' | 0 | b'7' => {
+                let name = self
+                    .pax_path
+                    .take()
+                    .or(self.long_name.take())
+                    .unwrap_or(name);
+                if name.trim_start_matches("./").trim_start_matches('/') == self.want {
+                    if self.found.is_some() {
+                        return Err(invalid("the disk is in the layer twice"));
+                    }
+                    self.found = Some(size);
+                    Kind::Take
+                } else {
+                    Kind::Skip
+                }
+            }
+            _ => {
+                self.pax_path = None;
+                self.long_name = None;
+                Kind::Skip
+            }
+        };
+        let pad = (512 - size % 512) % 512;
+        self.state = TarState::Data {
+            remaining: size,
+            pad,
+            kind,
+        };
+        if size == 0 {
+            self.end_data(kind);
+            self.state = TarState::Header;
+        }
+        Ok(())
+    }
+
+    fn end_data(&mut self, kind: Kind) {
+        let meta = std::mem::take(&mut self.meta);
+        match kind {
+            Kind::Take => self.done = true,
+            Kind::LongName => {
+                self.long_name = Some(
+                    String::from_utf8_lossy(&meta)
+                        .trim_end_matches('\0')
+                        .to_owned(),
+                );
+            }
+            Kind::Pax => {
+                // Records: "<len> <key>=<value>\n".
+                for record in String::from_utf8_lossy(&meta).lines() {
+                    let Some((_, kv)) = record.split_once(' ') else {
+                        continue;
+                    };
+                    match kv.split_once('=') {
+                        Some(("path", v)) => self.pax_path = Some(v.to_owned()),
+                        Some(("size", v)) => self.pax_size = v.parse().ok(),
+                        _ => {}
+                    }
+                }
+            }
+            Kind::Skip => {}
+        }
+    }
+}
+
+fn octal(field: &[u8]) -> Option<u64> {
+    let text = std::str::from_utf8(field).ok()?;
+    let text = text.trim_matches(|c: char| c == '\0' || c == ' ');
+    if text.is_empty() {
+        return Some(0);
+    }
+    u64::from_str_radix(text, 8).ok()
+}
+
+/// Octal, or GNU base-256 for an entry of 8 GiB or more.
+fn size_field(field: &[u8]) -> Option<u64> {
+    if field[0] & 0x80 != 0 {
+        let mut value: u64 = u64::from(field[0] & 0x7f);
+        for b in &field[1..] {
+            value = value.checked_mul(256)?.checked_add(u64::from(*b))?;
+        }
+        return Some(value);
+    }
+    octal(field)
+}
+
+impl Write for TarTake {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut rest = buf;
+        while !rest.is_empty() {
+            match &mut self.state {
+                TarState::End => break,
+                TarState::Header => {
+                    let n = (512 - self.header.len()).min(rest.len());
+                    self.header.extend_from_slice(&rest[..n]);
+                    rest = &rest[n..];
+                    if self.header.len() == 512 {
+                        self.header()?;
+                    }
+                }
+                TarState::Data {
+                    remaining,
+                    pad,
+                    kind,
+                } => {
+                    let n = usize::try_from(*remaining)
+                        .unwrap_or(usize::MAX)
+                        .min(rest.len());
+                    let kind = *kind;
+                    match kind {
+                        Kind::Take => self.out.extend_from_slice(&rest[..n]),
+                        Kind::Pax | Kind::LongName => {
+                            if self.meta.len() + n > 1 << 20 {
+                                return Err(std::io::Error::other("a tar header is too long"));
+                            }
+                            self.meta.extend_from_slice(&rest[..n]);
+                        }
+                        Kind::Skip => {}
+                    }
+                    rest = &rest[n..];
+                    *remaining -= n as u64;
+                    if *remaining == 0 {
+                        let pad = *pad;
+                        self.state = if pad == 0 {
+                            TarState::Header
+                        } else {
+                            TarState::Pad(pad)
+                        };
+                        self.end_data(kind);
+                    }
+                }
+                TarState::Pad(left) => {
+                    let n = usize::try_from(*left).unwrap_or(usize::MAX).min(rest.len());
+                    rest = &rest[n..];
+                    *left -= n as u64;
+                    if *left == 0 {
+                        self.state = TarState::Header;
+                    }
+                }
+            }
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The layer's bytes on their way to the tar reader: gunzipped, or as they are.
+enum Layer {
+    Gzip(Box<flate2::write::MultiGzDecoder<TarTake>>),
+    Plain(TarTake),
+}
+
+impl Layer {
+    fn new(media_type: &str) -> Result<Self> {
+        let tar = TarTake::new(DISK);
+        if media_type.ends_with("gzip") {
+            Ok(Self::Gzip(Box::new(flate2::write::MultiGzDecoder::new(
+                tar,
+            ))))
+        } else if media_type.ends_with(".tar")
+            || media_type.ends_with("tar.v1")
+            || media_type.is_empty()
+        {
+            Ok(Self::Plain(tar))
+        } else {
+            Err(permanent(format!(
+                "the disk layer's compression is not supported: {media_type}"
+            )))
+        }
+    }
+    fn write_all(&mut self, chunk: &[u8]) -> std::io::Result<()> {
+        match self {
+            Self::Gzip(gz) => gz.write_all(chunk),
+            Self::Plain(tar) => tar.write_all(chunk),
+        }
+    }
+    fn finish(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Gzip(gz) => gz.try_finish(),
+            Self::Plain(_) => Ok(()),
+        }
+    }
+    fn tar(&mut self) -> &mut TarTake {
+        match self {
+            Self::Gzip(gz) => gz.get_mut(),
+            Self::Plain(tar) => tar,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- progress
+
+/// What a running sync has done so far.
+#[derive(Default)]
+struct Progress {
+    done: AtomicU64,
+    total: AtomicU64,
+    phase: Mutex<Option<String>>,
+    artifact: Mutex<Option<String>>,
+}
+
+impl Progress {
+    fn phase(&self, phase: &str) {
+        *lock(&self.phase) = Some(phase.to_owned());
+    }
+    fn reset(&self) {
+        self.done.store(0, Ordering::Relaxed);
+        self.total.store(0, Ordering::Relaxed);
+        *lock(&self.phase) = None;
+        *lock(&self.artifact) = None;
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+type Chunk = std::result::Result<Vec<u8>, std::io::Error>;
+
+/// Feed the disk out of the layer `reply` into `sink`, hashing it. The last
+/// chunk is held back until the hash is known: a disk that is not the build's
+/// ends the upload with an error, so Glance never activates it.
+async fn stream_disk(
+    reply: reqwest::Response,
+    media_type: &str,
+    want_sha512: &str,
+    progress: &Progress,
+    sink: mpsc::Sender<Chunk>,
+) -> Result<()> {
+    let result = feed(reply, media_type, want_sha512, progress, &sink).await;
+    if result.is_err() {
+        let _ = sink
+            .send(Err(std::io::Error::other("upload aborted")))
+            .await;
+    }
+    result
+}
+
+async fn feed(
+    reply: reqwest::Response,
+    media_type: &str,
+    want_sha512: &str,
+    progress: &Progress,
+    sink: &mpsc::Sender<Chunk>,
+) -> Result<()> {
+    let mut layer = Layer::new(media_type)?;
+    let mut hasher = Sha512::new();
+    let mut held: Vec<u8> = vec![];
+    let mut stream = reply.bytes_stream();
+    let gone = || anyhow!("Glance stopped reading the upload");
+    let mut drain = |layer: &mut Layer, held: &mut Vec<u8>| -> Option<Vec<u8>> {
+        let tar = layer.tar();
+        if let Some(size) = tar.found {
+            progress.total.store(size, Ordering::Relaxed);
+        }
+        let out = std::mem::take(&mut tar.out);
+        if out.is_empty() {
+            return None;
+        }
+        hasher.update(&out);
+        progress.done.fetch_add(out.len() as u64, Ordering::Relaxed);
+        Some(std::mem::replace(held, out)).filter(|c| !c.is_empty())
+    };
+    loop {
+        let Some(chunk) = stream.next().await else {
+            layer.finish().map_err(|e| permanent(e.to_string()))?;
+            if let Some(ready) = drain(&mut layer, &mut held) {
+                sink.send(Ok(ready)).await.map_err(|_| gone())?;
+            }
+            break;
+        };
+        let chunk = chunk.map_err(|e| anyhow!("reading the disk layer failed: {e}"))?;
+        layer
+            .write_all(&chunk)
+            .map_err(|e| permanent(e.to_string()))?;
+        if let Some(ready) = drain(&mut layer, &mut held) {
+            sink.send(Ok(ready)).await.map_err(|_| gone())?;
+        }
+        if layer.tar().done {
+            break;
+        }
+    }
+    ensure!(
+        layer.tar().done,
+        permanent(format!("the containerDisk holds no complete {DISK}"))
+    );
+    let got = hex::encode(hasher.finalize());
+    ensure!(
+        got == want_sha512,
+        permanent("the disk in the containerDisk does not match its recorded SHA-512")
+    );
+    if !held.is_empty() {
+        sink.send(Ok(held)).await.map_err(|_| gone())?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- cloud
+
+/// Glance and Nova, as an application credential reaches them.
+#[derive(Clone)]
+struct Cloud {
+    http: Client,
+    image: String,
+    compute: String,
+    token: HeaderValue,
+}
+
+impl Cloud {
+    async fn open(cloud: &CloudSettings, credential: &(String, String), env: &Env) -> Result<Self> {
+        #[cfg(test)]
+        if let Some(url) = &env.cloud {
+            return Ok(Self {
+                http: Client::builder().no_proxy().build()?,
+                image: format!("{url}/v2"),
+                compute: format!("{url}/v2.1"),
+                token: HeaderValue::from_static("test"),
+            });
+        }
+        #[cfg(not(test))]
+        let _ = env;
+        let http = Client::builder()
+            .no_proxy()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(300))
+            .build()?;
+        let root = cloud.auth_url.trim_end_matches('/').trim_end_matches("/v3");
+        let reply = http
+            .post(format!("{root}/v3/auth/tokens"))
+            .timeout(Duration::from_secs(30))
+            .json(
+                &json!({"auth":{"identity":{"methods":["application_credential"],
+                "application_credential":{"id":credential.0,"secret":credential.1}}}}),
+            )
+            .send()
+            .await
+            .map_err(|_| anyhow!("identity service unavailable"))?;
+        ensure!(
+            reply.status().is_success(),
+            "application credential rejected"
+        );
+        let token = reply
+            .headers()
+            .get("x-subject-token")
+            .ok_or_else(|| anyhow!("missing identity response"))?
+            .to_str()?
+            .to_owned();
+        let body: Value = reply.json().await?;
+        if let Some(project) = cloud.project {
+            ensure!(
+                body["token"]["project"]["id"].as_str() == Some(project.to_string().as_str()),
+                "unexpected project"
+            );
+        }
+        let endpoint = |kind: &str, version: &str| -> Result<String> {
+            let url = body["token"]["catalog"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|s| s["type"] == kind)
+                .flat_map(|s| s["endpoints"].as_array().into_iter().flatten())
+                .find(|e| e["interface"] == "public")
+                .and_then(|e| e["url"].as_str())
+                .ok_or_else(|| anyhow!("missing {kind} endpoint"))?;
+            let mut base = url.trim_end_matches('/').to_owned();
+            if !base.contains(version) {
+                base.push_str(version);
+            }
+            Ok(base)
+        };
+        Ok(Self {
+            image: endpoint("image", "/v2")?,
+            compute: endpoint("compute", "/v2.1")?,
+            token: secret(&token)?,
+            http,
+        })
+    }
+
+    fn request(&self, method: Method, url: &str) -> reqwest::RequestBuilder {
+        self.http
+            .request(method, url)
+            .header("X-Auth-Token", self.token.clone())
+    }
+
+    async fn json(&self, request: reqwest::RequestBuilder) -> Result<Option<Value>> {
+        let reply = request
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .map_err(|e| anyhow!("the cloud is unreachable: {e}"))?;
+        match reply.status() {
+            StatusCode::NOT_FOUND => Ok(None),
+            s if s.is_success() => {
+                let bytes = reply.bytes().await?;
+                Ok(Some(if bytes.is_empty() {
+                    Value::Null
+                } else {
+                    serde_json::from_slice(&bytes)?
+                }))
+            }
+            s => bail!("the cloud answered HTTP {s}"),
+        }
+    }
+
+    /// Glance's images matching `filters`, every page.
+    async fn images(&self, filters: &[(&str, &str)]) -> Result<Vec<Value>> {
+        let mut url = reqwest::Url::parse(&format!("{}/images", self.image))?;
+        url.query_pairs_mut()
+            .extend_pairs(filters.iter().copied())
+            .append_pair("limit", "100");
+        let root = self.image.trim_end_matches("/v2").to_owned();
+        let mut next = Some(url.to_string());
+        let mut all = vec![];
+        for _ in 0..100 {
+            let Some(page) = next.take() else { break };
+            let body = self
+                .json(self.request(Method::GET, &page))
+                .await?
+                .ok_or_else(|| anyhow!("Glance has no image list"))?;
+            all.extend(body["images"].as_array().cloned().unwrap_or_default());
+            next = body["next"].as_str().map(|n| {
+                if n.starts_with("http") {
+                    n.to_owned()
+                } else {
+                    format!("{root}{n}")
+                }
+            });
+        }
+        Ok(all)
+    }
+
+    async fn image(&self, id: Uuid) -> Result<Option<Value>> {
+        self.json(self.request(Method::GET, &format!("{}/images/{id}", self.image)))
+            .await
+    }
+
+    async fn create(&self, body: &Value) -> Result<Uuid> {
+        let made = self
+            .json(
+                self.request(Method::POST, &format!("{}/images", self.image))
+                    .json(body),
+            )
+            .await?
+            .ok_or_else(|| anyhow!("Glance created no image"))?;
+        uuid(&made["id"])
+    }
+
+    /// The disk, chunked as it arrives.
+    async fn upload(&self, id: Uuid, body: reqwest::Body) -> Result<()> {
+        let reply = self
+            .request(Method::PUT, &format!("{}/images/{id}/file", self.image))
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| anyhow!("uploading to Glance failed: {e}"))?;
+        ensure!(
+            reply.status().is_success(),
+            "Glance answered HTTP {} to the upload",
+            reply.status()
+        );
+        Ok(())
+    }
+
+    async fn delete(&self, id: Uuid) -> Result<()> {
+        self.json(self.request(Method::DELETE, &format!("{}/images/{id}", self.image)))
+            .await
+            .map(drop)
+    }
+
+    /// Whether a server boots from the image. One booted from a volume holds
+    /// its own copy and does not keep the image.
+    async fn booted_from(&self, id: Uuid) -> Result<bool> {
+        let body = self
+            .json(
+                self.request(Method::GET, &format!("{}/servers?image={id}", self.compute))
+                    .header("OpenStack-API-Version", "compute 2.61"),
+            )
+            .await?
+            .ok_or_else(|| anyhow!("Nova has no server list"))?;
+        Ok(body["servers"].as_array().is_some_and(|s| !s.is_empty()))
+    }
+}
+
+fn uuid(v: &Value) -> Result<Uuid> {
+    Ok(v.as_str()
+        .ok_or_else(|| anyhow!("missing image id"))?
+        .parse()?)
+}
+
+fn hash_matches(image: &Value, sha512: &str) -> bool {
+    image["os_hash_algo"] == "sha512" && image["os_hash_value"] == sha512
+}
+
+// ---------------------------------------------------------------- settings
+
+/// The cloud settings a sync reads. The one place this file reads
+/// [`Settings`]: where the settings let Studio manage the image, the explicit
+/// pin is `None`.
+struct CloudSettings {
+    auth_url: String,
+    project: Option<Uuid>,
+    /// The image and SHA-512 the administrator pinned, if any.
+    explicit: Option<(Uuid, String)>,
+}
+
+fn cloud_settings(settings: &Settings) -> Option<CloudSettings> {
+    match &settings.provider {
+        Provider::OpenStack {
+            auth_url,
+            project,
+            image,
+            sha512,
+            ..
+        } => Some(CloudSettings {
+            auth_url: auth_url.clone(),
+            project: Some(*project).filter(|p| !p.is_nil()),
+            explicit: Some((*image, sha512.clone())).filter(|(id, _)| !id.is_nil()),
+        }),
+        Provider::KubeVirt { .. } => None,
+    }
+}
+
+fn cloud_key(cloud: &CloudSettings) -> String {
+    format!(
+        "{}#{}",
+        cloud.auth_url.trim_end_matches('/'),
+        cloud.project.map(|p| p.to_string()).unwrap_or_default()
+    )
+}
+
+// ---------------------------------------------------------------- sync
+
+/// What one sync did.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct SyncOutcome {
+    pub image_id: Uuid,
+    pub sha512: String,
+    pub artifact: String,
+    pub revision: String,
+    /// An image already in Glance was taken; nothing was uploaded.
+    pub reused: bool,
+    pub pruned: Vec<Uuid>,
+    /// Pruning failed; the image is published all the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prune_error: Option<String>,
+}
+
+/// The image launches use where the settings leave it to Studio.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pinned {
+    pub image: Uuid,
+    pub sha512: String,
+    pub artifact: String,
+    cloud: String,
+}
+
+/// The sync, once, in the foreground: for a caller that wants the answer
+/// (`sync(settings, credential)` of #1341). The background job runs this with
+/// retries and cancellation.
+pub async fn sync(settings: &Settings, credential: &(String, String)) -> Result<SyncOutcome> {
+    let env = env_from_process()?;
+    let cloud = cloud_settings(settings).ok_or_else(|| anyhow!("not OpenStack settings"))?;
+    let progress = Progress::default();
+    let created = Mutex::new(None);
+    publish(&env, &cloud, credential, &[], &progress, &created).await
+}
+
+async fn publish(
+    env: &Env,
+    settings: &CloudSettings,
+    credential: &(String, String),
+    keep: &[Uuid],
+    progress: &Progress,
+    created: &Mutex<Option<(Cloud, Uuid)>>,
+) -> Result<SyncOutcome> {
+    let reference = Reference::parse(&env.reference)?;
+    progress.phase("resolving");
+    let mut registry = Registry::new(&reference, env.registry_auth.as_deref())?;
+    let art = registry.resolve(&reference).await?;
+    *lock(&progress.artifact) = Some(art.artifact.clone());
+    progress.phase("connecting");
+    let cloud = Cloud::open(settings, credential, env).await?;
+    progress.phase("looking for a published image");
+    let mut found = None;
+    for image in cloud
+        .images(&[
+            ("visibility", "private"),
+            ("status", "active"),
+            ("cf_studio_artifact", &art.artifact),
+        ])
+        .await?
+    {
+        if image["cf_studio_artifact"] == art.artifact.as_str() && hash_matches(&image, &art.sha512)
+        {
+            found = Some(uuid(&image["id"])?);
+            break;
+        }
+    }
+    let (image_id, reused) = match found {
+        Some(id) => (id, true),
+        None => (
+            upload(&mut registry, &cloud, &reference, &art, progress, created).await?,
+            false,
+        ),
+    };
+    progress.phase("pruning");
+    let mut keep = keep.to_vec();
+    keep.push(image_id);
+    let (pruned, prune_error) = match prune(&cloud, &reference, Some(&art.artifact), &keep).await {
+        Ok(p) => (p, None),
+        Err(e) => (vec![], Some(format!("{e:#}"))),
+    };
+    Ok(SyncOutcome {
+        image_id,
+        sha512: art.sha512,
+        artifact: art.artifact,
+        revision: art.revision,
+        reused,
+        pruned,
+        prune_error,
+    })
+}
+
+async fn upload(
+    registry: &mut Registry,
+    cloud: &Cloud,
+    reference: &Reference,
+    art: &Artifact,
+    progress: &Progress,
+    created: &Mutex<Option<(Cloud, Uuid)>>,
+) -> Result<Uuid> {
+    let short: String = art.revision.chars().take(12).collect();
+    let name = format!(
+        "{}{}",
+        reference.glance_prefix(),
+        if short.is_empty() {
+            "unknown"
+        } else {
+            short.as_str()
+        }
+    );
+    progress.phase("creating the image");
+    let id = cloud
+        .create(&json!({
+            "name": name,
+            "visibility": "private",
+            "disk_format": "qcow2",
+            "container_format": "bare",
+            "cf_studio_artifact": art.artifact,
+            "cf_studio_session_image": art.session_image,
+            "cf_studio_revision": art.revision,
+            "hw_qemu_guest_agent": "yes",
+            "hw_disk_bus": "virtio",
+            "hw_vif_model": "virtio",
+            "os_type": "linux",
+        }))
+        .await?;
+    *lock(created) = Some((cloud.clone(), id));
+    let result: Result<()> = async {
+        let blob = registry.blob(&art.layer_digest).await?;
+        progress.phase("uploading");
+        progress.total.store(art.layer_size, Ordering::Relaxed);
+        let (tx, rx) = mpsc::channel::<Chunk>(4);
+        let body =
+            reqwest::Body::wrap_stream(futures_util::stream::unfold(rx, |mut rx| async move {
+                rx.recv().await.map(|item| (item, rx))
+            }));
+        let (sent, fed) = tokio::join!(
+            cloud.upload(id, body),
+            stream_disk(blob, &art.layer_media_type, &art.sha512, progress, tx)
+        );
+        // The feeder's reason first: a hash mismatch also fails the upload.
+        fed?;
+        sent?;
+        progress.phase("verifying");
+        let mut status = String::new();
+        for _ in 0..120 {
+            let image = cloud
+                .image(id)
+                .await?
+                .ok_or_else(|| permanent("Glance lost the new image"))?;
+            status = image["status"].as_str().unwrap_or_default().to_owned();
+            match status.as_str() {
+                "active" => {
+                    ensure!(
+                        hash_matches(&image, &art.sha512),
+                        permanent("Glance did not store the image with the build's SHA-512")
+                    );
+                    return Ok(());
+                }
+                "killed" | "deleted" => {
+                    return Err(permanent(format!("Glance marked the image {status}")));
+                }
+                _ => tokio::time::sleep(poll_interval()).await,
+            }
+        }
+        bail!("the image is {status}, not active")
+    }
+    .await;
+    lock(created).take();
+    match result {
+        Ok(()) => Ok(id),
+        Err(e) => match cloud.delete(id).await {
+            Ok(()) => Err(e.context(format!("image {id} was deleted"))),
+            Err(_) => Err(e.context(format!("deleting image {id} failed too: delete it by hand"))),
+        },
+    }
+}
+
+fn poll_interval() -> Duration {
+    if cfg!(test) {
+        Duration::from_millis(5)
+    } else {
+        Duration::from_secs(5)
+    }
+}
+
+/// This repository's images of releases older than the previous two, which no
+/// server boots from and `keep` does not name, deleted. Candidates by the
+/// name a sync gives (the edition's prefix, then the revision), owned by the
+/// artifact's repository; newest first.
+async fn prune(
+    cloud: &Cloud,
+    reference: &Reference,
+    current: Option<&str>,
+    keep: &[Uuid],
+) -> Result<Vec<Uuid>> {
+    let prefix = reference.glance_prefix();
+    let repo = reference.repo();
+    let keep_releases = if current.is_some() {
+        KEEP_PREVIOUS
+    } else {
+        KEEP_PREVIOUS + 1
+    };
+    let mut kept: Vec<String> = vec![];
+    let mut pruned = vec![];
+    for image in cloud
+        .images(&[
+            ("visibility", "private"),
+            ("sort_key", "created_at"),
+            ("sort_dir", "desc"),
+        ])
+        .await?
+    {
+        let Some(rest) = image["name"].as_str().and_then(|n| n.strip_prefix(&prefix)) else {
+            continue;
+        };
+        if !(rest == "unknown" || (!rest.is_empty() && rest.bytes().all(lower_hex))) {
+            continue;
+        }
+        let id = uuid(&image["id"])?;
+        if keep.contains(&id) {
+            continue;
+        }
+        let artifact = image["cf_studio_artifact"].as_str().unwrap_or_default();
+        if artifact.split_once('@').map(|(r, _)| r) != Some(repo.as_str()) {
+            continue;
+        }
+        if Some(artifact) == current || kept.iter().any(|k| k == artifact) {
+            continue;
+        }
+        if kept.len() < keep_releases {
+            kept.push(artifact.to_owned());
+            continue;
+        }
+        if cloud.booted_from(id).await? {
+            continue;
+        }
+        cloud.delete(id).await?;
+        pruned.push(id);
+    }
+    Ok(pruned)
+}
+
+// ---------------------------------------------------------------- job
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum JobState {
+    Idle,
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+/// The sync job as the screen and the agent see it.
+#[derive(Clone, Debug, Serialize)]
+pub struct SyncStatus {
+    pub state: JobState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<String>,
+    pub bytes_done: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes_total: Option<u64>,
+    pub attempt: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<SyncOutcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at_epoch_secs: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished_at_epoch_secs: Option<u64>,
+}
+
+impl SyncStatus {
+    fn idle() -> Self {
+        Self {
+            state: JobState::Idle,
+            phase: None,
+            artifact: None,
+            bytes_done: 0,
+            bytes_total: None,
+            attempt: 0,
+            outcome: None,
+            error: None,
+            started_at_epoch_secs: None,
+            finished_at_epoch_secs: None,
+        }
+    }
+}
+
+/// A readiness check's answer (#1341 part A's registry takes these).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct CheckResult {
+    pub id: &'static str,
+    pub ok: bool,
+    pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
+}
+
+#[derive(Clone)]
+struct Config {
+    settings: Settings,
+    credential: (String, String),
+}
+
+/// The installation's image sync: the cloud it was configured with, the job,
+/// and the image it pinned.
+pub struct ImageSync {
+    env: fn() -> Result<Env>,
+    #[cfg(test)]
+    test_env: Mutex<Option<Env>>,
+    config: Mutex<Option<Config>>,
+    status: Mutex<SyncStatus>,
+    cancel: Mutex<Option<CancellationToken>>,
+    progress: Progress,
+    pinned: Mutex<Option<Pinned>>,
+    /// The release's artifact once resolved, for the readiness check.
+    resolved: Mutex<Option<Artifact>>,
+}
+
+/// The backend's one sync.
+pub fn installation() -> &'static Arc<ImageSync> {
+    static ONE: OnceLock<Arc<ImageSync>> = OnceLock::new();
+    ONE.get_or_init(|| Arc::new(ImageSync::new(env_from_process)))
+}
+
+/// The image and SHA-512 a launch boots: the administrator's pin, else the
+/// one this backend synced for the same cloud. `None`: no image yet.
+pub fn effective_image(settings: &Settings) -> Option<(Uuid, String)> {
+    let cloud = cloud_settings(settings)?;
+    cloud.explicit.clone().or_else(|| {
+        lock(&installation().pinned)
+            .as_ref()
+            .filter(|p| p.cloud == cloud_key(&cloud))
+            .map(|p| (p.image, p.sha512.clone()))
+    })
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl ImageSync {
+    fn new(env: fn() -> Result<Env>) -> Self {
+        Self {
+            env,
+            #[cfg(test)]
+            test_env: Mutex::new(None),
+            config: Mutex::new(None),
+            status: Mutex::new(SyncStatus::idle()),
+            cancel: Mutex::new(None),
+            progress: Progress::default(),
+            pinned: Mutex::new(None),
+            resolved: Mutex::new(None),
+        }
+    }
+
+    fn env(&self) -> Result<Env> {
+        #[cfg(test)]
+        if let Some(env) = lock(&self.test_env).clone() {
+            return Ok(env);
+        }
+        (self.env)()
+    }
+
+    /// The driver's settings and credential, each time it is configured. With
+    /// cloud settings that leave the image to Studio and no image pinned for
+    /// that cloud yet, the sync starts.
+    pub fn configure(self: &Arc<Self>, settings: &Settings, credential: Option<&(String, String)>) {
+        let cloud = cloud_settings(settings);
+        let config = match (&cloud, credential) {
+            (Some(_), Some(c)) => Some(Config {
+                settings: settings.clone(),
+                credential: c.clone(),
+            }),
+            _ => None,
+        };
+        *lock(&self.config) = config.clone();
+        let Some(cloud) = cloud.filter(|_| config.is_some()) else {
+            return;
+        };
+        let pinned_here = lock(&self.pinned)
+            .as_ref()
+            .is_some_and(|p| p.cloud == cloud_key(&cloud));
+        if cloud.explicit.is_none() && !pinned_here {
+            let _ = self.start();
+        }
+    }
+
+    /// Start a sync, or answer the one running.
+    pub fn start(self: &Arc<Self>) -> Result<SyncStatus> {
+        let config = lock(&self.config).clone().ok_or_else(|| {
+            anyhow!("save the OpenStack settings with an application credential first")
+        })?;
+        {
+            let mut slot = lock(&self.cancel);
+            if slot.is_some() {
+                drop(slot);
+                return Ok(self.status());
+            }
+            let token = CancellationToken::new();
+            *slot = Some(token.clone());
+            self.progress.reset();
+            *lock(&self.status) = SyncStatus {
+                state: JobState::Running,
+                started_at_epoch_secs: Some(now()),
+                ..SyncStatus::idle()
+            };
+            let this = self.clone();
+            tokio::spawn(async move { this.run(config, token).await });
+        }
+        Ok(self.status())
+    }
+
+    /// Cancel the running sync; a half-uploaded image is deleted.
+    pub fn cancel(&self) -> SyncStatus {
+        if let Some(token) = lock(&self.cancel).as_ref() {
+            token.cancel();
+        }
+        self.status()
+    }
+
+    pub fn status(&self) -> SyncStatus {
+        let mut status = lock(&self.status).clone();
+        if status.state == JobState::Running {
+            status.phase = lock(&self.progress.phase).clone();
+            status.artifact = lock(&self.progress.artifact).clone();
+            status.bytes_done = self.progress.done.load(Ordering::Relaxed);
+            status.bytes_total =
+                Some(self.progress.total.load(Ordering::Relaxed)).filter(|t| *t > 0);
+        }
+        status
+    }
+
+    /// The image this backend synced, for launches where the settings leave
+    /// it to Studio.
+    pub fn pinned(&self) -> Option<Pinned> {
+        lock(&self.pinned).clone()
+    }
+
+    fn finish(&self, state: JobState, outcome: Option<SyncOutcome>, error: Option<String>) {
+        let mut status = lock(&self.status);
+        status.state = state;
+        status.phase = None;
+        status.artifact = lock(&self.progress.artifact).clone();
+        status.bytes_done = self.progress.done.load(Ordering::Relaxed);
+        status.bytes_total = Some(self.progress.total.load(Ordering::Relaxed)).filter(|t| *t > 0);
+        status.outcome = outcome;
+        status.error = error;
+        status.finished_at_epoch_secs = Some(now());
+        drop(status);
+        lock(&self.cancel).take();
+    }
+
+    async fn run(self: Arc<Self>, config: Config, token: CancellationToken) {
+        let Some(cloud) = cloud_settings(&config.settings) else {
+            return self.finish(
+                JobState::Failed,
+                None,
+                Some("not OpenStack settings".into()),
+            );
+        };
+        for attempt in 1..=ATTEMPTS {
+            lock(&self.status).attempt = attempt;
+            let created: Mutex<Option<(Cloud, Uuid)>> = Mutex::new(None);
+            let result = tokio::select! {
+                r = self.once(&cloud, &config.credential, &created) => Some(r),
+                () = token.cancelled() => None,
+            };
+            match result {
+                None => {
+                    let half = lock(&created).take();
+                    if let Some((api, id)) = half {
+                        let _ = api.delete(id).await;
+                    }
+                    return self.finish(JobState::Cancelled, None, None);
+                }
+                Some(Ok(outcome)) => {
+                    *lock(&self.pinned) = Some(Pinned {
+                        image: outcome.image_id,
+                        sha512: outcome.sha512.clone(),
+                        artifact: outcome.artifact.clone(),
+                        cloud: cloud_key(&cloud),
+                    });
+                    return self.finish(JobState::Succeeded, Some(outcome), None);
+                }
+                Some(Err(e)) if is_permanent(&e) || attempt == ATTEMPTS => {
+                    return self.finish(JobState::Failed, None, Some(format!("{e:#}")));
+                }
+                Some(Err(e)) => {
+                    *lock(&self.progress.phase) = Some(format!("retrying after: {e:#}"));
+                    let wait = if cfg!(test) {
+                        Duration::from_millis(10)
+                    } else {
+                        Duration::from_secs(30 * u64::from(attempt))
+                    };
+                    tokio::select! {
+                        () = tokio::time::sleep(wait) => {}
+                        () = token.cancelled() => return self.finish(JobState::Cancelled, None, None),
+                    }
+                }
+            }
+        }
+    }
+
+    async fn once(
+        &self,
+        cloud: &CloudSettings,
+        credential: &(String, String),
+        created: &Mutex<Option<(Cloud, Uuid)>>,
+    ) -> Result<SyncOutcome> {
+        let env = self.env()?;
+        let mut keep: Vec<Uuid> = cloud.explicit.iter().map(|(id, _)| *id).collect();
+        keep.extend(lock(&self.pinned).as_ref().map(|p| p.image));
+        let outcome = publish(&env, cloud, credential, &keep, &self.progress, created).await?;
+        Ok(outcome)
+    }
+
+    async fn release_artifact(&self, env: &Env) -> Result<Artifact> {
+        let reference = Reference::parse(&env.reference)?;
+        if let Some(art) = lock(&self.resolved).clone()
+            && (reference.digest.is_none()
+                || art
+                    .artifact
+                    .ends_with(reference.digest.as_deref().unwrap_or_default()))
+            && art.artifact.starts_with(&reference.repo())
+        {
+            return Ok(art);
+        }
+        let art = Registry::new(&reference, env.registry_auth.as_deref())?
+            .resolve(&reference)
+            .await?;
+        *lock(&self.resolved) = Some(art.clone());
+        Ok(art)
+    }
+
+    /// Readiness check `guest_image`: ok when the image launches boot is this
+    /// release's and active in Glance with the build's SHA-512.
+    pub async fn check(&self) -> CheckResult {
+        let answer = |ok: bool, detail: String, fix: Option<&str>| CheckResult {
+            id: "guest_image",
+            ok,
+            detail,
+            fix: fix.map(str::to_owned),
+        };
+        let Some(config) = lock(&self.config).clone() else {
+            return answer(
+                false,
+                "no OpenStack cloud is connected".into(),
+                Some("Connect the cloud with an application credential."),
+            );
+        };
+        let Some(cloud) = cloud_settings(&config.settings) else {
+            return answer(
+                false,
+                "no OpenStack cloud is connected".into(),
+                Some("Connect the cloud with an application credential."),
+            );
+        };
+        let env = match self.env() {
+            Ok(env) => env,
+            Err(e) => {
+                return answer(
+                    false,
+                    format!("this backend cannot name its guest image: {e:#}"),
+                    Some(
+                        "Set the chart value backend.vmSessions.guestImage to this release's containerDisk.",
+                    ),
+                );
+            }
+        };
+        let art = match self.release_artifact(&env).await {
+            Ok(art) => art,
+            Err(e) => {
+                return answer(
+                    false,
+                    format!(
+                        "this release's guest image {} cannot be read: {e:#}",
+                        env.reference
+                    ),
+                    Some(
+                        "Let the backend reach the image registry, give it a pull credential (appSecrets key vm_guest_registry_auth), or publish the guest image with the delivery workflow's session_vm_images.",
+                    ),
+                );
+            }
+        };
+        let running = lock(&self.cancel).is_some();
+        let pinned = cloud.explicit.clone().or_else(|| {
+            lock(&self.pinned)
+                .as_ref()
+                .filter(|p| p.cloud == cloud_key(&cloud))
+                .map(|p| (p.image, p.sha512.clone()))
+        });
+        let Some((image, sha512)) = pinned else {
+            if running {
+                let s = self.status();
+                return answer(
+                    false,
+                    format!(
+                        "the guest image is being synced ({}, {} of {} MiB)",
+                        s.phase.unwrap_or_default(),
+                        s.bytes_done >> 20,
+                        s.bytes_total.unwrap_or(0) >> 20
+                    ),
+                    Some("Wait for the image sync to finish."),
+                );
+            }
+            let last = lock(&self.status).error.clone();
+            return answer(
+                false,
+                match last {
+                    Some(e) => format!("the last image sync failed: {e}"),
+                    None => "no guest image of this release is in the cloud yet".into(),
+                },
+                Some("Run the image sync (vm_image_sync)."),
+            );
+        };
+        let fix_other = if cloud.explicit.is_some() {
+            "Clear the image setting so Studio manages the guest image, or run the image sync and pin its image."
+        } else {
+            "Run the image sync (vm_image_sync)."
+        };
+        let api = match Cloud::open(&cloud, &config.credential, &env).await {
+            Ok(api) => api,
+            Err(e) => {
+                return answer(
+                    false,
+                    format!("the cloud cannot be reached: {e:#}"),
+                    Some("Check the identity URL and the application credential."),
+                );
+            }
+        };
+        let info = match api.image(image).await {
+            Ok(Some(info)) => info,
+            Ok(None) => {
+                return answer(
+                    false,
+                    format!("image {image} is not in Glance"),
+                    Some(fix_other),
+                );
+            }
+            Err(e) => {
+                return answer(
+                    false,
+                    format!("Glance cannot be read: {e:#}"),
+                    Some("Check the identity URL and the application credential."),
+                );
+            }
+        };
+        if info["status"] != "active" {
+            return answer(
+                false,
+                format!(
+                    "image {image} is {}, not active",
+                    info["status"].as_str().unwrap_or("unknown")
+                ),
+                Some(fix_other),
+            );
+        }
+        if !hash_matches(&info, &sha512) || sha512 != art.sha512 {
+            return answer(
+                false,
+                format!("image {image} does not carry this release's SHA-512"),
+                Some(fix_other),
+            );
+        }
+        if info["cf_studio_artifact"] != art.artifact.as_str() {
+            return answer(
+                false,
+                format!(
+                    "image {image} is of another release ({})",
+                    info["cf_studio_artifact"]
+                        .as_str()
+                        .unwrap_or("not a Studio guest image")
+                ),
+                Some(fix_other),
+            );
+        }
+        answer(
+            true,
+            format!("image {image} of {} is active", art.artifact),
+            None,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- REST + MCP
+
+inventory::submit! {
+    KitFunction {
+        kit: "vm-sessions",
+        order: 87,
+        start: |host: &KitHost| Ok(Arc::new(SyncRoutes {
+            hub: host.hub.clone(),
+            refused: host.refused,
+        })),
+    }
+}
+
+inventory::submit! {
+    ToolSet {
+        gear: GEAR,
+        order: 153,
+        tools: || vec![
+            Tool {
+                name: "vm_image_sync",
+                description: "Publish this Studio release's VM guest image into the cloud's Glance (reuses one already there; prunes old releases). Runs in the background: follow with vm_image_sync_status.",
+                input_schema: || object(json!({}), &[]),
+                effect: Effect::Write,
+                experimental: true,
+                run: Run::Custom(|api, _| Box::pin(async move { api.post(SYNC_PATH, &[], &json!({})).await })),
+            },
+            Tool {
+                name: "vm_image_sync_status",
+                description: "Read the VM guest image sync: state, progress, the pinned image. check=true adds the guest_image readiness check.",
+                input_schema: || object(json!({"check": {"type": "boolean"}}), &[]),
+                effect: Effect::Read,
+                experimental: true,
+                run: Run::Custom(|api, args| Box::pin(async move {
+                    let check = args.get("check").and_then(Value::as_bool).unwrap_or(false);
+                    api.get(SYNC_PATH, &[("check".into(), check.to_string())]).await
+                })),
+            },
+            Tool {
+                name: "vm_image_sync_cancel",
+                description: "Cancel the running VM guest image sync; a half-uploaded image is deleted.",
+                input_schema: || object(json!({}), &[]),
+                effect: Effect::Write,
+                experimental: true,
+                run: Run::Custom(|api, _| Box::pin(async move { api.delete(SYNC_PATH, &[]).await })),
+            },
+        ],
+    }
+}
+
+#[derive(Clone)]
+struct SyncRoutes {
+    hub: Arc<ClientHub>,
+    refused: fn(Refusal) -> CanonicalError,
+}
+
+impl SyncRoutes {
+    async fn authorize(&self, ctx: &SecurityContext) -> Result<(), CanonicalError> {
+        let denied = || (self.refused)(Refusal::Forbidden("PLATFORM_ADMIN_REQUIRED"));
+        let authority = self
+            .hub
+            .get_scoped::<dyn OrgAuthority>(&ClientScope::gts_id(IDENTITY_INSTANCE_ID))
+            .map_err(|_| denied())?;
+        if !authority.may_administer_platform(ctx).await {
+            return Err(denied());
+        }
+        Ok(())
+    }
+}
+
+#[toolkit_macros::api_dto(response)]
+struct VmImageSyncView {
+    /// The job: state, phase, bytes, the outcome or the error.
+    sync: Value,
+    /// The image launches boot where the settings leave it to Studio.
+    pinned: Option<Value>,
+    /// The `guest_image` readiness check, when asked for.
+    check: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct CheckQuery {
+    check: Option<bool>,
+}
+
+fn sync_view(sync: &ImageSync, check: Option<CheckResult>) -> VmImageSyncView {
+    VmImageSyncView {
+        sync: json!(sync.status()),
+        pinned: sync
+            .pinned()
+            .map(|p| json!({"image_id": p.image, "sha512": p.sha512, "artifact": p.artifact})),
+        check: check.map(|c| json!(c)),
+    }
+}
+
+async fn get_sync(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(routes): Extension<SyncRoutes>,
+    Query(query): Query<CheckQuery>,
+) -> ApiResult<JsonBody<VmImageSyncView>> {
+    routes.authorize(&ctx).await?;
+    let sync = installation();
+    let check = if query.check.unwrap_or(false) {
+        Some(sync.check().await)
+    } else {
+        None
+    };
+    Ok(Json(sync_view(sync, check)))
+}
+
+async fn start_sync(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(routes): Extension<SyncRoutes>,
+) -> ApiResult<JsonBody<VmImageSyncView>> {
+    routes.authorize(&ctx).await?;
+    let sync = installation();
+    sync.start().map_err(|e| {
+        (routes.refused)(Refusal::Precondition(
+            "vm_settings",
+            e.to_string(),
+            "VM_SETTINGS_MISSING",
+        ))
+    })?;
+    Ok(Json(sync_view(sync, None)))
+}
+
+async fn cancel_sync(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(routes): Extension<SyncRoutes>,
+) -> ApiResult<JsonBody<VmImageSyncView>> {
+    routes.authorize(&ctx).await?;
+    let sync = installation();
+    sync.cancel();
+    Ok(Json(sync_view(sync, None)))
+}
+
+struct License;
+impl AsRef<str> for License {
+    fn as_ref(&self) -> &'static str {
+        CORE_GLOBAL_BASE_LICENSE_FEATURE
+    }
+}
+impl LicenseFeature for License {}
+
+impl KitRoutes for SyncRoutes {
+    fn register_rest(&self, router: Router, openapi: &dyn OpenApiRegistry) -> Router {
+        let router = OperationBuilder::get(SYNC_PATH)
+            .operation_id("studio_kits.get_session_image_sync")
+            .summary("Read the VM guest image sync")
+            .description(
+                "Platform administrators only. check=true adds the guest_image readiness check.",
+            )
+            .tag("StudioKits")
+            .authenticated()
+            .require_license_features::<License>([])
+            .query_param_typed(
+                "check",
+                false,
+                "Run the guest_image readiness check",
+                "boolean",
+            )
+            .handler(get_sync)
+            .json_response_with_schema::<VmImageSyncView>(openapi, StatusCode::OK, "Sync")
+            .error_401(openapi)
+            .error_403(openapi)
+            .error_500(openapi)
+            .register(router, openapi);
+        let router = OperationBuilder::post(SYNC_PATH)
+            .operation_id("studio_kits.start_session_image_sync")
+            .summary("Publish this release's VM guest image into Glance")
+            .description("Platform administrators only. Starts the background sync, or answers the one running.")
+            .tag("StudioKits")
+            .authenticated()
+            .require_license_features::<License>([])
+            .handler(start_sync)
+            .json_response_with_schema::<VmImageSyncView>(openapi, StatusCode::OK, "Sync")
+            .error_400(openapi)
+            .error_401(openapi)
+            .error_403(openapi)
+            .error_500(openapi)
+            .register(router, openapi);
+        OperationBuilder::delete(SYNC_PATH)
+            .operation_id("studio_kits.cancel_session_image_sync")
+            .summary("Cancel the VM guest image sync")
+            .description("Platform administrators only. A half-uploaded image is deleted.")
+            .tag("StudioKits")
+            .authenticated()
+            .require_license_features::<License>([])
+            .handler(cancel_sync)
+            .json_response_with_schema::<VmImageSyncView>(openapi, StatusCode::OK, "Sync")
+            .error_401(openapi)
+            .error_403(openapi)
+            .error_500(openapi)
+            .register(router, openapi)
+            .layer(Extension(self.clone()))
+    }
+}
+
+#[cfg(test)]
+#[path = "image_sync_tests.rs"]
+mod tests;

@@ -216,6 +216,9 @@ impl DriverFactory for Factory {
         };
         let settings: Settings = serde_json::from_value(raw)?;
         settings.validate()?;
+        // The guest image of this release, synced into the cloud where the
+        // settings leave it to Studio (crate::image_sync).
+        crate::image_sync::installation().configure(&settings, credential.as_ref());
         let (name, cloud): (_, Box<dyn Cloud>) = match &settings.provider {
             Provider::KubeVirt { .. } => (
                 "kubevirt",

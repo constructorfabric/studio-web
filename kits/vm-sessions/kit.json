@@ -12,10 +12,13 @@
   ],
   "permissions": {
     "reads": [
-      "GET /studio-kits/v1/session-settings"
+      "GET /studio-kits/v1/session-settings",
+      "GET /studio-kits/v1/session-image-sync"
     ],
     "writes": [
-      "PUT /studio-kits/v1/session-settings"
+      "PUT /studio-kits/v1/session-settings",
+      "POST /studio-kits/v1/session-image-sync",
+      "DELETE /studio-kits/v1/session-image-sync"
     ]
   },
   "gears": [
@@ -35,10 +38,15 @@
         "ide_session_settings_set",
         "ide_session_runtime_set",
         "ide_session_pools",
-        "ide_session_pool_set"
+        "ide_session_pool_set",
+        "vm_image_sync",
+        "vm_image_sync_status",
+        "vm_image_sync_cancel"
       ],
       "routes": [
-        "PUT /studio-kits/v1/session-settings"
+        "PUT /studio-kits/v1/session-settings",
+        "POST /studio-kits/v1/session-image-sync",
+        "DELETE /studio-kits/v1/session-image-sync"
       ]
     }
   ],

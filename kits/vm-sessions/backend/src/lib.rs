@@ -4,6 +4,7 @@ mod driver;
 pub mod egress;
 #[cfg(test)]
 mod fake;
+pub mod image_sync;
 mod kubevirt;
 mod openstack;
 pub mod settings;

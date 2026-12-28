@@ -524,31 +524,54 @@ KubeVirt.
 - **`kubevirt`:** nothing more. The configuration names the `containerDisk`
   by digest (`kubevirt_image`), and nodes pull it with the session image's
   pull secret. A new release is a new digest in the values.
-- **`openstack`:** the installation's operator, with
-  `scripts/openstack/publish-session-image.sh` (no dev or test deploy does
-  this; the checklist is
-  [`../glasshouse/vm-sessions-openstack.md`](../glasshouse/vm-sessions-openstack.md)):
-  1. pulls the same `containerDisk` **by digest** and takes the disk out of
-     it;
-  2. uploads it into the installation's Glance as a private image
-     (`disk_format qcow2`, `container_format bare`), with the properties
-     `cf_studio_artifact` (repository and digest), `cf_studio_session_image`
-     (repository and digest), `cf_studio_revision`, and the guest hints the
-     cloud wants (`hw_qemu_guest_agent`, the disk and network bus);
-  3. compares Glance's own SHA-512 (`os_hash_value`) with the annotation,
-     deleting a new image that fails; a rerun reuses the active image of
-     the same `cf_studio_artifact` once its hash checks out;
-  4. prints the new Glance id and the SHA-512, which go into the kit's
-     settings (`image`, `sha512`). The id is the pin: Glance refuses to
-     replace an active image's data;
-  5. with `--prune`, lists images older than the previous two releases that
-     no server boots from; `--prune --apply` deletes them. A release is one
-     `cf_studio_artifact`, and only images whose artifact is in the same
-     repository are candidates; a failed Nova lookup stops pruning.
-     `--prune-only` prunes with no upload.
+- **`openstack`:** the backend itself publishes the guest image of **its own
+  release** (`kits/vm-sessions/backend/src/image_sync.rs`, #1341 part C), so
+  nobody runs a script or a workflow for it:
+  1. it names the release's `containerDisk`: the chart value
+     `backend.vmSessions.guestImage` (`STUDIO_VM_GUEST_IMAGE`) or, unset,
+     the session image's registry, path and tag with the edition's name
+     (`cf-studio-session-vm[-<edition>]`), which the delivery workflow tags
+     like the session image it carries;
+  2. reads it over the registry's HTTP API, anonymously or with the pull
+     credential (appSecrets key `vm_guest_registry_auth`,
+     `<user>:<token>`), with no Docker daemon, checking the manifest's and
+     config's digests; the config's labels give the disk's SHA-512, the
+     session image and the revision;
+  3. reuses an active private image of the same `cf_studio_artifact`
+     (repository and digest) whose Glance SHA-512 checks out; otherwise it
+     creates one (`disk_format qcow2`, `container_format bare`, the
+     properties `cf_studio_artifact`, `cf_studio_session_image`,
+     `cf_studio_revision` and the guest hints `hw_qemu_guest_agent`,
+     `hw_disk_bus`, `hw_vif_model`, `os_type`) and streams the disk out of
+     the gzip'd layer into `PUT /v2/images/{id}/file`, chunked, never
+     holding it in memory. A disk whose SHA-512 is not the build's aborts
+     the upload before its last chunk; a new image that fails anywhere is
+     deleted;
+  4. compares Glance's own SHA-512 (`os_hash_value`) with the build's and
+     pins the image for launches. The id is the pin: Glance refuses to
+     replace an active image's data. An administrator's own `image` and
+     `sha512` in the settings win and are never synced over;
+  5. prunes this repository's images of releases older than the previous
+     two that no server boots from and no setting names. A release is one
+     `cf_studio_artifact`; a failed Nova lookup stops pruning, and the
+     publish stands.
 
-  The script authenticates only with an application credential from the
-  environment and prints no secret. Nothing of the cloud is committed.
+  It runs as a background job, one at a time, with progress, three
+  attempts (a hash mismatch is not retried) and cancellation, which
+  deletes a half-uploaded image. It starts when the driver is configured
+  with cloud settings that leave the image to Studio, and on demand: REST
+  `GET|POST|DELETE /studio-kits/v1/session-image-sync` and the MCP tools
+  `vm_image_sync`, `vm_image_sync_status` and `vm_image_sync_cancel`. The
+  readiness check `guest_image` is ok when the image launches boot is this
+  release's, active, with the build's SHA-512.
+
+  Fallbacks, for a backend that cannot reach the registry or the cloud's
+  image API: `scripts/openstack/publish-session-image.sh` (the reference
+  behaviour, with `--prune [--apply]` and `--prune-only`) and the
+  `vm-image-glance` workflow. Both print the id and the SHA-512 to set as
+  the kit's `image` and `sha512`. Each authenticates only with an
+  application credential and prints no secret; nothing of the cloud is
+  committed.
 
 ### 9.4 The GPU variant (phase 3)
 
