@@ -12,9 +12,12 @@
 //!   membership (`identity_platform_admin_grant`, `m0010`).
 //!
 //! Revoking is for granted administrators only: an installation administrator
-//! would be seeded again at the next start, so the refusal says to change the
-//! configuration instead. The last administrator is never revoked, which also
-//! keeps the one person left from revoking themselves.
+//! would be seeded again at the next start, so the refusal says to take them
+//! out of the configuration, restart, and revoke them here (a start only adds
+//! memberships, so the one they had stays until it is revoked). The last
+//! administrator is never revoked, which also keeps the one person left from
+//! revoking themselves; two revokes racing on different replicas are caught by
+//! a second look after the change, which puts the membership back.
 //!
 //! The rules live in [`PlatformAdmins`]; the root's memberships are reached
 //! through [`RootMembers`] (the identity service) and the grants through
@@ -54,7 +57,7 @@ inventory::submit! {
         action: PLATFORM_ADMIN_GRANTED,
         gate: crate::audit::Gate::Gated,
         routes: &["POST /studio-user/v1/platform/administrators"],
-        detail: &["via"],
+        detail: &["via", "unchanged"],
         summary: "A platform administrator made a person a platform administrator.",
     }
 }
@@ -140,6 +143,8 @@ pub enum Target {
     /// An address the identity provider verified for somebody who has signed
     /// in at least once.
     Email(String),
+    /// None of them, or more than one: refused, and the refusal audited.
+    Unclear,
 }
 
 impl Target {
@@ -149,6 +154,7 @@ impl Target {
             Self::Person(_) => "person",
             Self::Subject(_) => "subject",
             Self::Email(_) => "email",
+            Self::Unclear => "unclear",
         }
     }
 }
@@ -192,7 +198,8 @@ impl Refusal {
                 .to_owned(),
             Self::Installation => "this administrator is named in the installation's \
                  configuration (STUDIO_PLATFORM_ADMINS, the chart's backend.platformAdmins) and is \
-                 made an administrator again at every start; remove them there instead"
+                 made an administrator again at every start; remove them there, restart the \
+                 backend, then revoke them here while another administrator remains"
                 .to_owned(),
             Self::AuditUnavailable(unavailable) => unavailable.detail(),
             Self::Internal(e) => format!("{e:#}"),
@@ -206,11 +213,16 @@ impl Refusal {
 pub(crate) trait RootMembers: Send + Sync {
     /// Every active member of the platform root.
     async fn members(&self) -> Result<Vec<RootMember>>;
-    /// Whether a person by this id exists.
-    async fn person_exists(&self, person_id: &str) -> Result<bool>;
-    /// The person behind a sign-in subject of Studio's realm, provisioning one
-    /// the realm knows; `None` when the realm has no such user.
+    /// The canonical id of the person by this id, following a merge; `None`
+    /// when there is nobody by it.
+    async fn canonical_person(&self, person_id: &str) -> Result<Option<String>>;
+    /// The person behind a sign-in subject of Studio's realm, when Studio
+    /// knows them. Writes nothing.
     async fn person_of_subject(&self, subject: &str) -> Result<Option<String>>;
+    /// Whether Studio's realm has a user by this subject. Writes nothing.
+    async fn realm_has(&self, subject: &str) -> Result<bool>;
+    /// The person for a user of the realm who never opened Studio, provisioned.
+    async fn provision(&self, subject: &str) -> Result<String>;
     /// The people with a sign-in whose identity provider verified `email`.
     async fn people_with_verified_email(&self, email: &str) -> Result<Vec<String>>;
     /// Write their membership of the root.
@@ -228,6 +240,14 @@ pub(crate) trait AdminGrantStore: Send + Sync {
     async fn remove(&self, person_id: &str) -> Result<()>;
 }
 
+/// Who a target names, before anything is written.
+enum Named {
+    Person(String),
+    /// A user of the realm who never opened Studio: provisioned once the
+    /// grant's attempt is kept.
+    NewSubject(String),
+}
+
 /// The rules, over the root's memberships, the grants and the audit.
 pub struct PlatformAdmins {
     members: Arc<dyn RootMembers>,
@@ -235,6 +255,9 @@ pub struct PlatformAdmins {
     audit: Option<Audit>,
     /// The subjects the installation's configuration names.
     installation: BTreeSet<String>,
+    /// One revoke at a time on this replica; across replicas, the second
+    /// look after the change.
+    revoking: tokio::sync::Mutex<()>,
 }
 
 impl PlatformAdmins {
@@ -252,6 +275,7 @@ impl PlatformAdmins {
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty())
                 .collect(),
+            revoking: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -286,34 +310,52 @@ impl PlatformAdmins {
                 .refuse(ctx, PLATFORM_ADMIN_GRANTED, "-", detail, Refusal::Forbidden)
                 .await);
         }
-        let person = match self.resolve(target).await {
-            Ok(person) => person,
+        // Read only: nothing is written before the attempt is kept.
+        let named = match self.resolve(target).await {
+            Ok(named) => named,
             Err(refusal) => {
                 return Err(self
                     .refuse(ctx, PLATFORM_ADMIN_GRANTED, "-", detail, refusal)
                     .await);
             }
         };
-        if let Some(already) = self.find(&person).await? {
+        if let Named::Person(person) = &named
+            && let Some(already) = self.find(person).await?
+        {
+            // Nothing to write, the original grant kept; still audited.
+            let unchanged = serde_json::json!({ "via": via, "unchanged": true });
+            let attempt = self
+                .attempt(ctx, PLATFORM_ADMIN_GRANTED, person, unchanged.clone())
+                .await?;
+            close(attempt, true, unchanged).await;
             return Ok(already);
         }
-        let attempt = self
-            .attempt(ctx, PLATFORM_ADMIN_GRANTED, &person, detail.clone())
-            .await?;
-        let grant = AdminGrant {
-            person_id: person.clone(),
-            granted_by: caller.person.to_string(),
-            granted_at_epoch_ms: now_ms(),
+        let on = match &named {
+            Named::Person(person) => person.clone(),
+            Named::NewSubject(subject) => subject.clone(),
         };
-        let made: Result<()> = async {
+        let attempt = self
+            .attempt(ctx, PLATFORM_ADMIN_GRANTED, &on, detail.clone())
+            .await?;
+        let made: Result<String> = async {
+            let person = match named {
+                Named::Person(person) => person,
+                Named::NewSubject(subject) => self.members.provision(&subject).await?,
+            };
+            let grant = AdminGrant {
+                person_id: person.clone(),
+                granted_by: caller.person.to_string(),
+                granted_at_epoch_ms: now_ms(),
+            };
             // The grant first: a membership without it would read as granted
             // by nobody; a grant without the membership makes nobody anything.
             self.grants.put(&grant).await?;
-            self.members.add(&person).await
+            self.members.add(&person).await?;
+            Ok(person)
         }
         .await;
-        close(attempt, &made, detail).await;
-        made?;
+        close(attempt, made.is_ok(), detail).await;
+        let person = made?;
         self.find(&person).await?.ok_or_else(|| {
             Refusal::Internal(anyhow!(
                 "{person} was made a platform administrator and is not listed as one"
@@ -342,6 +384,7 @@ impl PlatformAdmins {
                 )
                 .await);
         }
+        let _one = self.revoking.lock().await;
         let admins = self.current().await?;
         let refusal = match admins.iter().find(|a| a.person_id == person) {
             None => Some(Refusal::NotFound(format!(
@@ -360,13 +403,42 @@ impl PlatformAdmins {
         let attempt = self
             .attempt(ctx, PLATFORM_ADMIN_REVOKED, person, detail.clone())
             .await?;
-        let made: Result<()> = async {
-            self.members.remove(person).await?;
-            self.grants.remove(person).await
+        let removed = self.members.remove(person).await;
+        if removed.is_err() {
+            close(attempt, false, detail).await;
+            return Ok(removed?);
         }
-        .await;
-        close(attempt, &made, detail).await;
-        Ok(made?)
+        // A revoke on another replica may have passed the same check: look
+        // again, and put the membership back if nobody is left.
+        if self
+            .members
+            .members()
+            .await
+            .is_ok_and(|left| left.is_empty())
+        {
+            if let Err(e) = self.members.add(person).await {
+                tracing::error!(
+                    person,
+                    "platform-admins: the last administrator's membership could not be put back ({e:#})"
+                );
+            }
+            let refusal = Refusal::LastAdministrator;
+            if let Some(attempt) = attempt {
+                attempt.refused(refusal.message()).await;
+            }
+            return Err(refusal);
+        }
+        // The membership is what made them one, and it is gone: the revoke is
+        // done. A grant row left behind names nobody (the list reads grants
+        // of members only) and is replaced by the next grant.
+        if let Err(e) = self.grants.remove(person).await {
+            tracing::warn!(
+                person,
+                "platform-admins: revoked, and its grant record could not be removed ({e:#})"
+            );
+        }
+        close(attempt, true, detail).await;
+        Ok(())
     }
 
     /// The administrators now, the installation's first, then by name.
@@ -429,33 +501,38 @@ impl PlatformAdmins {
             .find(|a| a.person_id == person))
     }
 
-    /// The person `target` names.
-    async fn resolve(&self, target: &Target) -> Result<String, Refusal> {
+    /// The person `target` names, read without writing anything.
+    async fn resolve(&self, target: &Target) -> Result<Named, Refusal> {
         match target {
+            Target::Unclear => Err(Refusal::Invalid(
+                "name the person by exactly one of person_id, subject or email".to_owned(),
+            )),
             Target::Person(raw) => {
                 let id = uuid::Uuid::parse_str(raw.trim()).map_err(|_| {
                     Refusal::Invalid(format!("`{}` is not a person id", raw.trim()))
                 })?;
-                if self.members.person_exists(&id.to_string()).await? {
-                    Ok(id.to_string())
-                } else {
-                    Err(Refusal::NotFound(format!("there is no person {id}")))
-                }
+                // A merged person's id names the person it was merged into.
+                self.members
+                    .canonical_person(&id.to_string())
+                    .await?
+                    .map(Named::Person)
+                    .ok_or_else(|| Refusal::NotFound(format!("there is no person {id}")))
             }
             Target::Subject(raw) => {
                 let subject = raw.trim();
                 if subject.is_empty() {
                     return Err(Refusal::Invalid("the subject is empty".to_owned()));
                 }
-                self.members
-                    .person_of_subject(subject)
-                    .await?
-                    .ok_or_else(|| {
-                        Refusal::NotFound(format!(
-                            "Studio's identity provider has no user {subject}; pick them from \
-                             All identities"
-                        ))
-                    })
+                if let Some(person) = self.members.person_of_subject(subject).await? {
+                    return Ok(Named::Person(person));
+                }
+                if self.members.realm_has(subject).await? {
+                    return Ok(Named::NewSubject(subject.to_owned()));
+                }
+                Err(Refusal::NotFound(format!(
+                    "Studio's identity provider has no user {subject}; pick them from \
+                     All identities"
+                )))
             }
             Target::Email(raw) => {
                 let email = raw.trim().to_lowercase();
@@ -469,7 +546,7 @@ impl PlatformAdmins {
                          provider; ask them to sign in once, or pick them from All identities"
                             .to_owned(),
                     )),
-                    1 => Ok(people.remove(0)),
+                    1 => Ok(Named::Person(people.remove(0))),
                     _ => Err(Refusal::Invalid(
                         "more than one person has that verified address; pick the person from \
                          All identities"
@@ -521,11 +598,12 @@ impl PlatformAdmins {
     }
 }
 
-async fn close(attempt: Option<Attempt>, made: &Result<()>, detail: serde_json::Value) {
+async fn close(attempt: Option<Attempt>, made: bool, detail: serde_json::Value) {
     let Some(attempt) = attempt else { return };
-    match made {
-        Ok(()) => attempt.done(detail).await,
-        Err(_) => attempt.failed("the change failed").await,
+    if made {
+        attempt.done(detail).await;
+    } else {
+        attempt.failed("the change failed").await;
     }
 }
 
@@ -569,34 +647,38 @@ impl RootMembers for IdentityService {
         Ok(out)
     }
 
-    async fn person_exists(&self, person_id: &str) -> Result<bool> {
-        Ok(self.get_profile(person_id).await?.is_some())
+    async fn canonical_person(&self, person_id: &str) -> Result<Option<String>> {
+        Ok(self.get_profile(person_id).await?.map(|p| p.id))
     }
 
     async fn person_of_subject(&self, subject: &str) -> Result<Option<String>> {
-        if let Some(person) = self.resolve_subject(PROVIDER_KEYCLOAK, subject).await? {
-            return Ok(Some(person));
-        }
+        self.resolve_subject(PROVIDER_KEYCLOAK, subject).await
+    }
+
+    async fn realm_has(&self, subject: &str) -> Result<bool> {
+        Ok(self.realm_person_of(subject).await?.is_some())
+    }
+
+    async fn provision(&self, subject: &str) -> Result<String> {
         // Never opened Studio: a person is minted only for a user the realm
         // vouches for, never for a string somebody typed.
-        let Some(realm) = self.realm_person_of(subject).await? else {
-            return Ok(None);
-        };
+        let realm = self
+            .realm_person_of(subject)
+            .await?
+            .ok_or_else(|| anyhow!("Studio's identity provider has no user {subject}"))?;
         let name = realm
             .display_name
             .clone()
             .or_else(|| Some(realm.username.clone()).filter(|u| !u.trim().is_empty()));
         let email = realm.email.clone().filter(|_| realm.email_verified);
-        Ok(Some(
-            self.resolve_or_provision(
-                PROVIDER_KEYCLOAK,
-                subject,
-                name.as_deref(),
-                email.as_deref(),
-                true,
-            )
-            .await?,
-        ))
+        self.resolve_or_provision(
+            PROVIDER_KEYCLOAK,
+            subject,
+            name.as_deref(),
+            email.as_deref(),
+            true,
+        )
+        .await
     }
 
     async fn people_with_verified_email(&self, email: &str) -> Result<Vec<String>> {
@@ -695,6 +777,11 @@ pub(crate) struct MemoryAdmins {
     pub members: Mutex<Vec<RootMember>>,
     pub people: Mutex<Vec<KnownPerson>>,
     pub grants: Mutex<Vec<AdminGrant>>,
+    /// `(merged person, the person it was merged into)`.
+    pub merged: Mutex<Vec<(String, String)>>,
+    /// Users of the realm who never opened Studio: `(subject, the person
+    /// provisioning makes)`.
+    pub realm: Mutex<Vec<(String, String)>>,
 }
 
 #[cfg(test)]
@@ -703,13 +790,23 @@ impl RootMembers for MemoryAdmins {
     async fn members(&self) -> Result<Vec<RootMember>> {
         Ok(self.members.lock().unwrap().clone())
     }
-    async fn person_exists(&self, person_id: &str) -> Result<bool> {
+    async fn canonical_person(&self, person_id: &str) -> Result<Option<String>> {
+        if let Some((_, into)) = self
+            .merged
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(from, _)| from == person_id)
+        {
+            return Ok(Some(into.clone()));
+        }
         Ok(self
             .people
             .lock()
             .unwrap()
             .iter()
-            .any(|(p, _, _)| p == person_id))
+            .find(|(p, _, _)| p == person_id)
+            .map(|(p, _, _)| p.clone()))
     }
     async fn person_of_subject(&self, subject: &str) -> Result<Option<String>> {
         Ok(self
@@ -719,6 +816,24 @@ impl RootMembers for MemoryAdmins {
             .iter()
             .find(|(_, s, _)| s.iter().any(|x| x == subject))
             .map(|(p, _, _)| p.clone()))
+    }
+    async fn realm_has(&self, subject: &str) -> Result<bool> {
+        Ok(self.realm.lock().unwrap().iter().any(|(s, _)| s == subject))
+    }
+    async fn provision(&self, subject: &str) -> Result<String> {
+        let person = self
+            .realm
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(s, _)| s == subject)
+            .map(|(_, p)| p.clone())
+            .ok_or_else(|| anyhow!("no realm user {subject}"))?;
+        self.people
+            .lock()
+            .unwrap()
+            .push((person.clone(), vec![subject.to_owned()], vec![]));
+        Ok(person)
     }
     async fn people_with_verified_email(&self, email: &str) -> Result<Vec<String>> {
         Ok(self

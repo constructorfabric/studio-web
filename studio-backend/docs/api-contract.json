@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 256,
+  "open_violations": 255,
   "operations": [
     {
       "method": "DELETE",
@@ -10343,7 +10343,7 @@
     {
       "method": "POST",
       "path": "/studio-user/v1/platform/administrators",
-      "operation_id": "studio_user.grant_platform_administrator",
+      "operation_id": "studio_user.create_platform_administrator",
       "tag": "StudioUser",
       "summary": "Make a person a platform administrator",
       "authenticated": true,

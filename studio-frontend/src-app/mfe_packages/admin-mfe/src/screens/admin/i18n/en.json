@@ -920,7 +920,7 @@
   "git_space_col_state": "Git space",
   "padm_title": "Platform administrators",
   "padm_about": "Platform administrators run this installation: every organization, connection and kit. Make somebody one here, or take it back, without changing the installation's configuration. Every change is audited.",
-  "padm_about_installation": "Administrators named in the installation's configuration (STUDIO_PLATFORM_ADMINS) are made administrators again at every start, so they cannot be revoked here; remove them from the configuration instead. The last administrator cannot be revoked.",
+  "padm_about_installation": "Administrators named in the installation's configuration (STUDIO_PLATFORM_ADMINS) are made administrators again at every start, so they cannot be revoked here as they are: remove them from the configuration, restart the backend, then revoke them here while another administrator remains. The last administrator cannot be revoked.",
   "padm_count": "{count} in total",
   "padm_source_installation": "Installation",
   "padm_source_granted": "Granted",

@@ -166,8 +166,8 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "platform_admin_revoke",
             description: "Stop a person being a platform administrator. Refused for one the \
-                installation's configuration names (`PLATFORM_ADMIN_FROM_INSTALLATION`: change \
-                the configuration instead) and for the last one (`LAST_PLATFORM_ADMIN`), you \
+                installation's configuration names (`PLATFORM_ADMIN_FROM_INSTALLATION`: take \
+                them out of the configuration, restart, then revoke) and for the last one (`LAST_PLATFORM_ADMIN`), you \
                 included. For a platform administrator. Audited. Ask your person first.",
             input_schema: || object(json!({ "person_id": { "type": "string" } }), &["person_id"]),
             effect: Effect::Destructive,

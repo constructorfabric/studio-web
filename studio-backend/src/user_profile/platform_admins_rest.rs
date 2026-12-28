@@ -128,19 +128,19 @@ pub struct GrantPlatformAdministratorRequest {
 }
 
 impl GrantPlatformAdministratorRequest {
-    fn target(self) -> ApiResult<Target> {
+    /// None or more than one is [`Target::Unclear`]: the rules refuse it, so
+    /// the refusal is audited like any other.
+    fn target(self) -> Target {
         let given = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
         match (
             given(self.person_id),
             given(self.subject),
             given(self.email),
         ) {
-            (Some(p), None, None) => Ok(Target::Person(p)),
-            (None, Some(s), None) => Ok(Target::Subject(s)),
-            (None, None, Some(e)) => Ok(Target::Email(e)),
-            _ => Err(UserProfileError::invalid_argument()
-                .with_constraint("name the person by exactly one of person_id, subject or email")
-                .create()),
+            (Some(p), None, None) => Target::Person(p),
+            (None, Some(s), None) => Target::Subject(s),
+            (None, None, Some(e)) => Target::Email(e),
+            _ => Target::Unclear,
         }
     }
 }
@@ -197,7 +197,7 @@ async fn grant_platform_administrator(
 ) -> ApiResult<JsonBody<PlatformAdministratorDto>> {
     let (identity, admins) = services(identity, admins)?;
     let me = caller(&ctx, &identity).await?;
-    let target = body.target()?;
+    let target = body.target();
     let made = admins
         .grant(&ctx, &me, &target)
         .await
@@ -262,7 +262,7 @@ pub fn register_routes(
 
     let router = layers(
         OperationBuilder::post("/studio-user/v1/platform/administrators")
-            .operation_id("studio_user.grant_platform_administrator")
+            .operation_id("studio_user.create_platform_administrator")
             .summary("Make a person a platform administrator")
             .description(
                 "Names the person by exactly one of `person_id`, `subject` (a user of Studio's \
@@ -299,8 +299,8 @@ pub fn register_routes(
             .description(
                 "Ends their membership of the platform root. Refused with \
                  `PLATFORM_ADMIN_FROM_INSTALLATION` for an administrator the installation's \
-                 configuration names (the next start would make them one again: change the \
-                 configuration instead), and with `LAST_PLATFORM_ADMIN` for the last one, \
+                 configuration names (the next start would make them one again: take them \
+                 out of the configuration, restart the backend, then revoke them), and with `LAST_PLATFORM_ADMIN` for the last one, \
                  the caller included. For a platform administrator. Audited, refusals \
                  included. 503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and \
                  it could not keep the change (ADR-0092): nothing changed.",

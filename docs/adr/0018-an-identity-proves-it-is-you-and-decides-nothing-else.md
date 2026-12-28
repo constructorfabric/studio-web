@@ -424,7 +424,9 @@ and a restart, which an installation run by its own people cannot always make.
    membership (`identity_platform_admin_grant`).
 2. **The configuration's administrators stay the configuration's.** They are
    listed as `installation` and are not revoked inside Studio, since the next
-   start would seed them again; the refusal says to change the configuration.
+   start would seed them again; the refusal says to take them out of the
+   configuration, restart, and then revoke them here (a start only adds
+   memberships, so the one they had stays until it is revoked).
    The seed writes only the configured list, so a grant or a revoke made inside
    Studio is never undone by a restart.
 3. **The last platform administrator is never revoked**, by themselves or
