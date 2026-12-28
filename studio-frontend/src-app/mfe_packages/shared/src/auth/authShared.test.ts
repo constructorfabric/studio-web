@@ -23,7 +23,7 @@ import { apiRegistry, createStore, frontxApiTransport, RestProtocol } from '@gea
 import type { AuthProvider, RestPlugin, RestPluginHooks, RestRequestContext } from '@gears-frontx/react';
 import type { AuthSession } from '@gears-frontx/auth';
 import { authShared } from './authShared';
-import { STUDIO_CHANNEL_HEADER } from './authTransportCore';
+import { STUDIO_CHANNEL_HEADER, STUDIO_CLIENT_HEADER } from './authTransportCore';
 import {
   clearSharedAuthSession,
   publishSharedAuthSession,
@@ -127,7 +127,9 @@ describe('authShared plugin', () => {
     )) as RestRequestContext;
 
     expect(own.headers[STUDIO_CHANNEL_HEADER]).toBe('ui');
+    expect(own.headers[STUDIO_CLIENT_HEADER]).toBe('portal');
     expect(elsewhere.headers[STUDIO_CHANNEL_HEADER]).toBeUndefined();
+    expect(elsewhere.headers[STUDIO_CLIENT_HEADER]).toBeUndefined();
   });
 
   // -------------------------------------------------------------------------

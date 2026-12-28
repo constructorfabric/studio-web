@@ -32,6 +32,25 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- .Values.backend.kitGears.namespace | default (printf "%s-kits" .Release.Namespace) -}}
 {{- end -}}
 
+{{/* Whether sessions call Studio through the session API listener (#1330): where the
+     session NetworkPolicy is closed, the listener's port is the only backend port a session
+     reaches, and the backend lets a call on only on the session allow-list. "true" or "". */}}
+{{- define "studio-web.sessionApiOn" -}}
+{{- $np := .Values.backend.sessions.networkPolicy -}}
+{{- if and .Values.backend.sessions.enabled $np.enabled (eq ($np.mode | default "open") "closed") -}}true{{- end -}}
+{{- end -}}
+
+{{/* Studio's API as a session container reaches it: the session API listener's Service
+     port where sessionApiOn, else the backend Service's port 80 (which maps to targetPort
+     http). */}}
+{{- define "studio-web.sessionGatewayUrl" -}}
+{{- if include "studio-web.sessionApiOn" . -}}
+http://{{ include "studio-web.fullname" . }}-backend:{{ .Values.backend.sessions.apiPort | default 8091 }}/cf
+{{- else -}}
+http://{{ include "studio-web.fullname" . }}-backend/cf
+{{- end -}}
+{{- end -}}
+
 {{/* The audience of the platform plane's ServiceAccount tokens (backend.kitGears.audience). */}}
 {{- define "studio-web.kitGearsAudience" -}}
 {{- .Values.backend.kitGears.audience | default (printf "%s-platform-plane" .Release.Namespace) -}}
@@ -115,3 +134,15 @@ spec:
       {{- end }}
     {{- end }}
 {{- end -}}
+
+{{/*
+backend.kitGears.functions as STUDIO_KIT_FUNCTION_GEARS reads it: `kit=gear`
+pairs separated by commas, by kit (ADR-0077 Amendment 6).
+*/}}
+{{- define "studio-web.kitFunctionGears" -}}
+{{- $pairs := list -}}
+{{- range $kit, $gear := .Values.backend.kitGears.functions -}}
+{{- $pairs = append $pairs (printf "%s=%s" $kit $gear) -}}
+{{- end -}}
+{{- join "," $pairs -}}
+{{- end }}

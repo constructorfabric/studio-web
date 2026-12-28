@@ -354,6 +354,13 @@ once the run ends.
 - `preview.rs` — a preview's address (the Ingress) and the sweep that
   removes expired previews.
 - `workflow.rs` — the build workflow proposed to a product's repository.
+- `protection.rs`, `protection_image.rs`, `protection_deploy.rs`,
+  `service_protection.rs` — Glasshouse build protection (#1306,
+  `docs/glasshouse/build-protection.md`): a build's log masked before it is
+  returned, the Job's images checked for the project's source and source
+  maps before anything is published, a deploy refused that turns on a
+  debugger, source maps or a directory listing, and the refusals in the
+  audit. On where the edition guarantees `build-protection`.
 - `build.rs` — a build in the organization's cluster: the Job, the start and
   watch runs, and the Job's own steps (`studio-backend build-prepare`,
   `build-publish`), which run in the builder image `builder_for` picks: the

@@ -12,6 +12,7 @@ mod claims;
 mod contents;
 mod edition; // GET /studio-kits/v1/edition: the deployment's edition and its kit set (#1222)
 mod events;
+mod function_gears; // a linked kit's function answered by its gear beside Studio, by the deployment's choice (ADR-0077 Amendment 6)
 mod gate;
 mod gdl;
 mod inbox;
@@ -89,6 +90,7 @@ pub struct StudioKitsGear {
     installer: OnceLock<Arc<KitInstaller>>,
     access: OnceLock<crate::org_scope::OrgAccess>,
     kit_functions: OnceLock<runtime::Started>,
+    function_gears: OnceLock<function_gears::FunctionGears>,
 }
 
 #[async_trait]
@@ -131,9 +133,7 @@ impl Gear for StudioKitsGear {
             .add_source(Arc::new(shelf_bundles::ShelfBundles::new(
                 Arc::clone(&installer) as Arc<dyn shelf_bundles::ShelfLookup>,
             )));
-        let access = crate::org_scope::OrgAccess(Arc::new(
-            crate::studio_session::sdk::TenantMembership::new(account_management),
-        ));
+        let access = crate::org_scope::OrgAccess::membership(account_management);
         // The kits a new project asked for, for its creation run
         // (studio-organizations, `organizations.project_create`).
         ctx.client_hub()
@@ -186,6 +186,11 @@ impl Gear for StudioKitsGear {
             hub: ctx.client_hub(),
             access: access.clone(),
         })?;
+        // The kits whose function a gear beside Studio answers, as this
+        // deployment chooses (ADR-0077 Amendment 6); none unless it names any.
+        let function_gears = function_gears::FunctionGears::from_env()?;
+        let started: Vec<&str> = kit_functions.0.iter().map(|(kit, _)| *kit).collect();
+        function_gears.check(&started, &crate::kit_gears_host::host())?;
         // The kit-rename sweep (ADR-0071 §8): every installation and every
         // organization's model moved off the retired slugs, once after start.
         crate::model_sweep::register(Arc::new(sweep::KitRenameSweep(Arc::clone(&installer))));
@@ -204,8 +209,36 @@ impl Gear for StudioKitsGear {
         self.kit_functions
             .set(kit_functions)
             .map_err(|_| anyhow::anyhow!("studio-kits already initialized"))?;
+        self.function_gears
+            .set(function_gears)
+            .map_err(|_| anyhow::anyhow!("studio-kits already initialized"))?;
         Ok(())
     }
+}
+
+/// The start's check for `model-guard` (#1223), beside the audit's: where
+/// `edition` guarantees it, a `ModelRequestGuard` is on `hub` once every gear
+/// has initialised, or the deployment does not start, saying why. The guard
+/// is a kit's (the edition's file requires the kit that registers it); the
+/// core names none.
+pub(crate) fn model_guard_boot_check(
+    hub: &toolkit::client_hub::ClientHub,
+    edition: &str,
+    guaranteed: bool,
+) -> anyhow::Result<()> {
+    if !guaranteed
+        || hub
+            .get::<dyn studio_kit_ports::model_guard::ModelRequestGuard>()
+            .is_ok()
+    {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "the {edition} edition guarantees `model-guard` (`guarantees` in editions/{edition}.json, \
+         #1223), and no model request guard is registered once every gear has started: the kit \
+         that provides it (the edition's file lists it among its required kits) is not linked, \
+         is switched off, or did not register its guard. The deployment does not start."
+    )
 }
 
 #[async_trait]
@@ -222,6 +255,13 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
             &ctx.client_hub(),
             &crate::composition::edition(),
             crate::composition::guaranteed(studio_kit_ports::audit::GUARANTEE),
+        )?;
+        // Under `model-guard` (#1223) the start needs a guard too: an
+        // installation must not run with model requests nobody checks.
+        model_guard_boot_check(
+            &ctx.client_hub(),
+            &crate::composition::edition(),
+            crate::composition::guaranteed(studio_kit_ports::model_guard::GUARANTEE),
         )?;
         let service = self
             .service
@@ -242,12 +282,33 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
             .kit_functions
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-kits not initialized"))?;
+        let function_gears = self
+            .function_gears
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("studio-kits not initialized"))?;
         let mut router =
             rest::register_routes(router, openapi, service, Arc::clone(&installer), access);
-        router = kit_gears::register_kit_gears_route(router, openapi, installer, ctx.client_hub());
-        // Each kit function's routes, held to what its kit.json claims.
+        router = kit_gears::register_kit_gears_route(
+            router,
+            openapi,
+            installer,
+            ctx.client_hub(),
+            function_gears.clone(),
+        );
+        // Each kit function's routes, held to what its kit.json claims; a kit
+        // the deployment routes to its gear keeps them, forwarded there.
         for (kit, routes) in &kit_functions.0 {
-            router = runtime::mount(kit, routes.as_ref(), router, openapi)?;
+            router = match function_gears.gear_of(kit) {
+                None => runtime::mount(kit, routes.as_ref(), router, openapi)?,
+                Some(gear) => {
+                    let own = runtime::mount(kit, routes.as_ref(), Router::new(), openapi)?;
+                    router.merge(function_gears::forward_to(
+                        own,
+                        gear,
+                        function_gears.gateway_url(),
+                    )?)
+                }
+            };
         }
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): its own routes' and the kit functions' alike.

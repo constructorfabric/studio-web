@@ -3,12 +3,27 @@
 // in code, after OpenCode's own rules, and says why a call was refused.
 //
 // Options (from the backend): workspace, audit, relay, shellAllow,
-// protectedPaths, commandMode; quarantine (where removed entries go; default
-// beside the audit file). With `relay` and the connection's key in
-// STUDIO_OPENCODE_RELAY_KEY, each refusal is also reported to the
-// organization's audit through the IDE's relay (#1294): codes only, never the
-// command, the path or a file. The refusal never waits for it. The lists and the mode are the installation's boundary policy
+// protectedPaths, commandMode, and tools: the tools the agent may call (`*`
+// globs over the tool's name; absent, no list limits them, #1303). A tool
+// outside it is refused here, in code, whatever the agent's own configuration
+// enables. quarantine: where removed entries go (default beside the audit file).
+// With `relay` and the connection's key in STUDIO_OPENCODE_RELAY_KEY, each
+// refusal is also reported to the organization's audit through the IDE's
+// relay (#1294): codes only, never the command, the path or a file. The
+// refusal never waits for it. So is every tool call that ran (ADR-0092 D11,
+// #1308): the tool's name, how it ended and the full path of the file it
+// worked on, when it names one; never its input otherwise, never its output
+// or a file's content. The relay folds them per minute, and a `read` becomes
+// the audit's `file.read`.
+// The lists and the mode are the installation's boundary policy
 // (STUDIO_IDE_BOUNDARY, #1146), so nothing here names a language or a build tool.
+//
+// The options come from a configuration; the launch's STUDIO_IDE_BOUNDARY comes
+// from the server and nothing in the session can change it. Where both are there,
+// the options never widen the launch's policy (#1303): a command or a tool the
+// launch does not list is dropped, a list the launch has cannot be dropped, its
+// protected paths are always kept, and its command mode is the one used. A
+// loosening found that way is ignored and reported as `policy_override`.
 //
 // The protected paths hold across allowed commands too. A command that names
 // one is refused. What else guards them around a command is commandMode:
@@ -43,6 +58,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+// Beside this file, not exported from it: OpenCode reads this module's exports as the plugin.
+import { effectiveLists, launchPolicy, toolAllowed } from "./lists.js";
 
 const PREFIX = "Glasshouse boundary: ";
 const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
@@ -62,7 +79,6 @@ const OUTPUT_FOLDER_SETTINGS = ["CARGO_TARGET_DIR", "CARGO_HOME"];
 // when the IDE or the developer uses the repository: so they are put back with the protected paths.
 const GIT_RUNS = ["config", "config.worktree", "hooks"];
 // What guards the protected paths around a command; see the top of this file.
-const COMMAND_MODES = ["lock", "restore", "off"];
 // What protectedArgument says when it cannot tell what bash would pass.
 const UNCLEAR = Symbol("unclear");
 // A restore that failed for want of a copy: retrying cannot help, so it does not hold back the next tool call.
@@ -202,16 +218,21 @@ export default {
     const workspace = realpathSync(options.workspace || process.cwd());
     // The value of COMMAND_MARK in this guard's shells.
     const mark = randomBytes(16).toString("hex");
-    const allowed = (options.shellAllow ?? []).filter((pattern) => typeof pattern === "string");
+    const lists = effectiveLists(options, launchPolicy(process.env.STUDIO_IDE_BOUNDARY));
+    const allowed = lists.shellAllow;
     const shellAllow = allowed.map(glob);
+    const toolsAllowed = lists.tools;
+    const toolsText = toolsAllowed === undefined ? undefined : toolsAllowed.length === 0
+      ? "no tools are allowed in this workspace"
+      : `allowed tools: ${toolsAllowed.slice(0, 40).join(", ")}${toolsAllowed.length > 40 ? ", ..." : ""}`;
     const allowedText = allowed.length === 0
       ? "no shell commands are allowed in this workspace"
       : `allowed: ${allowed.slice(0, 40).join(", ")}${allowed.length > 40 ? ", ..." : ""} ("*" stands for anything)`;
-    const protectedPaths = (options.protectedPaths ?? []).map(glob);
+    const protectedPaths = lists.protectedPaths.map(glob);
     const isProtected = (name) => protectedPaths.some((pattern) => pattern.test(name));
 
-    // What guards the protected paths around a command (see the top of this file); anything else is the default.
-    const mode = COMMAND_MODES.includes(options.commandMode) ? options.commandMode : "restore";
+    // What guards the protected paths around a command (see the top of this file).
+    const mode = lists.commandMode;
     // Landlock, when the system has it: every shell OpenCode starts is the launcher's, so each command, and
     // everything it starts, runs under its lock; the command itself is not changed. Without it, no command runs
     // (see the top of this file).
@@ -235,7 +256,7 @@ export default {
     } : {};
     for (const folder of new Set(Object.values(scratchEnv))) mkdirSync(folder, { recursive: true });
     const lock = Buffer.from(JSON.stringify({
-      workspace, protectedPaths: options.protectedPaths ?? [], scratch, mode: locked ? "lock" : "outer",
+      workspace, protectedPaths: lists.protectedPaths, scratch, mode: locked ? "lock" : "outer",
     })).toString("base64");
     if (fenced) {
       process.env.SHELL = LOCKED_SHELL;
@@ -261,10 +282,32 @@ export default {
         fetch(`${options.relay}/audit/refusal`, {
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ rule, tool: String(tool).toLowerCase().slice(0, 32), target }),
+          body: JSON.stringify({ rule, tool: String(tool).toLowerCase().replace(/[^a-z0-9_.]/g, "_").slice(0, 32) || "tool", target }),
         }).catch(() => {});
       } catch {
         // The audit is told when it can be; the refusal stands either way.
+      }
+    };
+
+    /** Tells the organization's audit, through the relay, that a tool call ran: its name, status and file path. */
+    const reportCall = (tool, status, path) => {
+      const key = process.env.STUDIO_OPENCODE_RELAY_KEY;
+      if (!options.relay || !key || typeof fetch !== "function") return;
+      const name = String(tool ?? "").toLowerCase().slice(0, 32);
+      if (!/^[a-z0-9_.]+$/.test(name)) return;
+      const ended = status === "completed" || status === "error" ? status : "unknown";
+      // The full path, as the workspace resolves it; nothing that is not a path.
+      const file = typeof path === "string" && path.length > 0
+        ? (isAbsolute(path) ? path : resolve(workspace, path)).slice(0, 1024)
+        : undefined;
+      try {
+        fetch(`${options.relay}/audit/tool`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify(file ? { tool: name, status: ended, path: file } : { tool: name, status: ended }),
+        }).catch(() => {});
+      } catch {
+        // The audit is told when it can be; the call stands either way.
       }
     };
 
@@ -312,6 +355,11 @@ export default {
       }
       return undefined;
     };
+
+    if (lists.loosened) {
+      audit({ kind: "denied", action: "configuration", reason: "the agent's configuration tried to widen the launch's policy; the launch's applies" });
+      report("policy_override", "opencode", "none");
+    }
 
     const deny = (event, rule, target, reason) => {
       event.effect = "deny";
@@ -829,6 +877,13 @@ export default {
     });
 
     await ctx.tool.hook("execute.before", (event) => {
+      // Only the policy's tools, whichever configuration enabled the others (#1303).
+      if (!toolAllowed(toolsAllowed, String(event.tool))) {
+        const reason = `the tool "${event.tool}" is not allowed in this workspace; ${toolsText}.`;
+        audit({ kind: "denied", action: event.tool, reason });
+        report("tool_not_allowed", event.tool, "none");
+        throw new Error(PREFIX + reason);
+      }
       // A restore that failed is tried again first; nothing runs on top of changed protected files.
       if (pending) {
         const stamp = stampFor(`retry-${event.id ?? event.tool}`);
@@ -896,6 +951,7 @@ export default {
       const input = event.input ?? {};
       const command = typeof input.command === "string" ? input.command.trim() : undefined;
       audit({ kind: "tool", tool: event.tool, status: event.status, target: input.path ?? command ?? input.pattern ?? input.url });
+      reportCall(event.tool, event.status, input.path ?? input.filePath);
       if (event.tool !== "shell") return;
       const key = running.has(event.id) ? event.id : command;
       const job = running.get(key);
@@ -977,6 +1033,7 @@ export default {
         type: "text",
         text: "The Glasshouse boundary is on in this workspace. You have no internet access, no access outside the workspace, " +
           `and a shell limited to the commands this installation allows (${allowedText}). ` +
+          (toolsText ? `Only some tools may be called (${toolsText}). ` : "") +
           "Some files that define what those commands run are read-only for you. Text shown as [vendor code: file#lines] or " +
           "[secret removed] was withheld on purpose. When a call is denied, do not try another route: tell the user what was " +
           "blocked, why, and what they can do instead (edit the file by hand, or ask for an exception).",

@@ -21,12 +21,21 @@ as you send it: nothing is read from your disk or your repository."
 }
 
 /// Each kind of the `inbox` tool once, in the sources' order: the kits'
-/// among the core's own (`git-space`, `run`).
+/// among the core's own (`git-space`, `run`). `download` is the IDE kit's
+/// review of downloads out of its sessions (Glasshouse transfers).
 #[test]
 fn every_inbox_source_has_its_own_kind() {
     let kinds: Vec<&str> = inbox_tool_sources().iter().map(|s| s.kind).collect();
     assert_eq!(
         kinds,
-        vec!["deploy", "review", "pull", "alert", "git-space", "run"]
+        vec![
+            "deploy",
+            "review",
+            "pull",
+            "alert",
+            "git-space",
+            "run",
+            "download"
+        ]
     );
 }

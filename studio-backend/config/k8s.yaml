@@ -1088,6 +1088,13 @@ gears:
       # handles the upstream.
       image: "${STUDIO_SESSION_IMAGE}"
       gateway_url: "${STUDIO_SESSION_GATEWAY_URL}"
+      # The session API listener (#1330; Helm backend.sessions.apiPort, set
+      # where the session policy is closed): what a session's /studio-api
+      # bridge reaches, letting a call on to the API only on the session
+      # allow-list where the edition guarantees closed session egress. Empty:
+      # no listener, and no launch where that guarantee holds.
+      session_api_bind: "${STUDIO_SESSION_API_BIND:-}"
+      session_api_upstream: "${STUDIO_SESSION_API_UPSTREAM:-127.0.0.1:8090}"
       theia_control_enabled: true
       # Orca runtime for Agent development's panel: OFF in a session the web
       # portal opens. That session is for documents and code with the

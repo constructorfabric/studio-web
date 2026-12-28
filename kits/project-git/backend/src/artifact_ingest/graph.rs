@@ -168,6 +168,24 @@ pub trait GraphStore: Send + Sync {
         self.list_relations(ctx).await
     }
 
+    /// [`GraphStore::list_relations`] narrowed to the relations whose both
+    /// ends are among `ids` (node instance ids): what a scoped graph reads.
+    /// The domain model reads them from those nodes' edges, by index, rather
+    /// than every relation of the organization. Defaulted to the whole set
+    /// narrowed here.
+    async fn list_relations_among(
+        &self,
+        ctx: &SecurityContext,
+        ids: &HashSet<String>,
+    ) -> anyhow::Result<Vec<GtsEdgeView>> {
+        Ok(self
+            .list_relations(ctx)
+            .await?
+            .into_iter()
+            .filter(|e| ids.contains(&e.from) && ids.contains(&e.to))
+            .collect())
+    }
+
     /// The payload this store keeps for a node — what a later read returns.
     ///
     /// The graph does not keep what it is given: file content becomes a
@@ -1034,6 +1052,54 @@ mod tests {
         let hits = vec![content("gone", "x"), node("a"), node("b"), node("c")];
         let out = fold_content_hits(hits, &HashMap::new(), 2);
         assert_eq!(ids(&out), ["a", "b"]);
+    }
+
+    /// A scoped graph's relations are those whose both ends are in scope: a
+    /// relation leaving the set, from either end, is not one of them.
+    #[tokio::test]
+    async fn relations_among_keep_only_those_inside_the_set() {
+        let store = InMemoryGraphStore::default();
+        let ctx = ctx();
+        store
+            .upsert_nodes(&ctx, &[node("repo"), node("a"), node("b"), node("out")])
+            .await
+            .unwrap();
+        store
+            .upsert_edges(
+                &ctx,
+                &[
+                    edge("repo", "a"),
+                    edge("a", "b"),
+                    edge("repo", "out"),
+                    edge("out", "b"),
+                ],
+            )
+            .await
+            .unwrap();
+
+        let ids: HashSet<String> = ["repo", "a", "b"].map(str::to_owned).into();
+        let mut among: Vec<(String, String)> = store
+            .list_relations_among(&ctx, &ids)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.from, e.to))
+            .collect();
+        among.sort();
+        assert_eq!(
+            among,
+            [
+                ("a".to_owned(), "b".to_owned()),
+                ("repo".to_owned(), "a".to_owned())
+            ]
+        );
+        assert!(
+            store
+                .list_relations_among(&ctx, &HashSet::new())
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     /// A forgotten node takes the relations that touch it along, from either

@@ -13,6 +13,7 @@ use toolkit::directory::InstanceState;
 use toolkit::{DirectoryClient, ServiceInstanceInfo};
 use toolkit_security::SecurityContext;
 
+use super::function_gears::FunctionGears;
 use super::installed::KitInstaller;
 use crate::kit_gears_host::{self, Host};
 
@@ -38,6 +39,16 @@ pub struct KitGearInstanceDto {
     pub routable: bool,
 }
 
+/// A linked kit whose routes this deployment has its gear answer (ADR-0077
+/// Amendment 6): studio-kits forwards them to the gear through the gateway.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitFunctionGearDto {
+    pub kit: String,
+    /// The gear that answers it; its instances are among `instances`.
+    pub gear: String,
+}
+
 /// The kit-gears host of this backend and the kit gears it holds.
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
@@ -55,6 +66,10 @@ pub struct KitGearsHostDto {
     /// then instance. Empty when `off`.
     pub instances: Vec<KitGearInstanceDto>,
     pub total: u32,
+    /// The linked kits whose routes a gear answers in this deployment
+    /// (`STUDIO_KIT_FUNCTION_GEARS`), by kit. Empty: every linked kit's
+    /// function answers in process, the default.
+    pub function_gears: Vec<KitFunctionGearDto>,
 }
 
 fn state_name(state: InstanceState) -> &'static str {
@@ -69,7 +84,18 @@ fn state_name(state: InstanceState) -> &'static str {
 }
 
 /// The answer for `host`, from the directory's `instances`.
-fn host_dto(host: &Host, instances: Vec<ServiceInstanceInfo>) -> KitGearsHostDto {
+fn host_dto(
+    host: &Host,
+    instances: Vec<ServiceInstanceInfo>,
+    function_gears: &FunctionGears,
+) -> KitGearsHostDto {
+    let function_gears: Vec<KitFunctionGearDto> = function_gears
+        .pairs()
+        .map(|(kit, gear)| KitFunctionGearDto {
+            kit: kit.to_owned(),
+            gear: gear.to_owned(),
+        })
+        .collect();
     let Host::On {
         platform_namespaces,
         gateway_proxy,
@@ -82,6 +108,7 @@ fn host_dto(host: &Host, instances: Vec<ServiceInstanceInfo>) -> KitGearsHostDto
             gateway_proxy: false,
             instances: Vec::new(),
             total: 0,
+            function_gears,
         };
     };
     let mut instances: Vec<KitGearInstanceDto> = instances
@@ -102,6 +129,7 @@ fn host_dto(host: &Host, instances: Vec<ServiceInstanceInfo>) -> KitGearsHostDto
         gateway_proxy: *gateway_proxy,
         total: u32::try_from(instances.len()).unwrap_or(u32::MAX),
         instances,
+        function_gears,
     }
 }
 
@@ -110,6 +138,7 @@ fn host_dto(host: &Host, instances: Vec<ServiceInstanceInfo>) -> KitGearsHostDto
 struct KitGearsRoute {
     installer: Arc<KitInstaller>,
     hub: Arc<ClientHub>,
+    function_gears: FunctionGears,
 }
 
 async fn get_kit_gears(
@@ -133,7 +162,7 @@ async fn get_kit_gears(
             })?
         }
     };
-    Ok(Json(host_dto(&host, instances)))
+    Ok(Json(host_dto(&host, instances, &route.function_gears)))
 }
 
 pub(super) fn register_kit_gears_route(
@@ -141,6 +170,7 @@ pub(super) fn register_kit_gears_route(
     openapi: &dyn OpenApiRegistry,
     installer: Arc<KitInstaller>,
     hub: Arc<ClientHub>,
+    function_gears: FunctionGears,
 ) -> Router {
     let route = OperationBuilder::get("/studio-kits/v1/kit-gears")
         .operation_id("studio_kits.get_kit_gears")
@@ -153,7 +183,9 @@ pub(super) fn register_kit_gears_route(
              directory listens on no network address and no kit gear can join. `instances` \
              are the kit gears (`kit-…`) the directory holds, each with its `reported_state` \
              (`registered`, `ready`, `healthy`, `quarantined`, `draining`, `unknown`) and \
-             whether it is `routable`.",
+             whether it is `routable`. `function_gears` are the linked kits whose routes this \
+             deployment has a gear answer, forwarded to it through the gateway; empty, every \
+             linked kit's function answers in process.",
         )
         .tag("StudioKits")
         .authenticated()
@@ -168,7 +200,11 @@ pub(super) fn register_kit_gears_route(
         .error_403(openapi)
         .error_500(openapi)
         .register(Router::new(), openapi)
-        .layer(Extension(KitGearsRoute { installer, hub }));
+        .layer(Extension(KitGearsRoute {
+            installer,
+            hub,
+            function_gears,
+        }));
     router.merge(route)
 }
 
@@ -186,10 +222,12 @@ mod tests {
         let dto = host_dto(
             &Host::Off,
             vec![instance("kit-a", "1", InstanceState::Healthy)],
+            &FunctionGears::default(),
         );
         assert_eq!(dto.host, "off");
         assert!(dto.instances.is_empty() && dto.platform_namespaces.is_empty());
         assert_eq!(dto.total, 0);
+        assert!(dto.function_gears.is_empty());
     }
 
     #[test]
@@ -212,6 +250,10 @@ mod tests {
                 instance("kit-a", "9", InstanceState::Quarantined),
                 instance("kit-a", "1", InstanceState::Registered),
             ],
+            &FunctionGears::new(
+                [("fx-phases".to_owned(), "kit-fx-phases".to_owned())].into(),
+                super::super::function_gears::DEFAULT_GATEWAY_URL,
+            ),
         );
         assert_eq!(dto.host, "on");
         assert_eq!(dto.platform_namespaces, ["studio", "studio-kits"]);
@@ -238,5 +280,11 @@ mod tests {
         );
         assert_eq!(dto.instances[2].version.as_deref(), Some("0.1.0"));
         assert_eq!(dto.total, 3);
+        let routed: Vec<(&str, &str)> = dto
+            .function_gears
+            .iter()
+            .map(|f| (f.kit.as_str(), f.gear.as_str()))
+            .collect();
+        assert_eq!(routed, [("fx-phases", "kit-fx-phases")]);
     }
 }

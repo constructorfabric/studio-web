@@ -283,7 +283,9 @@ export class GlasshouseBoundaryContribution implements FrontendApplicationContri
             }
         });
         win.addEventListener('click', event => {
-            if (this.enabled && closest(event.target, 'a[download]')) {
+            // An approved download (#1305) comes from the backend, not from
+            // the session (transfer-contribution.ts): it is let through.
+            if (this.enabled && closest(event.target, 'a[download]:not([data-studio-approved-download])')) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 void this.messages.warn('Glasshouse boundary: downloads are off.');

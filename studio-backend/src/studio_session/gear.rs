@@ -35,6 +35,8 @@ pub struct StudioSessionGear {
     /// than in it, and answer when container sessions are disabled.
     desktops: Arc<DesktopLeases>,
     desktop_access: OnceLock<Arc<dyn WorkspaceAccess>>,
+    /// The session API listener (#1330) and where it binds, when configured.
+    session_api: OnceLock<(String, Arc<super::session_api::SessionApi>)>,
 }
 
 impl Default for StudioSessionGear {
@@ -43,6 +45,7 @@ impl Default for StudioSessionGear {
             service: OnceLock::new(),
             desktops: Arc::default(),
             desktop_access: OnceLock::new(),
+            session_api: OnceLock::new(),
         }
     }
 }
@@ -142,7 +145,19 @@ impl Gear for StudioSessionGear {
                 }
             }
         };
+        let session_api_bind = cfg.session_api_bind.trim().to_owned();
+        let session_api_upstream = cfg.session_api_upstream.trim().to_owned();
         let service = SessionService::new(cfg, driver);
+        if !session_api_bind.is_empty() {
+            let _ = self.session_api.set((
+                session_api_bind,
+                super::session_api::SessionApi::new(
+                    session_api_upstream,
+                    ctx.client_hub(),
+                    service.clone(),
+                ),
+            ));
+        }
         // The platform-access port (ADR-0081) is studio-user's, published in
         // its own `init`; it is resolved per launch, so the order the gears
         // start in does not matter.
@@ -279,6 +294,12 @@ impl toolkit::contracts::RunnableCapability for StudioSessionGear {
         // Background image keeper: boot pull + notify-driven refreshes, so
         // launch requests never pull inline (30s gateway deadline).
         tokio::spawn(SessionService::image_keeper(service));
+        // What a session's /studio-api bridge reaches (#1330). Not starting
+        // it fails the backend: where it is configured, sessions have no
+        // other way to Studio.
+        if let Some((bind, api)) = self.session_api.get() {
+            super::session_api::serve(bind, Arc::clone(api)).await?;
+        }
         Ok(())
     }
 

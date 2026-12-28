@@ -9,6 +9,8 @@ export interface Settings {
   provider: Record<string, string | number>;
   /** Where a session may connect beside the backend; absent, egress stays open (#1224). */
   egress_allow?: { cidr: string; protocol?: 'tcp' | 'udp'; ports: number[] }[];
+  /** The base URL a VM reaches Studio's session API on; absent, the cluster-internal URLs stay. */
+  gateway_url?: string;
 }
 
 export interface View {

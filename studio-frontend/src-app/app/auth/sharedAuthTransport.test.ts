@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuthProvider, AuthSession, RestPlugin, RestPluginHooks } from '@gears-frontx/react';
 import { authShared, readSharedAuthSession } from '@constructor-studio/mfe-shared';
-import { sharedAuthTransport } from './sharedAuthTransport';
+import { PortalLabelRestPlugin, sharedAuthTransport } from './sharedAuthTransport';
 
 const STALE: AuthSession = { kind: 'bearer', token: 'stale' };
 const FRESH: AuthSession = { kind: 'bearer', token: 'fresh' };
@@ -17,13 +17,14 @@ function provider(refresh?: AuthProvider['refresh']): AuthProvider {
 
 function bind(authProvider: AuthProvider, trackRefresh?: () => (outcome: unknown) => Promise<void>) {
   const removeRestPlugin = vi.fn();
+  const addRestPlugin = vi.fn();
   const binding = sharedAuthTransport()({
     provider: authProvider,
-    addRestPlugin: vi.fn(),
+    addRestPlugin,
     removeRestPlugin,
     trackRefresh,
   });
-  return { binding, removeRestPlugin };
+  return { binding, addRestPlugin, removeRestPlugin };
 }
 
 /** An MFE's REST plugin, built the way its `init.ts` composes `authShared()`. */
@@ -52,6 +53,22 @@ afterEach(() => {
 });
 
 describe('sharedAuthTransport', () => {
+  it("labels the host's own requests to Studio as the portal's, and nothing else", () => {
+    const { binding, addRestPlugin, removeRestPlugin } = bind(provider());
+    const label = addRestPlugin.mock.calls
+      .map(([plugin]) => plugin)
+      .find((plugin): plugin is PortalLabelRestPlugin => plugin instanceof PortalLabelRestPlugin);
+    expect(label).toBeDefined();
+
+    const own = label!.onRequest({ method: 'POST', url: '/cf/studio-session/v1/sessions', headers: {} });
+    expect(own.headers).toMatchObject({ 'X-Studio-Client': 'portal', 'X-Studio-Channel': 'ui' });
+    const foreign = label!.onRequest({ method: 'GET', url: 'https://elsewhere.example/x', headers: {} });
+    expect(foreign.headers).toEqual({});
+
+    binding.destroy();
+    expect(removeRestPlugin).toHaveBeenCalledWith(PortalLabelRestPlugin);
+  });
+
   it('publishes the session accessor on bind and removes it on destroy', async () => {
     const { binding, removeRestPlugin } = bind(provider());
 

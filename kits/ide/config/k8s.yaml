@@ -9,6 +9,14 @@ gears:
   studio-theia:
     config:
       enabled: true
+      # The ceiling of reviewed downloads out of a session (#1305), from the
+      # chart's backend.sessions.transfers; an organization only tightens it.
+      transfers:
+        max_file_bytes: ${STUDIO_TRANSFER_MAX_FILE_BYTES:-20971520}
+        daily_count: ${STUDIO_TRANSFER_DAILY_COUNT:-20}
+        daily_bytes: ${STUDIO_TRANSFER_DAILY_BYTES:-52428800}
+        approval_hours: ${STUDIO_TRANSFER_APPROVAL_HOURS:-24}
+        keep_days: ${STUDIO_TRANSFER_KEEP_DAYS:-30}
 
 # The tenant types the kit's gears read, seeded in types-registry after the
 # profile's own (`types:`, wave 10 of docs/design/core-names-no-kit.md).
@@ -18,6 +26,26 @@ types:
     # Written only by studio-theia.
     "$schema": "http://json-schema.org/draft-07/schema#"
     description: "An organization's narrowing of the IDE boundary policy"
+    type: "object"
+    allOf:
+      - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+    x-gts-traits:
+      inheritance_policy: "override_only"
+  - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.theia.transfers.v1~"
+    # An organization's download requests out of IDE sessions and their
+    # reviews (#1305). Written only by studio-theia.
+    "$schema": "http://json-schema.org/draft-07/schema#"
+    description: "An organization's reviewed downloads out of IDE sessions"
+    type: "object"
+    allOf:
+      - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+    x-gts-traits:
+      inheritance_policy: "override_only"
+  - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.theia.transfer_previews.v1~"
+    # The beginnings of text files waiting for a download's reviewer (#1305),
+    # dropped once decided. Written only by studio-theia.
+    "$schema": "http://json-schema.org/draft-07/schema#"
+    description: "The beginnings of pending downloads' text files, for their reviewers"
     type: "object"
     allOf:
       - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"

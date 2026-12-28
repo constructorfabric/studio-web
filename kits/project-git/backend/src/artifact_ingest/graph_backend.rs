@@ -80,6 +80,10 @@ const MAX_PAYLOAD_BYTES: usize = 60_000;
 const MAX_TEXT_EXCERPT_CHARS: usize = 8_000;
 /// Per-arm candidate count for hybrid search, before fusion.
 const SEARCH_ARM_LIMIT: u32 = 50;
+/// Keys per projection when search reads its hits' payloads: well inside
+/// graph-storage's filter bounds (8 KiB of names and values, 2 000 nodes)
+/// for uuid keys, and inside one page ([`LIST_PAGE`]).
+const KEYS_PER_READ: usize = 100;
 /// How long a tenant's type registration is taken as still true.
 ///
 /// The types themselves are compile-time constants, so this is not about them
@@ -437,6 +441,92 @@ impl GraphStorageBackend {
     }
 }
 
+impl GraphStorageBackend {
+    /// The nodes of `keyed` (`(key, graph type id)`) with their payloads,
+    /// by key: a projection filtered by `node_key in (…)`, [`KEYS_PER_READ`]
+    /// keys a statement, over `patterns`. A retired or unknown-typed node is
+    /// absent. A projection the store refuses falls back to one node read
+    /// per key, as the search read before.
+    async fn nodes_by_key(
+        &self,
+        ctx: &SecurityContext,
+        keyed: &[(String, String)],
+        patterns: &[String],
+    ) -> anyhow::Result<HashMap<String, GtsNode>> {
+        let mut out = HashMap::with_capacity(keyed.len());
+        for chunk in keyed.chunks(KEYS_PER_READ) {
+            match self.project_keys(ctx, chunk, patterns).await {
+                Ok(nodes) => out.extend(nodes),
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        "studio-artifact-ingest: nodes by key not projected; reading them one by one"
+                    );
+                    for (key, type_id) in chunk {
+                        if let Some(node) = self.node_by_key(ctx, key, type_id).await? {
+                            out.insert(key.clone(), node);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// One statement of [`Self::nodes_by_key`].
+    async fn project_keys(
+        &self,
+        ctx: &SecurityContext,
+        keyed: &[(String, String)],
+        patterns: &[String],
+    ) -> anyhow::Result<HashMap<String, GtsNode>> {
+        if keyed.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let raw = keys_filter(keyed.iter().map(|(k, _)| k.as_str()));
+        let filter = toolkit_odata::parse_filter_string(&raw)
+            .map_err(|e| anyhow::anyhow!("key filter: {e}"))?
+            .into_expr();
+        let page = self
+            .client
+            .project_nodes(
+                ctx,
+                patterns,
+                ODataQuery::default()
+                    .with_filter(filter)
+                    .with_limit(u64::from(LIST_PAGE)),
+            )
+            .await
+            .map_err(|e| anyhow::anyhow!("graph-storage projection by key: {e}"))?;
+        let wanted: HashSet<&str> = keyed.iter().map(|(k, _)| k.as_str()).collect();
+        Ok(page
+            .items
+            .into_iter()
+            .filter(|row| wanted.contains(row.node_key.as_str()))
+            .filter(|row| !is_retired(row.payload.as_ref()))
+            .filter_map(|row| {
+                let type_id = gts::our_type_from_graph(&row.type_id)?;
+                Some((
+                    row.node_key.clone(),
+                    GtsNode {
+                        type_id,
+                        instance_id: row.node_key,
+                        value: row.payload.unwrap_or_else(|| json!({})),
+                    },
+                ))
+            })
+            .collect())
+    }
+}
+
+/// `node_key in ('a', 'b')`, each key quoted as OData quotes a string.
+fn keys_filter<'a>(keys: impl Iterator<Item = &'a str>) -> String {
+    let quoted: Vec<String> = keys
+        .map(|k| format!("'{}'", k.replace('\'', "''")))
+        .collect();
+    format!("node_key in ({})", quoted.join(", "))
+}
+
 /// A human name for the node, from the fields we normalize.
 fn node_name(value: &Value) -> String {
     if let Some(t) = value.get("title").and_then(Value::as_str) {
@@ -630,33 +720,42 @@ impl GraphStore for GraphStorageBackend {
                     query: Some(text.to_owned()),
                     arm_limit: SEARCH_ARM_LIMIT.max(limit),
                     limit: asked,
-                    type_patterns: patterns,
+                    type_patterns: patterns.clone(),
                 },
             )
             .await
             .map_err(|e| anyhow::anyhow!("graph-storage search: {e}"))?;
-        let mut hits = Vec::with_capacity(response.hits.len());
-        for hit in response.hits {
-            if let Some(node) = self.node_by_key(ctx, &hit.node_key, &hit.type_id).await? {
-                hits.push(node);
-            }
-        }
+        // The hits' payloads, a projection by key per chunk rather than one
+        // node read per hit (up to 200 round trips a search).
+        let keyed: Vec<(String, String)> = response
+            .hits
+            .into_iter()
+            .map(|h| (h.node_key, h.type_id))
+            .collect();
+        let mut found = self.nodes_by_key(ctx, &keyed, &patterns).await?;
+        let hits: Vec<GtsNode> = keyed
+            .iter()
+            .filter_map(|(key, _)| found.remove(key))
+            .collect();
         let file_type = gts::graph_type_id(gts::FILE_TYPE);
-        let mut files = HashMap::new();
-        for id in files_behind_content(&hits) {
-            // A file that cannot be read costs its hit, not the search.
-            match self.node_by_key(ctx, &id, &file_type).await {
-                Ok(Some(file)) => {
-                    files.insert(id, file);
-                }
-                Ok(None) => {}
-                Err(error) => tracing::warn!(
+        let behind: Vec<(String, String)> = files_behind_content(&hits)
+            .into_iter()
+            .map(|id| (id, file_type.clone()))
+            .collect();
+        // A file that cannot be read costs its hit, not the search.
+        let files = match self
+            .nodes_by_key(ctx, &behind, std::slice::from_ref(&file_type))
+            .await
+        {
+            Ok(files) => files,
+            Err(error) => {
+                tracing::warn!(
                     %error,
-                    file = %id,
-                    "studio-artifact-ingest: the file behind a content hit could not be read"
-                ),
+                    "studio-artifact-ingest: the files behind content hits could not be read"
+                );
+                HashMap::new()
             }
-        }
+        };
         Ok(fold_content_hits(
             hits,
             &files,
@@ -1063,6 +1162,20 @@ mod tests {
 
     const TENANT: Uuid = Uuid::from_u128(0x7e1a);
     const OTHER: Uuid = Uuid::from_u128(0x7e1b);
+
+    /// The search reads its hits by key in one filter, which parses as an
+    /// `in` list with every key quoted, a quote in a key doubled.
+    #[test]
+    fn the_key_filter_is_one_in_list_that_parses() {
+        let raw = keys_filter(["a", "o'k"].into_iter());
+        assert_eq!(raw, "node_key in ('a', 'o''k')");
+        let expr =
+            toolkit_odata::parse_filter_string(&raw).map(toolkit_odata::ParsedFilter::into_expr);
+        assert!(
+            matches!(expr, Ok(toolkit_odata::ast::Expr::In(_, ref items)) if items.len() == 2),
+            "{expr:?}"
+        );
+    }
 
     /// An `Instant` far enough in the past to be expired.
     fn stale() -> Instant {

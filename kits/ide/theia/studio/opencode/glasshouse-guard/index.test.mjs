@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 import guard from './index.js';
+import { effectiveLists, launchPolicy, toolAllowed } from './lists.js';
 
 const workspace = mkdtempSync(join(tmpdir(), 'glasshouse-guard-'));
 after(() => rmSync(workspace, { recursive: true, force: true }));
@@ -915,6 +916,7 @@ async function guardWithoutLandlock() {
     const folder = mkdtempSync(join(tmpdir(), 'glasshouse-no-landlock-'));
     after(() => rmSync(folder, { recursive: true, force: true }));
     writeFileSync(join(folder, 'index.mjs'), readFileSync(join(import.meta.dirname, 'index.js')));
+    writeFileSync(join(folder, 'lists.js'), readFileSync(join(import.meta.dirname, 'lists.js')));
     return (await import(join(folder, 'index.mjs'))).default;
 }
 
@@ -933,4 +935,50 @@ test('without Landlock, the guard runs no agent command, whatever the mode, unle
     }
     const off = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'off' }, plugin);
     assert.equal(off.shell('npm test'), 'allow', 'with the mode off, nothing guards commands either way');
+});
+
+test('a tool outside the policy is refused, whatever else allows it (#1303)', async () => {
+    const hooks = await hooksWith({ tools: ['read', 'grep', 'mcp:spec_graph_*'] });
+    assert.doesNotThrow(() => hooks['tool.execute.before']({ tool: 'read', input: { path: 'src/a.ts' } }));
+    assert.doesNotThrow(() => hooks['tool.execute.before']({ tool: 'studio_spec_graph_node', input: {} }));
+    assert.throws(() => hooks['tool.execute.before']({ tool: 'studio_deploy_request', input: {} }), /not allowed/);
+    assert.throws(() => hooks['tool.execute.before']({ tool: 'bash', input: { command: 'npm test' } }), /not allowed/);
+    // No list: no limit of its own.
+    const open = await hooksWith({});
+    assert.doesNotThrow(() => open['tool.execute.before']({ tool: 'bash', input: { command: 'npm test' } }));
+});
+
+test("the agent's configuration never widens the launch's policy (#1303)", () => {
+    const launch = launchPolicy(JSON.stringify({ shellAllow: ['npm test'], protectedPaths: ['AGENTS.md'], tools: ['read'] }));
+    const wider = effectiveLists({ shellAllow: ['npm test', 'curl *'], protectedPaths: [], tools: ['read', 'bash'] }, launch);
+    assert.deepEqual(wider, { shellAllow: ['npm test'], protectedPaths: ['AGENTS.md'], tools: ['read'], commandMode: 'restore', loosened: true });
+    // Dropping the list is a widening too.
+    assert.deepEqual(effectiveLists({ shellAllow: [], protectedPaths: ['AGENTS.md'] }, launch).tools, ['read']);
+    const same = effectiveLists({ shellAllow: ['npm test'], protectedPaths: ['AGENTS.md'], tools: ['read'] }, launch);
+    assert.equal(same.loosened, false);
+    assert.equal(launchPolicy('off'), undefined);
+    assert.equal(launchPolicy('{not json'), undefined);
+    assert.equal(effectiveLists({ shellAllow: ['x'] }, undefined).shellAllow[0], 'x');
+});
+
+test("Studio's MCP tools are given only by mcp: entries (#1303)", () => {
+    assert.equal(toolAllowed(['*'], 'studio_deploy_request'), false);
+    assert.equal(toolAllowed(['mcp:@read'], 'studio_deployments'), true);
+    assert.equal(toolAllowed(['mcp:@read:spec_*'], 'studio_deployments'), false);
+    assert.equal(toolAllowed(['mcp:deploy_*'], 'studio_deploy_request'), true);
+    assert.equal(toolAllowed(['mcp:@read'], 'read'), false);
+    assert.equal(toolAllowed(undefined, 'anything'), true);
+});
+
+test("the command mode is the launch's: the agent's configuration cannot change it", () => {
+    const launch = launchPolicy(JSON.stringify({ shellAllow: [], protectedPaths: [], commandMode: 'lock' }));
+    const off = effectiveLists({ commandMode: 'off' }, launch);
+    assert.deepEqual([off.commandMode, off.loosened], ['lock', true]);
+    assert.deepEqual([effectiveLists({}, launch).commandMode, effectiveLists({}, launch).loosened], ['lock', false]);
+    // A launch that names none has the default, which the options cannot change either.
+    const plain = launchPolicy(JSON.stringify({ shellAllow: [], protectedPaths: [] }));
+    assert.deepEqual([effectiveLists({ commandMode: 'off' }, plain).commandMode, effectiveLists({ commandMode: 'off' }, plain).loosened], ['restore', true]);
+    // Without a launch policy, the options decide; a value the guard does not know is the default.
+    assert.equal(effectiveLists({ commandMode: 'off' }, undefined).commandMode, 'off');
+    assert.equal(effectiveLists({ commandMode: 'strict' }, undefined).commandMode, 'restore');
 });
