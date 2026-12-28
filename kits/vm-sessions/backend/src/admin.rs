@@ -116,10 +116,10 @@ fn pool_targets(view: &Value) -> Value {
 }
 
 #[derive(Clone)]
-struct Admin {
+pub(crate) struct Admin {
     hub: Arc<ClientHub>,
     storage: Arc<dyn SettingsStore>,
-    refused: fn(Refusal) -> CanonicalError,
+    pub(crate) refused: fn(Refusal) -> CanonicalError,
 }
 
 #[toolkit_macros::api_dto(request)]
@@ -143,7 +143,10 @@ fn view(record: Option<&PlatformSettings>) -> View {
 }
 
 impl Admin {
-    async fn authorize(&self, ctx: &SecurityContext) -> Result<&dyn SettingsStore, CanonicalError> {
+    pub(crate) async fn authorize(
+        &self,
+        ctx: &SecurityContext,
+    ) -> Result<&dyn SettingsStore, CanonicalError> {
         let denied = || (self.refused)(Refusal::Forbidden("PLATFORM_ADMIN_REQUIRED"));
         // Registered under the identity service's scope, as every other kit
         // looks it up; unscoped, the lookup failed and refused everybody.
@@ -238,7 +241,7 @@ async fn put(
     Ok(Json(view(Some(&record))))
 }
 
-struct License;
+pub(crate) struct License;
 impl AsRef<str> for License {
     fn as_ref(&self) -> &'static str {
         CORE_GLOBAL_BASE_LICENSE_FEATURE
@@ -261,7 +264,7 @@ impl KitRoutes for Admin {
             .error_403(openapi)
             .error_500(openapi)
             .register(router, openapi);
-        OperationBuilder::put("/studio-kits/v1/session-settings")
+        let router = OperationBuilder::put("/studio-kits/v1/session-settings")
             .operation_id("studio_kits.update_session_settings")
             .summary("Replace virtual machine settings")
             .description("Platform administrators only. The application credential is write-only.")
@@ -275,8 +278,8 @@ impl KitRoutes for Admin {
             .error_401(openapi)
             .error_403(openapi)
             .error_500(openapi)
-            .register(router, openapi)
-            .layer(Extension(self.clone()))
+            .register(router, openapi);
+        crate::probe::register(router, openapi).layer(Extension(self.clone()))
     }
 }
 

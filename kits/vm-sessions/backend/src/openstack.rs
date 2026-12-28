@@ -19,10 +19,12 @@ pub struct CloudApi {
     local: Option<String>,
 }
 
-struct Catalog<'a> {
-    http: &'a Client,
-    services: Value,
-    token: reqwest::header::HeaderValue,
+/// An authenticated session with the cloud: its service catalogue and token.
+/// Shared with the Studio-managed security group and the readiness probe.
+pub(crate) struct Catalog<'a> {
+    pub(crate) http: &'a Client,
+    pub(crate) services: Value,
+    pub(crate) token: reqwest::header::HeaderValue,
 }
 
 impl CloudApi {
@@ -35,7 +37,7 @@ impl CloudApi {
             local: None,
         })
     }
-    async fn auth(&self) -> Result<Catalog<'_>> {
+    pub(crate) async fn auth(&self) -> Result<Catalog<'_>> {
         #[cfg(test)]
         if let Some(url) = &self.local {
             return Ok(Catalog {
@@ -86,14 +88,136 @@ impl CloudApi {
     }
 }
 
-fn uuid(v: &Value) -> Result<Uuid> {
+/// The security group the settings name for sessions, `None` where Studio
+/// manages it ([`crate::security_group`]).
+pub(crate) fn named_group(provider: &Provider) -> Option<Uuid> {
+    match provider {
+        // A nil id stands for "unset" until the settings make the field
+        // optional; then this arm is `*security_group`.
+        Provider::OpenStack { security_group, .. } => {
+            Some(*security_group).filter(|id| !id.is_nil())
+        }
+        Provider::KubeVirt { .. } => None,
+    }
+}
+
+impl CloudApi {
+    /// The session group's rules as Studio wants them where it manages the
+    /// group: the backend's ingress on `port`, the gateway, the egress list.
+    pub(crate) fn managed_rules(&self, port: u16) -> Result<Vec<crate::security_group::Rule>> {
+        let gateway = self
+            .settings
+            .gateway_url
+            .as_deref()
+            .filter(|_| self.settings.egress_allow.is_some())
+            .map(crate::security_group::gateway_target)
+            .transpose()?;
+        crate::security_group::session_rules(
+            self.settings.backend_ip,
+            port,
+            gateway,
+            self.settings.egress_allow.as_deref(),
+        )
+    }
+
+    /// Create or reconcile the Studio-managed session group; `None` where the
+    /// settings name one, which Studio never changes.
+    pub(crate) async fn reconcile_group(
+        &self,
+        api: &Catalog<'_>,
+        port: u16,
+    ) -> Result<Option<crate::security_group::Outcome>> {
+        if named_group(&self.settings.provider).is_some() {
+            return Ok(None);
+        }
+        let installation = crate::security_group::installation();
+        crate::security_group::ensure(
+            api,
+            &crate::security_group::session_group_name(&installation),
+            &crate::security_group::session_tags(&installation),
+            &self.managed_rules(port)?,
+        )
+        .await
+        .map(Some)
+    }
+
+    /// The session group as it stands (`security_group` of Neutron's answer),
+    /// without changing it: the named one, or the managed one if it exists.
+    pub(crate) async fn read_session_group(&self, api: &Catalog<'_>) -> Result<Option<Value>> {
+        if let Some(id) = named_group(&self.settings.provider) {
+            return Ok(Some(
+                api.get("network", &format!("security-groups/{id}")).await?["security_group"]
+                    .clone(),
+            ));
+        }
+        let installation = crate::security_group::installation();
+        crate::security_group::find(
+            api,
+            &crate::security_group::session_group_name(&installation),
+            &crate::security_group::session_tags(&installation),
+        )
+        .await
+    }
+
+    /// The group a session port joins, checked for this launch: a named group
+    /// must already admit the backend alone (and close egress where the list
+    /// is set); a managed one is reconciled first, then checked the same way.
+    async fn session_group(&self, api: &Catalog<'_>, port: u16) -> Result<Uuid> {
+        self.reconcile_group(api, port).await?;
+        let group = self
+            .read_session_group(api)
+            .await?
+            .ok_or_else(|| anyhow!("the session security group is missing"))?;
+        self.check_session_rules(&group["security_group_rules"], port)?;
+        match named_group(&self.settings.provider) {
+            Some(id) => Ok(id),
+            None => uuid(&group["id"]),
+        }
+    }
+
+    /// A session group's rules as a launch needs them: the backend's ingress
+    /// alone, and where the installation closes egress, egress inside the
+    /// list (a group changed since the last answer stops the launch here too).
+    pub(crate) fn check_session_rules(&self, rules: &Value, port: u16) -> Result<()> {
+        check_group(rules, &format!("{}/32", self.settings.backend_ip), port)?;
+        if let Some(allow) = &self.settings.egress_allow {
+            ensure!(
+                crate::egress::group_closes(rules, self.settings.backend_ip, allow),
+                "the session security group does not close egress"
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn local(settings: Settings, url: String) -> Self {
+        Self {
+            settings,
+            http: client().build().unwrap(),
+            credential: Default::default(),
+            local: Some(url),
+        }
+    }
+}
+
+pub(crate) fn uuid(v: &Value) -> Result<Uuid> {
     Ok(v.as_str()
         .ok_or_else(|| anyhow!("missing provider identifier"))?
         .parse()?)
 }
 
 impl Catalog<'_> {
-    async fn call(
+    /// Whether the catalogue lists a public endpoint of this service type.
+    pub(crate) fn has(&self, kind: &str) -> bool {
+        self.services
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["type"] == kind || (kind == "volumev3" && s["type"] == "block-storage"))
+            .flat_map(|s| s["endpoints"].as_array().into_iter().flatten())
+            .any(|e| e["interface"] == "public" && e["url"].is_string())
+    }
+    pub(crate) async fn call(
         &self,
         kind: &str,
         method: Method,
@@ -128,12 +252,12 @@ impl Catalog<'_> {
         }
         response(req).await
     }
-    async fn get(&self, kind: &str, path: &str) -> Result<Value> {
+    pub(crate) async fn get(&self, kind: &str, path: &str) -> Result<Value> {
         self.call(kind, Method::GET, path, None)
             .await?
             .ok_or_else(|| anyhow!("missing {kind} resource"))
     }
-    async fn post(&self, kind: &str, path: &str, body: Value) -> Result<Value> {
+    pub(crate) async fn post(&self, kind: &str, path: &str, body: Value) -> Result<Value> {
         self.call(kind, Method::POST, path, Some(body))
             .await?
             .ok_or_else(|| anyhow!("missing {kind} resource"))
@@ -210,7 +334,7 @@ fn compute_microversion(body: Option<&Value>) -> &'static str {
     }
 }
 
-fn root_volume(image: Uuid, gib: u32, volume_type: Option<&str>) -> Value {
+pub(crate) fn root_volume(image: Uuid, gib: u32, volume_type: Option<&str>) -> Value {
     let mut root = json!({"uuid":image,"source_type":"image","destination_type":"volume",
         "boot_index":0,"volume_size":gib,"delete_on_termination":true});
     if let Some(kind) = volume_type {
@@ -226,7 +350,7 @@ fn volume_type(provider: &Provider) -> Option<&str> {
     }
 }
 
-fn check_group(rules: &Value, source: &str, port: u16) -> Result<()> {
+pub(crate) fn check_group(rules: &Value, source: &str, port: u16) -> Result<()> {
     let mut allowed = false;
     for rule in rules
         .as_array()
@@ -268,17 +392,14 @@ impl Cloud for CloudApi {
     /// every egress rule inside the installation's allow-list. Without a list
     /// the installation has not closed egress, so the answer is `false`.
     async fn egress_closed(&self) -> Result<bool> {
-        let (Some(allow), Provider::OpenStack { security_group, .. }) =
-            (&self.settings.egress_allow, &self.settings.provider)
-        else {
+        let Some(allow) = &self.settings.egress_allow else {
             return Ok(false);
         };
-        let group = self
-            .auth()
-            .await?
-            .get("network", &format!("security-groups/{security_group}"))
-            .await?;
-        let rules = &group["security_group"]["security_group_rules"];
+        let api = self.auth().await?;
+        let Some(group) = self.read_session_group(&api).await? else {
+            return Ok(false);
+        };
+        let rules = &group["security_group_rules"];
         let backend = format!("{}/32", self.settings.backend_ip);
         let ingress_backend_only = rules
             .as_array()
@@ -293,6 +414,12 @@ impl Cloud for CloudApi {
             });
         Ok(ingress_backend_only
             && crate::egress::group_closes(rules, self.settings.backend_ip, allow))
+    }
+    /// On a settings change: the managed session group follows them now
+    /// rather than at the next launch.
+    async fn prepare(&self, port: u16) -> Result<()> {
+        let api = self.auth().await?;
+        self.reconcile_group(&api, port).await.map(|_| ())
     }
     async fn available(&self) -> Result<bool> {
         let Provider::OpenStack { image, sha512, .. } = &self.settings.provider else {
@@ -310,7 +437,6 @@ impl Cloud for CloudApi {
     async fn create(&self, spec: &LaunchSpec, size: &Size, launch: Uuid) -> Result<Machine> {
         let Provider::OpenStack {
             network,
-            security_group,
             image,
             boot_gib,
             volume_type,
@@ -336,23 +462,9 @@ impl Cloud for CloudApi {
         } else {
             *image
         };
-        let group = api
-            .get("network", &format!("security-groups/{security_group}"))
+        let security_group = self
+            .session_group(&api, spec.runtime.container_port)
             .await?;
-        let rules = &group["security_group"]["security_group_rules"];
-        check_group(
-            rules,
-            &format!("{}/32", self.settings.backend_ip),
-            spec.runtime.container_port,
-        )?;
-        // Where the installation closes egress, a group changed since the last
-        // answer stops the launch here too.
-        if let Some(allow) = &self.settings.egress_allow {
-            ensure!(
-                crate::egress::group_closes(rules, self.settings.backend_ip, allow),
-                "the session security group does not close egress"
-            );
-        }
         let pooled = spec.labels.contains_key("cf.studio.pool");
         let mut mapping = vec![root_volume(image, *boot_gib, volume_type.as_deref())];
         let data = if pooled {

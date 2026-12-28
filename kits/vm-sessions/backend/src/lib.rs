@@ -4,8 +4,13 @@ mod driver;
 pub mod egress;
 #[cfg(test)]
 mod fake;
+#[cfg(test)]
+mod fake_cloud;
+mod gateway;
 mod kubevirt;
 mod openstack;
+mod probe;
+mod security_group;
 pub mod settings;
 
 use serde_json::{Map, Value, json};
