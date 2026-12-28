@@ -140,6 +140,7 @@ export class VendorAnswerIndex {
      */
     static forSession(root: string, env: NodeJS.ProcessEnv = process.env): VendorAnswerIndex {
         const index = new VendorAnswerIndex();
+        index.workspace = root;
         const limit = Number.parseInt(env.STUDIO_ANSWERS_MAX_FILES ?? '', 10);
         if (Number.isSafeInteger(limit) && limit > 0) {
             index.maxFiles = limit;
@@ -196,7 +197,8 @@ export class VendorAnswerIndex {
             // not looked at (addRepository): an edit there cannot change the index.
             const files = held.length ? [] : git('ls-files', '-z').split('\0').filter(name => CODE.test(name))
                 .map(name => `${name}=${stamp(path.join(dir, name))}`);
-            parts.push(`${repository}@${git('rev-parse', '-q', '--verify', 'HEAD').trim()} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} [${held.join(',')}] ${files.join(',')}`);
+            const shallow = git('rev-parse', '--is-shallow-repository').trim();
+            parts.push(`${repository}@${git('rev-parse', '-q', '--verify', 'HEAD').trim()} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} ${shallow} [${held.join(',')}] ${files.join(',')}`);
         }
         for (const file of found.loose) {
             parts.push(`${file}=${stamp(path.join(root, file))}`);
@@ -244,6 +246,9 @@ export class VendorAnswerIndex {
         const unreadable: string[] = [];
         // `depth`: levels below the nearest repository; -1 outside any.
         const queue: Array<{ dir: string; depth: number }> = [{ dir: '.', depth: -1 }];
+        // Where every directory walked must really be: a folder above one in
+        // the queue swapped for a link out would otherwise take the walk with it.
+        const within = (dir: string): boolean => dir === '.' || VendorAnswerIndex.inside(root, path.join(root, dir));
         let walked = 0;
         while (queue.length) {
             const { dir, depth } = queue.shift()!;
@@ -258,7 +263,16 @@ export class VendorAnswerIndex {
                 if (dir !== '.' && !fs.lstatSync(path.join(root, dir)).isDirectory()) {
                     continue;
                 }
+                if (!within(dir)) {
+                    unreadable.push(dir);
+                    continue;
+                }
                 entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true });
+                // Checked again once listed, so a swap during the listing counts too.
+                if (!within(dir)) {
+                    unreadable.push(dir);
+                    continue;
+                }
             } catch (error) {
                 if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
                     unreadable.push(dir);
@@ -288,6 +302,8 @@ export class VendorAnswerIndex {
     protected maxFiles = MAX_FILES;
     /** The files counted against the limit: each name once, however many snapshots hold it. */
     protected readonly counted = new Set<string>();
+    /** The session's workspace (forSession): no file outside it is read, whatever the walk found. */
+    protected workspace = '';
 
     /** Why the index is not the whole of the session's code; empty when it is. */
     get problems(): readonly string[] {
@@ -304,8 +320,12 @@ export class VendorAnswerIndex {
     protected addRepository(root: string, repository: string, revisions: readonly string[]): void {
         const dir = path.join(root, repository);
         const prefix = repository === '.' ? '' : `${repository}/`;
-        const held = revisions.filter(revision => VendorAnswerIndex.holds(dir, revision));
+        const held = [...new Set(revisions)].filter(revision => VendorAnswerIndex.holds(dir, revision));
         try {
+            // A repository is never its own boundary: it must be in the workspace.
+            if (repository !== '.' && !VendorAnswerIndex.inside(root, dir)) {
+                throw new Error('not in the workspace');
+            }
             // A clone still under way has a `.git` git does not take yet; it
             // would answer for the repository around it, if any, and list nothing.
             const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
@@ -319,6 +339,15 @@ export class VendorAnswerIndex {
             if (VendorAnswerIndex.checkingOut(dir)) {
                 throw new Error('a checkout is under way');
             }
+            // The launch names the imports of every source, not which source
+            // holds which, so one a repository lacks may be another's. In a
+            // shallow clone it may instead be the history cut off: its files
+            // on disk can hold that import's lines with nothing to know them by.
+            if (held.length && held.length < new Set(revisions).size
+                && execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() !== 'false') {
+                this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} holds only part of its history, without every vendor import`);
+                return;
+            }
             if (held.length) {
                 for (const revision of held) {
                     this.addRevision(dir, revision, prefix);
@@ -327,7 +356,7 @@ export class VendorAnswerIndex {
                 this.addTracked(dir, prefix);
             }
         } catch {
-            this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} could not be read (still being cloned or checked out?)`);
+            this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} could not be read (still being cloned or checked out, or not in the workspace?)`);
         }
     }
 
@@ -345,13 +374,18 @@ export class VendorAnswerIndex {
         try {
             const file = path.join(dir, name);
             const stat = fs.lstatSync(file);
-            if (!stat.isFile() || !VendorAnswerIndex.inside(dir, file)) {
+            if (!stat.isFile()) {
+                return;
+            }
+            if (!this.within(dir, file)) {
+                // A file a moment ago, now somewhere else: a gap, not read.
+                this.problem(`${prefix}${name} could not be read`);
                 return;
             }
             if (stat.size > MAX_FILE) {
                 this.problem(`${prefix}${name} is larger than ${MAX_FILE / 1024 / 1024} MiB`);
             } else if (this.room(prefix + name)) {
-                this.add(prefix + name, fs.readFileSync(file, 'utf8'));
+                this.add(prefix + name, this.read(dir, file, stat, `${prefix}${name}`));
             }
         } catch (error) {
             // Deleted since the listing is not a gap; anything else is.
@@ -359,6 +393,37 @@ export class VendorAnswerIndex {
                 this.problem(`${prefix}${name} could not be read`);
             }
         }
+    }
+
+    /**
+     * The text of `file`, read through the one descriptor that was checked:
+     * opened without following a link, the same file `lstat` saw, and really
+     * in the workspace where it was opened. A file swapped since the check is
+     * a gap in the index, not read.
+     */
+    protected read(dir: string, file: string, seen: fs.Stats, name: string): string {
+        const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+        try {
+            const opened = fs.fstatSync(fd);
+            let where: string;
+            try {
+                // Where the open really landed (Linux), whatever its path went through.
+                where = fs.readlinkSync(`/proc/self/fd/${fd}`);
+            } catch {
+                where = fs.realpathSync(file);
+            }
+            if (!opened.isFile() || opened.dev !== seen.dev || opened.ino !== seen.ino || !this.within(dir, where)) {
+                throw Object.assign(new Error(`${name} changed while it was read`), { code: 'ECHANGED' });
+            }
+            return fs.readFileSync(fd, 'utf8');
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    /** Whether `file` is under `dir` and in the session's workspace, through no link. */
+    protected within(dir: string, file: string): boolean {
+        return VendorAnswerIndex.inside(dir, file) && (!this.workspace || VendorAnswerIndex.inside(this.workspace, file));
     }
 
     /** Whether `file` really is under `dir`, through no link: a folder swapped for one after the listing is not read through. */

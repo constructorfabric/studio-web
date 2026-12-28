@@ -329,6 +329,114 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
             }
         });
 
+        it('refuses a shallow clone that lacks a vendor import, and reads one that holds them all', () => {
+            const onlySecond = 'export const bankersRounding = (value: number) => Math.round(value * 2) / 2;';
+            const origin = path.join(root, '..', `${path.basename(root)}-origin`);
+            try {
+                const first = repository(origin, { 'src/price.ts': vendor });
+                const git = (...args: string[]) => execFileSync('git', args, { cwd: origin }).toString().trim();
+                git('checkout', '-qb', 'second');
+                commit(origin, { 'src/price.ts': `${vendor}\n${onlySecond}\n` }, 'vendor v2');
+                const second = git('rev-parse', 'HEAD');
+                commit(origin, { 'src/loyalty.ts': company }, 'company code');
+                const env = { STUDIO_VENDOR_REVISION: `${first},${second}` };
+                // Both branch tips, one commit deep: the first import is held, the second is cut off,
+                // and the files on disk carry its lines.
+                execFileSync('git', ['clone', '-q', '--depth', '1', '--no-single-branch', '--branch', 'second', `file://${origin}`, path.join(root, 'shop')]);
+                const shallow = VendorAnswerIndex.forSession(root, env);
+                expect(shallow.problems).toEqual(['the source shop holds only part of its history, without every vendor import']);
+                const partial = VendorAnswerIndex.fingerprint(root, env);
+
+                fs.rmSync(path.join(root, 'shop'), { recursive: true, force: true });
+                execFileSync('git', ['clone', '-q', '--branch', 'second', origin, path.join(root, 'shop')]);
+                const whole = VendorAnswerIndex.forSession(root, env);
+                expect(whole.problems).toEqual([]);
+                expect(whole.filter(onlySecond).withheld).toBe(1);
+                expect(whole.filter(company).withheld).toBe(0);
+                expect(VendorAnswerIndex.fingerprint(root, env)).not.toBe(partial);
+            } finally {
+                fs.rmSync(origin, { recursive: true, force: true });
+            }
+        });
+
+        it('never walks into a folder whose parent became a link out of the workspace while it waited', () => {
+            const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-outside-'));
+            const secret = 'export const outsideTheWorkspace = "not this session\'s to read";';
+            repository(path.join(outside, 'repo'), { 'outside.ts': `${secret}\n` });
+            fs.mkdirSync(path.join(root, 'parent/repo'), { recursive: true });
+            const look = fs.lstatSync;
+            let swapped = false;
+            const spy = jest.spyOn(fs, 'lstatSync').mockImplementation(((target: fs.PathLike, options?: unknown) => {
+                if (!swapped && String(target) === path.join(root, 'parent/repo')) {
+                    // `parent` was listed and `parent/repo` queued; now `parent` is a link out.
+                    swapped = true;
+                    fs.renameSync(path.join(root, 'parent'), path.join(root, 'was-parent'));
+                    fs.symlinkSync(outside, path.join(root, 'parent'), 'dir');
+                }
+                return (look as (t: fs.PathLike, o?: unknown) => fs.Stats)(target, options);
+            }) as typeof fs.lstatSync);
+            try {
+                const index = VendorAnswerIndex.forSession(root, {});
+                expect(swapped).toBe(true);
+                expect(index.filter(secret).withheld).toBe(0);
+                expect(index.problems).toEqual(['the directory parent/repo could not be read']);
+            } finally {
+                spy.mockRestore();
+                fs.rmSync(outside, { recursive: true, force: true });
+            }
+        });
+
+        it('never reads a file swapped for a link after it was checked: it reads what it checked or nothing', () => {
+            const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-outside-'));
+            const secret = 'export const outsideTheWorkspace = "not this session\'s to read";';
+            fs.writeFileSync(path.join(outside, 'secret.ts'), `${secret}\n`);
+            const file = path.join(root, 'copy.ts');
+            fs.writeFileSync(file, `${vendor}\n`);
+            const resolve = fs.realpathSync;
+            let swapped = false;
+            const spy = jest.spyOn(fs, 'realpathSync').mockImplementation(((target: fs.PathLike, options?: unknown) => {
+                const real = (resolve as (t: fs.PathLike, o?: unknown) => string)(target, options);
+                if (!swapped && String(target) === file) {
+                    // Checked where it is; now it is a link out.
+                    swapped = true;
+                    fs.rmSync(file);
+                    fs.symlinkSync(path.join(outside, 'secret.ts'), file);
+                }
+                return real;
+            }) as typeof fs.realpathSync);
+            try {
+                const index = VendorAnswerIndex.forSession(root, {});
+                expect(swapped).toBe(true);
+                expect(index.filter(secret).withheld).toBe(0);
+                expect(index.problems).toEqual(['copy.ts could not be read']);
+            } finally {
+                spy.mockRestore();
+            }
+
+            // Swapped after every check, just before it is opened: the open does not follow it.
+            fs.rmSync(file);
+            fs.writeFileSync(file, `${vendor}\n`);
+            const open = fs.openSync;
+            swapped = false;
+            const opening = jest.spyOn(fs, 'openSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
+                if (!swapped && String(target) === file) {
+                    swapped = true;
+                    fs.rmSync(file);
+                    fs.symlinkSync(path.join(outside, 'secret.ts'), file);
+                }
+                return (open as (t: fs.PathLike, ...r: unknown[]) => number)(target, ...rest);
+            }) as typeof fs.openSync);
+            try {
+                const index = VendorAnswerIndex.forSession(root, {});
+                expect(swapped).toBe(true);
+                expect(index.filter(secret).withheld).toBe(0);
+                expect(index.problems).toEqual(['copy.ts could not be read']);
+            } finally {
+                opening.mockRestore();
+                fs.rmSync(outside, { recursive: true, force: true });
+            }
+        });
+
         it('does not rebuild for an edit in a source read at its vendor revision: the index does not look at its files', () => {
             const imported = repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
             const env = { STUDIO_VENDOR_REVISION: imported };
