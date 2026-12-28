@@ -40,7 +40,8 @@ export function PlatformAdminsSection() {
   const { t, language } = useAdmin();
   const api = apiRegistry.getService(AdminApiService);
   const [admins, setAdmins] = useState<PlatformAdministrator[] | null>(null);
-  const [identities, setIdentities] = useState<PlatformIdentity[]>([]);
+  // `null` until the directory first answers: "nobody to choose" only then.
+  const [identities, setIdentities] = useState<PlatformIdentity[] | null>(null);
   // The directory stops at a ceiling (`truncated`), and can fail on its own.
   const [partial, setPartial] = useState(false);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
@@ -89,7 +90,7 @@ export function PlatformAdminsSection() {
   }, [api, tick]);
 
   const list = admins ?? NO_ADMINS;
-  const candidates = useMemo(() => candidatesOf(identities, admins ?? NO_ADMINS), [identities, admins]);
+  const candidates = useMemo(() => candidatesOf(identities ?? [], admins ?? NO_ADMINS), [identities, admins]);
 
   const grant = useCallback(
     async (body: { subject: string } | { email: string }) => {
@@ -191,7 +192,7 @@ export function PlatformAdminsSection() {
           <h3 className={styles.subtitle}>{t('padm_grant_title')}</h3>
           <p className={styles.muted}>{t('padm_grant_about')}</p>
           {directoryError && (
-            <div role="alert" className={styles.inline} data-platform-admin-directory-failed>
+            <div className={styles.inline} data-platform-admin-directory-failed>
               <ErrorLine>{t('padm_directory_failed', { error: directoryError })}</ErrorLine>
               <Button size="sm" variant="outline" onClick={load}>
                 {t('retry')}
@@ -220,7 +221,9 @@ export function PlatformAdminsSection() {
               <NativeSelectOption value="" disabled>
                 {directoryError
                   ? t('padm_pick_unavailable')
-                  : candidates.length === 0
+                  : identities === null
+                    ? t('reading')
+                    : candidates.length === 0
                     ? t('padm_pick_none')
                     : t('padm_pick')}
               </NativeSelectOption>

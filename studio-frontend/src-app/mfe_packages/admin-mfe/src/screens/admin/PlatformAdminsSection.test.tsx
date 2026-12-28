@@ -130,6 +130,21 @@ describe('PlatformAdminsSection', () => {
     render(<PlatformAdminsSection />);
     await waitFor(() => expect(document.querySelector('[data-platform-admin-directory-partial]')).not.toBeNull());
   });
+
+  it('says nothing of a partial directory when the whole one is listed', async () => {
+    serve([admin({})]);
+    render(<PlatformAdminsSection />);
+    await waitFor(() => expect(screen.getByText('padm_pick')).toBeTruthy());
+    expect(document.querySelector('[data-platform-admin-directory-partial]')).toBeNull();
+  });
+
+  it('says it is reading, not that nobody is left, until the directory answers', async () => {
+    serve([admin({})], { platformIdentities: { fetch: () => new Promise(() => {}) } });
+    render(<PlatformAdminsSection />);
+    await waitFor(() => expect(document.querySelector('[data-platform-admin="p-me"]')).not.toBeNull());
+    expect(screen.queryByText('padm_pick_none')).toBeNull();
+    expect(screen.getAllByText('reading').length).toBeGreaterThan(0);
+  });
 });
 
 describe('candidatesOf', () => {
