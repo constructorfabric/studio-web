@@ -27,12 +27,19 @@
 //! runs, in words of the core's ([`GUARANTEES`]), never a kit's slug: `audit`,
 //! a gated action whose audit event is not kept is refused, and the start
 //! fails with no audit recorder; `model-guard` (#1223), a model request with
-//! no guard registered to check it is refused; `opencode-only`, no agent
+//! no guard registered to check it is refused, and the start fails with no
+//! guard (`kit_registry::model_guard_boot_check`); `opencode-only`, no agent
 //! harness but OpenCode is driven from Studio (ADR-0094 amendment);
 //! `session-egress-closed` (#1224), a session launches only on a runtime that
 //! confines its egress to the installation's allow-list; `ide-boundary`
 //! (#1146), a session whose boundary policy is owed and cannot be read gets
-//! the strictest one, never none. Absent, the edition guarantees nothing.
+//! the strictest one, never none; `build-protection` (#1306), a build's log
+//! is masked before it is shown, an image carrying the project's source or a
+//! source map is refused, and so is a deploy that turns on a debugger;
+//! `transfers-reviewed` (#1305), the IDE proxy refuses the IDE's own
+//! download paths and records its uploads, and a file leaves a session only
+//! through a download a reviewer approved.
+//! Absent, the edition guarantees nothing.
 //!
 //! A built-in kit no level of the deployment's edition lists is not part of
 //! it: it does not run. The slugs are data: the core names no kit. A kit's own
@@ -59,13 +66,17 @@ const EDITION_MANIFESTS: [(&str, &str); 2] = [
 /// The words an edition's `guarantees` may say: what the core guarantees
 /// (ADR-0092 D2: the audit; #1223: that no model request leaves unchecked;
 /// ADR-0094 amendment: OpenCode only; #1224: closed session egress; #1146: a
-/// session never goes without a boundary policy).
-pub const GUARANTEES: [&str; 5] = [
+/// session never goes without a boundary policy; #1306: a build's code is
+/// protected on its way out; #1305: files leave a session only as a reviewer
+/// approved).
+pub const GUARANTEES: [&str; 7] = [
     studio_kit_ports::audit::GUARANTEE,
     studio_kit_ports::model_guard::GUARANTEE,
     studio_kit_ports::composition::OPENCODE_ONLY,
     studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
     studio_kit_ports::composition::IDE_BOUNDARY,
+    studio_kit_ports::composition::BUILD_PROTECTION,
+    studio_kit_ports::composition::TRANSFERS_REVIEWED,
 ];
 
 /// `editions/<edition>.json`, as written.
@@ -445,17 +456,18 @@ pub fn kit_level(slug: &str) -> Option<KitLevel> {
 /// somebody installs it (ADR-0068 §7): the deployment's edition lists it as
 /// `optional`. A kit outside the deployment's edition (it does not run) keeps
 /// what the editions that list it say: opt-in unless one lists it as
-/// `required` or `default`, so its installation records read as they did
-/// while it was its `kit.json`'s `opt_in`.
+/// `default`, so its installation records read as they did while it was its
+/// `kit.json`'s `opt_in`. Another edition's `required` does not carry: it is
+/// that edition's guarantee (Glasshouse requires vendor-code for its model
+/// guard, #1223), and a kit that does not run here is no base kit here, nor
+/// does it hold the kits it needs installed.
 pub fn is_opt_in(slug: &str) -> bool {
     match kit_level(slug) {
         Some(level) => level == KitLevel::Optional,
-        None => !edition_manifests().unwrap_or_default().iter().any(|m| {
-            matches!(
-                m.level_of(slug),
-                Some(KitLevel::Required | KitLevel::Default)
-            )
-        }),
+        None => !edition_manifests()
+            .unwrap_or_default()
+            .iter()
+            .any(|m| m.level_of(slug) == Some(KitLevel::Default)),
     }
 }
 

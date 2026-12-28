@@ -3,12 +3,12 @@ use std::sync::Arc;
 use axum::{Extension, Router};
 use serde_json::{Value, json};
 use studio_kit_ports::mcp::{Effect, Run, Tool, ToolError, ToolSet, object, required_text};
-use studio_kit_ports::org::OrgAuthority;
+use studio_kit_ports::org::{IDENTITY_INSTANCE_ID, OrgAuthority};
 use studio_kit_ports::runtime::{GEAR, KitFunction, KitHost, KitRoutes, Refusal};
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
-use toolkit::client_hub::ClientHub;
+use toolkit::client_hub::{ClientHub, ClientScope};
 use toolkit_security::SecurityContext;
 
 use crate::settings::{Provider, Settings};
@@ -46,7 +46,7 @@ inventory::submit! {
             },
             Tool {
                 name: "ide_session_pool_set",
-                description: "Set the standby target for one size. Restart the backend to apply changes.",
+                description: "Set the standby target for one size. Applies at the next session launch or size listing.",
                 input_schema: || object(json!({"size":{"type":"string"},"ready":{"type":"integer","minimum":0,"maximum":65535}}), &["size","ready"]),
                 effect: Effect::Destructive,
                 experimental: true,
@@ -61,8 +61,28 @@ inventory::submit! {
                 })),
             },
             Tool {
+                name: "ide_session_runtime_set",
+                description: "Choose where the platform runs IDE sessions: pods (default), vms, or both (each size names its runtime; the person opening a session picks a size). Running sessions stay where they started. Applies at the next launch, no restart.",
+                input_schema: || object(json!({"runtime":{"type":"string","enum":["pods","vms","both"]}}), &["runtime"]),
+                effect: Effect::Destructive,
+                experimental: true,
+                run: Run::Custom(|api,args|Box::pin(async move {
+                    let runtime=required_text(&args,"runtime")?;
+                    if !matches!(runtime.as_str(),"pods"|"vms"|"both") {
+                        return Err(ToolError::new("runtime must be pods, vms or both"));
+                    }
+                    let mut view=api.get(PATH,&[]).await?;
+                    if !view["settings"].is_object() {
+                        return Err(ToolError::new("Configure the virtual machine settings first (ide_session_settings_set); without them sessions run as Pods"));
+                    }
+                    view["settings"]["runtime"]=json!(runtime);
+                    let saved=api.put(PATH,&[],&json!({"settings":view["settings"]})).await?;
+                    Ok(json!({"runtime": saved["settings"]["runtime"].clone()}))
+                })),
+            },
+            Tool {
                 name: "ide_session_settings",
-                description: "Read platform VM settings and whether an application credential is set.",
+                description: "Read platform VM settings (settings.runtime: where sessions run, pods/vms/both) and whether an application credential is set.",
                 input_schema: || object(json!({}), &[]),
                 effect: Effect::Read,
                 experimental: true,
@@ -70,7 +90,7 @@ inventory::submit! {
             },
             Tool {
                 name: "ide_session_settings_set",
-                description: "Replace the platform VM settings. Omit the credential to retain it for the same project and identity endpoint.",
+                description: "Replace the platform VM settings. settings.runtime is where sessions run: pods (default), vms or both. settings.gateway_url is the base URL a VM reaches Studio's session API on (required where session egress is closed). Omit the credential to retain it for the same project and identity endpoint.",
                 input_schema: || object(json!({
                     "settings": {"type":"object"},
                     "application_credential_id": {"type":"string"},
@@ -125,7 +145,12 @@ fn view(record: Option<&PlatformSettings>) -> View {
 impl Admin {
     async fn authorize(&self, ctx: &SecurityContext) -> Result<&dyn SettingsStore, CanonicalError> {
         let denied = || (self.refused)(Refusal::Forbidden("PLATFORM_ADMIN_REQUIRED"));
-        let authority = self.hub.get::<dyn OrgAuthority>().map_err(|_| denied())?;
+        // Registered under the identity service's scope, as every other kit
+        // looks it up; unscoped, the lookup failed and refused everybody.
+        let authority = self
+            .hub
+            .get_scoped::<dyn OrgAuthority>(&ClientScope::gts_id(IDENTITY_INSTANCE_ID))
+            .map_err(|_| denied())?;
         if !authority.may_administer_platform(ctx).await {
             return Err(denied());
         }
@@ -160,6 +185,18 @@ async fn put(
     settings
         .validate()
         .map_err(|e| (admin.refused)(Refusal::Invalid(e.to_string())))?;
+    // Where closed session egress is guaranteed, a gateway URL the guests
+    // could not reach is refused now rather than at every launch. Unset, it
+    // saves: a launch says what is missing.
+    if settings.gateway_url.is_some()
+        && studio_kit_ports::composition::guaranteed(
+            studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
+        )
+    {
+        settings
+            .guest_gateway(true)
+            .map_err(|e| (admin.refused)(Refusal::Invalid(e.to_string())))?;
+    }
     let current: Option<PlatformSettings> = vault
         .current(&ctx)
         .await

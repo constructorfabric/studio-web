@@ -185,3 +185,23 @@ fn the_noisy_default_rules_start_off() {
         assert_eq!(r.enabled, !off, "{}", r.id);
     }
 }
+
+#[test]
+fn an_event_counts_as_many_as_it_stands_for() {
+    assert_eq!(weight(&json!({ "detail": { "count": 37 } })), 37);
+    assert_eq!(weight(&json!({ "detail": { "count": 0 } })), 1);
+    assert_eq!(weight(&json!({ "detail": { "count": 1_000_000 } })), 10_000);
+    assert_eq!(weight(&json!({ "detail": { "rule": "internet" } })), 1);
+    assert_eq!(weight(&json!({ "detail": null })), 1);
+}
+
+#[test]
+fn the_file_read_rules_count_the_one_action_writers_emit() {
+    for id in ["bulk_reads", "agent_overreach"] {
+        assert_eq!(rule(id).actions, ["file.read"], "{id}");
+    }
+    assert!(takes(
+        &rule("repeated_downloads"),
+        &seen("artifact_output.downloaded", "done", Some("ui"))
+    ));
+}

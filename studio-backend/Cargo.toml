@@ -37,6 +37,9 @@ members = [
     "../kits/*/backend",
     "../kits/*/e2e",
     "../kits/*/engine",
+    # A kit's gear beside Studio (ADR-0077): a binary nothing links, built
+    # and checked here until it moves to the kit's own repository.
+    "../kits/*/gear",
     "../kits/shared/*",
 ]
 # `cargo build`, `cargo run` and `cargo test` here take the core and the

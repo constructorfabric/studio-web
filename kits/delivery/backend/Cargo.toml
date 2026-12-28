@@ -37,6 +37,8 @@ axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = "0.3"
+# A gzip layer of an image, read by build protection's check (#1306).
+flate2 = "1"
 # A metadata document's type id.
 gts = "0.17.3"
 hex = "0.4"

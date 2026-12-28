@@ -126,11 +126,28 @@ export function shouldIncludeCredentials(
  */
 export const STUDIO_CHANNEL_HEADER = 'X-Studio-Channel';
 export const STUDIO_CHANNEL_UI = 'ui';
+/**
+ * The header a client names itself with (ADR-0094 D8): the portal says
+ * `portal`, on the shell's own requests (the host's REST plugin in
+ * `app/auth/sharedAuthTransport.ts`) and on an MFE's (`authShared()`). A label
+ * for the audit's trail, never proof.
+ */
+export const STUDIO_CLIENT_HEADER = 'X-Studio-Client';
+export const STUDIO_CLIENT_PORTAL = 'portal';
 
-/** The request, saying it comes from the portal when it goes to Studio's own origin. */
-function withChannel(ctx: RestRequestContext, options: AuthTransportOptions): RestRequestContext {
-  if (!shouldIncludeCredentials(ctx.url, options.allowedCookieOrigins)) return ctx;
-  return { ...ctx, headers: { ...ctx.headers, [STUDIO_CHANNEL_HEADER]: STUDIO_CHANNEL_UI } };
+/**
+ * The request, saying it comes from the portal when it goes to Studio's own
+ * origin (the same rule as credentials); any other request goes out as it was.
+ */
+export function withPortalLabels(
+  ctx: RestRequestContext,
+  allowedOrigins: readonly string[] | undefined
+): RestRequestContext {
+  if (!shouldIncludeCredentials(ctx.url, allowedOrigins)) return ctx;
+  return {
+    ...ctx,
+    headers: { ...ctx.headers, [STUDIO_CHANNEL_HEADER]: STUDIO_CHANNEL_UI, [STUDIO_CLIENT_HEADER]: STUDIO_CLIENT_PORTAL },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -173,7 +190,7 @@ export abstract class BaseAuthRestPlugin extends RestPlugin {
 
     const session = await source.getSession({ signal: request.signal });
     if (!session) return request;
-    const ctx = withChannel(request, options);
+    const ctx = withPortalLabels(request, options.allowedCookieOrigins);
 
     if (session.kind === 'cookie') {
       if (!shouldIncludeCredentials(ctx.url, options.allowedCookieOrigins)) return ctx;

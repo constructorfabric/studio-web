@@ -312,7 +312,7 @@ The tool list itself does not change with the kits.
 | `kits_describe` | one kit and what is inside it before install: screens, types, rules, functions, services, inbox, MCP tools (with descriptions), gear claims, the gears a platform kit runs beside Studio (`run_gears`: package, image digest, routes, MCP tools, resources, database; ADR-0077 §3), permissions, material, kinds, docs, its `kind`, and the manifest it was read from |
 | `kit_gdl` | one kit's manifest as `kit.gdl` text (GDL 1.7, ADR-0068 §3): authored, or rendered by Studio from the manifest it read, which its first line says |
 | `kits_installed` | an organization's kits, or a project's with `project_id`: `base`, the organization's, the project's, and `effective`; each entry's `required_by_edition` names the edition that requires the kit |
-| `kits_edition` | the edition this deployment runs and its kit set from the edition's file: each kit's `level` (`required`: never removed or switched off, with its `reason`; `default`: a base kit a deployment may switch off; `optional`: installed only where somebody asks), and whether the deployment `runs` it; and its `guarantees`: `audit` where a gated action whose audit event is not kept is refused (`AUDIT_UNAVAILABLE`, ADR-0092) |
+| `kits_edition` | the edition this deployment runs and its kit set from the edition's file: each kit's `level` (`required`: never removed or switched off, with its `reason`; `default`: a base kit a deployment may switch off; `optional`: installed only where somebody asks), and whether the deployment `runs` it; and its `guarantees`: `audit` where a gated action whose audit event is not kept is refused (`AUDIT_UNAVAILABLE`, ADR-0092), `model-guard` where the start needs a model request guard and a request no guard checks is refused (`MODEL_GUARD_MISSING`, #1223) |
 | `kit_base_install` | *changes:* installs a kit for every organization (platform administrators); a kit whose required kits (`requires`, ADR-0071 §5) are not base kits is refused (`KIT_REQUIRES_KIT`) |
 | `kit_base_uninstall` | *changes:* stops a kit being a base kit (platform administrators); refused while another base kit requires it (`KIT_REQUIRED_BY`), and for a kit the deployment's edition requires (`KIT_REQUIRED_BY_EDITION`) |
 | `kit_organization_install` | *changes:* installs a kit for one organization (its administrators); refused where a kit it requires does not apply (`KIT_REQUIRES_KIT`, naming it) |
@@ -367,6 +367,38 @@ within the same limits.
 | --- | --- |
 | `me_search` | what the kits' searches find for `text` in an organization (`GET /studio-user/v1/me/search`): every search provider whose kit applies is asked, and each hit names its `provider`, `kind`, `title`, `url`, and the `project_id` and `path` where it opens; fewer than two letters asks nobody, so a call without `text` names the providers that apply (`providers`); `unread` names one that could not be read |
 | `me_work_signals` | for each of up to 50 `project_ids`, its open pull requests and what happened in it (checks, comments), from every work-signals registration whose kit applies (`GET /studio-user/v1/me/work-signals`); more than 50 is refused; without `project_ids` only `providers`; a part that could not be read is in the project's `unread` |
+
+**An organization's people.** Onboarding a company, its people and what each
+of them reaches ([glasshouse/onboarding.md](glasshouse/onboarding.md),
+#1311). A change that takes access away ends the person's own running IDE
+sessions where it applied and disconnects them from the shared ones there,
+which run on for the others; every change is audited.
+
+| Tool | What it answers or does |
+| --- | --- |
+| `organization_onboard` | *changes:* a platform administrator, or a vendor organization's holder of `organization.onboard` (`vendor_organization_id`), creates an organization for a company, on role-based access by default, and invites its first owner by e-mail; answers the invitation's one-time `token`. Whatever the installation's self-service says; the caller gets no membership |
+| `organization_access` | who reaches what: each member's role and standing and, per project, the role their grants give them, how (`organization`, `project`, `membership`, `model`, `none`) and whether they may open its IDE sessions; the invitations not yet accepted |
+| `organization_members` | the members, active and suspended, with role, how they joined, name and e-mail |
+| `organization_invite` | *changes:* invites an address as `member` or `admin` (`owner` only from a platform administrator); answers the one-time `token` |
+| `organization_invitations` | the organization's invitations, never their tokens |
+| `organization_invitation_revoke` | *changes:* withdraws an invitation nobody accepted |
+| `organization_access_grant_set` | *changes:* gives a person a role on the organization or one project, or changes it; a replaced role ends their sessions where it applied |
+| `organization_access_grant_remove` | *changes:* takes a person's role on the organization or one project away; their sessions there end |
+| `organization_member_set` | *changes:* sets a person's role, or suspends or resumes them; a suspension or a lower role ends their sessions in the organization |
+| `organization_member_remove` | *changes:* removes a person from the organization; their sessions there end |
+| `me_invitations` | the invitations waiting for an address your identity provider verified |
+| `invitation_accept` | *changes:* accepts an invitation by `token` or `invitation_id`; an owner's makes you the owner |
+
+**The platform's administrators.** Granted and revoked inside Studio, so an
+installation needs no change to its configuration to add one (ADR-0018
+Amendment 1). A platform administrator's; every grant and revoke, refusals
+included, is audited.
+
+| Tool | What it answers or does |
+| --- | --- |
+| `platform_admins_list` | the platform administrators: name, e-mail, sign-in subjects, and `source` — `installation` (named in the installation's configuration, seeded at every start, not revocable here) or `granted` (with who granted it and when) |
+| `platform_admin_grant` | *changes:* makes a person a platform administrator, named by `person_id`, `subject` (a user of Studio's identity provider) or `email` (verified, for somebody who has signed in at least once) |
+| `platform_admin_revoke` | *changes:* stops a granted administrator being one; refused for the installation's (`PLATFORM_ADMIN_FROM_INSTALLATION`) and for the last one (`LAST_PLATFORM_ADMIN`) |
 
 Without a kit that brings one, `providers` is empty: Search finds places
 only and People draws from what the core knows. Both are the core's
@@ -484,6 +516,17 @@ listed. You push your branch with Git as usual; Studio builds it in the
 environment's cluster. `project_build_status` answers the end of a build's
 log, which can quote a compiler's message about a line of code.
 
+In the glasshouse edition every answer, and every error, also passes a check
+before it leaves (`safe_answers` below, `enforce` by default): what reads as
+code (a fenced block, a diff, a line of code in the usual shapes, a numbered
+line, a YAML block, a quoted statement), secrets and the middle of a long
+stack trace are taken out, the explanation stays, and a note tells the agent
+what went and that the code can be seen in the Glasshouse IDE. The check reads
+only the answer's text: it is a net, not a guarantee, and code retold in
+words passes it. The session's own answers filter, which knows the vendor's
+lines, is what holds for `ide_agent_ask` (ADR-0094 D6); there the IDE also
+refuses `sandbox: workspace-write` from an outside caller.
+
 ## 4. When something is wrong
 
 | What you see | Why |
@@ -539,6 +582,7 @@ list is in ADR-0049 §6.
 | `authorization_server`: the issuer in the metadata | `STUDIO_OIDC_ISSUER` (the Helm chart sets it) | empty: no issuer is named, and a token is given by hand (Compose) |
 | `public_url`: the endpoint's base as seen from outside | `STUDIO_MCP_PUBLIC_URL` | the request's forwarded host and scheme |
 | `tool_calls_per_hour`: calls of a tool per person and hour, by the tool's name, in place of the limit its kit registers (`spec_check: 60`, `ide_agent_ask: 30`, ADR-0082) | | empty: each kit's limit (0: no limit) |
+| `safe_answers`: in the glasshouse edition, `enforce`, `count` (a trial: log what the check would take out, change nothing) or `off`; an unknown word is `enforce`; other editions ignore it | `STUDIO_MCP_SAFE_ANSWERS` | `enforce` |
 
 A realm imported before this change has no `studio-mcp` client: the realm
 file is read on Keycloak's first boot only. Create it from the definition in

@@ -781,8 +781,9 @@ to 150. A GPU size has no pool unless the owner asks for one.
   network the cluster reaches. The cluster has a route to the subnet; the
   subnet has a route to the backend's gateway address, an internal address of
   the backend (an internal load balancer or ingress), not the in-cluster
-  Service name, which a VM cannot resolve. A VM session's `gateway_url` is
-  `openstack_gateway_url`. No floating IP, no public address.
+  Service name, which a VM cannot resolve. A VM session's Studio URLs are
+  moved onto the kit's `gateway_url` setting (§13.6). No floating IP, no
+  public address.
 - **The session group:**
 
   | Direction | Protocol and port | Peer | Matches in the NetworkPolicy |
@@ -873,6 +874,11 @@ The guest's nftables (§13.4) apply the same list as the second layer; the
 driver never answers "closed" on their account, and a Windows guest has no such
 layer yet.
 
+Where the guarantee holds, a VM launch is also refused without a way to
+Studio inside the egress: the kit's `gateway_url` must be set, name an IPv4
+address, and that address and port must be the backend's address or lie in a
+TCP entry of `egress_allow` (§13.6). The refusal says which.
+
 | Between | In a Pod today | In an `openstack` VM | In a `kubevirt` VM |
 |---|---|---|---|
 | The person's code and the host | a shared kernel, an unprivileged container | a hypervisor | a hypervisor, inside a launcher Pod, on a tainted pool |
@@ -881,6 +887,52 @@ layer yet.
 | A session and the internet | the default deny, plus Git hosts; in mode `closed` (Glasshouse) only DNS, the backend, the installation Git and named mirrors ([session-egress](../glasshouse/session-egress.md)) | the same list, in the group | the same policy |
 | A container the person runs | not possible | the group at the VM's port | the policy at the launcher Pod |
 | The browser and the session | the proxy, the gate | the same | the same |
+
+### 13.6 How a VM session reaches Studio
+
+A session calls Studio itself: the IDE's `/studio-api/*` proxy, the agents'
+model calls through the provider proxy, the relay's audit events. The
+backend writes where Studio is into the session's environment as a container
+in the cluster reaches it:
+
+| Variable | Value as the backend writes it |
+|---|---|
+| `STUDIO_GATEWAY_URL` | the gateway base, `http://<release>-backend/cf`, or `http://<release>-backend:8091/cf` where the session API listener is on (closed egress, #1330) |
+| `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL` | the model proxy's routes under that base (`…/studio-llm/v1/workspaces/<id>/providers/anthropic`, `…/openai`), from the kit that proxies model calls |
+| `STUDIO_ROOT_URL`, `STUDIO_SOURCES` | the Git remotes, after `git_url_rewrites`: not under the gateway |
+
+The in-cluster Service name is unknown to a VM on a cloud network, and on
+KubeVirt the guest's firewall drops any address but the backend's and the
+list. So the kit has one more setting, **`gateway_url`**: the base URL a VM
+reaches Studio's session API on (`http://192.0.2.10:8091/cf`). The operator
+exposes the backend's session API port (8091, `backend.sessions.apiPort`) to
+the VM network on a stable address: an internal load balancer Service, or a
+NodePort behind a fixed address. Only that port: the session API listener lets
+a session's call on only on the routes the core and the running kits allow.
+
+The driver moves the URLs in one place, where the environment becomes the
+guest's (`guest_env`, used for the config drive, a standby's enrolment and a
+Windows guest's config alike): every occurrence of the environment's
+`STUDIO_GATEWAY_URL` base, in any value, becomes `gateway_url`. A variable a
+kit adds under the gateway later moves with it; a longer path that only starts
+alike (`…/cfx`) does not. Without `gateway_url` nothing moves, which is right
+only where the guest resolves the cluster's names.
+
+`gateway_url` is http or https with a host and no user, query or fragment.
+Where the edition guarantees `session-egress-closed` it is required, and it
+must name an IPv4 address (neither a security group nor the guest's firewall
+matches a host name) that the guest's egress reaches on its port: the
+backend's address (`backend_ip`), or a TCP entry of `egress_allow` with that
+port. A launch without it is refused with the reason; saving one outside the
+egress is refused on the Virtual machines screen and through
+`ide_session_settings_set`.
+
+The other direction needs a stable address too. The backend dials the VM's
+session port, and the guest and the session group accept that port from
+`backend_ip` alone, so the backend's traffic towards the VM network must leave
+from one fixed source address (an egress gateway or a fixed SNAT for the
+backend Pods). Where that address is also the load balancer's, a
+`gateway_url` on `backend_ip` needs no `egress_allow` entry.
 
 ## 14. Credentials, and what a VM can read
 
@@ -978,7 +1030,7 @@ installation's values hold the real ones.
 | `openstack_network`, `openstack_subnet` | the session network | none: required |
 | `openstack_security_group` | the session group | none: required |
 | `openstack_backend_cidrs` | the backend range, which the driver checks the group against | none: required |
-| `openstack_gateway_url` | the backend as VMs reach it | none: required |
+| `gateway_url` (in the kit's settings, both drivers) | the backend's session API as VMs reach it (§13.6) | none: required where session egress is closed |
 | `openstack_availability_zone` | where servers and volumes go | the cloud's default |
 | `openstack_workspace_volume_size`, `openstack_workspace_volume_type` | the volume | `10` GiB; the cloud's default type |
 | `boot_gib`, `volume_type` (in the kit's settings) | the root volume's size; the type of the root and workspace volumes | `40` GiB; the cloud's default type |
@@ -1005,6 +1057,32 @@ The chart gains a `backend.sessions.openstack` block with its keys and
 - With `kubevirt`, the chart renders the sessions' NetworkPolicy as today,
   the Role with the KubeVirt rules, and a quota line for a VM's launcher Pod.
 
+### 15.1 Where sessions run (ADR-0096 amendment 2026-12-28)
+
+VMs are added beside Pods; they never replace them. The cluster driver is
+always built, the kit's VM driver sits beside it, and
+`studio_session/routing.rs` routes each launch.
+
+| `runtime` (kit settings) | Sizes listed | A launch without a size | With a size |
+|---|---|---|---|
+| `pods` (default; also no settings, or settings saved before the field) | the cluster's (none on Kubernetes today) | Pod | Pod |
+| `vms` | the kit's VM sizes | VM, the kit's default size | VM |
+| `both` | `pod` (default, from the session CPU/memory requests) and each VM size, each with `runtime` | Pod | the size's runtime |
+
+- Read before sizes are listed and before each launch: no restart. A changed
+  document rebuilds the VM driver; the replaced one is kept to drain its pool.
+- Missing or invalid VM settings refuse VM launches only (503 with the
+  reason). The Pod runtime goes on.
+- A VM session's handle is `vm:<handle>`; every later call on the session
+  goes to the runtime it started on.
+- Closed egress is asked of the routed runtime. Session API, IDE boundary,
+  transfers and audit do not depend on the runtime.
+- The portal shows the runtime beside each size when the catalogue carries
+  it (`both`); `ide_session_sizes` returns it, `ide_session` returns the
+  session's `driver`.
+- Per-organization choice: not now; it would narrow the choice in
+  `Routing::choice_for` from the organization the launch is counted against.
+
 ## 16. MCP tools
 
 The same for every driver.
@@ -1017,6 +1095,7 @@ The same for every driver.
 | `ide_session_sizes` | the same | the sizes, whether the organization may use each, and why not | 2 |
 | `ide_session_pools` | platform administrator | each size's pool: `ready`, schedule, VMs by state, hours this week | 4 |
 | `ide_session_pool_set` | platform administrator | set `ready` and the schedule of a size | 4 |
+| `ide_session_runtime_set` | platform administrator | where sessions run: `pods`, `vms` or `both` (§15.1); applies at the next launch | amendment |
 | `organization_limits`, `organization_limit_set` | platform administrator, account manager | ADR-0085's limits table, the session sizes and GPUs among them | 2, from the `quotas` kit |
 
 The stage is also the readiness run's phase, which `task_run` reads. With

@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 
-use anyhow::{Result, ensure};
+use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -22,6 +22,39 @@ pub struct Settings {
     /// list ([`crate::egress`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub egress_allow: Option<Vec<crate::egress::EgressRule>>,
+    /// The base URL a guest reaches Studio's session API on
+    /// (`http://192.0.2.10:8091/cf`): the session API port exposed to the VM
+    /// network on a stable address, by an internal load balancer or a
+    /// NodePort. The backend writes a session's Studio URLs as a container in
+    /// the cluster reaches them (`http://<release>-backend:8091/cf`), a name
+    /// a VM on a cloud network cannot resolve; the driver moves every one of
+    /// them onto this base ([`crate::driver::guest_env`]). Required where
+    /// the edition guarantees closed session egress, and there its host must
+    /// be an address the egress list reaches ([`Settings::guest_gateway`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_url: Option<String>,
+    /// Where the platform runs IDE sessions (ADR-0096 amendment): `pods`, the
+    /// default and what a settings document without the field means; `vms`;
+    /// or `both`, where each size says its runtime and the person opening a
+    /// session picks one. The host reads this field from the stored document
+    /// before each launch, even when the rest of it does not validate, so a
+    /// broken VM configuration refuses only VM launches. Platform-wide: a
+    /// per-organization narrowing would sit beside `gpu_organizations`.
+    #[serde(default)]
+    pub runtime: SessionRuntime,
+}
+
+/// The platform's choice of where IDE sessions run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionRuntime {
+    /// Sessions run as Pods of the cluster driver; the VM settings are kept.
+    #[default]
+    Pods,
+    /// Sessions run in virtual machines.
+    Vms,
+    /// Both: each size in the catalogue names its runtime.
+    Both,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -92,7 +125,70 @@ fn digest(s: &str, len: usize) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
+/// A guest's way to Studio, as the settings may name it: http or https, a
+/// host, no user, query or fragment, nothing the URL parser would quietly
+/// drop (whitespace).
+fn gateway(url: &str) -> Result<reqwest::Url> {
+    let invalid = "the gateway URL must be http(s) with a host and no user, query or fragment";
+    ensure!(!url.contains(char::is_whitespace), invalid);
+    let parsed = reqwest::Url::parse(url).map_err(|_| anyhow!(invalid))?;
+    ensure!(
+        matches!(parsed.scheme(), "http" | "https")
+            && parsed.host_str().is_some_and(|h| !h.is_empty())
+            && parsed.username().is_empty()
+            && parsed.password().is_none()
+            && parsed.query().is_none()
+            && parsed.fragment().is_none(),
+        invalid
+    );
+    Ok(parsed)
+}
+
 impl Settings {
+    /// The base a guest's Studio URLs move onto ([`crate::driver::guest_env`]),
+    /// checked for a launch; `None` leaves them as the backend wrote them.
+    /// Where the edition guarantees closed session egress (`closed`) it is
+    /// required, and its host must be an IPv4 address the guest's egress
+    /// reaches on its port: the backend's address, or an entry of the list
+    /// ([`crate::egress::reaches`]). A host name is refused there: neither the
+    /// security group nor the guest's firewall matches a name, and the guest
+    /// may not reach a resolver.
+    pub fn guest_gateway(&self, closed: bool) -> Result<Option<String>> {
+        let Some(url) = self.gateway_url.as_deref() else {
+            ensure!(
+                !closed,
+                "VM sessions need a gateway URL on this installation: the address a virtual \
+                 machine reaches Studio's session API on (gateway_url on the Virtual machines \
+                 screen)"
+            );
+            return Ok(None);
+        };
+        let parsed = gateway(url)?;
+        if closed {
+            let host = parsed
+                .host_str()
+                .and_then(|h| h.parse::<Ipv4Addr>().ok())
+                .ok_or_else(|| {
+                    anyhow!(
+                        "with closed session egress the gateway URL must name an IPv4 address, \
+                         not a host name"
+                    )
+                })?;
+            let port = parsed.port_or_known_default().unwrap_or(80);
+            ensure!(
+                crate::egress::reaches(
+                    host,
+                    port,
+                    self.backend_ip,
+                    self.egress_allow.as_deref().unwrap_or_default()
+                ),
+                "the gateway URL {host}:{port} is outside the session egress: use the backend \
+                 address or add a TCP entry for it to the egress allow-list"
+            );
+        }
+        Ok(Some(url.trim_end_matches('/').to_owned()))
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.backend_ip.is_private(),
@@ -174,6 +270,9 @@ impl Settings {
         }
         if let Some(allow) = &self.egress_allow {
             crate::egress::validate(allow)?;
+        }
+        if let Some(url) = &self.gateway_url {
+            gateway(url)?;
         }
         for (id, size) in &self.sizes {
             ensure!(
@@ -362,4 +461,80 @@ fn the_egress_list_and_policy_name_are_checked_with_the_settings() {
         *egress_policy = Some("studio-session-egress".into());
     }
     settings.validate().unwrap();
+}
+
+#[test]
+fn a_guest_gateway_url_is_http_with_a_host_and_nothing_else() {
+    let mut settings = crate::fake::settings();
+    for good in [
+        "http://192.0.2.10:8091/cf",
+        "https://studio-sessions.example.com/cf/",
+    ] {
+        settings.gateway_url = Some(good.into());
+        settings.validate().unwrap();
+    }
+    for bad in [
+        "ftp://192.0.2.10/cf",
+        "http://user:pass@192.0.2.10:8091/cf",
+        "http://user@192.0.2.10:8091/cf",
+        "http://192.0.2.10:8091/cf?x=1",
+        "http://192.0.2.10:8091/cf#x",
+        "http://192.0.2.10:8091/c f",
+        "http://192.0.2.10:8091/cf\n",
+        "/cf",
+        "file:///cf",
+        "",
+    ] {
+        settings.gateway_url = Some(bad.into());
+        assert!(settings.validate().is_err(), "{bad}");
+    }
+    // Unset, nothing is written: settings saved before the field still load.
+    settings.gateway_url = None;
+    assert!(
+        serde_json::to_value(&settings)
+            .unwrap()
+            .get("gateway_url")
+            .is_none()
+    );
+}
+
+#[test]
+fn closed_egress_requires_a_guest_gateway_the_egress_reaches() {
+    let mut settings = crate::fake::settings();
+    // Open egress: optional, and a host name is fine.
+    assert_eq!(settings.guest_gateway(false).unwrap(), None);
+    settings.gateway_url = Some("https://studio-sessions.example.com/cf/".into());
+    assert_eq!(
+        settings.guest_gateway(false).unwrap().as_deref(),
+        Some("https://studio-sessions.example.com/cf")
+    );
+    // Closed: required, an IPv4 address, inside the egress.
+    settings.gateway_url = None;
+    let missing = settings.guest_gateway(true).unwrap_err().to_string();
+    assert!(missing.contains("gateway URL"), "{missing}");
+    settings.gateway_url = Some("https://studio-sessions.example.com/cf".into());
+    assert!(settings.guest_gateway(true).is_err());
+    // The backend's own address passes on any port.
+    settings.gateway_url = Some("http://10.0.0.1:8091/cf".into());
+    assert_eq!(
+        settings.guest_gateway(true).unwrap().as_deref(),
+        Some("http://10.0.0.1:8091/cf")
+    );
+    // Another address only with a TCP entry on its port.
+    settings.gateway_url = Some("http://192.0.2.10:8091/cf".into());
+    let outside = settings.guest_gateway(true).unwrap_err().to_string();
+    assert!(outside.contains("outside the session egress"), "{outside}");
+    settings.egress_allow = Some(
+        serde_json::from_value(serde_json::json!([{"cidr": "192.0.2.0/24", "ports": [443]}]))
+            .unwrap(),
+    );
+    assert!(settings.guest_gateway(true).is_err());
+    settings.egress_allow = Some(
+        serde_json::from_value(serde_json::json!([{"cidr": "192.0.2.0/24", "ports": [8091]}]))
+            .unwrap(),
+    );
+    settings.guest_gateway(true).unwrap();
+    // https without a port is checked on 443.
+    settings.gateway_url = Some("https://192.0.2.10/cf".into());
+    assert!(settings.guest_gateway(true).is_err());
 }

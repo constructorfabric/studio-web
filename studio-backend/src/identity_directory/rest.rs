@@ -221,6 +221,18 @@ async fn assign_identity(
             )
             .create());
     }
+    // Assigning to the platform root would make a platform administrator past
+    // the rules that govern them (ADR-0018 Amendment 1).
+    if req.tenant_id == super::service::PLATFORM_ROOT_TENANT_ID {
+        return Err(IdentityDirectoryError::failed_precondition()
+            .with_precondition_violation(
+                identity_id.clone(),
+                "the platform root is not an organization to assign to; make a platform \
+                 administrator through /studio-user/v1/platform/administrators",
+                "PLATFORM_ADMINS_MANAGED_SEPARATELY",
+            )
+            .create());
+    }
     let service = configured_service(service)?;
     let Some(recorder) = memberships.0.as_deref() else {
         return Err(CanonicalError::service_unavailable()

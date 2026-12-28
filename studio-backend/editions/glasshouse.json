@@ -11,29 +11,60 @@
         "slug": "audit",
         "version": "^0.1",
         "reason": "Glasshouse guarantees the audit: its store keeps every gear's events in each organization's append-only chain, and without it a gated action is refused and the deployment does not start (ADR-0092)."
+      },
+      {
+        "slug": "vendor-code",
+        "version": "^0.1",
+        "reason": "Glasshouse guarantees `model-guard`: the vendor-code kit registers the guard every model request passes, so a model request never leaves unchecked; without it the deployment does not start (#1223)."
+      },
+      {
+        "slug": "delivery",
+        "version": "^0.1",
+        "reason": "The vendor-code kit, which Glasshouse requires for its model guard, builds and deploys the company's change through it."
+      },
+      {
+        "slug": "gitea",
+        "version": "^0.1",
+        "reason": "The vendor-code kit, which Glasshouse requires for its model guard, keeps the company's copy of the vendor's code in the installation Git."
+      },
+      {
+        "slug": "ide",
+        "version": "^0.1",
+        "reason": "The vendor-code kit, which Glasshouse requires for its model guard, opens the company's work in the IDE."
+      },
+      {
+        "slug": "project-domain-model",
+        "version": "^0.1",
+        "reason": "The vendor-code kit, which Glasshouse requires for its model guard, reads the shared specifications into an application model."
+      },
+      {
+        "slug": "project-git",
+        "version": "^0.1",
+        "reason": "The vendor-code kit, which Glasshouse requires for its model guard, works on the repositories a project names."
+      },
+      {
+        "slug": "project-specs",
+        "version": "^0.1",
+        "reason": "The vendor-code kit, which Glasshouse requires for its model guard, copies and improves the vendor's specifications."
       }
     ],
     "default": [
-      "delivery",
       "dependency-map",
-      "gitea",
-      "ide",
       "org-costs",
-      "project-domain-model",
-      "project-git",
-      "project-specs",
       "project-tests"
     ],
     "optional": [
       "spec-graph",
-      "vendor-code",
       "vm-sessions"
     ]
   },
   "guarantees": [
     "audit",
+    "model-guard",
     "opencode-only",
     "session-egress-closed",
-    "ide-boundary"
+    "ide-boundary",
+    "build-protection",
+    "transfers-reviewed"
   ]
 }

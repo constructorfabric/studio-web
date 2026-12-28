@@ -56,7 +56,22 @@ inventory::submit! {
     }
 }
 
+// What an IDE session calls of this kit's gears through its `/studio-api`
+// bridge where the edition guarantees closed session egress (#1330): the
+// project's artifact graph the IDE shows, and its sources. Reads only.
+inventory::submit! {
+    studio_kit_ports::session_api::SessionApiRoutes {
+        kit: Some("project-git"),
+        routes: &[
+            "GET /studio-artifact-ingest/v1/nodes",
+            "GET /studio-artifact-ingest/v1/edges",
+            "GET /studio-git/v1/sources",
+        ],
+    }
+}
+
 pub mod artifact_ingest;
+mod creation_steps; // the `repository` step of a project's creation (ADR-0079 §4)
 pub mod gear;
 pub mod outcome;
 pub mod refresh;
@@ -69,6 +84,7 @@ mod sync_ports; // the sync's part in the core's neutral ports: a Git space's ev
 #[cfg(feature = "github-mirror")]
 use github_mirror as _;
 
+mod flight_cache; // single-flight reads under a key, kept a few seconds
 mod graph_error; // a graph-storage refusal, said in words
 mod idempotency; // the `Idempotency-Key` header, as the routes document it
 mod pg_text; // text PostgreSQL takes: no NUL

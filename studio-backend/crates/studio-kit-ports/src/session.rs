@@ -198,7 +198,40 @@ pub struct SessionSize {
     pub default: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<String>,
+    /// Where a session of this size runs ([`RUNTIME_POD`] or [`RUNTIME_VM`]),
+    /// set by the host's routing when the platform runs sessions on both
+    /// (ADR-0096 amendment); unset, the installation's one runtime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<String>,
 }
+
+/// A session that runs as a Pod (or a Docker container) of the cluster driver.
+pub const RUNTIME_POD: &str = "pod";
+/// A session that runs in a virtual machine of the vm-sessions kit.
+pub const RUNTIME_VM: &str = "vm";
+
+/// The runtime a launch was routed to cannot take it now: the platform does
+/// not run sessions there, or its settings are missing or invalid. Only that
+/// runtime's launches are refused; the other keeps launching. The REST layer
+/// recovers it with `downcast_ref` and answers 503 with the reason.
+#[derive(Debug)]
+pub struct RuntimeUnavailable {
+    pub runtime: &'static str,
+    pub reason: String,
+}
+
+impl std::fmt::Display for RuntimeUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let place = if self.runtime == RUNTIME_VM {
+            "virtual machine"
+        } else {
+            "Pod"
+        };
+        write!(f, "{place} sessions are unavailable: {}", self.reason)
+    }
+}
+
+impl std::error::Error for RuntimeUnavailable {}
 
 /// The word an edition's file says, in `guarantees`, when a session's egress
 /// is closed there (#1224): a session reaches only DNS, the backend, the
@@ -268,6 +301,49 @@ pub trait SessionDriver: Send + Sync {
     async fn launch_stage(&self, _handle: &str) -> Option<LaunchStage> {
         None
     }
+
+    /// Re-read whatever decides where the next launch runs (the platform's
+    /// runtime choice and the VM settings), so a change applies without a
+    /// restart. Called before sizes are listed and before a launch.
+    async fn reload(&self) {}
+
+    /// [`Self::per_person`] for a launch that asked for `size` (`None`: the
+    /// default size), counted against `org` (the sizes a routing driver offers
+    /// depend on it): a routing driver answers for the runtime the size runs on.
+    fn per_person_for(&self, _size: Option<&str>, _org: Option<Uuid>) -> bool {
+        self.per_person()
+    }
+
+    /// Whether a launch of `size` for `org` runs on the image
+    /// [`Self::image_present`] checks; `false` for one a routing driver sends
+    /// to a runtime with its own image (a VM boots its cloud image).
+    fn uses_cluster_image(&self, _size: Option<&str>, _org: Option<Uuid>) -> bool {
+        true
+    }
+
+    /// Why a size not in [`Self::sizes`] is missing, when that is a runtime
+    /// that is off rather than an id nobody offers: a routing driver names the
+    /// VM settings' fault.
+    fn size_refusal(&self, _id: &str) -> Option<RuntimeUnavailable> {
+        None
+    }
+
+    /// [`Self::egress_closed`] for the runtime a launch of `size` runs on.
+    async fn egress_closed_for(&self, _size: Option<&SessionSize>) -> bool {
+        self.egress_closed().await
+    }
+
+    /// [`Self::is_reachable`] for the session behind `handle`: a routing
+    /// driver probes it the way its own runtime does.
+    async fn is_reachable_at(&self, _handle: &str, address: &SessionAddress) -> bool {
+        self.is_reachable(address).await
+    }
+
+    /// The driver the session behind `handle` runs on (`kubernetes`,
+    /// `openstack`, …), when it is not the installation's one driver.
+    fn driver_of(&self, _handle: &str) -> Option<String> {
+        None
+    }
 }
 
 /// How far a starting session's runtime has come. A wire contract: each one's
@@ -297,8 +373,10 @@ impl LaunchStage {
     }
 }
 
-/// A configured kit may select a runtime at startup. Without a selection,
-/// the deployment keeps its built-in driver.
+/// A kit's session runtime, built from its stored settings. The host keeps
+/// its own cluster driver and routes a launch to this one beside it, as the
+/// platform's runtime choice says (ADR-0096 amendment); it builds again when
+/// the stored settings change, so no restart is needed. `Ok(None)` declines.
 #[async_trait]
 pub trait DriverFactory: Sync {
     async fn configured(
@@ -363,6 +441,26 @@ pub type DriverConfig = (serde_json::Value, Option<(String, String)>);
 /// the vendor's. Asked as the person launching, for the session's
 /// `workspace_id` and the repository it opens (`repository_url`, as the
 /// workspace's root names it). Only revisions, never content.
+/// The entry of [`SessionCodeOrigin::origin_env`] that names the revisions of
+/// a vendor's code imported into the repository, comma-separated.
+pub const VENDOR_REVISION_ENV: &str = "STUDIO_VENDOR_REVISION";
+
+/// The revisions [`VENDOR_REVISION_ENV`] names among `entries`, as a
+/// [`SessionCodeOrigin`] answered them: what another reader of the vendor's
+/// code (a build's log masking, #1306) takes from the same answer. Only
+/// commit ids pass: anything else in the entry is dropped.
+pub fn vendor_revisions(entries: &[String]) -> Vec<String> {
+    let prefix = format!("{VENDOR_REVISION_ENV}=");
+    entries
+        .iter()
+        .filter_map(|e| e.strip_prefix(&prefix))
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .filter(|r| r.len() >= 7 && r.len() <= 64 && r.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
 #[async_trait]
 pub trait SessionCodeOrigin: Send + Sync {
     async fn origin_env(
@@ -371,4 +469,39 @@ pub trait SessionCodeOrigin: Send + Sync {
         workspace_id: Uuid,
         repository_url: &str,
     ) -> Vec<String>;
+}
+
+/// A vendor's code imported into one repository, as build protection reads
+/// it (#1306): the revisions of each import, and the vendor's files that may
+/// ship as they are in a running product (`*` globs on repository paths, set
+/// by the vendor on its share). Empty `revisions`: no vendor's code is there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VendorImport {
+    pub revisions: Vec<String>,
+    pub runtime_paths: Vec<String>,
+}
+
+impl VendorImport {
+    pub fn new(revisions: Vec<String>, runtime_paths: Vec<String>) -> Self {
+        Self {
+            revisions,
+            runtime_paths,
+        }
+    }
+}
+
+/// What a kit knows of the vendor's code imported into a repository: the
+/// vendor-code kit's answer, on the ClientHub, asked as the caller for the
+/// repository at `repository_url` in workspace `workspace_id`. Absent, no
+/// repository holds a vendor's code. An error: the kit's records could not be
+/// read, and a reader that protects the vendor's code refuses (fails closed).
+#[async_trait]
+pub trait VendorCodeImports: Send + Sync {
+    async fn import_of(
+        &self,
+        caller: &toolkit_security::SecurityContext,
+        workspace_id: Uuid,
+        repository_url: &str,
+    ) -> anyhow::Result<VendorImport>;
 }

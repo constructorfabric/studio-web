@@ -135,6 +135,9 @@ are stable; a screen may branch on them.
 | any gear (one shared check, `kit_registry/port.rs`) | `KIT_NOT_INSTALLED` | Something a kit brings is used where the kit does not apply to the project or organization the call acts in: a write route or MCP tool the kit claims (ADR-0071 §4), a kit's function (a project's phase), or Constructor Research in studio-environments. The violation's `subject` is the kit's slug; `description` names the kit and where to install it. Reads are never refused for a kit. An MCP tool answers it as its error text, `KIT_NOT_INSTALLED (kit <slug>): …`. |
 | any gear (one shared check, `kit_registry/gate.rs`) | `PROJECT_ARCHIVED` | A write (`POST`, `PUT`, `PATCH`, `DELETE`) names an archived project -- `project_id` in its query or top-level JSON body, or a `/projects/{id}` path segment -- or an MCP tool that is not a read is called with its `project_id`. The violation's `subject` is the project's id. Restoring it (`PUT /studio-organizations/v1/project-archive`, `project_archive_set`) and deleting it are not refused. An MCP tool answers it as its error text, `PROJECT_ARCHIVED: …`. |
 | `studio-kits` | `NO_SUCH_TRANSITION` | A project's phase is moved along a transition its lifecycle does not declare. |
+| `studio-user` | `LAST_PLATFORM_ADMIN` | `DELETE /studio-user/v1/platform/administrators/{person_id}` would leave the installation with no platform administrator (the caller revoking themselves included). Nothing changed. |
+| `studio-user` | `PLATFORM_ADMIN_FROM_INSTALLATION` | The same revoke names an administrator the installation's configuration names (`STUDIO_PLATFORM_ADMINS`): the next start would make them one again, so the configuration is where they are removed. Nothing changed. |
+| `studio-user`, `studio-identity-directory` | `PLATFORM_ADMINS_MANAGED_SEPARATELY` | A generic membership route (`PUT`/`DELETE /studio-user/v1/users/{user_id}/memberships/{org_id}`, `DELETE /studio-user/v1/me/memberships/{org_id}`) or the directory's assignment names the platform root: its members are its platform administrators, granted and revoked through `/studio-user/v1/platform/administrators`. |
 
 The `permission_denied` reasons of the same gear are `PLATFORM_ADMIN_REQUIRED`,
 `KIT_ADMIN_REQUIRED` and `DOMAIN_EDIT_REQUIRED` (the PDP refused the
@@ -166,7 +169,8 @@ its audit event ahead of the change, through `studio_kit_ports::audit::Audit`.
 Where the deployment's edition guarantees the audit (`"guarantees":
 ["audit"]` in `studio-backend/editions/<edition>.json`) and that event is not
 kept, the action is refused. So far: kits installed and removed
-(`studio-kits`), platform roles, grants and terms (`studio-user`), and a
+(`studio-kits`), platform roles, grants and terms and platform administrators
+(`studio-user`), and a
 project share started, published, revoked or accepted
 (`studio-vendor-code`).
 

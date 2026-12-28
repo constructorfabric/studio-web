@@ -42,6 +42,30 @@ inventory::submit! {
     }
 }
 
+// What an IDE session calls of this kit's gear through its `/studio-api`
+// bridge where the edition guarantees closed session egress (#1330): its
+// agent's model calls on the session's workspace (OpenCode's relay, the
+// IDE's chat), and the client configuration and model list the IDE reads.
+// Not the keys.
+inventory::submit! {
+    studio_kit_ports::session_api::SessionApiRoutes {
+        kit: Some("assistant"),
+        routes: &[
+            "POST /studio-llm/v1/workspaces/{workspace_id}/providers/{provider}/{*rest}",
+            "GET /studio-llm/v1/workspaces/{workspace_id}/providers/{provider}/{*rest}",
+            "POST /studio-llm/v1/workspaces/{workspace_id}/chat/completions",
+            "GET /studio-llm/v1/workspaces/{workspace_id}/models",
+            "GET /studio-llm/v1/workspaces/{workspace_id}/client-config",
+            "POST /studio-llm/v1/providers/{provider}/{*rest}",
+            "GET /studio-llm/v1/providers/{provider}/{*rest}",
+            "POST /studio-llm/v1/chat/completions",
+            "GET /studio-llm/v1/models",
+            "GET /studio-llm/v1/providers",
+            "GET /studio-llm/v1/client-config",
+        ],
+    }
+}
+
 pub mod config;
 /// The model providers' connector drivers, contributed through
 /// studio-connector's driver port (ADR-0079).
@@ -72,6 +96,7 @@ pub mod gateways;
 pub mod gear;
 pub mod guard;
 pub mod keys;
+pub mod model_audit;
 pub mod port;
 pub mod providers;
 pub mod rest;

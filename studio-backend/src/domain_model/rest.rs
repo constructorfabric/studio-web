@@ -917,15 +917,17 @@ async fn list_objects(
 ) -> ApiResult<JsonBody<ObjectListResponse>> {
     let filter = q.r#type.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let scope = q.scope.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let objects = handle
+    // The page is read, not sliced from every object: the service pushes
+    // the offset and limit down to the read model when the tenant has one.
+    let (objects, total) = handle
         .0
-        .list_objects(&ctx, filter, scope)
+        .list_objects_page(&ctx, filter, scope, q.page.offset(), q.page.limit())
         .await
         .map_err(|e| {
             access_problem(&e)
                 .unwrap_or_else(|| CanonicalError::internal(format!("{e:#}")).create())
         })?;
-    let mut objects: Vec<ObjectDto> = objects
+    let objects: Vec<ObjectDto> = objects
         .into_iter()
         .map(|n| ObjectDto {
             type_id: n.type_id,
@@ -933,11 +935,7 @@ async fn list_objects(
             value: n.value,
         })
         .collect();
-    // Page over a stable order: the graph adapters return storage pages in no
-    // particular order, and an unordered sequence would let one page repeat a
-    // row the previous page already carried.
-    objects.sort_by(|a, b| a.instance_id.cmp(&b.instance_id));
-    let (objects, total) = page_of(objects, q.page);
+    let total = u32::try_from(total).unwrap_or(u32::MAX);
     Ok(Json(ObjectListResponse { objects, total }))
 }
 

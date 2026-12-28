@@ -143,10 +143,14 @@ so the run cannot act as the person who asked. The decision:
   organization the project is created in for the tenant, the repository (its
   connection is the organization's) and the PRD (the workspace's document
   types are read), and to the new project tenant for its configuration and
-  kits -- never wider. The other gears are reached through their ports:
-  `product::port::ProjectRepositories` and `GearScaffolds`,
-  `documents::port::ProjectDocuments` (the PRD records `asked_by` as its
-  author), `kit_registry::port::ProjectKitRequests`.
+  kits -- never wider. The kits' steps are reached through the creation-step
+  port (`studio_kit_ports::creation::CreationStep`, ADR-0079 Amendment 4),
+  each by the gear that registers it: the repository by the Project Git
+  kit's `studio-git` (made or attached, recorded as the project's source
+  marked `gears_here`; every edition with Git has it), the starter gear by
+  the Product kit's `studio-product`, the PRD by the Specs kit's
+  `studio-documents` (it records `asked_by` as its author); the kits by
+  `kit_registry::port::ProjectKitRequests`.
 
 Why not the alternatives: carrying the caller's token in the payload would
 store a credential in a table and outlive its expiry on any retry; running
@@ -347,7 +351,7 @@ it exists because the alternative was that composition in every portal.
 | `POST` | `/studio-organizations/v1/organizations` | Create one and own it, or finish one with `organization_id` | stable |
 | `DELETE` | `/studio-organizations/v1/organizations/{org_id}` | Delete it (its owner or a platform administrator); refused with `NOT_EMPTY` while it holds workspaces or projects, unless `cascade=true` | stable |
 | `DELETE` | `/studio-organizations/v1/workspaces?workspace_id=` | Delete a workspace (`people.manage`); `NOT_EMPTY` while it holds projects, unless `cascade=true` | unstable |
-| `DELETE` | `/studio-organizations/v1/projects?project_id=` | Delete a project (`people.manage`): its IDE sessions end, then its tenant; repositories and cluster namespaces stay | unstable |
+| `DELETE` | `/studio-organizations/v1/projects?project_id=` | Delete a project (`people.manage`): its IDE sessions end, then its tenant, then graph-storage offboards the tenant's graph (`503` naming the project when it cannot be asked: delete it again); repositories and cluster namespaces stay | unstable |
 | `GET` | `/studio-organizations/v1/capabilities` | Whether a person may create an organization here | stable |
 | `GET` | `/studio-organizations/v1/access-catalogue` | Every privilege id the PDP understands, the core's and the switched-on kits', and the seeded role ladder; no labels for the core's, the kits' own words for theirs (`kit_privileges`, optional) | stable |
 | `GET` | `/studio-organizations/v1/rollups` | The portfolio, or one workspace or project; every count nullable | stable |
@@ -372,7 +376,8 @@ it exists because the alternative was that composition in every portal.
 | `cpt-studio-component-tasks` | `RecentRuns` (optional) | The overview's refused connections |
 | `cpt-studio-component-components-catalog-registry` | `Registry` (optional) | The overview's open decisions |
 | `cpt-studio-component-tasks` | `TaskQueue`, the task registry | A project's creation as one run |
-| `cpt-studio-component-product` | `ProjectRepositories`, `GearScaffolds` | A creation's repository and starter gear |
+| `cpt-studio-component-git-proxy` | the `repository` creation step (`creation::CreationStep`) | A creation's repository |
+| `cpt-studio-component-product` | the `scaffold` creation step (`creation::CreationStep`) | A creation's starter gear |
 | `cpt-studio-component-documents` | `ProjectDocuments` | A creation's PRD |
 | `cpt-studio-component-kits` | `ProjectKitRequests` | A creation's kits |
 | `cpt-studio-component-connector` | `connection_by_id`, `check_owned` | A creation's connections, checked as the caller |

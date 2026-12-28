@@ -65,6 +65,7 @@ fn matches(w: &Value, id: &str, v: &Value) -> bool {
     };
     obj.iter().all(|(k, cond)| match k.as_str() {
         "_or" => cond.as_array().unwrap().iter().any(|c| matches(c, id, v)),
+        "_and" => cond.as_array().unwrap().iter().all(|c| matches(c, id, v)),
         field => {
             let at = if field == "id" {
                 Some(Value::String(id.to_string()))
@@ -77,9 +78,50 @@ fn matches(w: &Value, id: &str, v: &Value) -> bool {
             if let Some(list) = cond.get("_in").and_then(Value::as_array) {
                 return at.is_some_and(|a| list.contains(&a));
             }
+            if let Some(pattern) = cond.get("_ilike").and_then(Value::as_str) {
+                return at
+                    .as_ref()
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| ilike(pattern, text));
+            }
             false
         }
     })
+}
+
+/// SQL `ILIKE` as the read model answers it: `%` any run, `_` one
+/// character, a backslash escaping the next.
+fn ilike(pattern: &str, text: &str) -> bool {
+    #[derive(Clone, Copy, PartialEq)]
+    enum P {
+        Any,
+        One,
+        Char(char),
+    }
+    let mut parts = Vec::new();
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        parts.push(match c {
+            '\\' => P::Char(chars.next().unwrap_or('\\')),
+            '%' => P::Any,
+            '_' => P::One,
+            c => P::Char(c),
+        });
+    }
+    let text: Vec<char> = text.to_lowercase().chars().collect();
+    fn at(parts: &[P], text: &[char]) -> bool {
+        match parts.split_first() {
+            None => text.is_empty(),
+            Some((P::Any, rest)) => (0..=text.len()).any(|i| at(rest, &text[i..])),
+            Some((P::One, rest)) => !text.is_empty() && at(rest, &text[1..]),
+            Some((P::Char(c), rest)) => {
+                text.first()
+                    .is_some_and(|t| t.to_lowercase().eq(c.to_lowercase()))
+                    && at(rest, &text[1..])
+            }
+        }
+    }
+    at(&parts, &text)
 }
 
 #[async_trait]
@@ -636,6 +678,96 @@ async fn a_page_cut_by_the_model_is_the_page_cut_here() {
             }
         }
     }
+}
+
+/// A search and a finding's subject are cut by the model too, and the page
+/// is the one cut here; a search that could be a number's still is cut here.
+#[tokio::test]
+async fn a_searched_page_cut_by_the_model_is_the_page_cut_here() {
+    use crate::artifact_ingest::graph::{NodePageQuery, PageStart, page_of_nodes};
+    use std::sync::atomic::Ordering;
+
+    let (_legacy, model, store) = setup();
+    let ctx = ctx();
+    store.list(&ctx, None).await.unwrap();
+    moved(&store, &ctx).await;
+    let all = listed_fixture(&store, &ctx).await;
+    for type_filter in [None, Some("file")] {
+        let of_type: Vec<GtsNode> = all
+            .iter()
+            .filter(|n| gts::resolve_listable_types(type_filter).contains(&n.type_id))
+            .cloned()
+            .collect();
+        for needle in ["t1", "t3", "1", "zz", "t_"] {
+            let q = NodePageQuery {
+                type_filter,
+                scope: Some(WS),
+                repo: None,
+                subject: None,
+                needle: Some(needle),
+                by_updated: true,
+                start: PageStart::Offset(1),
+                limit: 4,
+            };
+            let expected = page_of_nodes(&of_type, &q);
+            let got = store.page(&ctx, &q).await.unwrap();
+            let ids = |p: &[GtsNode]| p.iter().map(|n| n.instance_id.clone()).collect::<Vec<_>>();
+            assert_eq!(
+                ids(&got.nodes),
+                ids(&expected.nodes),
+                "{type_filter:?} {needle}"
+            );
+            assert_eq!(got.total, expected.total, "{type_filter:?} {needle}");
+        }
+    }
+
+    // One type, searched: the model reads the page, not the scope.
+    model.rows_read.store(0, Ordering::SeqCst);
+    let page = store
+        .page(
+            &ctx,
+            &NodePageQuery {
+                type_filter: Some("file"),
+                scope: Some(WS),
+                repo: None,
+                subject: None,
+                needle: Some("t"),
+                by_updated: false,
+                start: PageStart::Offset(0),
+                limit: 2,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.nodes.len(), 2);
+    assert!(model.rows_read.load(Ordering::SeqCst) <= 2);
+}
+
+#[tokio::test]
+async fn a_findings_page_by_subject_is_cut_by_the_model() {
+    use crate::artifact_ingest::graph::{NodePageQuery, PageStart};
+    let (_legacy, _model, store) = setup();
+    let ctx = ctx();
+    projects_fixture(&store, &ctx).await;
+    let page = store
+        .page(
+            &ctx,
+            &NodePageQuery {
+                type_filter: Some("spec_finding"),
+                scope: Some(P1),
+                repo: None,
+                subject: Some("f2"),
+                needle: None,
+                by_updated: false,
+                start: PageStart::Offset(0),
+                limit: 50,
+            },
+        )
+        .await
+        .unwrap();
+    let ids: Vec<&str> = page.nodes.iter().map(|n| n.instance_id.as_str()).collect();
+    assert_eq!(ids, ["f2"]);
+    assert_eq!(page.total, 1);
 }
 
 #[tokio::test]

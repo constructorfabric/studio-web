@@ -8,7 +8,7 @@ date: 2026-11-23
 
 **ID**: `cpt-studio-adr-kit-gears-at-runtime`
 
-Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendments 3 and 4) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
+Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendments 3 and 4; amended 2026-12-25, Amendment 6) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
 
 ## Table of Contents
 
@@ -30,6 +30,7 @@ Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; 
 - [Amendment 2: wave 4's decisions; the kit's CI builds the gear's image](#amendment-2-wave-4s-decisions-the-kits-ci-builds-the-gears-image)
 - [Amendment 3: the pilot runs on Dev](#amendment-3-the-pilot-runs-on-dev)
 - [Amendment 4: a kit gear's proofs and credentials out of process](#amendment-4-a-kit-gears-proofs-and-credentials-out-of-process)
+- [Amendment 6: platform-only, and a linked kit's function answered by its gear at the deployment's choice](#amendment-6-platform-only-and-a-linked-kits-function-answered-by-its-gear-at-the-deployments-choice)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -435,6 +436,89 @@ yet tagged) has `runtime_api`, the routes and their check (`KitGearCheck`), and,
 feature `remote`, `remote` and `oop`. studio-kits serves the routes over its in-process
 ports, with the fail-closed gear check above. The Project lifecycle kit's tests run over
 both implementations (`remote-tests`).
+
+## Amendment 6: platform-only, and a linked kit's function answered by its gear at the deployment's choice
+
+Date: 2026-12-25 · #1202 (wave 4 of #1197) · Makes Amendment 1's scope (decision 1 of
+2026-12-15) the record's standing scope, changes Amendment 2, decision 1 (what the pilot
+is), and adds how a deployment chooses where a linked kit's function runs. Independent of
+Amendment 5, which is about the deployer: nothing here depends on it or changes it, and
+the number 5 is left to it.
+
+**The scope, in force wherever this record says otherwise.** §1 and §7 were written for
+two publishers; before the first external installation there is one runtime for a kit's
+backend, the platform's:
+
+- **Only the platform runs a kit's backend gear.** A platform administrator installs it
+  from the platform shelf or as a base kit, and one shared instance serves every
+  organization of the installation (§1's first row, §4).
+- **An organization's kit has no backend.** It ships micro-frontends, a model overlay, MCP
+  tools and declarative parts. An organization's shelf refuses a kit that brings code to
+  run (`run_gears`, a `wasm` function, `services`) with `KIT_RUN_GEARS_NOT_ALLOWED`, on
+  preview, add and refresh; this is enforced since Amendment 3.
+- **Per-organization gears are deferred**: §1's second row, §7 (`kit-service/v1`) and
+  phase 4 are not built before the first external installation. Deferred, not dropped:
+  reopening them takes an amendment that answers open question 7 first.
+
+**1. The pilot is the built-in kit's own gear.** Amendment 2, decision 1 made the pilot a
+second platform kit, `project-lifecycle-phase`. It is instead the built-in kit
+`project-lifecycle`'s gear `phase`, with the same id, `kit-project-lifecycle-phase`, the
+`kit-<slug>-<name>` form decision 1 already allows. The gear is built from the kit's own
+crate (`kits/project-lifecycle/backend`) and serves its handlers under its own name
+(`kits/project-lifecycle/gear`). *Why:* the function acts for its kit, and Studio holds a
+gear to its own kit (Amendment 4, `KIT_GEAR_OTHER_KIT`), so a second kit's gear could not
+act for `project-lifecycle`; a second kit would also bring the same model overlay twice.
+*Consequence:* the comparison decision 1 wanted, in process against out of process, is
+the same kit under the two modes below, not two kits.
+
+**2. The deployment chooses where a linked kit's function runs; in process stays the
+default.** A kit linked into Studio's build (§8's rebuilding path) may have its routes
+answered by its gear beside Studio:
+
+- **The choice** is the deployment's, kit by kit: `STUDIO_KIT_FUNCTION_GEARS`, `kit=gear`
+  pairs (the chart's `backend.kitGears.functions`). Unset, every linked kit's function
+  answers in process, as before. The core names no kit: the pairs are configuration.
+- **Studio's routes stay.** studio-kits still mounts the function's routes, so the API
+  contract, the claimed-route gate (`KIT_NOT_INSTALLED`) and every client are the same in
+  both modes. Their handlers do not run: studio-kits forwards each request as it came,
+  with the caller's token and without any platform-plane header, to the gateway's route of
+  the gear, `/cf/<gear>/v1/<the rest of the path>`, which the gateway proxies to a ready
+  instance (§6). A gear that is not running answers 503.
+- **MCP tools follow.** A kit's tools call its Studio routes, so they reach the gear with
+  nothing of their own changed.
+- **ClientHub ports stay in process** (Amendment 2, decision 11): the function is still
+  started inside Studio for the ports it fills, read-only for Project lifecycle (a
+  project's phase on the rollups' rows).
+- **At start** Studio refuses a pair whose kit links no function this deployment runs,
+  whose gear is not one of the kit's names (decision 1's rule), or any pair while the
+  `kit-gears` host profile is off or its gateway does not proxy.
+
+*Why:* the pilot proves the mechanism on code that already runs in process, and a
+deployment can switch back by configuration, without a backend release either way.
+*Consequence:* switching a kit to its gear is a configuration change plus the gear's
+deployment; `GET /studio-kits/v1/kit-gears` (MCP `kit_gears`) answers the pairs beside
+the directory's instances.
+
+**3. Nothing about trust changes.** Amendment 3 stands: no person's token reaches a kit
+gear before the kit egress check (§5, phase 3), so no deployment names a pair before it
+merges. Until then Studio's kit-runtime routes refuse every gear's call
+(`KIT_GEAR_UNVERIFIED`, Amendment 4), so a gear answers nothing on its own even if
+deployed. When the check maps a verified `kube` identity to a gear, a linked kit's gear is
+the deployment's pair, and a platform kit's gear its `run_gears` entry; either way one
+gear is one kit.
+
+**Implemented** (2026-12-25): this amendment; the gear `kit-project-lifecycle-phase`
+(`kits/project-lifecycle/gear`, a binary on `studio_kit_ports::oop::run` and the remote
+ports, with an example configuration); the deployment's choice, the forwarding and its
+start-time checks in studio-kits (`kit_registry/function_gears.rs`), the pairs in
+`kit_gears`, and the chart's `backend.kitGears.functions`.
+
+**Pending (#1202):** the kit egress check and Studio's verification of a gear's `kube`
+token (studio-kits §3.23 step 6, blocked on `k8s-auth` as Amendment 4 says); the gear's
+image, built by its CI and pushed by digest (step 4, with the kit's own repository at the
+owner's call); its deployment on Dev (step 7); a platform administrator installing and
+removing a platform kit's gear through the deployer (step 5); upgrade and rollback (step
+8) and signatures (step 9).
 
 ## Consequences
 

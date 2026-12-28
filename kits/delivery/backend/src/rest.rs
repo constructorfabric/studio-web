@@ -2501,7 +2501,7 @@ async fn get_build_log(
 ) -> ApiResult<JsonBody<BuildLogDto>> {
     let log = envs
         .0
-        .build_log(&ctx, q.project_id, &build_id)
+        .build_log_shown(&ctx, q.project_id, &build_id)
         .await
         .map_err(problem)?;
     Ok(Json(BuildLogDto {

@@ -1,12 +1,15 @@
-//! The product kit's steps of a project's creation (the core's project
-//! creation port, ADR-0079 §4): the repository the project's gears go to,
-//! made or attached, and a starter gear written into it.
+//! The product kit's step of a project's creation (the core's project
+//! creation port, ADR-0079 §4): a starter gear written into the repository
+//! the project's gears go to. That repository, made or attached, is the
+//! `repository` step's, which the Project Git kit does
+//! (`kits/project-git/backend/src/creation_steps.rs`); it reaches this step
+//! as the port's [`MadeRepo`].
 
 use async_trait::async_trait;
 use studio_kit_ports::reach::Reached;
 use toolkit::client_hub::ClientHub;
 
-use super::port::{GearWrites, NewGear, ProjectRepositories, RepositoryTarget, ScaffoldFailure};
+use super::port::{GearWrites, NewGear, RepositoryTarget, ScaffoldFailure};
 use studio_kit_ports::creation::{
     CreationStep, CreationStepRun, MadeRepo, Plan, StepDone, StepError, retry,
 };
@@ -14,91 +17,8 @@ use studio_kit_ports::creation::{
 inventory::submit! {
     CreationStep {
         gear: "studio-product",
-        key: "repository",
-        step: &RepositoryStep,
-    }
-}
-
-inventory::submit! {
-    CreationStep {
-        gear: "studio-product",
         key: "scaffold",
         step: &ScaffoldStep,
-    }
-}
-
-struct RepositoryStep;
-
-#[async_trait]
-impl CreationStepRun for RepositoryStep {
-    async fn run(
-        &self,
-        hub: &ClientHub,
-        plan: &Plan,
-        org: &Reached,
-        _repo: Option<&MadeRepo>,
-    ) -> Result<StepDone, StepError> {
-        let Some(r) = plan.repository.as_ref() else {
-            return Err(StepError::Fail("the plan names no repository".to_string()));
-        };
-        let repos = hub
-            .get::<dyn ProjectRepositories>()
-            .map_err(|_| StepError::Fail("studio-product is not in this deployment".to_string()))?;
-        // The organization's connection, as the service in the organization:
-        // the core's proof of it, which every call below acts on.
-        let made_from = |t: RepositoryTarget, clone_url: Option<String>| MadeRepo {
-            clone_url: clone_url.unwrap_or_else(|| format!("https://github.com/{}", t.repo)),
-            full_name: t.repo,
-            default_branch: t.base_branch,
-            connection_id: r.connection_id,
-            holder: r.holder,
-        };
-        // A repository an earlier attempt recorded is the one.
-        if let Some(t) = repos
-            .gear_repository(org, plan.project_id)
-            .await
-            .map_err(|e| retry("the project's repository cannot be read", e))?
-        {
-            return Ok(StepDone::Repository(made_from(t, None)));
-        }
-        if r.mode == "existing" {
-            let full_path = r.full_path.clone().unwrap_or_default();
-            let target = RepositoryTarget {
-                tenant: r.holder,
-                connection_id: Some(r.connection_id),
-                repo: full_path,
-                base_branch: r
-                    .default_branch
-                    .clone()
-                    .unwrap_or_else(|| "main".to_string()),
-            };
-            repos
-                .attach(org, plan.project_id, &target)
-                .await
-                .map_err(|e| retry("the repository could not be attached", e))?;
-            return Ok(StepDone::Repository(made_from(target, r.clone_url.clone())));
-        }
-        let name = r.name.clone().unwrap_or_default();
-        let made = repos
-            .create(
-                org,
-                plan.project_id,
-                r.holder,
-                Some(r.connection_id),
-                r.owner.as_deref(),
-                r.is_org,
-                &name,
-                r.private,
-            )
-            .await
-            .map_err(|e| retry("the repository could not be created", e))?;
-        Ok(StepDone::Repository(MadeRepo {
-            full_name: made.full_name,
-            clone_url: made.clone_url,
-            default_branch: made.default_branch,
-            connection_id: r.connection_id,
-            holder: r.holder,
-        }))
     }
 }
 

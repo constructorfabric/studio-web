@@ -441,3 +441,30 @@ pub mod terms_acceptance {
     pub enum Relation {}
     impl ActiveModelBehavior for ActiveModel {}
 }
+
+/// Who made a person a platform administrator inside Studio, and when
+/// (`m0010`). The membership of the platform root is what makes them one; this
+/// row only remembers the grant, so the list can say who gave it. An
+/// administrator the installation's configuration names has none.
+pub mod platform_admin_grant {
+    use sea_orm::entity::prelude::*;
+    use time::OffsetDateTime;
+    use toolkit_db::secure::Scopable;
+    use uuid::Uuid;
+
+    #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Scopable)]
+    #[sea_orm(table_name = "identity_platform_admin_grant")]
+    #[secure(tenant_col = "tenant_id", resource_col = "id", no_owner, no_type)]
+    pub struct Model {
+        /// The person made an administrator: one grant per person.
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: Uuid,
+        pub tenant_id: Uuid,
+        /// The person who granted it.
+        pub granted_by: String,
+        pub granted_at: OffsetDateTime,
+    }
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+    impl ActiveModelBehavior for ActiveModel {}
+}

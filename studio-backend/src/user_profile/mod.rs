@@ -26,7 +26,11 @@ mod leaving;
 mod mcp;
 mod migrations;
 mod org_requests;
+mod people_access; // #1311: the audit of who joins and what they reach, sessions ended on a revoke, the access view
+mod people_mcp; // #1311: an organization's people as MCP tools
 mod platform_access; // ADR-0081: platform roles, grants to an organization, accepted terms
+mod platform_admins; // ADR-0018 Amendment 1: platform administrators granted and revoked inside Studio
+mod platform_admins_rest;
 mod platform_rest;
 /// The Inbox port (ADR-0079 §4): the sources kits' gears register.
 pub mod port;
@@ -172,6 +176,13 @@ inventory::submit! {
         gear: "studio-user",
         order: 60,
         tools: mcp::tools,
+    }
+}
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-user",
+        order: 61,
+        tools: people_mcp::tools,
     }
 }
 /// Fold an alias key into its stored form. Re-exported because the
@@ -410,7 +421,40 @@ pub trait AssignmentRecorder: Send + Sync + 'static {
         let _ = (ctx, subject, org_id);
         Ok(false)
     }
+
+    /// Invite `email` as the first owner of `org_id`, which the caller has
+    /// just created for somebody else (#1311): a platform administrator
+    /// (`vendor` `None`), or a holder of `organization.onboard` in the vendor
+    /// organization `vendor`. An invitation like any other, accepted only by
+    /// a verified address, whose acceptance makes its holder the owner.
+    /// Provided as refused, so a recorder written before it invites nobody.
+    async fn invite_first_owner(
+        &self,
+        ctx: &SecurityContext,
+        org_id: uuid::Uuid,
+        email: &str,
+        vendor: Option<uuid::Uuid>,
+    ) -> anyhow::Result<FirstOwnerInvitation> {
+        let _ = (ctx, org_id, email, vendor);
+        anyhow::bail!("this assembly's membership service does not invite a first owner")
+    }
+
+    /// A person's access in `org_id` was taken away or narrowed (#1311):
+    /// end their sessions in `projects`, every project of the organization
+    /// when `None`. Provided as ending nothing.
+    async fn access_narrowed(
+        &self,
+        ctx: &SecurityContext,
+        person: &str,
+        org_id: uuid::Uuid,
+        projects: Option<Vec<uuid::Uuid>>,
+    ) -> anyhow::Result<crate::studio_session::sdk::SessionsEnded> {
+        let _ = (ctx, person, org_id, projects);
+        Ok(crate::studio_session::sdk::SessionsEnded::default())
+    }
 }
+
+pub use people_access::FirstOwnerInvitation;
 
 #[async_trait]
 impl AssignmentRecorder for IdentityService {
@@ -443,6 +487,26 @@ impl AssignmentRecorder for IdentityService {
         org_id: uuid::Uuid,
     ) -> anyhow::Result<bool> {
         IdentityService::resume_creation(self, ctx, subject, org_id).await
+    }
+
+    async fn invite_first_owner(
+        &self,
+        ctx: &SecurityContext,
+        org_id: uuid::Uuid,
+        email: &str,
+        vendor: Option<uuid::Uuid>,
+    ) -> anyhow::Result<FirstOwnerInvitation> {
+        IdentityService::invite_first_owner(self, ctx, org_id, email, vendor).await
+    }
+
+    async fn access_narrowed(
+        &self,
+        ctx: &SecurityContext,
+        person: &str,
+        org_id: uuid::Uuid,
+        projects: Option<Vec<uuid::Uuid>>,
+    ) -> anyhow::Result<crate::studio_session::sdk::SessionsEnded> {
+        IdentityService::end_sessions_after(self, ctx, person, org_id, projects).await
     }
 }
 
@@ -683,6 +747,19 @@ impl OrgAuthority for IdentityService {
             || IdentityService::may_use(self, ctx, org_id, privilege).await
     }
 
+    async fn may_use_in_project(
+        &self,
+        ctx: &SecurityContext,
+        org_id: uuid::Uuid,
+        project_id: uuid::Uuid,
+        privilege: &str,
+    ) -> bool {
+        IdentityService::is_platform_admin(self, &ctx.subject_id().to_string())
+            .await
+            .unwrap_or(false)
+            || IdentityService::may_use_in_project(self, ctx, org_id, project_id, privilege).await
+    }
+
     async fn may_dispose(&self, ctx: &SecurityContext, org_id: uuid::Uuid) -> bool {
         IdentityService::may_dispose(self, ctx, org_id).await
     }
@@ -880,6 +957,9 @@ pub struct StudioUserGear {
     service: OnceLock<Option<Arc<IdentityService>>>,
     /// ADR-0081's records, over the same database.
     platform: OnceLock<Option<Arc<platform_access::PlatformAccess>>>,
+    /// Who granted each platform administrator made one inside Studio, over
+    /// the same database (ADR-0018 Amendment 1).
+    admin_grants: OnceLock<Option<Arc<dyn platform_admins::AdminGrantStore>>>,
 }
 
 #[async_trait]
@@ -893,6 +973,8 @@ impl Gear for StudioUserGear {
                 info!("studio-user: relational identity store configured");
                 let platform = platform_access::PlatformAccess::new(store.clone())
                     .with_audit(crate::audit::Audit::new(ctx.client_hub()));
+                let grants: Arc<dyn platform_admins::AdminGrantStore> = store.clone();
+                let _ = self.admin_grants.set(Some(grants));
                 Some((
                     Arc::new(IdentityService::new(store, am)),
                     Arc::new(platform),
@@ -1022,6 +1104,7 @@ impl RestApiCapability for StudioUserGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         let service = self.service.get().cloned().flatten();
+        let mut admin_rules: Option<Arc<platform_admins::PlatformAdmins>> = None;
 
         // Attached here rather than in `init`: the connector driver plugins are
         // separate gears, and the REST phase is the first point where every one
@@ -1126,6 +1209,14 @@ impl RestApiCapability for StudioUserGear {
                     }
                 });
             }
+            // The rules for administrators granted inside Studio, which tell
+            // the installation's from the granted by this same list.
+            if let Some(Some(grants)) = self.admin_grants.get() {
+                admin_rules = Some(Arc::new(
+                    platform_admins::PlatformAdmins::new(svc.clone(), grants.clone(), &admins)
+                        .with_audit(crate::audit::Audit::new(ctx.client_hub())),
+                ));
+            }
             if !admins.is_empty() {
                 let svc = svc.clone();
                 tokio::spawn(async move {
@@ -1138,6 +1229,8 @@ impl RestApiCapability for StudioUserGear {
         }
 
         let platform = self.platform.get().cloned().flatten();
+        let router =
+            platform_admins_rest::register_routes(router, openapi, service.clone(), admin_rules);
         let router = rest::register_routes(router, openapi, service.clone());
         let router = kit_ports::register_routes(router, openapi, service.clone());
         let router = kit_parts::register_routes(router, openapi, service.clone());

@@ -577,6 +577,19 @@ organization the project is created in, reached as studio-organizations' service
 (`creation_service_ctx` leaves the port). A field is still read as the caller, with
 their bearer.
 
+**Moved: the `repository` creation step** (decided by the owner, 2026-12-28). The
+step that makes or attaches a project's repository is the Project Git kit's
+(`studio-git`, `kits/project-git/backend/src/creation_steps.rs`), no longer the
+Project product kit's: the Glasshouse edition has Git and no Product, and could not
+create a project with a new repository. Its plan input, the `MadeRepo` it answers,
+its errors and what it records (the project's source marked `gears_here`) are
+unchanged; it works through the core's ports only (`repositories`,
+`git::GitConnections`, `sources`, `source_roles`), and the product kit's
+`ProjectRepositories` contract, which only the step read, is gone. The starter gear
+(`scaffold`) stays the product kit's and takes the `MadeRepo` through the port; the
+product kit already `requires` `project-git`, so a deployment that can scaffold can
+make the repository. No port changed.
+
 **Moved: studio-documents** (2026-12-21). The gear is a module of the Specs kit's
 crate (`kits/project-specs/backend/src/documents/`, `project-specs-kit`) and names the
 core only through `studio-kit-ports`. `object_store` moved with it; the crate keeps its

@@ -47,6 +47,7 @@ import type {
   DomainObjectsGraph,
   DomainTypeCounts,
   DomainTypesResponse,
+  GrantPlatformAdministrator,
   Group,
   MemberDirectory,
   MemberIdentities,
@@ -58,6 +59,7 @@ import type {
   OrgInvitation,
   OrgMember,
   OrganizationLogo,
+  PlatformAdministrator,
   OrganizationVendor,
   PersonAlias,
   PersonLogin,
@@ -101,6 +103,13 @@ export interface MembershipBody {
   directory?: MemberDirectory;
 }
 
+/** An organization onboarded for a company, and its first owner's invitation. */
+export interface OnboardedOrganization {
+  organization: { id: string; name: string };
+  access_model: string;
+  invitation: { id: string; email: string; role: string; expires_at_epoch_ms: number; token: string };
+}
+
 export class AdminApiService extends BaseApiService {
   constructor() {
     const restProtocol = new RestProtocol({ timeout: 30000 });
@@ -119,6 +128,15 @@ export class AdminApiService extends BaseApiService {
     { id: string; name: string },
     { name: string; parent_id: string; tenant_type: string }
   >('POST', '/account-management/v1/tenants');
+
+  /** A platform administrator creates an organization for a company and
+   *  invites its first owner (#1311); the token comes back once. With
+   *  `organization_id`, it finishes one an earlier attempt created and left
+   *  unfinished, instead of creating another. */
+  readonly onboardOrganization = this.protocol(RestEndpointProtocol).mutation<
+    OnboardedOrganization,
+    { name: string; first_owner_email: string; access_model?: 'roles' | 'tenant'; organization_id?: string }
+  >('POST', '/studio-organizations/v1/organization-onboardings');
 
   /** Rename: `name` is the only mutable field (RFC 7396 merge patch). */
   renameTenant(tenantId: string) {
@@ -252,7 +270,7 @@ export class AdminApiService extends BaseApiService {
 
   /* ── studio-identity (platform administrator only) ── */
 
-  readonly platformIdentities = this.protocol(RestEndpointProtocol).query<{ items: PlatformIdentity[] }>(
+  readonly platformIdentities = this.protocol(RestEndpointProtocol).query<{ items: PlatformIdentity[]; truncated?: boolean }>(
     '/studio-identity/v1/users'
   );
 
@@ -261,6 +279,22 @@ export class AdminApiService extends BaseApiService {
       'POST',
       `/studio-identity/v1/users/${e(identityId)}/assignment`
     );
+  }
+
+  /* ── studio-user: platform administrators (ADR-0018 Amendment 1) ── */
+
+  readonly platformAdministrators = this.protocol(RestEndpointProtocol).query<{
+    items: PlatformAdministrator[];
+    total: number;
+  }>('/studio-user/v1/platform/administrators');
+
+  readonly grantPlatformAdministrator = this.protocol(RestEndpointProtocol).mutation<
+    PlatformAdministrator,
+    GrantPlatformAdministrator
+  >('POST', '/studio-user/v1/platform/administrators');
+
+  revokePlatformAdministrator(personId: string) {
+    return this.rest.mutation<void, void>('DELETE', `/studio-user/v1/platform/administrators/${e(personId)}`);
   }
 
   /* ── resource-group ── */

@@ -60,7 +60,10 @@ mod held_tests;
 mod kept_by_gear_tests;
 mod kit_overlay;
 mod migrations;
-mod mirror;
+pub(crate) mod mirror;
+#[cfg(test)]
+pub use mirror::ForgottenRows;
+pub use mirror::TenantReadModel;
 // The read model for the assembly's tests of a kit's reads (`assembly-tests`).
 #[cfg(feature = "assembly-tests")]
 pub use mirror::read_model_harness::ReadModel;
@@ -320,7 +323,12 @@ impl RestApiCapability for StudioDomainModelGear {
         // Every write goes through the read model's store, so the rows follow
         // the graph (ADR-0066 §2).
         let store: Arc<dyn DomainStore> = match self.mirror.get().cloned().flatten() {
-            Some(m) => Arc::new(mirror::IndexedDomainStore::new(store, m)),
+            Some(m) => {
+                // A deleted project's rows, dropped by its deletion.
+                ctx.client_hub()
+                    .register::<dyn mirror::TenantReadModel>(m.clone());
+                Arc::new(mirror::IndexedDomainStore::new(store, m))
+            }
             None => store,
         };
         let service = Arc::new(DomainModelService::new(store).with_policy(build_policy(ctx)));
@@ -376,11 +384,7 @@ impl RestApiCapability for StudioDomainModelGear {
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()
             .ok()
-            .map(|am| {
-                crate::org_scope::OrgAccess(Arc::new(
-                    crate::studio_session::sdk::TenantMembership::new(am),
-                ))
-            });
+            .map(crate::org_scope::OrgAccess::membership);
         Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router, openapi, service, authority, access,
         )))

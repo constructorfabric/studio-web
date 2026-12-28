@@ -72,6 +72,11 @@ pub const SOURCE_REQUEST: &str = "request";
 /// `membership.source` for a row the installation seeded from configuration.
 const SOURCE_BOOTSTRAP: &str = "bootstrap";
 
+/// `membership.source` for a root membership a platform administrator gave
+/// inside Studio (`platform_admins`), as opposed to `bootstrap`, which the
+/// installation's configuration seeds at every start.
+pub const SOURCE_PLATFORM_GRANT: &str = "platform_grant";
+
 /// `membership.source` for a row written because somebody signed in for the
 /// first time into a deployment that says its IdP's users are its members.
 const SOURCE_FIRST_LOGIN: &str = "first_login";
@@ -835,6 +840,40 @@ impl IdentityService {
         let projected = crate::access_config::projected_role(&role, "active")
             .is_some_and(|r| cfg.projected_role_carries(r, privilege));
         cfg.grants_ownership_to(&keys) || cfg.grants_privilege_to(&keys, privilege) || projected
+    }
+
+    /// May the caller use `privilege` in project `project_id` of `org_id`?
+    /// [`Self::may_use`], and on the roles model a grant scoped to the project
+    /// that carries the privilege counts too (#1311): a person's access to
+    /// one project of the organization, which an administrator grants and
+    /// takes back. On the `tenant` model the answer is yes: there every
+    /// person who reaches the project may use it, and reaching it is the
+    /// asking gear's own check (studio-session's `may_reach`), so a person
+    /// whose reach predates their membership row keeps what they had.
+    pub async fn may_use_in_project(
+        &self,
+        ctx: &SecurityContext,
+        org_id: Uuid,
+        project_id: Uuid,
+        privilege: &str,
+    ) -> bool {
+        // `try_read`: a config that could not be read denies.
+        let Some(cfg) = crate::access_config::try_read(self.am.as_ref(), ctx, org_id).await else {
+            return false;
+        };
+        if !cfg.is_roles_model() {
+            return true;
+        }
+        let Some(role) = self.caller_active_role(ctx, org_id).await else {
+            return false;
+        };
+        let keys = self.caller_grant_keys(ctx).await;
+        let projected = crate::access_config::projected_role(&role, "active")
+            .is_some_and(|r| cfg.projected_role_carries(r, privilege));
+        cfg.grants_ownership_to(&keys)
+            || cfg.grants_privilege_to(&keys, privilege)
+            || projected
+            || cfg.grants_privilege_on_project_to(&keys, &project_id.to_string(), privilege)
     }
 
     /// May the caller dispose of `org_id` — hand it over or delete it?
@@ -2274,6 +2313,57 @@ impl IdentityService {
         Ok(seeded)
     }
 
+    /// Make `user_id` a platform administrator: a membership of the platform
+    /// root, written as a grant made inside Studio. The rules (who may, the
+    /// audit) are `platform_admins`'.
+    pub(crate) async fn record_platform_admin(&self, user_id: &str) -> Result<MembershipView> {
+        self.record_membership(
+            user_id,
+            &PLATFORM_ROOT_TENANT_ID.to_string(),
+            crate::access_config::ROLE_OWNER,
+            SOURCE_PLATFORM_GRANT,
+        )
+        .await
+    }
+
+    /// End `user_id`'s membership of the platform root: they are no longer a
+    /// platform administrator from the next request on. Nothing else they hold
+    /// is touched; the root has no connections or sessions of its own.
+    pub(crate) async fn end_platform_admin(&self, user_id: &str) -> Result<()> {
+        self.store
+            .delete_membership(user_id, &PLATFORM_ROOT_TENANT_ID.to_string())
+            .await?;
+        memberships_changed();
+        Ok(())
+    }
+
+    /// The people with a sign-in whose identity provider vouches for `email`,
+    /// each once. A person who never signed in has no such sign-in.
+    pub(crate) async fn people_with_verified_email(&self, email: &str) -> Result<Vec<String>> {
+        let mut people: Vec<String> = self
+            .store
+            .logins_with_verified_email(email)
+            .await?
+            .into_iter()
+            .map(|l| l.user_id)
+            .collect();
+        people.sort();
+        people.dedup();
+        Ok(people)
+    }
+
+    /// What the realm says about `subject`: `None` when it has no such user or
+    /// the realm cannot be asked (Keycloak admin unconfigured).
+    pub(crate) async fn realm_person_of(
+        &self,
+        subject: &str,
+    ) -> Result<Option<crate::identity_directory::RealmPerson>> {
+        let Some(Some(directory)) = self.federated.get() else {
+            return Ok(None);
+        };
+        directory.realm_person(subject).await
+    }
+
     /// The organizations the person behind `subject` is a member of.
     ///
     /// Never provisions: a subject nobody has seen is a subject with no
@@ -2332,9 +2422,10 @@ impl IdentityService {
         inviter: &str,
         email: &str,
         role: &str,
+        names_owner: bool,
     ) -> Result<(InvitationRecord, String)> {
         let email = invitations::validate_email(email)?;
-        let role = invitations::validate_role(role)?;
+        let role = invitations::validate_role_for(role, names_owner)?;
         let (token, digest) = invitations::mint_token();
         let now = now_ms();
         let record = InvitationRecord {
@@ -2409,6 +2500,25 @@ impl IdentityService {
         Ok(found)
     }
 
+    /// The invitation an acceptance offers, by its token or its id.
+    pub(super) async fn find_offered(
+        &self,
+        offered: &Offered<'_>,
+    ) -> Result<Option<InvitationRecord>> {
+        match offered {
+            Offered::Token(token) => {
+                let digest = invitations::digest_of(token);
+                self.store.find_invitation_by_digest(&digest).await
+            }
+            // No weaker: the same verified-address check decides both, and the
+            // id was only ever learned from a listing that had already applied
+            // it. What the token adds is a way in for somebody the listing
+            // cannot reach — an address the provider vouches for but this
+            // person has not signed in with yet.
+            Offered::Id(id) => self.store.find_invitation_by_id(id).await,
+        }
+    }
+
     /// Accept an invitation and become a member.
     ///
     /// `verified_email` is what the identity provider vouches for; `None` means
@@ -2422,18 +2532,7 @@ impl IdentityService {
         offered: &Offered<'_>,
         verified_emails: &[String],
     ) -> Result<Result<MembershipView, invitations::Refusal>> {
-        let found = match offered {
-            Offered::Token(token) => {
-                let digest = invitations::digest_of(token);
-                self.store.find_invitation_by_digest(&digest).await?
-            }
-            // No weaker: the same verified-address check decides both, and the
-            // id was only ever learned from a listing that had already applied
-            // it. What the token adds is a way in for somebody the listing
-            // cannot reach — an address the provider vouches for but this
-            // person has not signed in with yet.
-            Offered::Id(id) => self.store.find_invitation_by_id(id).await?,
-        };
+        let found = self.find_offered(offered).await?;
         let pending = found.as_ref().map(|r| invitations::Pending {
             email: r.email.clone(),
             expired: r.expires_at_epoch_ms <= now_ms(),
@@ -2725,7 +2824,31 @@ impl IdentityService {
                 }),
             None => 0,
         };
+        self.forget_git_account(org_id, user_id).await;
         Ok(Ok(removed))
+    }
+
+    /// The person's own account in the organization's Git space loses its
+    /// access there, and its tokens once it is in no space (#1330), as the
+    /// kit providing Git spaces does it. Best-effort, after the membership.
+    async fn forget_git_account(&self, org_id: Uuid, user_id: &str) {
+        let Ok(person) = Uuid::parse_str(user_id) else {
+            return;
+        };
+        let Some(provider) = self.hub().and_then(|hub| {
+            hub.get::<dyn studio_kit_ports::git_space::GitSpaceProvider>()
+                .ok()
+        }) else {
+            return;
+        };
+        if let Err(error) = provider.forget_person(org_id, person).await {
+            tracing::warn!(
+                user = %user_id,
+                organization = %org_id,
+                "studio-user: left the organization but their Git space account keeps its \
+                 access: {error:#}"
+            );
+        }
     }
 
     /// Remove a person's membership in an organization.
@@ -2746,6 +2869,7 @@ impl IdentityService {
         for member in self.store.memberships_in_org(&org).await? {
             self.store.delete_membership(&member.user_id, &org).await?;
             evicted.people += 1;
+            self.forget_git_account(org_id, &member.user_id).await;
             if let Some(connectors) = self.connectors.get().and_then(Connectors::get) {
                 match connectors
                     .delete_personal_of(ctx, org_id, self, &member.user_id)
