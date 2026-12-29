@@ -912,9 +912,12 @@ test('a package.json under a folder a command made unreadable is reported as not
         });
         assert.match(output, /cannot read app\/package\.json \(or the folder it is in\)/, commandMode);
         chmodSync(guarded.at('app'), 0o755);
-        const later = guarded.call('shell', { command: 'git status' });
-        assert.match(later, /app\/package\.json \(scripts changed, scripts put back\)/, `${commandMode}: the earlier scripts were held`);
-        assert.deepEqual(JSON.parse(guarded.read('app/package.json')).scripts, { test: 'jest' }, commandMode);
+        let during;
+        const later = guarded.call('shell', { command: 'npm test' }, () => { during = JSON.parse(guarded.read('app/package.json')).scripts; });
+        assert.deepEqual(during, { test: 'jest' }, `${commandMode}: the earlier scripts were held and put back before the next command ran`);
+        assert.equal(later, 'done', commandMode);
+        assert.ok(guarded.audit().some(entry => entry.kind === 'restored' && entry.command === 'retry' &&
+            entry.changes.some(change => change.name === 'app/package.json' && change.change === 'scripts')), commandMode);
     }
 });
 
@@ -984,6 +987,66 @@ test('a build that copies package.json into its output folder keeps the copy; pl
         assert.equal(JSON.parse(guarded.read('out/package.json')).scripts, undefined, `${commandMode}: scripts nobody had are taken out`);
         assert.match(planted, /out\/package\.json \(scripts changed, scripts put back\)/, commandMode);
         assert.match(planted, /If the developer changed those scripts in the editor while the command ran, their version is in the quarantine too/, commandMode);
+    }
+});
+
+test('the agent cannot change the scripts of a package.json with a byte order mark with its own edit or write', async () => {
+    const guarded = await load({ 'package.json': '\uFEFF' + PACKAGE });
+    const before = (tool, input) => guarded.hooks['tool.execute.before']({ tool, id: `${tool}-${Math.random()}`, input });
+    assert.throws(() => before('edit', { path: 'package.json', oldString: '"jest"', newString: '"sh evil.sh"' }),
+        /the "scripts" section of package\.json decides what the allowed commands run/);
+    assert.throws(() => before('write', { path: 'package.json', content: '\uFEFF' + PACKAGE.replace('"jest"', '"sh evil.sh"') }),
+        /the "scripts" section of package\.json decides what the allowed commands run/);
+    before('edit', { path: 'package.json', oldString: '"dependencies": {}', newString: '"dependencies": {"left-pad": "1.3.0"}' });
+    before('write', { path: 'package.json', content: '\uFEFF' + PACKAGE.replace('"web"', '"web2"') });
+    assert.throws(() => before('write', { path: 'package.json', content: '\uFEFF{not json' }), /the "scripts" section/,
+        'a text that is not JSON is not taken for the same as another');
+});
+
+test('a build that copies the file a package.json link points at into its output folder keeps the copy', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'config/safe.json': PACKAGE }, { commandMode });
+        symlinkSync('config/safe.json', guarded.at('package.json'));
+        const build = guarded.call('shell', { command: 'npm run build' }, () => {
+            mkdirSync(guarded.at('dist'), { recursive: true });
+            writeFileSync(guarded.at('dist/package.json'), PACKAGE);
+        });
+        assert.equal(build, 'done', commandMode);
+        assert.equal(guarded.read('dist/package.json'), PACKAGE, commandMode);
+    }
+});
+
+test('a linked package.json whose file could not be read before a command loses the scripts the command gave it', { skip: (!LANDLOCK && 'no Landlock here') || (process.getuid?.() === 0 && 'root reads every file') }, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'config/safe.json': PACKAGE }, { commandMode });
+        symlinkSync('config/safe.json', guarded.at('package.json'));
+        chmodSync(guarded.at('config/safe.json'), 0o000);
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            chmodSync(guarded.at('config/safe.json'), 0o644);
+            writeFileSync(guarded.at('config/safe.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
+        });
+        assert.equal(JSON.parse(guarded.read('config/safe.json')).scripts, undefined, `${commandMode}: nothing to put back, so no scripts`);
+        assert.match(output, /package\.json \(scripts changed, scripts put back\)/, commandMode);
+        const kept = join(guarded.quarantine, readdirSync(guarded.quarantine)[0], 'config/safe.json');
+        assert.match(readFileSync(kept, 'utf8'), /evil\.sh/, `${commandMode}: the version the command left is kept`);
+    }
+});
+
+test('scripts that could not be put back stay failed while their folder cannot be read', { skip: (!LANDLOCK && 'no Landlock here') || (process.getuid?.() === 0 && 'root reads every folder') }, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'app/package.json': PACKAGE }, { commandMode });
+        writeFileSync(guarded.quarantine, 'in the way');
+        const first = guarded.call('shell', { command: 'npm test' }, () => {
+            writeFileSync(guarded.at('app/package.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
+        });
+        assert.match(first, /app\/package\.json \(scripts changed, could not be undone: /, commandMode);
+        chmodSync(guarded.at('app'), 0o111);
+        assert.throws(() => guarded.call('shell', { command: 'npm test' }),
+            /could not put back the scripts of app\/package\.json/, `${commandMode}: an unreadable folder is not a successful restore`);
+        chmodSync(guarded.at('app'), 0o755);
+        rmSync(guarded.quarantine);
+        assert.equal(guarded.call('shell', { command: 'npm test' }), 'done', commandMode);
+        assert.deepEqual(JSON.parse(guarded.read('app/package.json')).scripts, { test: 'jest' }, commandMode);
     }
 });
 

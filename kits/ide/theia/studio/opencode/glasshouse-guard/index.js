@@ -1419,8 +1419,10 @@ export default {
       const now = packageScripts();
       // The scripts of the package.json files that were there before the command: a build that copies one into its
       // output folder (dist/package.json) brings scripts the workspace already had, and that copy is left alone.
-      const known = new Set([...before.values()].filter((was) => was.text !== undefined && was.scripts !== "unreadable")
-        .map((was) => was.scripts));
+      const known = new Set([...before.values()].flatMap((was) => [
+        ...(was.text !== undefined && was.scripts !== "unreadable" ? [was.scripts] : []),
+        ...(was.targetText !== undefined && was.targetScripts !== "unreadable" ? [was.targetScripts] : []),
+      ]));
       for (const [name, is] of now) {
         const was = before.get(name);
         if (is.text !== undefined && known.has(is.scripts) && inOutputFolder(name)) continue;
@@ -1446,6 +1448,22 @@ export default {
               try { current = readRegular(join(workspace, was.target)); } catch (error) { gone = absent(error); }
               if (gone || current === undefined || scriptsOf(current) !== was.targetScripts) {
                 kept = putBackFile(was.target, was.targetText, current, stamp, changes, gone) ?? kept;
+              }
+            } else if (was.target !== undefined) {
+              // The file it points at could not be read before: nothing to put back, so as for a new package.json,
+              // the command's version is kept in the quarantine and the file loses its scripts, or is moved out
+              // when it cannot be read as JSON.
+              let current;
+              try { current = readRegular(join(workspace, was.target)); } catch { current = undefined; }
+              if (current !== undefined && scriptsOf(current) !== "unreadable") {
+                kept = keep(was.target, stamp, true) ?? kept;
+                const data = parsePackage(current);
+                delete data.scripts;
+                writeFileSync(join(workspace, was.target), formatLike(current, data));
+              } else {
+                let there = true;
+                try { lstatSync(join(workspace, was.target)); } catch { there = false; }
+                if (there) kept = keep(was.target, stamp) ?? kept;
               }
             }
             changes.push({ name, change: "scripts", kept });
@@ -1481,6 +1499,8 @@ export default {
       for (const [name, was] of before) {
         if (now.has(name) || !unreadable.some((folder) => folder === "" || name.startsWith(`${folder}/`))) continue;
         unchecked.add(name);
+        // A restore that had failed has not succeeded because the folder cannot be read: it stays failed.
+        if (failedScripts.has(name)) failed.add(name);
         uncheckedScripts.set(name, uncheckedScripts.has(name) ? uncheckedScripts.get(name) : was);
         changes.push({ name, change: "unchecked" });
       }
@@ -1822,8 +1842,9 @@ export default {
           throw new Error(PREFIX + reason);
         }
         // Scripts a command changed and the guard could not put back are tried again first: this command would
-        // run them. While they still cannot be, commands are refused; other tool calls are not.
-        if (failedScripts.size > 0) {
+        // run them. While they still cannot be, commands are refused; other tool calls are not. So are those under a
+        // folder the guard could not read: compared now if it can be read again, still held if not.
+        if (failedScripts.size > 0 || uncheckedScripts.size > 0) {
           const changes = restoreScripts(scriptsSnapshot(), stampFor(`retry-scripts-${event.id ?? "shell"}`))
             .filter((change) => change.change !== "unchecked");
           audit({ kind: "restored", command: "retry", changes });
@@ -1877,10 +1898,11 @@ export default {
         const after = event.tool === "write"
           ? String(event.input.content ?? "")
           : before.split(String(event.input.oldString ?? "")).join(String(event.input.newString ?? ""));
-        const scripts = (text) => {
-          try { return JSON.stringify(JSON.parse(text).scripts ?? {}); } catch { return "unreadable"; }
-        };
-        if (scripts(before) !== scripts(after)) {
+        // As the command check reads them (a byte order mark is not part of the JSON); two texts that are not JSON
+        // are the same only when they are the same text.
+        const was = scriptsOf(before);
+        const is = scriptsOf(after);
+        if (was !== is || (was === "unreadable" && before !== after)) {
           const reason = `the "scripts" section of ${path} decides what the allowed commands run, so the agent cannot change it. Edit it by hand in the editor.`;
           audit({ kind: "denied", action: event.tool, resources: [path], reason });
           report("package_scripts", event.tool, "path");
