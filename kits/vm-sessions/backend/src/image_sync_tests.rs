@@ -355,6 +355,9 @@ fn env(host: &str) -> Env {
         reference: format!("{host}/{REPO}:sha-0123456789ab"),
         registry_auth: None,
         cloud: Some(format!("http://{host}")),
+        // These tests follow the direct upload; image_import_volume_tests.rs `auto`.
+        import: import_volume::Strategy::Direct,
+        ..Env::default()
     }
 }
 
@@ -363,6 +366,7 @@ fn cloud(explicit: Option<(Uuid, String)>) -> CloudSettings {
         auth_url: "https://keystone.example.com/v3".into(),
         project: Some(Uuid::from_u128(1)),
         explicit,
+        volume: import_volume::Target::default(),
     }
 }
 
@@ -1184,3 +1188,6 @@ fn the_guest_repository_takes_the_edition_and_the_own_release_tag() {
         );
     }
 }
+
+#[path = "image_import_volume_tests.rs"]
+mod volume;

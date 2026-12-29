@@ -423,6 +423,9 @@ spec:
               value: {{ ((.Values.backend.vmSessions).guestImageRepository) | default "" | quote }}
             - name: STUDIO_BACKEND_IMAGE_TAG
               value: {{ .Values.backend.image.tag | default "" | quote }}
+            # auto | direct | volume: how the guest image gets into Glance.
+            - name: STUDIO_VM_GUEST_IMAGE_IMPORT
+              value: {{ ((.Values.backend.vmSessions).guestImageImport) | default "" | quote }}
             - name: STUDIO_VM_GUEST_REGISTRY_AUTH
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: vm_guest_registry_auth, optional: true } }
             - name: STUDIO_SESSION_GATEWAY_URL

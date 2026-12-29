@@ -104,6 +104,41 @@ two that no server boots from (`docs/design/vm-sessions.md` §9.3). It needs:
 - the cloud's image API reachable from the backend (the same identity
   endpoint and application credential as the sessions).
 
+### Clouds whose Glance refuses uploads
+
+Some clouds' Glance policy keeps `upload_image` from the project's roles
+(even `project_admin`): `PUT /v2/images/{id}/file` answers 403 *You are not
+authorized to complete upload_image action*, which a client streaming
+gigabytes sees as a connection reset mid-upload. Cinder's upload of a volume
+to an image (`openstack image create --volume`) still works there, so the
+backend takes that way instead: it writes the disk onto a temporary volume
+from a one-shot helper VM in the session network, has Cinder upload the
+volume to Glance as a raw image, and deletes the helper, its port, its
+temporary security group and the volume afterwards
+(`docs/design/vm-sessions.md` §9.3). By default (`auto`) the backend tests
+an upload with one byte and switches by itself; the chart value
+`backend.vmSessions.guestImageImport` forces `direct` or `volume`. This way
+needs:
+
+- Cinder's upload-to-image for the project (`os-volume_upload_image`), and
+  quota for one more small server, a port and two volumes (the helper's
+  root and the image's, the guest disk's virtual size rounded up);
+- outbound access from the session network to the registry (a router with
+  SNAT is enough; the helper gets its own group that opens egress for it
+  alone), and a registry the VM can pull from anonymously or through a
+  token service: the helper runs the anonymous token flow itself, or gets
+  the short-lived token the backend's pull minted, never the pull
+  credential;
+- a public Debian or Ubuntu cloud image to boot the helper from, and the
+  session network chosen (Advanced, or discovery);
+- an image store that hashes (`os_hash_value`): a Glance backed by Cinder
+  itself records none, and the import refuses.
+
+The image Glance then holds is the raw volume, so its SHA-512 (what
+`provider.sha512` records and launches check) is not the build's qcow2
+SHA-512; the helper checked that one before writing, and the image keeps it
+as `cf_studio_disk_sha512`.
+
 The readiness check (**Check** on the Virtual machines screen, `vm_check`)
 starts it when this release's image is missing and records the image and
 its checksum once it is in place; its `image` line shows the progress
