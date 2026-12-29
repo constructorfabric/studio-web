@@ -52,7 +52,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
-  appendFileSync, chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync,
+  appendFileSync, chmodSync, closeSync, constants as fsConstants, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -147,7 +147,7 @@ const GIT_FOLDER = /(^|\/)\.git(\/|$)|(^|\/)\.cf-studio\/retired-root\.git(\/|$)
 
 // A glob over paths, whose "*" also stands for a line break: a folder's name may hold one. Commands keep `glob`,
 // where a line break is not "anything" (`git diff*` must not cover a second command on the next line).
-const pathGlob = (pattern) => new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$");
+const pathGlob = (pattern) => new RegExp("^" + pattern.replace(/\*+/g, "*").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$");
 // The files OpenCode's own rules refuse to read as secret ("*.env", "*.env.*" in boundaryOpenCodeConfig,
 // kits/ide/theia/studio/src/common/glasshouse-boundary.ts): the guard closes the same ones, so a search shows none.
 const SECRET_FILES = ["*.env", "*.env.*"].map(pathGlob);
@@ -165,6 +165,9 @@ function realTarget(path) {
   }
   return resolve(realpathSync(existing), ...tail);
 }
+
+/** Whether an error says only that a path is not there (gone, or a file on the way): anything else is a gap. */
+const absent = (error) => error?.code === "ENOENT" || error?.code === "ENOTDIR";
 
 /** A path's permission bits, or undefined when it is gone. */
 function modeOf(path) {
@@ -242,10 +245,14 @@ function gitConfigRefs(text) {
 /** A path from git's config, ~/ taken as the home folder. */
 const homePath = (path) => (path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
 
-/** The start of a small file git reads (a .git file, a commondir): at most 4096 bytes, never the whole file. */
+/**
+ * The start of a small file git reads (a .git file, a commondir): at most 4096 bytes, never the whole file. Opened
+ * without waiting, and read only when it is a regular file: a FIFO put in its place would otherwise block the guard.
+ */
 function readHead(path) {
-  const fd = openSync(path, "r");
+  const fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
   try {
+    if (!fstatSync(fd).isFile()) throw Object.assign(new Error(`${path} is not a regular file`), { code: "ENOTREG" });
     const head = Buffer.alloc(4096);
     return head.toString("utf8", 0, readSync(fd, head, 0, head.length, 0));
   } finally {
@@ -403,7 +410,8 @@ export default {
     const allowedText = allowed.length === 0
       ? "no shell commands are allowed in this workspace"
       : `allowed: ${allowed.slice(0, 40).join(", ")}${allowed.length > 40 ? ", ..." : ""} ("*" stands for anything)`;
-    const protectedPaths = lists.protectedPaths.map(glob);
+    // Paths, not commands: a "*" also stands for a line break, which a folder's name may hold.
+    const protectedPaths = lists.protectedPaths.map(pathGlob);
     const isProtected = (name) => protectedPaths.some((pattern) => pattern.test(name));
 
     // What guards the protected paths around a command (see the top of this file).
@@ -664,6 +672,16 @@ export default {
       const gitSeen = new Set();
       // The git config files already read, by real path: an include may name one twice, or itself.
       const configSeen = new Set();
+      /**
+       * Notes the first thing the guard could not check (`incomplete`), and what it is (`incompleteKind`): a "folder"
+       * it cannot read, a "file" (a protected file or one of git's) it cannot read, or a "link", a protected link to
+       * a folder in the workspace. A command is refused until it can.
+       */
+      const gap = (name, kind) => {
+        if (found.incomplete !== undefined) return;
+        found.incomplete = name || ".";
+        found.incompleteKind = kind;
+      };
       let bytes = 0;
       const folders = [workspace];
       while (folders.length > 0) {
@@ -673,7 +691,7 @@ export default {
           entries = readdirSync(folder, { withFileTypes: true });
         } catch (error) {
           // Gone in the meantime is fine; a folder there but closed is not.
-          if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") found.incomplete ??= relative(workspace, folder) || ".";
+          if (!absent(error)) gap(relative(workspace, folder), "folder");
           continue;
         }
         for (const entry of entries) {
@@ -714,14 +732,22 @@ export default {
             const named = text.match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
             if (named) target = realpathSync(resolve(dirname(path), named));
           }
-        } catch {
+        } catch (error) {
+          // A folder it names that is not there sends git nowhere; one it cannot read, or a .git that is not a
+          // regular file, could hide where git goes.
+          if (!absent(error)) gap(relative(workspace, path).split(sep).join("/"), "file");
           return;
         }
         if (!target) return;
         // Outside the workspace, a command cannot write there under the outer lock; the .git file itself is kept.
         const gitName = inWorkspace(target);
         if (!gitName) return;
-        try { if (!lstatSync(target).isDirectory()) return; } catch { return; }
+        try {
+          if (!lstatSync(target).isDirectory()) return;
+        } catch (error) {
+          if (!absent(error)) gap(gitName, "folder");
+          return;
+        }
         gitEntries(target, gitName, dirname(path));
       }
 
@@ -752,6 +778,8 @@ export default {
             found.set(name, { hash: `${digest}:${mode?.toString(8)}`, data, mode });
           } catch (error) {
             found.set(name, { hash: `unreadable:${error?.code ?? error}` });
+            // Its copy, and the one after the command, would both say "unreadable": a change to it would go unseen.
+            if (!absent(error)) gap(name, "file");
           }
         }
       }
@@ -763,17 +791,23 @@ export default {
        */
       function gitConfig(path, top, depth) {
         let real;
-        try { real = realpathSync(path); } catch { return; }
+        try {
+          real = realpathSync(path);
+        } catch (error) {
+          if (!absent(error)) gap(inWorkspace(path) ?? basename(path), "file");
+          return;
+        }
         if (configSeen.has(real)) return;
         configSeen.add(real);
         let text;
         try {
           if (lstatSync(real).size > CONFIG_LIMIT) {
-            found.incomplete ??= inWorkspace(real) ?? basename(real);
+            gap(inWorkspace(real) ?? basename(real), "file");
             return;
           }
           text = readFileSync(real, "utf8");
-        } catch {
+        } catch (error) {
+          if (!absent(error)) gap(inWorkspace(real) ?? basename(real), "file");
           return;
         }
         const { includes, hooks } = gitConfigRefs(text);
@@ -784,7 +818,9 @@ export default {
           try {
             target = realpathSync(full);
             info = lstatSync(target);
-          } catch {
+          } catch (error) {
+            // git leaves out an include that is not there; one it cannot read is a gap.
+            if (!absent(error)) gap(inWorkspace(full) ?? basename(full), "file");
             continue;
           }
           const name = inWorkspace(target);
@@ -795,14 +831,19 @@ export default {
         }
         for (const each of hooks) {
           let folder;
-          try { folder = realpathSync(resolve(top, homePath(each))); } catch { continue; }
+          try {
+            folder = realpathSync(resolve(top, homePath(each)));
+          } catch (error) {
+            if (!absent(error)) gap(inWorkspace(resolve(top, homePath(each))) ?? each, "folder");
+            continue;
+          }
           const name = inWorkspace(folder);
           if (!name) continue;
           let hooksHere;
           try {
             hooksHere = readdirSync(folder, { withFileTypes: true });
           } catch {
-            found.incomplete ??= name;
+            gap(name, "folder");
             continue;
           }
           for (const hook of hooksHere) {
@@ -824,6 +865,9 @@ export default {
           return;
         }
         const targetName = inWorkspace(real);
+        // A folder: the copy holds protected files, not every file of a folder a link points at, so a command could
+        // change one unseen. Under the lock the launcher makes the folder read-only; without it, commands wait.
+        if (targetName && info.isDirectory() && copy === true) gap(targetName, "link");
         if (!targetName || !info.isFile() || found.has(targetName)) return;
         record(targetName, real, info);
         // Kept as it was, never taken for a file a command made: a link it made to an ordinary file goes out, the
@@ -842,13 +886,19 @@ export default {
         for (const item of GIT_RUNS) {
           const path = join(git, item);
           let info;
-          try { info = lstatSync(path); } catch { continue; }
+          try {
+            info = lstatSync(path);
+          } catch (error) {
+            // Not there is fine; there but closed (a git folder it cannot read) is not: it could not be compared.
+            if (!absent(error)) gap(`${gitName}/${item}`, "file");
+            continue;
+          }
           if (item === "hooks" && info.isDirectory()) {
             let hooks;
             try {
               hooks = readdirSync(path, { withFileTypes: true });
             } catch {
-              found.incomplete ??= `${gitName}/hooks`;
+              gap(`${gitName}/hooks`, "folder");
               continue;
             }
             for (const hook of hooks) record(`${gitName}/hooks/${hook.name}`, join(path, hook.name), hook);
@@ -857,13 +907,22 @@ export default {
           }
         }
         let trees = [];
-        try { trees = readdirSync(join(git, "worktrees"), { withFileTypes: true }); } catch { /* none */ }
+        try {
+          trees = readdirSync(join(git, "worktrees"), { withFileTypes: true });
+        } catch (error) {
+          if (!absent(error)) gap(`${gitName}/worktrees`, "folder");
+        }
         for (const tree of trees) {
           if (!tree.isDirectory()) continue;
           for (const item of ["config.worktree", "commondir"]) {
             const path = join(git, "worktrees", tree.name, item);
             let info;
-            try { info = lstatSync(path); } catch { continue; }
+            try {
+              info = lstatSync(path);
+            } catch (error) {
+              if (!absent(error)) gap(`${gitName}/worktrees/${tree.name}/${item}`, "file");
+              continue;
+            }
             record(`${gitName}/worktrees/${tree.name}/${item}`, path, info);
           }
         }
@@ -877,8 +936,9 @@ export default {
           const common = realpathSync(resolve(git, readHead(join(git, "commondir")).trim()));
           const commonName = inWorkspace(common);
           if (commonName && lstatSync(common).isDirectory()) gitEntries(common, commonName);
-        } catch {
-          // No commondir: the folder is the repository's own.
+        } catch (error) {
+          // No commondir: the folder is the repository's own. One it cannot read, or not a file, is a gap.
+          if (!absent(error)) gap(`${gitName}/commondir`, "file");
         }
       }
     };
@@ -902,6 +962,24 @@ export default {
       }
     };
 
+    /**
+     * Runs `fn` with the folder that holds `path` open to its owner (write and enter) for the time it takes, as moving
+     * or putting back an entry needs: a protected folder may be read-only (.vscode at 0555). Its permissions are put
+     * back after, whatever happens.
+     */
+    const inOpenFolder = (path, fn) => {
+      const folder = dirname(path);
+      let mode;
+      try { mode = lstatSync(folder).mode & 0o7777; } catch { return fn(); }
+      if ((mode & 0o300) === 0o300) return fn();
+      chmodSync(folder, mode | 0o300);
+      try {
+        return fn();
+      } finally {
+        try { chmodSync(folder, mode); } catch { /* gone in the meantime */ }
+      }
+    };
+
     /** Moves (or, with `copyOnly`, copies) an entry of the workspace into the quarantine; returns where it went. */
     const keep = (name, stamp, copyOnly = false) => {
       const from = join(workspace, name);
@@ -909,7 +987,7 @@ export default {
       mkdirSync(dirname(to), { recursive: true });
       if (!copyOnly) {
         try {
-          renameSync(from, to);
+          inOpenFolder(from, () => renameSync(from, to));
           return to;
         } catch (error) {
           if (error?.code !== "EXDEV") throw error;
@@ -918,7 +996,7 @@ export default {
       // A link is copied as a link, one that leads nowhere included.
       if (lstatSync(from).isSymbolicLink()) symlinkSync(readlinkSync(from), to);
       else cpSync(from, to, { recursive: true, verbatimSymlinks: true });
-      if (!copyOnly) rmSync(from, { recursive: true, force: true });
+      if (!copyOnly) inOpenFolder(from, () => rmSync(from, { recursive: true, force: true }));
       return to;
     };
 
@@ -938,16 +1016,23 @@ export default {
     const sweep = (before, stamp) => {
       let now = protectedEntries(false);
       const changes = [];
-      // A new .git file or link, or commondir, first: it decides which folder's config the scan takes for git's,
-      // and that folder's files were there before; once it is out, the scan is taken again.
-      for (const name of [...now.keys()].filter((name) => gitLinkName(name) && !before.has(name)).sort()) {
-        try {
-          changes.push({ name, change: "created", kept: keep(name, stamp) });
-        } catch (error) {
-          changes.push({ name, change: "created", failed: String(error?.code ?? error) });
+      // A new .git file or link first, then a new commondir: each decides which folder's config the scan takes for
+      // git's, and that folder's files were there before; once it is out, the scan is taken again. A .git file is
+      // found by the walk wherever it is, so one not there before is new; a commondir is found only through a git
+      // folder, and one a new pointer led to may have been there all along: only one the scan still reaches once
+      // the new pointers are out is new.
+      for (const kind of [".git", "commondir"]) {
+        const made = [...now.keys()].filter((name) => basename(name) === kind && !before.has(name)
+          && !changes.some((change) => name.startsWith(`${change.name}/`))).sort();
+        for (const name of made) {
+          try {
+            changes.push({ name, change: "created", kept: keep(name, stamp) });
+          } catch (error) {
+            changes.push({ name, change: "created", failed: String(error?.code ?? error) });
+          }
         }
+        if (made.length > 0) now = protectedEntries(false);
       }
-      if (changes.length > 0) now = protectedEntries(false);
       for (const name of [...now.keys()].filter((name) => !before.has(name) && !now.get(name).target).sort()) {
         if (changes.some((change) => name.startsWith(`${change.name}/`))) continue;
         try {
@@ -985,9 +1070,10 @@ export default {
         const is = now.get(name);
         if (was && is && was.hash === is.hash) continue;
         if (!was) {
-          // A new config or included file may be one the scan reaches only through a changed pointer: it is
-          // compared after the scan is taken again.
-          if (!gitLinkName(name)) continue;
+          // Only a new .git file or link is surely new here: the walk finds it wherever it is. A commondir, config
+          // or included file may be one the scan reaches only through a changed pointer (web/.git turned from
+          // ../admin to ../other: other/commondir, there all along): it is compared after the scan is taken again.
+          if (basename(name) !== ".git") continue;
           try {
             changes.push({ name, change: "created", kept: keep(name, stamp) });
           } catch (error) {
@@ -996,6 +1082,18 @@ export default {
         } else changes.push(putBack(name, was, is, stamp, changes));
       }
       if (changes.length > 0) now = protectedEntries(true);
+      // A commondir the scan still reaches once the pointers are as they were, and not there before, is new: out
+      // before the other new entries, as it decides which folder's config the scan takes for git's.
+      const commondirs = [...now.keys()].filter((name) => basename(name) === "commondir" && !before.has(name)
+        && !changes.some((change) => name.startsWith(`${change.name}/`))).sort();
+      for (const name of commondirs) {
+        try {
+          changes.push({ name, change: "created", kept: keep(name, stamp) });
+        } catch (error) {
+          changes.push({ name, change: "created", failed: String(error?.code ?? error) });
+        }
+      }
+      if (commondirs.length > 0) now = protectedEntries(true);
       // New entries first: a link put in place of a protected folder goes before the folder is put back.
       for (const name of [...now.keys()].sort()) {
         if (before.has(name) || now.get(name).target || changes.some((change) => name.startsWith(`${change.name}/`))) continue;
@@ -1029,32 +1127,46 @@ export default {
         }
       }
       // A protected folder that was there before, an empty .vscode included: made again if the command took it away,
-      // with its permissions put back; parents first, so the files below can be put back in it.
-      for (const [folder, mode] of [...(before.folders ?? [])].sort(([a], [b]) => a.localeCompare(b))) {
-        const path = join(workspace, folder);
-        const is = now.folders.get(folder);
-        if (is !== undefined && is === mode) continue;
-        const change = is === undefined ? "deleted" : "permissions changed";
-        try {
-          clearPath(folder, stamp, changes);
-          let info;
-          try { info = lstatSync(path); } catch { /* gone */ }
-          // What took its place (a file, a link) went out with the new entries above; anything left goes too.
-          const kept = info && !info.isDirectory() ? keep(folder, stamp) : undefined;
-          if (!info || kept) mkdirSync(path, { recursive: true });
-          if (mode !== undefined) chmodSync(path, mode);
-          changes.push({ name: folder, change, kept });
-        } catch (error) {
-          changes.push({ name: folder, change, failed: String(error?.code ?? error) });
+      // parents first, so the files below can be put back in it. Its permissions are put back last, once the files
+      // below are back: a folder the developer keeps read-only (0555) would refuse them.
+      const folderModes = [];
+      try {
+        for (const [folder, mode] of [...(before.folders ?? [])].sort(([a], [b]) => a.localeCompare(b))) {
+          const path = join(workspace, folder);
+          const is = now.folders.get(folder);
+          if (is !== undefined && is === mode) continue;
+          const change = is === undefined ? "deleted" : "permissions changed";
+          try {
+            clearPath(folder, stamp, changes);
+            let info;
+            try { info = lstatSync(path); } catch { /* gone */ }
+            // What took its place (a file, a link) went out with the new entries above; anything left goes too.
+            const kept = info && !info.isDirectory() ? keep(folder, stamp) : undefined;
+            if (!info || kept) mkdirSync(path, { recursive: true });
+            const done = { name: folder, change, kept };
+            if (mode !== undefined) folderModes.push({ path, mode, done });
+            changes.push(done);
+          } catch (error) {
+            changes.push({ name: folder, change, failed: String(error?.code ?? error) });
+          }
         }
-      }
-      for (const [name, was] of before) {
-        if (gitPointer(name, was)) continue;
-        const is = now.get(name);
-        if (is && is.hash === was.hash) continue;
-        // Not found by the scan, but there as it was: a protected link's target the link no longer names.
-        if (!is && was.data !== undefined && unchanged(name, was)) continue;
-        changes.push(putBack(name, was, is, stamp, changes));
+        for (const [name, was] of before) {
+          if (gitPointer(name, was)) continue;
+          const is = now.get(name);
+          if (is && is.hash === was.hash) continue;
+          // Not found by the scan, but there as it was: a protected link's target the link no longer names.
+          if (!is && was.data !== undefined && unchanged(name, was)) continue;
+          changes.push(putBack(name, was, is, stamp, changes));
+        }
+      } finally {
+        // Deepest first, so a parent made read-only again never stands in the way of the folders below it.
+        for (const { path, mode, done } of folderModes.reverse()) {
+          try {
+            chmodSync(path, mode);
+          } catch (error) {
+            done.failed = String(error?.code ?? error);
+          }
+        }
       }
       return changes;
     };
@@ -1084,14 +1196,16 @@ export default {
         try { lstatSync(path); there = true; } catch { /* gone */ }
         if (there && !is) change = "replaced";
         const kept = there ? keep(name, stamp, true) : undefined;
-        rmSync(path, { force: true, recursive: true });
         mkdirSync(dirname(path), { recursive: true });
-        if (was.link !== undefined) symlinkSync(was.link, path);
-        else {
-          // With its permissions too: a git hook that lost its execute bit no longer runs.
-          writeFileSync(path, was.data, { mode: was.mode ?? 0o644 });
-          if (was.mode !== undefined) chmodSync(path, was.mode);
-        }
+        inOpenFolder(path, () => {
+          rmSync(path, { force: true, recursive: true });
+          if (was.link !== undefined) symlinkSync(was.link, path);
+          else {
+            // With its permissions too: a git hook that lost its execute bit no longer runs.
+            writeFileSync(path, was.data, { mode: was.mode ?? 0o644 });
+            if (was.mode !== undefined) chmodSync(path, was.mode);
+          }
+        });
         return { name, change, kept };
       } catch (error) {
         return { name, change, failed: String(error?.code ?? error) };
@@ -1163,10 +1277,18 @@ export default {
     // command whose sweep failed. It is kept, not replaced by what the command left, and put back (swept again)
     // before the next tool call runs; until then, tool calls are refused.
     let pending;
-    /** Refuses a command when the guard could not read every folder before it, so its copy would be incomplete. */
+    /** Refuses a command when the guard could not check everything before it, so its copy would be incomplete. */
     const refuseIncomplete = (entries, command) => {
-      const reason = `the guard cannot read the folder ${entries.incomplete} in this workspace, so it cannot tell what a ` +
-        "command changes in the protected files there, and commands are refused. Ask the developer to make the folder readable.";
+      const what = entries.incomplete;
+      const reason = entries.incompleteKind === "file"
+        ? `the guard cannot read ${what} in this workspace, a protected file or one of git's, so it cannot tell whether a ` +
+          "command changes it, and commands are refused. Ask the developer to make it readable (a regular file)."
+        : entries.incompleteKind === "link"
+          ? `a protected link in this workspace points at the folder ${what}. The guard keeps a copy of protected files, ` +
+            "not of every file in a folder a link points at, so it cannot tell what a command changes there, and commands " +
+            "are refused. Ask the developer to put the folder itself in place of the link."
+          : `the guard cannot read the folder ${what} in this workspace, so it cannot tell what a ` +
+            "command changes in the protected files there, and commands are refused. Ask the developer to make the folder readable.";
       audit({ kind: "denied", action: "shell", resources: [command], reason });
       throw new Error(PREFIX + reason);
     };
@@ -1406,6 +1528,14 @@ export default {
           if (!READ_ONLY_COMMAND.test(command)) makeOutputFolders();
           const entries = protectedEntries(false);
           if (entries.incomplete) refuseIncomplete(entries, command);
+          // Commands running together, and a sweep still to be done again, share the earliest permissions: one
+          // command's temporary chmod (a hook made executable) must never become the original another puts back.
+          for (const earlier of [pending, ...[...running.values()].map((job) => job.entries)].filter(Boolean).reverse()) {
+            for (const [name, was] of earlier) {
+              const is = entries.get(name);
+              if (is && was.mode !== undefined) is.mode = was.mode;
+            }
+          }
           running.set(event.id ?? command, { command, entries, processes: markedProcesses() });
           return;
         }

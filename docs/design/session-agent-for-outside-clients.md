@@ -190,10 +190,16 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   of the folder an existing `commondir` names when that is in the workspace. A `.git` file (a linked worktree, a
   submodule) is put back too, with the config and hooks of the git folder it
   names when that is in the workspace. `.git` files and `commondir`s are put back first, then the
-  paths are scanned again, so the files of a git folder they no longer name are never taken for new ones. A
-  protected link's target in the workspace is kept and put back too; a file put in place of a folder on the way
-  to a protected file is kept in the quarantine and the folder made again. A folder the guard cannot read would
-  leave its protected files out of the copy, so the guard refuses commands until it can read it. What a kept
+  paths are scanned again, so the files of a git folder they no longer name are never taken for new ones; a
+  `commondir` the scan reaches only through a changed or new `.git` file is left where it is. A
+  protected link's target file in the workspace is kept and put back too; a file put in place of a folder on the way
+  to a protected file is kept in the quarantine and the folder made again. A folder's permissions are put back
+  after the files in it, and a read-only protected folder is opened for the time a file is put back in it. A
+  folder or a protected file the guard cannot read, a git folder or `.git` file it cannot read (or a `.git` that
+  is not a regular file), and a protected link to a folder would leave something out of the copy, so the guard
+  refuses commands until it can check it (under the lock, the launcher makes the folder a protected link points
+  at read-only instead). Commands running at the same time under the lock share the earliest permissions of the
+  protected files. Protected-path patterns match a line break in a folder's name too. What a kept
   config makes git load or run is kept too: the files its `include.path` and `includeIf` sections name (every
   condition taken as met, nested ones followed ten deep) and the folder `core.hooksPath` names, when they are in
   the workspace. Other config values that name a command or script (`core.fsmonitor`, `core.sshCommand`, a

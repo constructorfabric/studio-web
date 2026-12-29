@@ -39,6 +39,7 @@ import json
 import os
 import re
 import signal
+import stat
 import sys
 
 SYS_CREATE_RULESET, SYS_ADD_RULE, SYS_RESTRICT_SELF = 444, 445, 446
@@ -87,14 +88,21 @@ def abi():
 
 
 def glob(pattern):
-    # The guard's own matching: "*" stands for anything, "/" included.
-    return re.compile("^" + ".*".join(re.escape(part) for part in pattern.split("*")) + "$")
+    # The guard's own matching of paths: "*" stands for anything, "/" and a line break (a folder's name may hold one)
+    # included; several in a row are one.
+    return re.compile("^" + ".*".join(re.escape(part) for part in re.sub(r"\*+", "*", pattern).split("*")) + "$", re.S)
 
 
 def read_head(path):
-    """The start of a small file git reads (a .git file, a commondir): at most 4096 bytes."""
-    with open(path, "rb") as handle:
-        return handle.read(4096).decode("utf-8", "replace")
+    """The start of a small file git reads (a .git file, a commondir): at most 4096 bytes. Opened without waiting and
+    read only when it is a regular file: a FIFO put in its place would otherwise block the launcher."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path} is not a regular file")
+        return os.read(fd, 4096).decode("utf-8", "replace")
+    finally:
+        os.close(fd)
 
 
 def inside(workspace, path):

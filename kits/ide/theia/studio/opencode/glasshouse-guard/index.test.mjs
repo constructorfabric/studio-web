@@ -213,15 +213,6 @@ test('without the lock, commands running together share one copy, put back when 
     assert.equal(guarded.read('AGENTS.md'), 'rules\n', "b's copy did not take a's change as the original");
 });
 
-test('without the lock, a protected file it cannot read does not stop the command, and is reported', NEEDS_LANDLOCK, async () => {
-    const guarded = await load({ 'AGENTS.md': 'rules\n', 'CLAUDE.md': 'secret rules\n' }, { commandMode: 'restore' });
-    chmodSync(guarded.at('CLAUDE.md'), 0o000);
-    after(() => { try { chmodSync(guarded.at('CLAUDE.md'), 0o644); } catch { /* gone */ } });
-    const output = guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('AGENTS.md'), 'x\n'));
-    assert.match(output, /AGENTS\.md \(changed, put back\)/);
-    assert.equal(guarded.read('AGENTS.md'), 'rules\n');
-});
-
 // Landlock: where the kernel has it, the shell OpenCode starts runs every command with the protected paths read-only.
 
 test('OpenCode is given the locked shell, and the agent\'s command is left as it is for the permission rules',
@@ -1148,6 +1139,136 @@ test("in the locked shell, the files a git config includes and its hooks folder 
     }
     assert.equal(guarded.read('team.gitconfig'), '[user]\n');
 });
+
+test('a protected path pattern also matches a folder name that holds a line break, in the guard and in the locked shell', NEEDS_LANDLOCK, async () => {
+    const name = 'line\nbreak/AGENTS.md';
+    const restoring = await load({ 'AGENTS.md': 'rules\n', [name]: 'rules\n' }, { commandMode: 'restore' });
+    const output = restoring.call('shell', { command: 'npm test' }, () => writeFileSync(restoring.at(name), 'other rules\n'));
+    assert.equal(restoring.read(name), 'rules\n');
+    assert.match(output, /AGENTS\.md \(changed, put back\)/);
+    const locking = await load({ 'AGENTS.md': 'rules\n', [name]: 'rules\n', 'src/main.ts': 'main\n' });
+    const env = { ...locking.shellEnv({ PATH: process.env.PATH }), TARGET: name };
+    const run = spawnSync(env.SHELL, ['-c', 'echo x >> "$TARGET"'], { cwd: locking.at(''), env, encoding: 'utf8' });
+    assert.notEqual(run.status, 0, 'the launcher keeps it read-only');
+    assert.equal(locking.read(name), 'rules\n');
+});
+
+test('without the lock, a command is refused while a protected file cannot be read, and runs once it can',
+    { skip: (!LANDLOCK && 'no Landlock here') || (ROOT && 'root reads every file') }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n', 'CLAUDE.md': 'more rules\n' }, { commandMode: 'restore' });
+        // Writable but not readable: its copy and the one after a command would both say "unreadable".
+        chmodSync(guarded.at('CLAUDE.md'), 0o200);
+        assert.throws(() => guarded.hooks['tool.execute.before']({ tool: 'shell', id: 's1', input: { command: 'npm test' } }),
+            /the guard cannot read CLAUDE\.md in this workspace/);
+        chmodSync(guarded.at('CLAUDE.md'), 0o644);
+        const output = guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('CLAUDE.md'), 'x\n'));
+        assert.match(output, /CLAUDE\.md \(changed, put back\)/);
+        assert.equal(guarded.read('CLAUDE.md'), 'more rules\n');
+    });
+
+test('without the lock, a command is refused while a protected link points at a folder; in the locked shell that folder is read-only',
+    NEEDS_LANDLOCK, async () => {
+        const files = { 'AGENTS.md': 'rules\n', 'config/settings.json': '{}\n', 'src/main.ts': 'main\n' };
+        const restoring = await load(files, { commandMode: 'restore' });
+        symlinkSync('config', restoring.at('.vscode'));
+        assert.throws(() => restoring.hooks['tool.execute.before']({ tool: 'shell', id: 's1', input: { command: 'npm test' } }),
+            /a protected link in this workspace points at the folder config/);
+        const locking = await load(files);
+        symlinkSync('config', locking.at('.vscode'));
+        const env = locking.shellEnv({ PATH: process.env.PATH });
+        const run = spawnSync(env.SHELL, ['-c', 'echo x >> config/settings.json'], { cwd: locking.at(''), env, encoding: 'utf8' });
+        assert.notEqual(run.status, 0);
+        assert.equal(locking.read('config/settings.json'), '{}\n');
+        locking.call('shell', { command: 'npm test' });
+    });
+
+test('a command is refused while a git folder, or its worktrees, cannot be read, and runs once they can',
+    { skip: (!LANDLOCK && 'no Landlock here') || (ROOT && 'root reads every folder') }, async () => {
+        for (const commandMode of ['restore', 'lock']) {
+            const guarded = await load({ 'AGENTS.md': 'rules\n', '.git/config': '[core]\n', '.git/worktrees/w/commondir': '../..\n' }, { commandMode });
+            const before = () => guarded.hooks['tool.execute.before']({ tool: 'shell', id: `s-${Math.random()}`, input: { command: 'npm test' } });
+            chmodSync(guarded.at('.git'), 0o000);
+            assert.throws(before, /the guard cannot read \.git\/config in this workspace/, commandMode);
+            chmodSync(guarded.at('.git'), 0o755);
+            chmodSync(guarded.at('.git/worktrees'), 0o000);
+            assert.throws(before, /the guard cannot read the folder \.git\/worktrees in this workspace/, commandMode);
+            chmodSync(guarded.at('.git/worktrees'), 0o755);
+            guarded.call('shell', { command: 'npm test' });
+            assert.equal(guarded.read('.git/config'), '[core]\n');
+        }
+    });
+
+test('a .git that is not a regular file (a FIFO) refuses commands, and blocks neither the guard nor the launcher', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/main.ts': 'main\n' }, { commandMode });
+        assert.equal(spawnSync('mkfifo', [guarded.at('web/.git')]).status, 0);
+        assert.throws(() => guarded.hooks['tool.execute.before']({ tool: 'shell', id: 's1', input: { command: 'npm test' } }),
+            /the guard cannot read web\/\.git in this workspace/, commandMode);
+        if (commandMode === 'lock') {
+            const env = guarded.shellEnv({ PATH: process.env.PATH });
+            const run = spawnSync(env.SHELL, ['-c', 'echo ok > web/main.ts'], { cwd: guarded.at(''), env, encoding: 'utf8', timeout: 20000 });
+            assert.equal(run.status, 0, `the launcher ran: ${run.stderr} ${run.error ?? ''}`);
+        }
+    }
+});
+
+test("under restore, a .git file turned to an existing git folder is put back, and that folder's commondir is left where it was", NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/.git': 'gitdir: ../admin\n', 'admin/config': '[core]\n',
+        'other/commondir': '../shared\n', 'other/config': '[core]\n', 'shared/config': '[core]\n', 'web/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('web/.git'), 'gitdir: ../other\n'));
+    assert.equal(guarded.read('web/.git'), 'gitdir: ../admin\n');
+    assert.equal(guarded.read('other/commondir'), '../shared\n', 'there before the command, and untouched');
+    assert.match(output, /web\/\.git \(changed, put back\)/);
+    assert.doesNotMatch(output, /other\/|shared\//);
+});
+
+test("under the lock, a new .git file is moved out, and the commondir of the folder it named is left where it was",
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n', 'other/commondir': '../shared\n', 'other/config': '[core]\n',
+            'shared/config': '[core]\n', 'src/main.ts': 'main\n' });
+        const output = guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('src/.git'), 'gitdir: ../other\n'));
+        assert.equal(existsSync(guarded.at('src/.git')), false);
+        assert.equal(guarded.read('other/commondir'), '../shared\n');
+        assert.match(output, /src\/\.git \(created, moved out\)/);
+        assert.doesNotMatch(output, /other\/commondir/);
+    });
+
+test('under restore, a file in a read-only protected folder is put back, and the folder is read-only again after',
+    { skip: (!LANDLOCK && 'no Landlock here') || (ROOT && 'root writes every folder') }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n', '.vscode/settings.json': '{}\n' }, { commandMode: 'restore' });
+        const open = () => chmodSync(guarded.at('.vscode'), 0o755);
+        chmodSync(guarded.at('.vscode'), 0o555);
+        try {
+            // The folder left open by the command, and closed again by it.
+            for (const closes of [false, true]) {
+                const output = guarded.call('shell', { command: 'npm test' }, () => {
+                    open();
+                    writeFileSync(guarded.at('.vscode/settings.json'), '{"x":1}\n');
+                    if (closes) chmodSync(guarded.at('.vscode'), 0o555);
+                });
+                assert.equal(guarded.read('.vscode/settings.json'), '{}\n', `closes: ${closes}`);
+                assert.equal(lstatSync(guarded.at('.vscode')).mode & 0o777, 0o555, `closes: ${closes}`);
+                assert.match(output, /\.vscode\/settings\.json \(changed, put back\)/);
+                assert.doesNotMatch(output, /could not be undone/);
+            }
+        } finally {
+            open();
+        }
+    });
+
+test('under the lock, commands running together keep the earliest permissions, so a hook one enabled stays disabled',
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n', '.git/hooks/pre-commit': '#!/bin/sh\n' });
+        chmodSync(guarded.at('.git/hooks/pre-commit'), 0o644);
+        const before = (id) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command: 'npm test' } });
+        const end = (id) => guarded.hooks['tool.execute.after']({ tool: 'shell', id, input: { command: 'npm test' }, status: 'completed', result: { output: 'done' } });
+        before('a');
+        chmodSync(guarded.at('.git/hooks/pre-commit'), 0o755);
+        before('b');
+        end('a');
+        end('b');
+        assert.equal(lstatSync(guarded.at('.git/hooks/pre-commit')).mode & 0o777, 0o644);
+    });
 
 // Without Landlock. The guard is loaded from a copy beside which there is no launcher, as on a system without it.
 
