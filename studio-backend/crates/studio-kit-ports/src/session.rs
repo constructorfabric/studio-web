@@ -432,15 +432,6 @@ pub trait DriverStorage: Send + Sync {
 /// Configuration and optional application credential supplied once at startup.
 pub type DriverConfig = (serde_json::Value, Option<(String, String)>);
 
-/// What a session must be told of the code it opens that only a kit knows,
-/// as entries of the session's container environment: the vendor-code kit's
-/// revision of a vendor's code imported into the repository
-/// (`STUDIO_VENDOR_REVISION`, which the Glasshouse answers filter reads:
-/// ADR-0094 D11, #1320). Contributed on the ClientHub by that kit; absent, a
-/// session is told nothing and the filter counts every tracked code file as
-/// the vendor's. Asked as the person launching, for the session's
-/// `workspace_id` and the repository it opens (`repository_url`, as the
-/// workspace's root names it). Only revisions, never content.
 /// The entry of [`SessionCodeOrigin::origin_env`] that names the revisions of
 /// a vendor's code imported into the repository, comma-separated.
 pub const VENDOR_REVISION_ENV: &str = "STUDIO_VENDOR_REVISION";
@@ -461,13 +452,23 @@ pub fn vendor_revisions(entries: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// What a session must be told of the code it opens that only a kit knows,
+/// as entries of the session's container environment: the vendor-code kit's
+/// revision of a vendor's code imported into the repository
+/// (`STUDIO_VENDOR_REVISION`, which the Glasshouse answers filter reads:
+/// ADR-0094 D11, #1320). Contributed on the ClientHub by that kit; absent, a
+/// session is told nothing and the filter counts every tracked code file as
+/// the vendor's. Asked as the person launching, for the session's
+/// `workspace_id` and every repository it opens (`repository_urls`: the
+/// workspace's root, when it names one, and each git source, as configured;
+/// #1333). Only revisions, never content.
 #[async_trait]
 pub trait SessionCodeOrigin: Send + Sync {
     async fn origin_env(
         &self,
         caller: &toolkit_security::SecurityContext,
         workspace_id: Uuid,
-        repository_url: &str,
+        repository_urls: &[String],
     ) -> Vec<String>;
 }
 

@@ -12,15 +12,44 @@
 // (a git revision, `fromGitRevision`). Without one, every tracked code file
 // counts as the vendor's: the filter fails closed, and the company's code is
 // withheld with it until the session knows the revision.
+//
+// Where: every source of the session (#1333). A session's workspace root is
+// usually a plain directory and its sources are repositories under it
+// (`/workspace/<name>`, cloned behind the running IDE), so the index reads
+// each repository it finds there, and code files outside any repository too.
+// When it cannot read all of it (a repository mid-clone, more code than it
+// can hold), it says so (`problems`), and the session gives no answer rather
+// than an unchecked one.
 
 import { execFileSync } from 'child_process';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
 /** Source files whose text counts as code. Documentation and data stay readable. */
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|rs|py|go|java|kt|cs|c|h|cpp|hpp|rb|php|swift|scala|vue|svelte|css|scss|sql|sh)$/;
-const MAX_FILE = 512 * 1024;
+/**
+ * A code file larger than this is not read; one there makes the index
+ * incomplete, not quietly smaller. Generated bundles run to a few MiB.
+ */
+const MAX_FILE = 4 * 1024 * 1024;
+/**
+ * Code files read for one session, across all its sources; more is a problem,
+ * not a silent cut. A larger codebase raises it (STUDIO_ANSWERS_MAX_FILES), at
+ * the cost of the session's memory.
+ */
 const MAX_FILES = 8000;
+/** Directories walked to find the session's sources (as the repository discovery does). */
+const MAX_DIRECTORIES = 50_000;
+/** Never walked: git's own data, and installed dependencies (not the vendor's code as shipped in a source). */
+const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules']);
+/**
+ * How deep a repository is looked into for repositories of its own (a CLI
+ * workspace's `.workspace-sources/<name>`): its tracked files are read through
+ * git, so the walk need not go through its build output (`target/`, `dist/`).
+ */
+const NESTED_DEPTH = 3;
+const REVISION = /^[0-9a-f]{7,64}$/i;
 /** An inline quote this short says nothing about where it came from (`self`, `Ok(())`). */
 const MIN_INLINE = 12;
 
@@ -68,63 +97,418 @@ export class VendorAnswerIndex {
         return index;
     }
 
-    protected addRevision(root: string, revision: string): void {
+    protected addRevision(root: string, revision: string, prefix = ''): void {
         const index = this;
         if (!/^[A-Za-z0-9._/-]+$/.test(revision) || revision.startsWith('-')) {
             throw new Error(`not a git revision: ${revision}`);
         }
         const listing = execFileSync('git', ['ls-tree', '-r', '-z', '-l', revision], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
             .toString().split('\0').filter(Boolean);
-        const blobs: Array<{ name: string; sha: string }> = [];
+        const blobs: Array<{ name: string; sha: string; size: number }> = [];
         for (const entry of listing) {
             const match = /^\d+ blob ([0-9a-f]+)\s+(\d+)\t(.+)$/.exec(entry);
-            if (match && CODE.test(match[3]) && Number(match[2]) <= MAX_FILE) {
-                blobs.push({ sha: match[1], name: match[3] });
+            if (match && CODE.test(match[3])) {
+                if (Number(match[2]) > MAX_FILE) {
+                    index.problem(`${prefix}${match[3]} is larger than ${MAX_FILE / 1024 / 1024} MiB`);
+                } else {
+                    blobs.push({ sha: match[1], name: match[3], size: Number(match[2]) });
+                }
             }
         }
-        for (const { name, sha } of blobs.slice(0, MAX_FILES)) {
-            index.add(name, execFileSync('git', ['cat-file', 'blob', sha], { cwd: root, maxBuffer: MAX_FILE * 2 }).toString('utf8'));
+        const taken: typeof blobs = [];
+        for (const blob of blobs) {
+            if (!index.room(prefix + blob.name)) {
+                break;
+            }
+            taken.push(blob);
+        }
+        if (!taken.length) {
+            return;
+        }
+        // One `git cat-file --batch` for all of them, not one process a file: the IDE's backend waits on it.
+        const size = taken.reduce((sum, blob) => sum + blob.size, 0);
+        const out = execFileSync('git', ['cat-file', '--batch'], {
+            cwd: root, input: taken.map(blob => blob.sha).join('\n') + '\n', maxBuffer: size + taken.length * 128 + 1024,
+        });
+        let at = 0;
+        for (const { name, sha } of taken) {
+            const end = out.indexOf(0x0a, at);
+            const header = /^([0-9a-f]+) blob (\d+)$/.exec(out.subarray(at, end < 0 ? out.length : end).toString('latin1'));
+            if (end < 0 || !header || header[1] !== sha) {
+                throw new Error(`git did not give ${prefix}${name} at ${revision}`);
+            }
+            const length = Number(header[2]);
+            index.add(prefix + name, out.subarray(end + 1, end + 1 + length).toString('utf8'));
+            at = end + 1 + length + 1;
         }
     }
 
-    /** Every tracked code file of the workspace: the fail-closed reading, when the import revision is unknown. */
+    /** Every code file of the session's sources, none taken at a revision: the fail-closed reading, when the import revision is unknown. */
     static fromWorkspace(root: string): VendorAnswerIndex {
+        return VendorAnswerIndex.forSession(root, {});
+    }
+
+    /**
+     * The index for a session (#1333): every repository under `root` (the
+     * root itself when it is one), and the code files outside any repository.
+     * The launch names the vendor's import revisions (STUDIO_VENDOR_REVISION,
+     * comma-separated, from the vendor-code kit's record of what it copied:
+     * #1320); a repository is read at them when it holds them all; one that
+     * holds only some (which of the others is its own cannot be told) or none
+     * also counts every tracked code file as the vendor's (fail closed). Code
+     * outside any repository has no history to tell, so it counts as the
+     * vendor's too. What could not be read is in `problems`.
+     */
+    static forSession(root: string, env: NodeJS.ProcessEnv = process.env): VendorAnswerIndex {
         const index = new VendorAnswerIndex();
-        let names: string[] = [];
-        try {
-            names = execFileSync('git', ['ls-files', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024 }).toString().split('\0');
-        } catch {
-            // Not a repository: nothing is known as vendor code.
+        index.workspace = root;
+        const limit = Number.parseInt(env.STUDIO_ANSWERS_MAX_FILES ?? '', 10);
+        if (Number.isSafeInteger(limit) && limit > 0) {
+            index.maxFiles = limit;
         }
-        for (const name of names.filter(candidate => CODE.test(candidate)).slice(0, MAX_FILES)) {
-            try {
-                const file = path.join(root, name);
-                if (fs.statSync(file).size <= MAX_FILE) {
-                    index.add(name, fs.readFileSync(file, 'utf8'));
-                }
-            } catch {
-                // Deleted since the listing.
-            }
+        const revisions = VendorAnswerIndex.revisionsOf(env);
+        const found = VendorAnswerIndex.findSources(root);
+        if (found.truncated) {
+            index.problem(`the workspace has more than ${VendorAnswerIndex.maxDirectories} directories to look through`);
+        }
+        for (const dir of found.unreadable) {
+            index.problem(`the directory ${dir} could not be read`);
+        }
+        for (const repository of found.repositories) {
+            index.addRepository(root, repository, revisions);
+        }
+        for (const file of found.loose) {
+            index.addFile(root, file);
         }
         return index;
     }
 
     /**
-     * The index for a session: the vendor's import revisions when the launch
-     * names them (STUDIO_VENDOR_REVISION, comma-separated, from the vendor-code
-     * kit's record of what it copied: #1320), otherwise every tracked code
-     * file. A revision the clone does not hold, or one that is not a revision,
-     * falls back to every tracked code file too: the filter fails closed.
+     * What the index of `root` depends on: for each repository, whether a
+     * checkout is under way, which of the launch's vendor revisions it holds,
+     * and, unless it holds them all (read at them only), its checked-out
+     * commit and each tracked code file; one read at them only gives just
+     * whether it has a commit, so its own commits do not rebuild the index; each code file outside any
+     * repository; and whether the walk stopped early. Files are stamped by size, modification and change time, so an
+     * edit counts even when git is told to ignore it. A source cloned after
+     * the index was built, a fetch, a pull or an edit changes it.
      */
-    static forSession(root: string, env: NodeJS.ProcessEnv = process.env): VendorAnswerIndex {
-        const revisions = (env.STUDIO_VENDOR_REVISION ?? '').split(',').map(r => r.trim()).filter(Boolean);
-        if (revisions.length === 0) {
-            return VendorAnswerIndex.fromWorkspace(root);
+    static fingerprint(root: string, env: NodeJS.ProcessEnv = process.env): string {
+        const found = VendorAnswerIndex.findSources(root);
+        const revisions = VendorAnswerIndex.revisionsOf(env);
+        const parts: string[] = [];
+        const stamp = (file: string): string => {
+            try {
+                const stat = fs.lstatSync(file);
+                return `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+            } catch {
+                return 'gone';
+            }
+        };
+        for (const repository of found.repositories) {
+            const dir = path.join(root, repository);
+            const git = (...args: string[]): string => {
+                try {
+                    return execFileSync('git', args, { cwd: dir, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+                } catch {
+                    return '?';
+                }
+            };
+            const held = [...new Set(revisions)].filter(revision => VendorAnswerIndex.holds(dir, revision));
+            // Read at every revision the launch names, a repository's files on
+            // disk and its own commits are not looked at (addRepository): an
+            // edit or a commit there cannot change the index.
+            const atRevisions = held.length > 0 && held.length === new Set(revisions).size;
+            const head = git('rev-parse', '-q', '--verify', 'HEAD').trim();
+            const files = atRevisions ? [] : git('ls-files', '-z').split('\0').filter(name => CODE.test(name))
+                .map(name => `${name}=${stamp(path.join(dir, name))}`);
+            parts.push(`${repository}@${atRevisions ? (head && head !== '?' ? 'commit' : 'none') : head} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} [${held.join(',')}] ${files.join(',')}`);
         }
+        for (const file of found.loose) {
+            parts.push(`${file}=${stamp(path.join(root, file))}`);
+        }
+        parts.push(...found.unreadable.map(dir => `unreadable:${dir}`));
+        if (found.truncated) {
+            parts.push('truncated');
+        }
+        return createHash('sha256').update(parts.join('\n')).digest('hex');
+    }
+
+    /** The vendor's import revisions the launch names (STUDIO_VENDOR_REVISION, comma-separated). */
+    protected static revisionsOf(env: NodeJS.ProcessEnv): string[] {
+        return (env.STUDIO_VENDOR_REVISION ?? '').split(',').map(r => r.trim()).filter(r => REVISION.test(r));
+    }
+
+    /** Whether the repository at `dir` holds the commit `revision`. */
+    protected static holds(dir: string, revision: string): boolean {
         try {
-            return VendorAnswerIndex.fromGitRevision(root, revisions);
+            execFileSync('git', ['cat-file', '-e', `${revision}^{commit}`], { cwd: dir, stdio: 'ignore' });
+            return true;
         } catch {
-            return VendorAnswerIndex.fromWorkspace(root);
+            return false;
+        }
+    }
+
+    /** Whether git is writing the repository's index (a clone's first checkout, a pull). */
+    protected static checkingOut(dir: string): boolean {
+        try {
+            const gitDir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+            return fs.existsSync(path.join(gitDir, 'index.lock'));
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * The repositories under `root` (relative paths, `.` for the root) and the
+     * code files outside any of them. Symbolic links are not followed; inside a
+     * repository only NESTED_DEPTH levels are looked through.
+     */
+    static findSources(root: string): { repositories: string[]; loose: string[]; unreadable: string[]; truncated: boolean } {
+        const repositories: string[] = [];
+        const loose: string[] = [];
+        const unreadable: string[] = [];
+        // `depth`: levels below the nearest repository; -1 outside any.
+        const queue: Array<{ dir: string; depth: number }> = [{ dir: '.', depth: -1 }];
+        // Where every directory walked must really be: a folder above one in
+        // the queue swapped for a link out would otherwise take the walk with it.
+        const within = (dir: string): boolean => dir === '.' || VendorAnswerIndex.inside(root, path.join(root, dir));
+        let walked = 0;
+        while (queue.length) {
+            const { dir, depth } = queue.shift()!;
+            if (++walked > VendorAnswerIndex.maxDirectories) {
+                return { repositories, loose, unreadable, truncated: true };
+            }
+            let entries: fs.Dirent[];
+            try {
+                // Listed as a directory, it may have been swapped for a link
+                // since: one is never followed. This narrows the window; the
+                // read itself checks where a file really is (addFile).
+                if (dir !== '.' && !fs.lstatSync(path.join(root, dir)).isDirectory()) {
+                    continue;
+                }
+                if (!within(dir)) {
+                    unreadable.push(dir);
+                    continue;
+                }
+                entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true });
+                // Checked again once listed, so a swap during the listing counts too.
+                if (!within(dir)) {
+                    unreadable.push(dir);
+                    continue;
+                }
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+                    unreadable.push(dir);
+                }
+                continue;
+            }
+            const isRepository = entries.some(entry => entry.name === '.git' && (entry.isDirectory() || entry.isFile()));
+            if (isRepository) {
+                repositories.push(dir);
+            }
+            const level = isRepository ? 0 : depth;
+            for (const entry of entries) {
+                const name = dir === '.' ? entry.name : path.join(dir, entry.name);
+                if (entry.isDirectory() && !SKIPPED_DIRECTORIES.has(entry.name) && level < NESTED_DEPTH) {
+                    queue.push({ dir: name, depth: level < 0 ? -1 : level + 1 });
+                } else if (entry.isFile() && level < 0 && CODE.test(entry.name)) {
+                    loose.push(name);
+                }
+            }
+        }
+        return { repositories, loose, unreadable, truncated: false };
+    }
+
+    /** Directories walked before the walk stops (and the index is incomplete). */
+    protected static maxDirectories = MAX_DIRECTORIES;
+    protected readonly problemList: string[] = [];
+    protected maxFiles = MAX_FILES;
+    /** The files counted against the limit: each name once, however many snapshots hold it. */
+    protected readonly counted = new Set<string>();
+    /** The session's workspace (forSession): no file outside it is read, whatever the walk found. */
+    protected workspace = '';
+
+    /** Why the index is not the whole of the session's code; empty when it is. */
+    get problems(): readonly string[] {
+        return this.problemList;
+    }
+
+    protected problem(why: string): void {
+        if (!this.problemList.includes(why)) {
+            this.problemList.push(why);
+        }
+    }
+
+    /** One repository of the session: at the vendor revisions it holds, else every tracked code file. */
+    protected addRepository(root: string, repository: string, revisions: readonly string[]): void {
+        const dir = path.join(root, repository);
+        const prefix = repository === '.' ? '' : `${repository}/`;
+        const held = [...new Set(revisions)].filter(revision => VendorAnswerIndex.holds(dir, revision));
+        try {
+            // A repository is never its own boundary: it must be in the workspace.
+            if (repository !== '.' && !VendorAnswerIndex.inside(root, dir)) {
+                throw new Error('not in the workspace');
+            }
+            // A clone still under way has a `.git` git does not take yet; it
+            // would answer for the repository around it, if any, and list nothing.
+            const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+            if (fs.realpathSync(top) !== fs.realpathSync(dir)) {
+                throw new Error('not a repository of its own yet');
+            }
+            // Its first checkout writes the index under a lock, and until then
+            // `ls-files` lists nothing, successfully; a repository with no
+            // commit has nothing tracked to read either.
+            execFileSync('git', ['rev-parse', '-q', '--verify', 'HEAD^{commit}'], { cwd: dir, stdio: 'ignore' });
+            if (VendorAnswerIndex.checkingOut(dir)) {
+                throw new Error('a checkout is under way');
+            }
+            // The launch names the imports of every source, not which source
+            // holds which. One this repository lacks may be another source's,
+            // or history its clone left out (a single branch, a shallow
+            // clone), whose lines are on disk with nothing to know them by.
+            // Which it is cannot be told, so a repository holding only some of
+            // them is read at those and, as one holding none, every tracked
+            // code file on disk counts as the vendor's: its own code is
+            // withheld too, but nothing of the vendor's passes.
+            for (const revision of held) {
+                this.addRevision(dir, revision, prefix);
+            }
+            if (!held.length || held.length < new Set(revisions).size) {
+                this.addTracked(dir, prefix);
+            }
+        } catch {
+            this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} could not be read (still being cloned or checked out, or not in the workspace?)`);
+        }
+    }
+
+    /** Every tracked code file of one repository, as it is on disk. */
+    protected addTracked(dir: string, prefix: string): void {
+        const names = execFileSync('git', ['ls-files', '-z'], { cwd: dir, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+            .toString().split('\0').filter(name => CODE.test(name));
+        for (const name of names) {
+            this.addFile(dir, name, prefix);
+        }
+    }
+
+    /** A code file on disk; `prefix` names its source in the index. */
+    protected addFile(dir: string, name: string, prefix = ''): void {
+        try {
+            const file = path.join(dir, name);
+            const stat = fs.lstatSync(file);
+            if (!stat.isFile()) {
+                return;
+            }
+            if (!this.within(dir, file)) {
+                // A file a moment ago, now somewhere else: a gap, not read.
+                this.problem(`${prefix}${name} could not be read`);
+                return;
+            }
+            if (stat.size > MAX_FILE) {
+                this.problem(`${prefix}${name} is larger than ${MAX_FILE / 1024 / 1024} MiB`);
+            } else if (this.room(prefix + name)) {
+                this.add(prefix + name, this.read(dir, file, stat, `${prefix}${name}`));
+            }
+        } catch (error) {
+            // Deleted since the listing is not a gap; anything else is.
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code === 'ETOOBIG') {
+                this.problem(`${prefix}${name} is larger than ${MAX_FILE / 1024 / 1024} MiB`);
+            } else if (code !== 'ENOENT') {
+                this.problem(`${prefix}${name} could not be read`);
+            }
+        }
+    }
+
+    /**
+     * The text of `file`, read through the one descriptor that was checked:
+     * opened without following a link, the same file `lstat` saw, and really
+     * in the workspace where it was opened. A file swapped since the check, or
+     * replaced once open (an editor's save), is a gap in the index, not read;
+     * so is one grown past MAX_FILE.
+     */
+    protected read(dir: string, file: string, seen: fs.Stats, name: string): string {
+        const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+        try {
+            const changed = () => Object.assign(new Error(`${name} changed while it was read`), { code: 'ECHANGED' });
+            const tooBig = () => Object.assign(new Error(`${name} is larger than the limit`), { code: 'ETOOBIG' });
+            const opened = fs.fstatSync(fd);
+            if (!opened.isFile() || opened.dev !== seen.dev || opened.ino !== seen.ino) {
+                throw changed();
+            }
+            let inside = false;
+            try {
+                // Where the open really landed (Linux), whatever its path went through. A file
+                // replaced since it was opened reads as `<path> (deleted)`: not where it was.
+                let where: string;
+                try {
+                    where = fs.readlinkSync(`/proc/self/fd/${fd}`);
+                } catch {
+                    where = fs.realpathSync(file);
+                }
+                inside = this.within(dir, where);
+            } catch {
+                inside = false;
+            }
+            if (!inside) {
+                throw changed();
+            }
+            if (opened.size > MAX_FILE) {
+                throw tooBig();
+            }
+            const bytes = fs.readFileSync(fd);
+            // Grown since the size was taken.
+            if (bytes.length > MAX_FILE) {
+                throw tooBig();
+            }
+            return bytes.toString('utf8');
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    /** Whether `file` is under `dir` and in the session's workspace, through no link. */
+    protected within(dir: string, file: string): boolean {
+        return VendorAnswerIndex.inside(dir, file) && (!this.workspace || VendorAnswerIndex.inside(this.workspace, file));
+    }
+
+    /** Whether `file` really is under `dir`, through no link: a folder swapped for one after the listing is not read through. */
+    protected static inside(dir: string, file: string): boolean {
+        return fs.realpathSync(file).startsWith(fs.realpathSync(dir) + path.sep);
+    }
+
+    /**
+     * Whether the file `name` fits: one already counted (the same file at
+     * another vendor snapshot) always does; past the limit the index is
+     * incomplete, and says so.
+     */
+    protected room(name: string): boolean {
+        if (this.counted.has(name) || this.counted.size < this.maxFiles) {
+            this.counted.add(name);
+            return true;
+        }
+        this.problem(`the session has more than ${this.maxFiles} code files to check (STUDIO_ANSWERS_MAX_FILES)`);
+        return false;
+    }
+
+    /**
+     * Go on recognising what an earlier index of the session knew. A
+     * conversation that saw a vendor line before the sources changed can
+     * repeat it after, so a rebuild adds to what is withheld, never takes
+     * from it.
+     */
+    keep(earlier: VendorAnswerIndex): void {
+        const moved = new Map<number, number>();
+        for (const [line, file] of earlier.lines) {
+            if (this.lines.has(line)) {
+                continue;
+            }
+            let at = moved.get(file);
+            if (at === undefined) {
+                at = this.names.push(earlier.names[file]) - 1;
+                moved.set(file, at);
+            }
+            this.lines.set(line, at);
         }
     }
 

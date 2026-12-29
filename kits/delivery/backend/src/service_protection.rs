@@ -244,7 +244,9 @@ impl EnvironmentService {
             };
             let revisions = match (&origin, workspace) {
                 (Some(origin), Some(workspace)) => studio_kit_ports::session::vendor_revisions(
-                    &origin.origin_env(ctx, workspace, &entry.clone_url).await,
+                    &origin
+                        .origin_env(ctx, workspace, std::slice::from_ref(&entry.clone_url))
+                        .await,
                 ),
                 _ => Vec::new(),
             };
