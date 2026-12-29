@@ -6,6 +6,7 @@ import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-front
 import type {
   Calibration,
   Decision,
+  FactDot,
   Facts,
   GraphNode,
   Metrics,
@@ -150,6 +151,10 @@ export class SpecGraphApiService extends BaseApiService {
     { answer: { concepts: SharedConcept[] } },
     { projectId: string }
   >(({ projectId }) => `${BASE}/graph/shared-concepts?${q({ project_id: projectId })}`);
+
+  readonly factMap = this.protocol(RestEndpointProtocol).queryWith<{ answer: { facts: FactDot[] } }, { projectId: string }>(
+    ({ projectId }) => `${BASE}/graph/fact-map?${q({ project_id: projectId })}`
+  );
 
   /** The graph around one node, `depth` hops out; `types` keeps only those of the nodes found. */
   readonly subgraph = this.protocol(RestEndpointProtocol).queryWith<

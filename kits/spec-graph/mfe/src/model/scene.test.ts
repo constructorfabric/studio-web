@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentFindings, Picture } from '../api/types';
-import { around, byOf, fingerprintOf, hiddenOf, known, onPicture, sceneOf, switchesOf, tagsOf, withConcepts } from './scene';
+import { around, byOf, fingerprintOf, hiddenOf, known, onPicture, sceneOf, switchesOf, tagsOf, withConcepts, withFacts } from './scene';
 
 const e = (from: string, to: string, type: string) => ({ from, to, type, kind: 'static' as const });
 const p: Picture = {
@@ -25,6 +25,24 @@ const stored = [
 ] as unknown as DocumentFindings[];
 
 describe('what the graph draws', () => {
+  it('links a fact to where it is stated and to its concept, and a concept to its documents through them', () => {
+    const concept = { key: 'concept:x:a', name: 'a', facts: 2, documents: ['a.md', 'b.md'] };
+    const fact = (key: string, about: string, section: string, path = 'a.md') => ({
+      key, concept: about, subject: 'a', aspect: 'size', value: '5', status: 'active', path, line: 3, section,
+    });
+    const s = withFacts(withConcepts(sceneOf(p), [concept]), [
+      fact('fact:1', 'concept:x:a', 'sec:a.md#x'),
+      fact('fact:2', 'concept:x:rare', 'sec:a.md#y'), // a section folded into its document, a concept not drawn
+      fact('fact:3', 'concept:x:a', 'sec:gone.md#z', 'gone.md'),
+    ]);
+    expect(s.nodes.filter((n) => n.type === 'fact').map((n) => n.name)).toEqual(['a · size: 5', 'a · size: 5']);
+    expect(s.edges.filter((x) => ['stated_in', 'about'].includes(x.type)).map((x) => [x.from, x.type, x.to])).toEqual([
+      ['fact:1', 'stated_in', 'sec:a.md#x'],
+      ['fact:1', 'about', 'concept:x:a'],
+      ['fact:2', 'stated_in', 'doc:a.md'],
+    ]);
+  });
+
   it('links a concept to the documents drawn that speak of it', () => {
     const c = (key: string, documents: string[]) => ({ key, name: key, facts: 2, documents });
     const s = withConcepts(p, [c('concept:x:a', ['a.md', 'gone.md']), c('concept:x:b', ['gone.md', 'too.md'])]);

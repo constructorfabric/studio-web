@@ -363,5 +363,7 @@
   "fact_superseded": "replaced",
   "fact_evidence": "example or background",
   "filter_concepts": "concepts in several documents",
-  "filter_concepts_hint": "Things two documents or more say something of, each linked to those documents"
+  "filter_concepts_hint": "Things two documents or more say something of, each linked to those documents",
+  "filter_facts": "facts",
+  "filter_facts_hint": "What the documents state, each linked to where it is stated and, when drawn, to the concept it is about"
 }

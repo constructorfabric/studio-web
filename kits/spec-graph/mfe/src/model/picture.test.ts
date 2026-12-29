@@ -15,7 +15,7 @@ import {
   colourBy,
   layoutAround,
   layoutIslands,
-  layoutWithConcepts,
+  layoutWhole,
   leaders,
   toGraph,
   CLUSTER_COLOURS,
@@ -32,12 +32,21 @@ describe('concepts on the whole graph', () => {
       nodes: [...p.nodes, ...names.map((key) => ({ key, type: 'concept' }))],
       edges: [...p.edges, ...names.flatMap((n) => [about(n, a), about(n, b)])],
     };
-    const before = layoutWithConcepts(p).g;
-    const { g } = layoutWithConcepts(more);
+    const before = layoutWhole(p).g;
+    const { g } = layoutWhole(more);
     for (const n of p.nodes)
       for (const what of ['x', 'y', 'size'] as const) expect(g.getNodeAttribute(n.key, what)).toBe(before.getNodeAttribute(n.key, what));
     const x = (k: string) => g.getNodeAttribute(k, 'x');
     expect(x(names[0])).toBeCloseTo((x(a) + x(b)) / 2);
+    // its facts around the documents, the concept between them
+    const facts = [a, b].map((to, i) => ({ key: `fact:${i}`, to }));
+    const drawn = layoutWhole({
+      ...p,
+      nodes: [...p.nodes, { key: names[0], type: 'concept' }, ...facts.map(({ key }) => ({ key, type: 'fact' }))],
+      edges: [...p.edges, ...facts.flatMap(({ key, to }) => [{ ...about(key, to), type: 'stated_in' }, about(key, names[0])])],
+    }).g;
+    expect(drawn.neighbors(names[0]).sort()).toEqual(['fact:0', 'fact:1']);
+    expect(drawn.getNodeAttribute(names[0], 'x')).toBeCloseTo((drawn.getNodeAttribute('fact:0', 'x') + drawn.getNodeAttribute('fact:1', 'x')) / 2);
     // one of the same documents beside it, not on it
     expect(x(names[1])).not.toBeCloseTo(x(names[0]));
   });

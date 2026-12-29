@@ -319,6 +319,19 @@ describe('GraphView', () => {
     expect(last().settings.nodeReducer(key, { kind: 'concept', label: 'retention' }).highlighted).toBe(true);
   });
 
+  it('draws the facts when asked to, and reads one chosen', async () => {
+    const f = { key: 'fact:1', concept: 'concept:x:a', subject: 'a', aspect: 'size', value: '5', status: 'active', path: 'docs/PRD.md', line: 9, section: 'sec:docs/PRD.md#keep' };
+    service.factMap = vi.fn(() => ({ fetch: () => Promise.resolve({ answer: { facts: [f] } }) }));
+    await drawnView();
+    expect(service.factMap).not.toHaveBeenCalled(); // off at first
+    const before = drawn.length;
+    fireEvent.click(screen.getByLabelText(/filter_facts/));
+    await waitFor(() => expect(drawn.length).toBeGreaterThan(before));
+    click('fact:1');
+    expect(await screen.findByText('text of fact:1')).toBeTruthy();
+    expect([seen('sec:docs/PRD.md#keep'), seen('doc:docs/far.md')]).toEqual(['seen', 'shade']);
+  });
+
   it('opens the drawn nodes from a list with the keyboard, the focused one lit as by a hover', async () => {
     await drawnView();
     fireEvent.click(screen.getByText('graph_list'));

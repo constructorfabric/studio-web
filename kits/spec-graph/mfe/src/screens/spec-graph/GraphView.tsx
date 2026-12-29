@@ -19,12 +19,12 @@ import { apiRegistry } from '@gears-frontx/react';
 import { Button, Skeleton } from '@gears-frontx/ui-kit';
 import { refusalText } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { Facts, Picture, SearchHit, SharedConcept } from '../../api/types';
+import type { Facts, Picture, SearchHit } from '../../api/types';
 import { decide, documentsInOrder, type Decided } from '../../model/findings';
 import { documentOf, label } from '../../model/graph';
 import { contradictionsOf } from '../../model/health';
 import type { NodeAttrs } from '../../model/picture';
-import { around, fingerprintOf, hiddenOf, known, onPicture, findingKey, sceneOf, switchesOf, within, withConcepts } from '../../model/scene';
+import { around, fingerprintOf, hiddenOf, known, onPicture, findingKey, sceneOf, switchesOf, within, withConcepts, withFacts } from '../../model/scene';
 import { useSpecGraphTranslations } from '../../i18n';
 import { findingActions, storedFindings } from './decisions';
 import { FindingRow } from './FindingCard';
@@ -48,6 +48,32 @@ const WHOLE = 5;
 const FACT_LAYER = ['fact', 'concept'];
 /** What is hidden at first. */
 const HIDDEN = ['dismissed'];
+
+/** What a model read, drawn on the graph when asked for and read then. */
+function useLayer<T>(read: () => Promise<T[]>) {
+  const [on, setOn] = useState(false);
+  const [items, setItems] = useState<T[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!on || items) return undefined;
+    let live = true;
+    read()
+      .then((r) => live && setItems(r))
+      .catch((e: unknown) => {
+        if (!live) return;
+        setError(message(e));
+        setOn(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [on, items]); // eslint-disable-line react-hooks/exhaustive-deps
+  const turn = (next: boolean) => {
+    setError(null);
+    setOn(next);
+  };
+  return { on, items, error, turn, shown: on ? items : null, reading: on && !items };
+}
 
 export const GraphView: React.FC<{
   projectId: string;
@@ -76,10 +102,8 @@ export const GraphView: React.FC<{
   const [trail, setTrail] = useState<string[]>(start ? [start] : []);
   // grows when the camera should go to the chosen node: chosen beside the graph, not on it
   const [reveal, setReveal] = useState(start ? 1 : 0);
-  // the concepts several documents speak of, read when first asked for
-  const [concepts, setConcepts] = useState(false);
-  const [shared, setShared] = useState<SharedConcept[] | null>(null);
-  const [conceptsError, setConceptsError] = useState<string | null>(null);
+  const concepts = useLayer(() => api.sharedConcepts({ projectId }).fetch({ staleTime: 0 }).then((r) => r.answer.concepts));
+  const allFacts = useLayer(() => api.factMap({ projectId }).fetch({ staleTime: 0 }).then((r) => r.answer.facts));
   // the facts of the concept in the panel
   const [facts, setFacts] = useState<Facts | null>(null);
   const [query, setQuery] = useState('');
@@ -109,27 +133,13 @@ export const GraphView: React.FC<{
     };
   }, [api, projectId, types, empty]);
 
-  useEffect(() => {
-    if (!concepts || shared) return undefined;
-    let live = true;
-    api
-      .sharedConcepts({ projectId })
-      .fetch({ staleTime: 0 })
-      .then((r) => live && setShared(r.answer.concepts))
-      .catch((e: unknown) => {
-        if (!live) return;
-        setConceptsError(message(e));
-        setConcepts(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [api, projectId, concepts, shared]);
-
   const found = useMemo(() => known(stored?.open ?? [], stored?.dismissed ?? []), [stored]);
   // laid out once per picture: a decision or a filter only hides, so the graph stays where it was
   const scene = useMemo(() => (graph ? sceneOf(graph, allSections) : null), [graph, allSections]);
-  const whole = useMemo(() => (scene && concepts && shared ? withConcepts(scene, shared) : scene), [scene, concepts, shared]);
+  const whole = useMemo(() => {
+    const p = scene && concepts.shown ? withConcepts(scene, concepts.shown) : scene;
+    return p && allFacts.shown ? withFacts(p, allFacts.shown) : p;
+  }, [scene, concepts.shown, allFacts.shown]);
   const asked = trail.length ? trail[trail.length - 1] : null;
   // a finding the graph does not hold yet (made since the last index): the place it is in instead
   const absent = !!whole && !!asked && !!fingerprintOf(asked) && !onPicture(whole, asked);
@@ -156,7 +166,7 @@ export const GraphView: React.FC<{
   const lit = useMemo(() => {
     if (!picture || !facts || facts.key !== chosen) return null;
     const keys = [
-      ...facts.facts.flatMap((f) => [`doc:${f.path}`, ...(f.section ? [f.section] : [])]),
+      ...facts.facts.flatMap((f) => [f.key, `doc:${f.path}`, ...(f.section ? [f.section] : [])]),
       ...facts.named_in.map((s) => s.key),
       ...contradictionsOf(facts.facts, stored?.open ?? []).map((c) => findingKey(c.finding.id)),
     ];
@@ -313,18 +323,14 @@ export const GraphView: React.FC<{
         onFlip={flip}
         problemsOnly={problemsOnly}
         onProblemsOnly={setProblemsOnly}
-        concepts={
-          counts?.concept
-            ? {
-                on: concepts,
-                count: shared?.length ?? null,
-                onChange: (on) => {
-                  setConceptsError(null);
-                  setConcepts(on);
-                },
-              }
-            : undefined
-        }
+        layers={[
+          ...(counts?.concept
+            ? [{ type: 'concept' as const, on: concepts.on, count: concepts.items?.length ?? null, reading: concepts.reading, onChange: concepts.turn }]
+            : []),
+          ...(counts?.fact
+            ? [{ type: 'fact' as const, on: allFacts.on, count: counts.fact, reading: allFacts.reading, onChange: allFacts.turn }]
+            : []),
+        ]}
         byType={colouring === 'type'}
         onAll={
           filtered
@@ -336,7 +342,7 @@ export const GraphView: React.FC<{
         }
         t={t}
       />
-      {conceptsError && <p className={styles.error}>{conceptsError}</p>}
+      {[concepts.error, allFacts.error].map((e) => e && <p key={e} className={styles.error}>{e}</p>)}
       {graph.truncated && <p className={styles.muted}>{t('graph_picture_truncated')}</p>}
       <div className={styles.withPanel}>
         <GraphCanvas

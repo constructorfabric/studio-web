@@ -15,6 +15,15 @@ import styles from './SpecGraphScreen.module.css';
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
 
+export interface Layer {
+  type: 'concept' | 'fact';
+  on: boolean;
+  /** How many there are; null until read. */
+  count: number | null;
+  reading: boolean;
+  onChange: (on: boolean) => void;
+}
+
 export const GraphFilters: React.FC<{
   switches: { types: Switch[]; findings: Switch[]; gates: Switch[]; rules: Switch[]; model: Switch[]; dismissed: Switch[] };
   off: ReadonlySet<string>;
@@ -22,14 +31,14 @@ export const GraphFilters: React.FC<{
   onFlip: (tags: string[]) => void;
   problemsOnly: boolean;
   onProblemsOnly: (on: boolean) => void;
-  /** The concepts several documents speak of: whether they show, how many once read; absent when the graph has none. */
-  concepts?: { on: boolean; count: number | null; onChange: (on: boolean) => void };
+  /** What a model read, drawn when asked for: the concepts several documents speak of, the facts. */
+  layers: Layer[];
   /** Node types in their own colours (by type), or the quiet greys beside the findings. */
   byType: boolean;
   /** Shows everything again; absent while nothing is hidden. */
   onAll?: () => void;
   t: Text;
-}> = ({ switches: s, off, onFlip, problemsOnly, onProblemsOnly, concepts, byType, onAll, t }) => {
+}> = ({ switches: s, off, onFlip, problemsOnly, onProblemsOnly, layers, byType, onAll, t }) => {
   const one = (tag: string, count: number, text: string, colour?: string) => {
     const on = !off.has(tag);
     return (
@@ -76,7 +85,7 @@ export const GraphFilters: React.FC<{
     <div className={styles.filters}>
       <div className={styles.legend} role="group" aria-label={t('filter_nodes')}>
         <span className={styles.filterTitle}>{t('filter_nodes')}</span>
-        {s.types.filter((x) => x.tag !== 'type:concept').map((x) => {
+        {s.types.filter((x) => !['type:concept', 'type:fact'].includes(x.tag)).map((x) => {
           const type = x.tag.slice('type:'.length);
           return one(x.tag, x.count, NAMED.includes(type) ? t(`node_${type}`) : type, byType ? colourOf(type) : quietColour(type));
         })}
@@ -84,15 +93,15 @@ export const GraphFilters: React.FC<{
           <input type="checkbox" checked={problemsOnly} onChange={(e) => onProblemsOnly(e.target.checked)} />
           {t('filter_problems_only')}
         </label>
-        {concepts && (
-          <label className={styles.radio} title={t('filter_concepts_hint')}>
-            <input type="checkbox" checked={concepts.on} onChange={(e) => concepts.onChange(e.target.checked)} />
-            <span className={styles.swatch} style={{ background: colourOf('concept'), borderColor: colourOf('concept') }} aria-hidden />
-            {t('filter_concepts')}
-            {concepts.count !== null && <span className={styles.muted}>({concepts.count})</span>}
-            {concepts.on && concepts.count === null && <span className={styles.muted} role="status">{t('reading')}</span>}
+        {layers.map((l) => (
+          <label key={l.type} className={styles.radio} title={t(`filter_${l.type}s_hint`)}>
+            <input type="checkbox" checked={l.on} onChange={(e) => l.onChange(e.target.checked)} />
+            <span className={styles.swatch} style={{ background: colourOf(l.type), borderColor: colourOf(l.type) }} aria-hidden />
+            {t(`filter_${l.type}s`)}
+            {l.count !== null && <span className={styles.muted}>({l.count})</span>}
+            {l.reading && <span className={styles.muted} role="status">{t('reading')}</span>}
           </label>
-        )}
+        ))}
         {onAll && (
           <button type="button" className={styles.typeSwitch} onClick={onAll}>
             {t('graph_filter_all')}

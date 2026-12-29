@@ -23,7 +23,7 @@ import {
   focusOf,
   labelPlace,
   layoutAround,
-  layoutWithConcepts,
+  layoutWhole,
   leaders,
   toGraph,
   type Cluster,
@@ -74,13 +74,16 @@ const isLight = (colour: string) => {
 /** The graph and its communities, laid out once per picture. */
 function useLaidOut(picture: Picture, layout: 'around' | 'islands', centre?: string) {
   return useMemo(() => {
-    if (layout === 'islands') return layoutWithConcepts(picture);
+    if (layout === 'islands') return layoutWhole(picture);
     const g = toGraph(picture);
     const found = findClusters(g);
     layoutAround(g, centre);
     return { g, found };
   }, [picture, layout, centre]);
 }
+
+/** The list has the best-linked of the nodes, not thousands of facts. */
+const LISTED = 500;
 
 /** A picture of so few nodes names each of them, however small they are drawn. */
 const ALL_NAMED = 40;
@@ -483,6 +486,7 @@ export const GraphCanvas: React.FC<{
           (a, b) =>
             Number(b === centre || b === selected) - Number(a === centre || a === selected) || g.degree(b) - g.degree(a),
         )
+        .slice(0, LISTED)
     : [];
   const filtered = hide ? hide.size > 0 : hidden.size > 0;
   const showing = filtered ? g.filterNodes((k, a) => !isHidden(k, a)).length : g.order;

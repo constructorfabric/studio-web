@@ -110,6 +110,7 @@
       "POST /studio-spec-graph/v1/graph/search",
       "GET /studio-spec-graph/v1/graph/node",
       "GET /studio-spec-graph/v1/graph/facts",
+      "GET /studio-spec-graph/v1/graph/fact-map",
       "GET /studio-spec-graph/v1/graph/neighbors",
       "GET /studio-spec-graph/v1/graph/shared-concepts",
       "GET /studio-spec-graph/v1/graph/subgraph",

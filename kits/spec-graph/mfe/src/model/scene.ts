@@ -5,7 +5,7 @@
  * is seen; a chosen node lights up with what it is linked to.
  */
 
-import type { DocumentFindings, Finding, Picture, PictureEdge, PictureNode, SharedConcept } from '../api/types';
+import type { DocumentFindings, FactDot, Finding, Picture, PictureEdge, PictureNode, SharedConcept } from '../api/types';
 import { foldSections, foldedKey } from './collapse';
 import { FAMILIES, familyOf, ruleOf } from './picture';
 
@@ -63,6 +63,25 @@ export function withConcepts(p: Picture, concepts: SharedConcept[]): Picture {
     if (!documents.length || has.has(c.key)) continue;
     nodes.push({ key: c.key, type: 'concept', name: c.name });
     for (const to of documents) edges.push({ from: c.key, to, type: 'about', kind: 'static' });
+  }
+  return { ...p, nodes, edges };
+}
+
+/**
+ * The picture with facts on it, each linked to where it is stated (`stated_in`) and to the concept
+ * it is about (`about`), when that is drawn. A concept is then linked to its documents through them.
+ */
+export function withFacts(p: Picture, facts: FactDot[]): Picture {
+  const has = new Set(p.nodes.map((n) => n.key));
+  const nodes = [...p.nodes];
+  const edges = p.edges.filter((e) => !(e.type === 'about' && e.from.startsWith('concept:')));
+  for (const f of facts) {
+    const place = [f.section, `doc:${f.path}`].find((k) => k && has.has(k));
+    if (!place || has.has(f.key)) continue;
+    const says = `${f.subject} · ${f.aspect}: ${f.value}`;
+    nodes.push({ key: f.key, type: 'fact', name: says.length > 90 ? `${says.slice(0, 89)}…` : says, path: f.path, line: f.line ?? undefined });
+    edges.push({ from: f.key, to: place, type: 'stated_in', kind: 'static' });
+    if (has.has(f.concept)) edges.push({ from: f.key, to: f.concept, type: 'about', kind: 'static' });
   }
   return { ...p, nodes, edges };
 }

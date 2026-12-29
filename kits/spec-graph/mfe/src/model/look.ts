@@ -11,6 +11,7 @@ export const LOOK: Record<string, { shape: 'square' | 'circle' | 'diamond' | 'tr
   decision: { shape: 'triangle', colour: '#7c3aed' },
   section: { shape: 'dot', colour: '#94a3b8' },
   concept: { shape: 'circle', colour: '#16a34a' },
+  fact: { shape: 'dot', colour: '#4ade80' },
   finding: { shape: 'circle', colour: '#0891b2' },
 };
 const OTHER = { shape: 'circle' as const, colour: '#64748b' };

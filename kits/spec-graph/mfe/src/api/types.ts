@@ -272,6 +272,10 @@ export interface GraphNode {
     kind?: string;
     gear?: string;
     title?: string;
+    /** A fact's. */
+    aspect?: string;
+    value?: string;
+    line_start?: number;
   } | null;
 }
 
@@ -305,6 +309,9 @@ export interface Facts {
   named_in: PictureNode[];
   truncated?: boolean;
 }
+
+/** A fact as it is drawn, with its links (`graph/fact-map`). */
+export type FactDot = Pick<Stated, 'key' | 'concept' | 'subject' | 'aspect' | 'value' | 'status' | 'path' | 'line' | 'section'>;
 
 /** A concept that several documents state something of (`graph/shared-concepts`). */
 export interface SharedConcept {

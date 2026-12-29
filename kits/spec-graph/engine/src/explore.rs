@@ -20,17 +20,20 @@ const WALKS: usize = 4;
 /// Edges listed at a node.
 const NEIGHBORS: usize = 300;
 const FACTS: usize = 200;
+/// Facts one walk starts at: each has a single edge to follow.
+const STATED: usize = 500;
 /// Most of a graph: the overview shows them only when asked to.
 const LEFT_OUT: [&str; 3] = ["section", "fact", "concept"];
 /// The storage's type of a node that edges name and nothing defines.
 const PHANTOM: &str = "phantom_node";
 /// What a node tells of its payload, besides its text.
-const SHOWN: [&str; 22] = [
+const SHOWN: [&str; 25] = [
     "cpt_id",
     "kind",
     "gear",
     "path",
     "line",
+    "line_start",
     "title",
     "quote",
     "priority",
@@ -41,6 +44,8 @@ const SHOWN: [&str; 22] = [
     "rule",
     "verdict",
     "subject",
+    "aspect",
+    "value",
     "explanation",
     "level",
     "status_word",
@@ -446,6 +451,68 @@ async fn stated<S: Storage>(storage: &S, keys: Vec<String>) -> Answer<Vec<Stated
     };
     let rows = keys.iter().filter_map(|key| rows.remove(key));
     Ok(rows.map(shown).collect())
+}
+
+/// Every fact of the graph with what it is linked to, to be drawn.
+#[derive(Debug, Clone, Serialize)]
+pub struct FactMap {
+    pub facts: Vec<FactDot>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FactDot {
+    pub key: String,
+    pub subject: String,
+    pub aspect: String,
+    /// Its first 120 characters.
+    pub value: String,
+    pub status: String,
+    pub path: String,
+    pub line: Option<usize>,
+    /// `about`: the concept's key.
+    pub concept: String,
+    /// `stated_in`: its section's key; the document's for a line above every
+    /// heading.
+    pub section: Option<String>,
+}
+
+/// # Errors
+/// The storage's.
+pub async fn fact_map<S: Storage>(storage: &S) -> Answer<FactMap> {
+    let rows = storage.nodes(ontology().node("fact")).await?;
+    let walks: Vec<_> = rows
+        .chunks(STATED)
+        .map(|part| Walk {
+            seeds: part.iter().map(|r| r.key.clone()).collect(),
+            depth: 1,
+            direction: Direction::Out,
+            edge_types: vec![ontology().edge("stated_in").to_owned()],
+            max_nodes: 5000,
+            ..Walk::default()
+        })
+        .collect();
+    let mut stated_in: HashMap<String, String> = HashMap::new();
+    let mut found = stream::iter(walks.into_iter().map(|w| storage.walk(w))).buffered(WALKS);
+    while let Some(found) = found.next().await {
+        stated_in.extend(found?.edges.into_iter().map(|l| (l.src, l.dst)));
+    }
+    let dot = |r: Row| {
+        let says = |field: &str| text(&r.payload, field).to_owned();
+        FactDot {
+            subject: says("subject"),
+            aspect: says("aspect"),
+            value: first_chars(text(&r.payload, "value"), 120).to_owned(),
+            status: says("status"),
+            path: says("path"),
+            line: number(&r.payload, "line_start"),
+            concept: says("concept"),
+            section: stated_in.remove(&r.key),
+            key: r.key,
+        }
+    };
+    let mut facts: Vec<FactDot> = rows.into_iter().map(dot).collect();
+    facts.sort_by(|a, b| (&a.path, a.line, &a.key).cmp(&(&b.path, b.line, &b.key)));
+    Ok(FactMap { facts })
 }
 
 /// The concepts that more than one document states something of.

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use common::memory::{Memory, now};
 use common::{Files, files};
 use serde_json::{Value, json};
-use spec_graph_engine::explore::{facts, matching_facts, shared_concepts};
+use spec_graph_engine::explore::{fact_map, facts, matching_facts, shared_concepts};
 use spec_graph_engine::index::index;
 use spec_graph_engine::judge::contradictions::contradictions;
 use spec_graph_engine::judge::layer::{index_facts, keep_realization};
@@ -410,6 +410,27 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
     values.sort_unstable();
     assert_eq!(values, [("200", "docs/PRD.md"), ("500", "docs/DESIGN.md")]);
     assert!(found.iter().all(|f| f.section.is_some()));
+    // and all are drawn with both their links
+    let links: Vec<_> = now(fact_map(&storage))
+        .unwrap()
+        .facts
+        .into_iter()
+        .map(|f| (f.value, f.concept, f.section.unwrap()))
+        .collect();
+    let link = |value: &str, section: &str| {
+        (
+            value.to_owned(),
+            "concept:demo:page".to_owned(),
+            section.to_owned(),
+        )
+    };
+    assert_eq!(
+        links,
+        [
+            link("500", "sec:docs/DESIGN.md#pages"),
+            link("200", "sec:docs/PRD.md#limits"),
+        ]
+    );
     let shared = now(shared_concepts(&storage)).unwrap().concepts;
     assert_eq!(shared.len(), 1);
     assert_eq!((shared[0].facts, shared[0].documents.len()), (2, 2));

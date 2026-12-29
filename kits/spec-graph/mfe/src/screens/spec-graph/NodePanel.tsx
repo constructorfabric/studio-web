@@ -75,6 +75,7 @@ export const NodePanel: React.FC<{
   const said = signals(type, neighbors, [...into.values()].reduce((a, b) => a + b, 0));
   const p = node?.payload ?? {};
   const file = p.path ?? documentOf(nodeKey);
+  const line = p.line ?? p.line_start;
   const lineOf = (k: string) => names.get(k)?.line;
   // the findings and what a section states are lists of their own, not again among the links
   const { finding_cites: _cites, stated_in: facts, ...points } = neighbors.in ?? {};
@@ -93,7 +94,7 @@ export const NodePanel: React.FC<{
       </strong>
       <div className={styles.chips}>
         {p.kind && <Badge variant="secondary">{p.kind}</Badge>}
-        {file && <code className={styles.path}>{`${file}${p.line ? `:${p.line}` : ''}`}</code>}
+        {file && <code className={styles.path}>{`${file}${line ? `:${line}` : ''}`}</code>}
         {neighbors.truncated && <Badge variant="warning">{t('graph_truncated')}</Badge>}
       </div>
       {stored && (
@@ -122,6 +123,12 @@ export const NodePanel: React.FC<{
             </li>
           ))}
         </ul>
+      )}
+      {p.value && (
+        <span>
+          <span className={styles.muted}>{p.aspect}: </span>
+          {p.value}
+        </span>
       )}
       {(p.quote || p.text) && <pre className={styles.passage}>{p.text ?? p.quote}</pre>}
       {!!facts?.length && <StatedHere projectId={projectId} sectionKey={nodeKey} onPick={onPick} t={t} />}

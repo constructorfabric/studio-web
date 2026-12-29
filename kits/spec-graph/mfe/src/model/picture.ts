@@ -29,6 +29,8 @@ export interface NodeAttrs {
   size: number;
   color: string;
   cluster?: number;
+  /** On the whole graph with facts: the node its facts are packed around, theirs and its own. */
+  hub?: string;
   /** What the legend filters by: the node type, or a finding's rule family. */
   cat?: string;
 }
@@ -64,6 +66,8 @@ export interface Cluster {
 export const CLUSTER_COLOURS = ['#2563eb', '#d97706', '#db2777', '#7c3aed', '#0891b2', '#a16207', '#be185d', '#4f46e5', '#16a34a'];
 export const SMALL = '#94a3b8';
 
+/** A fact among thousands: small. */
+const FACT = 2;
 const sizeFor = (degree: number) => Math.min(16, 3 + Math.sqrt(degree) * 1.5);
 
 /** The picture as an undirected graph, one edge per pair (a judge's edge wins over a stated one). */
@@ -171,41 +175,53 @@ export function layoutIslands(g: PictureGraph): void {
   circlepack.assign(g, { hierarchyAttributes: ['cluster'], scale: 1 });
 }
 
+const LAYER = ['concept', 'fact'];
+const quiet = (e: PictureEdge): EdgeAttrs => ({ kind: e.kind, relation: e.type, label: e.type, color: '#cbd5e1', size: 0.6 });
+
 /**
- * Whole graph, laid out as without its concepts, so that showing them moves nothing: each is put
- * amid the documents it links, those of one place around each other.
+ * Whole graph with what a model read, when it is shown. The communities are those of the graph
+ * without it. Facts are packed around the document or section that states them, which spreads the
+ * graph out; concepts are then put amid what they are linked to, and move nothing.
  */
-export function layoutWithConcepts(p: Picture): { g: PictureGraph; found: Cluster[] } {
-  const concepts = p.nodes.filter((n) => n.type === 'concept');
-  const g = toGraph({ ...p, nodes: p.nodes.filter((n) => n.type !== 'concept') });
+export function layoutWhole(p: Picture): { g: PictureGraph; found: Cluster[] } {
+  const g = toGraph({ ...p, nodes: p.nodes.filter((n) => !LAYER.includes(n.type)) });
   const found = clusters(g);
-  layoutIslands(g);
-  if (!concepts.length) return { g, found };
-  const links = new Map<string, PictureEdge[]>();
-  for (const e of p.edges) if (e.type === 'about' && g.hasNode(e.to)) links.set(e.from, [...(links.get(e.from) ?? []), e]);
+  const byKey = new Map(p.nodes.filter((n) => LAYER.includes(n.type)).map((n) => [n.key, n]));
+  const add = (key: string, at: { x: number; y: number; size: number; cluster?: number; hub?: string }) => {
+    const n = byKey.get(key);
+    if (n) g.addNode(key, { label: n.name ?? key, kind: n.type, path: n.path ?? '', line: n.line, color: colourOf(n.type), ...at });
+  };
+  let facts = false;
+  for (const e of p.edges) {
+    if (e.type !== 'stated_in' || byKey.get(e.from)?.type !== 'fact' || g.hasNode(e.from) || !g.hasNode(e.to)) continue;
+    facts = true;
+    add(e.from, { x: 0, y: 0, size: FACT, cluster: g.getNodeAttribute(e.to, 'cluster'), hub: e.to });
+    g.setNodeAttribute(e.to, 'hub', e.to);
+    g.addEdge(e.from, e.to, quiet(e));
+  }
+  if (facts) circlepack.assign(g, { hierarchyAttributes: ['cluster', 'hub'], scale: 1 });
+  else layoutIslands(g);
+  // a concept's links: from its facts when they are drawn, else to its documents
+  const links = new Map<string, [string, PictureEdge][]>();
+  const link = (concept: string, other: string, e: PictureEdge) => links.set(concept, [...(links.get(concept) ?? []), [other, e]]);
+  for (const e of p.edges) {
+    if (e.type !== 'about') continue;
+    if (byKey.get(e.from)?.type === 'concept' && g.hasNode(e.to)) link(e.from, e.to, e);
+    else if (byKey.get(e.to)?.type === 'concept' && g.hasNode(e.from)) link(e.to, e.from, e);
+  }
   const taken = new Map<string, number>();
-  for (const c of concepts) {
-    const own = links.get(c.key) ?? [];
-    if (!own.length || g.hasNode(c.key)) continue;
-    const mean = (axis: 'x' | 'y') => own.reduce((sum, e) => sum + g.getNodeAttribute(e.to, axis), 0) / own.length;
+  for (const [key, own] of links) {
+    const mean = (axis: 'x' | 'y') => own.reduce((sum, [k]) => sum + g.getNodeAttribute(k, axis), 0) / own.length;
     const [x, y] = [mean('x'), mean('y')];
+    // those of one place around each other
     const spot = `${Math.round(x / 10)}|${Math.round(y / 10)}`;
     const i = taken.get(spot) ?? 0;
     taken.set(spot, i + 1);
     const r = Math.sqrt(i) * 9;
     const turn = i * 2.399963;
-    g.addNode(c.key, {
-      label: c.name ?? c.key,
-      kind: c.type,
-      path: '',
-      x: x + Math.cos(turn) * r,
-      y: y + Math.sin(turn) * r,
-      size: sizeFor(own.length),
-      color: colourOf(c.type),
-    });
-    for (const e of own)
-      g.mergeEdge(e.from, e.to, { kind: e.kind, relation: e.type, label: e.type, color: '#cbd5e1', size: 0.6 });
+    add(key, { x: x + Math.cos(turn) * r, y: y + Math.sin(turn) * r, size: sizeFor(own.length) });
   }
+  for (const [key, own] of links) for (const [k, e] of own) g.mergeEdge(key, k, quiet(e));
   return { g, found };
 }
 
@@ -225,6 +241,8 @@ export function layoutAround(g: PictureGraph, centre?: string, iterations = 400)
   }
   if (g.order < 2) return;
   const inferred = forceAtlas2.inferSettings(g);
+  // thousands of nodes settle well enough in fewer steps, and nobody waits for them
+  if (g.order > 1500) iterations = Math.min(iterations, 100);
   forceAtlas2.assign(g, {
     iterations,
     settings: {
@@ -269,8 +287,8 @@ export const familyColour = (family: string) =>
     )
   ];
 
-/** A node beside the findings it is drawn with: a document dark, a concept, asked for, in its colour, the rest quiet greys. */
-export const quietColour = (type: string) => (type === 'document' ? '#475569' : type === 'concept' ? colourOf(type) : SMALL);
+/** A node beside the findings it is drawn with: a document dark, a concept or a fact, asked for, in its colour, the rest quiet greys. */
+export const quietColour = (type: string) => (type === 'document' ? '#475569' : LAYER.includes(type) ? colourOf(type) : SMALL);
 
 /**
  * Colour every node: by its type, by its community (`clusters` first), or, for findings, by its

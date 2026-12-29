@@ -1375,6 +1375,16 @@ async fn get_shared_concepts(
     answer(explore::shared_concepts(&graph).await)
 }
 
+async fn get_fact_map(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let graph = graph_of(&st, ctx, project_id)?;
+    answer(explore::fact_map(&graph).await)
+}
+
 /// `a, b ,c` -> `["a", "b", "c"]`.
 fn type_list(raw: Option<&str>) -> Vec<String> {
     raw.unwrap_or_default()
@@ -1920,6 +1930,26 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .query_param("project_id", true, "The project")
     .handler(get_shared_concepts)
     .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The concepts")
+    .error_400(openapi)
+    .error_401(openapi)
+    .error_404(openapi)
+    .error_500(openapi)
+    .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-spec-graph/v1/graph/fact-map")
+    .operation_id("studio_spec_graph.get_graph_fact_map")
+    .summary("Every fact of a project's spec graph with its links, to be drawn")
+    .description(
+        "Each fact's key, subject, aspect, value (its first 120 characters), status, file and line, \
+         with the concept it is about and the section it is stated in. No quotes: `graph/facts` has them. \
+         A graph indexed without a model has none.",
+    )
+    .tag("StudioSpecGraph")
+    .authenticated()
+    .require_license_features::<License>([])
+    .query_param("project_id", true, "The project")
+    .handler(get_fact_map)
+    .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The facts")
     .error_400(openapi)
     .error_401(openapi)
     .error_404(openapi)
