@@ -76,7 +76,8 @@ const orgTabs = [
   ext('org.workspaces', '/organization/workspaces', 'Workspaces', 'organization'),
   ext('org.people', '/people', 'People', 'organization'),
   ext('org.components', '/components', 'Components', 'organization', { sidebar: true, icon: 'lucide:package' }),
-  // A tab of the organization's administration: listed under Organization settings, not among its tabs.
+  // Tabs of the organization's administration: listed under Organization settings, not among its tabs.
+  ext('org.connections', '/connections', 'Connections', 'organization', { administration: true, order: 40, section: 'connections' }),
   ext('org.settings', '/organization/settings', 'Settings', 'organization', { administration: true, order: 100, placement: 'settings' }),
 ];
 // The organization's administration out of the tabs (`/manage/...`), and Admin's platform screens.
@@ -208,16 +209,17 @@ describe('ShellSidebar', () => {
     expect(group.textContent).toContain('Acme');
     const list = document.querySelector('[data-admin-group="organization"]')!;
     // Hidden from the tabs or not, in their declared order.
-    expect(Array.from(list.querySelectorAll('[data-tab]')).map((el) => el.textContent)).toEqual(['Members', 'Settings']);
+    expect(Array.from(list.querySelectorAll('[data-tab]')).map((el) => el.textContent)).toEqual(['Members', 'Connections', 'Settings']);
     expect(within(list as HTMLElement).getByText('Members').closest('button')!.getAttribute('aria-current')).toBe('page');
     // Not among the organization's tabs too.
     const tabs = document.querySelector('[data-level-tabs="organization"]')!;
     expect(within(tabs as HTMLElement).queryByText('Settings')).toBeNull();
+    expect(within(tabs as HTMLElement).queryByText('Connections')).toBeNull();
     fireEvent.click(group);
     expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/screen/requested', { extensionId: 'org.members' });
   });
 
-  it("hides Organization settings from somebody who may not administer the organization, and keeps its tabs theirs", () => {
+  it("hides Organization settings and every administration tab from somebody who may not administer the organization", () => {
     mayAdminister.value = false;
     render(<ShellSidebar models={models('org.overview')} level="organization" screens={screens} />);
     expect(item('organization-settings')).toBeNull();
@@ -225,10 +227,13 @@ describe('ShellSidebar', () => {
     expect(document.querySelector('[data-sidebar-scope="organization"]')).toBeNull();
     // Nothing to administer here: no Administration caption either.
     expect(document.querySelector('[data-sidebar-caption="administration"]')).toBeNull();
-    // A screen of the administration that is one of the organization's tabs stays among them.
+    // Not even the administration screens that are ordinary organization tabs (Connections, Settings);
+    // the rest of the organization's tabs stay theirs.
     const tabs = document.querySelector('[data-level-tabs="organization"]')!;
-    expect(within(tabs as HTMLElement).getByText('Settings')).toBeTruthy();
+    expect(within(tabs as HTMLElement).queryByText('Settings')).toBeNull();
+    expect(within(tabs as HTMLElement).queryByText('Connections')).toBeNull();
     expect(within(tabs as HTMLElement).queryByText('Members')).toBeNull();
+    expect(within(tabs as HTMLElement).getByText('People')).toBeTruthy();
   });
 
   it('shows Organization settings to a platform administrator, who administers every organization', () => {

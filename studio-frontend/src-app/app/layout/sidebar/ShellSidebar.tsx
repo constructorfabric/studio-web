@@ -281,12 +281,15 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
   //
   // Organization settings are for who may administer the organization in
   // scope, as the backend answers it (`may_administer`): not every member.
-  // Somebody else keeps the organization's tabs as they were; a deep link to
-  // one of the administration screens still opens it, and the gears behind
-  // it refuse.
+  // Somebody else sees none of the administration screens, not even those
+  // that are ordinary organization tabs (Connections, Settings), and neither
+  // does anybody while the answer is still loading (no flash); a deep link to
+  // one still opens it, and the gears behind it refuse.
   const mayAdminister = useMayAdministerOrganization(org?.id);
-  const orgSettings = org && mayAdminister ? organizationAdministration(screens, platformAdmin) : [];
-  const orgSettingsIds = orgSettings.map((ext) => ext.id);
+  const orgAdministration = org ? organizationAdministration(screens, platformAdmin) : [];
+  const orgSettings = mayAdminister ? orgAdministration : [];
+  const orgAdministrationIds = orgAdministration.map((ext) => ext.id);
+  const raisedHere = mayAdminister ? raised : raised.filter((ext) => !orgAdministrationIds.includes(ext.id));
   const orgSettingsActive = level === 'organization' && orgSettings.some((ext) => models.organization.isActive(ext));
   const showPlatform = platformAdmin && (models.admin.ordered.length > 0 || models.platform.ordered.length > 0);
   const platformOnScreen = level === 'platform' || level === 'admin';
@@ -360,7 +363,7 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
                   <TabList
                     id={`${ids}-organization-tabs`}
                     model={models.organization}
-                    without={[...raised.map((ext) => ext.id), orgWorkspaces?.id, ...orgSettingsIds]}
+                    without={[...raised.map((ext) => ext.id), orgWorkspaces?.id, ...orgAdministrationIds]}
                     label={org.name}
                   />
                 </div>
@@ -467,7 +470,7 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
               )}
             </Row>
           )}
-          {raised.map((ext) => (
+          {raisedHere.map((ext) => (
             <Row
               key={ext.id}
               icon={<BundledIcon declared={ext.presentation?.icon} />}
