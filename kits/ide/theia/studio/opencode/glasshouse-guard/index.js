@@ -122,6 +122,19 @@ function scratchFolder(workspace) {
 }
 
 const glob = (pattern) => new RegExp("^" + pattern.replace(/\*+/g, "*").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+// A repository's git folder, at any depth (a session's sources sit in folders under the workspace), and the root
+// repository Studio's entrypoint retires to .cf-studio/retired-root.git: closed to the agent's tools.
+const GIT_FOLDER = /(^|\/)\.git(\/|$)|(^|\/)\.cf-studio\/retired-root\.git(\/|$)/;
+
+// A glob over paths, whose "*" also stands for a line break: a folder's name may hold one. Commands keep `glob`,
+// where a line break is not "anything" (`git diff*` must not cover a second command on the next line).
+const pathGlob = (pattern) => new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$");
+// The files OpenCode's own rules refuse to read as secret ("*.env", "*.env.*" in boundaryOpenCodeConfig,
+// kits/ide/theia/studio/src/common/glasshouse-boundary.ts): the guard closes the same ones, so a search shows none.
+const SECRET_FILES = ["*.env", "*.env.*"].map(pathGlob);
+// A template of a secret file (`.env.example`) holds no secret by convention: the agent may write it, though reading
+// it stays closed, as OpenCode's own rule closes it.
+const SECRET_TEMPLATE = pathGlob("*.env.example");
 
 /** The real location of a path that may not exist yet: resolve its nearest existing parent. */
 function realTarget(path) {
@@ -412,11 +425,11 @@ export default {
         return { rule: "outside_workspace", text: `${path} is outside the workspace. The agent works only inside ${basename(workspace)}.` };
       }
       const name = inside.split(sep).join("/");
-      if (/(^|\/)\.env(\.|$)/.test(name) && !name.endsWith(".env.example")) {
+      if (SECRET_FILES.some((pattern) => pattern.test(name)) && !(writing && SECRET_TEMPLATE.test(name))) {
         return { rule: "secret_file", text: `${name} may hold secrets and is closed to the agent.` };
       }
-      if (name === ".git" || name.startsWith(".git/")) {
-        return { rule: "git_folder", text: "the repository's .git folder is closed to the agent. Use Source Control in the IDE." };
+      if (GIT_FOLDER.test(name)) {
+        return { rule: "git_folder", text: "a repository's git folder is closed to the agent. Use Source Control in the IDE." };
       }
       if (writing && protectedPaths.some((pattern) => pattern.test(name))) {
         return { rule: "protected_path", text: `${name} decides what the agent and the checks may run, so the agent cannot change it. Edit it by hand in the editor.` };
@@ -453,6 +466,64 @@ export default {
       audit({ kind: "denied", action: "configuration", reason: "the agent's configuration tried to widen the launch's policy; the launch's applies" });
       report("policy_override", "opencode", "none");
     }
+
+    /**
+     * Takes the matches in files closed to the agent (secret files, git folders, outside the workspace) out of a
+     * search result, so a search cannot show what reading the file would refuse. The result lists each file as a
+     * line ending in ":" with its matches indented under it; the count follows and the agent is told. A file whose
+     * path cannot be checked (gone in the meantime) is taken out too. Returns the rules of the files it took out, and
+     * how many files it took out (`files`).
+     */
+    const hideClosedMatches = (result) => {
+      const rules = new Set();
+      rules.files = 0;
+      let removed = 0;
+      const filter = (text) => {
+        const kept = [];
+        let hiding = false;
+        for (const line of text.split("\n")) {
+          if (/^\S.*:$/.test(line)) {
+            let problem;
+            // A path the guard cannot check is closed, as reading it would be refused: no rule to report for it.
+            try { problem = pathProblem(line.slice(0, -1), false); } catch { problem = { rule: undefined }; }
+            hiding = Boolean(problem);
+            if (hiding) {
+              rules.files++;
+              if (problem.rule) rules.add(problem.rule);
+              continue;
+            }
+          } else if (hiding && (line === "" || /^\s/.test(line))) {
+            if (/^\s+Line \d+:/.test(line)) removed++;
+            continue;
+          } else hiding = false;
+          kept.push(line);
+        }
+        return kept.join("\n");
+      };
+      const each = (change) => {
+        if (typeof result.output === "string") result.output = change(result.output);
+        if (typeof result.content === "string") result.content = change(result.content);
+        else if (Array.isArray(result.content)) {
+          for (const part of result.content) if (part && typeof part.text === "string") part.text = change(part.text);
+        }
+      };
+      each(filter);
+      if (rules.files === 0) return rules;
+      each((text) => text.replace(/^Found (\d+) match(es)?/, (_, count) => {
+        const left = Math.max(0, Number(count) - removed);
+        return `Found ${left} match${left === 1 ? "" : "es"}`;
+      }));
+      // The agent is told, in the result it reads.
+      const note = PREFIX + "matches in files closed to the agent (secret files, git folders, files outside the workspace) " +
+        "were left out of this search.";
+      if (typeof result.output === "string") result.output += `\n\n${note}`;
+      if (typeof result.content === "string") result.content += `\n\n${note}`;
+      else if (Array.isArray(result.content)) result.content.push({ type: "text", text: note });
+      if (result.metadata && typeof result.metadata.matches === "number") {
+        result.metadata.matches = Math.max(0, result.metadata.matches - removed);
+      }
+      return rules;
+    };
 
     const deny = (event, rule, target, reason) => {
       event.effect = "deny";
@@ -1150,6 +1221,16 @@ export default {
       const command = typeof input.command === "string" ? input.command.trim() : undefined;
       audit({ kind: "tool", tool: event.tool, status: event.status, target: input.path ?? command ?? input.pattern ?? input.url });
       reportCall(event.tool, event.status, input.path ?? input.filePath);
+      // A search shows no more than reading would: matches in closed files are left out, and the agent is told.
+      if (event.tool === "grep" && event.status !== "error" && event.result && typeof event.result === "object") {
+        const rules = hideClosedMatches(event.result);
+        if (rules.files > 0) {
+          audit({ kind: "denied", action: "grep", resources: [String(input.pattern ?? "")], reason: "matches in closed files left out",
+            rules: [...rules] });
+          // One report for each kind of closed file the search held.
+          for (const rule of rules) report(rule, "grep", "path");
+        }
+      }
       if (event.tool !== "shell") return;
       const key = running.has(event.id) ? event.id : command;
       const job = running.get(key);
