@@ -119,13 +119,15 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   const [chosen, choose] = useState<View>('findings');
   // Settings: the set-up form over a registered project (documents, trace mode)
   const [editing, setEditing] = useState(false);
-  // the findings views' filter: chosen rules and gates (none chosen: every finding); a new view starts unfiltered
+  // the findings views' filter: chosen rules, gates and finders (none chosen: every finding); a new view starts unfiltered
   const [rules, setRules] = useState<Set<string>>(() => new Set());
   const [gates, setGates] = useState<Set<string>>(() => new Set());
+  const [finders, setFinders] = useState<Set<string>>(() => new Set());
   const setView = (v: View) => {
     choose(v);
     setRules(new Set());
     setGates(new Set());
+    setFinders(new Set());
   };
   // Unknown counts as installed, as on Tests.
   const pullsShown = useScreenAvailability().type(PULL_REQUEST_TYPE);
@@ -274,7 +276,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   const trace = setup.project?.trace;
 
   const all = docs ? documentsInOrder(docs) : [];
-  const shown = onlyRules(all, rules, gates);
+  const shown = onlyRules(all, rules, gates, finders);
   const flip = (set: Set<string>, key: string) => {
     const next = new Set(set);
     if (next.has(key)) next.delete(key);
@@ -479,6 +481,18 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
               <span className={gates.has(g) ? styles.chosen : undefined}>{g === 'block' ? t('gate_block') : t('gate_advise')}</span>
             </button>
           ))}
+          {(['rules', 'model'] as const).map((by) => (
+            <button
+              key={by}
+              type="button"
+              className={styles.typeSwitch}
+              aria-pressed={finders.has(by)}
+              onClick={() => setFinders((s) => flip(s, by))}
+            >
+              <span className={finders.has(by) ? styles.chosen : undefined}>{t(`found_by_${by}`)}</span>
+              <span className={styles.muted}>({all.flatMap((d) => d.findings).filter((f) => byOf(f) === by).length})</span>
+            </button>
+          ))}
           {ruleCounts(all).map((r) => (
             <button
               key={r.rule}
@@ -500,13 +514,14 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
               <span className={styles.muted}>({r.count})</span>
             </button>
           ))}
-          {(rules.size > 0 || gates.size > 0) && (
+          {(rules.size > 0 || gates.size > 0 || finders.size > 0) && (
             <button
               type="button"
               className={styles.typeSwitch}
               onClick={() => {
                 setRules(new Set());
                 setGates(new Set());
+                setFinders(new Set());
               }}
             >
               {t('filter_all')}

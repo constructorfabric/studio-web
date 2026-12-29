@@ -415,7 +415,7 @@ describe('SpecGraphScreen', () => {
             blocking: 2,
             dismissed: 0,
             documents: [
-              { path: 'docs/a.md', detector: 'spec_graph', findings: [finding('f1', 'block', 'link.resolves'), finding('f2', 'advise', 'contradiction.value')] },
+              { path: 'docs/a.md', detector: 'spec_graph', findings: [finding('f1', 'block', 'link.resolves'), { ...finding('f2', 'advise', 'contradiction.value'), source: 'llm:m@1' }] },
               { path: 'docs/b.md', detector: 'spec_graph', findings: [finding('f3', 'block', 'anchor.resolves')] },
             ],
           }),
@@ -431,6 +431,10 @@ describe('SpecGraphScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'gate_advise' }));
     expect(screen.getByText('contradiction.value title')).toBeTruthy();
     expect(screen.queryByText('link.resolves title')).toBeNull();
+    fireEvent.click(screen.getByText('filter_all'));
+    fireEvent.click(screen.getByRole('button', { name: /^found_by_rules/ }));
+    expect(screen.queryByText('contradiction.value title')).toBeNull();
+    expect(screen.getByText('link.resolves title')).toBeTruthy();
   });
 });
 

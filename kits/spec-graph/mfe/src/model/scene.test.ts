@@ -74,11 +74,14 @@ describe('what the graph draws', () => {
     expect(fingerprintOf('finding:95d2:20261126T190000Z')).toBe('95d2');
     expect(fingerprintOf('doc:a.md')).toBeNull();
     expect(byOf({ ...stored[0].findings[0], source: 'llm:m' })).toBe('model');
-    expect(tagsOf(s.nodes[3], found)).toEqual(['type:finding', 'kind:rules:links', 'gate:block']);
+    expect(tagsOf(s.nodes[3], found)).toEqual(['type:finding', 'kind:rules:links', 'by:rules', 'gate:block']);
     const w = switchesOf(s, found);
     expect(w.rules).toEqual([{ tag: 'kind:rules:links', count: 1 }]);
     expect([w.model, w.dismissed]).toEqual([[], []]);
     expect([...hiddenOf(s, found, new Set(['kind:rules:links']))]).toEqual(['finding:f1']);
+    expect(w.by).toEqual([{ tag: 'by:rules', count: 1 }]);
+    expect([...hiddenOf(s, found, new Set(['by:rules']))]).toEqual(['finding:f1']);
+    expect([...hiddenOf(s, found, new Set(['by:model']))]).toEqual([]);
     expect([...hiddenOf(s, found, new Set(), true)]).toEqual(['cpt-r']);
     const gone = known(stored.map((d) => ({ ...d, findings: d.findings.map((f) => ({ ...f, decision: { decision: 'dismissed' as const, reason: '', from: 'service' as const } })) })));
     expect(tagsOf(s.nodes[3], gone)).toEqual(['dismissed']);

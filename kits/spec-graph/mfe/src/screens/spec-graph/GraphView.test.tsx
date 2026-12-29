@@ -209,7 +209,7 @@ describe('GraphView', () => {
     expect(seen('finding:c1')).toBe('seen');
     expect(screen.getByText('graph_problems {"count":1}')).toBeTruthy(); // the list follows the filters
     fireEvent.click(button(/^family_links/));
-    fireEvent.click(button(/^filter_by_model/));
+    fireEvent.click(button(/^found_by_model/));
     expect(seen('finding:c1')).toBe('hidden');
     expect(seen('finding:l1')).toBe('seen');
     fireEvent.click(screen.getByText('graph_filter_all'));

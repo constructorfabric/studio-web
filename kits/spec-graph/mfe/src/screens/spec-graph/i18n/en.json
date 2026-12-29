@@ -368,5 +368,7 @@
   "not_in_graph": "Not in the graph yet",
   "not_in_graph_hint": "The graph was built before this finding appeared. Run the checks to add it.",
   "status_behind": "the branch is at {revision}: run the checks",
-  "status_behind_hint": "The graph was built on another commit of the branch. The findings of the rules below are of the branch as it is now; the graph shows them after the checks run."
+  "status_behind_hint": "The graph was built on another commit of the branch. The findings of the rules below are of the branch as it is now; the graph shows them after the checks run.",
+  "found_by_rules": "by rules",
+  "found_by_model": "by a model"
 }

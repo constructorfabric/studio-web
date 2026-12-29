@@ -404,6 +404,11 @@
   cursor: pointer;
 }
 
+.typeSwitch:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .typeSwitch:hover,
 .typeSwitch:focus-visible {
   background: var(--muted);
@@ -637,6 +642,10 @@
   align-items: center;
   padding-inline-start: var(--space-2);
   border-inline-start: 1px solid var(--border);
+}
+
+.filterGroup > strong {
+  padding: 2px var(--space-1);
 }
 
 /* A switch without a colour of its own. */

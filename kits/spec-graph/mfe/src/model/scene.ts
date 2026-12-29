@@ -130,16 +130,16 @@ export const byOf = (f: Finding): By => (!f.source || f.source === 'deterministi
 
 /**
  * What the filters switch a node by: its type (`type:document`), and for a finding also its kind
- * (`kind:rules:links`) and its gate (`gate:block`), or `dismissed` alone.
+ * (`kind:rules:links`), who found it (`by:rules`) and its gate (`gate:block`), or `dismissed` alone.
  */
 export function tagsOf(n: { key: string; type: string; name?: string | null }, found: Known): string[] {
   const fp = fingerprintOf(n.key);
   if (!fp) return [`type:${n.type}`];
   const finding = found.get(fp)?.finding;
   // one no longer stored, or not read yet: by the rule its name begins with
-  if (!finding) return ['type:finding', `kind:rules:${familyOf(ruleOf(n.name ?? ''))}`];
+  if (!finding) return ['type:finding', `kind:rules:${familyOf(ruleOf(n.name ?? ''))}`, 'by:rules'];
   if (finding.decision?.decision === 'dismissed') return ['dismissed'];
-  return ['type:finding', `kind:${byOf(finding)}:${familyOf(finding.rule)}`, `gate:${finding.gate}`];
+  return ['type:finding', `kind:${byOf(finding)}:${familyOf(finding.rule)}`, `by:${byOf(finding)}`, `gate:${finding.gate}`];
 }
 
 export interface Switch {
@@ -158,6 +158,7 @@ export function switchesOf(p: Picture, found: Known) {
     types: types.flatMap(of),
     findings: of('type:finding'),
     gates: [...of('gate:block'), ...of('gate:advise')],
+    by: [...of('by:rules'), ...of('by:model')],
     rules: kinds('rules'),
     model: kinds('model'),
     dismissed: of('dismissed'),

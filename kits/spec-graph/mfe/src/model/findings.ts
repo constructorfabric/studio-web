@@ -1,6 +1,7 @@
 /** Pure helpers of Project › Spec graph: what the screen draws from the gear's answers. */
 
 import type { Anchor, DocumentFindings, Finding, FindingDecision } from '../api/types';
+import { byOf } from './scene';
 
 /** `path:line` (or `path:start–end`), or the path alone. */
 export function place(path: string | null, a: Anchor | null | undefined): string {
@@ -112,12 +113,18 @@ export function onlyRules(
   docs: readonly DocumentFindings[],
   rules: ReadonlySet<string>,
   gates: ReadonlySet<string>,
+  finders: ReadonlySet<string> = new Set(),
 ): DocumentFindings[] {
-  if (!rules.size && !gates.size) return [...docs];
+  if (!rules.size && !gates.size && !finders.size) return [...docs];
   return docs
     .map((d) => ({
       ...d,
-      findings: d.findings.filter((f) => (!rules.size || rules.has(f.rule)) && (!gates.size || gates.has(f.gate))),
+      findings: d.findings.filter(
+        (f) =>
+          (!rules.size || rules.has(f.rule)) &&
+          (!gates.size || gates.has(f.gate)) &&
+          (!finders.size || finders.has(byOf(f))),
+      ),
     }))
     .filter((d) => d.findings.length > 0);
 }

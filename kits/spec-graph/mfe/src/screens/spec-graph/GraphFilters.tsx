@@ -1,7 +1,7 @@
 /**
  * The filters of Spec graph › Graph, in two rows. **Nodes**: the node types of the picture, and
- * "only what findings touch". **Findings**: blocking and advisory, then each kind by who finds it:
- * the rules, the same each time, or a model. Each is a switch with its count; its square is filled
+ * "only what findings touch". **Findings**: blocking and advisory, found by the rules, the same each
+ * time, or by a model, then the kinds of each. Each is a switch with its count; its square is filled
  * while it shows.
  */
 
@@ -25,7 +25,7 @@ export interface Layer {
 }
 
 export const GraphFilters: React.FC<{
-  switches: { types: Switch[]; findings: Switch[]; gates: Switch[]; rules: Switch[]; model: Switch[]; dismissed: Switch[] };
+  switches: { types: Switch[]; findings: Switch[]; gates: Switch[]; by: Switch[]; rules: Switch[]; model: Switch[]; dismissed: Switch[] };
   off: ReadonlySet<string>;
   /** Flips the switches named: all off when any is on, else on. */
   onFlip: (tags: string[]) => void;
@@ -39,14 +39,15 @@ export const GraphFilters: React.FC<{
   onAll?: () => void;
   t: Text;
 }> = ({ switches: s, off, onFlip, problemsOnly, onProblemsOnly, layers, byType, onAll, t }) => {
-  const one = (tag: string, count: number, text: string, colour?: string) => {
-    const on = !off.has(tag);
+  const one = (tag: string, count: number, text: string, colour?: string, shut = false) => {
+    const on = !shut && !off.has(tag);
     return (
       <button
         key={tag}
         type="button"
         className={styles.typeSwitch}
         aria-pressed={on}
+        disabled={shut}
         title={t(on ? 'graph_filter_hide' : 'graph_filter_show', { type: text })}
         onClick={() => onFlip([tag])}
       >
@@ -66,19 +67,17 @@ export const GraphFilters: React.FC<{
       </button>
     );
   };
-  const kinds = (list: Switch[]) =>
+  const kinds = (list: Switch[], shut: boolean) =>
     list.map((k) => {
       const family = k.tag.split(':')[2];
-      return one(k.tag, k.count, t(`family_${family}`), familyColour(family));
+      return one(k.tag, k.count, t(`family_${family}`), familyColour(family), shut);
     });
-  /** The kinds of one finder, with a switch for all of them. */
-  const finder = (list: Switch[], text: string) =>
+  /** The kinds of one finder; none can be switched while all it found is hidden. */
+  const finder = (list: Switch[], by: string, text: string) =>
     list.length > 0 && (
       <span className={styles.filterGroup} role="group" aria-label={text}>
-        <button type="button" className={styles.typeSwitch} onClick={() => onFlip(list.map((k) => k.tag))}>
-          <strong>{text}</strong>
-        </button>
-        {kinds(list)}
+        <strong>{text}</strong>
+        {kinds(list, off.has(by))}
       </span>
     );
   return (
@@ -113,8 +112,9 @@ export const GraphFilters: React.FC<{
         {s.findings.length + s.dismissed.length === 0 && <span className={styles.muted}>{t('findings_graph_empty')}</span>}
         {s.findings.map((x) => one(x.tag, x.count, t('filter_every_finding')))}
         {s.gates.map((x) => one(x.tag, x.count, t(x.tag === 'gate:block' ? 'gate_block' : 'gate_advise')))}
-        {finder(s.rules, t('filter_by_rules'))}
-        {finder(s.model, t('filter_by_model'))}
+        {s.by.map((x) => one(x.tag, x.count, t(x.tag === 'by:rules' ? 'found_by_rules' : 'found_by_model')))}
+        {finder(s.rules, 'by:rules', t('filter_by_rules'))}
+        {finder(s.model, 'by:model', t('filter_by_model'))}
         {s.dismissed.map((x) => one(x.tag, x.count, t('filter_dismissed')))}
       </div>
     </div>
