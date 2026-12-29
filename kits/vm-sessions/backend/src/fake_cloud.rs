@@ -22,6 +22,8 @@ pub struct State {
     pub ports: BTreeMap<String, Value>,
     pub images: Vec<Value>,
     pub flavors: Vec<Value>,
+    /// Subnets a test names; any other id answers the session subnet.
+    pub subnets: BTreeMap<String, Value>,
     pub log: Vec<(Method, String, Value)>,
     /// A server's status once created (`ACTIVE` unless a test says `ERROR`).
     pub server_status: Option<String>,
@@ -151,8 +153,37 @@ pub async fn start() -> (String, Shared) {
                 (Method::GET, ["v2.0", "networks", nid]) => {
                     ok(json!({"network": {"id": nid, "name": "sessions", "subnets": ["s-1"]}}))
                 }
-                (Method::GET, ["v2.0", "subnets", sid]) => {
-                    ok(json!({"subnet": {"id": sid, "cidr": "192.0.2.0/24", "ip_version": 4}}))
+                (Method::GET, ["v2.0", "subnets", sid]) => match s.subnets.get(*sid) {
+                    Some(subnet) => ok(json!({"subnet": subnet})),
+                    None => {
+                        ok(json!({"subnet": {"id": sid, "cidr": "192.0.2.0/24", "ip_version": 4}}))
+                    }
+                },
+                (Method::GET, ["v2.0", "ports"]) => {
+                    // `fixed_ips=ip_address=<address>`, as Neutron filters.
+                    let address = uri
+                        .query()
+                        .and_then(|q| {
+                            reqwest::Url::parse(&format!("http://x/?{q}"))
+                                .ok()?
+                                .query_pairs()
+                                .find(|(k, _)| k == "fixed_ips")
+                                .and_then(|(_, v)| v.strip_prefix("ip_address=").map(str::to_owned))
+                        })
+                        .unwrap_or_default();
+                    let ports: Vec<Value> = s
+                        .ports
+                        .values()
+                        .filter(|p| {
+                            p["fixed_ips"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .any(|ip| ip["ip_address"] == address.as_str())
+                        })
+                        .cloned()
+                        .collect();
+                    ok(json!({"ports": ports}))
                 }
                 (Method::POST, ["v2.0", "ports"]) => {
                     let pid = id();

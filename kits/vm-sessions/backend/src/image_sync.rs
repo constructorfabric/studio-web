@@ -1342,18 +1342,22 @@ async fn publish(
     let cloud = Cloud::open(settings, credential, env).await?;
     progress.phase("looking for a published image");
     let mut found = None;
-    for image in cloud
-        .images(&[
-            ("visibility", "private"),
-            ("status", "active"),
-            ("cf_studio_artifact", &art.artifact),
-        ])
-        .await?
-    {
-        if image["cf_studio_artifact"] == art.artifact.as_str() && hash_matches(&image, &art.sha512)
-        {
+    for image in published(&cloud, &art.artifact).await? {
+        if image["status"] == "active" && hash_matches(&image, &art.sha512) {
             found = Some(uuid(&image["id"])?);
             break;
+        }
+    }
+    if found.is_none() {
+        // An upload a restarted backend never finished: the image waits
+        // half-filled, holding quota, never to become active.
+        for image in published(&cloud, &art.artifact).await? {
+            if matches!(
+                image["status"].as_str(),
+                Some("queued" | "saving" | "killed")
+            ) {
+                let _ = cloud.delete(uuid(&image["id"])?).await;
+            }
         }
     }
     let (image_id, reused) = match found {
@@ -1379,6 +1383,27 @@ async fn publish(
         pruned,
         prune_error,
     })
+}
+
+/// This project's private images of `artifact`, whatever their status. Asked
+/// with Glance's property filter, and checked here: a Glance that refuses
+/// the filter or ignores it is listed whole.
+async fn published(cloud: &Cloud, artifact: &str) -> Result<Vec<Value>> {
+    let filtered = cloud
+        .images(&[("visibility", "private"), ("cf_studio_artifact", artifact)])
+        .await
+        .unwrap_or_default();
+    let mine = |images: Vec<Value>| -> Vec<Value> {
+        images
+            .into_iter()
+            .filter(|i| i["cf_studio_artifact"] == artifact)
+            .collect()
+    };
+    let found = mine(filtered);
+    if !found.is_empty() {
+        return Ok(found);
+    }
+    Ok(mine(cloud.images(&[("visibility", "private")]).await?))
 }
 
 async fn upload(
@@ -1606,7 +1631,13 @@ pub struct ImageSync {
     /// or the fallback script's, [`studio_image`]): such a setting is
     /// Studio's to replace, unlike an administrator's own image.
     studio: Mutex<HashSet<Uuid>>,
+    /// Where a finished sync records its pin, so a restart finds it: the
+    /// kit's settings store, as the driver gets it ([`ImageSync::attach`]).
+    store: Mutex<Option<Arc<dyn studio_kit_ports::session::DriverStorage>>>,
 }
+
+/// The sync's phase while it looks at the image the settings record.
+const CHECKING: &str = "checking the image the settings record";
 
 /// The backend's one sync.
 pub fn installation() -> &'static Arc<ImageSync> {
@@ -1652,7 +1683,55 @@ impl ImageSync {
             pinned: Mutex::new(None),
             resolved: Mutex::new(None),
             studio: Mutex::new(HashSet::new()),
+            store: Mutex::new(None),
         }
+    }
+
+    /// The kit's settings store, where a finished sync records the image it
+    /// pinned as Studio-managed values ([`ImageSync::persist`]). The driver
+    /// hands it over each time it is built, before [`ImageSync::configure`].
+    pub fn attach(&self, store: Arc<dyn studio_kit_ports::session::DriverStorage>) {
+        *lock(&self.store) = Some(store);
+    }
+
+    /// Record the pin in the stored settings (`provider.image` and
+    /// `provider.sha512`, as the readiness check records them), so a backend
+    /// restart (every deploy) finds the image instead of syncing from
+    /// nothing; the artifact stays on the Glance image (`cf_studio_artifact`).
+    /// Only where the stored settings are for this cloud and leave the image
+    /// to Studio (none set, or a Studio guest image), and only while they
+    /// are what was read: an administrator's save in between wins.
+    async fn persist(&self, outcome: &SyncOutcome, cloud: &CloudSettings) -> Result<bool> {
+        let Some(store) = lock(&self.store).clone() else {
+            return Ok(false);
+        };
+        lock(&self.studio).insert(outcome.image_id);
+        for _ in 0..3 {
+            let Some(raw) = store.settings().await? else {
+                return Ok(false);
+            };
+            let Ok(mut settings) = serde_json::from_value::<Settings>(raw.clone()) else {
+                return Ok(false);
+            };
+            let Some(stored) = self.cloud_of(&settings) else {
+                return Ok(false);
+            };
+            if cloud_key(&stored) != cloud_key(cloud) || stored.explicit.is_some() {
+                return Ok(false);
+            }
+            let Provider::OpenStack { image, sha512, .. } = &mut settings.provider else {
+                return Ok(false);
+            };
+            if *image == Some(outcome.image_id) && sha512.as_deref() == Some(&outcome.sha512) {
+                return Ok(false);
+            }
+            *image = Some(outcome.image_id);
+            *sha512 = Some(outcome.sha512.clone());
+            if store.record(&raw, serde_json::to_value(&settings)?).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The cloud settings as the sync takes them: an image the settings
@@ -1713,6 +1792,7 @@ impl ImageSync {
                 let _ = self.start();
             }
             (Some((image, _)), Some(config)) => {
+                self.checking();
                 let (this, image) = (self.clone(), *image);
                 tokio::spawn(async move { this.classify(image, &cloud, &config).await });
             }
@@ -1722,7 +1802,30 @@ impl ImageSync {
 
     /// Whether the image the settings record is a Studio guest image; if so
     /// it is remembered as Studio's and this release's is synced.
+    ///
+    /// A Studio guest image active in Glance with the recorded SHA-512 (the
+    /// pin a sync or a check recorded before a restart) is pinned again at
+    /// once, so launches keep booting it; the sync then starts, and finds
+    /// this release's image in Glance before it would download anything
+    /// ([`publish`]): after a restart it takes seconds, not a new upload.
     async fn classify(self: Arc<Self>, image: Uuid, cloud: &CloudSettings, config: &Config) {
+        self.clone().classify_now(image, cloud, config).await;
+        let mut status = lock(&self.status);
+        if status.state != JobState::Running && status.phase.as_deref() == Some(CHECKING) {
+            status.phase = None;
+        }
+    }
+
+    /// Say a recorded image is being looked at, so the sync's status has
+    /// something to show from the moment the backend starts.
+    fn checking(&self) {
+        let mut status = lock(&self.status);
+        if status.state != JobState::Running {
+            status.phase = Some(CHECKING.into());
+        }
+    }
+
+    async fn classify_now(self: Arc<Self>, image: Uuid, cloud: &CloudSettings, config: &Config) {
         let Ok(env) = self.env() else { return };
         let Ok(reference) = Reference::parse(&env.reference) else {
             return;
@@ -1738,6 +1841,24 @@ impl ImageSync {
                 .as_ref()
                 .is_some_and(|p| p.cloud == cloud_key(cloud));
             if !pinned_here {
+                let recorded = cloud_settings(&config.settings)
+                    .and_then(|c| c.explicit)
+                    .filter(|(id, _)| *id == image)
+                    .map(|(_, sum)| sum);
+                if let Some(sha512) = recorded
+                    && info["status"] == "active"
+                    && hash_matches(&info, &sha512)
+                {
+                    *lock(&self.pinned) = Some(Pinned {
+                        image,
+                        sha512,
+                        artifact: info["cf_studio_artifact"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        cloud: cloud_key(cloud),
+                    });
+                }
                 let _ = self.start();
             }
         }
@@ -1757,6 +1878,7 @@ impl ImageSync {
             let token = CancellationToken::new();
             *slot = Some(token.clone());
             self.progress.reset();
+            self.progress.phase("starting");
             *lock(&self.status) = SyncStatus {
                 state: JobState::Running,
                 started_at_epoch_secs: Some(now()),
@@ -1838,6 +1960,10 @@ impl ImageSync {
                         artifact: outcome.artifact.clone(),
                         cloud: cloud_key(&cloud),
                     });
+                    // Kept across restarts, not only by a readiness run.
+                    *lock(&self.progress.phase) =
+                        Some("recording the image in the settings".into());
+                    let _ = self.persist(&outcome, &cloud).await;
                     return self.finish(JobState::Succeeded, Some(outcome), None);
                 }
                 Some(Err(e)) if is_permanent(&e) || attempt == ATTEMPTS => {

@@ -152,7 +152,7 @@ pub fn user_data(
         .and_then(|s| settings.sizes.get(&s.id))
         .is_some_and(|s| s.windows_image.is_some())
     {
-        let config = json!({"env":env,"serial":serial,"new":new,"port":spec.runtime.container_port,"backend":settings.backend()?});
+        let config = json!({"env":env,"serial":serial,"new":new,"port":spec.runtime.container_port,"backend":settings.backend()?,"backend_source":settings.backend_source()?});
         return Ok(include_str!("../../image/windows.ps1")
             .replace("__CONFIG__", &STANDARD.encode(config.to_string())));
     }
@@ -171,6 +171,11 @@ pub fn user_data(
     }
     file("port", spec.runtime.container_port.to_string());
     file("backend-ip", settings.backend()?.to_string());
+    // The network the IDE's port admits where it is wider than the backend's
+    // address (`backend_cidr`); a guest image without it admits the address.
+    if let Some(cidr) = &settings.backend_cidr {
+        file("backend-cidr", cidr.clone());
+    }
     if let Some(allow) = &settings.egress_allow {
         file("egress", crate::egress::guest_lines(allow));
     }
@@ -226,6 +231,8 @@ impl DriverFactory for Factory {
         // The guest image of this release, synced into the cloud where the
         // settings leave it to Studio (crate::image_sync); before the launch
         // check, so a cloud still waiting for its image gets it.
+        // The settings store keeps its pin across restarts.
+        crate::image_sync::installation().attach(vault.clone());
         crate::image_sync::installation().configure(&settings, credential.as_ref());
         // Every value Studio derives must be resolved before the driver is
         // built; until then only VM launches are refused, with what is missing.

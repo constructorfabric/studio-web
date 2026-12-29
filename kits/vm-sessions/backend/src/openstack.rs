@@ -169,11 +169,11 @@ impl CloudApi {
             .map(crate::security_group::gateway_target)
             .transpose()?;
         let allow = self.settings.egress_allow.as_deref();
-        match self.settings.backend_ip {
-            Some(backend) => crate::security_group::session_rules(backend, port, gateway, allow),
+        match self.settings.backend_source() {
+            Ok(source) => crate::security_group::session_rules(&source, port, gateway, allow),
             // The readiness probe detects the address after this group is
             // set up; until then the group admits nobody.
-            None => crate::security_group::egress_rules(gateway, allow),
+            Err(_) => crate::security_group::egress_rules(gateway, allow),
         }
     }
 
@@ -240,7 +240,7 @@ impl CloudApi {
     /// list (a group changed since the last answer stops the launch here too).
     pub(crate) fn check_session_rules(&self, rules: &Value, port: u16) -> Result<()> {
         let backend = self.settings.backend()?;
-        check_group(rules, &format!("{backend}/32"), port)?;
+        check_group(rules, &self.settings.backend_source()?, port)?;
         if let Some(allow) = &self.settings.egress_allow {
             ensure!(
                 crate::egress::group_closes(rules, backend, allow),
@@ -462,7 +462,7 @@ impl Cloud for CloudApi {
             return Ok(false);
         };
         let rules = &group["security_group_rules"];
-        let backend = format!("{backend_ip}/32");
+        let backend = self.settings.backend_source()?;
         let ingress_backend_only = rules
             .as_array()
             .into_iter()

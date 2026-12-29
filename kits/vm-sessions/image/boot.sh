@@ -6,6 +6,13 @@ read -r port < port
 read -r backend < backend-ip
 [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]]
 [[ $backend =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]
+# Where the backend's address moves (Kubernetes nodes SNAT a Pod's traffic),
+# the session port admits the network it moves within: backend_cidr.
+admit=$backend
+if [[ -f backend-cidr ]]; then
+  read -r admit < backend-cidr
+  [[ $admit =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/(1[6-9]|2[0-9]|3[0-2])$ ]]
+fi
 # Closed egress (#1224): with an egress file, the guest and its containers
 # reach the backend and the listed destinations only. Each line is checked
 # before a rule is written from it; the session security group or the
@@ -32,7 +39,7 @@ if ! nft list table inet studio >/dev/null 2>&1; then
     'ip daddr 169.254.169.254 drop' \
     'iifname "lo" accept' 'iifname "docker0" accept' \
     'ct state established,related accept' 'udp sport 67 udp dport 68 accept' \
-    "ip saddr $backend tcp dport $port accept" 'drop' '}' \
+    "ip saddr $admit tcp dport $port accept" 'drop' '}' \
     'chain local { type filter hook output priority -150; policy accept;' \
     'ip daddr 169.254.169.254 drop' '}' "${outbound[@]}" '}' | nft -f -
 fi
