@@ -1,0 +1,30 @@
+# cargo-nextest, which test-backend runs the workspace's tests with
+# (`cargo nextest run --profile ci`, .github/workflows/studio-delivery.yml).
+# Nextest runs each test in a process of its own and every test binary at
+# once; `cargo test` still works and is still what scripts/backend-check.sh
+# runs. Doc tests are not nextest's: CI runs them with `cargo test --doc`.
+
+# Two suites share one database rather than taking one each (`shared_dsn` in
+# src/test_pg.rs and in each kit's copy): they migrate it on first use, behind
+# a `OnceCell` that only orders the threads of one process. With a process per
+# test and one PostgreSQL for the run (STUDIO_TEST_PG_DSN in CI), two of their
+# processes would migrate the same tables at once, so they take turns.
+[test-groups]
+shared-test-pg = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'package(cf-studio-backend) & test(/^studio_events::store_tests::/)'
+test-group = 'shared-test-pg'
+
+[[profile.default.overrides]]
+filter = 'package(project-specs-kit) & test(/^documents::repo_tests::/)'
+test-group = 'shared-test-pg'
+
+[profile.ci]
+# Every failure of the run, not just the first.
+fail-fast = false
+# A flaky test should be seen failing, not retried green.
+retries = 0
+# Say so after a minute; stop a test that has hung for ten.
+slow-timeout = { period = "60s", terminate-after = 10 }
+failure-output = "immediate-final"
