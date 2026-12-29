@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { ReadinessReport, Settings } from './SettingsApi';
-import { minutesAgo, newRow, requestText, runtimeBlock, stale, stateOf, updateOf, withFlavor } from './model';
+import {
+  cloudSummary,
+  detailLine,
+  detailParts,
+  formatBytes,
+  minutesAgo,
+  newRow,
+  readinessStatus,
+  requestText,
+  runtimeBlock,
+  shorten,
+  stale,
+  stateOf,
+  syncProgress,
+  updateOf,
+  withFlavor,
+} from './model';
 
 const cloud: Settings = {
   default_size: 'standard',
@@ -124,5 +140,65 @@ describe('readiness on the screen', () => {
     expect(text).not.toContain('backend_path');
     expect(requestText({ ...withPaths, checks: withPaths.checks.filter((c) => c.id !== 'image') }, 'Please:'))
       .toBe(withPaths.request);
+  });
+});
+
+describe("the steps' summaries", () => {
+  const report = (checks: { id: string; ok: boolean }[]): ReadinessReport => ({
+    checked_at: 0,
+    ok: checks.every((c) => c.ok),
+    fingerprint: 'x',
+    checks: checks.map((c) => ({ ...c, detail: '' })),
+  });
+
+  it('counts the failing checks, and says when none ran', () => {
+    expect(readinessStatus(null)).toEqual({ tone: 'secondary', key: 'status_not_checked' });
+    expect(readinessStatus(report([{ id: 'cloud', ok: true }]))).toEqual({ tone: 'success', key: 'status_ready' });
+    expect(readinessStatus(report([{ id: 'cloud', ok: true }, { id: 'image', ok: false }, { id: 'settings', ok: false }]))).toEqual({
+      tone: 'danger',
+      key: 'status_issues',
+      values: { count: 2 },
+    });
+  });
+
+  it('calls OpenStack connected with a credential and a project, KubeVirt with a namespace', () => {
+    const openstack = { settings: { provider: { driver: 'openstack' } } as unknown as Settings, credential_set: true };
+    expect(cloudSummary(openstack, 'studio')).toEqual({ connected: true, provider: 'OpenStack', where: 'studio' });
+    expect(cloudSummary({ ...openstack, credential_set: false }, 'studio').connected).toBe(false);
+    expect(cloudSummary(openstack, undefined).connected).toBe(false);
+    const kubevirt = { settings: { provider: { driver: 'kubevirt', namespace: 'vms' } } as unknown as Settings, credential_set: false };
+    expect(cloudSummary(kubevirt, undefined)).toEqual({ connected: true, provider: 'KubeVirt', where: 'vms' });
+  });
+});
+
+describe("a check's lines", () => {
+  it('shortens a digest in its middle and keeps the words around it', () => {
+    const digest = `sha256:${'0123456789abcdef'.repeat(4)}`;
+    expect(detailParts(`pinned ${digest} for launches`)).toEqual([
+      { text: 'pinned ' },
+      { ref: digest, short: shorten(digest) },
+      { text: ' for launches' },
+    ]);
+    expect(shorten(digest)).toBe('sha256:0123456…89abcdef');
+    expect(detailParts('connected · project studio')).toEqual([{ text: 'connected · project studio' }]);
+  });
+
+  it('keeps the first line, and folds the rest and a fix under Details', () => {
+    expect(detailLine('one line', undefined)).toEqual({ line: 'one line', more: false });
+    expect(detailLine('first\nsecond', undefined)).toEqual({ line: 'first', more: true });
+    expect(detailLine('one line', 'do this')).toEqual({ line: 'one line', more: true });
+  });
+});
+
+describe('the guest image sync', () => {
+  it('reads bytes as people do, and a percentage once the size is known', () => {
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(1536 * 1024 * 1024)).toBe('1.5 GiB');
+    expect(syncProgress({ state: 'running', bytes_done: 256, bytes_total: 1024, attempt: 1 })).toEqual({
+      percent: 25,
+      done: '256 B',
+      total: '1.0 KiB',
+    });
+    expect(syncProgress({ state: 'running', bytes_done: 2048, attempt: 1 })).toEqual({ percent: null, done: '2.0 KiB', total: null });
   });
 });

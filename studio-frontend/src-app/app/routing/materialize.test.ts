@@ -527,11 +527,28 @@ describe('materialize', () => {
       }
     });
 
-    it('opens them for the platform administrator', () => {
+    it('opens them for the platform administrator, with no organization in their address', () => {
       const { materialize, adapter } = setup('/?screen=admin;section=organizations', { ...ready, platformAdmin: true }, withAdmin);
       materialize();
-      expect(adapter.url()).toBe('/?screen=admin;org=o1;section=organizations');
+      // Platform administration is no organization's: the address names none.
+      expect(adapter.url()).toBe('/?screen=admin;section=organizations');
       expect(mocks.mountScreen).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'admin.organizations' }));
+    });
+
+    it("rewrites an older Admin or platform address that names an organization, keeping that organization picked", () => {
+      const globex = { id: 'o2', name: 'Globex' };
+      for (const [url, expected] of [
+        ['/?screen=admin;org=o2;section=organizations', '/?screen=admin;section=organizations'],
+        ['/?screen=catalogue;org=o2', '/?screen=catalogue'],
+      ] as const) {
+        mocks.mountScreen.mockClear();
+        mocks.mounted = [];
+        const { materialize, adapter, state } = setup(url, { ...ready, orgs: [ORG, globex], platformAdmin: true }, withAdmin);
+        materialize();
+        expect(adapter.url()).toBe(expected);
+        // Where the person goes back to below the platform is the one the old link named.
+        expect(state().org).toEqual(globex);
+      }
     });
 
     // Admin › Organizations' Open: the administrator's list is every

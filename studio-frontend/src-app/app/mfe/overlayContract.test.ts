@@ -661,26 +661,44 @@ describe('generated MFE manifest', () => {
       ]);
     });
 
-    it("draws Admin's sections in the prototype's order", () => {
+    it("draws platform administration's sections, every one the platform's, none an organization's", () => {
       const tabs = resolveLevelMenu(screens as StudioScreenExtension[], 'admin');
       expect(tabs.map((ext) => ext.presentation.label)).toEqual([
         'Organizations',
-        // Connections across organizations. Members, Access, Secrets, the
-        // Studio domain model, Objects and Views are the organization's own
-        // (`/manage/...`, reached from Organization › Settings), not Admin's.
+        // The platform root's connections, shared with every organization; an
+        // organization's own are Organization settings › Connections.
         'Connections',
+        // Who is in the installation, and who administers it (ADR-0018 Amendment 1).
         'All identities',
-        // Who administers the platform (ADR-0018 Amendment 1), platform administrators only.
         'Platform administrators',
-        // Workspaces, not projects: the list is of workspace tenants (walk 2026-11-16).
+        // Every organization's workspaces (walk 2026-11-16), read through the platform root.
         'Workspace tenants',
-        // Every organization's Git space (ADR-0087 Amendment 1), platform administrators only.
+        // Every organization's Git space (ADR-0087 Amendment 1): the requests a platform administrator decides.
         'Git spaces',
-        // The vm-sessions kit's settings for sessions in virtual machines
-        // (ADR-0096), platform administrators only.
+        // The vm-sessions kit's settings for sessions in virtual machines (ADR-0096).
         'Virtual machines',
         // The prototype's System (who is here, a test notification, raw types and JSON).
         'System',
+      ]);
+    });
+
+    // The organization's own administration (members, access, secrets, its
+    // connections, settings) is apart from the platform's: organization-level
+    // screens that say so, listed by the sidebar under Organization settings.
+    it("lists the organization's administration apart, on the organization level", () => {
+      const administration = (screens as StudioScreenExtension[])
+        .filter((ext) => ext.presentation.administration === true)
+        .sort((a, b) => (a.presentation.order ?? 999) - (b.presentation.order ?? 999));
+      for (const ext of administration) expect(ext.presentation.level).toBe('organization');
+      expect(administration.map((ext) => ext.presentation.route)).toEqual([
+        '/manage/people',
+        '/manage/access',
+        '/connections',
+        '/manage/secrets',
+        '/manage/domain-model',
+        '/manage/objects',
+        '/manage/views',
+        '/organization/settings',
       ]);
     });
 

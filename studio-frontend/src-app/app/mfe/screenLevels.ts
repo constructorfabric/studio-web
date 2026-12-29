@@ -91,6 +91,15 @@ export interface LeveledPresentation {
    */
   audience?: string;
   /**
+   * An organization-level screen of the organization's own administration
+   * (its members, access, secrets, connections, settings): the sidebar lists
+   * it under Organization settings, apart from the platform's administration
+   * (the `admin` level, platform administrators only), and the bar over the
+   * screen names the organization as its scope. Listed there even when its
+   * placement keeps it out of the tabs (`hidden`).
+   */
+  administration?: boolean;
+  /**
    * An organization tab the sidebar raises to its top list, beside Projects
    * (the components kit's catalogue): the kit asks for it in its manifest, so
    * the shell names no kit's screen.
@@ -182,6 +191,34 @@ export const PLATFORM_ADMIN_AUDIENCE = 'platform-admin';
 /** Whether `extension` is offered to this person, by its `audience`. */
 export function offeredTo(extension: StudioScreenExtension, platformAdmin: boolean): boolean {
   return extension.presentation.audience !== PLATFORM_ADMIN_AUDIENCE || platformAdmin;
+}
+
+/**
+ * A level whose screens are the platform's, not an organization's: the
+ * platform and Admin (platform administration). Their address carries no
+ * organization, and the bar over the screen calls their scope Platform.
+ */
+export function isPlatformScope(level: ScreenLevel | string | undefined): boolean {
+  return level === 'platform' || level === 'admin';
+}
+
+/** Whether `extension` is one of the organization's administration screens (`presentation.administration`). */
+export function isOrganizationAdministration(extension: StudioScreenExtension | undefined): boolean {
+  return !!extension && levelOf(extension) === 'organization' && extension.presentation.administration === true;
+}
+
+/**
+ * The organization's administration screens, in their declared order: the
+ * organization-level screens that say so (`presentation.administration`),
+ * hidden ones included, offered to this person by their audience.
+ */
+export function organizationAdministration(
+  extensions: readonly StudioScreenExtension[],
+  platformAdmin: boolean
+): StudioScreenExtension[] {
+  return extensions
+    .filter((extension) => isOrganizationAdministration(extension) && offeredTo(extension, platformAdmin))
+    .sort((a, b) => (a.presentation.order ?? UNDECLARED_ORDER) - (b.presentation.order ?? UNDECLARED_ORDER));
 }
 
 /** Whether `extension` answers `section`: its own, or one under its prefix. */

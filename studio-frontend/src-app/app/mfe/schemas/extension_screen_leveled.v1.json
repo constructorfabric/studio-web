@@ -55,6 +55,10 @@
           "type": "boolean",
           "$comment": "An organization tab the shell's sidebar raises to its top list, beside Projects, drawn with the manifest's icon and label. The kit that brings the screen asks for it (the components kit's catalogue); the shell names no kit's screen (ADR-0079)."
         },
+        "administration": {
+          "type": "boolean",
+          "$comment": "An organization-level screen of the organization's own administration (its members, access, secrets, connections, settings): the sidebar lists it under Organization settings, apart from platform administration (the admin level, platform administrators only), hidden placement included, and the bar over the screen names the organization as its scope."
+        },
         "experimental": {
           "type": "boolean",
           "$comment": "The tab works but its place is not settled: the tabs mark it EXP, as the prototype did. A kit sets it in its own manifest; the shell only draws the mark."

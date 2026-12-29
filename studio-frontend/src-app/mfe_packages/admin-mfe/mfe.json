@@ -50,7 +50,8 @@
         "order": 20,
         "level": "organization",
         "placement": "hidden",
-        "section": "people"
+        "section": "people",
+        "administration": true
       }
     },
     {
@@ -64,7 +65,8 @@
         "order": 30,
         "level": "organization",
         "placement": "hidden",
-        "section": "access"
+        "section": "access",
+        "administration": true
       }
     },
     {
@@ -91,7 +93,8 @@
         "order": 50,
         "level": "organization",
         "placement": "hidden",
-        "section": "secrets"
+        "section": "secrets",
+        "administration": true
       }
     },
     {
@@ -105,7 +108,8 @@
         "order": 60,
         "level": "organization",
         "placement": "hidden",
-        "section": "domain-model"
+        "section": "domain-model",
+        "administration": true
       }
     },
     {
@@ -119,7 +123,8 @@
         "order": 70,
         "level": "organization",
         "placement": "hidden",
-        "section": "objects"
+        "section": "objects",
+        "administration": true
       }
     },
     {
@@ -133,7 +138,8 @@
         "order": 80,
         "level": "organization",
         "placement": "hidden",
-        "section": "views"
+        "section": "views",
+        "administration": true
       }
     },
     {
@@ -215,6 +221,7 @@
         "order": 40,
         "level": "organization",
         "section": "connections",
+        "administration": true,
         "modelTab": "connectors"
       }
     },

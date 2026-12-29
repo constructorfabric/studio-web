@@ -6,7 +6,7 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import type { ContextEntity } from '@/app/slices/appContextSlice';
-import { sectionOf, type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { isPlatformScope, sectionOf, type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { tokenOf } from '@/app/routing/screenTokens';
 import { loadPins, savePins, togglePin, type Pin, type PinRoute } from './pins';
 
@@ -59,9 +59,11 @@ export function pinFor(item: StudioScreenExtension, level: ScreenLevel, context:
   if (!token) return null;
   const route: PinRoute = { token };
   const where: string[] = [];
-  if (context.org) {
+  // A platform screen (the platform, Admin) is no organization's: neither its
+  // address nor its place names one.
+  if (context.org && !isPlatformScope(level)) {
     route.org = context.org.id;
-    if (level !== 'platform') where.push(context.org.name);
+    where.push(context.org.name);
   }
   if (level === 'workspace' || level === 'project') {
     if (!context.workspace) return null;

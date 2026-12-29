@@ -22,7 +22,10 @@ vi.mock('./screens/admin/OrganizationsSection', () => ({ OrganizationsSection: (
 vi.mock('./screens/admin/PeopleSection', () => ({ PeopleSection: () => 'people' }));
 vi.mock('./screens/admin/AccessSection', () => ({ AccessSection: () => 'access' }));
 vi.mock('./screens/admin/SecretsSection', () => ({ SecretsSection: () => 'secrets' }));
-vi.mock('./screens/admin/integrations/IntegrationsSection', () => ({ IntegrationsSection: () => 'integrations' }));
+vi.mock('./screens/admin/integrations/IntegrationsSection', () => ({
+  IntegrationsSection: () => 'connections',
+  PlatformIntegrationsSection: () => 'integrations',
+}));
 vi.mock('./screens/admin/domain-model/DomainModelSection', () => ({ DomainModelSection: () => 'domain-model' }));
 vi.mock('./screens/admin/ObjectsSection', () => ({ ObjectsSection: () => 'objects' }));
 vi.mock('./screens/admin/views/ViewsSection', () => ({ ViewsSection: () => 'views' }));
@@ -78,9 +81,9 @@ describe('AdminRoot', () => {
     expect([...orders].sort((a, b) => a - b)).toEqual(orders);
   });
 
-  // Organization › Connections is the Integrations screen (the prototype
-  // rendered `ConnectorsView` for both).
-  it('answers Organization › Connections with the Integrations section', () => {
+  // Organization settings › Connections is the organization's own; platform
+  // administration's Connections (`integrations`) the platform root's.
+  it("answers Connections with the organization's connections, and the platform's apart", () => {
     const others = manifest.extensions
       .filter((e) => !/\.model_/.test(e.id))
       .map((e) => e.presentation)
@@ -89,8 +92,22 @@ describe('AdminRoot', () => {
       ORGANIZATION_SECTIONS.map((s) => ['organization', `/${s}`, s])
     );
     section.value = 'connections';
+    const { unmount } = render(<AdminRoot bridge={bridge} />);
+    expect(screen.getByText('connections')).toBeTruthy();
+    unmount();
+    section.value = 'integrations';
     render(<AdminRoot bridge={bridge} />);
     expect(screen.getByText('integrations')).toBeTruthy();
+  });
+
+  // Each of the organization's administration screens says so, for the
+  // sidebar's Organization settings; no platform screen does.
+  it("marks the organization's administration screens, and only those", () => {
+    const marked = manifest.extensions
+      .map((e) => e.presentation)
+      .filter((p) => 'administration' in p && p.administration === true);
+    expect(marked.map((p) => p.section).sort()).toEqual([...MANAGE_SECTIONS, 'connections'].sort());
+    expect(marked.every((p) => p.level === 'organization')).toBe(true);
   });
 
   // The shell's generic screens (ADR-0066): on each of the three levels an
