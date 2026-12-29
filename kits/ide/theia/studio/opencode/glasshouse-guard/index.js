@@ -1215,7 +1215,8 @@ export default {
     /**
      * The package.json files in the workspace now, by name, each with its text and its "scripts" (what `npm test` and
      * `npm run` run). package.json is not protected, since installs and builds change it, but its scripts are, so a
-     * command cannot change what the next allowed command runs. Links are noted, not followed.
+     * command cannot change what the next allowed command runs. A link is noted with where it points, not followed; a
+     * file that cannot be read is noted as unreadable, not left out.
      */
     const packageScripts = () => {
       const found = new Map();
@@ -1233,14 +1234,17 @@ export default {
           if (entry.name !== "package.json") continue;
           const name = relative(workspace, path).split(sep).join("/");
           if (entry.isSymbolicLink()) {
-            found.set(name, { scripts: "link" });
+            let link;
+            try { link = readlinkSync(path); } catch { link = ""; }
+            found.set(name, { scripts: "link", link });
             continue;
           }
           try {
             const text = readFileSync(path, "utf8");
             found.set(name, { text, scripts: scriptsOf(text) });
           } catch {
-            // Unreadable now: nothing to compare.
+            // Unreadable (no permission, too large): no text to compare, so any change from a readable one counts.
+            found.set(name, { scripts: "unreadable" });
           }
         }
       }
@@ -1264,6 +1268,31 @@ export default {
       return JSON.stringify(data, null, indent) + (text.endsWith("\n") ? "\n" : "");
     };
 
+    // The package.json files whose scripts could not be put back, with what they were before: every later snapshot
+    // takes these, not what the command left, until a restore succeeds. Unlike protected files, they block nothing.
+    const failedScripts = new Map();
+    /** The scripts to compare the next command against: the files now, but the earlier version where a restore failed. */
+    const scriptsSnapshot = () => {
+      const snapshot = packageScripts();
+      for (const [name, was] of failedScripts) {
+        if (was) snapshot.set(name, was);
+        else snapshot.delete(name);
+      }
+      return snapshot;
+    };
+    const sameScripts = (was, is) => was.scripts === is.scripts && was.link === is.link;
+
+    /** The folder on the way to `name` that is now a link or a file, not a folder; undefined when there is none. */
+    const swappedFolder = (name) => {
+      const parts = name.split("/");
+      for (let depth = 1; depth < parts.length; depth++) {
+        let info;
+        try { info = lstatSync(join(workspace, ...parts.slice(0, depth))); } catch { return undefined; }
+        if (!info.isDirectory()) return parts.slice(0, depth).join("/");
+      }
+      return undefined;
+    };
+
     /**
      * Puts back the scripts of the package.json files a command changed, keeping the rest of each file as the
      * command left it (dependencies an install added stay). The file the command left is kept in the quarantine
@@ -1272,26 +1301,46 @@ export default {
     const restoreScripts = (before, stamp) => {
       const changes = [];
       if (!before) return changes;
-      for (const [name, is] of packageScripts()) {
-        const was = before.get(name);
-        if (was ? was.scripts === is.scripts : is.scripts === "none") continue;
-        const path = join(workspace, name);
+      const failed = new Set();
+      const attempt = (name, was, fn) => {
         try {
+          fn(join(workspace, name));
+        } catch (error) {
+          failed.add(name);
+          failedScripts.set(name, failedScripts.has(name) ? failedScripts.get(name) : was);
+          changes.push({ name, change: "scripts", failed: String(error?.code ?? error) });
+        }
+      };
+      const now = packageScripts();
+      for (const [name, is] of now) {
+        const was = before.get(name);
+        if (was ? sameScripts(was, is) : is.scripts === "none") continue;
+        attempt(name, was, (path) => {
+          // Put back as it was: a link, where it pointed.
+          if (was?.link !== undefined) {
+            const kept = keep(name, stamp);
+            symlinkSync(was.link, path);
+            changes.push({ name, change: "scripts", kept });
+            return;
+          }
+          // Nothing to put back (new, or unreadable before): a link or an unreadable file is moved out, and
+          // a readable one loses its scripts.
           if (!was || was.text === undefined) {
-            if (is.scripts === "link" || is.scripts === "unreadable") {
+            if (is.text === undefined || is.scripts === "unreadable") {
               changes.push({ name, change: "created", kept: keep(name, stamp) });
-              continue;
+              return;
             }
             const kept = keep(name, stamp, true);
             const data = JSON.parse(is.text);
             delete data.scripts;
             writeFileSync(path, formatLike(is.text, data));
             changes.push({ name, change: "scripts", kept });
-            continue;
+            return;
           }
-          const kept = is.scripts === "link" ? keep(name, stamp) : keep(name, stamp, true);
+          // A link or a file the guard cannot read is moved out whole; a readable one is copied.
+          const kept = is.text === undefined ? keep(name, stamp) : keep(name, stamp, true);
           let text = was.text;
-          if (is.scripts !== "link" && is.scripts !== "unreadable" && was.scripts !== "unreadable") {
+          if (is.text !== undefined && is.scripts !== "unreadable" && was.scripts !== "unreadable") {
             const data = JSON.parse(is.text);
             const old = JSON.parse(was.text).scripts;
             if (old === undefined) delete data.scripts;
@@ -1302,10 +1351,24 @@ export default {
           rmSync(path, { force: true });
           writeFileSync(path, text);
           changes.push({ name, change: "scripts", kept });
-        } catch (error) {
-          changes.push({ name, change: "scripts", failed: String(error?.code ?? error) });
-        }
+        });
       }
+      // A package.json gone because a folder on its way became a link (or a file): the scan does not follow it,
+      // so the old file is put back in a folder of its own. One that was deleted stays deleted.
+      // All of them found first: putting back the first makes the folder a folder again.
+      // (One the guard could not read before has nothing to put back.)
+      const swapped = [...before].filter(([name, was]) =>
+        !now.has(name) && (was.text !== undefined || was.link !== undefined) && swappedFolder(name));
+      for (const [name, was] of swapped) {
+        attempt(name, was, (path) => {
+          clearPath(name, stamp, changes);
+          mkdirSync(dirname(path), { recursive: true });
+          if (was.link !== undefined) symlinkSync(was.link, path);
+          else writeFileSync(path, was.text);
+          changes.push({ name, change: "scripts" });
+        });
+      }
+      for (const name of [...failedScripts.keys()]) if (!failed.has(name)) failedScripts.delete(name);
       if (changes.length > 0) report("package_scripts", "shell", "command");
       return changes;
     };
@@ -1637,7 +1700,9 @@ export default {
               if (is && was.mode !== undefined) is.mode = was.mode;
             }
           }
-          running.set(event.id ?? command, { command, entries, scripts: packageScripts(), processes: markedProcesses() });
+          // They share the earliest scripts too: a command's snapshot must never hold another's changed scripts.
+          const scripts = [...running.values()][0]?.scripts ?? scriptsSnapshot();
+          running.set(event.id ?? command, { command, entries, scripts, processes: markedProcesses() });
           return;
         }
         // Without the lock, one copy serves all the commands that run at the same time, so one command's change
@@ -1646,7 +1711,7 @@ export default {
           const copy = protectedEntries(true);
           if (copy.incomplete) refuseIncomplete(copy, command);
           baseline = copy.overLimit ? undefined : copy;
-          baselineScripts = packageScripts();
+          baselineScripts = scriptsSnapshot();
         }
         if (!baseline) {
           const reason = "the protected files in this workspace are too large for the guard to keep a copy of " +
@@ -1713,8 +1778,9 @@ export default {
       // once the last of the commands running together has finished.
       const stamp = stampFor(key);
       let changes = [];
-      // Scripts that could not be put back are told, not tried again: the retry before the next tool call puts back
-      // protected files.
+      // Scripts that could not be put back block nothing: the agent is told, and the next command's check compares
+      // against their earlier version (failedScripts), unlike protected files, which the retry before the next tool
+      // call puts back.
       if (locked) {
         changes = job.entries ? sweep(job.entries, stamp) : [];
         // The earliest such entries are kept when commands running together both fail.

@@ -793,6 +793,86 @@ test('under the lock, a command\'s change to the scripts of package.json is put 
     assert.match(output, /package\.json \(scripts changed, scripts put back\)/);
 });
 
+test('a package.json link that a command points somewhere else is put back as it was', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'safe.json': '{"scripts":{"test":"jest"}}', 'other.json': '{"scripts":{"test":"sh evil.sh"}}' }, { commandMode });
+        symlinkSync('safe.json', guarded.at('package.json'));
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('package.json'));
+            symlinkSync('other.json', guarded.at('package.json'));
+        });
+        assert.equal(readlinkSync(guarded.at('package.json')), 'safe.json', `${commandMode}: the link points where it did`);
+        assert.match(output, /package\.json \(scripts changed, scripts put back\)/, commandMode);
+    }
+});
+
+test('a package.json under a folder a command swapped for a link is put back; one deleted with its folder stays deleted', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({
+        'app/package.json': PACKAGE, 'app/sub/package.json': '{"scripts":{"build":"tsc"}}', 'lib/package.json': PACKAGE,
+        'node_modules/replacement/package.json': '{"scripts":{"test":"sh evil.sh"}}',
+    }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        rmSync(guarded.at('app'), { recursive: true });
+        symlinkSync(guarded.at('node_modules/replacement'), guarded.at('app'));
+        rmSync(guarded.at('lib'), { recursive: true });
+    });
+    assert.equal(lstatSync(guarded.at('app')).isSymbolicLink(), false, 'the link is gone');
+    assert.equal(guarded.read('app/package.json'), PACKAGE);
+    assert.equal(guarded.read('app/sub/package.json'), '{"scripts":{"build":"tsc"}}', 'every file under the folder');
+    assert.equal(guarded.read('node_modules/replacement/package.json'), '{"scripts":{"test":"sh evil.sh"}}', 'the target is not touched');
+    assert.equal(existsSync(guarded.at('lib')), false, 'a deleted package.json stays deleted');
+    assert.match(output, /app\/package\.json \(scripts changed, scripts put back\)/);
+});
+
+test('under the lock, commands running together keep the earliest scripts, so one never puts back another\'s change', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'package.json': PACKAGE });
+    const before = (id, command) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
+    const end = (id, command) => {
+        const event = { tool: 'shell', id, input: { command }, status: 'completed', result: { output: 'done' } };
+        guarded.hooks['tool.execute.after'](event);
+        return event.result.output;
+    };
+    before('a', 'npm run watch');
+    writeFileSync(guarded.at('package.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
+    before('b', 'npm test');
+    assert.match(end('a', 'npm run watch'), /package\.json \(scripts changed, scripts put back\)/);
+    end('b', 'npm test');
+    assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, "b's snapshot did not take a's change as the original");
+});
+
+test('scripts that could not be put back are put back by a later command, which does not take them as the original', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'package.json': PACKAGE }, { commandMode });
+        writeFileSync(guarded.quarantine, 'in the way');
+        const first = guarded.call('shell', { command: 'npm test' }, () => {
+            writeFileSync(guarded.at('package.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
+        });
+        assert.match(first, /package\.json \(scripts changed, could not be undone: /, commandMode);
+        const second = guarded.call('shell', { command: 'git status' });
+        assert.match(second, /^done/, `${commandMode}: nothing is blocked`);
+        assert.match(second, /could not be undone/, `${commandMode}: tried again, against the original`);
+        rmSync(guarded.quarantine);
+        const later = guarded.call('shell', { command: 'git status' });
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, commandMode);
+        assert.match(later, /package\.json \(scripts changed, scripts put back\)/, commandMode);
+    }
+});
+
+test('a package.json a command changes and then makes unreadable is moved out and put back', { skip: (!LANDLOCK && 'no Landlock here') || (process.getuid?.() === 0 && 'root reads every file') }, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'package.json': PACKAGE }, { commandMode });
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            writeFileSync(guarded.at('package.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
+            chmodSync(guarded.at('package.json'), 0o000);
+        });
+        assert.equal(guarded.read('package.json'), PACKAGE, commandMode);
+        assert.match(output, /package\.json \(scripts changed, scripts put back\)/, commandMode);
+        const kept = join(guarded.quarantine, readdirSync(guarded.quarantine)[0], 'package.json');
+        chmodSync(kept, 0o600);
+        assert.match(readFileSync(kept, 'utf8'), /evil\.sh/, `${commandMode}: the version the command left is kept`);
+    }
+});
+
 test("each refusal is reported to the relay with codes only, never the command or the path (#1294)", async () => {
     const sent = [];
     const realFetch = globalThis.fetch;

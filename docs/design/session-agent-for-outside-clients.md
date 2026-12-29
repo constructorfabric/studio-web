@@ -247,7 +247,7 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
     same user in the same container;
 - `off`: neither; the guard still refuses the agent's own edits.
 - under `restore` and `lock`, the `scripts` of every `package.json` in the
-  workspace (outside `node_modules`) are compared before and after each
+  workspace (outside `node_modules`, `.git` and `target`) are compared before and after each
   command, since they decide what the allowed commands run: changed scripts
   are put back and the rest of the file is kept (an install's new
   dependencies stay), a new `package.json` loses the scripts it brought, a
