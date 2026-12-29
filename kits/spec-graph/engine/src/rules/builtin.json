@@ -169,53 +169,6 @@
   "fix": "Re-save the document as UTF-8."
  },
  {
-  "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.gap_undefined_concept.v1",
-  "rule": "gap.undefined-concept",
-  "title": "A term used across documents that none of them defines",
-  "kind": "coverage",
-  "gate": "advise",
-  "severity": "note",
-  "selector": {
-   "node": "concept",
-   "where": {
-    "facts": {
-     ">=": 3
-    }
-   },
-   "exclude": {
-    "name": {
-     "matches": "^`|[._/:]|\\(\\)|^[A-Z0-9_]+$"
-    }
-   },
-   "spread": {
-    "edge": "about",
-    "dir": "in",
-    "distinct": "path",
-    ">=": 2
-   },
-   "require": [
-    {
-     "edge": "about",
-     "dir": "in",
-     "where": {
-      "aspect": {
-       "matches": "defin|meaning|purpose|what it is|represent|description|role|responsib"
-      }
-     }
-    },
-    {
-     "edge": "names",
-     "dir": "in"
-    }
-   ],
-   "says": "says what it is (a definition, or a section titled with it)",
-   "max_nodes": 40
-  },
-  "fix": "Define the term once (a glossary entry or the owning document's overview) and link to it.",
-  "question": "The passages use the term \"{term}\". Is it a term of this project (not a standard industry term such as an HTTP header, a protocol or a well-known pattern) whose meaning a new reader could not work out from its words or from these passages? Answer yes only if a reader would have to ask what it means or what it refers to.",
-  "enabled": false
- },
- {
   "id": "gts.cf.ns.spec.rule.v1~cf.ns.rules.id_unique.v1",
   "rule": "id.unique",
   "title": "An id is defined twice",
