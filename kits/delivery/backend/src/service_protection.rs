@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use account_management_sdk::AccountManagementClient;
 use anyhow::{Context, bail};
 use serde_json::json;
 use studio_kit_ports::audit::{Audit, AuditAction, AuditEvent, Gate, Outcome};
@@ -103,20 +104,14 @@ impl EnvironmentService {
         build_id: &str,
     ) -> Result<BuildLog> {
         let mut log = self.build_log(ctx, project, build_id).await?;
-        let sources = self.protected_sources(ctx, project).await;
-        let vendor = sources
-            .iter()
-            .any(|s| s.as_ref().is_some_and(|s| !s.revisions.is_empty()));
-        if !protection::guaranteed() && !vendor {
+        let sources = protected_sources(&self.hub, ctx, project).await;
+        if !is_protected(&sources) {
             return Ok(log);
         }
         let index = protected_lines(sources).await;
         let (mut withheld, mut secrets) = (0, 0);
         for step in &mut log.steps {
-            let masked = match &index {
-                Some(index) => index.mask(&step.log),
-                None => protection::withheld_whole(&step.log),
-            };
+            let masked = masked_with(index.as_deref(), &step.log);
             withheld += masked.withheld;
             secrets += masked.secrets;
             step.log = masked.text;
@@ -204,60 +199,90 @@ impl EnvironmentService {
         }
         Ok(out)
     }
+}
 
-    /// Each of the project's sources with its checkout on this server and
-    /// the vendor's revisions imported into it; `None` for a source never
-    /// synced here. Empty when the sources cannot be read.
-    async fn protected_sources(
-        &self,
-        ctx: &SecurityContext,
-        project: Uuid,
-    ) -> Vec<Option<Protected>> {
-        let Ok(port) = self
-            .hub
-            .get::<dyn studio_kit_ports::project::SourceCheckouts>()
-        else {
-            return Vec::new();
+/// Each of the project's sources with its checkout on this server and
+/// the vendor's revisions imported into it; `None` for a source never
+/// synced here. Empty when the sources cannot be read.
+async fn protected_sources(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    project: Uuid,
+) -> Vec<Option<Protected>> {
+    let Ok(port) = hub.get::<dyn studio_kit_ports::project::SourceCheckouts>() else {
+        return Vec::new();
+    };
+    let origin = hub
+        .get::<dyn studio_kit_ports::session::SessionCodeOrigin>()
+        .ok();
+    // The vendor's share went to the project's workspace: the tenant
+    // above the project.
+    let workspace = match (&origin, hub.get::<dyn AccountManagementClient>()) {
+        (Some(_), Ok(am)) => am
+            .get_tenant(ctx, project)
+            .await
+            .ok()
+            .and_then(|t| t.parent_id)
+            .map(|p| p.0),
+        _ => None,
+    };
+    let mut out = Vec::new();
+    for (entry, checkout) in port.checkouts(ctx, project).await {
+        let Some(checkout) = checkout else {
+            out.push(None);
+            continue;
         };
-        let origin = self
-            .hub
-            .get::<dyn studio_kit_ports::session::SessionCodeOrigin>()
-            .ok();
-        // The vendor's share went to the project's workspace: the tenant
-        // above the project.
-        let workspace = match &origin {
-            Some(_) => self
-                .store
-                .am()
-                .get_tenant(ctx, project)
-                .await
-                .ok()
-                .and_then(|t| t.parent_id)
-                .map(|p| p.0),
-            None => None,
+        let revisions = match (&origin, workspace) {
+            (Some(origin), Some(workspace)) => studio_kit_ports::session::vendor_revisions(
+                &origin
+                    .origin_env(ctx, workspace, std::slice::from_ref(&entry.clone_url))
+                    .await,
+            ),
+            _ => Vec::new(),
         };
-        let mut out = Vec::new();
-        for (entry, checkout) in port.checkouts(ctx, project).await {
-            let Some(checkout) = checkout else {
-                out.push(None);
-                continue;
-            };
-            let revisions = match (&origin, workspace) {
-                (Some(origin), Some(workspace)) => studio_kit_ports::session::vendor_revisions(
-                    &origin
-                        .origin_env(ctx, workspace, std::slice::from_ref(&entry.clone_url))
-                        .await,
-                ),
-                _ => Vec::new(),
-            };
-            out.push(Some(Protected {
-                dir: checkout.dir,
-                commit: checkout.commit,
-                revisions,
-            }));
-        }
-        out
+        out.push(Some(Protected {
+            dir: checkout.dir,
+            commit: checkout.commit,
+            revisions,
+        }));
     }
+    out
+}
+
+/// Whether a project's logs are masked: where the edition guarantees build
+/// protection, or where one of its sources holds a vendor's code.
+fn is_protected(sources: &[Option<Protected>]) -> bool {
+    protection::guaranteed()
+        || sources
+            .iter()
+            .any(|s| s.as_ref().is_some_and(|s| !s.revisions.is_empty()))
+}
+
+/// `text` masked against the protected code, or withheld whole when there
+/// is none to mask it against (fails closed).
+fn masked_with(index: Option<&ProtectedLines>, text: &str) -> protection::Masked {
+    match index {
+        Some(index) => index.mask(text),
+        None => protection::withheld_whole(text),
+    }
+}
+
+/// What a project's container wrote, as a person is shown it: masked as a
+/// build's log is ([`EnvironmentService::build_log_shown`]) where the
+/// project is protected, as it is otherwise. A deploy's failure reason
+/// quotes a crashing container's last lines through it.
+pub(crate) async fn logs_masked(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    project: Uuid,
+    text: &str,
+) -> String {
+    let sources = protected_sources(hub, ctx, project).await;
+    if !is_protected(&sources) {
+        return text.to_owned();
+    }
+    let index = protected_lines(sources).await;
+    masked_with(index.as_deref(), text).text
 }
 
 /// The protected code of `sources`, read once per checkout commit; `None`
@@ -459,4 +484,34 @@ pub(crate) async fn refuse_runner_images(
         "{RUNNER_IMAGES_UNCHECKED}: build protection deploys only images Studio built and \
          checked; images a CI runner pushed are not taken"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_containers_lines_are_masked_as_a_build_log_is() {
+        let mut index = ProtectedLines::default();
+        index.add("    let licence_key = vendor::derive(seed, &salt);\n");
+        let log = "starting\n    let licence_key = vendor::derive(seed, &salt);\nError: boom";
+        let masked = masked_with(Some(&index), log);
+        assert_eq!(masked.withheld, 1);
+        assert!(!masked.text.contains("vendor::derive"), "{}", masked.text);
+        assert!(masked.text.contains("Error: boom"), "{}", masked.text);
+        // Nothing to mask against: nothing of it is shown.
+        let whole = masked_with(None, log);
+        assert!(!whole.text.contains("starting"), "{}", whole.text);
+        assert_eq!(whole.withheld, 3);
+    }
+
+    #[test]
+    fn a_source_holding_a_vendors_code_protects_the_project() {
+        let vendor = Some(Protected {
+            dir: PathBuf::from("/x"),
+            commit: "c".into(),
+            revisions: vec!["r1".into()],
+        });
+        assert!(is_protected(&[None, vendor]));
+    }
 }

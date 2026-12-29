@@ -79,6 +79,68 @@ pub fn tools() -> Vec<Tool> {
             run: Run::Get("/studio-environments/v1/project-environments"),
         },
         Tool {
+            name: "environment_set",
+            description: "Add or change a deployment environment (`kind: kubernetes`, the \
+                default, or `research`; for a Research one `research_environment_create` \
+                explains its fields). Without `environment_id` it is added; with one the WHOLE \
+                environment is sent and replaces it (read it from `project_environments` or \
+                `deploy_targets` first); a deploy already queued keeps what it was given. Name \
+                `project_id` for an environment of that project's own (a member who may write \
+                its settings; its cluster is a `kubernetes` connection the project holds or \
+                one of `open_clusters`), or `organization_id` for the organization's \
+                (administrators only; `protected`, `strictness`, `promote_from`, `projects` \
+                are its alone). `connection_id` is the cluster connection, `registry` the \
+                image prefix with `registry_connection_id` its push login. Check it with \
+                `environment_test` after. Ask your person first.",
+            input_schema: || environment_input(),
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Custom(environment_set),
+        },
+        Tool {
+            name: "environment_test",
+            description: "Check an environment, of a project's own (`project_id`) or of the \
+                organization (`organization_id`): Studio asks its cluster's API server for its \
+                version with the environment's connection, as a deploy reaches it (or asks \
+                Research, for a Research environment), and answers what answered. Nothing is \
+                changed.",
+            input_schema: || {
+                object(
+                    json!({
+                        "environment_id": environment_id("The environment."),
+                        "project_id": project_id(),
+                        "organization_id": { "type": "string", "description": "For an environment of the organization's." }
+                    }),
+                    &["environment_id"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Custom(environment_test),
+        },
+        Tool {
+            name: "open_clusters",
+            description: "The organization's `kubernetes` connections its projects may put \
+                environments of their own on (ADR-0054 §2), as connection ids: what \
+                `environment_set` with `project_id` may name as `connection_id`, besides a \
+                cluster the project holds itself. Name `project_id` to read them for a \
+                project, or `organization_id` (the organization's view, with `may_manage`: \
+                whether the caller may change its environments). An organization \
+                administrator changes the list in the Infrastructure tab.",
+            input_schema: || {
+                object(
+                    json!({
+                        "project_id": project_id(),
+                        "organization_id": { "type": "string" }
+                    }),
+                    &[],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Custom(open_clusters),
+        },
+        Tool {
             name: "deploy_bindings_set",
             description: "Bind the product's kubernetes profiles to environments: the WHOLE \
                 list replaces the current one (read it from `deploy_targets` first), each \
@@ -441,6 +503,63 @@ pub fn tools() -> Vec<Tool> {
             experimental: true,
             run: Run::Put {
                 path: "/studio-environments/v1/build-setup/configuration",
+                query: &["project_id"],
+            },
+        },
+        Tool {
+            name: "project_build",
+            description: "How the project builds (ADR-0054 §7): `gears`, from its product \
+                description, or `own`, from the repository's own Dockerfiles and Helm chart \
+                (`images`, `chart`, `web` for Studio's default chart, `components` for several \
+                repositories, `cache`). With `path` (a `.json` file from the repository's \
+                root, e.g. `deploy/studio/project-build.json`) it reads that file's build \
+                instead, from the server's checkout at the last sync: nothing is saved, \
+                404 when there is no such file; pass what it answers to \
+                `project_build_set` to keep it.",
+            input_schema: || {
+                object(
+                    json!({
+                        "project_id": project_id(),
+                        "path": { "type": "string",
+                            "description": "A project build file in the repository, e.g. `deploy/studio/project-build.json`; absent: the build kept." }
+                    }),
+                    &["project_id"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Custom(project_build),
+        },
+        Tool {
+            name: "project_build_set",
+            description: "Set how the project builds: the WHOLE build replaces the kept one \
+                (read `project_build` first, or a file of the repository with its `path`, and \
+                send it back). `kind` `gears` generates the product on gears; `own` builds the \
+                Dockerfiles in `images` ({app, name, dockerfile, context?, ...}) and publishes \
+                the chart folder `chart`, or runs one image with Studio's default chart as \
+                `web` says; `components`, one per repository, replace `images`, `chart` and \
+                `web`. Paths are from the repository's root. Answers the build as saved. Ask \
+                your person first.",
+            input_schema: || {
+                object(
+                    json!({
+                        "project_id": project_id(),
+                        "kind": { "type": "string", "enum": ["gears", "own"] },
+                        "images": { "type": "array", "items": { "type": "object" },
+                            "description": "For `own`: one image per Dockerfile, as `project_build` answers them." },
+                        "chart": { "type": ["string", "null"], "description": "For `own`: the chart's folder; absent: Studio's default chart." },
+                        "web": { "type": ["object", "null"], "description": "For `own` without `chart`: how the default chart runs the image." },
+                        "components": { "type": "array", "items": { "type": "object" },
+                            "description": "For `own`: one per repository, in order; when given the whole build." },
+                        "cache": { "type": ["object", "null"], "description": "For `own`: keep BuildKit's state between builds ({size?, storage_class?})." }
+                    }),
+                    &["project_id", "kind"],
+                )
+            },
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-environments/v1/project-build",
                 query: &["project_id"],
             },
         },
@@ -813,7 +932,7 @@ fn research_environment_input(update: bool) -> Value {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ResearchEnvironmentCall {
+enum EnvironmentCall {
     Create,
     Update,
     Test,
@@ -823,8 +942,20 @@ enum ResearchEnvironmentCall {
 /// environments for `project_id`, to the organization's for
 /// `organization_id`, with `kind: research` in the body.
 fn research_environment_request(
-    call: ResearchEnvironmentCall,
+    call: EnvironmentCall,
+    args: Map<String, Value>,
+) -> Result<Request, ToolError> {
+    environment_request(call, args, true)
+}
+
+/// The one request an environment tool sends: to the project's own
+/// environments for `project_id`, to the organization's for
+/// `organization_id`; `research` puts `kind: research` in the body and
+/// needs its Research project.
+fn environment_request(
+    call: EnvironmentCall,
     mut args: Map<String, Value>,
+    research: bool,
 ) -> Result<Request, ToolError> {
     let project = optional_text(&args, "project_id");
     let organization = optional_text(&args, "organization_id");
@@ -832,7 +963,7 @@ fn research_environment_request(
     args.remove("organization_id");
     let (base, query) = match (project, organization) {
         (Some(p), None) => {
-            for key in ["protected", "projects"] {
+            for key in ORGANIZATION_ONLY {
                 if args.contains_key(key) {
                     return Err(ToolError::new(format!(
                         "`{key}` is for an environment of the organization's, not of a project"
@@ -852,20 +983,27 @@ fn research_environment_request(
     let collection = format!("{ENVIRONMENTS}/{base}");
     let one = format!("{collection}/{{environment_id}}");
     let body = |mut rest: Map<String, Value>| -> Result<Value, ToolError> {
-        for key in ["name", "connection_id", "research_project"] {
+        let needed: &[&str] = if research {
+            &["name", "connection_id", "research_project"]
+        } else {
+            &["name", "connection_id"]
+        };
+        for key in needed {
             required_text(&rest, key)?;
         }
-        rest.insert("kind".to_owned(), json!("research"));
+        if research {
+            rest.insert("kind".to_owned(), json!("research"));
+        }
         Ok(Value::Object(rest))
     };
     Ok(match call {
-        ResearchEnvironmentCall::Create => Request {
+        EnvironmentCall::Create => Request {
             method: Method::Post,
             path: collection,
             query,
             body: body(args)?,
         },
-        ResearchEnvironmentCall::Update => {
+        EnvironmentCall::Update => {
             let (path, rest) = fill_path(&one, args)?;
             Request {
                 method: Method::Put,
@@ -874,7 +1012,7 @@ fn research_environment_request(
                 body: body(rest)?,
             }
         }
-        ResearchEnvironmentCall::Test => {
+        EnvironmentCall::Test => {
             let (path, _) = fill_path(&format!("{one}/test"), args)?;
             Request {
                 method: Method::Post,
@@ -888,10 +1026,13 @@ fn research_environment_request(
 
 async fn send_research_environment(
     api: Api,
-    call: ResearchEnvironmentCall,
+    call: EnvironmentCall,
     args: Map<String, Value>,
 ) -> Result<Value, ToolError> {
-    let r = research_environment_request(call, args)?;
+    send_environment(api, research_environment_request(call, args)?).await
+}
+
+async fn send_environment(api: Api, r: Request) -> Result<Value, ToolError> {
     match r.method {
         Method::Put => api.put(&r.path, &r.query, &r.body).await,
         Method::Post if r.body.is_null() => api.post(&r.path, &r.query, &json!({})).await,
@@ -902,7 +1043,7 @@ async fn send_research_environment(
 fn research_environment_create(api: Api, args: Map<String, Value>) -> ToolFuture {
     Box::pin(send_research_environment(
         api,
-        ResearchEnvironmentCall::Create,
+        EnvironmentCall::Create,
         args,
     ))
 }
@@ -910,17 +1051,148 @@ fn research_environment_create(api: Api, args: Map<String, Value>) -> ToolFuture
 fn research_environment_update(api: Api, args: Map<String, Value>) -> ToolFuture {
     Box::pin(send_research_environment(
         api,
-        ResearchEnvironmentCall::Update,
+        EnvironmentCall::Update,
         args,
     ))
 }
 
 fn research_environment_test(api: Api, args: Map<String, Value>) -> ToolFuture {
-    Box::pin(send_research_environment(
-        api,
-        ResearchEnvironmentCall::Test,
-        args,
-    ))
+    Box::pin(send_research_environment(api, EnvironmentCall::Test, args))
+}
+
+/// The fields only an environment of the organization's takes.
+const ORGANIZATION_ONLY: [&str; 4] = ["protected", "projects", "strictness", "promote_from"];
+
+/// What `environment_set` takes: the body of `POST /environments` and
+/// `/project-environments`, the environment to change, and where it is kept.
+fn environment_input() -> Value {
+    let id = |what: &str| json!({ "type": "string", "description": what });
+    let optional_id = |what: &str| json!({ "type": ["string", "null"], "description": what });
+    object(
+        json!({
+            "environment_id": id("The environment to change; absent: a new one is added."),
+            "project_id": { "type": "string",
+                "description": "For an environment of this project's own: the id in the portal's address of the project." },
+            "organization_id": id("For an environment of the organization's (administrators only)."),
+            "name": { "type": "string" },
+            "description": { "type": "string" },
+            "kind": { "type": "string", "enum": ["kubernetes", "research"] },
+            "connection_id": id("The `kubernetes` connection of the cluster (a `research` one for Research)."),
+            "research_project": id("For `research`: the Research project, from `research_projects`."),
+            "research_hardware": id("For `research`: a hardware configuration, from `research_hardware`."),
+            "registry": id("The image prefix images are pushed under, e.g. `registry.example.com/team`."),
+            "registry_connection_id": optional_id("A `registry` connection on the prefix's host: the push login."),
+            "registry_pull_connection_id": optional_id("A read-only `registry` connection the cluster pulls with; absent: the push login."),
+            "namespace_pattern": id("Default `{project}-{environment}`."),
+            "namespaces": { "type": ["array", "null"], "items": { "type": "string" },
+                "description": "The namespaces the cluster gives Studio when it may not make its own." },
+            "build_namespace": id("The pattern of the namespace builds run in; default `{project}-build`."),
+            "database": { "type": "string", "enum": ["none", "shared", "namespace", "off"] },
+            "database_image": id("The image of a `namespace` database."),
+            "builder_image": id("The image a build's prepare and publish run in, by digest; absent: the platform's."),
+            "builder_registry_connection_id": optional_id("The `registry` connection the builder image is pulled with."),
+            "allow_broad_registry_token": { "type": "boolean" },
+            "previews": { "type": ["object", "null"],
+                "description": "Let projects preview builds here: {domain, ingress_class?, ttl_hours?, max_per_project?}." },
+            "infra": { "type": ["object", "null"], "description": "Where a product's infra services run." },
+            "protected": { "type": "boolean", "description": "Organization environments only: a deploy waits for an administrator's approval." },
+            "strictness": { "type": "string", "enum": ["dev", "prod"], "description": "Organization environments only." },
+            "promote_from": optional_id("Organization environments only: an environment a release must have succeeded in first."),
+            "projects": { "type": ["array", "null"], "items": { "type": "string" },
+                "description": "Organization environments only: the projects that may deploy here; absent: every project." }
+        }),
+        &["name", "connection_id"],
+    )
+}
+
+fn environment_set(api: Api, args: Map<String, Value>) -> ToolFuture {
+    Box::pin(async move {
+        let call = if args.contains_key("environment_id") {
+            EnvironmentCall::Update
+        } else {
+            EnvironmentCall::Create
+        };
+        let research = args.get("kind").and_then(Value::as_str) == Some("research");
+        send_environment(api, environment_request(call, args, research)?).await
+    })
+}
+
+fn environment_test(api: Api, args: Map<String, Value>) -> ToolFuture {
+    Box::pin(async move {
+        send_environment(
+            api,
+            environment_request(EnvironmentCall::Test, args, false)?,
+        )
+        .await
+    })
+}
+
+/// Where `open_clusters` reads the list: a project's environments, or the
+/// organization's.
+fn open_clusters_source(
+    args: &Map<String, Value>,
+) -> Result<(String, Vec<(String, String)>), ToolError> {
+    match (
+        optional_text(args, "project_id"),
+        optional_text(args, "organization_id"),
+    ) {
+        (Some(_), Some(_)) => Err(ToolError::new(
+            "name at most one of `project_id` and `organization_id`",
+        )),
+        (Some(p), None) => Ok((
+            format!("{ENVIRONMENTS}/project-environments"),
+            vec![("project_id".to_owned(), p)],
+        )),
+        (None, o) => Ok((
+            format!("{ENVIRONMENTS}/environments"),
+            o.map(|o| ("organization_id".to_owned(), o))
+                .into_iter()
+                .collect(),
+        )),
+    }
+}
+
+/// The open clusters of an environment list, and whether the caller may
+/// manage them where the list says.
+fn open_clusters_of(list: &Value) -> Value {
+    let mut out = json!({
+        "connection_ids": list["open_clusters"]["connection_ids"].as_array().cloned().unwrap_or_default()
+    });
+    if let Some(may) = list.get("may_manage") {
+        out["may_manage"] = may.clone();
+    }
+    out
+}
+
+fn open_clusters(api: Api, args: Map<String, Value>) -> ToolFuture {
+    Box::pin(async move {
+        let (path, query) = open_clusters_source(&args)?;
+        Ok(open_clusters_of(&api.get(&path, &query).await?))
+    })
+}
+
+/// Where `project_build` reads: the build kept, or a file of the
+/// repository's when `path` names one.
+fn project_build_source(
+    args: &Map<String, Value>,
+) -> Result<(String, Vec<(String, String)>), ToolError> {
+    let project = required_text(args, "project_id")?;
+    let mut query = vec![("project_id".to_owned(), project)];
+    let path = match optional_text(args, "path") {
+        Some(file) => {
+            query.push(("path".to_owned(), file));
+            format!("{ENVIRONMENTS}/project-build/file")
+        }
+        None => format!("{ENVIRONMENTS}/project-build"),
+    };
+    Ok((path, query))
+}
+
+fn project_build(api: Api, args: Map<String, Value>) -> ToolFuture {
+    Box::pin(async move {
+        let (path, query) = project_build_source(&args)?;
+        api.get(&path, &query).await
+    })
 }
 
 fn config_secrets(api: Api, args: Map<String, Value>) -> ToolFuture {
@@ -1326,7 +1598,7 @@ mod tests {
 
     #[test]
     fn a_research_environment_is_made_changed_and_tested_where_it_is_kept() {
-        use ResearchEnvironmentCall::{Create, Test, Update};
+        use EnvironmentCall::{Create, Test, Update};
         let args = |v: Value| v.as_object().cloned().unwrap();
         let fields = json!({"name": "Research dev", "connection_id": "c-1",
                             "research_project": "rp-1", "research_hardware": "hw-1"});
@@ -1373,7 +1645,7 @@ mod tests {
 
     #[test]
     fn a_research_environment_names_one_place_and_what_it_runs_on() {
-        use ResearchEnvironmentCall::{Create, Test};
+        use EnvironmentCall::{Create, Test};
         let args = |v: Value| v.as_object().cloned().unwrap();
         let neither = research_environment_request(
             Create,
@@ -1404,6 +1676,122 @@ mod tests {
         )
         .unwrap_err();
         assert!(approval.0.contains("organization's"), "{}", approval.0);
+    }
+
+    #[test]
+    fn the_project_build_is_read_kept_or_from_a_file_and_set_whole() {
+        let args = |v: Value| v.as_object().cloned().unwrap();
+        let (path, query) = project_build_source(&args(json!({"project_id": "p"}))).unwrap();
+        assert_eq!(path, "/studio-environments/v1/project-build");
+        assert_eq!(query, q(&[("project_id", "p")]));
+        let (path, query) = project_build_source(&args(
+            json!({"project_id": "p", "path": "deploy/studio/project-build.json"}),
+        ))
+        .unwrap();
+        assert_eq!(path, "/studio-environments/v1/project-build/file");
+        assert_eq!(
+            query,
+            q(&[
+                ("project_id", "p"),
+                ("path", "deploy/studio/project-build.json")
+            ])
+        );
+        assert!(project_build_source(&args(json!({}))).is_err());
+
+        let r = request_of(
+            &tools(),
+            "project_build_set",
+            json!({"project_id": "p", "kind": "own", "chart": "deploy/chart",
+                   "images": [{"app": "web", "name": "web", "dockerfile": "Dockerfile"}]}),
+        );
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Put, "/studio-environments/v1/project-build")
+        );
+        assert_eq!(r.query, q(&[("project_id", "p")]));
+        assert_eq!(r.body["kind"], "own");
+        assert_eq!(r.body["chart"], "deploy/chart");
+        assert!(r.body.get("project_id").is_none());
+    }
+
+    #[test]
+    fn an_environment_is_added_changed_and_tested_where_it_is_kept() {
+        use EnvironmentCall::{Create, Test, Update};
+        let args = |v: Value| v.as_object().cloned().unwrap();
+        let fields = json!({"name": "dev", "connection_id": "c-1",
+                            "registry": "registry.example.com/team"});
+        let mut own = fields.clone();
+        own["project_id"] = json!("p");
+        let r = environment_request(Create, args(own), false).unwrap();
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Post, "/studio-environments/v1/project-environments")
+        );
+        assert_eq!(r.query, q(&[("project_id", "p")]));
+        // A cluster environment's body is sent as given: no `kind` added.
+        assert_eq!(r.body, fields);
+
+        let mut org = fields.clone();
+        org["organization_id"] = json!("o");
+        org["environment_id"] = json!("e-1");
+        org["protected"] = json!(true);
+        org["strictness"] = json!("prod");
+        let r = environment_request(Update, args(org), false).unwrap();
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Put, "/studio-environments/v1/environments/e-1")
+        );
+        assert_eq!(r.query, q(&[("organization_id", "o")]));
+        assert_eq!(r.body["strictness"], "prod");
+        assert!(r.body.get("environment_id").is_none());
+
+        let r = environment_request(
+            Test,
+            args(json!({"organization_id": "o", "environment_id": "e"})),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Post, "/studio-environments/v1/environments/e/test")
+        );
+
+        // A project's own takes none of the organization's fields, and every
+        // environment names its cluster.
+        let mut promoted = fields.clone();
+        promoted["project_id"] = json!("p");
+        promoted["promote_from"] = json!("e-0");
+        let err = environment_request(Create, args(promoted), false).unwrap_err();
+        assert!(err.0.contains("promote_from"), "{}", err.0);
+        let err = environment_request(Create, args(json!({"project_id": "p", "name": "x"})), false)
+            .unwrap_err();
+        assert!(err.0.contains("connection_id"), "{}", err.0);
+    }
+
+    #[test]
+    fn open_clusters_are_read_for_a_project_or_the_organization() {
+        let args = |v: Value| v.as_object().cloned().unwrap();
+        let (path, query) = open_clusters_source(&args(json!({"project_id": "p"}))).unwrap();
+        assert_eq!(path, "/studio-environments/v1/project-environments");
+        assert_eq!(query, q(&[("project_id", "p")]));
+        let (path, query) = open_clusters_source(&args(json!({"organization_id": "o"}))).unwrap();
+        assert_eq!(path, "/studio-environments/v1/environments");
+        assert_eq!(query, q(&[("organization_id", "o")]));
+        let (_, query) = open_clusters_source(&args(json!({}))).unwrap();
+        assert!(query.is_empty());
+        assert!(
+            open_clusters_source(&args(json!({"project_id": "p", "organization_id": "o"})))
+                .is_err()
+        );
+
+        let org = json!({"items": [], "total": 0, "may_manage": true,
+                         "open_clusters": {"connection_ids": ["k-1", "k-2"]}});
+        assert_eq!(
+            open_clusters_of(&org),
+            json!({"connection_ids": ["k-1", "k-2"], "may_manage": true})
+        );
+        let project = json!({"items": [], "total": 0, "open_clusters": {"connection_ids": []}});
+        assert_eq!(open_clusters_of(&project), json!({"connection_ids": []}));
     }
 
     #[test]
@@ -1545,6 +1933,11 @@ mod tests {
     fn every_pipeline_step_has_its_tools() {
         let all = tools();
         for step in [
+            "project_build",
+            "project_build_set",
+            "environment_set",
+            "environment_test",
+            "open_clusters",
             "infra_services_set",
             "infra_plan",
             "infra_service_public_url_set",
