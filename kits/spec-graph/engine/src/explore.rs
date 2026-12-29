@@ -1,6 +1,6 @@
 //! The stored graph as the Graph and Ontology screens and an assistant read it.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use futures_util::{StreamExt, stream};
 use serde::Serialize;
@@ -377,19 +377,57 @@ pub async fn facts<S: Storage>(storage: &S, key: &str) -> Answer<Facts> {
     sections.sort_by_cached_key(|r| (place(r, "line"), r.key.clone()));
     let truncated = found.truncated || facts.len() > FACTS;
     facts.truncate(FACTS);
-    let mut stated_in: BTreeMap<String, String> = BTreeMap::new();
-    if !facts.is_empty() {
-        let walk = Walk {
-            seeds: facts.iter().map(|r| r.key.clone()).collect(),
-            depth: 1,
-            direction: Direction::Out,
-            edge_types: vec![edge("stated_in")],
-            max_nodes: 1000,
-            ..Walk::default()
-        };
-        let links = storage.walk(walk).await?.edges;
-        stated_in.extend(links.into_iter().map(|l| (l.src, l.dst)));
+    Ok(Facts {
+        key: key.to_owned(),
+        name,
+        facts: stated(storage, facts.into_iter().map(|r| r.key).collect()).await?,
+        named_in: sections.into_iter().map(Dot::from).collect(),
+        truncated,
+    })
+}
+
+/// The facts that answer a question.
+#[derive(Debug, Clone, Serialize)]
+pub struct Matching {
+    pub query: String,
+    /// The nearest first.
+    pub facts: Vec<Stated>,
+}
+
+/// The facts nearest to a question in words; at most 50.
+///
+/// # Errors
+/// The storage's.
+pub async fn matching_facts<S: Storage>(storage: &S, query: &str, limit: u32) -> Answer<Matching> {
+    let fact = [ontology().node("fact").to_owned()];
+    let found = storage.search(query, &fact, limit.clamp(1, 50)).await?;
+    Ok(Matching {
+        query: query.to_owned(),
+        facts: stated(storage, found.into_iter().map(|r| r.key).collect()).await?,
+    })
+}
+
+/// The facts of these keys, in their order, each with its section.
+async fn stated<S: Storage>(storage: &S, keys: Vec<String>) -> Answer<Vec<Stated>> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
     }
+    let walk = Walk {
+        seeds: keys.clone(),
+        depth: 1,
+        direction: Direction::Out,
+        edge_types: vec![ontology().edge("stated_in").to_owned()],
+        max_nodes: 1000,
+        ..Walk::default()
+    };
+    let found = storage.walk(walk).await?;
+    let mut stated_in: HashMap<String, String> =
+        found.edges.into_iter().map(|l| (l.src, l.dst)).collect();
+    let mut rows: HashMap<String, Row> = found
+        .nodes
+        .into_iter()
+        .map(|r| (r.key.clone(), r))
+        .collect();
     let shown = |r: Row| {
         let says = |field: &str| text(&r.payload, field).to_owned();
         Stated {
@@ -406,13 +444,8 @@ pub async fn facts<S: Storage>(storage: &S, key: &str) -> Answer<Facts> {
             key: r.key,
         }
     };
-    Ok(Facts {
-        key: key.to_owned(),
-        name,
-        facts: facts.into_iter().map(shown).collect(),
-        named_in: sections.into_iter().map(Dot::from).collect(),
-        truncated,
-    })
+    let rows = keys.iter().filter_map(|key| rows.remove(key));
+    Ok(rows.map(shown).collect())
 }
 
 /// The concepts that more than one document states something of.

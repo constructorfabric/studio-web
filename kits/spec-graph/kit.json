@@ -79,6 +79,10 @@
       "description": "One node of the graph"
     },
     {
+      "name": "spec_graph_facts",
+      "description": "What the documents state, with quotes: limits, defaults, rules"
+    },
+    {
       "name": "spec_graph_neighbors",
       "description": "The edges at a node"
     },
@@ -148,6 +152,7 @@
         "spec_graph_calibration",
         "spec_graph_search",
         "spec_graph_node",
+        "spec_graph_facts",
         "spec_graph_neighbors",
         "spec_graph_metrics",
         "spec_graph_subgraph",

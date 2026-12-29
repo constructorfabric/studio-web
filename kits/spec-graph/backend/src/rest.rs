@@ -341,6 +341,14 @@ pub struct KeyQuery {
 }
 
 #[derive(serde::Deserialize)]
+pub struct FactsQuery {
+    pub project_id: String,
+    pub key: Option<String>,
+    pub query: Option<String>,
+    pub limit: Option<u32>,
+}
+
+#[derive(serde::Deserialize)]
 pub struct NodeQuery {
     pub project_id: String,
     pub key: String,
@@ -1343,11 +1351,18 @@ async fn get_graph_neighbors(
 async fn get_graph_facts(
     Extension(ctx): Extension<SecurityContext>,
     Extension(st): Extension<Arc<State>>,
-    Query(q): Query<KeyQuery>,
+    Query(q): Query<FactsQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
     let graph = graph_of(&st, ctx, project_id)?;
-    answer(explore::facts(&graph, &q.key).await)
+    let given = |said: Option<String>| said.filter(|s| !s.trim().is_empty());
+    match (given(q.key), given(q.query)) {
+        (Some(key), None) => answer(explore::facts(&graph, &key).await),
+        (None, Some(query)) => {
+            answer(explore::matching_facts(&graph, &query, q.limit.unwrap_or(10)).await)
+        }
+        _ => Err(invalid("query", "give either `key` or `query`")),
+    }
 }
 
 async fn get_shared_concepts(
@@ -1869,18 +1884,21 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
 
     let router = OperationBuilder::get("/studio-spec-graph/v1/graph/facts")
     .operation_id("studio_spec_graph.get_graph_facts")
-    .summary("The facts about a concept of a project's spec graph")
+    .summary("The facts a project's documents state: about a concept, or answering a question")
     .description(
         "What the documents state about a concept (`concept:<place>:<name>`), or what a section \
          states: each fact's aspect, value, status and verbatim quote with its file, lines and \
-         section, and the sections whose headings name the concept. At most 200 facts. A graph \
-         indexed without a model has none.",
+         section, and the sections whose headings name the concept. At most 200 facts. With \
+         `query` instead of `key`, the facts nearest to a question in words. A graph indexed \
+         without a model has none.",
     )
     .tag("StudioSpecGraph")
     .authenticated()
     .require_license_features::<License>([])
     .query_param("project_id", true, "The project")
-    .query_param("key", true, "The concept's or the section's key")
+    .query_param("key", false, "The concept's or the section's key")
+    .query_param("query", false, "What is asked, instead of a key")
+    .query_param("limit", false, "At most this many facts for a `query` (10, at most 50)")
     .handler(get_graph_facts)
     .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The facts")
     .error_400(openapi)

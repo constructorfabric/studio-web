@@ -152,6 +152,20 @@ fn node() -> Value {
     )
 }
 
+fn facts() -> Value {
+    object(
+        json!({
+            "project_id": { "type": "string", "description": PROJECT },
+            "query": { "type": "string",
+                       "description": "What is asked, by the thing and its property, in the documents' language: \"tag name maximum length\"." },
+            "key": { "type": "string",
+                     "description": "Instead of query: a concept's key (a fact's `concept`) for all that is stated of it, or a section's." },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "For a query (default 10)." }
+        }),
+        &["project_id"],
+    )
+}
+
 fn neighbors() -> Value {
     object(
         json!({
@@ -335,6 +349,20 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Read,
             experimental: false,
             run: Run::Get("/studio-spec-graph/v1/graph/node"),
+        },
+        Tool {
+            name: "spec_graph_facts",
+            description: "What a project's documents state: limits, defaults, formats, owners, \
+                rules, decisions. Use it first for a question of value (\"what is the limit of \
+                X\"). Each fact has its value, a verbatim quote and the file and lines to cite. \
+                Answer from the quotes and name the file and line. Where two documents give \
+                different values, say so and cite both. A `status` other than active (proposed, \
+                deferred, superseded, evidence) is not in force: say that. No fact found does \
+                not mean the documents are silent: try spec_graph_search.",
+            input_schema: facts,
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-spec-graph/v1/graph/facts"),
         },
         Tool {
             name: "spec_graph_neighbors",

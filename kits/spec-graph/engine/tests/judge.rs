@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use common::memory::{Memory, now};
 use common::{Files, files};
 use serde_json::{Value, json};
-use spec_graph_engine::explore::{facts, shared_concepts};
+use spec_graph_engine::explore::{facts, matching_facts, shared_concepts};
 use spec_graph_engine::index::index;
 use spec_graph_engine::judge::contradictions::contradictions;
 use spec_graph_engine::judge::layer::{index_facts, keep_realization};
@@ -401,6 +401,15 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
     );
     let named: Vec<_> = read.named_in.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(named, ["sec:docs/DESIGN.md#pages"]);
+    // a question finds the facts themselves, with where they are stated
+    let found = now(matching_facts(&storage, "max size", 10)).unwrap().facts;
+    let mut values: Vec<_> = found
+        .iter()
+        .map(|f| (f.value.as_str(), f.path.as_str()))
+        .collect();
+    values.sort_unstable();
+    assert_eq!(values, [("200", "docs/PRD.md"), ("500", "docs/DESIGN.md")]);
+    assert!(found.iter().all(|f| f.section.is_some()));
     let shared = now(shared_concepts(&storage)).unwrap().concepts;
     assert_eq!(shared.len(), 1);
     assert_eq!((shared[0].facts, shared[0].documents.len()), (2, 2));
