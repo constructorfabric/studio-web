@@ -140,6 +140,30 @@ function scratchFolder(workspace) {
   return mkdtempSync(join(tmpdir(), "glasshouse-agent-"));
 }
 
+/**
+ * corepack's cache for the agent's commands (COREPACK_HOME in the scratch folder): under the lock they cannot write
+ * the session's own (`from`, the image's /opt/corepack), so a project pinning another package-manager version could
+ * not fetch it. Nor should they: what they wrote there would run later outside the lock, in the developer's terminal
+ * and git hooks. The first time, the session's cache is copied in, so the versions the image carries work offline.
+ * Copied to a temporary name and renamed, so a guard beside this one never sees half a copy. Best effort: without it,
+ * corepack fetches into the empty folder.
+ */
+function seedCorepack(from, to) {
+  if (!from || existsSync(to)) return;
+  try {
+    if (!lstatSync(from).isDirectory()) return;
+    const part = `${to}.${randomBytes(4).toString("hex")}`;
+    try {
+      cpSync(from, part, { recursive: true });
+      renameSync(part, to);
+    } finally {
+      rmSync(part, { recursive: true, force: true });
+    }
+  } catch {
+    // Not there, unreadable, or another guard was first: corepack's own cache is empty or already seeded.
+  }
+}
+
 const glob = (pattern) => new RegExp("^" + pattern.replace(/\*+/g, "*").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
 // A repository's git folder, at any depth (a session's sources sit in folders under the workspace), and the root
 // repository Studio's entrypoint retires to .cf-studio/retired-root.git: closed to the agent's tools.
@@ -436,7 +460,9 @@ export default {
     const scratchEnv = scratch ? {
       TMPDIR: join(scratch, "tmp"), TMP: join(scratch, "tmp"), TEMP: join(scratch, "tmp"),
       XDG_CACHE_HOME: join(scratch, "cache"), npm_config_cache: join(scratch, "npm"),
+      COREPACK_HOME: join(scratch, "corepack"),
     } : {};
+    if (scratch) seedCorepack(process.env.COREPACK_HOME, scratchEnv.COREPACK_HOME);
     for (const folder of new Set(Object.values(scratchEnv))) mkdirSync(folder, { recursive: true });
     const lock = Buffer.from(JSON.stringify({
       workspace, protectedPaths: lists.protectedPaths, scratch, mode: locked ? "lock" : "outer",

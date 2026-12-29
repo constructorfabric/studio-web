@@ -673,9 +673,12 @@ ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
 # without root. The seed is not Learn's 10.30.2 on purpose: that release
 # bundles tar 7.5.9 and cross-spawn 7.0.6 in dist/node_modules, both CRITICAL
 # in the image scan; 10.34.10 bundles tar 7.5.24 and cross-spawn 7.1.2. Learn
-# still gets its own pin, fetched into the cache on its first `pnpm`.
+# still gets its own pin, fetched into the cache on its first `pnpm`. The
+# agent's commands cannot write /opt (the guard's Landlock lock): the guard
+# gives them COREPACK_HOME in their scratch folder, seeded from this cache,
+# so the seeded pnpm works offline and another pin is fetched there.
 # A mirror token, if one is ever needed, is GLASSHOUSE_NPM_TOKEN in the
-# session's environment, referenced from ~/.npmrc at session start
+# session's environment, written into ~/.npmrc (0600) at session start
 # (session-entrypoint); nothing of it is in the image.
 FROM rust AS glasshouse
 USER root

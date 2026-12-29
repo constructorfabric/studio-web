@@ -47,3 +47,11 @@ it('removes secrets and filters tool results and earlier tool calls of a chat re
     expect(filtered.secrets).toBe(1);
     expect(filtered.spans).toHaveLength(2);
 });
+
+it("removes the session's own secrets by value before the model sees them", () => {
+    const built = new VendorCodeIndex(['npm_MirrorReadOnly0123456789']);
+    const body = JSON.stringify({ model: 'm', messages: [{ role: 'tool', content: '//npm.example.com/:_authToken=npm_MirrorReadOnly0123456789' }] });
+    const filtered = filterChatRequest(body, built);
+    expect(JSON.parse(filtered.body).messages[0].content).toBe('//npm.example.com/:_authToken=[secret removed]');
+    expect(filtered.secrets).toBe(1);
+});

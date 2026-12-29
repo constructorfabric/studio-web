@@ -65,6 +65,7 @@ services:
         "tools": ["read", "glob", "grep", "edit", "write", "patch", "shell", "todowrite", "mcp:@read"],
         "shellAllow": ["git status*", "git diff*", "git log*", "git blame*", "git show*",
         "cd *", "npm test*", "npm run *", "npm --prefix * run *", "pnpm run *", "pnpm test*", "yarn run *", "yarn test*",
+        "pnpm install --frozen-lockfile*", "pnpm install --offline*",
         "npx tsc*", "npx jest*", "npx eslint*", "npx prettier*",
         "cargo check*", "cargo test*", "cargo fmt*", "cargo clippy*", "make test*", "make lint*", "make fmt*"],
         "protectedPaths": ["opencode.json", "opencode.jsonc", "*/opencode.json", "*/opencode.jsonc",

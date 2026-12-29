@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Entrypoint of cf-studio-theia-rust (kits/ide/theia/Dockerfile, targets `rust` and
 # `glasshouse`): seed CARGO_HOME, point pnpm at /workspace, hand an optional
-# npm token to ~/.npmrc, then the session's own entrypoint.
+# npm token to ~/.npmrc, point corepack at the mirror, then the session's own
+# entrypoint.
 #
 # The image carries gears-rust's dependencies, fetched at build time, in
 # /opt/cargo-seed (kits/ide/theia/Dockerfile, target `rust`). A workspace whose
@@ -42,11 +43,14 @@ managed_block() {
 # GLASSHOUSE_PNPM_*): beside the checkouts, so pnpm hard-links into
 # node_modules, and on the workspace volume/claim, so a relaunch is warm.
 # pnpm's own global rc, not ~/.npmrc: npm would warn about keys it does not
-# know.
+# know. No update check: it asks registry.npmjs.org (closed to a Glasshouse
+# session) and writes its state under ~/.local/state, which the agent's
+# commands cannot write (the guard's Landlock lock).
 if [ -n "${GLASSHOUSE_PNPM_STORE_DIR:-}" ]; then
     rc="${XDG_CONFIG_HOME:-$HOME/.config}/pnpm/rc"
     {
         echo "store-dir=$GLASSHOUSE_PNPM_STORE_DIR"
+        echo "update-notifier=false"
         [ -n "${GLASSHOUSE_PNPM_CACHE_DIR:-}" ] && echo "cache-dir=$GLASSHOUSE_PNPM_CACHE_DIR"
     } | managed_block "$rc" \
         || echo "[glasshouse] WARNING: could not write $rc — pnpm keeps its default store" >&2
@@ -56,22 +60,42 @@ fi
 # the installation passes one (the company's npm mirror answers the company
 # network anonymously). GLASSHOUSE_NPM_REGISTRY names that registry, the one
 # the repository's .npmrc points at; the default is a placeholder.
-# ~/.npmrc names the variable rather than holding its value:
-# npm and pnpm expand ${GLASSHOUSE_NPM_TOKEN} from the environment every
-# process in the session inherits, and nothing secret lands on disk. A
-# session without the variable gets the block removed.
+# ~/.npmrc holds the token's value, not a reference to the variable: the
+# Glasshouse guard takes every variable named like a secret (*TOKEN*) out of
+# the agent's commands, so `${GLASSHOUSE_NPM_TOKEN}` would expand empty in the
+# agent's `pnpm install`. The file is the session user's alone (0600), outside
+# the workspace, so the agent's file tools and a reviewed download cannot name
+# it; what a command prints of it is taken out before it reaches the model or
+# an outside client (the IDE's filters drop the token's value). The token is
+# meant to be a short-lived, read-only one for the mirror. A session without
+# the variable gets the block removed.
 npm_registry=${GLASSHOUSE_NPM_REGISTRY:-https://npm-mirror.example.com/repository/npm/}
 npm_registry=${npm_registry#http:}
 npm_registry=${npm_registry#https:}
 case "$npm_registry" in */) ;; *) npm_registry="$npm_registry/" ;; esac
 if [ -n "${GLASSHOUSE_NPM_TOKEN:-}" ]; then
-    # shellcheck disable=SC2016 # the literal ${…} is for npm to expand
-    printf '%s:_authToken=${GLASSHOUSE_NPM_TOKEN}\n' "$npm_registry" \
-        | managed_block "$HOME/.npmrc" \
-        && echo "[glasshouse] ~/.npmrc: token for $npm_registry from GLASSHOUSE_NPM_TOKEN" \
-        || echo "[glasshouse] WARNING: could not write ~/.npmrc" >&2
+    case "$GLASSHOUSE_NPM_TOKEN" in
+        *[[:space:]]*) echo "[glasshouse] WARNING: GLASSHOUSE_NPM_TOKEN holds white space — not written to ~/.npmrc" >&2 ;;
+        *) printf '%s:_authToken=%s\n' "$npm_registry" "$GLASSHOUSE_NPM_TOKEN" \
+            | managed_block "$HOME/.npmrc" \
+            && echo "[glasshouse] ~/.npmrc: token for $npm_registry from GLASSHOUSE_NPM_TOKEN" \
+            || echo "[glasshouse] WARNING: could not write ~/.npmrc" >&2 ;;
+    esac
 elif [ -f "$HOME/.npmrc" ]; then
     managed_block "$HOME/.npmrc" < /dev/null || true
+fi
+
+# corepack fetches the pnpm a project pins (`packageManager`) from
+# COREPACK_NPM_REGISTRY, registry.npmjs.org unless set. Session egress is
+# closed in Glasshouse, so it goes to the mirror instead, when the
+# installation names one that also proxies npmjs: GLASSHOUSE_COREPACK_REGISTRY,
+# else GLASSHOUSE_NPM_REGISTRY. corepack does not read ~/.npmrc, and the guard
+# takes COREPACK_NPM_TOKEN out of the agent's commands: the mirror must answer
+# corepack anonymously. The agent's commands use a corepack cache of their own
+# in their scratch folder (the guard seeds it from COREPACK_HOME).
+corepack_registry=${GLASSHOUSE_COREPACK_REGISTRY:-${GLASSHOUSE_NPM_REGISTRY:-}}
+if [ -n "$corepack_registry" ] && [ -z "${COREPACK_NPM_REGISTRY:-}" ]; then
+    export COREPACK_NPM_REGISTRY="${corepack_registry%/}"
 fi
 
 exec /bin/bash /entrypoint.sh "$@"
