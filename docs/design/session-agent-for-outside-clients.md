@@ -251,9 +251,15 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   command, since they decide what the allowed commands run: changed scripts
   are put back and the rest of the file is kept (an install's new
   dependencies stay), a new `package.json` loses the scripts it brought, a
-  link put in place of one is replaced by the file, the version the command
-  left goes to the quarantine, and the agent is told; one the guard cannot
-  read before or after a command is reported as not checked. The agent's own edits to
+  link put in place of one is replaced by the file, the scripts of a
+  workspace file a link points at are checked there too (a target outside the
+  workspace is not followed), the version the command left goes to the
+  quarantine, and the agent is told. One the guard cannot read before or
+  after a command, or that sits in a folder it cannot read, is reported as
+  not checked, and its earlier scripts are held until it can be. Scripts the
+  guard could not put back are tried again before the next command, and
+  commands are refused until they are, since a command would run them; other
+  tool calls go on. The agent's own edits to
   the scripts are refused in every mode. Other files outside `protectedPaths`
   a command changes stay as it left them.
 

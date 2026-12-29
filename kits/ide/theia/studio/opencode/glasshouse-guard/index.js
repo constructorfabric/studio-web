@@ -260,6 +260,25 @@ function readHead(path) {
   }
 }
 
+/** A package.json larger than this is not read: it is reported as one the guard cannot check. */
+const MAX_PACKAGE = 4 * 1024 * 1024;
+
+/**
+ * A package.json's text, read only when it is a regular file and opened without waiting: a FIFO put in its place
+ * would otherwise block the guard. Larger than MAX_PACKAGE: an error, so it counts as unreadable.
+ */
+function readRegular(path) {
+  const fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) throw Object.assign(new Error(`${path} is not a regular file`), { code: "ENOTREG" });
+    if (info.size > MAX_PACKAGE) throw Object.assign(new Error(`${path} is too large`), { code: "EFBIG" });
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /**
  * The words bash passes for a command, quotes taken off, or undefined for an unclosed quote. Only plain words reach
  * here: SHELL_META refuses $, `, \ and the rest, so nothing inside quotes expands.
@@ -1215,16 +1234,23 @@ export default {
     /**
      * The package.json files in the workspace now, by name, each with its text and its "scripts" (what `npm test` and
      * `npm run` run). package.json is not protected, since installs and builds change it, but its scripts are, so a
-     * command cannot change what the next allowed command runs. A link is noted with where it points, not followed; a
-     * file that cannot be read is noted as unreadable, not left out.
+     * command cannot change what the next allowed command runs. A link is noted with where it points, not followed,
+     * and with the scripts of the file it points at when that file is in the workspace; a file that cannot be read is
+     * noted as unreadable, not left out; so is a folder (`unreadableFolders`).
      */
     const packageScripts = () => {
       const found = new Map();
+      found.unreadableFolders = [];
       const folders = [workspace];
       while (folders.length > 0) {
         const folder = folders.pop();
         let entries;
-        try { entries = readdirSync(folder, { withFileTypes: true }); } catch { continue; }
+        try {
+          entries = readdirSync(folder, { withFileTypes: true });
+        } catch (error) {
+          if (!absent(error)) found.unreadableFolders.push(relative(workspace, folder).split(sep).join("/"));
+          continue;
+        }
         for (const entry of entries) {
           const path = join(folder, entry.name);
           if (entry.isDirectory()) {
@@ -1236,14 +1262,15 @@ export default {
           if (entry.isSymbolicLink()) {
             let link;
             try { link = readlinkSync(path); } catch { link = ""; }
-            found.set(name, { scripts: "link", link });
+            found.set(name, { scripts: "link", link, ...linkTarget(path) });
             continue;
           }
           try {
-            const text = readFileSync(path, "utf8");
+            const text = readRegular(path);
             found.set(name, { text, scripts: scriptsOf(text) });
           } catch {
-            // Unreadable (no permission, too large): no text to compare, so any change from a readable one counts.
+            // Unreadable (no permission, too large, not a regular file): no text to compare, so any change from a
+            // readable one counts.
             found.set(name, { scripts: "unreadable" });
           }
         }
@@ -1251,10 +1278,31 @@ export default {
       return found;
     };
 
+    /**
+     * The file a package.json link points at, when it is in the workspace: its name, text and scripts, so a command
+     * that changes it, not the link, is seen. A target outside the workspace is not followed.
+     */
+    const linkTarget = (path) => {
+      let real;
+      try { real = realpathSync(path); } catch { return {}; }
+      const target = relative(realpathSync(workspace), real);
+      if (target === "" || target.startsWith("..") || isAbsolute(target)) return {};
+      const name = target.split(sep).join("/");
+      try {
+        const text = readRegular(real);
+        return { target: name, targetText: text, targetScripts: scriptsOf(text) };
+      } catch {
+        return { target: name, targetScripts: "unreadable" };
+      }
+    };
+
+    /** A package.json's data; a byte order mark, which npm accepts, is not part of the JSON. */
+    const parsePackage = (text) => JSON.parse(text.replace(/^\uFEFF/, ""));
+
     /** A package.json's scripts as a string to compare; "unreadable" when it is not JSON. */
     const scriptsOf = (text) => {
       try {
-        const scripts = JSON.parse(text)?.scripts;
+        const scripts = parsePackage(text)?.scripts;
         return scripts === undefined || (scripts && typeof scripts === "object" && Object.keys(scripts).length === 0)
           ? "none" : JSON.stringify(scripts);
       } catch {
@@ -1262,25 +1310,54 @@ export default {
       }
     };
 
-    /** JSON written with the indent and final newline of the text it replaces. */
+    /** JSON written with the byte order mark, indent and final newline of the text it replaces. */
     const formatLike = (text, data) => {
-      const indent = /^[{[]\r?\n([ \t]+)/.exec(text)?.[1] ?? 2;
-      return JSON.stringify(data, null, indent) + (text.endsWith("\n") ? "\n" : "");
+      const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
+      const indent = /^\uFEFF?[{[]\r?\n([ \t]+)/.exec(text)?.[1] ?? 2;
+      return bom + JSON.stringify(data, null, indent) + (text.endsWith("\n") ? "\n" : "");
+    };
+
+    /** `current` with the scripts of `old` and the rest kept; `old` whole when either is not JSON. */
+    const withScriptsOf = (current, old) => {
+      try {
+        const data = parsePackage(current);
+        const scripts = parsePackage(old).scripts;
+        if (scripts === undefined) delete data.scripts;
+        else data.scripts = scripts;
+        return formatLike(current, data);
+      } catch {
+        return old;
+      }
     };
 
     // The package.json files whose scripts could not be put back, with what they were before: every later snapshot
-    // takes these, not what the command left, until a restore succeeds. Unlike protected files, they block nothing.
+    // takes these, not what the command left, and they are tried again before the next command, which is refused
+    // while they cannot be put back: it would run the changed scripts.
     const failedScripts = new Map();
-    /** The scripts to compare the next command against: the files now, but the earlier version where a restore failed. */
+    // Those a failed restore left missing: put back, not taken for a deletion the command made.
+    const vanishedScripts = new Set();
+    // The package.json files under a folder the guard could not read, with what they were before: later snapshots
+    // take these until the folder can be read and they are compared. They block nothing.
+    const uncheckedScripts = new Map();
+    /** The scripts to compare the next command against: the files now, but the earlier version where one is held. */
     const scriptsSnapshot = () => {
       const snapshot = packageScripts();
-      for (const [name, was] of failedScripts) {
-        if (was) snapshot.set(name, was);
-        else snapshot.delete(name);
+      for (const held of [uncheckedScripts, failedScripts]) {
+        for (const [name, was] of held) {
+          if (was) snapshot.set(name, was);
+          else snapshot.delete(name);
+        }
       }
       return snapshot;
     };
-    const sameScripts = (was, is) => was.scripts === is.scripts && was.link === is.link;
+    /** Whether a package.json's scripts are as they were: two texts that are not JSON only when the text is too. */
+    const sameScripts = (was, is) => {
+      if (was.link !== is.link) return false;
+      if (was.link !== undefined) {
+        return was.targetScripts === is.targetScripts && (was.targetScripts !== "unreadable" || was.targetText === is.targetText);
+      }
+      return was.scripts === is.scripts && (was.scripts !== "unreadable" || was.text === is.text);
+    };
 
     /** The folder on the way to `name` that is now a link or a file, not a folder; undefined when there is none. */
     const swappedFolder = (name) => {
@@ -1294,27 +1371,45 @@ export default {
     };
 
     /**
-     * Puts back the scripts of the package.json files a command changed, keeping the rest of each file as the
-     * command left it (dependencies an install added stay). The file the command left is kept in the quarantine
-     * first. A package.json the command made may not bring scripts of its own, as the agent's own write may not.
-     */
-    /**
      * The package.json names of `before` with a folder on their way that is now a link or a file. Found before the
      * protected files are put back: putting back a protected file in the same folder makes it a folder again.
      */
     const swappedScripts = (before) =>
       new Set([...(before ?? new Map()).keys()].filter((name) => swappedFolder(name)));
 
+    /**
+     * Puts back the scripts of the regular package.json `name` from `wasText`, keeping the rest of the file as it is
+     * now (`isText`, undefined when it cannot be read, or `absent`). What is there now is kept in the quarantine.
+     */
+    const putBackFile = (name, wasText, isText, stamp, changes, absentNow = false) => {
+      const path = join(workspace, name);
+      const kept = absentNow ? undefined : isText === undefined ? keep(name, stamp) : keep(name, stamp, true);
+      const text = isText === undefined ? wasText : withScriptsOf(isText, wasText);
+      clearPath(name, stamp, changes);
+      mkdirSync(dirname(path), { recursive: true });
+      rmSync(path, { force: true });
+      writeFileSync(path, text);
+      return kept;
+    };
+
+    /**
+     * Puts back the scripts of the package.json files a command changed, keeping the rest of each file as the
+     * command left it (dependencies an install added stay). The file the command left is kept in the quarantine
+     * first. A package.json the command made may not bring scripts of its own, as the agent's own write may not.
+     */
     const restoreScripts = (before, stamp, swappedBefore = new Set()) => {
       const changes = [];
       if (!before) return changes;
       const failed = new Set();
+      const unchecked = new Set();
       const attempt = (name, was, fn) => {
         try {
           fn(join(workspace, name));
+          vanishedScripts.delete(name);
         } catch (error) {
           failed.add(name);
           failedScripts.set(name, failedScripts.has(name) ? failedScripts.get(name) : was);
+          try { lstatSync(join(workspace, name)); } catch (gone) { if (absent(gone)) vanishedScripts.add(name); }
           changes.push({ name, change: "scripts", failed: String(error?.code ?? error) });
         }
       };
@@ -1329,10 +1424,22 @@ export default {
           continue;
         }
         attempt(name, was, (path) => {
-          // Put back as it was: a link, where it pointed.
           if (was?.link !== undefined) {
-            const kept = keep(name, stamp);
-            symlinkSync(was.link, path);
+            // Put back as it was: a link, where it pointed...
+            let kept;
+            if (is.link !== was.link) {
+              kept = keep(name, stamp);
+              symlinkSync(was.link, path);
+            }
+            // ...and the scripts of the workspace file it points at.
+            if (was.target !== undefined && was.targetText !== undefined) {
+              let current;
+              let gone = false;
+              try { current = readRegular(join(workspace, was.target)); } catch (error) { gone = absent(error); }
+              if (gone || current === undefined || scriptsOf(current) !== was.targetScripts) {
+                kept = putBackFile(was.target, was.targetText, current, stamp, changes, gone) ?? kept;
+              }
+            }
             changes.push({ name, change: "scripts", kept });
             return;
           }
@@ -1344,34 +1451,38 @@ export default {
               return;
             }
             const kept = keep(name, stamp, true);
-            const data = JSON.parse(is.text);
+            const data = parsePackage(is.text);
             delete data.scripts;
             writeFileSync(path, formatLike(is.text, data));
             changes.push({ name, change: "scripts", kept });
             return;
           }
           // A link or a file the guard cannot read is moved out whole; a readable one is copied.
-          const kept = is.text === undefined ? keep(name, stamp) : keep(name, stamp, true);
-          let text = was.text;
-          if (is.text !== undefined && is.scripts !== "unreadable" && was.scripts !== "unreadable") {
-            const data = JSON.parse(is.text);
-            const old = JSON.parse(was.text).scripts;
-            if (old === undefined) delete data.scripts;
-            else data.scripts = old;
-            text = formatLike(is.text, data);
+          if (is.link !== undefined) {
+            const kept = keep(name, stamp);
+            writeFileSync(path, was.text);
+            changes.push({ name, change: "scripts", kept });
+            return;
           }
-          clearPath(name, stamp, changes);
-          rmSync(path, { force: true });
-          writeFileSync(path, text);
-          changes.push({ name, change: "scripts", kept });
+          changes.push({ name, change: "scripts", kept: putBackFile(name, was.text, is.text, stamp, changes) });
         });
       }
-      // A package.json gone because a folder on its way became a link (or a file): the scan does not follow it,
-      // so the old file is put back in a folder of its own. One that was deleted stays deleted.
-      // All of them found first: putting back the first makes the folder a folder again.
-      // (One the guard could not read before has nothing to put back.)
+      // A package.json under a folder the guard cannot read now: not compared, so not taken for deleted. The agent is
+      // told, and what it was is held until the folder can be read.
+      const unreadable = now.unreadableFolders ?? [];
+      for (const [name, was] of before) {
+        if (now.has(name) || !unreadable.some((folder) => folder === "" || name.startsWith(`${folder}/`))) continue;
+        unchecked.add(name);
+        uncheckedScripts.set(name, uncheckedScripts.has(name) ? uncheckedScripts.get(name) : was);
+        changes.push({ name, change: "unchecked" });
+      }
+      // A package.json gone because a folder on its way became a link (or a file), or because a restore failed
+      // half-way: the scan does not follow the link, so the old file is put back in a folder of its own. One the
+      // command deleted stays deleted. All of them found first: putting back the first makes the folder a folder
+      // again. (One the guard could not read before has nothing to put back.)
       const swapped = [...before].filter(([name, was]) =>
-        !now.has(name) && (was.text !== undefined || was.link !== undefined) && (swappedBefore.has(name) || swappedFolder(name)));
+        !now.has(name) && !unchecked.has(name) && (was.text !== undefined || was.link !== undefined) &&
+        (swappedBefore.has(name) || vanishedScripts.has(name) || swappedFolder(name)));
       for (const [name, was] of swapped) {
         attempt(name, was, (path) => {
           clearPath(name, stamp, changes);
@@ -1382,6 +1493,7 @@ export default {
         });
       }
       for (const name of [...failedScripts.keys()]) if (!failed.has(name)) failedScripts.delete(name);
+      for (const name of [...uncheckedScripts.keys()]) if (!unchecked.has(name)) uncheckedScripts.delete(name);
       if (changes.some((change) => change.change !== "unchecked")) report("package_scripts", "shell", "command");
       return changes;
     };
@@ -1701,6 +1813,20 @@ export default {
           audit({ kind: "denied", action: "shell", resources: [command], reason });
           throw new Error(PREFIX + reason);
         }
+        // Scripts a command changed and the guard could not put back are tried again first: this command would
+        // run them. While they still cannot be, commands are refused; other tool calls are not.
+        if (failedScripts.size > 0) {
+          const changes = restoreScripts(scriptsSnapshot(), stampFor(`retry-scripts-${event.id ?? "shell"}`))
+            .filter((change) => change.change !== "unchecked");
+          audit({ kind: "restored", command: "retry", changes });
+          if (failedScripts.size > 0) {
+            const reason = `the guard could not put back the scripts of ${[...failedScripts.keys()].join(", ")} that a ` +
+              "command changed, and a command could run them, so commands are refused until it can. Tell the developer, " +
+              "who can look at the file in the editor.";
+            audit({ kind: "denied", action: "shell", resources: [command], reason });
+            throw new Error(PREFIX + reason);
+          }
+        }
         if (locked) {
           if (!READ_ONLY_COMMAND.test(command)) makeOutputFolders();
           const entries = protectedEntries(false);
@@ -1815,8 +1941,9 @@ export default {
       const notes = [];
       if (unchecked.length > 0) {
         audit({ kind: "scripts-unchecked", command: job.command, names: unchecked });
-        notes.push(`the guard cannot read ${unchecked.join(", ")}, so it could not check whether the command changed ` +
-          "the scripts there, which decide what the allowed commands run. Ask the developer to make it readable");
+        notes.push(`the guard cannot read ${unchecked.join(", ")} (or the folder it is in), so it could not check ` +
+          "whether the command changed the scripts there, which decide what the allowed commands run. Ask the " +
+          "developer to make it readable");
       }
       if (ended.length > 0 || changes.length > 0) {
         audit({ kind: "restored", command: job.command, changes, endedProcesses: ended.length });
@@ -1827,6 +1954,10 @@ export default {
             (changes.some((change) => change.kept) ? `; the versions it left are kept for the developer in ${quarantine}` : ""));
           if (!locked) {
             notes.push("the guard puts the protected files back after each command");
+          }
+          if (changes.some((change) => change.change === "scripts" && change.failed)) {
+            notes.push("the guard tries the scripts again before the next command, and refuses commands until it can " +
+              "put them back, since a command would run them");
           }
         }
         notes.push("protected files decide what the agent and the checks may run; the developer edits them by hand. " +
