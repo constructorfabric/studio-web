@@ -349,5 +349,17 @@
   "undefined_markers": "Маркеры в коде, для которых нет спецификации: {count}",
   "undefined_ids": "Идентификаторы, которые нигде не определены: {count}",
   "undefined_headings": "Ссылки на несуществующие заголовки: {count}",
-  "undefined_files": "Документы и файлы, которых нет или которые не читаются: {count}"
+  "undefined_files": "Документы и файлы, которых нет или которые не читаются: {count}",
+  "type_concept": "Понятие",
+  "type_fact": "Факт",
+  "concept_stated": "Фактов: {facts}, в документах: {documents}",
+  "concept_contradictions": "Противоречия о нём: {count}",
+  "concept_named_in": "Названо в заголовках",
+  "facts_stated_here": "Что здесь утверждается: {count}",
+  "fact_open_section": "Открыть раздел",
+  "fact_open_concept": "Открыть, о чём это",
+  "fact_proposed": "предложено",
+  "fact_deferred": "отложено",
+  "fact_superseded": "заменено",
+  "fact_evidence": "пример или контекст"
 }

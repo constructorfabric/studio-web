@@ -5264,6 +5264,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-spec-graph/v1/graph/facts",
+      "operation_id": "studio_spec_graph.get_graph_facts",
+      "tag": "StudioSpecGraph",
+      "summary": "The facts about a concept of a project's spec graph",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-spec-graph/v1/graph/neighbors",
       "operation_id": "studio_spec_graph.get_graph_neighbors",
       "tag": "StudioSpecGraph",

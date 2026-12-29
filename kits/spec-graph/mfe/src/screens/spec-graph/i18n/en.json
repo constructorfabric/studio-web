@@ -349,5 +349,17 @@
   "undefined_markers": "Markers in code whose specification is not there: {count}",
   "undefined_ids": "Ids named and defined nowhere: {count}",
   "undefined_headings": "Links to headings that do not exist: {count}",
-  "undefined_files": "Documents and files that are missing or not read: {count}"
+  "undefined_files": "Documents and files that are missing or not read: {count}",
+  "type_concept": "Concept",
+  "type_fact": "Fact",
+  "concept_stated": "Facts: {facts}, in documents: {documents}",
+  "concept_contradictions": "Contradictions about it: {count}",
+  "concept_named_in": "Headings that name it",
+  "facts_stated_here": "What it states: {count}",
+  "fact_open_section": "Open the section",
+  "fact_open_concept": "Open what this is about",
+  "fact_proposed": "proposed",
+  "fact_deferred": "deferred",
+  "fact_superseded": "replaced",
+  "fact_evidence": "example or background"
 }

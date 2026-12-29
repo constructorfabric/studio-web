@@ -6,6 +6,7 @@ import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-front
 import type {
   Calibration,
   Decision,
+  Facts,
   GraphNode,
   Metrics,
   Neighbors,
@@ -127,7 +128,7 @@ export class SpecGraphApiService extends BaseApiService {
   search(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<
       { answer: SearchHit[] | { hits?: SearchHit[] } },
-      { query: string; limit?: number }
+      { query: string; limit?: number; types?: string[] }
     >('POST', `${BASE}/graph/search?${q({ project_id: projectId })}`);
   }
 
@@ -139,6 +140,10 @@ export class SpecGraphApiService extends BaseApiService {
     { answer: Neighbors },
     { projectId: string; key: string }
   >(({ projectId, key }) => `${BASE}/graph/neighbors?${q({ project_id: projectId, key })}`);
+
+  readonly facts = this.protocol(RestEndpointProtocol).queryWith<{ answer: Facts }, { projectId: string; key: string }>(
+    ({ projectId, key }) => `${BASE}/graph/facts?${q({ project_id: projectId, key })}`
+  );
 
   /** The graph around one node, `depth` hops out; `types` keeps only those of the nodes found. */
   readonly subgraph = this.protocol(RestEndpointProtocol).queryWith<

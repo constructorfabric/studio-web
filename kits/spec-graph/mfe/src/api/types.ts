@@ -296,6 +296,32 @@ export interface Neighbors {
   truncated?: boolean;
 }
 
+/** What the documents state about a concept, or what a section states (`graph/facts`). */
+export interface Facts {
+  key: string;
+  name?: string | null;
+  facts: Stated[];
+  /** The sections whose headings name the concept. */
+  named_in: PictureNode[];
+  truncated?: boolean;
+}
+
+export interface Stated {
+  key: string;
+  /** The concept's key. */
+  concept: string;
+  subject: string;
+  aspect: string;
+  value: string;
+  /** `active`, or why it is not in force: `proposed`, `deferred`, `superseded`, `evidence`. */
+  status: string;
+  quote: string;
+  path: string;
+  line?: number | null;
+  line_end?: number | null;
+  section?: string | null;
+}
+
 export interface SearchHit {
   key: string;
   name?: string | null;

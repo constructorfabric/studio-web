@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use common::memory::{Memory, now};
 use common::{Files, files};
 use serde_json::{Value, json};
+use spec_graph_engine::explore::facts;
 use spec_graph_engine::index::index;
 use spec_graph_engine::judge::contradictions::contradictions;
 use spec_graph_engine::judge::layer::{index_facts, keep_realization};
@@ -16,7 +17,7 @@ use spec_graph_engine::judge::realization::realization;
 use spec_graph_engine::judge::review::{Change, changed_lines, review};
 use spec_graph_engine::judge::{JobError, Model, NoReply, Question, Reply, Stop, Vectors};
 use spec_graph_engine::rules::{Check, Gate, Scope, Settings, check, compare, graphs};
-use spec_graph_engine::storage::Storage;
+use spec_graph_engine::storage::{Storage, StorageError};
 use spec_graph_engine::stored;
 
 /// Answers by what is asked; everything asked is kept.
@@ -366,6 +367,48 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
             "facts:demo:docs/PRD.md"
         ]
     );
+    // a concept is read with what each document says of it
+    let read = now(facts(&storage, "concept:demo:page")).unwrap();
+    assert_eq!(read.name.as_deref(), Some("Page"));
+    let said: Vec<_> = read
+        .facts
+        .iter()
+        .map(|f| {
+            (
+                f.path.as_str(),
+                f.line,
+                f.value.as_str(),
+                f.section.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "docs/DESIGN.md",
+                Some(3),
+                "500",
+                Some("sec:docs/DESIGN.md#pages")
+            ),
+            (
+                "docs/PRD.md",
+                Some(3),
+                "200",
+                Some("sec:docs/PRD.md#limits")
+            ),
+        ]
+    );
+    let named: Vec<_> = read.named_in.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(named, ["sec:docs/DESIGN.md#pages"]);
+    // and a section with what it states
+    let limits = now(facts(&storage, "sec:docs/PRD.md#limits")).unwrap();
+    assert_eq!(limits.facts.len(), 1);
+    assert_eq!(limits.facts[0].concept, "concept:demo:page");
+    assert!(matches!(
+        now(facts(&storage, "concept:demo:nothing")),
+        Err(StorageError::Missing(_))
+    ));
     run(&files(&TWO_SIZES[1..]), 3);
     assert_eq!(keys(&storage, "fact").len(), 1);
 }

@@ -6,7 +6,7 @@ use futures_util::{StreamExt, stream};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::graph::{Payload, document_path, number};
+use crate::graph::{Payload, document_path, number, text};
 use crate::index::SEEDS;
 use crate::ontology::{self, ANY_NODE, Map, Undefined, ontology};
 use crate::storage::{Direction, Link, Row, Storage, StorageError, Walk};
@@ -19,6 +19,7 @@ const SUBGRAPH: u32 = 1000;
 const WALKS: usize = 4;
 /// Edges listed at a node.
 const NEIGHBORS: usize = 300;
+const FACTS: usize = 200;
 /// Most of a graph: the overview shows them only when asked to.
 const LEFT_OUT: [&str; 3] = ["section", "fact", "concept"];
 /// The storage's type of a node that edges name and nothing defines.
@@ -305,6 +306,113 @@ pub async fn neighbors<S: Storage>(
 fn analysis(link: &Link) -> bool {
     let edge = ontology().edges.get(ontology::name(&link.type_id));
     edge.is_some_and(|t| t.analysis)
+}
+
+/// What the documents state about a concept, or what a section states.
+#[derive(Debug, Clone, Serialize)]
+pub struct Facts {
+    pub key: String,
+    pub name: Option<String>,
+    /// By document and line.
+    pub facts: Vec<Stated>,
+    /// The sections whose headings name the concept.
+    pub named_in: Vec<Dot>,
+    /// There are more than are shown.
+    pub truncated: bool,
+}
+
+/// One fact, with the place it is quoted from.
+#[derive(Debug, Clone, Serialize)]
+pub struct Stated {
+    pub key: String,
+    /// The concept's key.
+    pub concept: String,
+    pub subject: String,
+    pub aspect: String,
+    pub value: String,
+    pub status: String,
+    pub quote: String,
+    pub path: String,
+    pub line: Option<usize>,
+    pub line_end: Option<usize>,
+    /// Its section's key; the document's for a line above every heading.
+    pub section: Option<String>,
+}
+
+/// The facts about a concept, or those stated in a section or a document; the
+/// first 200 of them.
+///
+/// # Errors
+/// The storage's; [`StorageError::Missing`] for a key it does not have.
+pub async fn facts<S: Storage>(storage: &S, key: &str) -> Answer<Facts> {
+    let edge = |name: &str| ontology().edge(name).to_owned();
+    let walk = Walk {
+        seeds: vec![key.to_owned()],
+        depth: 1,
+        direction: Direction::In,
+        edge_types: vec![edge("about"), edge("stated_in"), edge("names")],
+        max_nodes: 1000,
+        ..Walk::default()
+    };
+    let found = storage.walk(walk).await?;
+    let name = match found.nodes.iter().find(|n| n.key == key) {
+        Some(n) => n.name.clone(),
+        None => storage.node(key).await?.name,
+    };
+    let place = |r: &Row, line: &str| {
+        (
+            text(&r.payload, "path").to_owned(),
+            number(&r.payload, line),
+        )
+    };
+    let (mut facts, mut sections) = (Vec::new(), Vec::new());
+    for row in found.nodes.into_iter().filter(|n| n.key != key) {
+        match type_of(&row).as_str() {
+            "fact" => facts.push(row),
+            "section" => sections.push(row),
+            _ => {}
+        }
+    }
+    facts.sort_by_cached_key(|r| (place(r, "line_start"), r.key.clone()));
+    sections.sort_by_cached_key(|r| (place(r, "line"), r.key.clone()));
+    let truncated = found.truncated || facts.len() > FACTS;
+    facts.truncate(FACTS);
+    let mut stated_in: BTreeMap<String, String> = BTreeMap::new();
+    if !facts.is_empty() {
+        let walk = Walk {
+            seeds: facts.iter().map(|r| r.key.clone()).collect(),
+            depth: 1,
+            direction: Direction::Out,
+            edge_types: vec![edge("stated_in")],
+            max_nodes: 1000,
+            ..Walk::default()
+        };
+        let links = storage.walk(walk).await?.edges;
+        stated_in.extend(links.into_iter().map(|l| (l.src, l.dst)));
+    }
+    let shown = |r: Row| {
+        let says = |field: &str| text(&r.payload, field).to_owned();
+        Stated {
+            concept: says("concept"),
+            subject: says("subject"),
+            aspect: says("aspect"),
+            value: says("value"),
+            status: says("status"),
+            quote: says("quote"),
+            path: says("path"),
+            line: number(&r.payload, "line_start"),
+            line_end: number(&r.payload, "line_end"),
+            section: stated_in.remove(&r.key),
+            key: r.key,
+        }
+    };
+    Ok(Facts {
+        key: key.to_owned(),
+        name,
+        facts: facts.into_iter().map(shown).collect(),
+        named_in: sections.into_iter().map(Dot::from).collect(),
+        truncated,
+    })
 }
 
 /// Nodes and the edges between them, to be drawn.

@@ -31,7 +31,9 @@ import { GraphCanvas, type Colouring, type NodeTip } from './GraphCanvas';
 import { findingTip } from './findingTip';
 import { GraphFilters } from './GraphFilters';
 import { typeName } from './kinds';
-import { FindingLine, NodePanel } from './NodePanel';
+import { ConceptPanel } from './ConceptPanel';
+import { FindingLine } from './FindingLine';
+import { NodePanel } from './NodePanel';
 import styles from './SpecGraphScreen.module.css';
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
@@ -154,7 +156,9 @@ export const GraphView: React.FC<{
     e.preventDefault();
     if (!query.trim()) return;
     try {
-      const r = await api.search(projectId).fetch({ query: query.trim(), limit: 10 });
+      // a concept leads to its facts, which would fill the list with one line each
+      const among = Object.keys(counts ?? {}).filter((k) => k !== 'fact');
+      const r = await api.search(projectId).fetch({ query: query.trim(), limit: 10, types: among });
       setHits(Array.isArray(r.answer) ? r.answer : (r.answer.hits ?? []));
       setSearchError(null);
     } catch (err) {
@@ -258,7 +262,7 @@ export const GraphView: React.FC<{
           {hits.length === 0 && <span className={styles.muted}>{t('nothing')}</span>}
           {hits.map((h) => (
             <button key={h.key} type="button" className={styles.hit} onClick={() => beside(h.key)} title={h.key}>
-              <code>{label(h.key)}</code>
+              <code>{h.type === 'concept' ? typeName(h.type, t) : label(h.key)}</code>
               {h.name && <span>{h.name}</span>}
               {documentOf(h.key, h.path) && h.type !== 'document' && (
                 <span className={styles.muted}>{documentOf(h.key, h.path)}</span>
@@ -345,7 +349,10 @@ export const GraphView: React.FC<{
             </>
           )}
           {fp && !finding && stored && !absent && <p className={styles.muted}>{t('finding_panel_missing')}</p>}
-          {chosen && !fp && (
+          {chosen?.startsWith('concept:') && (
+            <ConceptPanel key={chosen} projectId={projectId} conceptKey={chosen} stored={stored?.open ?? null} onPick={beside} t={t} />
+          )}
+          {chosen && !fp && !chosen.startsWith('concept:') && (
             <>
               {!at && <p className={styles.muted}>{t('graph_off_picture')}</p>}
               <NodePanel

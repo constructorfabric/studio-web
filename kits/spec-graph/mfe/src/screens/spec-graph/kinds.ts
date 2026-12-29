@@ -6,7 +6,7 @@ type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
 /** The node types with a name of their own; any other is called by its type. */
 export const NAMED = [
   'document', 'section', 'requirement', 'design_element', 'decision', 'actor', 'behavior', 'step',
-  'work_item', 'repo_path', 'code_file', 'phantom_node',
+  'work_item', 'repo_path', 'code_file', 'phantom_node', 'concept', 'fact',
 ];
 
 const capital = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);

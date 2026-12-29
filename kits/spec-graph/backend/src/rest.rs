@@ -1340,6 +1340,16 @@ async fn get_graph_neighbors(
     answer(explore::neighbors(&graph, &q.key, direction).await)
 }
 
+async fn get_graph_facts(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Query(q): Query<KeyQuery>,
+) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let graph = graph_of(&st, ctx, project_id)?;
+    answer(explore::facts(&graph, &q.key).await)
+}
+
 /// `a, b ,c` -> `["a", "b", "c"]`.
 fn type_list(raw: Option<&str>) -> Vec<String> {
     raw.unwrap_or_default()
@@ -1841,6 +1851,28 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .query_param("key", true, "The node's key")
     .handler(get_graph_node)
     .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The node")
+    .error_400(openapi)
+    .error_401(openapi)
+    .error_404(openapi)
+    .error_500(openapi)
+    .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-spec-graph/v1/graph/facts")
+    .operation_id("studio_spec_graph.get_graph_facts")
+    .summary("The facts about a concept of a project's spec graph")
+    .description(
+        "What the documents state about a concept (`concept:<place>:<name>`), or what a section \
+         states: each fact's aspect, value, status and verbatim quote with its file, lines and \
+         section, and the sections whose headings name the concept. At most 200 facts. A graph \
+         indexed without a model has none.",
+    )
+    .tag("StudioSpecGraph")
+    .authenticated()
+    .require_license_features::<License>([])
+    .query_param("project_id", true, "The project")
+    .query_param("key", true, "The concept's or the section's key")
+    .handler(get_graph_facts)
+    .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The facts")
     .error_400(openapi)
     .error_401(openapi)
     .error_404(openapi)

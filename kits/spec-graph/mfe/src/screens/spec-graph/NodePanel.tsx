@@ -12,10 +12,10 @@ import { refusalText } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { DocumentFindings, GraphNode, Neighbors, Picture, PictureNode } from '../../api/types';
 import { documentOf, label, side, type Side } from '../../model/graph';
-import { findingsOn, linksIntoSections, signals, type Placed } from '../../model/health';
-import { familyColour, familyOf } from '../../model/picture';
-import { findingKey } from '../../model/scene';
+import { findingsOn, linksIntoSections, signals } from '../../model/health';
 import { useSpecGraphTranslations } from '../../i18n';
+import { StatedHere } from './ConceptPanel';
+import { FindingLine } from './FindingLine';
 import { typeName } from './kinds';
 import styles from './SpecGraphScreen.module.css';
 
@@ -27,37 +27,6 @@ const missing = (e: unknown) => /\b404\b|not in the project's graph|not found/i.
 
 /** How many neighbours a side lists before the rest is asked for. */
 const FEW = 8;
-
-/** One finding as a line of a list: its family's colour, its gate, its title and where it is. */
-export const FindingLine: React.FC<{ placed: Pick<Placed, 'path' | 'finding'> & { own?: boolean }; onPick: (key: string) => void; t: Text }> = ({
-  placed: { path, finding, own = true },
-  onPick,
-  t,
-}) => {
-  const family = familyOf(finding.rule);
-  const line = finding.anchor.line_start;
-  return (
-    <button
-      type="button"
-      className={styles.healthFinding}
-      title={t('health_finding_open')}
-      onClick={() => onPick(findingKey(finding.id))}
-    >
-      <span className={styles.familyDot} style={{ background: familyColour(family) }} aria-hidden />
-      <span className={styles.lineText}>
-        <span>
-          {finding.gate === 'block' && <Badge variant="destructive">{t('gate_block')}</Badge>} {finding.title}
-          {finding.decision?.decision === 'confirmed' && <Badge variant="info">{t('decided_confirmed')}</Badge>}
-        </span>
-        <span className={styles.muted}>
-          {/* the node is the evidence here; the problem sits in another passage */}
-          {!own && `${t('health_cited_here')} · ${t('health_problem_in')} `}
-          <code>{path ? `${path.split('/').pop()}${line ? `:${line}` : ''}` : t('corpus')}</code> · {t(`family_${family}`)}
-        </span>
-      </span>
-    </button>
-  );
-};
 
 export const NodePanel: React.FC<{
   projectId: string;
@@ -107,8 +76,8 @@ export const NodePanel: React.FC<{
   const p = node?.payload ?? {};
   const file = p.path ?? documentOf(nodeKey);
   const lineOf = (k: string) => names.get(k)?.line;
-  const { finding_cites: _in, ...points } = neighbors.in ?? {};
-  // the findings are listed above, not again among the links
+  // the findings and what a section states are lists of their own, not again among the links
+  const { finding_cites: _cites, stated_in: facts, ...points } = neighbors.in ?? {};
   const judged = neighbors.judged.filter((j) => j.edge !== 'finding_cites');
   const left = side(points, judged.filter((j) => j.from && j.from !== nodeKey), 'in', Infinity, lineOf);
   const right = side(neighbors.out, judged.filter((j) => j.to && j.to !== nodeKey), 'out', Infinity, lineOf);
@@ -155,6 +124,7 @@ export const NodePanel: React.FC<{
         </ul>
       )}
       {(p.quote || p.text) && <pre className={styles.passage}>{p.text ?? p.quote}</pre>}
+      {!!facts?.length && <StatedHere projectId={projectId} sectionKey={nodeKey} onPick={onPick} t={t} />}
       <Links title={t('graph_links_in', { count: left.shown.length })} links={left.shown} nameOf={nameOf} onPick={onPick} t={t} />
       <Links title={t('graph_links_out', { count: right.shown.length })} links={right.shown} nameOf={nameOf} onPick={onPick} t={t} />
       {judged.length > 0 && (

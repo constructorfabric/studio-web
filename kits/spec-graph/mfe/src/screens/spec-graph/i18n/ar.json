@@ -370,5 +370,17 @@
   "undefined_markers": "علامات في الشيفرة بلا مواصفة: {count}",
   "undefined_ids": "معرّفات مذكورة وغير معرّفة في أي مكان: {count}",
   "undefined_headings": "روابط إلى عناوين غير موجودة: {count}",
-  "undefined_files": "مستندات وملفات مفقودة أو غير مقروءة: {count}"
+  "undefined_files": "مستندات وملفات مفقودة أو غير مقروءة: {count}",
+  "type_concept": "مفهوم",
+  "type_fact": "حقيقة",
+  "concept_stated": "الحقائق: {facts}، في مستندات: {documents}",
+  "concept_contradictions": "التناقضات حوله: {count}",
+  "concept_named_in": "عناوين تذكره",
+  "facts_stated_here": "ما يرد هنا: {count}",
+  "fact_open_section": "فتح القسم",
+  "fact_open_concept": "فتح ما يتعلق به هذا",
+  "fact_proposed": "مقترح",
+  "fact_deferred": "مؤجل",
+  "fact_superseded": "مستبدل",
+  "fact_evidence": "مثال أو خلفية"
 }
