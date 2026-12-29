@@ -1298,7 +1298,14 @@ export default {
      * command left it (dependencies an install added stay). The file the command left is kept in the quarantine
      * first. A package.json the command made may not bring scripts of its own, as the agent's own write may not.
      */
-    const restoreScripts = (before, stamp) => {
+    /**
+     * The package.json names of `before` with a folder on their way that is now a link or a file. Found before the
+     * protected files are put back: putting back a protected file in the same folder makes it a folder again.
+     */
+    const swappedScripts = (before) =>
+      new Set([...(before ?? new Map()).keys()].filter((name) => swappedFolder(name)));
+
+    const restoreScripts = (before, stamp, swappedBefore = new Set()) => {
       const changes = [];
       if (!before) return changes;
       const failed = new Set();
@@ -1314,7 +1321,13 @@ export default {
       const now = packageScripts();
       for (const [name, is] of now) {
         const was = before.get(name);
-        if (was ? sameScripts(was, is) : is.scripts === "none") continue;
+        if (was ? sameScripts(was, is) : is.scripts === "none") {
+          // Unreadable before and after: nothing to compare, so the agent is told it was not checked.
+          if (was && was.text === undefined && was.link === undefined && is.text === undefined && is.link === undefined) {
+            changes.push({ name, change: "unchecked" });
+          }
+          continue;
+        }
         attempt(name, was, (path) => {
           // Put back as it was: a link, where it pointed.
           if (was?.link !== undefined) {
@@ -1358,7 +1371,7 @@ export default {
       // All of them found first: putting back the first makes the folder a folder again.
       // (One the guard could not read before has nothing to put back.)
       const swapped = [...before].filter(([name, was]) =>
-        !now.has(name) && (was.text !== undefined || was.link !== undefined) && swappedFolder(name));
+        !now.has(name) && (was.text !== undefined || was.link !== undefined) && (swappedBefore.has(name) || swappedFolder(name)));
       for (const [name, was] of swapped) {
         attempt(name, was, (path) => {
           clearPath(name, stamp, changes);
@@ -1369,7 +1382,7 @@ export default {
         });
       }
       for (const name of [...failedScripts.keys()]) if (!failed.has(name)) failedScripts.delete(name);
-      if (changes.length > 0) report("package_scripts", "shell", "command");
+      if (changes.some((change) => change.change !== "unchecked")) report("package_scripts", "shell", "command");
       return changes;
     };
 
@@ -1782,20 +1795,29 @@ export default {
       // against their earlier version (failedScripts), unlike protected files, which the retry before the next tool
       // call puts back.
       if (locked) {
+        const swapped = swappedScripts(job.scripts);
         changes = job.entries ? sweep(job.entries, stamp) : [];
         // The earliest such entries are kept when commands running together both fail.
         if (failedRestore(changes)) pending ??= job.entries;
-        changes = [...changes, ...restoreScripts(job.scripts, stamp)];
+        changes = [...changes, ...restoreScripts(job.scripts, stamp, swapped)];
       }
       else if (running.size === 0 && baseline) {
+        const swapped = swappedScripts(baselineScripts);
         changes = restore(baseline, stamp);
         pending = failedRestore(changes) ? baseline : undefined;
-        changes = [...changes, ...restoreScripts(baselineScripts, stamp)];
+        changes = [...changes, ...restoreScripts(baselineScripts, stamp, swapped)];
         baseline = undefined;
         baselineScripts = undefined;
       }
       clearOutputFolders();
+      const unchecked = changes.filter((change) => change.change === "unchecked").map((change) => change.name);
+      changes = changes.filter((change) => change.change !== "unchecked");
       const notes = [];
+      if (unchecked.length > 0) {
+        audit({ kind: "scripts-unchecked", command: job.command, names: unchecked });
+        notes.push(`the guard cannot read ${unchecked.join(", ")}, so it could not check whether the command changed ` +
+          "the scripts there, which decide what the allowed commands run. Ask the developer to make it readable");
+      }
       if (ended.length > 0 || changes.length > 0) {
         audit({ kind: "restored", command: job.command, changes, endedProcesses: ended.length });
         if (ended.length > 0) notes.push(`the command left ${ended.length} process${ended.length === 1 ? "" : "es"} running, which the guard ended`);

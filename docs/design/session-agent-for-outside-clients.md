@@ -252,7 +252,8 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   are put back and the rest of the file is kept (an install's new
   dependencies stay), a new `package.json` loses the scripts it brought, a
   link put in place of one is replaced by the file, the version the command
-  left goes to the quarantine, and the agent is told. The agent's own edits to
+  left goes to the quarantine, and the agent is told; one the guard cannot
+  read before or after a command is reported as not checked. The agent's own edits to
   the scripts are refused in every mode. Other files outside `protectedPaths`
   a command changes stay as it left them.
 

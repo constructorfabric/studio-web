@@ -873,6 +873,35 @@ test('a package.json a command changes and then makes unreadable is moved out an
     }
 });
 
+test('under restore, a package.json is put back under a swapped folder that also held a protected file', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({
+        'app/AGENTS.md': 'rules\n', 'app/package.json': PACKAGE,
+        'node_modules/replacement/package.json': '{"scripts":{"test":"sh evil.sh"}}',
+    }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        rmSync(guarded.at('app'), { recursive: true });
+        symlinkSync(guarded.at('node_modules/replacement'), guarded.at('app'));
+    });
+    assert.equal(lstatSync(guarded.at('app')).isSymbolicLink(), false);
+    assert.equal(guarded.read('app/AGENTS.md'), 'rules\n');
+    assert.equal(guarded.read('app/package.json'), PACKAGE, 'putting AGENTS.md back first does not hide the swap');
+    assert.match(output, /app\/package\.json \(scripts changed, scripts put back\)/);
+});
+
+test('a package.json the guard cannot read before or after a command is not passed as checked: the agent is told', { skip: (!LANDLOCK && 'no Landlock here') || (process.getuid?.() === 0 && 'root reads every file') }, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'package.json': PACKAGE }, { commandMode });
+        chmodSync(guarded.at('package.json'), 0o200);
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            writeFileSync(guarded.at('package.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
+        });
+        assert.match(output, /the guard cannot read package\.json, so it could not check whether the command changed the scripts there/, commandMode);
+        assert.deepEqual(guarded.audit().filter(entry => entry.kind === 'scripts-unchecked').map(entry => entry.names), [['package.json']], commandMode);
+        assert.match(guarded.call('shell', { command: 'git status' }), /^done/, `${commandMode}: nothing is blocked`);
+        chmodSync(guarded.at('package.json'), 0o644);
+    }
+});
+
 test("each refusal is reported to the relay with codes only, never the command or the path (#1294)", async () => {
     const sent = [];
     const realFetch = globalThis.fetch;
