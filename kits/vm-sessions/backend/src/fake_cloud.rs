@@ -1,6 +1,8 @@
 //! A small stateful OpenStack for the Studio-managed security group and the
 //! readiness probe: Neutron security groups, rules, tags, networks and ports,
-//! Nova flavors and servers, Glance images. Each request is logged.
+//! Nova flavors and servers (a server's volumes attach and detach), Glance
+//! images (created, uploaded, patched, deleted; uploads refused where a test
+//! says), Cinder volumes and their upload to Glance. Each request is logged.
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -11,6 +13,7 @@ use axum::{
 };
 use reqwest::Client;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha512};
 use uuid::Uuid;
 
 use crate::openstack::Catalog;
@@ -22,9 +25,19 @@ pub struct State {
     pub ports: BTreeMap<String, Value>,
     pub images: Vec<Value>,
     pub flavors: Vec<Value>,
+    /// Subnets a test names; any other id answers the session subnet.
+    pub subnets: BTreeMap<String, Value>,
     pub log: Vec<(Method, String, Value)>,
     /// A server's status once created (`ACTIVE` unless a test says `ERROR`).
     pub server_status: Option<String>,
+    pub volumes: BTreeMap<String, Value>,
+    /// Glance refuses `PUT /v2/images/{id}/file` with 403, as a policy
+    /// without `upload_image` for the project's roles does.
+    pub forbid_upload: bool,
+    /// The SHA-512 Glance records for a volume Cinder uploads.
+    pub upload_hash: Option<String>,
+    /// `PUT /v2/images/{id}/file` requests, refused or not.
+    pub image_uploads: usize,
 }
 
 pub type Shared = Arc<Mutex<State>>;
@@ -151,8 +164,37 @@ pub async fn start() -> (String, Shared) {
                 (Method::GET, ["v2.0", "networks", nid]) => {
                     ok(json!({"network": {"id": nid, "name": "sessions", "subnets": ["s-1"]}}))
                 }
-                (Method::GET, ["v2.0", "subnets", sid]) => {
-                    ok(json!({"subnet": {"id": sid, "cidr": "192.0.2.0/24", "ip_version": 4}}))
+                (Method::GET, ["v2.0", "subnets", sid]) => match s.subnets.get(*sid) {
+                    Some(subnet) => ok(json!({"subnet": subnet})),
+                    None => {
+                        ok(json!({"subnet": {"id": sid, "cidr": "192.0.2.0/24", "ip_version": 4}}))
+                    }
+                },
+                (Method::GET, ["v2.0", "ports"]) => {
+                    // `fixed_ips=ip_address=<address>`, as Neutron filters.
+                    let address = uri
+                        .query()
+                        .and_then(|q| {
+                            reqwest::Url::parse(&format!("http://x/?{q}"))
+                                .ok()?
+                                .query_pairs()
+                                .find(|(k, _)| k == "fixed_ips")
+                                .and_then(|(_, v)| v.strip_prefix("ip_address=").map(str::to_owned))
+                        })
+                        .unwrap_or_default();
+                    let ports: Vec<Value> = s
+                        .ports
+                        .values()
+                        .filter(|p| {
+                            p["fixed_ips"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .any(|ip| ip["ip_address"] == address.as_str())
+                        })
+                        .cloned()
+                        .collect();
+                    ok(json!({"ports": ports}))
                 }
                 (Method::POST, ["v2.0", "ports"]) => {
                     let pid = id();
@@ -176,6 +218,100 @@ pub async fn start() -> (String, Shared) {
                         None => not_found,
                     }
                 }
+                (Method::POST, ["v2", "images"]) => {
+                    let mut image = body.clone();
+                    image["id"] = json!(id());
+                    image["status"] = json!("queued");
+                    s.images.push(image.clone());
+                    (StatusCode::CREATED, Json(image))
+                }
+                (Method::PUT, ["v2", "images", iid, "file"]) => {
+                    s.image_uploads += 1;
+                    if s.forbid_upload {
+                        return (
+                            StatusCode::FORBIDDEN,
+                            Json(json!({"message": "You are not authorized to complete upload_image action."})),
+                        );
+                    }
+                    let hash = hex::encode(Sha512::digest(&bytes));
+                    match s.images.iter_mut().find(|i| i["id"] == *iid) {
+                        Some(i) => {
+                            i["status"] = json!("active");
+                            i["os_hash_algo"] = json!("sha512");
+                            i["os_hash_value"] = json!(hash);
+                            i["size"] = json!(bytes.len());
+                            (StatusCode::NO_CONTENT, Json(Value::Null))
+                        }
+                        None => not_found,
+                    }
+                }
+                (Method::PATCH, ["v2", "images", iid]) => {
+                    match s.images.iter_mut().find(|i| i["id"] == *iid) {
+                        Some(i) => {
+                            for op in body.as_array().into_iter().flatten() {
+                                let key = op["path"].as_str().unwrap_or("/").trim_start_matches('/');
+                                i[key] = op["value"].clone();
+                            }
+                            ok(i.clone())
+                        }
+                        None => not_found,
+                    }
+                }
+                (Method::DELETE, ["v2", "images", iid]) => {
+                    match s.images.iter().position(|i| i["id"] == *iid) {
+                        Some(at) => {
+                            s.images.remove(at);
+                            (StatusCode::NO_CONTENT, Json(Value::Null))
+                        }
+                        None => not_found,
+                    }
+                }
+                (Method::GET, ["v2.1", "servers"]) => ok(json!({"servers": []})),
+                (Method::POST, ["volumes"]) => {
+                    let vid = id();
+                    let mut volume = body["volume"].clone();
+                    volume["id"] = json!(vid);
+                    volume["status"] = json!("available");
+                    s.volumes.insert(vid, volume.clone());
+                    (StatusCode::ACCEPTED, Json(json!({"volume": volume})))
+                }
+                (Method::GET, ["volumes", "detail"]) => {
+                    ok(json!({"volumes": s.volumes.values().cloned().collect::<Vec<_>>()}))
+                }
+                (Method::GET, ["volumes", vid]) => match s.volumes.get(*vid) {
+                    Some(v) => ok(json!({"volume": v})),
+                    None => not_found,
+                },
+                (Method::DELETE, ["volumes", vid]) => match s.volumes.get(*vid) {
+                    Some(v) if v["status"] != "available" => {
+                        (StatusCode::BAD_REQUEST, Json(json!({"message": "volume busy"})))
+                    }
+                    Some(_) => {
+                        s.volumes.remove(*vid);
+                        (StatusCode::ACCEPTED, Json(Value::Null))
+                    }
+                    None => not_found,
+                },
+                (Method::POST, ["volumes", vid, "action"]) => {
+                    let upload = &body["os-volume_upload_image"];
+                    let Some(volume) = s.volumes.get(*vid).cloned() else {
+                        return not_found;
+                    };
+                    if upload.is_null() || volume["status"] != "available" {
+                        return (StatusCode::BAD_REQUEST, Json(json!({"message": "invalid volume"})));
+                    }
+                    let iid = id();
+                    let hash = s.upload_hash.clone().unwrap_or_else(|| "f".repeat(128));
+                    s.images.push(json!({"id": iid, "name": upload["image_name"],
+                        "status": "active", "visibility": "shared",
+                        "disk_format": upload["disk_format"], "container_format": upload["container_format"],
+                        "os_hash_algo": "sha512", "os_hash_value": hash,
+                        "size": volume["size"].as_u64().unwrap_or(0) << 30}));
+                    (
+                        StatusCode::ACCEPTED,
+                        Json(json!({"os-volume_upload_image": {"image_id": iid, "status": "uploading"}})),
+                    )
+                }
                 (Method::POST, ["v2.1", "servers"]) => {
                     let sid = id();
                     let mut server = body["server"].clone();
@@ -183,6 +319,13 @@ pub async fn start() -> (String, Shared) {
                     server["status"] =
                         json!(s.server_status.clone().unwrap_or_else(|| "ACTIVE".into()));
                     server["fault"] = json!({"message": "No valid host was found."});
+                    for disk in server["block_device_mapping_v2"].as_array().into_iter().flatten() {
+                        if disk["source_type"] == "volume"
+                            && let Some(v) = s.volumes.get_mut(disk["uuid"].as_str().unwrap_or_default())
+                        {
+                            v["status"] = json!("in-use");
+                        }
+                    }
                     s.servers.insert(sid.clone(), server);
                     (StatusCode::ACCEPTED, Json(json!({"server": {"id": sid}})))
                 }
@@ -194,7 +337,15 @@ pub async fn start() -> (String, Shared) {
                     None => not_found,
                 },
                 (Method::DELETE, ["v2.1", "servers", sid]) => match s.servers.remove(*sid) {
-                    Some(_) => (StatusCode::NO_CONTENT, Json(Value::Null)),
+                    Some(server) => {
+                        // Its volumes detach.
+                        for disk in server["block_device_mapping_v2"].as_array().into_iter().flatten() {
+                            if let Some(v) = s.volumes.get_mut(disk["uuid"].as_str().unwrap_or_default()) {
+                                v["status"] = json!("available");
+                            }
+                        }
+                        (StatusCode::NO_CONTENT, Json(Value::Null))
+                    }
                     None => not_found,
                 },
                 _ => not_found,

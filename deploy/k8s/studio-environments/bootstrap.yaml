@@ -45,6 +45,19 @@
 # whose account can label only the namespaces it makes from now on: apply
 # this file again so a build namespace made before is labelled too.
 #
+# Gateway API routes (still version 3, no new label: Studio checks nothing
+# new). A product's chart may route its host with an HTTPRoute
+# (gateway.networking.k8s.io) instead of an Ingress, e.g. on a cluster whose
+# entry is Envoy Gateway. The built-in `admin` role, which the account binds
+# in a project's namespace, has no rights on that group; the ClusterRole
+# constructor-studio-gateway-routes below adds httproutes to it through
+# aggregation (rbac.authorization.k8s.io/aggregate-to-admin). A cluster
+# bootstrapped before it: apply this file again. The Gateway's listener must
+# also admit routes from the project namespaces (allowedRoutes.namespaces,
+# e.g. `from: Selector` on app.kubernetes.io/managed-by=constructor-studio):
+# that is the Gateway's owner's to set, not this file's. Without the
+# Gateway API CRDs the role is harmless.
+#
 # Each project gets a namespace of its own per environment, recorded at the
 # first build or deploy and named from the project's immutable slug, and a
 # build namespace (`<slug>-build` by default) where its build Jobs and their
@@ -99,6 +112,20 @@ rules:
     resources: ["clusterroles"]
     resourceNames: ["admin"]
     verbs: ["bind"]
+---
+# Aggregated into `admin` (above): what a project's chart needs to route its
+# host through a Gateway (Gateway API), in the namespaces where the account
+# is `admin` and nowhere else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: constructor-studio-gateway-routes
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

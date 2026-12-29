@@ -95,6 +95,8 @@ pub struct Target {
     pub boot_gib: u32,
     pub volume_type: Option<String>,
     pub backend_ip: Option<Ipv4Addr>,
+    /// The network the session group admits instead of `backend_ip/32`.
+    pub backend_cidr: Option<String>,
     pub gateway_url: Option<String>,
     pub egress_allow: Option<Vec<EgressRule>>,
 }
@@ -121,6 +123,7 @@ impl Target {
             boot_gib: *boot_gib,
             volume_type: volume_type.clone(),
             backend_ip: settings.backend_ip,
+            backend_cidr: settings.backend_cidr.clone(),
             gateway_url: settings.gateway_url.clone(),
             egress_allow: settings.egress_allow.clone(),
         })
@@ -244,7 +247,7 @@ fn token() -> Result<String> {
 }
 
 /// The smallest enabled flavor that boots a cloud image.
-fn flavor(list: &Value) -> Option<String> {
+pub(crate) fn flavor(list: &Value) -> Option<String> {
     let enabled: Vec<&Value> = list["flavors"]
         .as_array()?
         .iter()
@@ -290,7 +293,7 @@ fn cloud_image(list: &Value) -> Option<(Uuid, u32)> {
 }
 
 /// A probe's root volume: the image's own minimum, never under 10 GiB.
-fn volume_gib(image: &Value) -> u32 {
+pub(crate) fn volume_gib(image: &Value) -> u32 {
     let gib = |bytes: Option<u64>| bytes.map_or(0, |b| b.div_ceil(1 << 30));
     let need = gib(image["virtual_size"].as_u64())
         .max(gib(image["size"].as_u64()))
@@ -469,6 +472,9 @@ async fn launch(
             let fault = state["server"]["fault"]["message"]
                 .as_str()
                 .unwrap_or("no reason given");
+            if let Some(quota) = volume_quota(fault, gib, target.volume_type.as_deref()) {
+                bail!(quota);
+            }
             bail!(
                 "the probe server failed to start: {}",
                 fault.chars().take(200).collect::<String>()
@@ -491,6 +497,30 @@ async fn launch(
         }
         tokio::time::sleep(options.poll_every).await;
     }
+}
+
+/// A Nova fault that is Cinder refusing the root volume for quota, said
+/// plainly: the volume type and what to do, not the raw exception.
+fn volume_quota(fault: &str, gib: u32, volume_type: Option<&str>) -> Option<String> {
+    let lower = fault.to_ascii_lowercase();
+    if !(lower.contains("volumesizeexceedsavailablequota")
+        || lower.contains("volumelimitexceeded")
+        || (lower.contains("quota") && lower.contains("volume")))
+    {
+        return None;
+    }
+    Some(match volume_type {
+        Some(kind) => format!(
+            "volume type {kind} has no quota for the probe's {gib} GiB root volume: choose a \
+             volume type the project has quota for (volume_type under Advanced), or ask for \
+             more of its quota (gigabytes_{kind})"
+        ),
+        None => format!(
+            "the cloud's default volume type has no quota for the probe's {gib} GiB root \
+             volume: choose a volume type the project has quota for (volume_type under \
+             Advanced; connecting again picks one)"
+        ),
+    })
 }
 
 /// The `security_group` check: Studio's own group created or reconciled now
@@ -542,7 +572,7 @@ pub async fn security_group_check(cloud: &CloudApi, api: &Catalog<'_>) -> (Check
                         Err(e) => Check::fail(
                             id,
                             format!("the security group the settings name is not usable: {e:#}"),
-                            "Correct its rules (ingress: TCP 3003 from backend_ip/32 only; \
+                            "Correct its rules (ingress: TCP 3003 from backend_ip/32, or backend_cidr, only; \
                              egress: the gateway and the egress allow-list); with no backend \
                              address yet, check again once backend_path has detected it",
                         ),
@@ -996,7 +1026,14 @@ impl Probe for NetworkProbe {
             }
         };
         let report = run(&cloud, &target, &Options::default()).await;
-        let (main, more, detected) = fold(&report, &target);
+        let node = match report.detected_backend_ip {
+            Some(d) if moved(&target, d) => match cloud.auth().await {
+                Ok(api) => node_network(&api, d).await,
+                Err(_) => None,
+            },
+            _ => None,
+        };
+        let (main, more, detected) = fold(&report, &target, node.as_deref());
         ctx.more = more;
         ctx.request = Some(report.infrastructure_request);
         let Some(detected) = detected.filter(|_| main.ok) else {
@@ -1029,11 +1066,113 @@ fn not_run(id: &str) -> Check {
     )
 }
 
+/// Whether the detected address is not the one the settings record, with no
+/// backend network set to hold both: the source moved between runs.
+fn moved(target: &Target, detected: Ipv4Addr) -> bool {
+    target.backend_cidr.is_none() && target.backend_ip.is_some_and(|saved| saved != detected)
+}
+
+/// The network Neutron shows the backend's (node's) address in, when the
+/// address is a port of the project and its subnet would make a valid
+/// `backend_cidr`.
+async fn node_network(api: &Catalog<'_>, address: Ipv4Addr) -> Option<String> {
+    let ports = api
+        .get(
+            "network",
+            &format!("ports?fixed_ips=ip_address%3D{address}"),
+        )
+        .await
+        .ok()?;
+    let subnet = ports["ports"]
+        .as_array()?
+        .iter()
+        .flat_map(|p| p["fixed_ips"].as_array().into_iter().flatten())
+        .find(|ip| ip["ip_address"] == address.to_string().as_str())?["subnet_id"]
+        .as_str()?
+        .to_owned();
+    let subnet = api
+        .get("network", &format!("subnets/{subnet}"))
+        .await
+        .ok()?;
+    let cidr = subnet["subnet"]["cidr"].as_str()?;
+    let (net, prefix) = crate::settings::backend_network(cidr).ok()?;
+    crate::settings::contains(cidr, address).then(|| format!("{net}/{prefix}"))
+}
+
+/// The /23 around an address: the suggestion when Neutron does not know it.
+fn around(address: Ipv4Addr) -> String {
+    format!("{}/23", Ipv4Addr::from(u32::from(address) & 0xffff_fe00))
+}
+
+/// What `backend_path` adds about where the detected address stands: inside
+/// `backend_cidr` (said), outside it (the check fails), or moved since the
+/// last run with no network set (said, with a `backend_cidr` to set: the
+/// subnet Neutron shows the address in, else its /23). Never set here.
+fn source_note(
+    target: &Target,
+    detected: Ipv4Addr,
+    node: Option<&str>,
+) -> Result<Option<(String, Option<String>)>, Check> {
+    if let Some(cidr) = &target.backend_cidr {
+        return if crate::settings::contains(cidr, detected) {
+            Ok(Some((
+                format!(", inside backend_cidr {cidr}, which the session group admits"),
+                None,
+            )))
+        } else {
+            Err(Check::fail(
+                "backend_path",
+                format!(
+                    "the VM sees the backend connect from {detected}, outside backend_cidr \
+                     {cidr}: the session group would not admit it"
+                ),
+                format!(
+                    "Set backend_cidr to the network the backend's traffic leaves from (it \
+                     holds {detected}; at most a /16), or ask the infrastructure team for one \
+                     fixed source address for the backend's traffic to the session network"
+                ),
+            ))
+        };
+    }
+    let Some(saved) = target.backend_ip.filter(|saved| *saved != detected) else {
+        return Ok(None);
+    };
+    let (suggested, why) = match node {
+        Some(net) => (
+            net.to_owned(),
+            "the subnet Neutron shows that address in".to_owned(),
+        ),
+        None => (
+            around(detected),
+            "the /23 around it; widen it to the nodes' network if the address moves farther"
+                .to_owned(),
+        ),
+    };
+    let fix = format!(
+        "Set backend_cidr to {suggested} ({why}) so the session group admits the network the \
+         backend's traffic leaves from, or ask the infrastructure team for one fixed source \
+         address (SNAT or an egress gateway) for it"
+    );
+    Ok(Some((
+        format!(
+            "; the address changed from {saved}: on Kubernetes the backend's traffic leaves from \
+             its node's address, which changes when the backend Pod moves, and the session \
+             group admits one address. {fix}"
+        ),
+        Some(fix),
+    )))
+}
+
 /// The probe's answers on the readiness report's ids: `backend_path` from
-/// the cloud API, the probe server, backend → VM and the backend's address;
+/// the cloud API, the probe server, backend → VM and the backend's address
+/// (with where it stands against what the settings record, [`source_note`]);
 /// `gateway_path` from the gateway; `egress_<n>` as they are. With the
 /// address to record when `backend_path` passes.
-fn fold(report: &Report, target: &Target) -> (Check, Vec<Check>, Option<Ipv4Addr>) {
+fn fold(
+    report: &Report,
+    target: &Target,
+    node: Option<&str>,
+) -> (Check, Vec<Check>, Option<Ipv4Addr>) {
     let by = |id: &str| report.checks.iter().find(|c| c.id == id);
     let renamed = |c: &Check, id: &str| Check {
         id: id.into(),
@@ -1046,18 +1185,28 @@ fn fold(report: &Report, target: &Target) -> (Check, Vec<Check>, Option<Ipv4Addr
     let detected = report.detected_backend_ip.filter(Ipv4Addr::is_private);
     let main = match (failed, detected) {
         (Some(c), _) if c.id != "backend_ip" => renamed(c, "backend_path"),
-        (_, Some(d)) => Check::pass(
-            "backend_path",
-            format!(
-                "{}; the VM sees the backend connect from {d}{}",
-                by("network").map_or("the backend reached the probe VM", |c| c.detail.as_str()),
-                match target.backend_ip {
-                    Some(saved) if saved == d => String::new(),
-                    Some(saved) => format!(", recorded as backend_ip (was {saved})"),
-                    None => ", recorded as backend_ip".into(),
-                }
-            ),
-        ),
+        (_, Some(d)) => match source_note(target, d, node) {
+            Err(outside) => outside,
+            Ok(note) => {
+                let (note, fix) = note.unwrap_or_default();
+                let mut check = Check::pass(
+                    "backend_path",
+                    format!(
+                        "{}; the VM sees the backend connect from {d}{}{note}",
+                        by("network")
+                            .map_or("the backend reached the probe VM", |c| c.detail.as_str()),
+                        match target.backend_ip {
+                            Some(saved) if saved == d => String::new(),
+                            Some(saved) => format!(", recorded as backend_ip (was {saved})"),
+                            None => ", recorded as backend_ip".into(),
+                        }
+                    ),
+                );
+                // Passing, with what to do before the address moves again.
+                check.fix = fix;
+                check
+            }
+        },
         (Some(c), None) => renamed(c, "backend_path"),
         (None, None) => Check::fail(
             "backend_path",
@@ -1094,6 +1243,7 @@ mod tests {
             boot_gib: 40,
             volume_type: Some("standard".into()),
             backend_ip: Some(Ipv4Addr::new(10, 0, 0, 1)),
+            backend_cidr: None,
             gateway_url: Some("http://192.0.2.10:8091/cf".into()),
             egress_allow: allow.map(|a| serde_json::from_value(a).unwrap()),
         }
@@ -1207,7 +1357,7 @@ mod tests {
         assert!(by_id(&report, "egress_2").detail.contains("not tested"));
         // On the readiness report: backend_path passes and records the
         // detected address; the paths follow it.
-        let (main, more, detected) = fold(&report, &t);
+        let (main, more, detected) = fold(&report, &t, None);
         assert!(main.ok && main.id == "backend_path", "{main:?}");
         assert!(
             main.detail
@@ -1340,12 +1490,106 @@ mod tests {
         assert!(by_id(&report, "gateway").detail.starts_with("not run"));
         assert!(report.infrastructure_request.contains("- network:"));
         // backend_path carries the network's answer; nothing is recorded.
-        let (main, more, detected) = fold(&report, &t);
+        let (main, more, detected) = fold(&report, &t, None);
         assert!(!main.ok && main.fix.as_deref().unwrap().contains("TCP 3003"));
         assert_eq!(detected, None);
         assert_eq!(more[0].id, "gateway_path");
         assert!(!more[0].ok);
         assert_cleaned(&state);
+    }
+
+    #[tokio::test]
+    async fn a_moved_backend_address_is_said_with_a_backend_cidr_to_set() {
+        let detected = Ipv4Addr::new(10, 0, 31, 180);
+        let report = Report {
+            checks: vec![Check::pass("network", "the backend reached the probe VM")],
+            detected_backend_ip: Some(detected),
+            infrastructure_request: String::new(),
+        };
+        // Recorded 10.0.0.1 before: still green (the new address is
+        // recorded), with the /23 to set as backend_cidr, never set.
+        let mut t = target(None);
+        assert!(moved(&t, detected));
+        let (main, _, recorded) = fold(&report, &t, None);
+        assert!(main.ok, "{main:?}");
+        assert_eq!(recorded, Some(detected));
+        assert!(main.detail.contains("changed from 10.0.0.1"), "{main:?}");
+        let fix = main.fix.clone().unwrap();
+        assert!(fix.contains("backend_cidr to 10.0.30.0/23"), "{fix}");
+        // Neutron shows the address in a subnet: that network is suggested.
+        let (main, _, _) = fold(&report, &t, Some("10.0.16.0/20"));
+        assert!(main.fix.unwrap().contains("backend_cidr to 10.0.16.0/20"));
+        // Unchanged: nothing to say.
+        t.backend_ip = Some(detected);
+        assert!(!moved(&t, detected));
+        let (main, _, _) = fold(&report, &t, None);
+        assert!(main.ok && main.fix.is_none() && !main.detail.contains("changed"));
+        // A backend network holding the address: said, nothing to do.
+        t.backend_ip = Some(Ipv4Addr::new(10, 0, 30, 207));
+        t.backend_cidr = Some("10.0.30.0/23".into());
+        assert!(!moved(&t, detected));
+        let (main, more, _) = fold(&report, &t, None);
+        assert!(main.ok && main.fix.is_none(), "{main:?}");
+        assert!(main.detail.contains("inside backend_cidr 10.0.30.0/23"));
+        assert_eq!(more[0].id, "gateway_path");
+        // One that does not hold it: the check fails, the fix says so.
+        t.backend_cidr = Some("10.0.40.0/24".into());
+        let (main, _, _) = fold(&report, &t, None);
+        assert!(!main.ok, "{main:?}");
+        assert!(main.detail.contains("outside backend_cidr 10.0.40.0/24"));
+    }
+
+    #[tokio::test]
+    async fn the_backend_nodes_subnet_is_found_through_its_neutron_port() {
+        let (local, state) = fake_cloud::start().await;
+        {
+            let mut s = state.lock().unwrap();
+            s.ports.insert(
+                "node".into(),
+                json!({"id": "node", "fixed_ips": [
+                    {"ip_address": "10.0.31.180", "subnet_id": "nodes"}]}),
+            );
+            s.subnets.insert(
+                "nodes".into(),
+                json!({"id": "nodes", "cidr": "10.0.16.0/20", "ip_version": 4}),
+            );
+            s.ports.insert(
+                "wide".into(),
+                json!({"id": "wide", "fixed_ips": [
+                    {"ip_address": "10.1.0.5", "subnet_id": "wide"}]}),
+            );
+            s.subnets.insert(
+                "wide".into(),
+                json!({"id": "wide", "cidr": "10.0.0.0/8", "ip_version": 4}),
+            );
+        }
+        let http = crate::driver::client().build().unwrap();
+        let api = fake_cloud::catalog(&http, &local);
+        assert_eq!(
+            node_network(&api, Ipv4Addr::new(10, 0, 31, 180))
+                .await
+                .as_deref(),
+            Some("10.0.16.0/20")
+        );
+        // Too wide for backend_cidr, or no port: the /23 is suggested instead.
+        assert_eq!(node_network(&api, Ipv4Addr::new(10, 1, 0, 5)).await, None);
+        assert_eq!(node_network(&api, Ipv4Addr::new(10, 0, 9, 9)).await, None);
+        assert_eq!(around(Ipv4Addr::new(10, 0, 31, 180)), "10.0.30.0/23");
+    }
+
+    #[test]
+    fn a_volume_quota_fault_names_the_volume_type() {
+        let fault = "Build of instance x aborted: VolumeSizeExceedsAvailableQuota: Requested \
+                     volume or snapshot exceeds allowed gigabytes_default quota. Requested 40G, \
+                     quota is 0G and 0G has been consumed.";
+        let said = volume_quota(fault, 40, Some("standard")).unwrap();
+        assert!(
+            said.starts_with("volume type standard has no quota"),
+            "{said}"
+        );
+        let said = volume_quota(fault, 40, None).unwrap();
+        assert!(said.contains("default volume type has no quota"), "{said}");
+        assert_eq!(volume_quota("No valid host was found.", 40, None), None);
     }
 
     #[tokio::test]

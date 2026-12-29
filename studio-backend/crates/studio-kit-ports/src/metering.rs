@@ -208,6 +208,25 @@ pub trait MeterSource: Send + Sync {
         from: OffsetDateTime,
         to: OffsetDateTime,
     ) -> anyhow::Result<Metered>;
+
+    /// [`Self::spent`] over each of `periods`, in their order. Provided as
+    /// one [`Self::spent`] after another; a meter that can share the work
+    /// between periods (its gate, its walk of the tree, each tenant's reach)
+    /// overrides it: the metrics board asks for each of its buckets and the
+    /// window before them at once.
+    async fn spent_periods(
+        &self,
+        hub: &ClientHub,
+        ctx: &SecurityContext,
+        org: Uuid,
+        periods: &[(OffsetDateTime, OffsetDateTime)],
+    ) -> anyhow::Result<Vec<Metered>> {
+        let mut out = Vec::with_capacity(periods.len());
+        for &(from, to) in periods {
+            out.push(self.spent(hub, ctx, org, from, to).await?);
+        }
+        Ok(out)
+    }
 }
 
 /// One window's spend, as a meter says it.

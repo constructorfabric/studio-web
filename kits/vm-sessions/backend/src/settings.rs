@@ -15,6 +15,14 @@ pub struct Settings {
     /// is refused until it is known ([`Settings::launchable`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend_ip: Option<Ipv4Addr>,
+    /// The private IPv4 network the session port admits instead of
+    /// `backend_ip/32` (`192.0.2.0/23`): where the backend's traffic leaves
+    /// from an address that moves, as on Kubernetes, whose nodes SNAT a Pod's
+    /// traffic to their own address. The administrator's own value: the
+    /// readiness check suggests one when it sees the address move, and never
+    /// sets it. At most a /16, inside the private ranges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_cidr: Option<String>,
     pub default_size: String,
     pub sizes: BTreeMap<String, Size>,
     #[serde(default)]
@@ -191,6 +199,53 @@ impl Provider {
     }
 }
 
+/// The narrowest a `backend_cidr` may be widened to.
+pub const WIDEST_BACKEND_PREFIX: u8 = 16;
+
+/// A `backend_cidr` as its network address and prefix: canonical IPv4 CIDR
+/// (no host bits), at most a /16, wholly inside the private ranges.
+pub fn backend_network(cidr: &str) -> Result<(Ipv4Addr, u8)> {
+    let invalid = || {
+        anyhow!(
+            "backend_cidr must be a private IPv4 network in CIDR form, at most a \
+             /{WIDEST_BACKEND_PREFIX} (192.0.2.0/23 style)"
+        )
+    };
+    let (ip, bits) = cidr.split_once('/').ok_or_else(invalid)?;
+    let ip: Ipv4Addr = ip.parse().map_err(|_| invalid())?;
+    ensure!(
+        !bits.is_empty() && bits.bytes().all(|b| b.is_ascii_digit()),
+        invalid()
+    );
+    let prefix: u8 = bits.parse().map_err(|_| invalid())?;
+    ensure!(
+        (WIDEST_BACKEND_PREFIX..=32).contains(&prefix),
+        "backend_cidr may be at most a /{WIDEST_BACKEND_PREFIX}"
+    );
+    let mask = u32::MAX.checked_shl(32 - u32::from(prefix)).unwrap_or(0);
+    let network = Ipv4Addr::from(u32::from(ip) & mask);
+    ensure!(
+        network == ip,
+        "backend_cidr has host bits set: use {network}/{prefix}"
+    );
+    let last = Ipv4Addr::from(u32::from(ip) | !mask);
+    ensure!(
+        network.is_private() && last.is_private(),
+        "backend_cidr must lie inside the private ranges (10.0.0.0/8, 172.16.0.0/12, \
+         192.168.0.0/16)"
+    );
+    Ok((network, prefix))
+}
+
+/// Whether `addr` lies in the network `cidr` names (an invalid one holds
+/// nothing).
+pub fn contains(cidr: &str, addr: Ipv4Addr) -> bool {
+    backend_network(cidr).is_ok_and(|(net, prefix)| {
+        let mask = u32::MAX.checked_shl(32 - u32::from(prefix)).unwrap_or(0);
+        u32::from(addr) & mask == u32::from(net)
+    })
+}
+
 fn dns(s: &str) -> bool {
     let valid = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
     !s.is_empty()
@@ -296,6 +351,15 @@ impl Settings {
         })
     }
 
+    /// The network the session port admits on the IDE's port: `backend_cidr`
+    /// where it is set, else `backend_ip/32` ([`Settings::backend`]).
+    pub fn backend_source(&self) -> Result<String> {
+        match &self.backend_cidr {
+            Some(cidr) => Ok(cidr.clone()),
+            None => Ok(format!("{}/32", self.backend()?)),
+        }
+    }
+
     /// Whether a launch has everything it needs: [`Settings::validate`], and
     /// every value Studio derives resolved. The driver is built only then; a
     /// broken or unfinished VM configuration refuses only VM launches.
@@ -315,6 +379,9 @@ impl Settings {
             self.backend_ip.is_none_or(|ip| ip.is_private()),
             "a private backend IPv4 address is required"
         );
+        if let Some(cidr) = &self.backend_cidr {
+            backend_network(cidr)?;
+        }
         ensure!(self.workspace_gib > 0, "workspace size must be positive");
         ensure!(
             self.sizes.contains_key(&self.default_size),
@@ -715,4 +782,47 @@ fn unset_derived_values_save_but_do_not_launch() {
     let mut bare = settings.clone();
     bare.sizes.get_mut("standard").unwrap().vcpus = 0;
     assert!(bare.validate().is_err());
+}
+
+#[test]
+fn a_backend_network_is_private_canonical_and_at_most_a_slash_16() {
+    let mut settings = crate::fake::settings();
+    for good in [
+        "10.0.30.0/23",
+        "192.168.0.0/16",
+        "172.16.4.0/24",
+        "10.0.0.1/32",
+    ] {
+        settings.backend_cidr = Some(good.into());
+        settings.validate().unwrap();
+        assert_eq!(settings.backend_source().unwrap(), good);
+    }
+    for bad in [
+        "10.0.0.0/8",
+        "10.0.31.0/23",
+        "198.51.100.0/24",
+        "192.0.2.0/24",
+        "10.0.0.0",
+        "10.0.0.0/",
+        "10.0.0.0/+24",
+        "10.0.0.0/33",
+        "fd00::/64",
+        "",
+    ] {
+        settings.backend_cidr = Some(bad.into());
+        assert!(settings.validate().is_err(), "{bad}");
+    }
+    let host_bits = backend_network("10.0.31.180/23").unwrap_err().to_string();
+    assert!(host_bits.contains("10.0.30.0/23"), "{host_bits}");
+    assert!(contains("10.0.30.0/23", Ipv4Addr::new(10, 0, 31, 180)));
+    assert!(!contains("10.0.30.0/23", Ipv4Addr::new(10, 0, 32, 1)));
+    // Unset: the backend's own address, and nothing written.
+    settings.backend_cidr = None;
+    assert_eq!(settings.backend_source().unwrap(), "10.0.0.1/32");
+    assert!(
+        serde_json::to_value(&settings)
+            .unwrap()
+            .get("backend_cidr")
+            .is_none()
+    );
 }

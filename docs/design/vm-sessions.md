@@ -488,10 +488,17 @@ KubeVirt.
 1. **After the session image is built** in `studio-delivery.yml`, the job
    `build-session-vm-images` runs `kits/vm-sessions/image/build.sh` on a
    runner with hardware virtualisation (KVM enabled by a udev rule), once
-   per edition asked for. It runs **only on request**: a `Build and publish`
-   dispatch with `session_vm_images` naming the editions (default `none`).
-   The dev and test stands run sessions as Pods, so no push, no ordinary
-   build and no deploy builds it.
+   per edition asked for. The **Glasshouse** guest image is built on every
+   push to `main` and of a `v*` tag (after the Glasshouse session image the
+   same run builds), so every commit an installation may run has
+   `cf-studio-session-vm-glasshouse:sha-<commit>` on ghcr. There is no path
+   filter: the guest carries the Glasshouse session image the run rebuilds,
+   and no filter covers all its inputs and has an earlier guest image to
+   copy. A newer push cancels an unfinished run, so a commit merged right
+   after another can lack one; a `Build and publish` dispatch with
+   `session_vm_images` naming the editions (default `none`) builds it for
+   any commit, and is the only way to build the **studio** edition's: the
+   dev and test stands run sessions as Pods.
 2. The base disk is the Ubuntu LTS cloud image pinned by checksum in
    `kits/vm-sessions/image/base-image.env`. The build customises it offline
    with libguestfs (no SSH, no build account): it installs the parts above,
@@ -527,11 +534,33 @@ KubeVirt.
 - **`openstack`:** the backend itself publishes the guest image of **its own
   release** (`kits/vm-sessions/backend/src/image_sync.rs`, #1341 part C), so
   nobody runs a script or a workflow for it:
-  1. it names the release's `containerDisk`: the chart value
-     `backend.vmSessions.guestImage` (`STUDIO_VM_GUEST_IMAGE`) or, unset,
-     the session image's registry, path and tag with the edition's name
-     (`cf-studio-session-vm[-<edition>]`), which the delivery workflow tags
-     like the session image it carries;
+  1. it names the release's `containerDisk`, the first of:
+     - the chart value `backend.vmSessions.guestImage`
+       (`STUDIO_VM_GUEST_IMAGE`), the reference whole; pinned, it does not
+       move with an upgrade;
+     - **`backend.vmSessions.guestImageRepository`**
+       (`STUDIO_VM_GUEST_REPOSITORY`), a repository `<registry>/<path>`: the
+       backend adds `/cf-studio-session-vm[-<edition>]` and **its own release
+       tag**, `sha-<commit>` of the commit it was built from (the
+       `STUDIO_BUILD_COMMIT` CI compiles in, which `studio-assembly` reports),
+       else the backend image's tag (`STUDIO_BACKEND_IMAGE_TAG`, the chart's
+       `backend.image.tag`). Each promotion of the backend so moves the
+       guest image with it. **The recommended setting**:
+       `ghcr.io/constructorfabric/studio-web` (public, anonymous pulls), or
+       a pull-through proxy of it on the installation's registry
+       (`<registry>/<proxy-project>/constructorfabric/studio-web`). Where the
+       session image comes from a mirror that holds no guest images (they
+       need KVM to build, which a mirror's CI may not have), only this or
+       `guestImage` finds them;
+     - both empty: the session image's registry, path and tag with the
+       edition's name, which the delivery workflow tags like the session
+       image it carries; right only where that registry holds the guest
+       images too. The chart leaves `guestImageRepository` empty by default
+       so an installation keeps the reference it has (an air-gapped one may
+       hold the guest images beside its session image).
+
+     When the reference cannot be read, the readiness check `image` names
+     it and suggests `guestImageRepository`;
   2. reads it over the registry's HTTP API, anonymously or with the pull
      credential (appSecrets key `vm_guest_registry_auth`,
      `<user>:<token>`), with no Docker daemon, checking the manifest's and
@@ -573,6 +602,70 @@ KubeVirt.
   SHA-512, and fails with the sync's progress while it is syncing. A launch
   where the settings leave the image to Studio and nothing is pinned yet is
   refused with "the guest image of this Studio release is not synced yet".
+
+  **Where Glance refuses uploads.** Some clouds' Glance policy keeps
+  `upload_image` from the project's roles: `PUT /v2/images/{id}/file`
+  answers 403 (a client streaming gigabytes sees a connection reset
+  mid-upload), and the interoperable import (`stage`, then `glance-direct`)
+  may fail as well, while Cinder's upload of a volume to an image
+  (`os-volume_upload_image`) works. Step 3 then goes through a volume
+  (`kits/vm-sessions/backend/src/image_import_volume.rs`). The chart value
+  `backend.vmSessions.guestImageImport` (`STUDIO_VM_GUEST_IMAGE_IMPORT`)
+  chooses: `auto` (default) uploads one byte to a throwaway image before
+  the disk, and a 403 picks the volume (remembered per cloud while the
+  backend runs; a direct upload refused later switches too), `direct`
+  only uploads, `volume` only takes the volume. The volume path:
+  1. reads the qcow2 header off the first bytes of the layer for the
+     disk's virtual size and creates a volume of it, rounded up to GiB, of
+     the settings' volume type;
+  2. boots a one-shot helper server: the smallest flavor with 1 GiB (as
+     the network probe picks), from a volume of the newest public Debian or
+     Ubuntu cloud image, its port in the session network under a temporary
+     group `studio-vm-import-<installation>` (IPv4 egress anywhere,
+     ingress on 3003 from `backend_ip`, or the private ranges before it is
+     known), the target volume as its second disk, and a config drive whose
+     cloud-init runs `image_import_volume.py`. The script pulls the layer
+     by digest itself, anonymously (the registry's token flow) or, where
+     the backend needs a credential, with the short-lived token the
+     backend's own pull just minted; the long-lived credential never goes
+     into user-data, and a registry that takes only Basic credentials
+     cannot be used this way. It checks the layer's SHA-256 and the disk's
+     SHA-512 against the build's, writes the disk onto the volume as raw
+     (its own qcow2 reader, Python's standard library only, so no package
+     mirror is needed; `qemu-img`, installed from the distribution's
+     mirror, only for a feature the reader lacks: zstd compression,
+     extended L2 entries, encryption), zeroes the rest of the volume, reads
+     the whole volume back for its SHA-512, and answers the backend's poll
+     on 3003 with its phase and progress, as the network probe does;
+  3. deletes the helper (the volume detaches) and asks Cinder to upload
+     the volume as a `raw`, `bare` image: raw so that nothing converts it
+     again and the hash stays the one the helper read, and raw boots as
+     any image does;
+  4. sets the properties the direct sync sets at creation, plus
+     `cf_studio_disk_sha512` (the build's qcow2 SHA-512),
+     `cf_studio_import=volume`, `visibility=private` and `min_disk`;
+  5. compares Glance's `os_hash_value` with the helper's SHA-512 of the
+     volume, and the size with the volume's. **The pin and
+     `provider.sha512` hold that raw SHA-512**, the hash of what Glance
+     stores, because launches check Glance's hash against it; the build's
+     SHA-512 is what the helper checked before writing a byte, and stays on
+     the image as `cf_studio_disk_sha512`. A rerun reuses an active image
+     whose `cf_studio_disk_sha512` is the build's. A cloud whose image
+     store is Cinder itself records no hash, and the import refuses;
+  6. always deletes the helper server, its port, the temporary group and
+     the volume, on error and timeout too (90 minutes for the helper, 90
+     for Cinder's upload); a cancelled sync deletes them from a spawned
+     task and the half-made image, and each run first sweeps what an
+     interrupted one left (servers tagged `cf-studio-vm-import`, volumes
+     named `studio-vm-import-<installation>`).
+
+  The `image` check and `vm_image_sync` show the way and the step
+  (`through a volume: writing the disk onto the volume in the helper VM:
+  40% …`); the sync's outcome says `import: direct|volume`. The volume path
+  needs Cinder's upload-to-image, outbound access from the session network
+  to the registry (the helper's group opens egress for it alone), a public
+  Debian or Ubuntu cloud image, the session network known (Advanced, or
+  discovery), and quota for one more small server, port and two volumes.
 
   Fallbacks, for a backend that cannot reach the registry or the cloud's
   image API: `scripts/openstack/publish-session-image.sh` (the reference
@@ -852,7 +945,13 @@ to 150. A GPU size has no pool unless the owner asks for one.
   hex digits of SHA-256 over `STUDIO_INSTALLATION_ID`, which the chart sets
   to `<namespace>/<release>`, so installations sharing a project keep apart
   groups). It holds exactly: ingress TCP 3003 from `backend_ip/32` (none
-  until the readiness check has detected the address); where
+  until the readiness check has detected the address), or from
+  `backend_cidr` where the administrator sets that network (a private IPv4
+  network, at most a /16: where the backend's source address moves, as on
+  Kubernetes, whose nodes SNAT a Pod's traffic to their own address; the
+  launch check and the closed-egress check then expect that network as the
+  ingress, and the guest's firewall admits it, from the `backend-cidr` file
+  of its launch data); where
   `egress_allow` is set, egress TCP to the gateway URL's address and port and
   each entry of the list, one rule per port (DNS only where the list names
   it); where it is unset (egress not closed), one IPv4 "any" egress rule.
@@ -868,7 +967,12 @@ to 150. A GPU size has no pool unless the owner asks for one.
 #### The network paths: part of the readiness check (#1341)
 
 Whether VM sessions can work in this cloud is answered by the readiness check
-(§15.2): after `cloud` (0) and `image` (100) come `security_group` (200, the
+(§15.2): after `cloud` (0), `volume_type` (50: the root and workspace
+volumes' type has quota left for a root volume; unset, Studio picks one
+with quota, the only one, else the cloud's default, else one named like
+`standard`, else the first by name, and records it, so the probe and the
+launches never take a cloud default the project has no quota for) and
+`image` (100) come `security_group` (200, the
 managed group above, created or reconciled and recorded) and the network
 paths (500). The paths' check boots one short-lived probe server:
 
@@ -898,7 +1002,7 @@ too; a check first deletes what an interrupted earlier one left.
 | Check | Passes when | The fix it offers |
 |---|---|---|
 | `security_group` | the managed group is created or reconciled (its id is recorded), or the named group admits the backend alone and closes egress where the list is set | the credential's Neutron rights, or the named group's rules |
-| `backend_path` | the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once) | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
+| `backend_path` | the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once). An address other than the recorded one is said, with a `backend_cidr` to set (the subnet Neutron shows it in, else its /23), never set by Studio; with `backend_cidr` set, the address must lie in it | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
 | `gateway_path` | the VM got an HTTP answer from the gateway URL | `backend.sessionApi.vmService`, or a gateway the subnet reaches |
 | `egress_<n>` | the VM reached entry n on its ports | a route to the entry |
 
@@ -1213,12 +1317,14 @@ means Studio manages it:
 | Value | Filled by |
 |---|---|
 | `provider.project` | the credential's token, at connect and at every check |
-| `provider.network`, `provider.volume_type` | discovery, when the project has exactly one; otherwise picked by name under Advanced |
+| `provider.network` | discovery, when the project has exactly one; otherwise picked by name under Advanced |
+| `provider.volume_type` | discovery and readiness `volume_type`: of the types with quota left, the only one, else the cloud's default, else one named like `standard`, else the first by name |
 | a size's `vcpus`, `memory_gib` | its flavor, read from discovery |
 | `provider.security_group` | the Studio-managed group (readiness `security_group`, part B) |
 | `backend_ip` | the address the probe VM sees the backend connect from (readiness `backend_path`, part B) |
 | `gateway_url` | not stored: the chart's internal session API address, read at each driver build and check (part B) |
-| `provider.image`, `provider.sha512` | the guest image of this release, synced into Glance (readiness `image`, part C) |
+| `provider.image`, `provider.sha512` | the guest image of this release, synced into Glance (readiness `image`, part C); the background sync records them too when it ends, so a restart boots the image at once and its sync reuses it instead of uploading again |
+| `backend_cidr` | never: the administrator's own, which `backend_path` suggests when the detected address moves |
 
 | Route (`/studio-kits/v1/session-settings…`) | MCP | What it does |
 |---|---|---|
@@ -1233,6 +1339,7 @@ The checks, in order:
 | Order | Check | Part | Records |
 |---|---|---|---|
 | 0 | `cloud`: the credential signs in to the project the settings name | A | `provider.project` |
+| 50 | `volume_type`: the type has quota left for a root volume (*volume type X has no quota* otherwise); unset, one with quota is picked | A | `provider.volume_type` |
 | 100 | `image`: this release's guest image active in Glance; a missing one starts the sync and the check fails with its progress (§9.3) | C | `provider.image`, `provider.sha512` |
 | 200 | `security_group`: the managed group created or reconciled; a named one checked (§13.2) | B | `provider.security_group` |
 | 500 | `backend_path`, then `gateway_path` and `egress_<n>`: the probe server (§13.2), with the report's `request` | B | `backend_ip` |

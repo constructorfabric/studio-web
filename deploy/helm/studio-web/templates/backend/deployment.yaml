@@ -412,10 +412,20 @@ spec:
             - name: STUDIO_SESSION_IMAGE
               value: "{{ .Values.backend.sessions.image.repository }}:{{ default .Values.backend.image.tag .Values.backend.sessions.image.tag }}"
             # The VM session guest image the backend publishes into the
-            # installation's Glance (kits/vm-sessions, image_sync.rs). Empty:
-            # named after the session image above and the edition.
+            # installation's Glance (kits/vm-sessions, image_sync.rs):
+            # guestImage whole, else guestImageRepository with the edition's
+            # name and the backend's own release tag (its built commit, else
+            # STUDIO_BACKEND_IMAGE_TAG), else named after the session image
+            # above and the edition.
             - name: STUDIO_VM_GUEST_IMAGE
               value: {{ ((.Values.backend.vmSessions).guestImage) | default "" | quote }}
+            - name: STUDIO_VM_GUEST_REPOSITORY
+              value: {{ ((.Values.backend.vmSessions).guestImageRepository) | default "" | quote }}
+            - name: STUDIO_BACKEND_IMAGE_TAG
+              value: {{ .Values.backend.image.tag | default "" | quote }}
+            # auto | direct | volume: how the guest image gets into Glance.
+            - name: STUDIO_VM_GUEST_IMAGE_IMPORT
+              value: {{ ((.Values.backend.vmSessions).guestImageImport) | default "" | quote }}
             - name: STUDIO_VM_GUEST_REGISTRY_AUTH
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: vm_guest_registry_auth, optional: true } }
             - name: STUDIO_SESSION_GATEWAY_URL

@@ -5,11 +5,15 @@
 //! stay as fallbacks.
 //!
 //! One sync:
-//!   1. names the containerDisk of this release: the chart's
-//!      `backend.vmSessions.guestImage` ([`GUEST_IMAGE_ENV`]) or, unset, the
-//!      session image's registry, path and tag with the edition's name
-//!      (`cf-studio-session-vm[-<edition>]`), which the delivery workflow
-//!      tags like the session image;
+//!   1. names the containerDisk of this release ([`release_reference`]): the
+//!      chart's `backend.vmSessions.guestImage` ([`GUEST_IMAGE_ENV`]), whole;
+//!      else `backend.vmSessions.guestImageRepository`
+//!      ([`GUEST_REPOSITORY_ENV`]) with the edition's name
+//!      (`cf-studio-session-vm[-<edition>]`) and this backend's own release
+//!      tag (`sha-<commit>` of the commit it was built from), so each
+//!      promotion moves the guest image with it; else the session image's
+//!      registry, path and tag with the edition's name, which the delivery
+//!      workflow tags like the session image;
 //!   2. reads it from the registry over its HTTP API (anonymous, or with the
 //!      pull credential [`REGISTRY_AUTH_ENV`]; no Docker daemon), checking the
 //!      manifest and config digests, and takes the build's SHA-512, session
@@ -23,6 +27,9 @@
 //!      fails anywhere is deleted;
 //!   4. checks Glance's own `os_hash_value` against the build's SHA-512 and
 //!      pins the image for launches ([`ImageSync::pinned`]);
+//!      where Glance refuses uploads, step 3 goes through a Cinder volume
+//!      instead ([`import_volume`]), and the pin records the SHA-512 of the
+//!      raw volume Glance stores;
 //!   5. prunes this repository's images of releases older than the previous
 //!      two that no server boots from and no setting names.
 //!
@@ -65,6 +72,17 @@ use crate::settings::{Provider, Settings};
 /// The containerDisk to publish, whole (`<registry>/<path>/cf-studio-session-vm…:<tag>`
 /// or `…@sha256:<digest>`): the chart's `backend.vmSessions.guestImage`.
 pub const GUEST_IMAGE_ENV: &str = "STUDIO_VM_GUEST_IMAGE";
+/// The repository the guest images live under (`<registry>/<path>`, e.g.
+/// `ghcr.io/constructorfabric/studio-web` or a pull-through proxy of it):
+/// the chart's `backend.vmSessions.guestImageRepository`. The backend adds
+/// `/cf-studio-session-vm[-<edition>]:<its own release tag>`.
+pub const GUEST_REPOSITORY_ENV: &str = "STUDIO_VM_GUEST_REPOSITORY";
+/// The backend image's tag (the chart's `backend.image.tag`): the release tag
+/// when the binary carries no commit (a build without `STUDIO_BUILD_COMMIT`).
+const BACKEND_IMAGE_TAG_ENV: &str = "STUDIO_BACKEND_IMAGE_TAG";
+/// The commit CI built this binary from (the same `STUDIO_BUILD_COMMIT` the
+/// core's `studio-assembly` reports); unset in a local build.
+const BUILD_COMMIT: Option<&str> = option_env!("STUDIO_BUILD_COMMIT");
 /// The registry pull credential, `<user>:<token>` (or a bare bearer token):
 /// the chart's appSecrets key `vm_guest_registry_auth`. Unset, anonymous.
 pub const REGISTRY_AUTH_ENV: &str = "STUDIO_VM_GUEST_REGISTRY_AUTH";
@@ -164,41 +182,48 @@ impl Reference {
     fn glance_prefix(&self) -> String {
         format!("{}-", self.name())
     }
+
+    /// The Glance name of this repository's image of `revision`:
+    /// `<prefix><revision[..12]>`, the one name every import gives, so
+    /// pruning finds them all.
+    pub(super) fn glance_name(&self, revision: &str) -> String {
+        let short: String = revision.chars().take(12).collect();
+        format!(
+            "{}{}",
+            self.glance_prefix(),
+            if short.is_empty() {
+                "unknown"
+            } else {
+                short.as_str()
+            }
+        )
+    }
 }
 
 fn lower_hex(b: u8) -> bool {
     b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
 }
 
-/// The containerDisk of this backend's release: `guest` when the chart names
-/// one, else the session image's registry and path with the edition's name
-/// and the session image's tag (the delivery workflow tags the containerDisk
-/// like the session image it carries).
-pub fn release_reference(
-    guest: Option<&str>,
-    session: Option<&str>,
-    edition: Option<&str>,
-) -> Result<String> {
-    if let Some(guest) = guest.map(str::trim).filter(|g| !g.is_empty()) {
-        Reference::parse(guest)?;
-        return Ok(guest.to_owned());
-    }
-    let session = session
+/// This backend's own release tag, the one the delivery workflow tags its
+/// images with: `sha-<commit>` of the commit the binary was built from, else
+/// the backend image's tag. `None` when it knows neither.
+pub fn own_release_tag(commit: Option<&str>, image_tag: Option<&str>) -> Option<String> {
+    let commit = commit
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            anyhow!("this backend knows no session image to name its guest image after")
-        })?;
-    let parsed = Reference::parse(session)?;
-    let tag = parsed.tag.ok_or_else(|| {
-        anyhow!("the session image is pinned by digest only, so its guest image has no tag to find")
-    })?;
-    let prefix = parsed
-        .repository
-        .rsplit_once('/')
-        .map(|(p, _)| format!("{p}/"))
-        .unwrap_or_default();
-    let name = match edition.map(str::trim).filter(|e| !e.is_empty()) {
+        .filter(|c| (7..=64).contains(&c.len()) && c.bytes().all(lower_hex));
+    if let Some(commit) = commit {
+        return Some(format!("sha-{commit}"));
+    }
+    image_tag
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
+
+/// `cf-studio-session-vm` for the studio edition (or none),
+/// `cf-studio-session-vm-<edition>` for another.
+fn guest_name(edition: Option<&str>) -> Result<String> {
+    Ok(match edition.map(str::trim).filter(|e| !e.is_empty()) {
         None | Some("studio") => NAME.to_owned(),
         Some(e) => {
             ensure!(
@@ -208,7 +233,71 @@ pub fn release_reference(
             );
             format!("{NAME}-{e}")
         }
+    })
+}
+
+/// Where the containerDisk of this backend's release is named from, in the
+/// order [`release_reference`] takes them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReleaseSources<'a> {
+    /// `backend.vmSessions.guestImage`: the reference, whole.
+    pub guest: Option<&'a str>,
+    /// `backend.vmSessions.guestImageRepository`: `<registry>/<path>`.
+    pub repository: Option<&'a str>,
+    /// This backend's own release tag ([`own_release_tag`]).
+    pub release_tag: Option<&'a str>,
+    /// The session image the backend hands its sessions.
+    pub session: Option<&'a str>,
+    /// `STUDIO_EDITION`.
+    pub edition: Option<&'a str>,
+}
+
+/// The containerDisk of this backend's release: `guest` when the chart names
+/// one; else `repository` with the edition's name and this backend's own
+/// release tag; else the session image's registry and path with the
+/// edition's name and the session image's tag (the delivery workflow tags
+/// the containerDisk like the session image it carries).
+pub fn release_reference(src: ReleaseSources<'_>) -> Result<String> {
+    let set = |v: Option<&str>| {
+        v.map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
     };
+    if let Some(guest) = set(src.guest) {
+        Reference::parse(&guest)?;
+        return Ok(guest);
+    }
+    let name = guest_name(src.edition)?;
+    if let Some(repository) = set(src.repository) {
+        let repository = repository.trim_end_matches('/');
+        ensure!(
+            !repository.contains('@') && !repository.rsplit('/').next().unwrap_or("").contains(':'),
+            "backend.vmSessions.guestImageRepository is a repository (<registry>/<path>), \
+             without a tag or digest: {repository}"
+        );
+        let tag = set(src.release_tag).ok_or_else(|| {
+            anyhow!(
+                "this backend knows no release tag of its own (it was built without \
+                 STUDIO_BUILD_COMMIT and no backend image tag is set) to find its guest image \
+                 under {repository}"
+            )
+        })?;
+        let reference = format!("{repository}/{name}:{tag}");
+        Reference::parse(&reference)?;
+        return Ok(reference);
+    }
+    let session = set(src.session).ok_or_else(|| {
+        anyhow!("this backend knows no session image to name its guest image after")
+    })?;
+    let parsed = Reference::parse(&session)?;
+    let tag = parsed.tag.ok_or_else(|| {
+        anyhow!("the session image is pinned by digest only, so its guest image has no tag to find")
+    })?;
+    let prefix = parsed
+        .repository
+        .rsplit_once('/')
+        .map(|(p, _)| format!("{p}/"))
+        .unwrap_or_default();
     Ok(format!("{}/{prefix}{name}:{tag}", parsed.registry))
 }
 
@@ -218,22 +307,35 @@ pub fn release_reference(
 pub struct Env {
     pub reference: String,
     pub registry_auth: Option<String>,
+    /// How the disk gets into Glance ([`import_volume::IMPORT_ENV`]).
+    pub import: import_volume::Strategy,
     /// A test's fake Glance and Nova, instead of Keystone's catalog.
     #[cfg(test)]
     pub cloud: Option<String>,
+    /// A test's stand-in for the volume import's helper VM.
+    #[cfg(test)]
+    pub helper: Option<String>,
 }
 
 fn env_from_process() -> Result<Env> {
     let var = |name| std::env::var(name).ok();
     Ok(Env {
-        reference: release_reference(
-            var(GUEST_IMAGE_ENV).as_deref(),
-            var(SESSION_IMAGE_ENV).as_deref(),
-            var(EDITION_ENV).as_deref(),
-        )?,
+        reference: {
+            let release_tag = own_release_tag(BUILD_COMMIT, var(BACKEND_IMAGE_TAG_ENV).as_deref());
+            release_reference(ReleaseSources {
+                guest: var(GUEST_IMAGE_ENV).as_deref(),
+                repository: var(GUEST_REPOSITORY_ENV).as_deref(),
+                release_tag: release_tag.as_deref(),
+                session: var(SESSION_IMAGE_ENV).as_deref(),
+                edition: var(EDITION_ENV).as_deref(),
+            })?
+        },
         registry_auth: var(REGISTRY_AUTH_ENV).filter(|a| !a.trim().is_empty()),
+        import: import_volume::Strategy::parse(var(import_volume::IMPORT_ENV).as_deref())?,
         #[cfg(test)]
         cloud: None,
+        #[cfg(test)]
+        helper: None,
     })
 }
 
@@ -1186,6 +1288,8 @@ struct CloudSettings {
     project: Option<Uuid>,
     /// The image and SHA-512 the administrator pinned, if any.
     explicit: Option<(Uuid, String)>,
+    /// What an import through a volume needs.
+    volume: import_volume::Target,
 }
 
 fn cloud_settings(settings: &Settings) -> Option<CloudSettings> {
@@ -1200,6 +1304,7 @@ fn cloud_settings(settings: &Settings) -> Option<CloudSettings> {
             auth_url: auth_url.clone(),
             project: *project,
             explicit: image.zip(sha512.clone()),
+            volume: import_volume::Target::of(settings),
         }),
         Provider::KubeVirt { .. } => None,
     }
@@ -1219,7 +1324,13 @@ fn cloud_key(cloud: &CloudSettings) -> String {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct SyncOutcome {
     pub image_id: Uuid,
+    /// The SHA-512 Glance stores, which launches check: the build's disk's
+    /// for a direct upload, the raw volume's through a volume.
     pub sha512: String,
+    /// The build's qcow2 SHA-512 (`studio.disk.sha512`).
+    pub disk_sha512: String,
+    /// How the image got into Glance.
+    pub import: import_volume::Strategy,
     pub artifact: String,
     pub revision: String,
     /// An image already in Glance was taken; nothing was uploaded.
@@ -1267,26 +1378,52 @@ async fn publish(
     let cloud = Cloud::open(settings, credential, env).await?;
     progress.phase("looking for a published image");
     let mut found = None;
-    for image in cloud
-        .images(&[
-            ("visibility", "private"),
-            ("status", "active"),
-            ("cf_studio_artifact", &art.artifact),
-        ])
-        .await?
-    {
-        if image["cf_studio_artifact"] == art.artifact.as_str() && hash_matches(&image, &art.sha512)
-        {
-            found = Some(uuid(&image["id"])?);
+    // Asked once, whatever the status: the active ones to reuse, the half
+    // uploads to clear.
+    let images = published(&cloud, &art.artifact).await?;
+    for image in images.iter().filter(|i| i["status"] == "active") {
+        if hash_matches(image, &art.sha512) {
+            found = Some((
+                uuid(&image["id"])?,
+                art.sha512.clone(),
+                import_volume::Strategy::Direct,
+            ));
+            break;
+        }
+        if let Some(sum) = import_volume::reusable(image, &art) {
+            found = Some((uuid(&image["id"])?, sum, import_volume::Strategy::Volume));
             break;
         }
     }
-    let (image_id, reused) = match found {
-        Some(id) => (id, true),
-        None => (
-            upload(&mut registry, &cloud, &reference, &art, progress, created).await?,
-            false,
-        ),
+    if found.is_none() {
+        // An upload a restarted backend never finished: the image waits
+        // half-filled, holding quota, never to become active.
+        for image in &images {
+            if matches!(
+                image["status"].as_str(),
+                Some("queued" | "saving" | "killed")
+            ) {
+                let _ = cloud.delete(uuid(&image["id"])?).await;
+            }
+        }
+    }
+    let (image_id, sha512, import, reused) = match found {
+        Some((id, sum, how)) => (id, sum, how, true),
+        None => {
+            let made = import_volume::import(
+                env,
+                settings,
+                credential,
+                &mut registry,
+                &cloud,
+                &reference,
+                &art,
+                progress,
+                created,
+            )
+            .await?;
+            (made.id, made.sha512, made.strategy, false)
+        }
     };
     progress.phase("pruning");
     let mut keep = keep.to_vec();
@@ -1297,13 +1434,36 @@ async fn publish(
     };
     Ok(SyncOutcome {
         image_id,
-        sha512: art.sha512,
+        sha512,
+        disk_sha512: art.sha512,
+        import,
         artifact: art.artifact,
         revision: art.revision,
         reused,
         pruned,
         prune_error,
     })
+}
+
+/// This project's private images of `artifact`, whatever their status. Asked
+/// with Glance's property filter, and checked here: a Glance that refuses
+/// the filter or ignores it is listed whole.
+async fn published(cloud: &Cloud, artifact: &str) -> Result<Vec<Value>> {
+    let filtered = cloud
+        .images(&[("visibility", "private"), ("cf_studio_artifact", artifact)])
+        .await
+        .unwrap_or_default();
+    let mine = |images: Vec<Value>| -> Vec<Value> {
+        images
+            .into_iter()
+            .filter(|i| i["cf_studio_artifact"] == artifact)
+            .collect()
+    };
+    let found = mine(filtered);
+    if !found.is_empty() {
+        return Ok(found);
+    }
+    Ok(mine(cloud.images(&[("visibility", "private")]).await?))
 }
 
 async fn upload(
@@ -1314,16 +1474,7 @@ async fn upload(
     progress: &Progress,
     created: &Mutex<Option<(Cloud, Uuid)>>,
 ) -> Result<Uuid> {
-    let short: String = art.revision.chars().take(12).collect();
-    let name = format!(
-        "{}{}",
-        reference.glance_prefix(),
-        if short.is_empty() {
-            "unknown"
-        } else {
-            short.as_str()
-        }
-    );
+    let name = reference.glance_name(&art.revision);
     progress.phase("creating the image");
     let id = cloud
         .create(&json!({
@@ -1531,7 +1682,13 @@ pub struct ImageSync {
     /// or the fallback script's, [`studio_image`]): such a setting is
     /// Studio's to replace, unlike an administrator's own image.
     studio: Mutex<HashSet<Uuid>>,
+    /// Where a finished sync records its pin, so a restart finds it: the
+    /// kit's settings store, as the driver gets it ([`ImageSync::attach`]).
+    store: Mutex<Option<Arc<dyn studio_kit_ports::session::DriverStorage>>>,
 }
+
+/// The sync's phase while it looks at the image the settings record.
+const CHECKING: &str = "checking the image the settings record";
 
 /// The backend's one sync.
 pub fn installation() -> &'static Arc<ImageSync> {
@@ -1577,7 +1734,55 @@ impl ImageSync {
             pinned: Mutex::new(None),
             resolved: Mutex::new(None),
             studio: Mutex::new(HashSet::new()),
+            store: Mutex::new(None),
         }
+    }
+
+    /// The kit's settings store, where a finished sync records the image it
+    /// pinned as Studio-managed values ([`ImageSync::persist`]). The driver
+    /// hands it over each time it is built, before [`ImageSync::configure`].
+    pub fn attach(&self, store: Arc<dyn studio_kit_ports::session::DriverStorage>) {
+        *lock(&self.store) = Some(store);
+    }
+
+    /// Record the pin in the stored settings (`provider.image` and
+    /// `provider.sha512`, as the readiness check records them), so a backend
+    /// restart (every deploy) finds the image instead of syncing from
+    /// nothing; the artifact stays on the Glance image (`cf_studio_artifact`).
+    /// Only where the stored settings are for this cloud and leave the image
+    /// to Studio (none set, or a Studio guest image), and only while they
+    /// are what was read: an administrator's save in between wins.
+    async fn persist(&self, outcome: &SyncOutcome, cloud: &CloudSettings) -> Result<bool> {
+        let Some(store) = lock(&self.store).clone() else {
+            return Ok(false);
+        };
+        lock(&self.studio).insert(outcome.image_id);
+        for _ in 0..3 {
+            let Some(raw) = store.settings().await? else {
+                return Ok(false);
+            };
+            let Ok(mut settings) = serde_json::from_value::<Settings>(raw.clone()) else {
+                return Ok(false);
+            };
+            let Some(stored) = self.cloud_of(&settings) else {
+                return Ok(false);
+            };
+            if cloud_key(&stored) != cloud_key(cloud) || stored.explicit.is_some() {
+                return Ok(false);
+            }
+            let Provider::OpenStack { image, sha512, .. } = &mut settings.provider else {
+                return Ok(false);
+            };
+            if *image == Some(outcome.image_id) && sha512.as_deref() == Some(&outcome.sha512) {
+                return Ok(false);
+            }
+            *image = Some(outcome.image_id);
+            *sha512 = Some(outcome.sha512.clone());
+            if store.record(&raw, serde_json::to_value(&settings)?).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The cloud settings as the sync takes them: an image the settings
@@ -1638,6 +1843,7 @@ impl ImageSync {
                 let _ = self.start();
             }
             (Some((image, _)), Some(config)) => {
+                self.checking();
                 let (this, image) = (self.clone(), *image);
                 tokio::spawn(async move { this.classify(image, &cloud, &config).await });
             }
@@ -1647,7 +1853,30 @@ impl ImageSync {
 
     /// Whether the image the settings record is a Studio guest image; if so
     /// it is remembered as Studio's and this release's is synced.
+    ///
+    /// A Studio guest image active in Glance with the recorded SHA-512 (the
+    /// pin a sync or a check recorded before a restart) is pinned again at
+    /// once, so launches keep booting it; the sync then starts, and finds
+    /// this release's image in Glance before it would download anything
+    /// ([`publish`]): after a restart it takes seconds, not a new upload.
     async fn classify(self: Arc<Self>, image: Uuid, cloud: &CloudSettings, config: &Config) {
+        self.clone().classify_now(image, cloud, config).await;
+        let mut status = lock(&self.status);
+        if status.state != JobState::Running && status.phase.as_deref() == Some(CHECKING) {
+            status.phase = None;
+        }
+    }
+
+    /// Say a recorded image is being looked at, so the sync's status has
+    /// something to show from the moment the backend starts.
+    fn checking(&self) {
+        let mut status = lock(&self.status);
+        if status.state != JobState::Running {
+            status.phase = Some(CHECKING.into());
+        }
+    }
+
+    async fn classify_now(self: Arc<Self>, image: Uuid, cloud: &CloudSettings, config: &Config) {
         let Ok(env) = self.env() else { return };
         let Ok(reference) = Reference::parse(&env.reference) else {
             return;
@@ -1663,6 +1892,24 @@ impl ImageSync {
                 .as_ref()
                 .is_some_and(|p| p.cloud == cloud_key(cloud));
             if !pinned_here {
+                let recorded = cloud_settings(&config.settings)
+                    .and_then(|c| c.explicit)
+                    .filter(|(id, _)| *id == image)
+                    .map(|(_, sum)| sum);
+                if let Some(sha512) = recorded
+                    && info["status"] == "active"
+                    && hash_matches(&info, &sha512)
+                {
+                    *lock(&self.pinned) = Some(Pinned {
+                        image,
+                        sha512,
+                        artifact: info["cf_studio_artifact"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        cloud: cloud_key(cloud),
+                    });
+                }
                 let _ = self.start();
             }
         }
@@ -1682,6 +1929,7 @@ impl ImageSync {
             let token = CancellationToken::new();
             *slot = Some(token.clone());
             self.progress.reset();
+            self.progress.phase("starting");
             *lock(&self.status) = SyncStatus {
                 state: JobState::Running,
                 started_at_epoch_secs: Some(now()),
@@ -1763,6 +2011,10 @@ impl ImageSync {
                         artifact: outcome.artifact.clone(),
                         cloud: cloud_key(&cloud),
                     });
+                    // Kept across restarts, not only by a readiness run.
+                    *lock(&self.progress.phase) =
+                        Some("recording the image in the settings".into());
+                    let _ = self.persist(&outcome, &cloud).await;
                     return self.finish(JobState::Succeeded, Some(outcome), None);
                 }
                 Some(Err(e)) if is_permanent(&e) || attempt == ATTEMPTS => {
@@ -1860,8 +2112,10 @@ impl ImageSync {
             Err(e) => {
                 return fail(
                     format!("this backend cannot name its guest image: {e:#}"),
-                    "Set the chart value backend.vmSessions.guestImage to this release's \
-                     containerDisk",
+                    "Set the chart value backend.vmSessions.guestImageRepository to the \
+                     repository the guest images are published under (ghcr.io/constructorfabric/\
+                     studio-web, or a pull-through proxy of it), or backend.vmSessions.guestImage \
+                     to this release's containerDisk",
                 );
             }
         };
@@ -1873,9 +2127,12 @@ impl ImageSync {
                         "this release's guest image {} cannot be read: {e:#}",
                         env.reference
                     ),
-                    "Let the backend reach the image registry, give it a pull credential \
-                     (appSecrets key vm_guest_registry_auth), or publish the guest image with \
-                     the delivery workflow's session_vm_images",
+                    "Point the chart value backend.vmSessions.guestImageRepository at a \
+                     repository that has this release's guest image (ghcr.io/constructorfabric/\
+                     studio-web, or a pull-through proxy of it), let the backend reach that \
+                     registry or give it a pull credential (appSecrets key \
+                     vm_guest_registry_auth), or publish the guest image with the delivery \
+                     workflow's session_vm_images",
                 );
             }
         };
@@ -1956,14 +2213,17 @@ impl ImageSync {
             Ok(status) => status,
             Err(e) => return fail(format!("{e:#}"), reached),
         };
-        let progress = match status.bytes_total {
-            Some(total) if total > 0 => format!(
-                ", {}% ({} of {} MiB)",
+        // The phase names the import's way (`through a volume: …`) and step.
+        let progress = match (status.phase, status.bytes_total) {
+            (phase, Some(total)) if total > 0 => format!(
+                ", {}{}% ({} of {} MiB)",
+                phase.map(|p| format!("{p}: ")).unwrap_or_default(),
                 status.bytes_done.saturating_mul(100) / total,
                 status.bytes_done >> 20,
                 total >> 20
             ),
-            _ => status.phase.map(|p| format!(", {p}")).unwrap_or_default(),
+            (Some(p), _) => format!(", {p}"),
+            _ => String::new(),
         };
         let detail = match (last.state, last.error) {
             (JobState::Failed, Some(e)) => {
@@ -2173,6 +2433,9 @@ impl KitRoutes for SyncRoutes {
             .layer(Extension(self.clone()))
     }
 }
+
+#[path = "image_import_volume.rs"]
+mod import_volume;
 
 #[cfg(test)]
 #[path = "image_sync_tests.rs"]

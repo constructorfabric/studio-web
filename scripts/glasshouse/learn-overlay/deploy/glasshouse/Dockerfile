@@ -9,7 +9,8 @@
 #
 #   images: [{ app: preview, name: learn-preview,
 #              dockerfile: deploy/glasshouse/Dockerfile, context: ".",
-#              build_args: { APP: learner-app } }]
+#              build_args: { APP: learner-app },
+#              build_secrets: { npmrc: NPMRC } }]
 #   chart:  deploy/glasshouse/chart
 #
 # On one host, scripts/glasshouse/learn-demo-local builds the same file with
@@ -34,10 +35,18 @@
 # while pnpm-lock.yaml is unchanged; the install after it is offline.
 #
 # Registry: @constructor/* comes from the company's npm mirror, as the
-# repository's .npmrc says; it is readable without a token today. If it ever
-# needs one, pass an npmrc
-# with the token as a BuildKit secret (`--secret id=npmrc,src=...`); without
-# the secret the build reads anonymously.
+# repository's .npmrc says. A token, when the mirror wants one, comes as the
+# BuildKit secret `npmrc` (an npmrc with the `_authToken` line): Studio's own
+# build passes it from the project's configuration secret NPMRC
+# (studio/project-build.json, `build_secrets`), by hand `--secret
+# id=npmrc,src=...`. It is mounted as the build user's ~/.npmrc for `pnpm
+# fetch` alone -- the only step that reaches the network -- and is never
+# copied into a layer. Optional: without it the mirror is read anonymously.
+#
+# Source maps: the runtime stage gets none. Every *.map is deleted from the
+# output and every sourceMappingURL comment line (an inline data: map
+# included) is stripped, and the RUN fails if one is left, because Glasshouse's build protection refuses an image that
+# carries either (docs/glasshouse/build-protection.md).
 #
 # Build by hand:
 #   docker buildx build -f deploy/glasshouse/Dockerfile \
@@ -75,27 +84,25 @@ WORKDIR /learn
 # The lockfile alone: every package into the store. With the store a cache
 # mount, the layer is rebuilt only when the lockfile changes.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
+# The npmrc secret, when given, is the user config (/root/.npmrc) of this
+# step only; `--store-dir` rather than `pnpm config set`, which would write
+# into it.
 RUN --mount=type=cache,id=learn-pnpm-store,target=/pnpm/store,sharing=locked \
-    --mount=type=secret,id=npmrc,required=false \
-    set -eu; \
-    if [ -s /run/secrets/npmrc ]; then export NPM_CONFIG_USERCONFIG=/run/secrets/npmrc; fi; \
-    pnpm config set store-dir /pnpm/store; \
-    pnpm fetch
+    --mount=type=secret,id=npmrc,target=/root/.npmrc,required=false \
+    pnpm fetch --store-dir /pnpm/store
 
 COPY . .
 
 # Install offline from the store (scripts run: husky is off, HUSKY=0), the
 # tests if asked, then both builds of the app. The output is laid out as the
-# platform serves it, under /out.
+# platform serves it, under /out, with no source map left. No npmrc here: the
+# install is offline, and the build's scripts never see the token.
 RUN --mount=type=cache,id=learn-pnpm-store,target=/pnpm/store,sharing=locked \
-    --mount=type=secret,id=npmrc,required=false \
     set -eu; \
-    if [ -s /run/secrets/npmrc ]; then export NPM_CONFIG_USERCONFIG=/run/secrets/npmrc; fi; \
     [ -f "apps/$APP/package.json" ] || { echo "build arg APP: no apps/$APP in this repository" >&2; exit 1; }; \
     case "$FRAGMENT_VERSION" in *[!A-Za-z0-9._-]*|'') echo "build arg FRAGMENT_VERSION: letters, digits, '.', '_' and '-' only" >&2; exit 1 ;; esac; \
     fragment="${FRAGMENT:-$APP}"; \
-    pnpm config set store-dir /pnpm/store; \
-    pnpm install --frozen-lockfile --offline; \
+    pnpm install --frozen-lockfile --offline --store-dir /pnpm/store; \
     if [ "$RUN_TESTS" = 1 ]; then pnpm --filter "./apps/$APP" run test:unit; fi; \
     cd "apps/$APP"; \
     FRONT_FRAGMENT_VERSION="$FRAGMENT_VERSION" pnpm run build; \
@@ -105,6 +112,13 @@ RUN --mount=type=cache,id=learn-pnpm-store,target=/pnpm/store,sharing=locked \
     mkdir -p "/out/static/fragments/$fragment" "/out/fragments-playground/$fragment"; \
     cp -a dist "/out/static/fragments/$fragment/$FRAGMENT_VERSION"; \
     cp -a dist-playground "/out/fragments-playground/$fragment/playground"; \
+    find /out -type f -name '*.map' -delete; \
+    find /out -type f \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.css' \) \
+      -exec sed -i -E '/^[[:space:]]*(\/\/|\/\*)[#@][[:space:]]*sourceMappingURL=/d' {} +; \
+    if find /out -type f -name '*.map' | grep -q . \
+       || grep -rlE '^[[:space:]]*(//|/\*)[#@][[:space:]]*sourceMappingURL=' /out --include='*.js' --include='*.mjs' --include='*.cjs' --include='*.css'; then \
+      echo "source maps are left in the output (above)" >&2; exit 1; \
+    fi; \
     printf 'FRAGMENT=%s\nFRAGMENT_VERSION=%s\n' "$fragment" "$FRAGMENT_VERSION" > /out/build.env
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine

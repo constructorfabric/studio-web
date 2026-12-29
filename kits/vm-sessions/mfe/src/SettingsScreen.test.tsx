@@ -10,6 +10,7 @@ const { service } = vi.hoisted(() => ({
     connect: { fetch: vi.fn() },
     readiness: { fetch: vi.fn() },
     check: { fetch: vi.fn() },
+    imageSync: { fetch: vi.fn() },
   },
 }));
 
@@ -57,7 +58,14 @@ const discovery = {
   quotas: {},
 };
 
+/** A runtime option of the segmented control. */
+const option = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const findOption = async (name: string) => (await screen.findByRole('button', { name })) as HTMLButtonElement;
+const isDisabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('data-disabled');
+const stepStatus = (step: string) => document.querySelector(`[data-step="${step}"] [data-step-status]`)?.textContent;
+
 function load(view: View) {
+  service.imageSync.fetch.mockResolvedValue({ sync: { state: 'idle', bytes_done: 0, attempt: 0 }, pinned: null });
   service.read.fetch.mockResolvedValue(view);
   service.discover.fetch.mockResolvedValue(discovery);
   service.save.fetch.mockImplementation(async (update: { settings: Settings }) => ({ settings: update.settings, credential_set: true }));
@@ -69,16 +77,89 @@ afterEach(() => {
 });
 
 describe('the Virtual machines screen', () => {
-  it('shows the project, every readiness check with its fix, and blocks VMs while red', async () => {
+  it('folds a connected cloud to one line, and opens it again on Change', async () => {
+    load({ settings: settings(report(true)), credential_set: true });
+    render(<SettingsScreen />);
+    expect(await screen.findByText('cloud_summary:OpenStack,studio')).toBeTruthy();
+    expect(stepStatus('vm-cloud')).toBe('status_connected');
+    expect(screen.queryByLabelText('auth')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'change' }));
+    expect((screen.getByLabelText('auth') as HTMLInputElement).value).toBe('https://keystone.example.com/v3');
+    expect(screen.getByText('connected:studio')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'change_cancel' }));
+    expect(screen.getByText('cloud_summary:OpenStack,studio')).toBeTruthy();
+  });
+
+  it('lists readiness as a checklist, a failing check’s fix under Details, and blocks VMs while red with the reason', async () => {
     load({ settings: settings(report(false)), credential_set: true });
     render(<SettingsScreen />);
-    expect(await screen.findByText('connected:studio')).toBeTruthy();
+    await screen.findByText('cloud_summary:OpenStack,studio');
+    expect(stepStatus('vm-readiness')).toBe('status_issues:1');
+    const image = document.querySelector('[data-check="image"]') as HTMLElement;
+    expect(image.textContent).toContain('not in Glance');
+    expect(screen.queryByText('Allow image upload')).toBeNull();
+    fireEvent.click(image.querySelector('button[aria-expanded]') as HTMLElement);
     expect(screen.getByText('Allow image upload')).toBeTruthy();
-    expect(screen.getByText('readiness_failed')).toBeTruthy();
-    const vms = screen.getByRole('radio', { name: 'runtime_vms' }) as HTMLInputElement;
-    const both = screen.getByRole('radio', { name: 'runtime_both' }) as HTMLInputElement;
-    expect(vms.disabled && both.disabled).toBe(true);
+    // A passing check with nothing more to say has no Details.
+    expect(document.querySelector('[data-check="cloud"] button[aria-expanded]')).toBeNull();
+    expect(document.querySelector('[data-runtime-reason]')?.textContent).toBe('readiness_failed');
+    expect(isDisabled(option('runtime_vms')) && isDisabled(option('runtime_both'))).toBe(true);
+    expect(option('runtime_vms').title).toBe('readiness_failed');
     expect(screen.getByRole('button', { name: 'request_copy' })).toBeTruthy();
+  });
+
+  it('shortens a long image reference in a check, and copies it whole', async () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    load({
+      settings: settings({ ...report(true), checks: [{ id: 'image', ok: true, detail: `pinned ${digest}` }] }),
+      credential_set: true,
+    });
+    render(<SettingsScreen />);
+    const copy = await screen.findByRole('button', { name: /^copy_value:/ });
+    expect(document.querySelector('[data-check="image"] code')?.textContent).toBe('sha256:aaaaaaa…aaaaaaaa');
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(digest));
+    expect(await screen.findByText('copied')).toBeTruthy();
+  });
+
+  it('shows the guest image upload as a progress bar, and reads it again while it runs', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      load({ settings: settings(report(false)), credential_set: true });
+      service.imageSync.fetch
+        .mockResolvedValueOnce({ sync: { state: 'running', phase: 'upload', bytes_done: 512 * 1024 * 1024, bytes_total: 2 * 1024 * 1024 * 1024, attempt: 1 }, pinned: null })
+        .mockResolvedValue({ sync: { state: 'succeeded', bytes_done: 2 * 1024 * 1024 * 1024, bytes_total: 2 * 1024 * 1024 * 1024, attempt: 1 }, pinned: null });
+      render(<SettingsScreen />);
+      const bar = await screen.findByRole('progressbar');
+      expect(bar.getAttribute('aria-valuenow')).toBe('25');
+      expect(document.querySelector('[data-image-sync="running"]')?.textContent).toContain('sync_bytes:512.0 MiB,2.0 GiB');
+      await vi.advanceTimersByTimeAsync(3_500);
+      await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+      expect(service.imageSync.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('aligns the sizes with their units, one size counted in the step’s chip', async () => {
+    load({ settings: settings(report(true)), credential_set: true });
+    render(<SettingsScreen />);
+    await screen.findByText('cloud_summary:OpenStack,studio');
+    expect(stepStatus('vm-sizes')).toBe('status_sizes:1');
+    expect(screen.getByText('unit_vcpu')).toBeTruthy();
+    expect(screen.getByText('unit_gib')).toBeTruthy();
+  });
+
+  it('keeps Advanced folded until it is asked for', async () => {
+    load({ settings: settings(report(true)), credential_set: true });
+    render(<SettingsScreen />);
+    const toggle = await screen.findByRole('button', { name: /advanced/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByLabelText('disk')).toBeNull();
+    fireEvent.click(toggle);
+    expect((screen.getByLabelText('disk') as HTMLInputElement).value).toBe('20');
   });
 
   it('fills a size row from the flavor picked', async () => {
@@ -93,9 +174,10 @@ describe('the Virtual machines screen', () => {
   it('asks before VMs only, saying when it was checked, and saves with the confirmation', async () => {
     load({ settings: settings(report(true, nowSecs() - 5 * 60)), credential_set: true });
     render(<SettingsScreen />);
-    const vms = (await screen.findByRole('radio', { name: 'runtime_vms' })) as HTMLInputElement;
-    expect(vms.disabled).toBe(false);
+    const vms = await findOption('runtime_vms');
+    expect(isDisabled(vms)).toBe(false);
     fireEvent.click(vms);
+    expect(vms.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'save' }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(screen.getByText('confirm_checked:5')).toBeTruthy();
@@ -112,7 +194,7 @@ describe('the Virtual machines screen', () => {
     const fresh = report(true);
     service.check.fetch.mockResolvedValue({ report: fresh });
     render(<SettingsScreen />);
-    fireEvent.click(await screen.findByRole('radio', { name: 'runtime_vms' }));
+    fireEvent.click(await findOption('runtime_vms'));
     service.read.fetch.mockResolvedValue({ settings: { ...settings(fresh), runtime: 'pods' }, credential_set: true });
     fireEvent.click(screen.getByRole('button', { name: 'save' }));
     await waitFor(() => expect(service.check.fetch).toHaveBeenCalled());
@@ -152,8 +234,10 @@ describe('the Virtual machines screen', () => {
     await waitFor(() => expect(service.connect.fetch).toHaveBeenCalledWith({
       auth_url: 'https://keystone.example.com/v3', application_credential_id: 'id', application_credential_secret: 'secret',
     }));
-    expect(await screen.findByText('connected:studio')).toBeTruthy();
-    expect((screen.getByRole('radio', { name: 'runtime_both' }) as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText('readiness_missing')).toBeTruthy();
+    // Connected, the cloud folds to its summary.
+    expect(await screen.findByText('cloud_summary:OpenStack,studio')).toBeTruthy();
+    expect(isDisabled(option('runtime_both'))).toBe(true);
+    expect(document.querySelector('[data-runtime-reason]')?.textContent).toBe('readiness_missing');
+    expect(stepStatus('vm-readiness')).toBe('status_not_checked');
   });
 });

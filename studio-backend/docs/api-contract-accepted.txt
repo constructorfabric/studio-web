@@ -6422,6 +6422,7 @@ response	GET /studio-kits/v1/session-settings/discovery	quotas.memory_gib_left	i
 response	GET /studio-kits/v1/session-settings/discovery	quotas.volume_gib_left	i64	optional
 response	GET /studio-kits/v1/session-settings/discovery	quotas.volumes_left	i64	optional
 response	GET /studio-kits/v1/session-settings/discovery	volume_types	Vec<{}>	always
+response	GET /studio-kits/v1/session-settings/discovery	volume_types.default	bool	optional
 response	GET /studio-kits/v1/session-settings/discovery	volume_types.gib_left	i64	optional
 response	GET /studio-kits/v1/session-settings/discovery	volume_types.id	String	always
 response	GET /studio-kits/v1/session-settings/discovery	volume_types.name	String	always
@@ -7963,6 +7964,7 @@ response	GET /studio-user/v1/me/logins	items.subject	String	always
 response	GET /studio-user/v1/me/logins	items.verified	bool	always
 response	GET /studio-user/v1/me/memberships	items	Vec<{}>	always
 response	GET /studio-user/v1/me/memberships	items.created_at_epoch_ms	i64	always
+response	GET /studio-user/v1/me/memberships	items.may_administer	bool	optional
 response	GET /studio-user/v1/me/memberships	items.org_id	String	always
 response	GET /studio-user/v1/me/memberships	items.org_name	String	optional
 response	GET /studio-user/v1/me/memberships	items.role	String	always
@@ -8128,6 +8130,7 @@ response	GET /studio-user/v1/users/{}	merged_into	String	optional
 response	GET /studio-user/v1/users/{}	updated_at_epoch_ms	i64	always
 response	GET /studio-user/v1/users/{}/memberships	items	Vec<{}>	always
 response	GET /studio-user/v1/users/{}/memberships	items.created_at_epoch_ms	i64	always
+response	GET /studio-user/v1/users/{}/memberships	items.may_administer	bool	optional
 response	GET /studio-user/v1/users/{}/memberships	items.org_id	String	always
 response	GET /studio-user/v1/users/{}/memberships	items.org_name	String	optional
 response	GET /studio-user/v1/users/{}/memberships	items.role	String	always
@@ -9664,6 +9667,10 @@ response	POST /studio-environments/v1/builds	build_id	String	always
 response	POST /studio-environments/v1/builds	namespace	String	always
 response	POST /studio-environments/v1/builds	run_id	Uuid	always
 response	POST /studio-environments/v1/builds/plan	build_namespace	String	always
+response	POST /studio-environments/v1/builds/plan	build_secrets	Vec<{}>	always
+response	POST /studio-environments/v1/builds/plan	build_secrets.key	String	always
+response	POST /studio-environments/v1/builds/plan	build_secrets.set	bool	always
+response	POST /studio-environments/v1/builds/plan	build_secrets.used_by	Vec<String>	always
 response	POST /studio-environments/v1/builds/plan	builder_image	String	always
 response	POST /studio-environments/v1/builds/plan	builder_pinned	bool	always
 response	POST /studio-environments/v1/builds/plan	chart_repository	String	always
@@ -9672,7 +9679,22 @@ response	POST /studio-environments/v1/builds/plan	environment	String	always
 response	POST /studio-environments/v1/builds/plan	environment_id	Uuid	always
 response	POST /studio-environments/v1/builds/plan	gearbox_version	String	optional
 response	POST /studio-environments/v1/builds/plan	image_repositories	Vec<String>	always
+response	POST /studio-environments/v1/builds/plan	images	Vec<{}>	always
+response	POST /studio-environments/v1/builds/plan	images.app	String	always
+response	POST /studio-environments/v1/builds/plan	images.context	String	always
+response	POST /studio-environments/v1/builds/plan	images.dockerfile	String	always
+response	POST /studio-environments/v1/builds/plan	images.generated	String	optional
+response	POST /studio-environments/v1/builds/plan	images.name	String	always
+response	POST /studio-environments/v1/builds/plan	images.repository	String	optional
+response	POST /studio-environments/v1/builds/plan	images.target	String	optional
+response	POST /studio-environments/v1/builds/plan	inputs	Vec<{}>	always
+response	POST /studio-environments/v1/builds/plan	inputs.key	String	always
+response	POST /studio-environments/v1/builds/plan	inputs.kind	String	always
+response	POST /studio-environments/v1/builds/plan	inputs.part	String	always
+response	POST /studio-environments/v1/builds/plan	inputs.prompt	String	always
+response	POST /studio-environments/v1/builds/plan	inputs.set	bool	always
 response	POST /studio-environments/v1/builds/plan	namespace	String	always
+response	POST /studio-environments/v1/builds/plan	next_steps	Vec<String>	always
 response	POST /studio-environments/v1/builds/plan	product_file	String	always
 response	POST /studio-environments/v1/builds/plan	profile	String	always
 response	POST /studio-environments/v1/builds/plan	refusal	{}	optional
@@ -10902,6 +10924,7 @@ response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.memory_g
 response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.volume_gib_left	i64	optional
 response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.volumes_left	i64	optional
 response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types	Vec<{}>	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.default	bool	optional
 response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.gib_left	i64	optional
 response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.id	String	always
 response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.name	String	always
@@ -11476,6 +11499,7 @@ response	POST /studio-user/v1/me/aliases/revoke	aliases.kind	String	always
 response	POST /studio-user/v1/me/aliases/revoke	outcome	String	always
 response	POST /studio-user/v1/me/aliases/revoke	reason	String	optional
 response	POST /studio-user/v1/me/invitations/accept	created_at_epoch_ms	i64	always
+response	POST /studio-user/v1/me/invitations/accept	may_administer	bool	optional
 response	POST /studio-user/v1/me/invitations/accept	org_id	String	always
 response	POST /studio-user/v1/me/invitations/accept	org_name	String	optional
 response	POST /studio-user/v1/me/invitations/accept	role	String	always
@@ -12937,6 +12961,7 @@ response	PUT /studio-user/v1/me/ui-preferences	preferences	BTreeMap<String,Strin
 response	PUT /studio-user/v1/platform/roles/{}	person_id	String	always
 response	PUT /studio-user/v1/platform/roles/{}	roles	Vec<String>	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	created_at_epoch_ms	i64	always
+response	PUT /studio-user/v1/users/{}/memberships/{}	may_administer	bool	optional
 response	PUT /studio-user/v1/users/{}/memberships/{}	org_id	String	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	org_name	String	optional
 response	PUT /studio-user/v1/users/{}/memberships/{}	role	String	always

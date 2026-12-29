@@ -874,3 +874,10 @@ tr:has([data-ladder-selected]) > td {
   white-space: normal;
   text-align: left;
 }
+
+/* The build dialog's plan and questions scroll; its Start stays in view (#1052). */
+.buildDialogBody {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

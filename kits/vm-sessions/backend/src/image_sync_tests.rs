@@ -355,6 +355,9 @@ fn env(host: &str) -> Env {
         reference: format!("{host}/{REPO}:sha-0123456789ab"),
         registry_auth: None,
         cloud: Some(format!("http://{host}")),
+        // These tests follow the direct upload; image_import_volume_tests.rs `auto`.
+        import: import_volume::Strategy::Direct,
+        ..Env::default()
     }
 }
 
@@ -363,6 +366,7 @@ fn cloud(explicit: Option<(Uuid, String)>) -> CloudSettings {
         auth_url: "https://keystone.example.com/v3".into(),
         project: Some(Uuid::from_u128(1)),
         explicit,
+        volume: import_volume::Target::default(),
     }
 }
 
@@ -414,15 +418,29 @@ async fn settled(sync: &ImageSync) -> SyncStatus {
     panic!("the sync did not finish: {:?}", sync.status());
 }
 
+/// The old three-argument form: no repository, no release tag.
+fn from_session(
+    guest: Option<&str>,
+    session: Option<&str>,
+    edition: Option<&str>,
+) -> Result<String> {
+    release_reference(ReleaseSources {
+        guest,
+        session,
+        edition,
+        ..ReleaseSources::default()
+    })
+}
+
 #[test]
 fn the_release_reference_follows_the_session_image_and_edition() {
     let session = "ghcr.io/example/studio/cf-studio-theia:sha-abc";
     assert_eq!(
-        release_reference(None, Some(session), Some("studio")).unwrap(),
+        from_session(None, Some(session), Some("studio")).unwrap(),
         "ghcr.io/example/studio/cf-studio-session-vm:sha-abc"
     );
     assert_eq!(
-        release_reference(
+        from_session(
             Some(""),
             Some("ghcr.io/example/studio/cf-studio-theia-glasshouse:v1.2.0"),
             Some("glasshouse")
@@ -431,7 +449,7 @@ fn the_release_reference_follows_the_session_image_and_edition() {
         "ghcr.io/example/studio/cf-studio-session-vm-glasshouse:v1.2.0"
     );
     assert_eq!(
-        release_reference(
+        from_session(
             None,
             Some("registry.example.com:5000/cf-studio-theia:sha-1"),
             None
@@ -444,12 +462,12 @@ fn the_release_reference_follows_the_session_image_and_edition() {
         "a".repeat(64)
     );
     assert_eq!(
-        release_reference(Some(&pinned), Some(session), None).unwrap(),
+        from_session(Some(&pinned), Some(session), None).unwrap(),
         pinned
     );
     // No tag to follow, no host, or nothing at all: refused with a reason.
     assert!(
-        release_reference(
+        from_session(
             None,
             Some(&format!(
                 "ghcr.io/x/cf-studio-theia@sha256:{}",
@@ -459,9 +477,9 @@ fn the_release_reference_follows_the_session_image_and_edition() {
         )
         .is_err()
     );
-    assert!(release_reference(None, Some("cf-studio-theia:sha-1"), None).is_err());
-    assert!(release_reference(None, None, None).is_err());
-    assert!(release_reference(Some("ghcr.io/x/vm@sha256:short"), None, None).is_err());
+    assert!(from_session(None, Some("cf-studio-theia:sha-1"), None).is_err());
+    assert!(from_session(None, None, None).is_err());
+    assert!(from_session(Some("ghcr.io/x/vm@sha256:short"), None, None).is_err());
 
     let parsed =
         Reference::parse("127.0.0.1:5000/studio/cf-studio-session-vm-glasshouse:sha-1").unwrap();
@@ -780,6 +798,166 @@ async fn a_studio_image_of_an_earlier_release_in_the_settings_is_replaced() {
     );
 }
 
+/// The kit's settings store as the driver sees it: the stored settings, and
+/// the compare-and-swap a finished sync records its pin with.
+#[derive(Default)]
+struct Store {
+    settings: Mutex<Option<Value>>,
+    records: Mutex<usize>,
+}
+
+#[async_trait]
+impl studio_kit_ports::session::DriverStorage for Store {
+    async fn settings(&self) -> Result<Option<Value>> {
+        Ok(lock(&self.settings).clone())
+    }
+    async fn launch(&self, _: Uuid) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    async fn create(&self, _: Uuid, _: Vec<u8>) -> Result<()> {
+        Ok(())
+    }
+    async fn remove(&self, _: Uuid) -> Result<()> {
+        Ok(())
+    }
+    async fn record(&self, expected: &Value, settings: Value) -> Result<bool> {
+        let mut stored = lock(&self.settings);
+        if stored.as_ref() != Some(expected) {
+            return Ok(false);
+        }
+        *stored = Some(settings);
+        *lock(&self.records) += 1;
+        Ok(true)
+    }
+}
+
+fn stored_pin(store: &Store) -> (Option<Uuid>, Option<String>) {
+    let settings: Settings =
+        serde_json::from_value(lock(&store.settings).clone().unwrap()).unwrap();
+    match settings.provider {
+        Provider::OpenStack { image, sha512, .. } => (image, sha512),
+        Provider::KubeVirt { .. } => unreachable!(),
+    }
+}
+
+#[tokio::test]
+async fn the_pin_outlives_a_restart_and_nothing_is_uploaded_twice() {
+    let (host, fake) = fake(publish_disk(disk(30_000), None)).await;
+    let store = Arc::new(Store::default());
+    *lock(&store.settings) = Some(json!(managed_settings()));
+
+    // The background sync, with no readiness run: the pin is recorded in the
+    // settings store as Studio-managed values.
+    let sync = test_sync(&host);
+    sync.attach(store.clone());
+    sync.configure(&managed_settings(), Some(&credential()));
+    let status = settled(&sync).await;
+    assert_eq!(status.state, JobState::Succeeded, "{status:?}");
+    let outcome = status.outcome.unwrap();
+    assert!(!outcome.reused);
+    assert_eq!(
+        stored_pin(&store),
+        (Some(outcome.image_id), Some(outcome.sha512.clone()))
+    );
+    assert_eq!(*lock(&store.records), 1);
+
+    // A restart: a new backend, its memory empty, configured from the store.
+    let stored: Settings = serde_json::from_value(lock(&store.settings).clone().unwrap()).unwrap();
+    let restarted = test_sync(&host);
+    restarted.attach(store.clone());
+    restarted.configure(&stored, Some(&credential()));
+    // Something to report from the start: checking the recorded image, then
+    // the sync's phases.
+    let early = restarted.status();
+    assert!(
+        early.state == JobState::Running || early.phase.is_some(),
+        "{early:?}"
+    );
+    let status = settled_after_start(&restarted).await;
+    assert_eq!(status.state, JobState::Succeeded, "{status:?}");
+    let again = status.outcome.unwrap();
+    assert!(
+        again.reused,
+        "the image in Glance is taken, not uploaded again"
+    );
+    assert_eq!(again.image_id, outcome.image_id);
+    assert_eq!(fake.lock().unwrap().uploads.len(), 1);
+    // Launches boot it throughout; the store is not written again.
+    assert_eq!(
+        restarted.effective(&stored),
+        Some((outcome.image_id, outcome.sha512.clone()))
+    );
+    assert_eq!(*lock(&store.records), 1);
+    assert_eq!(
+        restarted.pinned().map(|p| p.artifact),
+        Some(outcome.artifact.clone())
+    );
+}
+
+#[tokio::test]
+async fn a_restart_boots_the_recorded_image_even_while_the_registry_is_away() {
+    let (host, _fake) = fake(publish_disk(disk(30_000), None)).await;
+    let first = run_publish(&host, &[]).await.unwrap();
+    let settings = recorded(&managed_settings(), first.image_id, &first.sha512);
+    // This release's tag cannot be read: the sync fails, and launches still
+    // boot the image the settings record, active with its SHA-512.
+    let sync = test_sync(&host);
+    let mut away = env(&host);
+    away.reference = format!("{host}/{REPO}:sha-missing");
+    *lock(&sync.test_env) = Some(away);
+    sync.configure(&settings, Some(&credential()));
+    let status = settled_after_start(&sync).await;
+    assert_eq!(status.state, JobState::Failed, "{status:?}");
+    assert_eq!(
+        sync.effective(&settings),
+        Some((first.image_id, first.sha512.clone()))
+    );
+    assert_eq!(sync.pinned().unwrap().artifact, first.artifact);
+}
+
+#[tokio::test]
+async fn an_administrators_save_meanwhile_is_not_overwritten() {
+    let (host, _fake) = fake(publish_disk(disk(10_000), None)).await;
+    let store = Arc::new(Store::default());
+    // The store holds an administrator's own image: the sync does not
+    // replace it.
+    let own = recorded(&managed_settings(), Uuid::new_v4(), &"f".repeat(128));
+    *lock(&store.settings) = Some(json!(own));
+    let sync = test_sync(&host);
+    sync.attach(store.clone());
+    sync.configure(&managed_settings(), Some(&credential()));
+    assert_eq!(settled(&sync).await.state, JobState::Succeeded);
+    assert_eq!(*lock(&store.records), 0);
+    assert_eq!(lock(&store.settings).clone(), Some(json!(own)));
+}
+
+#[tokio::test]
+async fn a_half_upload_a_restart_left_is_deleted_before_uploading_again() {
+    let published = publish_disk(disk(10_000), None);
+    let artifact_digest = published.index_digest.clone();
+    let (host, fake) = fake(published).await;
+    let half = Uuid::new_v4();
+    fake.lock().unwrap().images.push(json!({"id": half,
+        "name": "cf-studio-session-vm-0123456789ab", "status": "saving",
+        "visibility": "private", "cf_studio_artifact": format!("{host}/{REPO}@{artifact_digest}")}));
+    let outcome = run_publish(&host, &[]).await.unwrap();
+    assert!(!outcome.reused);
+    let state = fake.lock().unwrap();
+    assert!(state.deleted.contains(&half), "the orphan is gone");
+    assert_eq!(state.images.len(), 1);
+}
+
+/// [`settled`], for a job a background check starts a moment later.
+async fn settled_after_start(sync: &ImageSync) -> SyncStatus {
+    for _ in 0..500 {
+        if sync.status().state != JobState::Idle {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    settled(sync).await
+}
+
 #[tokio::test]
 async fn an_administrators_own_image_is_checked_and_kept() {
     let (host, fake) = fake(publish_disk(disk(10_000), None)).await;
@@ -900,3 +1078,116 @@ fn the_sync_routes_are_claimed_in_the_kit_json() {
         "vm_image_sync is not claimed"
     );
 }
+
+#[test]
+fn the_release_tag_is_the_built_commit_else_the_backend_image_tag() {
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    assert_eq!(
+        own_release_tag(Some(commit), Some("v1.2.0")).as_deref(),
+        Some("sha-0123456789abcdef0123456789abcdef01234567")
+    );
+    // A local build carries an empty commit: the image tag stands in.
+    assert_eq!(
+        own_release_tag(Some(""), Some(" v1.2.0 ")).as_deref(),
+        Some("v1.2.0")
+    );
+    assert_eq!(
+        own_release_tag(None, Some("sha-abc")).as_deref(),
+        Some("sha-abc")
+    );
+    // Not a commit (uppercase, too short, not hex): not trusted as one.
+    assert_eq!(
+        own_release_tag(Some("HEAD"), Some("v1")).as_deref(),
+        Some("v1")
+    );
+    assert_eq!(own_release_tag(Some("abc"), None), None);
+    assert_eq!(own_release_tag(None, Some("  ")), None);
+}
+
+#[test]
+fn the_guest_repository_takes_the_edition_and_the_own_release_tag() {
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let tag = format!("sha-{commit}");
+    let session = "mirror.example.com/studio/cf-studio-theia-glasshouse:sha-other";
+    let pinned = format!(
+        "registry.example.com/x/cf-studio-session-vm-glasshouse@sha256:{}",
+        "b".repeat(64)
+    );
+    let base = ReleaseSources {
+        guest: None,
+        repository: Some("ghcr.io/constructorfabric/studio-web"),
+        release_tag: Some(&tag),
+        session: Some(session),
+        edition: Some("glasshouse"),
+    };
+    // The repository wins over the session image: its registry and tag
+    // play no part.
+    assert_eq!(
+        release_reference(base).unwrap(),
+        format!("ghcr.io/constructorfabric/studio-web/cf-studio-session-vm-glasshouse:{tag}")
+    );
+    // A pull-through proxy, with a port and a trailing slash; the studio
+    // edition's name has no suffix.
+    assert_eq!(
+        release_reference(ReleaseSources {
+            repository: Some(
+                "registry.example.com:8443/proxy-ghcr.io/constructorfabric/studio-web/"
+            ),
+            edition: Some("studio"),
+            ..base
+        })
+        .unwrap(),
+        format!(
+            "registry.example.com:8443/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-session-vm:{tag}"
+        )
+    );
+    // guestImage, whole, wins over both.
+    assert_eq!(
+        release_reference(ReleaseSources {
+            guest: Some(&pinned),
+            ..base
+        })
+        .unwrap(),
+        pinned
+    );
+    // Empty repository: back to the session image.
+    assert_eq!(
+        release_reference(ReleaseSources {
+            repository: Some(" "),
+            ..base
+        })
+        .unwrap(),
+        "mirror.example.com/studio/cf-studio-session-vm-glasshouse:sha-other"
+    );
+    // No release tag of its own: refused, naming the repository, rather
+    // than falling back to a session image that may live elsewhere.
+    let err = release_reference(ReleaseSources {
+        release_tag: None,
+        ..base
+    })
+    .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("ghcr.io/constructorfabric/studio-web"),
+        "{err:#}"
+    );
+    // A repository with a tag or a digest, or without a registry host, is
+    // refused.
+    for bad in [
+        "ghcr.io/constructorfabric/studio-web:sha-1",
+        "ghcr.io/constructorfabric/studio-web@sha256:abc",
+        "constructorfabric/studio-web",
+        "ghcr.io/Constructorfabric/studio-web",
+    ] {
+        assert!(
+            release_reference(ReleaseSources {
+                repository: Some(bad),
+                ..base
+            })
+            .is_err(),
+            "{bad} was taken"
+        );
+    }
+}
+
+#[path = "image_import_volume_tests.rs"]
+mod volume;

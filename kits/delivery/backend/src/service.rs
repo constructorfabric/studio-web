@@ -310,6 +310,15 @@ pub struct BuildPlan {
     pub warning_codes: Vec<String>,
     /// The refusal a build would meet now: its code and why.
     pub refusal: Option<(String, String)>,
+    /// The images an own build produces (#1052); empty for a build on gears.
+    pub images: Vec<super::plan_needs::PlanImage>,
+    /// The configuration secrets its Dockerfiles read, each set or not in
+    /// the environment -- keys only, never a value.
+    pub build_secrets: Vec<super::plan_needs::PlanBuildSecret>,
+    /// The build setup's questions its parts need answered, each answered or not.
+    pub inputs: Vec<super::plan_needs::PlanInput>,
+    /// What to do before it starts, a sentence each.
+    pub next_steps: Vec<String>,
 }
 
 /// A build asked for, or only planned.
@@ -3731,23 +3740,22 @@ impl EnvironmentService {
         // The configuration secrets the Dockerfiles read while they build,
         // which this environment does not set: the build would fail at its
         // start.
-        let unset_build_secrets: Vec<String> = own
+        let build_secrets = own
             .as_ref()
             .map(|o| {
-                build::build_secret_files(o)
-                    .into_iter()
-                    .map(|(_, key)| key)
-                    .filter(|key| {
-                        !bindings
-                            .secrets
-                            .iter()
-                            .any(|s| s.environment_id == env.id && s.key == *key)
-                    })
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect()
+                super::plan_needs::plan_build_secrets(o, |key| {
+                    bindings
+                        .secrets
+                        .iter()
+                        .any(|s| s.environment_id == env.id && s.key == key)
+                })
             })
             .unwrap_or_default();
+        let unset_build_secrets: Vec<String> = build_secrets
+            .iter()
+            .filter(|s| !s.set)
+            .map(|s| s.key.clone())
+            .collect();
         // A build of the repository's own Dockerfiles reads no description:
         // a project that never saved a product builds all the same.
         let product_file = match (product_file, &own) {
@@ -3854,6 +3862,24 @@ impl EnvironmentService {
             )
         })?;
         if research {
+            // Under build protection Studio checks every image before it is
+            // pushed (#1306); Research builds and keeps its images itself,
+            // where Studio cannot look into them.
+            let unchecked = protection_service::research_refused();
+            if let Some((code, why)) = &unchecked
+                && !dry_run
+            {
+                protection_service::note_refused(
+                    &self.hub,
+                    ctx,
+                    org,
+                    protection_service::BUILD_PROTECTION_REFUSED,
+                    ("project_id", &project.to_string()),
+                    code,
+                )
+                .await;
+                return Err(Refusal::Precondition(code, why.clone()));
+            }
             let slug = self.slug(ctx, org, project).await?;
             let namespace = model::namespace_for(&env.namespace_pattern, &slug, &env.name)?;
             if dry_run {
@@ -3885,7 +3911,11 @@ impl EnvironmentService {
                         "Constructor Research builds and keeps the images itself".into(),
                     ],
                     warning_codes: Vec::new(),
-                    refusal: None,
+                    refusal: unchecked.map(|(code, why)| (code.to_owned(), why)),
+                    images: Vec::new(),
+                    build_secrets: Vec::new(),
+                    inputs: Vec::new(),
+                    next_steps: Vec::new(),
                 })));
             }
             return self
@@ -3954,7 +3984,7 @@ impl EnvironmentService {
                 format!(
                     "the Dockerfiles read build secrets from configuration secrets that \
                      environment '{}' does not set ({}): set each as a configuration secret of \
-                     the project there",
+                     the project there (`config_secret_set`), then build again",
                     env.name,
                     unset_build_secrets.join(", ")
                 ),
@@ -4074,6 +4104,30 @@ impl EnvironmentService {
                         .into(),
                 );
             }
+            // The build setup's questions (ADR-0089), for an own build: read
+            // from the repositories again; a read that fails says so and
+            // leaves them out.
+            let inputs = if own.is_some() {
+                match self.build_setup(ctx, project).await {
+                    Ok(setup) => {
+                        super::plan_needs::plan_inputs(&setup.parts, &setup.open_questions)
+                    }
+                    Err(e) => {
+                        warnings.push(format!(
+                            "the build setup's questions could not be read: {}",
+                            e.line()
+                        ));
+                        Vec::new()
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            let next_steps = super::plan_needs::next_steps(&env.name, &build_secrets, &inputs);
+            let images = own
+                .as_ref()
+                .map(super::plan_needs::plan_images)
+                .unwrap_or_default();
             let refusal = refusal.map(|r| match r {
                 Refusal::Precondition(code, why) => (code.to_owned(), why),
                 Refusal::Forbidden(code) => (code.to_owned(), code.to_owned()),
@@ -4112,6 +4166,10 @@ impl EnvironmentService {
                 warnings,
                 warning_codes: env.warning_codes(),
                 refusal,
+                images,
+                build_secrets,
+                inputs,
+                next_steps,
             })));
         }
         if let Some(r) = refusal {

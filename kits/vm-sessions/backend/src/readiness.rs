@@ -30,7 +30,7 @@ use crate::settings::{Provider, SessionRuntime, Settings};
 #[toolkit_macros::api_dto(request, response)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct VmReadinessCheck {
-    /// Stable: `cloud`, `image`, `security_group`, `backend_path`,
+    /// Stable: `cloud`, `volume_type`, `image`, `security_group`, `backend_path`,
     /// `gateway_path`, `settings`, ...
     pub id: String,
     pub ok: bool,
@@ -164,7 +164,8 @@ pub trait Probe: Send + Sync {
     async fn run(&self, ctx: &mut Context) -> Check;
 }
 
-/// A check in the readiness run, taken in `order`: `cloud` 0, `image` 100
+/// A check in the readiness run, taken in `order`: `cloud` 0, `volume_type`
+/// 50 ([`crate::discovery`]), `image` 100
 /// ([`crate::image_sync`]), `security_group` 200 and the network paths 500
 /// ([`crate::probe`]), `settings` 1000.
 pub struct Registration {

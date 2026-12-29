@@ -153,6 +153,9 @@ pub struct Masked {
     pub withheld: usize,
     /// How many secrets were removed.
     pub secrets: usize,
+    /// How many long code blocks were withheld ([`mask_code_blocks`]), their
+    /// lines counted in `withheld`.
+    pub blocks: usize,
 }
 
 impl ProtectedLines {
@@ -201,6 +204,7 @@ impl ProtectedLines {
             text: if withheld > 0 { out.join("\n") } else { text },
             withheld,
             secrets,
+            blocks: 0,
         }
     }
 }
@@ -227,12 +231,110 @@ pub fn withheld_whole(text: &str) -> Masked {
             text: text.to_owned(),
             withheld: 0,
             secrets: 0,
+            blocks: 0,
         };
     }
     Masked {
         text: WITHHELD_WHOLE.to_owned(),
         withheld: text.lines().count(),
         secrets: 0,
+        blocks: 0,
+    }
+}
+
+/// What a long run of code lines is replaced with.
+pub const BLOCK_WITHHELD: &str = "[long code block withheld]";
+
+/// From this many code-shaped lines in a row (blank and withheld lines
+/// between them do not break the run) a log is taken to quote a file
+/// verbatim, whatever file it is: one too large or too many to be indexed,
+/// one renamed, one fetched at build time. A tool's own messages are not
+/// shaped like code for this long.
+pub const LONG_BLOCK: usize = 20;
+
+/// The start of a line of code: a keyword most languages open a statement
+/// or a declaration with, a markup tag, a comment.
+static CODE_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:(?:import|export|from|const|let|var|function|class|interface|enum|type|return|if|else|for|while|switch|case|default|try|catch|finally|throw|async|await|def|fn|pub|use|impl|struct|trait|mod|package|public|private|protected|static|module|require|yield|new|this|self)\b|#include\b|#\[|@[A-Za-z]|</?[A-Za-z][\w.-]*[\s>/]|//|/\*|\*\s|\*$)",
+    )
+    .expect("a valid pattern")
+});
+
+/// How a log line counts toward a long code block.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// Shaped like a line of code.
+    Code,
+    /// Blank, or already withheld: neither starts nor breaks a run.
+    Neutral,
+    /// Anything else: a tool's own words. It ends a run.
+    Other,
+}
+
+fn shape(line: &str) -> Shape {
+    if line == WITHHELD || line == BLOCK_WITHHELD {
+        return Shape::Neutral;
+    }
+    let b = bare(line);
+    if b.is_empty() {
+        return Shape::Neutral;
+    }
+    // A stack trace's frame (`at f (file.js:1:2)`) ends like code and says
+    // where, not what.
+    if b.starts_with("at ") {
+        return Shape::Other;
+    }
+    let ends_like_code = b.ends_with([';', '{', '}', '(', ')', '[', ']', ',']) || b.ends_with("=>");
+    if ends_like_code || CODE_START.is_match(&b) {
+        Shape::Code
+    } else {
+        Shape::Other
+    }
+}
+
+/// `masked` with every run of [`LONG_BLOCK`] or more code-shaped lines
+/// replaced with one [`BLOCK_WITHHELD`]: a file quoted at length is
+/// withheld even when it is not one the index knows. Shorter runs -- a
+/// compiler's code frame, a test's diff -- stay for the index to judge.
+pub fn mask_code_blocks(masked: Masked) -> Masked {
+    let lines: Vec<&str> = masked.text.split('\n').collect();
+    let shapes: Vec<Shape> = lines.iter().map(|l| shape(l)).collect();
+    let mut out: Vec<&str> = Vec::with_capacity(lines.len());
+    let (mut blocks, mut withheld) = (0, 0);
+    let mut i = 0;
+    while i < lines.len() {
+        if shapes[i] != Shape::Code {
+            out.push(lines[i]);
+            i += 1;
+            continue;
+        }
+        // The run from here to its last code line.
+        let (mut j, mut last, mut code) = (i, i, 0);
+        while j < lines.len() && shapes[j] != Shape::Other {
+            if shapes[j] == Shape::Code {
+                code += 1;
+                last = j;
+            }
+            j += 1;
+        }
+        if code >= LONG_BLOCK {
+            out.push(BLOCK_WITHHELD);
+            blocks += 1;
+            withheld += code;
+        } else {
+            out.extend_from_slice(&lines[i..=last]);
+        }
+        i = last + 1;
+    }
+    if blocks == 0 {
+        return masked;
+    }
+    Masked {
+        text: out.join("\n"),
+        withheld: masked.withheld + withheld,
+        secrets: masked.secrets,
+        blocks: masked.blocks + blocks,
     }
 }
 

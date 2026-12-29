@@ -80,9 +80,10 @@ on:
           - studio,glasshouse
       # The guest images VM sessions boot (docs/design/vm-sessions.md §9),
       # for an installation that runs its sessions as virtual machines. Off
-      # by default and taken only by `Build and publish`: a dev or test build
-      # or deploy never builds them, because those stands run sessions as
-      # Pods. Asking for `glasshouse` builds the Glasshouse session image too.
+      # by default and taken only by `Build and publish`: a dev or test
+      # deploy never builds them, because those stands run sessions as Pods.
+      # Asking for `glasshouse` builds the Glasshouse session image too. A
+      # push to main or of a v* tag builds the Glasshouse one by itself.
       session_vm_images:
         description: VM session guest images to build (Build and publish only; none on dev/test)
         required: false
@@ -1447,11 +1448,13 @@ jobs:
   # made before that name, as `cf-studio-theia-rust:<tag>` too -- the same
   # manifest under two names, one build. Tagged as build-service-images'
   # immutable tag (`sha-<commit>`), plus the release tag on a v* tag build.
-  # Only on request -- `session_images: studio,glasshouse`, or `Build,
-  # publish and deploy` with edition `glasshouse` -- and in a job of its own
-  # beside build-service-images, so no push and no ordinary dispatch waits
-  # for its ~15 min cold Rust stage. Never copied or promoted to edge/latest:
-  # a deployment uses it by the tag it deploys.
+  # On request -- `session_images: studio,glasshouse`, or `Build, publish and
+  # deploy` with edition `glasshouse` -- and on every push to main and of a
+  # v* tag, for the Glasshouse guest image build-session-vm-images bakes
+  # from it there. In a job of its own beside build-service-images, so no
+  # other job waits for its Rust stage (~15 min cold, minutes warm). Never
+  # copied or promoted to edge/latest: a deployment uses it by the tag it
+  # deploys.
   build-glasshouse-session-image:
     name: Build Glasshouse session image
     needs: build-require-ci
@@ -1459,8 +1462,9 @@ jobs:
       always() &&
       needs.build-require-ci.result == 'success' &&
       needs.build-require-ci.outputs.scope == 'services' &&
-      github.event_name == 'workflow_dispatch' &&
       (
+        (github.event_name == 'push' &&
+         (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
         contains(github.event.inputs.session_images, 'glasshouse') ||
         (github.event.inputs.operation == 'Build and publish' &&
          contains(github.event.inputs.session_vm_images, 'glasshouse')) ||
@@ -1536,21 +1540,35 @@ jobs:
   # containerDisk -- `cf-studio-session-vm` for the studio edition,
   # `cf-studio-session-vm-<edition>` for another -- tagged like the session
   # image and labelled with its digest, the revision and the disk's SHA-512.
-  # Only on request (`session_vm_images`, `Build and publish` only): the dev
-  # and test stands run sessions as Pods, so no push, no deploy and no
-  # ordinary dispatch builds it. Publishing into an installation's Glance is
-  # its operator's step (scripts/openstack/publish-session-image.sh). On a
-  # GitHub-hosted runner, which exposes /dev/kvm to libguestfs; the self-hosted
-  # classes promise no nested virtualisation.
+  # The Glasshouse one on every push to main and of a v* tag, so every
+  # commit an installation may run has its `cf-studio-session-vm-glasshouse:
+  # sha-<commit>` on ghcr, which the backend finds by its own commit
+  # (backend.vmSessions.guestImageRepository, §9.3). Always built, with no
+  # path filter: the guest carries the Glasshouse session image, which this
+  # run rebuilds from kits/ide/theia and scripts/glasshouse, and its disk
+  # comes from kits/vm-sessions/image -- no filter both covers all of that
+  # and has an earlier guest image to copy otherwise. A newer push cancels
+  # an unfinished run (the workflow's concurrency), so a commit merged right
+  # after another may lack one: `Build and publish` with session_vm_images
+  # builds it for that commit. Every edition on request (`session_vm_images`,
+  # `Build and publish` only); the studio edition's only on request: the dev
+  # and test stands run sessions as Pods. On a GitHub-hosted runner (free for
+  # this public repository), which exposes /dev/kvm to libguestfs; the
+  # self-hosted classes promise no nested virtualisation.
   build-session-vm-images:
     name: Build VM session guest image (${{ matrix.edition }})
     needs: [build-require-ci, build-service-images, build-glasshouse-session-image]
     if: >-
       always() &&
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.operation == 'Build and publish' &&
-      github.event.inputs.session_vm_images != '' &&
-      github.event.inputs.session_vm_images != 'none' &&
+      (
+        (github.event_name == 'push' &&
+         github.repository == 'constructorfabric/studio-web' &&
+         (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
+        (github.event_name == 'workflow_dispatch' &&
+         github.event.inputs.operation == 'Build and publish' &&
+         github.event.inputs.session_vm_images != '' &&
+         github.event.inputs.session_vm_images != 'none')
+      ) &&
       needs.build-require-ci.result == 'success' &&
       needs.build-require-ci.outputs.scope == 'services' &&
       (needs.build-service-images.result == 'success' || needs.build-service-images.result == 'skipped') &&
@@ -1558,7 +1576,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        edition: ${{ fromJSON(github.event.inputs.session_vm_images == 'studio,glasshouse' && '["studio","glasshouse"]' || format('["{0}"]', github.event.inputs.session_vm_images)) }}
+        edition: ${{ fromJSON(github.event_name == 'push' && '["glasshouse"]' || (github.event.inputs.session_vm_images == 'studio,glasshouse' && '["studio","glasshouse"]' || format('["{0}"]', github.event.inputs.session_vm_images))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:

@@ -3,14 +3,30 @@
 # `preview.image.*` to the built image and `global.imagePullSecrets` when the
 # environment has a registry login.
 fragment: learner-app # the fragment the image carries: the build arg APP (FRAGMENT if set)
-host: ""              # REQUIRED: the Studio host, e.g. studio-glasshouse.cfabric.org
-# Where people open what this release runs. The Ingress carries it as the
-# annotation studio.constructor.tech/url, which Studio reads after the deploy
+host: ""              # REQUIRED: the Studio host, e.g. studio.example.com
+# Where people open what this release runs. The Ingress (or the HTTPRoute)
+# carries it as the annotation studio.constructor.tech/url, which Studio reads
+# after the deploy
 # ("Open the product" on Releases). Empty: the playground of `fragment`,
 # https://<host>/fragments-playground/<fragment>/.
 studio:
   url: ""
-ingressClassName: traefik
+# How the host's entry reaches the preview: an Ingress (an ingress
+# controller's cluster), an HTTPRoute (Gateway API, e.g. Envoy Gateway), or
+# both while moving from one to the other. Pick the one the Studio host's
+# own route is: the preview's paths win over the portal's `/` only on the
+# same entry. docs/glasshouse/learn-demo.md "Routing".
+ingress:
+  enabled: true
+  # Empty: the cluster's default IngressClass.
+  className: ""
+httpRoute:
+  enabled: false
+  # The Gateway listener(s) the Studio host is on, e.g.
+  #   - { name: studio, namespace: envoy-gateway-system, sectionName: https }
+  # The listener's allowedRoutes.namespaces must admit this namespace (the
+  # project's), which is the cluster operator's to set.
+  parentRefs: []
 # Learn's backend: /api and the fragments the image does not carry.
 upstreamOrigin: https://dev.example.com   # the company's dev backend; the binding sets it
 # The paths routed to the preview on the host, each a Prefix: longer than the

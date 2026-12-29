@@ -99,15 +99,29 @@ backend:
         - git blame*
         - git show*
         # Scripts the project defines. The agent cannot change the `scripts`
-        # section of package.json, so these stay the developer's.
+        # section of package.json, so these stay the developer's. `*` is
+        # anything on the line; `{arg}` is one word (no blank or quote, not
+        # an option, not an npm/pnpm subcommand such as exec or dlx),
+        # `{word}` more of the same word glued on, `{args}` further words,
+        # none a subcommand: so `--filter x exec sh test` is not a test run.
         - cd *
         - npm test*
         - npm run *
-        - npm --prefix * run *
+        - npm --prefix {arg} run {arg}{args}
         - pnpm run *
         - pnpm test*
+        # A workspace package's tests (`pnpm --filter <package> test`).
+        - pnpm --filter {arg} test{word}{args}
+        - pnpm --filter {arg} run test{word}{args}
         - yarn run *
         - yarn test*
+        # Installs from the lockfile only, or from the store alone: no
+        # `pnpm add`, `dlx` or `exec`, and no bare `pnpm install`. The
+        # packages come from the npm mirror in `closed.allow`
+        # (docs/glasshouse/session-egress.md); scripts they run are held by
+        # the same lock as tests.
+        - pnpm install --frozen-lockfile*
+        - pnpm install --offline*
         - npx tsc*
         - npx jest*
         - npx eslint*

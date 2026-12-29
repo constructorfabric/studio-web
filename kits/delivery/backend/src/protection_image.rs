@@ -207,6 +207,12 @@ mod hex_set {
 }
 
 impl TreeIndex {
+    /// Whether no vendor's code is known: the project has no vendor import,
+    /// and only source maps are looked for.
+    pub fn is_empty(&self) -> bool {
+        self.blobs.is_empty() && self.paths.is_empty()
+    }
+
     /// One of the vendor's files, `name` its repository path.
     pub fn add(&mut self, name: &str, bytes: &[u8]) {
         if bytes.len() as u64 >= MIN_BLOB {
@@ -400,6 +406,15 @@ fn in_modules(path: &str) -> bool {
     path.starts_with("node_modules/") || path.contains("/node_modules/")
 }
 
+/// The repository folder (`.git`, as a path in the image) a file of the
+/// image is in, if it is in one.
+fn git_folder(path: &str) -> Option<&str> {
+    if path.starts_with(".git/") {
+        return Some(".git");
+    }
+    path.find("/.git/").map(|at| &path[..at + 5])
+}
+
 /// A source map by its name: `app.js.map`, `site.css.map`.
 fn is_source_map(path: &str) -> bool {
     path.strip_suffix(".map")
@@ -429,6 +444,9 @@ pub enum Finding {
     InlineSourceMap(String),
     /// The vendor's code files at their repository paths: the tree copied.
     SourceTree(Vec<String>),
+    /// A repository's own folder (`.git`): its objects carry every file of
+    /// its history, compressed, where no byte comparison sees them.
+    GitMetadata(String),
 }
 
 /// Check each built application's image under `work` and push it only
@@ -566,12 +584,14 @@ pub fn describe(app: &str, found: &[Finding]) -> String {
     let mut maps = Vec::new();
     let mut inline = Vec::new();
     let mut tree = Vec::new();
+    let mut git = Vec::new();
     for f in found {
         match f {
             Finding::Source(p) => sources.push(p.as_str()),
             Finding::SourceMap(p) => maps.push(p.as_str()),
             Finding::InlineSourceMap(p) => inline.push(p.as_str()),
             Finding::SourceTree(ps) => tree.extend(ps.iter().map(String::as_str)),
+            Finding::GitMetadata(p) => git.push(p.as_str()),
         }
     }
     let named = |what: &str, paths: &[&str]| {
@@ -590,6 +610,9 @@ pub fn describe(app: &str, found: &[Finding]) -> String {
     }
     if !tree.is_empty() {
         parts.push(named("files of the vendor's tree", &tree));
+    }
+    if !git.is_empty() {
+        parts.push(named("repository folders (.git)", &git));
     }
     if !maps.is_empty() {
         parts.push(named("source maps", &maps));
@@ -777,6 +800,18 @@ fn examine(
 ) -> anyhow::Result<()> {
     let path = name.trim_start_matches("./").trim_start_matches('/');
     let modules = in_modules(path);
+    if !modules
+        && !index.is_empty()
+        && let Some(dir) = git_folder(path)
+    {
+        if !found
+            .iter()
+            .any(|f| matches!(f, Finding::GitMetadata(d) if d == dir))
+        {
+            found.push(Finding::GitMetadata(dir.to_owned()));
+        }
+        return skip(r, size);
+    }
     if is_source_map(path) && !modules {
         found.push(Finding::SourceMap(path.to_owned()));
         return skip(r, size);

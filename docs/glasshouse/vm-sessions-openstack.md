@@ -9,9 +9,10 @@ network.
 **The dev and test stands do not use this.** They run sessions in Kubernetes
 (the Pod driver) and keep doing so:
 
-- the delivery workflow builds no guest image in a normal build or deploy:
-  the job is off unless a `Build and publish` dispatch asks for it
-  (`session_vm_images`);
+- the delivery workflow builds the Glasshouse guest image on every push to
+  `main` and of a `v*` tag, and the studio edition's only when a
+  `Build and publish` dispatch asks for it (`session_vm_images`); no dev or
+  test deploy uses either;
 - the dev and test values and the default session driver do not change;
 - publishing into Glance is a step for this installation's operator, run by
   hand (or from an explicit dispatch of the operator's own); it is not part
@@ -50,6 +51,12 @@ The same credential serves the publish script below and the backend.
 The guest image is the edition's session image baked into an Ubuntu LTS cloud
 disk (§9 of the design), shipped as a `containerDisk` OCI image.
 
+For the Glasshouse edition there is usually nothing to do: every push to
+`main` and every `v*` tag publishes
+`ghcr.io/constructorfabric/studio-web/cf-studio-session-vm-glasshouse:sha-<commit>`.
+Build it by hand for a commit that lacks one (a run cancelled by a newer
+push) and for the studio edition:
+
 1. Run the **Studio Delivery** workflow with `operation: Build and publish`,
    the `source_ref` to release, and `session_vm_images` set to the edition the
    installation runs (`studio`, `glasshouse` or both). Asking for
@@ -72,15 +79,65 @@ release into the project's Glance, verifies Glance's SHA-512 against the
 build's, pins it for launches and prunes releases older than the previous
 two that no server boots from (`docs/design/vm-sessions.md` §9.3). It needs:
 
-- the containerDisk of this release in the registry: the delivery
-  workflow's `session_vm_images` for the edition, tagged like the session
-  image. Another reference goes into the chart value
-  `backend.vmSessions.guestImage`;
+- the containerDisk of this release in a registry it can find. **Set the
+  chart value `backend.vmSessions.guestImageRepository`** to the repository
+  the guest images are published under, and the backend adds
+  `/cf-studio-session-vm[-<edition>]:sha-<its own commit>`, so each upgrade
+  moves the guest image with it and nobody pins an address:
+
+  ```yaml
+  backend:
+    vmSessions:
+      # ghcr.io directly (public, anonymous pulls) ...
+      guestImageRepository: ghcr.io/constructorfabric/studio-web
+      # ... or the installation's pull-through proxy of ghcr.io, e.g.
+      # guestImageRepository: <registry>/<proxy-project>/constructorfabric/studio-web
+  ```
+
+  This is the setting to use when the session image comes from a mirror
+  that does not hold the guest images. Unset, the backend looks beside the
+  session image (its registry, path and tag); `backend.vmSessions.guestImage`
+  pins one exact reference instead, which an upgrade does not move;
 - the registry reachable from the backend, anonymously or with a pull
   credential in the appSecrets key `vm_guest_registry_auth`
   (`<user>:<token>`);
 - the cloud's image API reachable from the backend (the same identity
   endpoint and application credential as the sessions).
+
+### Clouds whose Glance refuses uploads
+
+Some clouds' Glance policy keeps `upload_image` from the project's roles
+(even `project_admin`): `PUT /v2/images/{id}/file` answers 403 *You are not
+authorized to complete upload_image action*, which a client streaming
+gigabytes sees as a connection reset mid-upload. Cinder's upload of a volume
+to an image (`openstack image create --volume`) still works there, so the
+backend takes that way instead: it writes the disk onto a temporary volume
+from a one-shot helper VM in the session network, has Cinder upload the
+volume to Glance as a raw image, and deletes the helper, its port, its
+temporary security group and the volume afterwards
+(`docs/design/vm-sessions.md` §9.3). By default (`auto`) the backend tests
+an upload with one byte and switches by itself; the chart value
+`backend.vmSessions.guestImageImport` forces `direct` or `volume`. This way
+needs:
+
+- Cinder's upload-to-image for the project (`os-volume_upload_image`), and
+  quota for one more small server, a port and two volumes (the helper's
+  root and the image's, the guest disk's virtual size rounded up);
+- outbound access from the session network to the registry (a router with
+  SNAT is enough; the helper gets its own group that opens egress for it
+  alone), and a registry the VM can pull from anonymously or through a
+  token service: the helper runs the anonymous token flow itself, or gets
+  the short-lived token the backend's pull minted, never the pull
+  credential;
+- a public Debian or Ubuntu cloud image to boot the helper from, and the
+  session network chosen (Advanced, or discovery);
+- an image store that hashes (`os_hash_value`): a Glance backed by Cinder
+  itself records none, and the import refuses.
+
+The image Glance then holds is the raw volume, so its SHA-512 (what
+`provider.sha512` records and launches check) is not the build's qcow2
+SHA-512; the helper checked that one before writing, and the image keeps it
+as `cf_studio_disk_sha512`.
 
 The readiness check (**Check** on the Virtual machines screen, `vm_check`)
 starts it when this release's image is missing and records the image and
@@ -140,12 +197,17 @@ machines**, or through MCP:
 
 1. **Cloud.** Enter the identity URL and the application credential from
    step 1, then press **Connect** (`vm_connect`). Studio signs in, reads the
-   project, and picks the network and the volume type if the project has
-   only one of each. It also proposes sizes from the flavors. The screen
-   then shows *connected · project &lt;name&gt;*. `vm_discover` lists what
-   the project offers.
+   project, and picks the network if the project has only one. It picks a
+   volume type too: a type with no quota left is not offered, and of the
+   rest Studio takes the only one, else the cloud's default type, else one
+   named like `standard`, else the first by name. It also proposes sizes
+   from the flavors. The screen then shows *connected · project
+   &lt;name&gt;*. `vm_discover` lists what the project offers.
 2. **Readiness.** Press **Check** (`vm_check`). In order: the cloud
-   sign-in, this release's guest image in Glance (synced when missing), the
+   sign-in, the volume type (`volume_type`: it must have quota left for a
+   root volume; unset, Studio picks one as Connect does and records it, and
+   a type with no quota fails as *volume type X has no quota* rather than
+   as Nova's error), this release's guest image in Glance (synced when missing), the
    Studio-managed security group, and the network paths a short-lived probe
    VM tests (backend → VM on 3003, VM → Studio's gateway, each egress
    entry), then whether every value a launch needs is set. The probe takes
@@ -188,8 +250,9 @@ stored one is kept.
 | `provider.security_group` | unset: Studio creates and keeps its own group (the check records its id); set only to use a group of your own that lets in the backend's address (`backend_ip`/32) on the session's port, which the driver checks before each launch and never changes |
 | `provider.image`, `provider.sha512` | unset: Studio publishes and pins this release's image (step 3); set only to pin an image by hand, the id and the SHA-512 the publish script printed |
 | `provider.boot_gib` | the root volume's size, 10–2048 GiB (default 40) |
-| `provider.volume_type` | a Cinder type the project **has quota for** |
+| `provider.volume_type` | a Cinder type the project **has quota for**; unset, Connect and the check pick one with quota left, so the probe and the launches always name a type |
 | `backend_ip` | unset: the check detects it; else the backend's private address, as the sessions reach it; the backend's traffic to the session network must leave from it (a fixed source address). A check that detects another address records that one |
+| `backend_cidr` | optional, yours alone: a private IPv4 network, at most a /16 (`10.0.30.0/23`), that the session group (and the guest's firewall) admits on 3003 instead of `backend_ip`/32. For a backend whose source address moves: on Kubernetes the nodes SNAT a Pod's traffic to their own address, so the address changes when the backend Pod moves to another node. When the check sees the address change, `backend_path` says so and suggests a value (the subnet Neutron shows the address in, else its /23); Studio never sets it. A save that leaves it out keeps it; `""` clears it |
 | `gateway_url` | the backend's session API (port 8091) as a VM reaches it, on a stable address an internal load balancer or a NodePort gives it: `http://<session-api-address>:8091/cf`. Every Studio URL of the session's environment moves onto it. Required where session egress is closed; there an IPv4 address that is `backend_ip` or in a TCP entry of `egress_allow` ([vm-sessions §13.6](../design/vm-sessions.md#136-how-a-vm-session-reaches-studio)) |
 | `sizes.<id>.flavor` | a flavor per size |
 | `workspace_gib` | each session's workspace volume |
@@ -201,9 +264,19 @@ Points that catch an installation out:
 - **Flavors without a local disk.** Servers always boot from a volume Nova
   creates from the image (`boot_gib`), deleted with the server, so a flavor
   with a 0 GB disk is fine.
-- **The volume type.** Unset, the cloud's default type is used, and a
-  project often has no quota for it (0 GB). Set `volume_type` to a type the
-  project's quota covers; it is used for the root and the workspace volumes.
+- **The volume type.** The cloud's default type often has no quota in the
+  project (0 GB), and Nova then refuses the root volume
+  (`VolumeSizeExceedsAvailableQuota ... gigabytes_default`). Connect and
+  the check therefore never leave `volume_type` to the cloud when a type
+  with quota exists, and a type set by hand that has no quota left fails
+  the `volume_type` check. It is used for the root and the workspace
+  volumes.
+- **The backend's address moves.** On Kubernetes the VM sees the backend
+  connect from its node's address (SNAT), which changes when the backend
+  Pod is rescheduled, for example by a deploy. A session group that admits
+  one address then drops the backend's connections. Ask for one fixed
+  source address (SNAT or an egress gateway), or set `backend_cidr` to the
+  nodes' network as the check suggests.
 - **No floating IPs.** The backend reaches each server at its fixed address
   on the session network; nothing is exposed and the project needs no
   floating IP quota.
@@ -244,6 +317,15 @@ Points that catch an installation out:
    answer.
 
 ## When a new release comes
+
+With the image left to Studio, the backend syncs the new release's image by
+itself and records the pin (`provider.image`, `provider.sha512`) in the
+settings when the sync ends, whether or not a check ran. A backend restart
+(each deploy) finds that image again: it boots it at once, and the sync
+takes the image already active in Glance with the build's SHA-512 instead
+of downloading it again. An upload a restart cut short is deleted before
+the next one starts. `vm_image_sync` shows the sync from the moment the
+backend starts. By hand:
 
 Build (step 2) with the release's `source_ref`, publish (step 3), put the new
 `image` and `sha512` into the settings (step 4), then prune with `--prune`

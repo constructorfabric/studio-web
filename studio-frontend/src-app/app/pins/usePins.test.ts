@@ -40,8 +40,12 @@ describe('pinFor', () => {
     });
   });
 
-  it('names no organization under a platform section', () => {
-    expect(pinFor(screen('/kits', 'platform'), 'platform', context)?.where).toEqual([]);
+  it('names no organization under a platform or Admin section, in its place or its address', () => {
+    for (const level of ['platform', 'admin'] as const) {
+      const pin = pinFor(screen('/kits', level), level, context);
+      expect(pin?.where).toEqual([]);
+      expect(pin?.route.org).toBeUndefined();
+    }
   });
 
   it('pins nothing that has no address yet', () => {

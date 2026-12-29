@@ -52,6 +52,13 @@ export interface AppContextState {
    * shows the platform and Admin levels by; false until the context resolved.
    */
   platformAdmin: boolean;
+  /**
+   * The organizations the signed-in person may administer, as the backend
+   * answers it on their memberships (`may_administer`, the rule the
+   * organization's administration screens are guarded by). Empty until the
+   * context resolved, so nothing shows the organization's settings early.
+   */
+  administeredOrgs: string[];
 }
 
 const SLICE_KEY = 'app/context' as const;
@@ -70,6 +77,7 @@ const initialState: AppContextState = {
   loading: false,
   access: 'loading',
   platformAdmin: false,
+  administeredOrgs: [],
 };
 
 /**
@@ -95,6 +103,7 @@ const {
   slice,
   setContextAccess,
   setContextPlatformAdmin,
+  setContextAdministeredOrgs,
   setContextLoading,
   setContextOrganizations,
   setContextOrg,
@@ -123,6 +132,10 @@ const {
 
     setContextPlatformAdmin: (state: AppContextState, action: ReducerPayload<boolean>) => {
       state.platformAdmin = action.payload;
+    },
+
+    setContextAdministeredOrgs: (state: AppContextState, action: ReducerPayload<string[]>) => {
+      state.administeredOrgs = action.payload;
     },
 
     /**
@@ -255,6 +268,7 @@ export const appContextSlice = slice;
 export {
   setContextAccess,
   setContextPlatformAdmin,
+  setContextAdministeredOrgs,
   setContextLoading,
   setContextOrganizations,
   setContextOrg,

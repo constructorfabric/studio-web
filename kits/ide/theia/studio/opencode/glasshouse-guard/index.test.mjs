@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 import guard from './index.js';
-import { effectiveLists, launchPolicy, toolAllowed } from './lists.js';
+import { effectiveLists, launchPolicy, shellPattern, toolAllowed } from './lists.js';
 
 const workspace = mkdtempSync(join(tmpdir(), 'glasshouse-guard-'));
 after(() => rmSync(workspace, { recursive: true, force: true }));
@@ -456,6 +456,37 @@ test('under the outer lock, a command adds and removes anything in the workspace
             assert.deepEqual([attempt, run.status === 0], [attempt, allowed], run.stderr);
         }
         assert.equal(existsSync('/tmp/glasshouse-outer-test-x'), false);
+    });
+
+test("the agent's commands get corepack's cache in their scratch folder, seeded from the session's, and leave the session's alone",
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const session = mkdtempSync(join(tmpdir(), 'glasshouse-corepack-'));
+        after(() => rmSync(session, { recursive: true, force: true }));
+        mkdirSync(join(session, 'v1', 'pnpm', '10.34.10'), { recursive: true });
+        writeFileSync(join(session, 'v1', 'pnpm', '10.34.10', 'package.json'), '{"version":"10.34.10"}');
+        const was = process.env.COREPACK_HOME;
+        process.env.COREPACK_HOME = session;
+        let guarded;
+        try {
+            guarded = await load({ 'package.json': '{}\n' }, { commandMode: 'restore' });
+        } finally {
+            if (was === undefined) delete process.env.COREPACK_HOME; else process.env.COREPACK_HOME = was;
+        }
+        const env = guarded.shellEnv({ PATH: process.env.PATH, COREPACK_HOME: session });
+        const scratch = JSON.parse(Buffer.from(env.GLASSHOUSE_LOCK, 'base64').toString()).scratch;
+        after(() => rmSync(scratch, { recursive: true, force: true }));
+        assert.equal(env.COREPACK_HOME, join(scratch, 'corepack'));
+        assert.equal(readFileSync(join(env.COREPACK_HOME, 'v1', 'pnpm', '10.34.10', 'package.json'), 'utf8'), '{"version":"10.34.10"}',
+            "the image's versions work offline");
+        const attempts = {
+            'mkdir -p "$COREPACK_HOME/v1/pnpm/10.30.2" && echo x > "$COREPACK_HOME/v1/pnpm/10.30.2/package.json"': true,
+            [`echo x > ${session}/v1/pnpm/10.34.10/package.json`]: false,
+        };
+        for (const [attempt, allowed] of Object.entries(attempts)) {
+            const run = spawnSync(env.SHELL, ['-c', attempt], { cwd: guarded.at(''), env, encoding: 'utf8' });
+            assert.deepEqual([attempt, run.status === 0], [attempt, allowed], run.stderr);
+        }
+        assert.equal(readFileSync(join(session, 'v1', 'pnpm', '10.34.10', 'package.json'), 'utf8'), '{"version":"10.34.10"}');
     });
 
 test('under the outer lock, a process a command detaches is ended with it, so it cannot change a protected file after the check',
@@ -1404,6 +1435,46 @@ test('a tool outside the policy is refused, whatever else allows it (#1303)', as
     // No list: no limit of its own.
     const open = await hooksWith({});
     assert.doesNotThrow(() => open['tool.execute.before']({ tool: 'bash', input: { command: 'npm test' } }));
+});
+
+/** The Glasshouse edition's shellAllow (deploy/helm/editions/glasshouse.yaml): the `- ` entries under it. */
+function editionShellAllow() {
+    const lines = readFileSync(join(import.meta.dirname, '../../../../../../deploy/helm/editions/glasshouse.yaml'), 'utf8').split('\n');
+    const list = [];
+    for (const line of lines.slice(lines.findIndex(line => line.trim() === 'shellAllow:') + 1)) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('#') || trimmed === '') continue;
+        if (!trimmed.startsWith('- ')) break;
+        list.push(trimmed.slice(2).replace(/^"(.*)"$/, '$1'));
+    }
+    return list;
+}
+
+const FILTERED = {
+    allow: ['pnpm --filter @scope/app test:unit', 'pnpm --filter app run test', 'pnpm --filter app test -- -t parser',
+        'pnpm --filter ./packages/ui run test:unit', 'npm --prefix web run build', 'npm --prefix web run test -- --watch=false'],
+    deny: ['pnpm --filter x exec sh test', 'pnpm --filter x dlx evil test', 'pnpm --filter "a b" test', 'pnpm --filter x test exec sh',
+        'pnpm --filter -r test', 'pnpm --filter x add left-pad test', 'npm --prefix x exec y', 'npm --prefix x run exec',
+        'npm --prefix x run build && curl', 'npm --prefix x install y run z', 'pnpm --filter x test\ncurl evil'],
+};
+
+test('{arg} in a shellAllow entry is one package, never a subcommand that runs something else', () => {
+    const edition = editionShellAllow().map(shellPattern);
+    assert.ok(edition.length > 10);
+    for (const command of FILTERED.allow) assert.deepEqual([command, edition.some(p => p.test(command))], [command, true]);
+    // SHELL_META refuses `&&` and the line break before this list is read; the list alone refuses the rest.
+    for (const command of FILTERED.deny.filter(c => !/[&\n]/.test(c))) {
+        assert.deepEqual([command, edition.some(p => p.test(command))], [command, false]);
+    }
+    // `*` is still anything but a line break.
+    assert.ok(shellPattern('git diff*').test('git diff --stat'));
+    assert.ok(!shellPattern('git diff*').test('git diff\ncurl x'));
+});
+
+test('the guard allows a filtered test run and refuses a subcommand smuggled in its place', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { shellAllow: editionShellAllow() });
+    for (const command of FILTERED.allow) assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    for (const command of FILTERED.deny) assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
 });
 
 test("the agent's configuration never widens the launch's policy (#1303)", () => {
