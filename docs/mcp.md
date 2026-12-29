@@ -239,6 +239,7 @@ without the portal; each step is the REST route the portal calls for it.
 | | `environment_set` | *changes:* adds an environment (no `environment_id`) or replaces one whole, of a project's own (`project_id`) or of the organization (`organization_id`, administrators); `kubernetes` or `research` |
 | | `environment_test` | asks the environment's cluster (or Research) with its connection what answers; nothing is changed |
 | | `open_clusters` | the organization's `kubernetes` connections a project may put an environment of its own on, for a project or the organization (with `may_manage`) |
+| | `open_clusters_set` | *changes:* the whole list of the organization's `kubernetes` connections its projects may put an environment of their own on (administrators) |
 | | `deploy_bindings_set` | *changes:* which profile each environment runs |
 | | `config_secrets` | the secret keys per environment (never values) |
 | | `config_secret_keys` | one environment's keys against what the description and infra services need there: `missing` |

@@ -185,6 +185,7 @@
         "environment_set",
         "environment_test",
         "open_clusters",
+        "open_clusters_set",
         "deploy_bindings_set",
         "config_secrets",
         "config_secret_keys",

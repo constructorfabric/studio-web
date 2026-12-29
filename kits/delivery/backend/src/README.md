@@ -37,7 +37,8 @@ An agent adds, changes and tests an environment, of the organization's or of
 a project's own (`/project-environments`), through MCP: `environment_set`
 (added without `environment_id`, else replaced whole), `environment_test`,
 and `open_clusters` for the clusters a project may put one of its own on
-(read from `GET /environments` or `/project-environments`).
+(read from `GET /environments` or `/project-environments`), which an
+administrator replaces whole with `open_clusters_set` (`PUT /open-clusters`).
 | `GET /targets?project_id=` | member | the environments the project may deploy to, its namespace in each, its bindings |
 | `PUT /bindings?project_id=` | member | bind each environment to the kubernetes profile it runs (a profile may run in several; ADR-0057) |
 | `POST /deployments?project_id=` | member | ask for a deploy: the chart (`.tgz`, base64), a published one (`chart_ref` `oci://<registry prefix>/…` and `chart_version`), or a build by id alone (`build`: its chart, images, commit and lock come from its record), or an earlier deployment again (`redeploy_of`), or `action: uninstall` of the release (`product`); refused into an environment with `promote_from` until the release succeeded there (ADR-0048); with `preview` (`name`, `ttl_hours`), into a namespace of its own that the sweep removes when it expires (ADR-0055); 202 `queued` or `awaiting_approval` |

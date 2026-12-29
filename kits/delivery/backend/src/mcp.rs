@@ -126,7 +126,7 @@ pub fn tools() -> Vec<Tool> {
                 cluster the project holds itself. Name `project_id` to read them for a \
                 project, or `organization_id` (the organization's view, with `may_manage`: \
                 whether the caller may change its environments). An organization \
-                administrator changes the list in the Infrastructure tab.",
+                administrator changes the list with `open_clusters_set`.",
             input_schema: || {
                 object(
                     json!({
@@ -139,6 +139,29 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Read,
             experimental: false,
             run: Run::Custom(open_clusters),
+        },
+        Tool {
+            name: "open_clusters_set",
+            description: "Say which of the organization's `kubernetes` connections its projects \
+                may put environments of their own on (ADR-0054 §2): the WHOLE list of \
+                connection ids replaces the current one (read it with `open_clusters` first); \
+                an empty list closes them all. Organization administrators only. A project may \
+                always use a cluster it holds itself. Ask your person first.",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string", "description": "The organization; the caller's own when left out." },
+                        "connection_ids": { "type": "array", "items": { "type": "string" }, "description": "`kubernetes` connection ids." }
+                    }),
+                    &["connection_ids"],
+                )
+            },
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-environments/v1/open-clusters",
+                query: &["organization_id"],
+            },
         },
         Tool {
             name: "deploy_bindings_set",
@@ -1942,6 +1965,7 @@ mod tests {
             "environment_set",
             "environment_test",
             "open_clusters",
+            "open_clusters_set",
             "infra_services_set",
             "infra_plan",
             "infra_service_public_url_set",
