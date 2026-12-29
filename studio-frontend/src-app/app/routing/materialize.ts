@@ -172,7 +172,8 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     const context = readAppContext(app);
     const route: ShellRoute = { token: group.token };
     const org = from?.org ?? context.org?.id;
-    if (org) route.org = org;
+    // A platform screen is nobody's organization's: its address names none.
+    if (org && !needsNoOrganization(level)) route.org = org;
     if (!isAboveWorkspace(level)) {
       const workspace = from?.workspace ?? context.workspace?.id;
       if (workspace) route.workspace = workspace;
@@ -430,7 +431,10 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
       wanted.org ??= context.org?.id ?? context.orgs[0]?.id;
       if (wanted.org && wanted.org !== context.org?.id) dispatch(setContextOrg(wanted.org));
     }
-    if (wanted.org) next.org = wanted.org;
+    // The platform and Admin are no organization's: their address names none.
+    // An older address that does (`?org=` on an Admin screen) still picks the
+    // organization the person comes back to, and is rewritten without it.
+    if (wanted.org && !needsNoOrganization(ownerLevel)) next.org = wanted.org;
 
     // The organization's workspaces are wanted at every level: an organization-
     // level screen still publishes the default workspace to the MFEs.
@@ -564,7 +568,7 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     // @cpt-dod:cpt-studiofrontend-dod-editor-session-reuse-or-launch:p1
     deps.session?.sync({
       projectId: next.project ?? null,
-      orgId: next.org ?? null,
+      orgId: wanted.org ?? null,
       editor: isEditor && next.project !== undefined,
       // A Studio with an editor screen starts an opened project's session ahead of Open IDE.
       ide: editorGroupOf(groups) !== undefined,

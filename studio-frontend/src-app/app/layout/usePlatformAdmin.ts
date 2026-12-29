@@ -45,3 +45,21 @@ export function offeredAdminLevels(
 export function useAdminLevels(screens: readonly StudioScreenExtension[]): { platform: boolean; admin: boolean } {
   return offeredAdminLevels(screens, usePlatformAdmin());
 }
+
+/**
+ * Whether the signed-in person may administer organization `orgId`: what the
+ * sidebar shows Organization settings by, and the bar over the screen its
+ * scope badge. The backend's answer (`may_administer` on `/me/memberships`,
+ * the rule the organization's administration screens are guarded by: its
+ * owner, an administrator on the roles model, a platform administrator);
+ * the platform administrator administers every organization by that rule.
+ * False until the context resolved, so the group never flashes.
+ */
+export function useMayAdministerOrganization(orgId: string | null | undefined): boolean {
+  const platformAdmin = usePlatformAdmin();
+  const administered = useAppSelector((state) => {
+    const context = state[APP_CONTEXT_SLICE_KEY] as AppContextState | undefined;
+    return !!orgId && (context?.administeredOrgs ?? []).includes(orgId);
+  });
+  return !!orgId && (platformAdmin || administered);
+}

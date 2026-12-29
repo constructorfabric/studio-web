@@ -1,4 +1,4 @@
-import type { CloudFlavor, ReadinessReport, SessionRuntime, Settings, SizeSettings, Update } from './SettingsApi';
+import type { CloudFlavor, ImageSyncStatus, ReadinessReport, SessionRuntime, Settings, SizeSettings, Update, View } from './SettingsApi';
 
 export type Driver = 'openstack' | 'kubevirt';
 
@@ -176,4 +176,112 @@ export function requestText(report: ReadinessReport, intro: string): string {
   if (!report.request) return [intro, '', ...lines(failing)].join('\n');
   const others = failing.filter((c) => !pathCheck(c.id));
   return [report.request, ...(others.length ? ['', intro, '', ...lines(others)] : [])].join('\n');
+}
+
+// ---------------------------------------------------------------- the steps' summaries
+
+/** A step's chip: its tone and what it says, as a message key with its values. */
+export interface StepStatus {
+  tone: 'success' | 'warning' | 'danger' | 'secondary';
+  key: string;
+  values?: Record<string, string | number>;
+}
+
+/** Where the cloud stands: connected (with what to name it by), or not yet. */
+export interface CloudSummary {
+  connected: boolean;
+  provider: 'OpenStack' | 'KubeVirt';
+  /** The OpenStack project, or the KubeVirt namespace. */
+  where: string;
+}
+
+/** The cloud step as stored: OpenStack once a credential is set and a project known; KubeVirt once saved with a namespace. */
+export function cloudSummary(view: View | undefined, project: string | undefined): CloudSummary {
+  const provider = view?.settings?.provider ?? {};
+  if (provider.driver === 'kubevirt') {
+    const namespace = text(provider.namespace);
+    return { connected: !!namespace, provider: 'KubeVirt', where: namespace };
+  }
+  return { connected: !!view?.credential_set && !!view?.settings && !!project, provider: 'OpenStack', where: project ?? '' };
+}
+
+export function cloudStatus(summary: CloudSummary): StepStatus {
+  return summary.connected ? { tone: 'success', key: 'status_connected' } : { tone: 'secondary', key: 'status_not_connected' };
+}
+
+/** Readiness: ready, so many issues, or not checked yet. */
+export function readinessStatus(report: ReadinessReport | null | undefined): StepStatus {
+  if (!report) return { tone: 'secondary', key: 'status_not_checked' };
+  const issues = report.checks.filter((c) => !c.ok).length;
+  if (report.ok || issues === 0) return { tone: 'success', key: 'status_ready' };
+  return { tone: 'danger', key: 'status_issues', values: { count: issues } };
+}
+
+export function sizesStatus(rows: SizeRow[]): StepStatus {
+  return rows.length ? { tone: 'success', key: 'status_sizes', values: { count: rows.length } } : { tone: 'warning', key: 'status_no_sizes' };
+}
+
+export function runtimeStatus(runtime: SessionRuntime): StepStatus {
+  return { tone: runtime === 'pods' ? 'secondary' : 'success', key: `runtime_short_${runtime}` };
+}
+
+// ---------------------------------------------------------------- a check's lines
+
+/** A long reference in a check's words (an image digest, a hash, an id): shown shortened, copied whole. */
+const LONG_REF = /\b(?:sha(?:256|512):)?[0-9a-f]{32,}\b|\S+@sha256:[0-9a-f]{64}|\S{48,}/g;
+
+/** A piece of a check's text: words, or a reference to shorten. */
+export type DetailPart = { text: string } | { ref: string; short: string };
+
+/** `value` shortened in its middle when longer than `head + tail + 1`. */
+export function shorten(value: string, head = 14, tail = 8): string {
+  return value.length > head + tail + 1 ? `${value.slice(0, head)}…${value.slice(-tail)}` : value;
+}
+
+/** A check's text split into words and the references in it. */
+export function detailParts(detail: string): DetailPart[] {
+  const parts: DetailPart[] = [];
+  let at = 0;
+  for (const match of detail.matchAll(LONG_REF)) {
+    const index = match.index ?? 0;
+    if (index > at) parts.push({ text: detail.slice(at, index) });
+    parts.push({ ref: match[0], short: shorten(match[0]) });
+    at = index + match[0].length;
+  }
+  if (at < detail.length) parts.push({ text: detail.slice(at) });
+  return parts;
+}
+
+/** How long a check's one line may be before the rest folds under Details. */
+const LINE_MAX = 140;
+
+/** A check's one line, and whether more of it (more lines, a fix) waits under Details. */
+export function detailLine(detail: string, fix: string | undefined): { line: string; more: boolean } {
+  const first = detail.split('\n')[0] ?? '';
+  const line = first.length > LINE_MAX ? `${first.slice(0, LINE_MAX - 1)}…` : first;
+  return { line, more: line !== detail || !!fix };
+}
+
+// ---------------------------------------------------------------- the guest image sync
+
+/** Bytes as people read them: B, KiB, MiB, GiB, TiB, one decimal past KiB. */
+export function formatBytes(bytes: number): string {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return unit === 0 ? `${value} ${units[0]}` : `${value.toFixed(1)} ${units[unit]}`;
+}
+
+/** A running sync's progress: a percentage once the size is known. */
+export function syncProgress(sync: ImageSyncStatus): { percent: number | null; done: string; total: string | null } {
+  const total = sync.bytes_total && sync.bytes_total > 0 ? sync.bytes_total : null;
+  return {
+    percent: total ? Math.min(100, Math.round((sync.bytes_done / total) * 100)) : null,
+    done: formatBytes(sync.bytes_done),
+    total: total ? formatBytes(total) : null,
+  };
 }

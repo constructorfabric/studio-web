@@ -27,7 +27,11 @@ vi.mock('../LevelTabs', () => ({
   LevelTabActions: ({ compact }: { compact?: boolean }) => <span data-level-actions={compact ? 'compact' : 'full'} />,
 }));
 vi.mock('./ShellSidebar', () => ({ ShellSidebar: () => null }));
-vi.mock('@/app/mfe/screenLevels', () => ({ placementOf: () => 'level' }));
+vi.mock('@/app/mfe/screenLevels', () => ({
+  placementOf: () => 'level',
+  isPlatformScope: (level: string) => level === 'platform' || level === 'admin',
+  isOrganizationAdministration: () => false,
+}));
 vi.mock('@/app/mfe/EditorActions', () => ({
   EditorActions: () => <span data-editor-actions-probe />,
   useEditorShown: () => editorShown.value,

@@ -13,6 +13,13 @@ export interface Membership {
   role: string;
   status: string;
   source: string;
+  /**
+   * Whether the signed-in person may administer this organization, as the
+   * guards of its administration screens decide it (a platform
+   * administrator, its owner, or on the roles model a holder of an
+   * administrative privilege). On `/me/memberships` only.
+   */
+  may_administer?: boolean;
 }
 
 export interface MembershipList {

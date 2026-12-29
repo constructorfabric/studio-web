@@ -85,6 +85,22 @@ const SOURCE_FIRST_LOGIN: &str = "first_login";
 /// makes somebody a platform administrator.
 pub const PLATFORM_ROOT_TENANT_ID: Uuid = Uuid::from_u128(1);
 
+/// The privileges the guards of an organization's administration screens ask
+/// (ADR-0019 §2): who may invite and manage its people, redefine its access,
+/// manage its connections and secrets, change its domain model and install
+/// its kits. Holding any one of them is administering the organization, for
+/// [`IdentityService::may_administer_organization`]. The `.view` privileges
+/// and the member privileges (`session.open`, `domain.edit`) are not.
+pub const ORGANIZATION_ADMINISTRATION: [&str; 7] = [
+    "people.invite",
+    "people.manage",
+    "access.manage",
+    "connector.manage",
+    "secret.manage",
+    "domain.model",
+    "kit.manage",
+];
+
 /// Bumped by every write that changes who belongs where.
 ///
 /// Consumers that cache a person's organizations — the Studio PDP does, because
@@ -805,18 +821,53 @@ impl IdentityService {
         org_id: Uuid,
         privilege: &str,
     ) -> bool {
+        self.may_administer_any(ctx, org_id, &[privilege]).await
+    }
+
+    /// [`Self::may_administer`] for any one of `privileges`: the same rule,
+    /// with the membership, the access config and the caller's grant keys read
+    /// once rather than once per privilege.
+    pub async fn may_administer_any(
+        &self,
+        ctx: &SecurityContext,
+        org_id: Uuid,
+        privileges: &[&str],
+    ) -> bool {
         let Some(role) = self.caller_active_role(ctx, org_id).await else {
             return false;
         };
         let cfg = crate::access_config::read(self.am.as_ref(), ctx, org_id).await;
         let keys = self.caller_grant_keys(ctx).await;
+        if cfg.grants_ownership_to(&keys) {
+            return true;
+        }
+        if !cfg.is_roles_model() {
+            return false;
+        }
         // The membership's own role counts as a grant it projects (an
         // `admin` member administers), read now and never stored, so a
         // demotion takes it away at once — the same rule the PDP applies.
-        let projected = crate::access_config::projected_role(&role, "active")
-            .is_some_and(|r| cfg.projected_role_carries(r, privilege));
-        cfg.grants_ownership_to(&keys)
-            || (cfg.is_roles_model() && (cfg.grants_privilege_to(&keys, privilege) || projected))
+        let projected = crate::access_config::projected_role(&role, "active");
+        privileges.iter().any(|privilege| {
+            cfg.grants_privilege_to(&keys, privilege)
+                || projected.is_some_and(|r| cfg.projected_role_carries(r, privilege))
+        })
+    }
+
+    /// May the caller administer organization `org_id` at all: would the
+    /// guard of any of its administration screens (Members, Access, Secrets,
+    /// Connections, the Studio domain model, its kits) let them act? What the
+    /// portal shows the organization's settings by (`may_administer` on
+    /// `/me/memberships`), answered by the rule those guards use
+    /// (`require_org_authority`): a platform administrator, the owner, or on
+    /// the roles model a holder of one of [`ORGANIZATION_ADMINISTRATION`].
+    pub async fn may_administer_organization(&self, ctx: &SecurityContext, org_id: Uuid) -> bool {
+        self.is_platform_admin(&ctx.subject_id().to_string())
+            .await
+            .unwrap_or(false)
+            || self
+                .may_administer_any(ctx, org_id, &ORGANIZATION_ADMINISTRATION)
+                .await
     }
 
     /// May the caller use what a member privilege names in `org_id` (opening

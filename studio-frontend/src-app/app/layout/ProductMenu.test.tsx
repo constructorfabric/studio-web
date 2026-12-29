@@ -39,7 +39,7 @@ describe('ProductMenu', () => {
     appContext.platformAdmin = true;
     const { unmount } = render(<ProductMenu />);
     openMenu();
-    const admin = await screen.findByText('Administration');
+    const admin = await screen.findByText('Platform administration');
     expect(document.querySelector('[data-product-menu-platform]')).toBeTruthy();
     fireEvent.click(admin);
     expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/level/requested', { level: 'admin' });
@@ -49,7 +49,7 @@ describe('ProductMenu', () => {
     render(<ProductMenu />);
     openMenu();
     await screen.findByRole('menu');
-    expect(screen.queryByText('Administration')).toBeNull();
+    expect(screen.queryByText('Platform administration')).toBeNull();
     expect(document.querySelector('[data-product-menu-platform]')).toBeNull();
   });
 });

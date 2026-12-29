@@ -131,6 +131,13 @@ pub struct OrgMembershipDto {
     /// a member of an organization outside their token's subtree cannot read
     /// it any other way, and needs it to switch there.
     pub org_name: Option<String>,
+    /// On the caller's own list (`/me/memberships`) only: whether they may
+    /// administer this organization, by the rule its administration screens'
+    /// guards apply (a platform administrator, its owner, or on the roles
+    /// model a holder of an administrative privilege). The portal shows the
+    /// organization's settings by it. `false` for a suspended membership;
+    /// absent on every other list.
+    pub may_administer: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -596,6 +603,7 @@ fn membership_to_dto(m: MembershipView) -> OrgMembershipDto {
         created_at_epoch_ms: m.created_at_epoch_ms,
         updated_at_epoch_ms: m.updated_at_epoch_ms,
         org_name: None,
+        may_administer: None,
     }
 }
 
@@ -1579,11 +1587,30 @@ async fn get_my_memberships(
         reads.push(service.organization_name(&m.org_id));
     }
     let names = futures_util::future::join_all(reads).await;
+    // Asked the way the administration screens' guards ask it, per
+    // organization; a suspended membership grants nothing while it stands.
+    let mut abilities = Vec::with_capacity(held.len());
+    for m in &held {
+        let org = Uuid::parse_str(&m.org_id)
+            .ok()
+            .filter(|_| m.status == "active");
+        let service = service.clone();
+        let ctx = ctx.clone();
+        abilities.push(async move {
+            match org {
+                Some(org) => service.may_administer_organization(&ctx, org).await,
+                None => false,
+            }
+        });
+    }
+    let abilities = futures_util::future::join_all(abilities).await;
     let items = held
         .into_iter()
         .zip(names)
-        .map(|(m, name)| OrgMembershipDto {
+        .zip(abilities)
+        .map(|((m, name), may_administer)| OrgMembershipDto {
             org_name: name,
+            may_administer: Some(may_administer),
             ..membership_to_dto(m)
         })
         .collect();
@@ -2669,8 +2696,11 @@ pub fn register_routes(
         .operation_id("studio_user.get_my_memberships")
         .summary("List the caller's organization memberships and roles")
         .description(
-            "Returns the organizations the caller belongs to, and the role held \
-             in each.",
+            "Returns the organizations the caller belongs to, the role held \
+             in each, and whether the caller may administer it \
+             (`may_administer`: the rule the organization's administration \
+             routes apply -- a platform administrator, its owner, or on the \
+             roles model a holder of an administrative privilege).",
         )
         .tag("StudioUser")
         .authenticated()

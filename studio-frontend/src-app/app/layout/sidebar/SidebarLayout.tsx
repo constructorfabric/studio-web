@@ -25,6 +25,8 @@ import { LevelTabActions } from '../LevelTabs';
 import { useScreenLevel } from '../useScreenLevel';
 import { useSearchEntry } from '../useSearchEntry';
 import { useLevelTabs } from '../useLevelTabs';
+import { screenScopeOf } from '../useScreenScope';
+import { useMayAdministerOrganization } from '../usePlatformAdmin';
 import { ShellSidebar, type SidebarModels } from './ShellSidebar';
 import styles from './ShellSidebar.module.css';
 
@@ -185,12 +187,15 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ narrow, drawerOpen, onOpen
 
   const mounted = model.mounted;
   const product = !!mounted && placementOf(mounted) === 'product';
+  // An administration screen says whose it is: the platform's, or the organization's.
+  // The organization's badge only for who may administer it, as the sidebar's group.
+  const mayAdminister = useMayAdministerOrganization(context?.org?.id);
+  const scope = screenScopeOf(level, mounted, mayAdminister ? context?.org : null);
+  const scopeName = scope ? (scope.kind === 'platform' ? t('scope_platform') : scope.name) : null;
   const where =
-    level === 'platform'
-      ? [t('level_platform')]
-      : level === 'admin'
-        ? [t('user_menu_admin')]
-        : [
+    level === 'platform' || level === 'admin'
+      ? []
+      : [
             context?.org?.name,
             level === 'workspace' || level === 'project' ? context?.workspace?.name : undefined,
             level === 'project' ? context?.project?.name : undefined,
@@ -219,6 +224,15 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ narrow, drawerOpen, onOpen
           {name || where[where.length - 1] || ''}
         </span>
       </div>
+      {scope && scopeName && (
+        <span
+          className={cn(styles.scopeBadge, scope.kind === 'platform' && styles.scopePlatform)}
+          data-screen-scope={scope.kind}
+          title={t('scope_label', { name: scopeName })}
+        >
+          {scopeName}
+        </span>
+      )}
       {/* A kit's status chip for the open project (slot project.header.status). */}
       <ProjectStatusSlot />
       {withScreen && !product && (

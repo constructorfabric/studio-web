@@ -18,7 +18,7 @@ import { AdminContext } from './screens/admin/common';
 import { OrganizationsSection } from './screens/admin/OrganizationsSection';
 import { PeopleSection } from './screens/admin/PeopleSection';
 import { AccessSection } from './screens/admin/AccessSection';
-import { IntegrationsSection } from './screens/admin/integrations/IntegrationsSection';
+import { IntegrationsSection, PlatformIntegrationsSection } from './screens/admin/integrations/IntegrationsSection';
 import { SecretsSection } from './screens/admin/SecretsSection';
 import { DomainModelSection } from './screens/admin/domain-model/DomainModelSection';
 import { ObjectsSection } from './screens/admin/ObjectsSection';
@@ -35,7 +35,12 @@ import { SystemSection } from './screens/admin/SystemSection';
 import { ProfileSection } from './screens/admin/ProfileSection';
 import styles from './screens/admin/Admin.module.css';
 
-/** Admin's sections: the platform administrator's alone (the shell offers Admin to nobody else). */
+/**
+ * Platform administration's sections: the platform administrator's alone (the
+ * shell offers the Admin level to nobody else, and its address names no
+ * organization). Each is the platform's by its gears' guard: the platform root
+ * or `PLATFORM_ADMIN_REQUIRED`.
+ */
 export const ADMIN_SECTIONS = [
   'organizations',
   'integrations',
@@ -67,10 +72,10 @@ export const MANAGE_SECTIONS = [
 ] as const;
 
 /**
- * What this entry answers on the organization level: Organization › Connections
- * is the same screen as Admin › Integrations, as the prototype rendered both
- * (`ConnectorsView` with the organization as its tenant); Profile is a hidden
- * screen the user menu opens (`/profile`).
+ * What this entry answers on the organization level: Connections, the
+ * organization's own (platform administration's are the platform root's,
+ * the same screen on another tenant); Profile is a hidden screen the user menu
+ * opens (`/profile`).
  */
 export const ORGANIZATION_SECTIONS = ['connections', 'profile'] as const;
 
@@ -138,7 +143,10 @@ function Section({ section }: { section: AdminSection }) {
       return <OrganizationsSection />;
     case 'access':
       return <AccessSection />;
+    // Platform administration's Connections: the platform root's, shared with every organization.
     case 'integrations':
+      return <PlatformIntegrationsSection />;
+    // Organization settings › Connections: the organization's own.
     case 'connections':
       return <IntegrationsSection />;
     case 'secrets':

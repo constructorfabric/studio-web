@@ -98,6 +98,26 @@ export interface ReadinessView {
   error?: string | null;
 }
 
+/** The guest image sync job (`GET /session-image-sync`, the backend's `SyncStatus`). */
+export interface ImageSyncStatus {
+  state: 'idle' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  phase?: string;
+  artifact?: string;
+  bytes_done: number;
+  /** Unknown until the registry says how big the disk is. */
+  bytes_total?: number;
+  attempt: number;
+  error?: string;
+  started_at_epoch_secs?: number;
+  finished_at_epoch_secs?: number;
+}
+
+export interface ImageSyncView {
+  sync: ImageSyncStatus;
+  /** The image launches boot where the settings leave it to Studio. */
+  pinned: { image_id: string; sha512: string; artifact: string } | null;
+}
+
 export class SettingsApi extends BaseApiService {
   constructor() {
     const rest = new RestProtocol({ timeout: 120000 });
@@ -110,4 +130,5 @@ export class SettingsApi extends BaseApiService {
   readonly connect = this.protocol(RestEndpointProtocol).mutation<Connected, ConnectRequest>('POST', '/session-settings/connect');
   readonly readiness = this.protocol(RestEndpointProtocol).query<ReadinessView>('/session-settings/readiness');
   readonly check = this.protocol(RestEndpointProtocol).mutation<ReadinessView, void>('POST', '/session-settings/readiness');
+  readonly imageSync = this.protocol(RestEndpointProtocol).query<ImageSyncView>('/session-image-sync');
 }
