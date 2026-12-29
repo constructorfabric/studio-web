@@ -124,8 +124,94 @@ def git_folders(workspace, path):
                 found.append(common)
         except OSError:
             pass
-    names = (inside(real_workspace, folder) for folder in found)
-    return [name for name in names if name]
+    names = [name for name in (inside(real_workspace, folder) for folder in found) if name]
+    # The git folder itself when it is one, and those it names: what their config files make git load or run.
+    folders = ([path] if os.path.isdir(path) and not os.path.islink(path) else []) + found
+    for folder in dict.fromkeys(os.path.realpath(folder) for folder in folders):
+        names += sorted(config_held(workspace, folder, os.path.dirname(path)))
+    return names
+
+
+CONFIG_LIMIT = 1024 * 1024
+INCLUDE_DEPTH = 10
+
+
+def config_value(raw):
+    """A git config value as git reads it: quotes and escapes off, a trailing comment dropped."""
+    out, quoted, i = [], False, 0
+    while i < len(raw):
+        char = raw[i]
+        if char == "\\" and i + 1 < len(raw):
+            i += 1
+            out.append({"n": "\n", "t": "\t"}.get(raw[i], raw[i]))
+        elif char == '"':
+            quoted = not quoted
+        elif not quoted and char in "#;":
+            break
+        else:
+            out.append(char)
+        i += 1
+    return "".join(out).strip()
+
+
+def config_refs(text):
+    """The files a git config includes ([include], [includeIf "..."], any condition) and its core.hooksPath."""
+    includes, hooks, section = [], [], ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        head = re.match(r'^\[\s*([A-Za-z0-9.-]+)(?:\s+"(?:[^"\\]|\\.)*")?\s*\](.*)$', line)
+        if head:
+            section, line = head.group(1).lower(), head.group(2).strip()
+            if not line:
+                continue
+        pair = re.match(r"^([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*)$", line)
+        if not pair:
+            continue
+        key, value = pair.group(1).lower(), config_value(pair.group(2))
+        if section in ("include", "includeif") and key == "path" and value:
+            includes.append(value)
+        elif section == "core" and key == "hookspath" and value:
+            hooks.append(value)
+    return includes, hooks
+
+
+def config_held(workspace, git, top):
+    """What a git folder's config files make git load or run, in the workspace: included files (followed as git
+    does) and the folder core.hooksPath names (from `top`, the working tree's top, when not absolute). A config too
+    large to read stops the setup."""
+    real_workspace, held, seen = os.path.realpath(workspace), set(), set()
+
+    def read(path, depth):
+        real = os.path.realpath(path)
+        if real in seen or not os.path.isfile(real):
+            return
+        seen.add(real)
+        if os.path.getsize(real) > CONFIG_LIMIT:
+            raise OSError(f"the git config {real} is too large to read")
+        with open(real, "rb") as handle:
+            includes, hooks = config_refs(handle.read().decode("utf-8", "replace"))
+        for each in includes:
+            target = os.path.realpath(os.path.join(os.path.dirname(real), os.path.expanduser(each)))
+            name = inside(real_workspace, target)
+            if name and os.path.isfile(target):
+                held.add(name)
+                if depth < INCLUDE_DEPTH:
+                    read(target, depth + 1)
+        for each in hooks:
+            folder = os.path.realpath(os.path.join(top, os.path.expanduser(each)))
+            name = inside(real_workspace, folder)
+            if name and os.path.isdir(folder):
+                held.add(name)
+
+    configs = [os.path.join(git, "config"), os.path.join(git, "config.worktree")]
+    trees = os.path.join(git, "worktrees")
+    if os.path.isdir(trees):
+        configs += [os.path.join(trees, tree, "config.worktree") for tree in sorted(os.listdir(trees))]
+    for config in configs:
+        read(config, 0)
+    return held
 
 
 def link_target(workspace, path):

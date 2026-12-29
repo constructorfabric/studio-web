@@ -1057,6 +1057,98 @@ test('the locked shell runs nothing when it cannot read every folder of the work
         assert.match(run.stderr, /the lock could not be set up \(Permission denied\)/);
     });
 
+const GIT_READS = [...SHELL_ALLOW, 'git show*', 'git log*', 'git blame*'];
+
+test('a command that names a file closed to reading is refused, read-only git included; ordinary ones are not', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', '.env': 'API_KEY=x\n', 'src/main.ts': 'main\n' }, { shellAllow: GIT_READS });
+    for (const command of ['git show HEAD:.env', 'git show :.env', 'git show :0:.env', 'git show HEAD:./.env', 'git show HEAD~2:web/.env.local',
+        'git diff --no-index /dev/null .env', 'git diff --no-index /dev/null /etc/hostname', 'git log -p -- .env', 'git blame .env.local',
+        'git diff -- .git/config', 'git show HEAD:web/.git/config', 'git log --output=../outside.txt', 'npx prettier .env',
+        "npx prettier '**/.env*'", 'npx eslint .e?v', 'npx prettier web/.git/config',
+        // Secret files as OpenCode's read rules name them: a template and a prod.env too; a nested repository's git folder.
+        'git diff .env.example', 'git show HEAD:config/prod.env', 'git diff -- web/.git/HEAD', 'git show HEAD:.cf-studio/retired-root.git/config']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    for (const command of ['git show HEAD:src/main.ts', 'git show HEAD', 'git log -p', 'git diff --no-index /dev/null src/main.ts',
+        'git log --format=%H:%s', 'git diff .envrc', 'npx prettier --write src/*.ts', 'npx eslint .', 'git blame src/main.ts']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    }
+    const refusal = guarded.audit().filter(entry => entry.kind === 'denied').map(entry => entry.reason).join('\n');
+    assert.match(refusal, /A command may not print what the agent may not read/);
+});
+
+test("what a read-only git command shows of closed files is left out of its output, and the rest is kept", async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { shellAllow: GIT_READS });
+    const log = ['commit 1111111aaaaaaa', 'Author: a', '', '    add things', '',
+        'diff --git a/.env b/.env', 'new file mode 100644', '--- /dev/null', '+++ b/.env', '@@ -0,0 +1 @@', '+API_KEY=sk-not-for-the-agent',
+        'diff --git a/src/main.ts b/src/main.ts', '--- a/src/main.ts', '+++ b/src/main.ts', '@@ -1 +1 @@', '-old', '+new main',
+        'diff --git "a/web/.git/hooks/pre commit" "b/web/.git/hooks/pre commit"', '+#!/bin/sh hook body',
+        'commit 2222222bbbbbbb', 'Author: b', '', '    later', ''].join('\n');
+    const event = { tool: 'shell', id: 'g1', input: { command: 'git log -p' }, status: 'completed',
+        result: { output: log, content: [{ type: 'text', text: log }] } };
+    guarded.hooks['tool.execute.after'](event);
+    for (const text of [event.result.output, event.result.content[0].text]) {
+        assert.doesNotMatch(text, /sk-not-for-the-agent/);
+        assert.doesNotMatch(text, /hook body/);
+        assert.match(text, /\+new main/);
+        assert.match(text, /commit 2222222bbbbbbb/);
+    }
+    assert.match(event.result.output, /left out what the command showed of 2 files closed to the agent: \.env, web\/\.git\/hooks\/pre commit/);
+    const plain = { tool: 'shell', id: 'g2', input: { command: 'git log -p' }, status: 'completed', result: { output: 'diff --git a/src/a.ts b/src/a.ts\n+a' } };
+    guarded.hooks['tool.execute.after'](plain);
+    assert.equal(plain.result.output, 'diff --git a/src/a.ts b/src/a.ts\n+a');
+});
+
+test("under restore, the files a git config includes and its hooks path are put back, nested includes too", NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', '.git/HEAD': 'ref: refs/heads/main\n',
+        '.git/config': '[core]\n\thooksPath = .githooks\n[include]\n\tpath = ../team.gitconfig ; shared\n[includeIf "gitdir:/nowhere/"]\n\tpath = "../if.gitconfig"\n',
+        'team.gitconfig': '[include]\n\tpath = nested.gitconfig\n', 'nested.gitconfig': '[user]\n\tname = a\n', 'if.gitconfig': '[user]\n',
+        '.githooks/pre-commit': '#!/bin/sh\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const planted = '[core]\n\tfsmonitor = touch /tmp/x\n';
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('team.gitconfig'), `[include]\n\tpath = nested.gitconfig\n${planted}`);
+        writeFileSync(guarded.at('nested.gitconfig'), planted);
+        writeFileSync(guarded.at('if.gitconfig'), planted);
+        writeFileSync(guarded.at('.githooks/pre-commit'), '#!/bin/sh\ntouch /tmp/x\n');
+        writeFileSync(guarded.at('.githooks/post-checkout'), '#!/bin/sh\n');
+    });
+    assert.equal(guarded.read('team.gitconfig'), '[include]\n\tpath = nested.gitconfig\n');
+    assert.equal(guarded.read('nested.gitconfig'), '[user]\n\tname = a\n');
+    assert.equal(guarded.read('if.gitconfig'), '[user]\n', 'an includeIf is kept whatever its condition');
+    assert.equal(guarded.read('.githooks/pre-commit'), '#!/bin/sh\n');
+    assert.equal(existsSync(guarded.at('.githooks/post-checkout')), false);
+    for (const name of ['team.gitconfig', 'nested.gitconfig', 'if.gitconfig', '.githooks/pre-commit']) {
+        assert.match(output, new RegExp(`${name.replace(/\./g, '\\.')} \\(changed, put back\\)`));
+    }
+    assert.match(output, /\.githooks\/post-checkout \(created, moved out\)/);
+});
+
+test('under restore, an include a command adds to a git config goes with the config, and the file it named is left alone', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', '.git/HEAD': 'ref: refs/heads/main\n', '.git/config': '[core]\n',
+        'notes.cfg': 'my notes\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('.git/config'), '[include]\n\tpath = ../notes.cfg\n'));
+    assert.equal(guarded.read('.git/config'), '[core]\n');
+    assert.equal(guarded.read('notes.cfg'), 'my notes\n', 'there before, untouched');
+    assert.match(output, /\.git\/config \(changed, put back\)/);
+    assert.doesNotMatch(output, /notes\.cfg/);
+});
+
+test("in the locked shell, the files a git config includes and its hooks folder are read-only", NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', '.git/HEAD': 'ref: refs/heads/main\n',
+        '.git/config': '[core]\n\thooksPath = tools/hooks\n[include]\n\tpath = ../team.gitconfig\n', 'team.gitconfig': '[user]\n',
+        'tools/hooks/pre-commit': '#!/bin/sh\n', 'tools/build.sh': 'echo build\n', 'src/main.ts': 'main\n' });
+    const env = guarded.shellEnv({ PATH: process.env.PATH });
+    for (const attempt of ['echo x >> team.gitconfig', 'echo x >> tools/hooks/pre-commit', 'touch tools/hooks/post-checkout']) {
+        const run = spawnSync(env.SHELL, ['-c', attempt], { cwd: guarded.at(''), env, encoding: 'utf8' });
+        assert.notEqual(run.status, 0, attempt);
+    }
+    for (const attempt of ['echo ok > src/main.ts', 'echo ok >> tools/build.sh']) {
+        const run = spawnSync(env.SHELL, ['-c', attempt], { cwd: guarded.at(''), env, encoding: 'utf8' });
+        assert.equal(run.status, 0, `${attempt}: ${run.stderr}`);
+    }
+    assert.equal(guarded.read('team.gitconfig'), '[user]\n');
+});
+
 // Without Landlock. The guard is loaded from a copy beside which there is no launcher, as on a system without it.
 
 /** The guard as it runs where the system has no Landlock. */

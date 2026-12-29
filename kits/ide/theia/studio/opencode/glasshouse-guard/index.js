@@ -55,7 +55,7 @@ import {
   appendFileSync, chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 // Beside this file, not exported from it: OpenCode reads this module's exports as the plugin.
@@ -82,6 +82,25 @@ const GIT_RUNS = ["config", "config.worktree", "hooks", "commondir"];
 // What guards the protected paths around a command; see the top of this file.
 // What protectedArgument says when it cannot tell what bash would pass.
 const UNCLEAR = Symbol("unclear");
+
+/** A secret file (SECRET_FILES below), closed to the agent's reads whatever the tool reads it with. */
+const secretName = (name) => SECRET_FILES.some((pattern) => pattern.test(name));
+/** A file inside a git folder (GIT_FOLDER below), at any depth: git's own data, config and hooks. */
+const inGitFolder = (name) => GIT_FOLDER.test(name);
+/** Names a closed file could have, to test a file pattern a command names against. */
+const CLOSED_SAMPLES = [".env", ".env.local", ".env.example", "prod.env", "a/.env", "a/.env.local", "a/prod.env",
+  ".git", ".git/config", "a/.git", "a/.git/config", ".cf-studio/retired-root.git/config"];
+// The section of one file in git's diff output (git diff, git log -p, git show): it runs to the next file's, or the
+// next commit's.
+const DIFF_HEAD = /^diff --(?:git|cc|combined) (.*)$/;
+const COMMIT_HEAD = /^commit [0-9a-f]{7,}/;
+
+/** The file names a diff's head line names (a/x b/x, quoted when they hold spaces, without prefixes, or one name). */
+function diffFiles(rest) {
+  const quoted = [...rest.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1].replace(/\\(.)/g, "$1"));
+  const names = quoted.length > 0 ? quoted : (/^a\/(.*) b\/(.*)$/.exec(rest)?.slice(1) ?? rest.split(" "));
+  return names.map((name) => name.replace(/^[ab]\//, ""));
+}
 // A restore that failed for want of a copy: retrying cannot help, so it does not hold back the next tool call.
 const NO_COPY = "no copy (unreadable)";
 // What a command prints when the lock stopped a write.
@@ -172,6 +191,56 @@ function hashFile(path) {
   }
   return hash.digest("hex");
 }
+
+// A git config is read up to this much for the files it makes git load or run; past it, the scan is incomplete.
+const CONFIG_LIMIT = 1024 * 1024;
+// Includes are followed this deep at most, as git does.
+const INCLUDE_DEPTH = 10;
+
+/** A git config value as git reads it: quotes and escapes taken off, a comment after it dropped. */
+function configValue(raw) {
+  let out = "";
+  let quoted = false;
+  for (let i = 0; i < raw.length; i++) {
+    const char = raw[i];
+    if (char === "\\" && i + 1 < raw.length) {
+      const next = raw[++i];
+      out += next === "n" ? "\n" : next === "t" ? "\t" : next;
+    } else if (char === '"') quoted = !quoted;
+    else if (!quoted && (char === "#" || char === ";")) break;
+    else out += char;
+  }
+  return out.trim();
+}
+
+/**
+ * What a git config names that git loads or runs: the files of its [include] and [includeIf "..."] sections, every
+ * condition taken as met, and core.hooksPath, as written.
+ */
+function gitConfigRefs(text) {
+  const includes = [];
+  const hooks = [];
+  let section = "";
+  for (const raw of text.split(/\r?\n/)) {
+    let line = raw.trim();
+    if (line === "" || line.startsWith("#") || line.startsWith(";")) continue;
+    const head = /^\[\s*([A-Za-z0-9.-]+)(?:\s+"(?:[^"\\]|\\.)*")?\s*\](.*)$/.exec(line);
+    if (head) {
+      section = head[1].toLowerCase();
+      line = head[2].trim();
+      if (line === "") continue;
+    }
+    const pair = /^([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*)$/.exec(line);
+    if (!pair) continue;
+    const key = pair[1].toLowerCase();
+    if ((section === "include" || section === "includeif") && key === "path") includes.push(configValue(pair[2]));
+    else if (section === "core" && key === "hookspath") hooks.push(configValue(pair[2]));
+  }
+  return { includes: includes.filter(Boolean), hooks: hooks.filter(Boolean) };
+}
+
+/** A path from git's config, ~/ taken as the home folder. */
+const homePath = (path) => (path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
 
 /** The start of a small file git reads (a .git file, a commondir): at most 4096 bytes, never the whole file. */
 function readHead(path) {
@@ -425,7 +494,7 @@ export default {
         return { rule: "outside_workspace", text: `${path} is outside the workspace. The agent works only inside ${basename(workspace)}.` };
       }
       const name = inside.split(sep).join("/");
-      if (SECRET_FILES.some((pattern) => pattern.test(name)) && !(writing && SECRET_TEMPLATE.test(name))) {
+      if (secretName(name) && !(writing && SECRET_TEMPLATE.test(name))) {
         return { rule: "secret_file", text: `${name} may hold secrets and is closed to the agent.` };
       }
       if (GIT_FOLDER.test(name)) {
@@ -593,6 +662,8 @@ export default {
       found.folders = new Map();
       // The git folders already noted: one a .git file names may also be found on the way.
       const gitSeen = new Set();
+      // The git config files already read, by real path: an include may name one twice, or itself.
+      const configSeen = new Set();
       let bytes = 0;
       const folders = [workspace];
       while (folders.length > 0) {
@@ -651,7 +722,7 @@ export default {
         const gitName = inWorkspace(target);
         if (!gitName) return;
         try { if (!lstatSync(target).isDirectory()) return; } catch { return; }
-        gitEntries(target, gitName);
+        gitEntries(target, gitName, dirname(path));
       }
 
       /** A real path's name in the workspace, or undefined outside it. */
@@ -685,6 +756,63 @@ export default {
         }
       }
 
+      /**
+       * The files a git config includes and the hooks folder it names, noted as git's own (`include` marks the ones
+       * reached through a config, so a restore puts the configs back before it compares them). A hooks path that is
+       * not absolute is taken from the top of the repository's working tree, `top`.
+       */
+      function gitConfig(path, top, depth) {
+        let real;
+        try { real = realpathSync(path); } catch { return; }
+        if (configSeen.has(real)) return;
+        configSeen.add(real);
+        let text;
+        try {
+          if (lstatSync(real).size > CONFIG_LIMIT) {
+            found.incomplete ??= inWorkspace(real) ?? basename(real);
+            return;
+          }
+          text = readFileSync(real, "utf8");
+        } catch {
+          return;
+        }
+        const { includes, hooks } = gitConfigRefs(text);
+        for (const each of includes) {
+          const full = resolve(dirname(real), homePath(each));
+          let target;
+          let info;
+          try {
+            target = realpathSync(full);
+            info = lstatSync(target);
+          } catch {
+            continue;
+          }
+          const name = inWorkspace(target);
+          if (!name || !info.isFile()) continue;
+          if (!found.has(name)) record(name, target, info);
+          found.get(name).include = true;
+          if (depth < INCLUDE_DEPTH) gitConfig(target, top, depth + 1);
+        }
+        for (const each of hooks) {
+          let folder;
+          try { folder = realpathSync(resolve(top, homePath(each))); } catch { continue; }
+          const name = inWorkspace(folder);
+          if (!name) continue;
+          let hooksHere;
+          try {
+            hooksHere = readdirSync(folder, { withFileTypes: true });
+          } catch {
+            found.incomplete ??= name;
+            continue;
+          }
+          for (const hook of hooksHere) {
+            const hookName = `${name}/${hook.name}`;
+            if (!found.has(hookName)) record(hookName, join(folder, hook.name), hook);
+            found.get(hookName).include = true;
+          }
+        }
+      }
+
       /** A protected link's target, when it is a file in the workspace: noted under its own name. */
       function linkTarget(path) {
         let real;
@@ -708,7 +836,7 @@ export default {
        * config.worktree and commondir of each of its linked worktrees (.git/worktrees/NAME/), which git reads for
        * that worktree.
        */
-      function gitEntries(git, gitName) {
+      function gitEntries(git, gitName, top = dirname(git)) {
         if (gitSeen.has(gitName)) return;
         gitSeen.add(gitName);
         for (const item of GIT_RUNS) {
@@ -739,6 +867,10 @@ export default {
             record(`${gitName}/worktrees/${tree.name}/${item}`, path, info);
           }
         }
+        // What its config files make git load or run: included files (git reads them as the config itself) and the
+        // folder core.hooksPath names, in the workspace (outside it, a command cannot write there).
+        for (const item of ["config", "config.worktree"]) gitConfig(join(git, item), top, 0);
+        for (const tree of trees) if (tree.isDirectory()) gitConfig(join(git, "worktrees", tree.name, "config.worktree"), top, 0);
         // A commondir it already has sends git to another folder's config and hooks: those are kept too, when that
         // folder is in the workspace (outside it, a command cannot write there under the outer lock).
         try {
@@ -795,14 +927,20 @@ export default {
      * permissions of those that were, which the lock does not cover (chmod).
      */
     /** A .git file or link, or a commondir: an entry that says where git finds a repository's config. */
-    const gitPointer = (name) => basename(name) === ".git" || basename(name) === "commondir";
+    const gitLinkName = (name) => basename(name) === ".git" || basename(name) === "commondir";
+    /**
+     * An entry that decides which other files the scan takes for git's: a .git file or link, a commondir, a config
+     * (its includes and hooks path), or a file reached through a config's include.
+     */
+    const gitPointer = (name, ...entries) => gitLinkName(name) || basename(name) === "config" || basename(name) === "config.worktree"
+      || entries.some((entry) => entry?.include);
 
     const sweep = (before, stamp) => {
       let now = protectedEntries(false);
       const changes = [];
       // A new .git file or link, or commondir, first: it decides which folder's config the scan takes for git's,
       // and that folder's files were there before; once it is out, the scan is taken again.
-      for (const name of [...now.keys()].filter((name) => gitPointer(name) && !before.has(name)).sort()) {
+      for (const name of [...now.keys()].filter((name) => gitLinkName(name) && !before.has(name)).sort()) {
         try {
           changes.push({ name, change: "created", kept: keep(name, stamp) });
         } catch (error) {
@@ -842,11 +980,14 @@ export default {
       // .git files and links and commondirs first, new ones moved out and changed or removed ones put back: they
       // decide which folders' config the scan takes for git's, and with one changed, files that were there before
       // would look new (web/.git turned from ../admin to ../other: other/config). Then the scan is taken again.
-      for (const name of [...new Set([...now.keys(), ...before.keys()])].filter(gitPointer).sort()) {
+      for (const name of [...new Set([...now.keys(), ...before.keys()])].filter((name) => gitPointer(name, before.get(name), now.get(name))).sort()) {
         const was = before.get(name);
         const is = now.get(name);
         if (was && is && was.hash === is.hash) continue;
         if (!was) {
+          // A new config or included file may be one the scan reaches only through a changed pointer: it is
+          // compared after the scan is taken again.
+          if (!gitLinkName(name)) continue;
           try {
             changes.push({ name, change: "created", kept: keep(name, stamp) });
           } catch (error) {
@@ -908,7 +1049,7 @@ export default {
         }
       }
       for (const [name, was] of before) {
-        if (gitPointer(name)) continue;
+        if (gitPointer(name, was)) continue;
         const is = now.get(name);
         if (is && is.hash === was.hash) continue;
         // Not found by the scan, but there as it was: a protected link's target the link no longer names.
@@ -1103,6 +1244,85 @@ export default {
       return parts.filter((part) => typeof part === "string").join("\n");
     };
 
+    /**
+     * The first file a command names that is closed to the agent's reads, with why, or undefined; UNCLEAR when the
+     * guard cannot tell what bash would pass. Every allowed command is checked, read-only git ones included: a
+     * command that prints a file (git show HEAD:.env, git diff --no-index /dev/null .env, npx prettier .env) would
+     * give the agent what its own read tool may not. An option's value is checked as a path too (--git-dir=..), and
+     * so is the path in git's REV:path (HEAD:.env, :0:.env). A file pattern is matched against the names a closed
+     * file could have, where it names a dot file (.e?v, **\/.env*), as the tools' own globbing does.
+     */
+    const closedArgument = (command) => {
+      const words = shellWords(command.trim());
+      if (!words) return UNCLEAR;
+      const git = words[0] === "git";
+      for (const word of words.slice(1)) {
+        let value = word;
+        if (value.startsWith("-")) {
+          if (!value.includes("=")) continue;
+          value = value.slice(value.indexOf("=") + 1);
+        }
+        const paths = [value];
+        if (git && value.includes(":") && !value.includes("://")) {
+          const staged = /^:(\d):(.*)$/.exec(value);
+          if (staged) paths.push(staged[2]);
+          else if (value.startsWith(":") && !value.startsWith(":/")) paths.push(value.slice(1));
+          else if (!value.startsWith(":")) paths.push(value.slice(value.indexOf(":") + 1));
+        }
+        for (const path of paths) {
+          if (path === "" || path === "/dev/null") continue;
+          if (/[*?[{]/.test(path)) {
+            const alternatives = expandBraces(path);
+            const dotted = alternatives === null || alternatives.some((each) => each.split("/").some((part) => part.startsWith(".")));
+            const hit = dotted ? CLOSED_SAMPLES.find((name) => filePattern(path).test(name)) : undefined;
+            if (hit) {
+              return { word, problem: { rule: secretName(hit) ? "secret_file" : "git_folder",
+                text: `${word} may name a file closed to the agent (secret files, git folders).` } };
+            }
+            continue;
+          }
+          const problem = pathProblem(path, false);
+          if (problem && (problem.rule === "outside_workspace" || problem.rule === "secret_file" || problem.rule === "git_folder")) {
+            return { word, problem };
+          }
+          const name = relative(workspace, resolve(workspace, path)).split(sep).join("/");
+          if (inGitFolder(name)) return { word, problem: { rule: "git_folder", text: `${name} is in a git folder, which is closed to the agent.` } };
+        }
+      }
+      return undefined;
+    };
+
+    /**
+     * Takes the sections of closed files (secret files, git folders) out of a git command's diff output, so git log -p
+     * and git show stay usable without showing a committed secret; returns the names left out.
+     */
+    const withoutClosedDiffs = (event) => {
+      const left = new Set();
+      const filter = (text) => {
+        if (typeof text !== "string" || !text.includes("diff --")) return text;
+        const out = [];
+        let skipping = false;
+        for (const line of text.split("\n")) {
+          const head = DIFF_HEAD.exec(line);
+          if (head) {
+            const hit = diffFiles(head[1]).find((name) => secretName(name) || inGitFolder(name));
+            skipping = hit !== undefined;
+            if (hit) left.add(hit);
+          } else if (skipping && COMMIT_HEAD.test(line)) skipping = false;
+          if (!skipping) out.push(line);
+        }
+        return out.join("\n");
+      };
+      const result = event.result;
+      if (!result || typeof result !== "object") return [];
+      if (typeof result.output === "string") result.output = filter(result.output);
+      if (typeof result.content === "string") result.content = filter(result.content);
+      else if (Array.isArray(result.content)) {
+        for (const part of result.content) if (part && typeof part.text === "string") part.text = filter(part.text);
+      }
+      return [...left];
+    };
+
     await ctx.permission.hook("evaluate", (event) => {
       const { action, resources } = event;
       if (action === "webfetch" || action === "websearch" || action === "browser") {
@@ -1130,6 +1350,15 @@ export default {
           if (named) {
             return deny(event, "protected_path", "command", `the command "${command}" works on ${named}, which decides what the agent and the checks ` +
               "may run, so the agent cannot run commands on it. Edit it by hand in the editor.");
+          }
+          const closed = closedArgument(command);
+          if (closed === UNCLEAR) {
+            return deny(event, "shell_not_allowed", "command", `the guard cannot tell which files the command "${command}" works on (a quote is not ` +
+              "closed). Write the file names out in full.");
+          }
+          if (closed) {
+            return deny(event, closed.problem.rule, "command", `the command "${command}" names ${closed.word}: ${closed.problem.text} ` +
+              "A command may not print what the agent may not read.");
           }
         }
         return;
@@ -1232,6 +1461,16 @@ export default {
         }
       }
       if (event.tool !== "shell") return;
+      // What a read-only git command printed of closed files (a committed .env in git log -p) never reaches the agent.
+      if (command && READ_ONLY_COMMAND.test(command)) {
+        const left = withoutClosedDiffs(event);
+        if (left.length > 0) {
+          const reason = `the guard left out what the command showed of ${left.length} file${left.length === 1 ? "" : "s"} closed to the agent: ${left.join(", ")}`;
+          audit({ kind: "denied", action: "shell", resources: [command], reason });
+          report(left.some(secretName) ? "secret_file" : "git_folder", "shell", "command");
+          tell(event, `${PREFIX}${reason}. Secret files and git folders are closed to the agent, whatever the tool.`);
+        }
+      }
       const key = running.has(event.id) ? event.id : command;
       const job = running.get(key);
       if (!job) return;

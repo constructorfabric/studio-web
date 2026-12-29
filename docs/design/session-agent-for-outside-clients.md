@@ -156,7 +156,12 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
 - the guard plugin (`kits/ide/theia/studio/opencode/glasshouse-guard/index.js`), which
   re-checks every tool call in code, refuses chained shell commands and
   commands that name a protected path (read as bash reads the words, quotes
-  taken off; a file pattern is matched against the protected entries), keeps
+  taken off; a file pattern is matched against the protected entries), refuses
+  every allowed command, read-only git included, that names a file closed to
+  the agent's reads (a secret file, a git folder, a path outside the workspace;
+  also git's `REV:path`, as in `git show HEAD:.env`, and an option's value),
+  takes the sections of such files out of a git command's diff output (a
+  committed `.env` in `git log -p`), keeps
   `package.json` scripts, strips secret-looking variables from the shell, and
   tells the model in the system context what is blocked;
 - around each allowed command, which still runs the project's own scripts,
@@ -188,8 +193,11 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   paths are scanned again, so the files of a git folder they no longer name are never taken for new ones. A
   protected link's target in the workspace is kept and put back too; a file put in place of a folder on the way
   to a protected file is kept in the quarantine and the folder made again. A folder the guard cannot read would
-  leave its protected files out of the copy, so the guard refuses commands until it can read it. Files that
-  git's `include.path` loads into a repository's config are not kept yet (a follow-up). The agent cannot edit a
+  leave its protected files out of the copy, so the guard refuses commands until it can read it. What a kept
+  config makes git load or run is kept too: the files its `include.path` and `includeIf` sections name (every
+  condition taken as met, nested ones followed ten deep) and the folder `core.hooksPath` names, when they are in
+  the workspace. Other config values that name a command or script (`core.fsmonitor`, `core.sshCommand`, a
+  filter) are kept only as part of the config itself, not the script they point at. The agent cannot edit a
   protected file through a hard link a command made to it;
 - where the kernel has no Landlock, the guard could find what a command
   leaves running only by a mark in its environment, which a process can
@@ -203,7 +211,8 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   - a command may write ordinary files in the workspace, a private scratch
     folder (`TMPDIR`, `XDG_CACHE_HOME` and npm's cache point there) and
     `/dev`; the protected paths, `.git`, the git folders a `.git` file, link
-    or `commondir` names elsewhere in the workspace, the workspace targets of
+    or `commondir` names elsewhere in the workspace, the files their configs
+    include and the folder `core.hooksPath` names, the workspace targets of
     protected links, `/app`, the home folder and `/tmp` are read-only for it
     and for everything it starts;
   - the launcher is a child subreaper, and ends every process the command
