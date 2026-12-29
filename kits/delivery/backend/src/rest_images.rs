@@ -362,6 +362,61 @@ pub struct BuildPlanDto {
     pub warning_codes: Vec<String>,
     /// What a build would be refused with now; absent: it would start.
     pub refusal: Option<PlanRefusalDto>,
+    /// The images an own build produces; empty for a build on gears.
+    #[serde(default)]
+    pub images: Vec<PlanImageDto>,
+    /// The configuration secrets the Dockerfiles read while they build, each
+    /// set or not in the environment: keys only, never a value.
+    #[serde(default)]
+    pub build_secrets: Vec<PlanBuildSecretDto>,
+    /// The build setup's questions its parts need answered, each answered or not.
+    #[serde(default)]
+    pub inputs: Vec<PlanInputDto>,
+    /// What to do before the build starts, a sentence each: a build secret
+    /// not set, a question not answered.
+    #[serde(default)]
+    pub next_steps: Vec<String>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct PlanImageDto {
+    pub app: String,
+    /// Its name under the environment's registry.
+    pub name: String,
+    /// The repository it is built from; absent: the project's own.
+    pub repository: Option<String>,
+    pub dockerfile: String,
+    pub context: String,
+    /// The stage of a multi-stage Dockerfile; absent: the last.
+    pub target: Option<String>,
+    /// The recipe Studio generated its Dockerfile by; absent: the repository's own.
+    pub generated: Option<String>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct PlanBuildSecretDto {
+    /// The configuration secret's key (`NPMRC`).
+    pub key: String,
+    /// What reads it, `<app>.<secret id>`.
+    pub used_by: Vec<String>,
+    /// The environment sets it.
+    pub set: bool,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct PlanInputDto {
+    /// The build setup's part that asks.
+    pub part: String,
+    /// The build arg's name, or `health_path`.
+    pub key: String,
+    /// `build_arg` or `health_path`.
+    pub kind: String,
+    pub prompt: String,
+    /// Answered in the build configuration.
+    pub set: bool,
 }
 
 fn plan_dto(p: BuildPlan) -> BuildPlanDto {
@@ -399,6 +454,40 @@ fn plan_dto(p: BuildPlan) -> BuildPlanDto {
         refusal: p
             .refusal
             .map(|(code, message)| PlanRefusalDto { code, message }),
+        images: p
+            .images
+            .into_iter()
+            .map(|i| PlanImageDto {
+                app: i.app,
+                name: i.name,
+                repository: i.repository,
+                dockerfile: i.dockerfile,
+                context: i.context,
+                target: i.target,
+                generated: i.generated,
+            })
+            .collect(),
+        build_secrets: p
+            .build_secrets
+            .into_iter()
+            .map(|s| PlanBuildSecretDto {
+                key: s.key,
+                used_by: s.used_by,
+                set: s.set,
+            })
+            .collect(),
+        inputs: p
+            .inputs
+            .into_iter()
+            .map(|i| PlanInputDto {
+                part: i.part,
+                key: i.key,
+                kind: i.kind,
+                prompt: i.prompt,
+                set: i.set,
+            })
+            .collect(),
+        next_steps: p.next_steps,
     }
 }
 
@@ -909,8 +998,12 @@ pub fn register(mut router: Router, openapi: &dyn OpenApiRegistry) -> Router {
             "For `?project_id=`, the same body as `POST /builds` (ADR-0062 §8): the sources \
              with their refs and the connections they are read through, the description \
              revision, the registry paths, the namespace and build namespace, the builder \
-             image and Gearbox version, the strictness -- and `refusal`, the code and reason a \
-             build would be refused with now. Nothing is queued.",
+             image and Gearbox version, the strictness; for an own build the `images` it \
+             produces (Dockerfile, stage), the `build_secrets` its Dockerfiles read with \
+             whether the environment sets each (keys only, never a value) and the build \
+             setup's `inputs` with whether each is answered; `next_steps`, what to do before \
+             it starts -- and `refusal`, the code and reason a build would be refused with \
+             now. Nothing is queued.",
         )
         .tag(TAG)
         .authenticated()

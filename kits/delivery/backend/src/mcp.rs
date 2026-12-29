@@ -448,9 +448,13 @@ pub fn tools() -> Vec<Tool> {
             name: "build_plan",
             description: "What a build with these arguments would do, without starting it: the \
                 sources with their refs and connections, the description revision, the \
-                registry paths, the namespaces, the builder image and Gearbox version -- and \
-                `refusal`, the code and reason `build_start` would be refused with now. Call \
-                it before `build_start` and fix what `refusal` names.",
+                registry paths, the namespaces, the builder image and Gearbox version; for \
+                an own build the `images` it produces (Dockerfile, stage), the \
+                `build_secrets` its Dockerfiles read, each `set` or not in the environment \
+                (keys only, never values), and the build setup's `inputs`, each answered or \
+                not; `next_steps`, what to do first (a missing secret: `config_secret_set`) \
+                -- and `refusal`, the code and reason `build_start` would be refused with \
+                now. Call it before `build_start` and do what `next_steps` and `refusal` say.",
             input_schema: build_input,
             effect: Effect::Read,
             experimental: false,
