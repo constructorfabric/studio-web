@@ -7472,6 +7472,7 @@ response	GET /studio-spec-graph/v1/findings	items	Vec<Value>	always
 response	GET /studio-spec-graph/v1/findings	total	u32	always
 response	GET /studio-spec-graph/v1/graph/fact-map	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/facts	answer	Value	always
+response	GET /studio-spec-graph/v1/graph/links	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/neighbors	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/node	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/ontology	answer	Value	always
@@ -13413,6 +13414,7 @@ route	GET /studio-spec-graph/v1/calibration
 route	GET /studio-spec-graph/v1/findings
 route	GET /studio-spec-graph/v1/graph/fact-map
 route	GET /studio-spec-graph/v1/graph/facts
+route	GET /studio-spec-graph/v1/graph/links
 route	GET /studio-spec-graph/v1/graph/neighbors
 route	GET /studio-spec-graph/v1/graph/node
 route	GET /studio-spec-graph/v1/graph/ontology

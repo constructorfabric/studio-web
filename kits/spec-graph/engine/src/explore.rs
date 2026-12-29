@@ -17,6 +17,8 @@ const OVERVIEW: usize = 4000;
 const SUBGRAPH: u32 = 1000;
 /// Walks of the overview going at once, each a connection of the storage's.
 const WALKS: usize = 4;
+/// Edges listed over the whole graph.
+const LINKS: usize = 1000;
 /// Edges listed at a node.
 const NEIGHBORS: usize = 300;
 const FACTS: usize = 200;
@@ -630,6 +632,94 @@ impl From<Link> for Line {
             to: l.dst,
         }
     }
+}
+
+/// Every edge of some types, with its ends.
+#[derive(Debug, Clone, Serialize)]
+pub struct Links {
+    /// How many edges of each type the graph holds, shown or not.
+    pub counts: BTreeMap<String, usize>,
+    #[serde(flatten)]
+    pub picture: Picture,
+}
+
+/// The edges of these types over the whole graph, at most `limit` of them (1000)
+/// by type and end. The storage lists edges only at nodes: those looked at are of
+/// the types such an edge may run from.
+///
+/// # Errors
+/// The storage's.
+pub async fn links<S: Storage>(storage: &S, edges: &[String], limit: usize) -> Answer<Links> {
+    let limit = limit.clamp(1, LINKS);
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut from: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (name, edge) in edges
+        .iter()
+        .filter_map(|n| ontology().edges.get_key_value(n))
+    {
+        counts.insert(name.clone(), 0);
+        for node in &edge.from {
+            from.entry(node).or_default().push(edge.id.clone());
+        }
+    }
+    let mut lines = BTreeMap::new();
+    let mut dots: HashMap<String, Dot> = HashMap::new();
+    let mut truncated = false;
+    for (node, edge_types) in from {
+        let rows = storage.nodes(ontology().node(node)).await?;
+        // a fact has one edge of a type, a document hundreds
+        let chunk = if node == "fact" { STATED } else { SEEDS };
+        let walks: Vec<_> = rows
+            .chunks(chunk)
+            .map(|part| Walk {
+                seeds: part.iter().map(|r| r.key.clone()).collect(),
+                depth: 1,
+                direction: Direction::Out,
+                edge_types: edge_types.clone(),
+                max_nodes: 5000,
+                ..Walk::default()
+            })
+            .collect();
+        let mut found = stream::iter(walks.into_iter().map(|w| storage.walk(w))).buffered(WALKS);
+        while let Some(found) = found.next().await {
+            let found = found?;
+            truncated |= found.truncated;
+            let ends: HashSet<&str> = found
+                .edges
+                .iter()
+                .flat_map(|l| [l.src.as_str(), l.dst.as_str()])
+                .collect();
+            let shown = found.nodes.into_iter();
+            let shown = shown.filter(|r| ends.contains(r.key.as_str()));
+            dots.extend(shown.map(|r| (r.key.clone(), Dot::from(r))));
+            for link in found.edges {
+                let key = link.key.clone();
+                let line = Line::from(link);
+                let place = (
+                    line.edge_type.clone(),
+                    line.from.clone(),
+                    line.to.clone(),
+                    key,
+                );
+                lines.insert(place, line);
+            }
+        }
+    }
+    for line in lines.values() {
+        *counts.entry(line.edge_type.clone()).or_default() += 1;
+    }
+    truncated |= lines.len() > limit;
+    let edges: Vec<Line> = lines.into_values().take(limit).collect();
+    let ends: BTreeSet<&String> = edges.iter().flat_map(|l| [&l.from, &l.to]).collect();
+    let nodes = ends.into_iter().filter_map(|k| dots.remove(k)).collect();
+    Ok(Links {
+        counts,
+        picture: Picture {
+            nodes,
+            edges,
+            truncated,
+        },
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]

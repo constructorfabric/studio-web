@@ -370,6 +370,14 @@ pub struct SubgraphQuery {
 }
 
 #[derive(serde::Deserialize)]
+pub struct LinksQuery {
+    pub project_id: String,
+    /// Edge type names, comma-separated.
+    pub edges: String,
+    pub limit: Option<u32>,
+}
+
+#[derive(serde::Deserialize)]
 pub struct OverviewQuery {
     pub project_id: String,
     /// Node type names, comma-separated; every type but sections, facts and concepts when absent.
@@ -1390,6 +1398,21 @@ async fn get_fact_map(
     answer(explore::fact_map(&graph).await)
 }
 
+async fn get_links(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Query(q): Query<LinksQuery>,
+) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let graph = graph_of(&st, ctx, project_id)?;
+    let edges = edge_list(Some(&q.edges))?;
+    if edges.is_empty() {
+        return Err(invalid("edges", "name at least one edge type"));
+    }
+    let limit = q.limit.unwrap_or(300) as usize;
+    answer(explore::links(&graph, &edges, limit).await)
+}
+
 /// The edge types named. One the ontology does not have is refused: left out,
 /// it would mean every edge.
 fn edge_list(raw: Option<&str>) -> Result<Vec<String>, CanonicalError> {
@@ -2020,6 +2043,30 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .query_param("limit", false, "At most this many nodes (default 300, at most 1000)")
     .handler(get_subgraph)
     .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The nodes and edges")
+    .error_400(openapi)
+    .error_401(openapi)
+    .error_404(openapi)
+    .error_500(openapi)
+    .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-spec-graph/v1/graph/links")
+    .operation_id("studio_spec_graph.get_graph_links")
+    .summary("Every edge of some types in a project's spec graph")
+    .description(
+        "The edges of the types named in `edges` (comma-separated: `supersedes`) over the whole graph, \
+         each static or analysis (a judge's conclusion), with the nodes they join (key, type, name, \
+         file) and the count of each type. At most `limit` edges (300 by default, 1000 at most), \
+         `truncated` when there were more; the counts are of all. A node of type \
+         phantom_node is named by an edge and defined nowhere.",
+    )
+    .tag("StudioSpecGraph")
+    .authenticated()
+    .require_license_features::<License>([])
+    .query_param("project_id", true, "The project")
+    .query_param("edges", true, "Edge type names, comma-separated")
+    .query_param("limit", false, "At most this many edges (default 300, at most 1000)")
+    .handler(get_links)
+    .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The edges and the nodes they join")
     .error_400(openapi)
     .error_401(openapi)
     .error_404(openapi)

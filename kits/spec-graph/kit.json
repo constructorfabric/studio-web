@@ -114,6 +114,7 @@
       "GET /studio-spec-graph/v1/graph/neighbors",
       "GET /studio-spec-graph/v1/graph/shared-concepts",
       "GET /studio-spec-graph/v1/graph/subgraph",
+      "GET /studio-spec-graph/v1/graph/links",
       "GET /studio-spec-graph/v1/graph/overview",
       "GET /studio-spec-graph/v1/graph/ontology",
       "GET /studio-spec-graph/v1/runs",

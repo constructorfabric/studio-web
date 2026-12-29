@@ -166,10 +166,21 @@ fn facts() -> Value {
     )
 }
 
-const EDGES: &str = "Edge type names to follow, comma-separated; all without it. What a concept is \
+const EDGES: &str = "Edge type names, comma-separated. What a concept is \
     said to be and where: about,stated_in. What names a concept: names. A requirement and what comes \
     of it: defines,realizes,judged_realizes,addresses,covers. What replaced what: supersedes. \
     References: references,links_to. Findings: finding_cites. spec_graph_ontology has them all.";
+
+fn links() -> Value {
+    object(
+        json!({
+            "project_id": { "type": "string", "description": PROJECT },
+            "edges": { "type": "string", "description": EDGES },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Edges at most (default 300)." }
+        }),
+        &["project_id", "edges"],
+    )
+}
 
 fn neighbors() -> Value {
     object(
@@ -379,6 +390,20 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Read,
             experimental: false,
             run: Run::Get("/studio-spec-graph/v1/graph/neighbors"),
+        },
+        Tool {
+            name: "spec_graph_links",
+            description: "Every link of some types in the whole project, in one call: which decisions \
+                replaced which (edges: supersedes), which requirements are realized and by what \
+                (realizes,judged_realizes). Use it for a question about all of them, when no one \
+                node is named; around one node use spec_graph_neighbors. Each edge runs `from` a \
+                node `to` another, static or a judge's conclusion; `nodes` has their names and \
+                files, `counts` how many edges of each type there are. A node of type \
+                phantom_node is named by a link and defined nowhere.",
+            input_schema: links,
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-spec-graph/v1/graph/links"),
         },
         Tool {
             name: "spec_graph_subgraph",

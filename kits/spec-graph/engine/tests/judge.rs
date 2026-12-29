@@ -10,7 +10,7 @@ use common::memory::{Memory, now};
 use common::{Files, files};
 use serde_json::{Value, json};
 use spec_graph_engine::explore::{
-    fact_map, facts, matching_facts, neighbors, shared_concepts, subgraph,
+    self, fact_map, facts, matching_facts, neighbors, shared_concepts, subgraph,
 };
 use spec_graph_engine::index::index;
 use spec_graph_engine::judge::contradictions::contradictions;
@@ -413,7 +413,7 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
     assert_eq!(values, [("200", "docs/PRD.md"), ("500", "docs/DESIGN.md")]);
     assert!(found.iter().all(|f| f.section.is_some()));
     // and all are drawn with both their links
-    let links: Vec<_> = now(fact_map(&storage))
+    let drawn: Vec<_> = now(fact_map(&storage))
         .unwrap()
         .facts
         .into_iter()
@@ -427,7 +427,7 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
         )
     };
     assert_eq!(
-        links,
+        drawn,
         [
             link("500", "sec:docs/DESIGN.md#pages"),
             link("200", "sec:docs/PRD.md#limits"),
@@ -453,6 +453,22 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
         (5, vec!["about".to_owned(), "stated_in".to_owned()])
     );
     assert!(over(&[]).0 > 5);
+    // and every edge of a type, wherever it is
+    let all = |edges: &[&str], limit: usize| {
+        let edges: Vec<String> = edges.iter().map(|e| (*e).to_owned()).collect();
+        let found = now(explore::links(&storage, &edges, limit)).unwrap();
+        let counts: Vec<_> = found.counts.into_iter().collect();
+        let p = found.picture;
+        (counts, p.edges.len(), p.nodes.len(), p.truncated)
+    };
+    let n = |edge: &str, count: usize| (edge.to_owned(), count);
+    assert_eq!(all(&["about"], 300), (vec![n("about", 2)], 2, 3, false));
+    let both = vec![n("about", 2), n("stated_in", 2)];
+    assert_eq!(all(&["stated_in", "about"], 3), (both, 3, 4, true));
+    assert_eq!(
+        all(&["supersedes"], 300),
+        (vec![n("supersedes", 0)], 0, 0, false)
+    );
     let named = ["names".to_owned()];
     let at = now(neighbors(
         &storage,
