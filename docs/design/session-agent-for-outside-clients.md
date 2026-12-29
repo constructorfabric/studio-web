@@ -246,10 +246,15 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
     (ABI 9) are not limited; the IDE's and the server's processes run as the
     same user in the same container;
 - `off`: neither; the guard still refuses the agent's own edits.
-- in every mode, a command can still change files outside `protectedPaths`,
-  such as the `scripts` section of `package.json`: the guard keeps the agent's
-  own edits to it, not a command's. Comparing it before and after each command
-  is a follow-up.
+- under `restore` and `lock`, the `scripts` of every `package.json` in the
+  workspace (outside `node_modules`) are compared before and after each
+  command, since they decide what the allowed commands run: changed scripts
+  are put back and the rest of the file is kept (an install's new
+  dependencies stay), a new `package.json` loses the scripts it brought, a
+  link put in place of one is replaced by the file, the version the command
+  left goes to the quarantine, and the agent is told. The agent's own edits to
+  the scripts are refused in every mode. Other files outside `protectedPaths`
+  a command changes stay as it left them.
 
 The boundary governs what the **agent** may do. It does not govern what a
 **client of the agent's server** may ask the server for: the server's own

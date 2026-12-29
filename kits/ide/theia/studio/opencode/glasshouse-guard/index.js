@@ -1212,8 +1212,107 @@ export default {
       }
     };
 
+    /**
+     * The package.json files in the workspace now, by name, each with its text and its "scripts" (what `npm test` and
+     * `npm run` run). package.json is not protected, since installs and builds change it, but its scripts are, so a
+     * command cannot change what the next allowed command runs. Links are noted, not followed.
+     */
+    const packageScripts = () => {
+      const found = new Map();
+      const folders = [workspace];
+      while (folders.length > 0) {
+        const folder = folders.pop();
+        let entries;
+        try { entries = readdirSync(folder, { withFileTypes: true }); } catch { continue; }
+        for (const entry of entries) {
+          const path = join(folder, entry.name);
+          if (entry.isDirectory()) {
+            if (!SKIPPED_FOLDERS.has(entry.name)) folders.push(path);
+            continue;
+          }
+          if (entry.name !== "package.json") continue;
+          const name = relative(workspace, path).split(sep).join("/");
+          if (entry.isSymbolicLink()) {
+            found.set(name, { scripts: "link" });
+            continue;
+          }
+          try {
+            const text = readFileSync(path, "utf8");
+            found.set(name, { text, scripts: scriptsOf(text) });
+          } catch {
+            // Unreadable now: nothing to compare.
+          }
+        }
+      }
+      return found;
+    };
+
+    /** A package.json's scripts as a string to compare; "unreadable" when it is not JSON. */
+    const scriptsOf = (text) => {
+      try {
+        const scripts = JSON.parse(text)?.scripts;
+        return scripts === undefined || (scripts && typeof scripts === "object" && Object.keys(scripts).length === 0)
+          ? "none" : JSON.stringify(scripts);
+      } catch {
+        return "unreadable";
+      }
+    };
+
+    /** JSON written with the indent and final newline of the text it replaces. */
+    const formatLike = (text, data) => {
+      const indent = /^[{[]\r?\n([ \t]+)/.exec(text)?.[1] ?? 2;
+      return JSON.stringify(data, null, indent) + (text.endsWith("\n") ? "\n" : "");
+    };
+
+    /**
+     * Puts back the scripts of the package.json files a command changed, keeping the rest of each file as the
+     * command left it (dependencies an install added stay). The file the command left is kept in the quarantine
+     * first. A package.json the command made may not bring scripts of its own, as the agent's own write may not.
+     */
+    const restoreScripts = (before, stamp) => {
+      const changes = [];
+      if (!before) return changes;
+      for (const [name, is] of packageScripts()) {
+        const was = before.get(name);
+        if (was ? was.scripts === is.scripts : is.scripts === "none") continue;
+        const path = join(workspace, name);
+        try {
+          if (!was || was.text === undefined) {
+            if (is.scripts === "link" || is.scripts === "unreadable") {
+              changes.push({ name, change: "created", kept: keep(name, stamp) });
+              continue;
+            }
+            const kept = keep(name, stamp, true);
+            const data = JSON.parse(is.text);
+            delete data.scripts;
+            writeFileSync(path, formatLike(is.text, data));
+            changes.push({ name, change: "scripts", kept });
+            continue;
+          }
+          const kept = is.scripts === "link" ? keep(name, stamp) : keep(name, stamp, true);
+          let text = was.text;
+          if (is.scripts !== "link" && is.scripts !== "unreadable" && was.scripts !== "unreadable") {
+            const data = JSON.parse(is.text);
+            const old = JSON.parse(was.text).scripts;
+            if (old === undefined) delete data.scripts;
+            else data.scripts = old;
+            text = formatLike(is.text, data);
+          }
+          clearPath(name, stamp, changes);
+          rmSync(path, { force: true });
+          writeFileSync(path, text);
+          changes.push({ name, change: "scripts", kept });
+        } catch (error) {
+          changes.push({ name, change: "scripts", failed: String(error?.code ?? error) });
+        }
+      }
+      if (changes.length > 0) report("package_scripts", "shell", "command");
+      return changes;
+    };
+
     const describe = (changes) => changes.map(({ name, change, failed }) =>
-      `${name} (${change}${failed ? `, could not be undone: ${failed}` : change === "created" ? ", moved out" : ", put back"})`).join(", ");
+      `${name} (${change === "scripts" ? "scripts changed" : change}${failed ? `, could not be undone: ${failed}`
+        : change === "created" ? ", moved out" : change === "scripts" ? ", scripts put back" : ", put back"})`).join(", ");
 
     /** Adds a note to a tool result the agent will read. */
     const tell = (event, text) => {
@@ -1273,6 +1372,8 @@ export default {
     const running = new Map();
     // Without the lock: the copy of the protected files taken when the first of the running commands started.
     let baseline;
+    // ...and the package.json scripts at the same moment.
+    let baselineScripts;
     // A copy whose restore failed (the quarantine could not be written), or under the lock, the entries before a
     // command whose sweep failed. It is kept, not replaced by what the command left, and put back (swept again)
     // before the next tool call runs; until then, tool calls are refused.
@@ -1536,7 +1637,7 @@ export default {
               if (is && was.mode !== undefined) is.mode = was.mode;
             }
           }
-          running.set(event.id ?? command, { command, entries, processes: markedProcesses() });
+          running.set(event.id ?? command, { command, entries, scripts: packageScripts(), processes: markedProcesses() });
           return;
         }
         // Without the lock, one copy serves all the commands that run at the same time, so one command's change
@@ -1545,6 +1646,7 @@ export default {
           const copy = protectedEntries(true);
           if (copy.incomplete) refuseIncomplete(copy, command);
           baseline = copy.overLimit ? undefined : copy;
+          baselineScripts = packageScripts();
         }
         if (!baseline) {
           const reason = "the protected files in this workspace are too large for the guard to keep a copy of " +
@@ -1611,15 +1713,20 @@ export default {
       // once the last of the commands running together has finished.
       const stamp = stampFor(key);
       let changes = [];
+      // Scripts that could not be put back are told, not tried again: the retry before the next tool call puts back
+      // protected files.
       if (locked) {
         changes = job.entries ? sweep(job.entries, stamp) : [];
         // The earliest such entries are kept when commands running together both fail.
         if (failedRestore(changes)) pending ??= job.entries;
+        changes = [...changes, ...restoreScripts(job.scripts, stamp)];
       }
       else if (running.size === 0 && baseline) {
         changes = restore(baseline, stamp);
         pending = failedRestore(changes) ? baseline : undefined;
+        changes = [...changes, ...restoreScripts(baselineScripts, stamp)];
         baseline = undefined;
+        baselineScripts = undefined;
       }
       clearOutputFolders();
       const notes = [];
@@ -1627,7 +1734,8 @@ export default {
         audit({ kind: "restored", command: job.command, changes, endedProcesses: ended.length });
         if (ended.length > 0) notes.push(`the command left ${ended.length} process${ended.length === 1 ? "" : "es"} running, which the guard ended`);
         if (changes.length > 0) {
-          notes.push(`the command changed protected files: ${describe(changes)}` +
+          notes.push(`the command changed ${changes.every((change) => change.change === "scripts")
+            ? "the scripts of package.json, which decide what the allowed commands run" : "protected files"}: ${describe(changes)}` +
             (changes.some((change) => change.kept) ? `; the versions it left are kept for the developer in ${quarantine}` : ""));
           if (!locked) {
             notes.push("the guard puts the protected files back after each command");
