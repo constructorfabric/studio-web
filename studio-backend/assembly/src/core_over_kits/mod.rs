@@ -13,6 +13,7 @@ mod gts_inventory;
 mod kit_registry;
 mod mcp;
 mod product_gdl;
+mod project_create;
 mod project_path;
 mod repository_kits;
 mod rollups;

@@ -147,12 +147,21 @@ export class GitTokenConnection implements PluginHostEnvironmentVariable {
     }
 }
 
+/** This window's terminal environment service, served at `gitTokenTerminalPath`. */
+const GitTokenTerminalService = Symbol('GitTokenTerminalService');
+
 export const gitTokenConnectionModule = ConnectionContainerModule.create(({ bind, bindBackendService }) => {
     bind(GitTokenConnection).toDynamicValue(ctx => new GitTokenConnection(
         ctx.container.get(GitTokenBroker), ctx.container.get(OpenCodeConnection),
     )).inSingletonScope().onDeactivation(connection => connection.dispose());
     bind(PluginHostEnvironmentVariable).toService(GitTokenConnection);
-    bindBackendService<GitTokenTerminal>(gitTokenTerminalPath, GitTokenConnection, connection => ({
-        terminalEnv: async () => connection.environment(),
-    }));
+    // The terminal service is its own object over this window's connection:
+    // `bindBackendService`'s third argument receives the bound service typed as
+    // the RPC interface, not the connection, so it cannot reach `environment()`.
+    bind(GitTokenTerminalService).toDynamicValue(ctx => {
+        const connection = ctx.container.get(GitTokenConnection);
+        const terminal: GitTokenTerminal = { terminalEnv: async () => connection.environment() };
+        return terminal;
+    }).inSingletonScope();
+    bindBackendService<GitTokenTerminal>(gitTokenTerminalPath, GitTokenTerminalService);
 });

@@ -323,14 +323,6 @@ impl RestApiCapability for StudioProductGear {
                 ctx.client_hub(),
             )) as Arc<dyn port::GearWrites>);
 
-        // A project's repository, made or attached by its creation run
-        // (studio-organizations, `organizations.project_create`).
-        ctx.client_hub()
-            .register::<dyn port::ProjectRepositories>(Arc::new(port::Repositories::new(
-                Arc::clone(&service),
-            ))
-                as Arc<dyn port::ProjectRepositories>);
-
         // The last step of a project's spec pipeline: a gear match of its
         // specifications (studio-documents, `documents::pipeline`).
         if let Some(matches) = self.matches.get() {

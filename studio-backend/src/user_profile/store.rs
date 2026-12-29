@@ -112,6 +112,12 @@ pub(crate) trait IdentityStore: Send + Sync {
     }
     async fn upsert_login(&self, login: &LoginView) -> Result<()>;
     async fn logins_of(&self, user_id: &str) -> Result<Vec<LoginView>>;
+    /// The sign-ins whose identity provider vouches for `email` (lowercased),
+    /// as last read from the realm. Empty for a store that keeps no
+    /// addresses.
+    async fn logins_with_verified_email(&self, _email: &str) -> Result<Vec<LoginView>> {
+        Ok(Vec::new())
+    }
     async fn upsert_membership(&self, m: &MembershipView) -> Result<()>;
     async fn memberships_of(&self, user_id: &str) -> Result<Vec<MembershipView>>;
     /// Everybody in one organization. The last-owner rule needs to see the
@@ -789,6 +795,26 @@ impl IdentityStore for PgStore {
             .secure()
             .scope_with(&scope())
             .filter(Condition::all().add(entity::login::Column::UserId.eq(uid)))
+            .all(&conn)
+            .await?
+            .into_iter()
+            .map(login_to_view)
+            .collect())
+    }
+
+    async fn logins_with_verified_email(&self, email: &str) -> Result<Vec<LoginView>> {
+        let conn = self
+            .db
+            .conn()
+            .map_err(|e| anyhow!("identity db connect: {e}"))?;
+        Ok(entity::login::Entity::find()
+            .secure()
+            .scope_with(&scope())
+            .filter(
+                Condition::all()
+                    .add(entity::login::Column::Email.eq(email.trim().to_lowercase()))
+                    .add(entity::login::Column::EmailVerified.eq(true)),
+            )
             .all(&conn)
             .await?
             .into_iter()

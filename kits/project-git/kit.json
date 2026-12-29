@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:git-pull-request",
   "name": "Git",
-  "description": "Work on a project's repositories: their pull requests, tracker issues and the discussion on both, the artifacts read from them, and the project's Activity. Activity, Artifacts and Pull requests tabs in each project. Needs a Git host connected to the organization.",
+  "description": "Work on a project's repositories: their pull requests, tracker issues and the discussion on both, the artifacts read from them, and the project's Activity. Activity, Artifacts and Pull requests tabs in each project; a new project can start with a new repository made through the organization's connection, or an existing one attached. Needs a Git host connected to the organization.",
   "publisher": "Constructor Fabric",
   "category": "delivery",
   "levels": [

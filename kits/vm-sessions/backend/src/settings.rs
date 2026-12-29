@@ -33,6 +33,28 @@ pub struct Settings {
     /// be an address the egress list reaches ([`Settings::guest_gateway`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gateway_url: Option<String>,
+    /// Where the platform runs IDE sessions (ADR-0096 amendment): `pods`, the
+    /// default and what a settings document without the field means; `vms`;
+    /// or `both`, where each size says its runtime and the person opening a
+    /// session picks one. The host reads this field from the stored document
+    /// before each launch, even when the rest of it does not validate, so a
+    /// broken VM configuration refuses only VM launches. Platform-wide: a
+    /// per-organization narrowing would sit beside `gpu_organizations`.
+    #[serde(default)]
+    pub runtime: SessionRuntime,
+}
+
+/// The platform's choice of where IDE sessions run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionRuntime {
+    /// Sessions run as Pods of the cluster driver; the VM settings are kept.
+    #[default]
+    Pods,
+    /// Sessions run in virtual machines.
+    Vms,
+    /// Both: each size in the catalogue names its runtime.
+    Both,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

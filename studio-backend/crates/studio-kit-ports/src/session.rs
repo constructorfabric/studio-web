@@ -198,7 +198,40 @@ pub struct SessionSize {
     pub default: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<String>,
+    /// Where a session of this size runs ([`RUNTIME_POD`] or [`RUNTIME_VM`]),
+    /// set by the host's routing when the platform runs sessions on both
+    /// (ADR-0096 amendment); unset, the installation's one runtime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<String>,
 }
+
+/// A session that runs as a Pod (or a Docker container) of the cluster driver.
+pub const RUNTIME_POD: &str = "pod";
+/// A session that runs in a virtual machine of the vm-sessions kit.
+pub const RUNTIME_VM: &str = "vm";
+
+/// The runtime a launch was routed to cannot take it now: the platform does
+/// not run sessions there, or its settings are missing or invalid. Only that
+/// runtime's launches are refused; the other keeps launching. The REST layer
+/// recovers it with `downcast_ref` and answers 503 with the reason.
+#[derive(Debug)]
+pub struct RuntimeUnavailable {
+    pub runtime: &'static str,
+    pub reason: String,
+}
+
+impl std::fmt::Display for RuntimeUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let place = if self.runtime == RUNTIME_VM {
+            "virtual machine"
+        } else {
+            "Pod"
+        };
+        write!(f, "{place} sessions are unavailable: {}", self.reason)
+    }
+}
+
+impl std::error::Error for RuntimeUnavailable {}
 
 /// The word an edition's file says, in `guarantees`, when a session's egress
 /// is closed there (#1224): a session reaches only DNS, the backend, the
@@ -268,6 +301,49 @@ pub trait SessionDriver: Send + Sync {
     async fn launch_stage(&self, _handle: &str) -> Option<LaunchStage> {
         None
     }
+
+    /// Re-read whatever decides where the next launch runs (the platform's
+    /// runtime choice and the VM settings), so a change applies without a
+    /// restart. Called before sizes are listed and before a launch.
+    async fn reload(&self) {}
+
+    /// [`Self::per_person`] for a launch that asked for `size` (`None`: the
+    /// default size), counted against `org` (the sizes a routing driver offers
+    /// depend on it): a routing driver answers for the runtime the size runs on.
+    fn per_person_for(&self, _size: Option<&str>, _org: Option<Uuid>) -> bool {
+        self.per_person()
+    }
+
+    /// Whether a launch of `size` for `org` runs on the image
+    /// [`Self::image_present`] checks; `false` for one a routing driver sends
+    /// to a runtime with its own image (a VM boots its cloud image).
+    fn uses_cluster_image(&self, _size: Option<&str>, _org: Option<Uuid>) -> bool {
+        true
+    }
+
+    /// Why a size not in [`Self::sizes`] is missing, when that is a runtime
+    /// that is off rather than an id nobody offers: a routing driver names the
+    /// VM settings' fault.
+    fn size_refusal(&self, _id: &str) -> Option<RuntimeUnavailable> {
+        None
+    }
+
+    /// [`Self::egress_closed`] for the runtime a launch of `size` runs on.
+    async fn egress_closed_for(&self, _size: Option<&SessionSize>) -> bool {
+        self.egress_closed().await
+    }
+
+    /// [`Self::is_reachable`] for the session behind `handle`: a routing
+    /// driver probes it the way its own runtime does.
+    async fn is_reachable_at(&self, _handle: &str, address: &SessionAddress) -> bool {
+        self.is_reachable(address).await
+    }
+
+    /// The driver the session behind `handle` runs on (`kubernetes`,
+    /// `openstack`, …), when it is not the installation's one driver.
+    fn driver_of(&self, _handle: &str) -> Option<String> {
+        None
+    }
 }
 
 /// How far a starting session's runtime has come. A wire contract: each one's
@@ -297,8 +373,10 @@ impl LaunchStage {
     }
 }
 
-/// A configured kit may select a runtime at startup. Without a selection,
-/// the deployment keeps its built-in driver.
+/// A kit's session runtime, built from its stored settings. The host keeps
+/// its own cluster driver and routes a launch to this one beside it, as the
+/// platform's runtime choice says (ADR-0096 amendment); it builds again when
+/// the stored settings change, so no restart is needed. `Ok(None)` declines.
 #[async_trait]
 pub trait DriverFactory: Sync {
     async fn configured(
