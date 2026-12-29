@@ -1553,6 +1553,24 @@ export default {
           if (!READ_ONLY_COMMAND.test(command)) makeOutputFolders();
           const entries = protectedEntries(false);
           if (entries.incomplete) refuseIncomplete(entries, command);
+          // The lock grants writes by folder, so another name (a hard link) for a protected file in a folder it
+          // grants would let the command change the file through it. A command cannot make one under the lock;
+          // one made before is refused until the developer removes it.
+          const linked = [...entries.keys()].find((name) => {
+            try {
+              const info = lstatSync(join(workspace, name));
+              return info.isFile() && info.nlink > 1;
+            } catch {
+              return false;
+            }
+          });
+          if (linked) {
+            const reason = `${linked} has another name (a hard link), and a command could change it through that name, ` +
+              `so commands are refused. Ask the developer to remove the other name (find it with: find . -samefile ${linked}).`;
+            audit({ kind: "denied", action: "shell", resources: [command], reason });
+            report("protected_path", "shell", "path");
+            throw new Error(PREFIX + reason);
+          }
           // Commands running together, and a sweep still to be done again, share the earliest permissions: one
           // command's temporary chmod (a hook made executable) must never become the original another puts back.
           for (const earlier of [pending, ...[...running.values()].map((job) => job.entries)].filter(Boolean).reverse()) {

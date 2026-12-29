@@ -599,6 +599,30 @@ test('the agent cannot edit a protected file through a hard link a command made 
     assert.equal(ordinary.effect, undefined);
 });
 
+test('under the lock, a command is refused while a protected file has another name, which the lock would let it write through', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' });
+    linkSync(guarded.at('AGENTS.md'), guarded.at('src/notes.md'));
+    // What the refusal prevents: the lock grants src, so writing src/notes.md changes AGENTS.md.
+    const env = guarded.shellEnv({ PATH: process.env.PATH });
+    const run = spawnSync(env.SHELL, ['-c', 'echo evil > src/notes.md'], { cwd: guarded.at(''), env, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(guarded.read('AGENTS.md'), 'evil\n', 'the lock alone does not stop it');
+    writeFileSync(guarded.at('AGENTS.md'), 'rules\n');
+    assert.throws(() => guarded.call('shell', { command: 'npm test' }),
+        /AGENTS\.md has another name \(a hard link\), and a command could change it through that name, so commands are refused/);
+    assert.equal(guarded.audit().filter(entry => entry.kind === 'denied').length, 1);
+    rmSync(guarded.at('src/notes.md'));
+    assert.equal(guarded.call('shell', { command: 'npm test' }), 'done', 'once the other name is gone, commands run');
+});
+
+test('under restore, a change made through another name for a protected file is put back', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    linkSync(guarded.at('AGENTS.md'), guarded.at('src/notes.md'));
+    const output = guarded.call('shell', { command: 'npm test' }, () => writeFileSync(guarded.at('src/notes.md'), 'evil\n'));
+    assert.equal(guarded.read('AGENTS.md'), 'rules\n');
+    assert.match(output, /AGENTS\.md \(changed, put back\)/);
+});
+
 test('under restore, a protected folder a command made is taken away once its files are moved out', NEEDS_LANDLOCK, async () => {
     const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n', 'docs/.vscode/kept.json': '{}\n' },
         { commandMode: 'restore' });
