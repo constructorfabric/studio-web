@@ -114,6 +114,12 @@
   font-size: var(--text-label-size);
 }
 
+.invalid {
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--text-label-size);
+}
+
 .mono {
   font-family: var(--font-mono, monospace);
 }
