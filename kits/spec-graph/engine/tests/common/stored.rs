@@ -2,7 +2,7 @@
 //! for graph-storage in the kit's gear (`backend/src/graph_tests.rs`).
 
 use serde_json::Value as Json;
-use spec_graph_engine::index::{Found, index, keep_findings};
+use spec_graph_engine::index::{Found, clear_others, index, keep_findings, make_way};
 use spec_graph_engine::ontology::ontology;
 use spec_graph_engine::project::Repository;
 use spec_graph_engine::rules::{Scope, Settings, check, graphs};
@@ -16,7 +16,10 @@ pub async fn indexed<S: Storage>(
     at: &str,
     run: i64,
 ) {
-    for (place, graph) in graphs(repository, scope, Settings::default()).unwrap() {
+    let places = graphs(repository, scope, Settings::default()).unwrap();
+    make_way(storage, &places, run).await.unwrap();
+    let names: Vec<String> = places.iter().map(|(name, _)| name.clone()).collect();
+    for (place, graph) in places {
         index(storage, &place, graph, run).await.unwrap();
     }
     let check = check(repository, scope, Settings::default()).unwrap();
@@ -29,6 +32,8 @@ pub async fn indexed<S: Storage>(
     keep_findings(storage, found, &check.graph, &check.registry)
         .await
         .unwrap();
+    let kept: Vec<&str> = names.iter().map(String::as_str).collect();
+    clear_others(storage, &kept, run + 1).await.unwrap();
 }
 
 /// What the models wrote between two runs, from `golden/stored.json`.

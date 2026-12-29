@@ -23,7 +23,7 @@ use spec_graph_engine::storage::{
 };
 use studio_kit_ports::reach::{self, Reached};
 use toolkit::client_hub::ClientHub;
-use toolkit_canonical_errors::CanonicalError;
+use toolkit_canonical_errors::{CanonicalError, InvalidArgument};
 use toolkit_odata::{CursorV1, ODataQuery, Page};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -86,7 +86,23 @@ impl ProjectGraph {
 fn failed(e: CanonicalError) -> StorageError {
     match e {
         CanonicalError::DeadlineExceeded { .. } => StorageError::OutOfTime,
+        // its text is the same for every refusal: what was wrong is beside it
+        CanonicalError::InvalidArgument { ctx, detail, .. } => {
+            StorageError::Other(format!("{detail}: {}", refused(ctx)).into())
+        }
         e => StorageError::Other(Box::new(e)),
+    }
+}
+
+fn refused(why: InvalidArgument) -> String {
+    match why {
+        InvalidArgument::FieldViolations { field_violations } => field_violations
+            .iter()
+            .map(|v| format!("{}: {}", v.field, v.description))
+            .collect::<Vec<_>>()
+            .join("; "),
+        InvalidArgument::Format { format } => format,
+        InvalidArgument::Constraint { constraint } => constraint,
     }
 }
 

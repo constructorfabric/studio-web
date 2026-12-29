@@ -18,6 +18,8 @@ const NODE: &str = "gts.cf.core.graph.node.v1~";
 const ANALYSIS: &str = "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~";
 /// Matches every type of node.
 pub(crate) const ANY_NODE: &str = "gts.cf.core.graph.node.v1~*";
+/// The type of a node the storage keeps for a key only edges name.
+pub(crate) const PHANTOM: &str = "phantom_node";
 
 #[derive(Debug, Clone)]
 pub struct Type {

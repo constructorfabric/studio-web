@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::graph::{Payload, document_path, number, text};
 use crate::index::SEEDS;
-use crate::ontology::{self, ANY_NODE, Map, Undefined, ontology};
+use crate::ontology::{self, ANY_NODE, Map, PHANTOM, Undefined, ontology};
 use crate::storage::{Direction, Link, Row, Storage, StorageError, Walk};
 use crate::text::first_chars;
 
@@ -27,7 +27,6 @@ const STATED: usize = 500;
 /// Most of a graph: the overview shows them only when asked to.
 const LEFT_OUT: [&str; 3] = ["section", "fact", "concept"];
 /// The storage's type of a node that edges name and nothing defines.
-const PHANTOM: &str = "phantom_node";
 /// What a node tells of its payload, besides its text.
 const SHOWN: [&str; 25] = [
     "cpt_id",

@@ -284,6 +284,65 @@ async fn whoever_indexes_next_replaces_the_graph() {
     assert!(read.write(scope(3)).await.is_err());
 }
 
+/// An id nobody defined is taken for what it is named as, until a document
+/// defines it as something else, and again once that document is gone; and the
+/// same documents may get another name.
+#[tokio::test]
+async fn an_id_defined_later_and_a_place_renamed_are_indexed() {
+    let feature =
+        "# Pay\n\n- [ ] `p1` - **ID**: `cpt-pay-flow-refund`\n\nCovers `cpt-pay-interface-api`.\n";
+    let design = "# Design\n\n- [ ] `p1` - **ID**: `cpt-pay-interface-api`\n";
+    let before = common::files(&[("docs/FEATURE.md", feature)]);
+    let after = common::files(&[("docs/FEATURE.md", feature), ("docs/DESIGN.md", design)]);
+    let named = |project: &str| Scope::Documents {
+        project: project.to_owned(),
+        folder: "docs".into(),
+    };
+    let (hub, _) = hub();
+    let real = graph(&hub, PROJECT);
+    real.register_types().await.unwrap();
+    let kind = async || {
+        let row = real.node("cpt-pay-interface-api").await.unwrap();
+        ontology::name(&row.type_id).to_owned()
+    };
+    indexed(&real, &before, &named("pay"), "2026-12-23T11:00:00Z", 1).await;
+    assert_eq!(kind().await, "phantom_node");
+    indexed(&real, &after, &named("pay"), "2026-12-23T12:00:00Z", 2).await;
+    assert_eq!(kind().await, "design_element");
+    indexed(&real, &after, &named("payments"), "2026-12-23T13:00:00Z", 3).await;
+    assert_eq!(kind().await, "design_element");
+    // the design is gone, and the work item still names the id
+    indexed(
+        &real,
+        &before,
+        &named("payments"),
+        "2026-12-23T14:00:00Z",
+        4,
+    )
+    .await;
+    assert_eq!(kind().await, "phantom_node");
+}
+
+/// What the storage refused is said, not only that it did.
+#[tokio::test]
+async fn a_refusal_says_what_was_wrong() {
+    let (hub, _) = hub();
+    let real = graph(&hub, PROJECT);
+    real.register_types().await.unwrap();
+    let row = Row {
+        key: "doc:a.md".into(),
+        type_id: ontology::ontology().nodes["document"].id.clone(),
+        name: Some("a".repeat(5000)),
+        payload: Payload::new(),
+    };
+    let batch = Batch {
+        nodes: vec![row],
+        ..Batch::default()
+    };
+    let refused = real.write(batch).await.unwrap_err().to_string();
+    assert!(refused.contains("identifier_max_bytes"), "{refused}");
+}
+
 async fn answers_as_the_memory((hub, pdp): (ClientHub, Arc<OnlyTheProject>)) {
     let read = |text: &str| serde_json::from_str::<Json>(text).unwrap();
     let golden = read(include_str!("../../engine/tests/golden/stored.json"));

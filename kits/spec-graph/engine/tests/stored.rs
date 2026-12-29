@@ -23,7 +23,7 @@ use spec_graph_engine::explore::{
     neighbors, node, ontology_with_counts, overview, search, subgraph,
 };
 use spec_graph_engine::graph::Payload;
-use spec_graph_engine::index::{clear_others, index};
+use spec_graph_engine::index::index;
 use spec_graph_engine::ontology::{Undefined, name, ontology};
 use spec_graph_engine::project::Repository;
 use spec_graph_engine::rules::{
@@ -144,6 +144,9 @@ fn without_provenance(mut payload: Payload) -> Payload {
     payload
 }
 
+/// One thing is not as the Python engine recorded it: it lost a link to a
+/// document that was deleted, and here the link ends at a phantom, as any link
+/// that leads nowhere does.
 #[test]
 fn an_indexed_graph_holds_and_answers_what_it_did_in_the_python_engine() {
     let golden: Json = serde_json::from_str(include_str!("golden/stored.json")).unwrap();
@@ -651,9 +654,8 @@ fn a_place_no_longer_read_leaves_the_graph() {
     let scope = Scope::Gears(vec!["gears/pay".into()]);
     let at = "2026-12-23T09:00:00Z";
     now(indexed(&storage, &repository, &scope, at, 1));
-    now(indexed(&storage, &repository, &docs(), at, 2));
     assert!(storage.tables().rows.contains_key("cpt-cf-pay-fr-a"));
-    now(clear_others(&storage, &["p"], 3)).unwrap();
+    now(indexed(&storage, &repository, &docs(), at, 2));
     let tables = storage.tables();
     let left: Vec<&String> = tables
         .rows

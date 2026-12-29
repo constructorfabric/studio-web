@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use spec_graph_engine::graph::GraphView;
-use spec_graph_engine::index::{Found, clear_others, index, keep_findings};
+use spec_graph_engine::index::{Found, clear_others, index, keep_findings, make_way};
 use spec_graph_engine::infer::{Inferred, infer};
 use spec_graph_engine::profile::Profile;
 use spec_graph_engine::project::{ProjectError, Repository};
@@ -338,16 +338,15 @@ pub async fn indexed<S: Storage + Sync>(
     let generation = generation()?;
     let names: Vec<String> = places.iter().map(|(name, _)| name.clone()).collect();
     let of = places.len() + 1;
+    go_on(follow, "graph", 0, of).await?;
+    make_way(storage, &places, generation).await?;
     let (mut nodes, mut edges) = (0, 0);
     for (i, (place, graph)) in places.into_iter().enumerate() {
-        go_on(follow, "graph", i, of).await?;
+        go_on(follow, "graph", i + 1, of).await?;
         nodes += graph.nodes.len();
         edges += graph.edges.len();
         index(storage, &place, graph, generation).await?;
     }
-    go_on(follow, "graph", of - 1, of).await?;
-    let kept: Vec<&str> = names.iter().map(String::as_str).collect();
-    clear_others(storage, &kept, generation).await?;
     go_on(follow, "findings", 0, 0).await?;
     let findings = Found {
         findings: &found.findings,
@@ -356,6 +355,8 @@ pub async fn indexed<S: Storage + Sync>(
         at: &written,
     };
     keep_findings(storage, findings, &found.graph, &found.registry).await?;
+    let kept: Vec<&str> = names.iter().map(String::as_str).collect();
+    clear_others(storage, &kept, generation + 1).await?;
     let answer = json!({
         "job": "index",
         "revision": revision,

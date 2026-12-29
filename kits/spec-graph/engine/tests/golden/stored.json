@@ -4909,7 +4909,7 @@
      "sec:gears/pay/docs/PRD.md#refunding": {"key": "sec:gears/pay/docs/PRD.md#refunding", "name": null, "payload": {}, "type": "gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~"}
     },
     "ontology": {
-     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 10, "requirement": 8, "section": 20, "step": 3},
+     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 11, "requirement": 8, "section": 20, "step": 3},
      "edges": {
       "about": {"description": "The concept the fact gives a value to; `aspect` names the slot.", "from": ["fact"], "kind": "static (from the documents)", "to": ["concept"]},
       "addresses": {"description": "The decision answers the requirement.", "from": ["decision"], "kind": "static (from the documents)", "to": ["requirement"]},
@@ -5007,10 +5007,10 @@
       "step": "A CDSL instruction (`inst-*`) inside a behavior; the unit code markers bind to.",
       "work_item": "A delivery unit: DECOMPOSITION status/feature or a FEATURE's implementation status."
      },
-     "undefined": {"files": 1, "headings": 4, "ids": 3, "markers": 2}
+     "undefined": {"files": 2, "headings": 4, "ids": 3, "markers": 2}
     },
     "overview": {
-     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 10, "requirement": 8, "section": 20, "step": 3},
+     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 11, "requirement": 8, "section": 20, "step": 3},
      "edges": [
       {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "materialized_by"},
       {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
@@ -5134,7 +5134,7 @@
      "types": ["actor", "behavior", "code_file", "concept", "decision", "design_element", "document", "finding", "repo_path", "requirement", "step", "work_item"]
     },
     "overview of some": {
-     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 10, "requirement": 8, "section": 20, "step": 3},
+     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 11, "requirement": 8, "section": 20, "step": 3},
      "edges": [
       {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "sec:gears/pay/docs/ADR/0001-price.md#adr-0001-price", "type": "has_section"},
       {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "sec:gears/pay/docs/ADR/0002-price-again.md#adr-0002-price-again", "type": "has_section"},
@@ -5904,6 +5904,7 @@
     }
    },
    "edges": {
+    "gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.links_to.v2~|sec:gears/pay/docs/features/take.md#take|doc:gears/pay/docs/ADR/0003-stays.md|L9:../ADR/0003-stays.md": {"anchor": "", "exists": false, "line": 9, "line_text": "Why it waits: [ADR-0003](../ADR/0003-stays.md).", "path": "gears/pay/docs/features/take.md", "target": "../ADR/0003-stays.md", "text": "ADR-0003"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:0306e9dd9e3426e8:20261223T110000Z|sec:gears/pay/docs/PRD.md#report-again|20261223T110000Z:at": {
      "lines": "53-53",
      "path": "gears/pay/docs/PRD.md",
@@ -6133,6 +6134,7 @@
     "src/main.rs"
    ],
    "nodes": {
+    "doc:gears/pay/docs/ADR/0003-stays.md": ["gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~", null, {}],
     "code:gears/pay/src/lib.rs": [
      "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.code_file.v1~",
      "src/lib.rs",

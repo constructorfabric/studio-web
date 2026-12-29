@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde_json::{Value, json};
 
 use crate::graph::{GraphView, Payload, number, text};
-use crate::ontology::{ANY_NODE, ontology};
+use crate::ontology::{ANY_NODE, PHANTOM, name, ontology};
 use crate::project::{EXTRACTOR, fields};
 use crate::rules::{Finding, Registry};
-use crate::storage::{Batch, Direction, NewEdge, Replace, Row, Storage, StorageError, Walk};
+use crate::storage::{Batch, Direction, Link, NewEdge, Replace, Row, Storage, StorageError, Walk};
 use crate::text::first_chars;
 
 /// Nodes in a batch: the storage embeds what a batch brings before it answers.
@@ -73,8 +73,98 @@ pub(crate) async fn replace<S: Storage>(
         .await
 }
 
+/// Where nodes go to be removed.
+const LEAVING: &str = "leaving";
+
+/// Before the places of a project are written: takes away what the storage would
+/// refuse them for. It does not let an edge pass from one place to another, a
+/// node change its type, nor an edge end at a type it is not for: an id a work
+/// item covers as a requirement may get defined by a design, or lose its
+/// definition.
+///
+/// # Errors
+/// The storage's.
+pub async fn make_way<S: Storage>(
+    storage: &S,
+    places: &[(String, GraphView)],
+    generation: i64,
+) -> Result<(), StorageError> {
+    let kept: Vec<&str> = places.iter().map(|(name, _)| name.as_str()).collect();
+    clear_others(storage, &kept, generation).await?;
+
+    let types = ontology();
+    let (mut defined, mut named) = (HashMap::new(), HashSet::new());
+    let mut stays = HashSet::new();
+    for (_, graph) in places {
+        for (key, node) in &graph.nodes {
+            defined.insert(key.as_str(), types.node(&node.node_type));
+        }
+        for e in &graph.edges {
+            let (src, dst) = (e.src.as_str(), e.dst.as_str());
+            named.extend([src, dst]);
+            stays.insert((types.edge(&e.edge_type), src, dst));
+        }
+    }
+    let (mut undefined, mut leaving) = (Vec::new(), Vec::new());
+    for mut row in storage.nodes(ANY_NODE).await? {
+        let now = defined.get(row.key.as_str());
+        if name(&row.type_id) == PHANTOM {
+            undefined.extend(now.map(|_| row.key));
+        } else if text(&row.payload, "scope").starts_with("gear:")
+            && now.map_or(named.contains(row.key.as_str()), |t| *t != row.type_id)
+        {
+            row.payload.insert("scope".to_owned(), json!(LEAVING));
+            leaving.push(row);
+        }
+    }
+
+    for link in links_at(storage, &undefined).await? {
+        // the models' conclusions stay: they are analysis edges
+        let stated = link.type_id.contains("static_edge");
+        let key = (link.type_id.as_str(), link.src.as_str(), link.dst.as_str());
+        if stated && !stays.contains(&key) {
+            storage.delete_edge(&link.key).await?;
+        }
+    }
+    if leaving.is_empty() {
+        return Ok(());
+    }
+    // but for what they say of a node that is no more: it would hold the node
+    let keys: Vec<String> = leaving.iter().map(|r| r.key.clone()).collect();
+    for link in links_at(storage, &keys).await? {
+        storage.delete_edge(&link.key).await?;
+    }
+    in_chunks(storage, &leaving, |_| Vec::new()).await?;
+    replace(
+        storage,
+        LEAVING.to_owned(),
+        GraphView::default(),
+        generation,
+    )
+    .await
+}
+
+/// This graph's edges at nodes, each once.
+async fn links_at<S: Storage>(storage: &S, keys: &[String]) -> Result<Vec<Link>, StorageError> {
+    let ours: Vec<String> = ontology().edges.values().map(|t| t.id.clone()).collect();
+    let mut out = BTreeMap::new();
+    for seeds in keys.chunks(SEEDS) {
+        let walk = Walk {
+            seeds: seeds.to_vec(),
+            depth: 1,
+            edge_types: ours.clone(),
+            max_nodes: 5000,
+            ..Walk::default()
+        };
+        let found = storage.walk(walk).await?.edges;
+        out.extend(found.into_iter().map(|l| (l.key.clone(), l)));
+    }
+    Ok(out.into_values().collect())
+}
+
 /// Empties what the storage holds of every other place than `kept`: a project
-/// may have been indexed with other documents before.
+/// may have been indexed with other documents before. A node a finding is about
+/// stays, so this goes again once the findings are replaced.
 ///
 /// # Errors
 /// The storage's.
