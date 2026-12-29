@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openScreen } from '@constructor-studio/mfe-shared';
 import { stubResizeObserver } from '@constructor-studio/shell-sdk/testing';
-import type { DeployEnvironment, Deployment, ProjectPath, ProjectTargets } from '../../api/types';
+import type { BuildPlanView, DeployEnvironment, Deployment, ProjectPath, ProjectTargets } from '../../api/types';
 
 // The lists are the kit's DataGrid, which measures its header.
 stubResizeObserver();
@@ -126,6 +126,7 @@ function setUp({
   extraBuilds = [],
   noBuilds = false,
   builtCommit,
+  plan = {},
 }: {
   deployments?: Deployment[];
   path?: ProjectPath;
@@ -137,6 +138,8 @@ function setUp({
   noBuilds?: boolean;
   /** The commit studio-2 built. */
   builtCommit?: string;
+  /** What the build plan answers beyond a plan with nothing missing. */
+  plan?: Partial<BuildPlanView>;
 } = {}) {
   calls.length = 0;
   for (const k of Object.keys(service)) delete service[k];
@@ -207,6 +210,24 @@ function setUp({
     myResearchHardware: read('myResearchHardware', { items: [{ id: 'gpu', name: 'GPU', trial: true }], total: 1 }),
     createProjectEnvironment: write('createProjectEnvironment', env({ id: 'e-research', name: 'Research ML team', kind: 'research', research_project: 'rp' })),
     startBuild: write('startBuild', { build_id: 'research-7', run_id: 'r7', namespace: 'shop' }),
+    buildPlan: write('buildPlan', {
+      environment_id: 'e-dev',
+      environment: 'dev',
+      profile: 'prod',
+      namespace: 'shop-dev',
+      build_namespace: 'shop-dev',
+      registry_prefix: 'ghcr.io/acme/shop',
+      image_repositories: ['ghcr.io/acme/shop/web'],
+      sources: [{ id: 'home', repository: 'acme/shop', ref: 'main' }],
+      warnings: [],
+      refusal: null,
+      images: [],
+      build_secrets: [],
+      inputs: [],
+      next_steps: [],
+      ...plan,
+    } satisfies BuildPlanView),
+    setConfigSecret: write('setConfigSecret', { environment_id: 'e-dev', key: 'NPMRC' }),
     deployBuiltImages: write('deployBuiltImages', deployment({ id: 'd8', state: 'queued', environment_id: 'e-research' })),
     buildImages: read('buildImages', { items: [], total: 0 }),
     researchBuildImages: read('researchBuildImages', { items: [], total: 0 }),
@@ -241,6 +262,13 @@ const el = (selector: string) =>
     if (!e) throw new Error(`not yet: ${selector}`);
     return e as HTMLElement;
   });
+
+/** Starts the build from the build dialog the Build button opened, once its plan is read. */
+async function startFromDialog() {
+  const start = (await el('[data-build-dialog-start]')) as HTMLButtonElement;
+  await waitFor(() => expect(start.disabled).toBe(false));
+  fireEvent.click(start);
+}
 
 /** Picks a stage on the release map. */
 const openStage = async (stage: string) => {
@@ -1469,6 +1497,7 @@ describe('ReleasesScreen › Build in an environment', () => {
     expect(document.querySelector('[data-build-ref-other]')).toBeTruthy();
     expect(document.querySelector('[data-build-ref-text]')).toBeNull();
     fireEvent.click(await el('[data-cluster-build]'));
+    await startFromDialog();
     await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
     expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'feature/form' });
     expect((await el('[data-deploy-notice]')).textContent).toContain('cluster_build_started_ref');
@@ -1481,6 +1510,7 @@ describe('ReleasesScreen › Build in an environment', () => {
     await waitFor(() => expect(picker.value).toBe('feature/form'));
     fireEvent.change(picker, { target: { value: 'main' } });
     fireEvent.click(await el('[data-cluster-build]'));
+    await startFromDialog();
     await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
     expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev' });
 
@@ -1492,6 +1522,7 @@ describe('ReleasesScreen › Build in an environment', () => {
     await waitFor(() => expect((document.querySelector('[data-cluster-build]') as HTMLButtonElement).disabled).toBe(false));
     expect(picker.value).toBe(OTHER_REF);
     fireEvent.click(await el('[data-cluster-build]'));
+    await startFromDialog();
     await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
     expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'v1.2.0' });
 
@@ -1586,6 +1617,109 @@ describe('ReleasesScreen › Build in an environment', () => {
     const cell = await el('[data-build-took-ref="feature/form"]');
     expect(cell.textContent).toContain('abcdef1');
     expect(cell.textContent).toContain('feature/form');
+  });
+});
+
+describe('ReleasesScreen › the build dialog (#1052)', () => {
+  const npmrc = { key: 'NPMRC', used_by: ['web.npmrc'], set: false };
+  const nuget = { key: 'NUGET_CONFIG', used_by: ['api.nuget.config'], set: true };
+  const image = { app: 'web', name: 'web', repository: 'vendor/frontend', dockerfile: 'Dockerfile', context: '.', target: 'web', generated: null };
+  beforeEach(() => {
+    scope.project = 'p1';
+    window.history.replaceState(null, '', '/');
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  const openDialog = async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('build');
+    const picker = (await el('[data-build-ref]')) as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe('feature/form'));
+    fireEvent.click(await el('[data-cluster-build]'));
+    return el('[data-build-dialog-plan]');
+  };
+
+  it('shows the plan first and starts nothing until asked', async () => {
+    setUp({ plan: { images: [image], build_secrets: [nuget] } });
+    await openDialog();
+    expect(calls.find((c) => c.name === 'buildPlan')?.body).toEqual({ environment_id: 'e-dev', ref: 'feature/form' });
+    expect((await el('[data-build-dialog-image="web"]')).textContent).toContain('vendor/frontend: Dockerfile');
+    expect((await el('[data-build-dialog-image="web"]')).textContent).toContain('→ web');
+    expect((await el('[data-build-dialog-secret="NUGET_CONFIG"]')).textContent).toContain('build_dialog_set');
+    // No history of a timed build here: no estimate.
+    expect(document.querySelector('[data-build-dialog-estimate]')).toBeNull();
+    expect(calls.some((c) => c.name === 'startBuild')).toBe(false);
+  });
+
+  it('asks only for the missing secret, sets it, then builds', async () => {
+    setUp({
+      plan: {
+        build_secrets: [npmrc, nuget],
+        refusal: { code: 'BUILD_SECRET_NOT_SET', message: 'environment dev does not set NPMRC' },
+      },
+    });
+    await openDialog();
+    expect((await el('[data-build-dialog-secret="NPMRC"]')).textContent).toContain('build_dialog_missing');
+    // The set secret is listed, never asked for.
+    expect(document.querySelector('[data-build-dialog-ask-secret="NPMRC"]')).toBeTruthy();
+    expect(document.querySelector('[data-build-dialog-ask-secret="NUGET_CONFIG"]')).toBeNull();
+    const start = (await el('[data-build-dialog-start]')) as HTMLButtonElement;
+    expect(start.disabled).toBe(true);
+    const value = document.querySelector('[data-build-dialog-ask-secret="NPMRC"] textarea') as HTMLTextAreaElement;
+    fireEvent.change(value, { target: { value: '//registry.example/:_authToken=t0k3n' } });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    fireEvent.click(start);
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    const set = calls.filter((c) => c.name === 'setConfigSecret');
+    expect(set).toHaveLength(1);
+    expect(set[0].args).toEqual(['p1', 'e-dev', 'NPMRC']);
+    expect(set[0].body).toEqual({ value: '//registry.example/:_authToken=t0k3n' });
+    // The secret is set before the build is asked for.
+    expect(calls.findIndex((c) => c.name === 'setConfigSecret')).toBeLessThan(calls.findIndex((c) => c.name === 'startBuild'));
+    expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'feature/form' });
+    expect((await el('[data-deploy-notice]')).textContent).toContain('cluster_build_started_ref');
+    await waitFor(() => expect(document.querySelector('[data-build-dialog]')).toBeNull());
+  });
+
+  it('builds at once when every secret is set', async () => {
+    setUp({ plan: { build_secrets: [nuget] } });
+    await openDialog();
+    expect(document.querySelector('[data-build-dialog-ask]')).toBeNull();
+    await startFromDialog();
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    expect(calls.some((c) => c.name === 'setConfigSecret')).toBe(false);
+  });
+
+  it('answers a missing input into the build configuration before the build', async () => {
+    setUp({ plan: { inputs: [{ part: 'acme/shop:api', key: 'health_path', kind: 'health_path', prompt: 'Where it answers', set: false }] } });
+    await openDialog();
+    const input = document.querySelector('[data-build-dialog-ask-input="health_path"] input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '/ready' } });
+    await startFromDialog();
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    expect(calls.find((c) => c.name === 'saveBuildConfiguration')?.body).toEqual({ parts: [{ id: 'acme/shop:api', health_path: '/ready' }] });
+    expect(calls.findIndex((c) => c.name === 'saveBuildConfiguration')).toBeLessThan(calls.findIndex((c) => c.name === 'startBuild'));
+  });
+
+  it('offers no build the dialog cannot clear, saying why', async () => {
+    setUp({ plan: { refusal: { code: 'ENVIRONMENT_HAS_NO_BUILDER', message: 'no builder image' } } });
+    await openDialog();
+    expect((await el('[data-build-dialog] [role="alert"]')).textContent).toContain('ENVIRONMENT_HAS_NO_BUILDER');
+    expect(((await el('[data-build-dialog-start]')) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says how long it takes from the builds made there', async () => {
+    setUp({
+      plan: {},
+      extraBuilds: [
+        buildNode('n9', { build_id: 'studio-9', where: 'studio', status: 'passed', product: 'shop', started_at: '2026-11-10T09:00:00Z', duration_ms: 600000, environment_id: 'e-dev' }),
+      ],
+    });
+    await openDialog();
+    expect((await el('[data-build-dialog-estimate]')).textContent).toContain('build_dialog_minutes_many 10');
   });
 });
 
@@ -1742,6 +1876,7 @@ describe('ReleasesScreen › a release older than the code', () => {
     const offer = await el('[data-new-release]');
     expect(offer.textContent).toContain('new_release_count');
     fireEvent.click(await el('[data-new-release-build]'));
+    await startFromDialog();
     await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
     expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'main' });
     expect((await el('[data-deploy-notice]')).textContent).toContain('new_release_started');

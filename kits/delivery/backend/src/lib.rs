@@ -121,6 +121,7 @@ mod model;
 #[doc(hidden)]
 pub mod path; // a project's path from its product to running (#1050); the core's path tests name it
 mod placement; // a project's slug, namespaces and registry path (ADR-0062 §3, §7)
+mod plan_needs; // what a build plan says a build makes and needs before it starts (#1052)
 pub(crate) mod port; // what another gear asks of this one directly
 mod preflight; // what a deploy checks before and while it installs
 mod preview; // a build tried in a namespace of its own, removed when it expires (ADR-0055)
