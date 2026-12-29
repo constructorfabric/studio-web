@@ -43,6 +43,7 @@ const GEAR: &str = "studio-environments";
 
 pub(crate) const BUILD_LOG_MASKED: &str = "build_log.masked";
 pub(crate) const DEPLOYMENT_LOG_MASKED: &str = "deployment_log.masked";
+pub(crate) const DEPLOYMENT_CRASH_LOG_MASKED: &str = "deployment.crash_log_masked";
 pub(crate) const BUILD_PROTECTION_REFUSED: &str = "build.protection_refused";
 pub(crate) const DEPLOYMENT_PROTECTION_REFUSED: &str = "deployment.protection_refused";
 
@@ -67,6 +68,18 @@ inventory::submit! {
         detail: &["deployment_id", "withheld", "secrets", "blocks", "whole"],
         summary: "A deployed release's container logs were shown with protected code, long \
                   code blocks or secrets withheld.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: DEPLOYMENT_CRASH_LOG_MASKED,
+        gate: Gate::Noted,
+        routes: &[],
+        detail: &["deployment_id", "withheld", "secrets", "blocks", "whole"],
+        summary: "A deploy's failure reason quoted a crashing container's last lines with \
+                  protected code, long code blocks or secrets withheld.",
     }
 }
 
@@ -138,6 +151,11 @@ struct Tally {
 }
 
 impl Tally {
+    /// Nothing was masked: nothing to note.
+    fn is_empty(&self) -> bool {
+        self.withheld == 0 && self.secrets == 0
+    }
+
     fn add(&mut self, m: &protection::Masked) {
         self.withheld += m.withheld;
         self.secrets += m.secrets;
@@ -228,20 +246,11 @@ impl EnvironmentService {
         total: &Tally,
         masker: &Masker,
     ) -> Result<()> {
-        if total.withheld == 0 && total.secrets == 0 {
+        if total.is_empty() {
             return Ok(());
         }
         let org = self.organization_of_project(ctx, project).await?;
-        let mut detail = serde_json::Map::new();
-        detail.insert(subject.0.to_owned(), json!(subject.1));
-        detail.insert("withheld".to_owned(), json!(total.withheld));
-        detail.insert("secrets".to_owned(), json!(total.secrets));
-        detail.insert("blocks".to_owned(), json!(total.blocks));
-        detail.insert("whole".to_owned(), json!(masker.index.is_none()));
-        let event = AuditEvent::new(ctx, org, GEAR, action)
-            .on(project.to_string())
-            .with(serde_json::Value::Object(detail));
-        Audit::new(self.hub.clone()).note(ctx, event).await;
+        note_masked(&self.hub, ctx, org, project, action, subject, total, masker).await;
         Ok(())
     }
 
@@ -391,20 +400,71 @@ pub(crate) async fn masker(
     })
 }
 
+/// The masking of one log read, in organization `org`'s audit as `action`
+/// on `project`: how many lines, secrets and blocks, never what they said.
+#[allow(clippy::too_many_arguments)]
+async fn note_masked(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    org: Uuid,
+    project: Uuid,
+    action: &'static str,
+    subject: (&'static str, &str),
+    total: &Tally,
+    masker: &Masker,
+) {
+    let mut detail = serde_json::Map::new();
+    detail.insert(subject.0.to_owned(), json!(subject.1));
+    detail.insert("withheld".to_owned(), json!(total.withheld));
+    detail.insert("secrets".to_owned(), json!(total.secrets));
+    detail.insert("blocks".to_owned(), json!(total.blocks));
+    detail.insert("whole".to_owned(), json!(masker.index.is_none()));
+    let event = AuditEvent::new(ctx, org, GEAR, action)
+        .on(project.to_string())
+        .with(serde_json::Value::Object(detail));
+    Audit::new(hub.clone()).note(ctx, event).await;
+}
+
+/// The deploy that quotes a crashing container's lines: what its failure
+/// reason is masked for and noted against.
+pub(crate) struct CrashOf {
+    pub organization: Uuid,
+    pub project: Uuid,
+    pub deployment: Uuid,
+}
+
 /// What a project's container wrote, as a person is shown it: masked as a
 /// build's log is ([`masker`]) where the project is protected, as it is
 /// otherwise. A deploy's failure reason quotes a crashing container's last
-/// lines through it.
+/// lines through it; a masking is noted in the organization's audit as
+/// `deployment.crash_log_masked` (counts, never content), by the run that
+/// deploys (`ctx`).
 pub(crate) async fn logs_masked(
     hub: &Arc<ClientHub>,
     ctx: &SecurityContext,
-    project: Uuid,
+    of: &CrashOf,
     text: &str,
 ) -> String {
-    match masker(hub, ctx, project).await {
-        Some(masker) => masker.mask(text).text,
-        None => text.to_owned(),
+    let Some(masker) = masker(hub, ctx, of.project).await else {
+        return text.to_owned();
+    };
+    let mut text = text.to_owned();
+    let mut total = Tally::default();
+    masker.mask_into(&mut text, &mut total);
+    if !total.is_empty() {
+        note_masked(
+            hub,
+            ctx,
+            of.organization,
+            of.project,
+            DEPLOYMENT_CRASH_LOG_MASKED,
+            ("deployment_id", &of.deployment.to_string()),
+            &total,
+            &masker,
+        )
+        .await;
     }
+    text
 }
 
 /// The protected code of `sources`, read once per checkout commit; `None`
