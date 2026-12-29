@@ -23,9 +23,9 @@ describe('runLine', () => {
 });
 
 describe('GraphStatus', () => {
-  it('says when contradictions were paired by names alone', async () => {
+  it('says when passages were paired by names alone, and that not every pair was judged', async () => {
     const done = { id: 'r8', job: 'contradictions', state: 'succeeded', error: null, revision: 'abcdef1234567890',
-                   result: { confirmed: 2, judged: 9, embeddings: false }, progress: null };
+                   result: { confirmed: 2, judged: 9, pairs: 40, embeddings: false }, progress: null };
     Object.assign(service, {
       runs: ({ job }: { job: string }) => ({
         fetch: () => Promise.resolve({ items: job === 'contradictions' ? [done] : [], total: 0 }),
@@ -33,21 +33,23 @@ describe('GraphStatus', () => {
     });
     render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} t={t} />);
     expect(await screen.findByText(/status_by_names/)).toBeTruthy();
+    expect(screen.getByText(/check_judged/)).toBeTruthy();
   });
 
-  it('cancels a run going on', async () => {
+  it('cancels all that is left, the last asked for first', async () => {
     const cancel = vi.fn((..._a: unknown[]) => Promise.resolve({ run: { id: 'r1', state: 'cancelled' } }));
     const running = { id: 'r1', job: 'index', state: 'running', error: null, result: null, progress: { stage: 'facts', done: 3, total: 9 } };
     Object.assign(service, {
-      runs: ({ job }: { job: string }) => ({ fetch: () => Promise.resolve({ items: job === 'index' ? [running] : [], total: 0 }) }),
+      runs: ({ job }: { job: string }) => ({ fetch: () => Promise.resolve({ items: job === 'index' ? [running] : job === 'realization' ? [{ ...running, id: 'r2', job, state: 'queued', progress: null }] : [], total: 0 }) }),
       cancelRun: (_p: string, id: string) => ({ fetch: () => cancel(id) }),
     });
     render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} t={t} />);
-    fireEvent.click(await screen.findByText('run_cancel'));
-    await waitFor(() => expect(cancel).toHaveBeenCalledWith('r1'));
+    expect(await screen.findByText(/build_facts: stage_facts 3\/9/)).toBeTruthy();
+    fireEvent.click(screen.getByText('run_cancel'));
+    await waitFor(() => expect(cancel.mock.calls).toEqual([['r2'], ['r1']]));
   });
 
-  it('builds, then asks the realization judge when chosen, and says what it confirmed', async () => {
+  it('with the one tick asks the model all it looks for, on the key chosen', async () => {
     const start = vi.fn((..._a: unknown[]) => Promise.resolve({ run: { id: 'r2', state: 'queued' } }));
     const done = { id: 'r9', job: 'realization', state: 'succeeded', error: null, revision: 'abcdef1234567890',
                    result: { confirmed: 12, judged: 164 }, progress: null };
@@ -58,13 +60,13 @@ describe('GraphStatus', () => {
       startRun: () => ({ fetch: start }),
     });
     render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} modelKey="k1" t={t} />);
-    expect(await screen.findByText('check_confirmed')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('build_realization'));
+    expect(await screen.findByText('check_realized')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('build_model'));
     fireEvent.click(screen.getByText('checks_run'));
-    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(3));
     expect(start.mock.calls.map((c) => c[0])).toEqual([
-      // the structure asks no model, so it names no key
-      { job: 'index', params: { facts: false } },
+      { job: 'index', params: { facts: true }, key: 'k1' },
+      { job: 'contradictions', params: { cap: 2000 }, key: 'k1' },
       { job: 'realization', params: {}, key: 'k1' },
     ]);
   });
@@ -93,7 +95,7 @@ describe('GraphStatus', () => {
     expect(screen.queryByText('Stop')).toBeNull();
   });
 
-  it('with the facts alone prepares the reviews, says at once that it runs, and folds beside a graph', async () => {
+  it('runs the rules alone without the tick, says at once that it runs, and folds beside a graph', async () => {
     let accept: () => void = () => undefined;
     const start = vi.fn((..._a: unknown[]) => new Promise((ok) => (accept = () => ok({}))));
     const failed = { id: 'r3', job: 'contradictions', state: 'failed', error: 'no key', result: null, progress: null };
@@ -105,17 +107,16 @@ describe('GraphStatus', () => {
       <GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} keyPicker={<i>key</i>} compact={compact} t={t} />
     );
     const { rerender } = render(bar(false));
-    expect(await screen.findByText('check_failed')).toBeTruthy();
+    expect(await screen.findByText(/build_contradictions: check_failed/)).toBeTruthy();
     expect(screen.queryByText('key')).toBeNull(); // the rules ask no model
-    fireEvent.click(screen.getByLabelText('build_facts'));
+    fireEvent.click(screen.getByLabelText('build_model'));
     expect(screen.getByText('key')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('build_model'));
     fireEvent.click(screen.getByText('checks_run'));
     expect((screen.getByText('checks_running').closest('button') as HTMLButtonElement).disabled).toBe(true);
     accept();
-    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
-    accept();
     await screen.findByText('checks_run');
-    expect(start.mock.calls.map((c) => (c[0] as { job: string }).job)).toEqual(['index', 'prepare']);
+    expect(start.mock.calls.map((c) => (c[0] as { job: string }).job)).toEqual(['index']);
     rerender(bar(true));
     expect(screen.queryByText('checks_run')).toBeNull();
     fireEvent.click(screen.getByText(/checks_show/));

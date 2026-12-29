@@ -35,7 +35,7 @@ import { byOf, findingKey } from '../../model/scene';
 import { familyColour, familyOf } from '../../model/picture';
 import { documentsOf, invalid, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
 import { useSpecGraphTranslations } from '../../i18n';
-import { asksModel, BuildChoice, DEFAULT_CAP, GraphStatus, startBuild, type BuildOptions } from './GraphStatus';
+import { BuildChoice, GraphStatus, startBuild } from './GraphStatus';
 import { findingActions, storedFindings } from './decisions';
 import { GraphView } from './GraphView';
 import { OntologyView } from './OntologyView';
@@ -378,7 +378,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
         modelKey={modelKey}
         keyPicker={keyPicker}
         compact={!findingsView}
-        dismissed={dismissed.flatMap((d) => d.findings).filter((f) => f.rule.startsWith('contradiction.')).length}
+        dismissed={dismissed.flatMap((d) => d.findings).filter((f) => byOf(f) === 'model').length}
         byRules={docs ? docs.flatMap((d) => d.findings).filter((f) => byOf(f) === 'rules').length : undefined}
         t={t}
       />
@@ -562,7 +562,7 @@ const SetupForm: React.FC<{
   const namedRef = useRef(named);
   // a changed trace mode reshapes the graph (none drops the CPT layer): build again by default
   const [buildNow, setBuildNow] = useState(!editing);
-  const [build, setBuild] = useState<BuildOptions>({ facts: false, contradictions: false, cap: DEFAULT_CAP });
+  const [model, setModel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The label defaults to the first source's name (the repository the graph reads).
@@ -590,7 +590,7 @@ const SetupForm: React.FC<{
       const done = await api.setup(projectId).fetch({ scope: scopeOf(docs) });
       // the setup holds whatever the build does: a build that did not start is said beside the bar
       let buildError: string | undefined;
-      if (buildNow) await startBuild(api, projectId, build, modelKey).catch((err: unknown) => (buildError = message(err)));
+      if (buildNow) await startBuild(api, projectId, model, modelKey).catch((err: unknown) => (buildError = message(err)));
       onDone(done, buildError);
     } catch (err) {
       setError(message(err));
@@ -679,8 +679,8 @@ const SetupForm: React.FC<{
               <input type="checkbox" checked={buildNow} onChange={(e) => setBuildNow(e.target.checked)} />
               {t('setup_build')}
             </label>
-            {buildNow && <BuildChoice value={build} onChange={setBuild} t={t} />}
-            {buildNow && asksModel(build) && keyPicker}
+            {buildNow && <BuildChoice model={model} onModel={setModel} t={t} />}
+            {buildNow && model && keyPicker}
           </div>
           <div className={styles.rowActions}>
             <Button type="submit" disabled={busy || !!why}>

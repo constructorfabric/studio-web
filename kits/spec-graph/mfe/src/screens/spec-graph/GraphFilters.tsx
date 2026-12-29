@@ -10,15 +10,10 @@ import type { Switch } from '../../model/scene';
 import { familyColour, quietColour } from '../../model/picture';
 import { colourOf } from '../../model/look';
 import { useSpecGraphTranslations } from '../../i18n';
+import { NAMED } from './kinds';
 import styles from './SpecGraphScreen.module.css';
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
-
-/** The node types with a name of their own; any other is called by its type. */
-const NAMED = [
-  'document', 'section', 'requirement', 'design_element', 'decision', 'actor', 'behavior', 'step',
-  'work_item', 'repo_path', 'code_file', 'phantom_node',
-];
 
 export const GraphFilters: React.FC<{
   switches: { types: Switch[]; findings: Switch[]; gates: Switch[]; rules: Switch[]; model: Switch[]; dismissed: Switch[] };

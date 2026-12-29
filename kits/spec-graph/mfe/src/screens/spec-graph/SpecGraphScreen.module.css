@@ -539,6 +539,12 @@
   border-radius: 50%;
 }
 
+/* What a card is about, before its title: a finding's kind, a node's type. */
+.kind {
+  gap: var(--space-1);
+  align-self: flex-start;
+}
+
 .signals {
   display: flex;
   flex-wrap: wrap;
@@ -657,6 +663,7 @@
 
 /* A node's own passage: read here, not a page of it. */
 .passage {
+  flex-shrink: 0;
   max-height: 14rem;
   margin: 0;
   padding: var(--space-2);

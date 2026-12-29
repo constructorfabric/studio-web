@@ -196,6 +196,8 @@ export interface Run {
   result: (Partial<Review> & {
     confirmed?: number;
     judged?: number;
+    /** A contradictions run: the pairs that could disagree, of which it judged `judged`. */
+    pairs?: number;
     /** An index: the facts a model extracted; absent without one. */
     facts?: number;
     /** An index run: the findings of the rules. */

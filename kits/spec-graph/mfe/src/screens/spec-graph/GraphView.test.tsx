@@ -180,6 +180,7 @@ describe('GraphView', () => {
     expect(last().camera.animate).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/kept for 30 days/)).toBeTruthy();
     expect(screen.getByText(/kept for 90 days/)).toBeTruthy();
+    expect(screen.getByText('Family_contradiction')).toBeTruthy(); // what it is, on its card
     // dismissed: it stays in hand to be taken back, and the graph is not laid out again
     const pictures = drawn.length;
     fireEvent.click(screen.getByText('dismiss'));
@@ -227,6 +228,7 @@ describe('GraphView', () => {
     const depth = (n: number) => fireEvent.change(screen.getByRole('slider'), { target: { value: String(n) } });
     click(REQ);
     expect(await screen.findByText(`text of ${REQ}`)).toBeTruthy();
+    expect(screen.getByText('type_requirement')).toBeTruthy();
     expect(screen.getByText('graph_links_in {"count":2}')).toBeTruthy();
     depth(1);
     await waitFor(() => expect(last().graph.nodes().sort()).toEqual([REQ, SVC, 'doc:docs/PRD.md'].sort()));

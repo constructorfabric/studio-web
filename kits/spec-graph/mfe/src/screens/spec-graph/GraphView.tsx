@@ -30,6 +30,7 @@ import { FindingRow } from './FindingCard';
 import { GraphCanvas, type Colouring, type NodeTip } from './GraphCanvas';
 import { findingTip } from './findingTip';
 import { GraphFilters } from './GraphFilters';
+import { typeName } from './kinds';
 import { FindingLine, NodePanel } from './NodePanel';
 import styles from './SpecGraphScreen.module.css';
 
@@ -176,7 +177,7 @@ export const GraphView: React.FC<{
     const on = graphFindings.get(key) ?? 0;
     return {
       title: a.label,
-      badge: a.kind,
+      badge: typeName(a.kind, t),
       lines: [a.path ? `${a.path}${a.line ? `:${a.line}` : ''}` : '', on ? t('tip_node_findings', { count: on }) : ''],
       hint: t('tip_open_node'),
     };

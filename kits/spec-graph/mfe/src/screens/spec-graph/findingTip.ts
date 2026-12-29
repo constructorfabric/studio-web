@@ -1,6 +1,7 @@
 import type { Finding } from '../../api/types';
 import { familyColour, familyOf, ruleOf, type NodeAttrs } from '../../model/picture';
 import { useSpecGraphTranslations } from '../../i18n';
+import { kindName } from './kinds';
 import type { NodeTip } from './GraphCanvas';
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
@@ -19,7 +20,7 @@ export function findingTip(a: NodeAttrs, f: { path: string | null; finding: Find
   const first = f?.finding.message.split(/(?<=[.!?])\s/)[0] ?? '';
   return {
     title: f?.finding.title ?? rule,
-    badge: f ? t(f.finding.gate === 'block' ? 'gate_block' : 'gate_advise') : undefined,
+    badge: [kindName(rule, t), f && t(f.finding.gate === 'block' ? 'gate_block' : 'gate_advise')].filter(Boolean).join(' · '),
     colour: familyColour(familyOf(rule)),
     lines: [subject, places.join('  ↔  ')],
     gist: first.length > 160 ? `${first.slice(0, 159)}…` : first || undefined,

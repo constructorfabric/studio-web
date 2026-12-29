@@ -216,18 +216,16 @@ describe('SpecGraphScreen', () => {
     expect(screen.queryByText('show_in_graph')).toBeNull();
     fireEvent.click(screen.getByText('status_build'));
     await waitFor(() => expect(start).toHaveBeenCalledWith({ job: 'index', params: { facts: false } }));
-    // with contradictions: the facts are extracted first, then the judge runs over them
+    // with the model: one tick for its facts and both judges, over every pair
     start.mockClear();
-    fireEvent.click(screen.getByLabelText('build_contradictions'));
-    expect((screen.getByLabelText('build_facts') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByLabelText('build_model'));
     fireEvent.click(screen.getByText('status_build'));
-    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(3));
     expect(start.mock.calls.map((c) => c[0])).toEqual([
       { job: 'index', params: { facts: true } },
-      { job: 'contradictions', params: { cap: 60 } },
+      { job: 'contradictions', params: { cap: 2000 } },
+      { job: 'realization', params: {} },
     ]);
-    // the cap is the person's, and the bar says what a pair asks before it runs
-    expect(screen.getByText('build_pairs')).toBeTruthy();
   });
 
   it('labels a finding for calibration without hiding it, and shows the quality view', async () => {

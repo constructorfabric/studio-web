@@ -16,6 +16,7 @@ import { findingsOn, linksIntoSections, signals, type Placed } from '../../model
 import { familyColour, familyOf } from '../../model/picture';
 import { findingKey } from '../../model/scene';
 import { useSpecGraphTranslations } from '../../i18n';
+import { typeName } from './kinds';
 import styles from './SpecGraphScreen.module.css';
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
@@ -107,15 +108,21 @@ export const NodePanel: React.FC<{
   const file = p.path ?? documentOf(nodeKey);
   const lineOf = (k: string) => names.get(k)?.line;
   const { finding_cites: _in, ...points } = neighbors.in ?? {};
-  const left = side(points, neighbors.judged.filter((j) => j.from && j.from !== nodeKey), 'in', Infinity, lineOf);
-  const right = side(neighbors.out, neighbors.judged.filter((j) => j.to && j.to !== nodeKey), 'out', Infinity, lineOf);
+  // the findings are listed above, not again among the links
+  const judged = neighbors.judged.filter((j) => j.edge !== 'finding_cites');
+  const left = side(points, judged.filter((j) => j.from && j.from !== nodeKey), 'in', Infinity, lineOf);
+  const right = side(neighbors.out, judged.filter((j) => j.to && j.to !== nodeKey), 'out', Infinity, lineOf);
   return (
     <>
+      {type && (
+        <Badge variant="outline" className={styles.kind}>
+          {typeName(type, t)}
+        </Badge>
+      )}
       <strong className={styles.path} title={nodeKey}>
         {node?.name ?? nameOf(nodeKey)}
       </strong>
       <div className={styles.chips}>
-        {type && <Badge variant="outline">{type}</Badge>}
         {p.kind && <Badge variant="secondary">{p.kind}</Badge>}
         {file && <code className={styles.path}>{`${file}${p.line ? `:${p.line}` : ''}`}</code>}
         {neighbors.truncated && <Badge variant="warning">{t('graph_truncated')}</Badge>}
@@ -150,11 +157,11 @@ export const NodePanel: React.FC<{
       {(p.quote || p.text) && <pre className={styles.passage}>{p.text ?? p.quote}</pre>}
       <Links title={t('graph_links_in', { count: left.shown.length })} links={left.shown} nameOf={nameOf} onPick={onPick} t={t} />
       <Links title={t('graph_links_out', { count: right.shown.length })} links={right.shown} nameOf={nameOf} onPick={onPick} t={t} />
-      {neighbors.judged.length > 0 && (
+      {judged.length > 0 && (
         <>
           <strong>{t('graph_judged')}</strong>
           <ul className={styles.related}>
-            {neighbors.judged.map((j, i) => (
+            {judged.map((j, i) => (
               <li key={`${j.edge}|${j.from ?? ''}|${j.to ?? ''}|${i}`}>
                 <code>{j.edge}</code> {nameOf(j.from ?? nodeKey)} → {nameOf(j.to ?? nodeKey)}{' '}
                 {(j.realized || j.built) && <Badge variant="info">{j.realized ?? j.built}</Badge>}

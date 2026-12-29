@@ -11,7 +11,9 @@ import { Badge, Button } from '@gears-frontx/ui-kit';
 import { refusalText } from '@constructor-studio/mfe-shared';
 import type { Decision, Finding, Verdict } from '../../api/types';
 import { ofTwoSides, place } from '../../model/findings';
+import { familyColour, familyOf } from '../../model/picture';
 import { useSpecGraphTranslations } from '../../i18n';
+import { kindName } from './kinds';
 import styles from './SpecGraphScreen.module.css';
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
@@ -27,6 +29,14 @@ export interface FindingActions {
   /** Show it on the graph; absent before the graph is built, and on the graph itself. */
   onShow?: (f: Finding, path: string | null) => void;
 }
+
+/** What a finding is, as the graph's filters name and colour it: `Contradictions`. */
+export const KindBadge: React.FC<{ rule: string; t: Text }> = ({ rule, t }) => (
+  <Badge variant="outline" className={styles.kind}>
+    <span className={styles.familyDot} style={{ background: familyColour(familyOf(rule)) }} aria-hidden />
+    {kindName(rule, t)}
+  </Badge>
+);
 
 /** A suggested replacement: of two passages that disagree, either one may be the right one. */
 export const Suggestion: React.FC<{ path: string | null; finding: Finding; t: Text }> = ({ path, finding: f, t }) => {
@@ -93,6 +103,7 @@ export const FindingRow: React.FC<
   return (
     <div className={styles.finding} data-gate={f.gate} data-decision={done?.decision}>
       <div className={styles.findingHead}>
+        <KindBadge rule={f.rule} t={t} />
         <Badge variant={f.gate === 'block' ? 'destructive' : 'secondary'}>
           {f.gate === 'block' ? t('gate_block') : t('gate_advise')}
         </Badge>
@@ -259,6 +270,7 @@ export const FindingGroup: React.FC<
     <div className={styles.finding} data-gate={gate} data-group="yes">
       <button type="button" className={styles.groupHead} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span aria-hidden>{open ? '▾' : '▸'}</span>
+        <KindBadge rule={first.rule} t={t} />
         <Badge variant={gate === 'block' ? 'destructive' : 'secondary'}>
           {gate === 'block' ? t('gate_block') : t('gate_advise')}
         </Badge>

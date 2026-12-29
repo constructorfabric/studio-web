@@ -1,12 +1,10 @@
 /**
- * The project's graph at a glance, above every view, and what is checked to build it: one row a
- * check, with what it finds, whether it asks a model, and how its last run ended or how far the one
- * going on is. **The rules** always run (an index run: the structure and every deterministic
- * finding). A person may add **facts** (what the documents state, read by the contradictions judge
- * and by every review with the model), **contradictions** over the whole corpus, and
- * **realization**, where a model checks the requirements DESIGN answers only in words. One button
- * runs what is ticked, in that order. Beside a view that is not a list of findings it folds to a
- * line. A run started elsewhere, or before a reload, is picked up and followed.
+ * The project's graph at a glance, above every view, and what is checked to build it, in two rows:
+ * **the rules**, which always run (an index run: the structure and every deterministic finding),
+ * and **a model**, one tick for all it looks for: it reads the documents' facts, compares the
+ * passages that could disagree, and checks the requirements DESIGN answers only in words. One button runs them,
+ * one cancels all that is left. Beside a view that is not a list of findings it folds to a line. A
+ * run started elsewhere, or before a reload, is picked up and followed.
  */
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -23,37 +21,26 @@ type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
 type Job = 'index' | 'prepare' | 'contradictions' | 'realization';
 const JOBS: Job[] = ['index', 'prepare', 'contradictions', 'realization'];
 
-/** What Build graph runs beyond the structure: the model's facts, then the contradictions judge over them. */
-export interface BuildOptions {
-  facts: boolean;
-  contradictions: boolean;
-  /** At most this many candidate pairs the contradictions judge reads (each a few model calls). */
-  cap: number;
-  /** Then the realization judge: requirements DESIGN answers in words, or names without an element. */
-  realization?: boolean;
-}
-
-export const DEFAULT_CAP = 60;
+/** The most pairs a contradictions run may judge: all of them, in any project but a huge one. */
+const EVERY_PAIR = 2000;
 
 /**
- * Start Build graph: an index run (the structure and the deterministic findings; with `facts`, the
- * model's facts too), then, with `contradictions`, a contradictions run, which reads those facts;
- * with the facts alone, a preparation, so that a review with the model asks only about its change.
- * A project's runs go one after another, in the order asked for. `key`: what the model is asked on.
+ * Start Build graph: an index run (the structure and the rules' findings). With `model` it reads the
+ * facts too, then the contradictions judge compares them and the realization judge reads DESIGN. A
+ * project's runs go one after another, in the order asked for. `key`: what the model is asked on.
  */
 export async function startBuild(
   api: SpecGraphApiService,
   projectId: string,
-  o: BuildOptions,
+  model: boolean,
   key?: string,
 ): Promise<void> {
-  const on = key ? { key } : {};
-  const facts = o.facts || o.contradictions;
-  await api.startRun(projectId).fetch({ job: 'index', params: { facts }, ...(facts ? on : {}) });
-  if (o.contradictions) await api.startRun(projectId).fetch({ job: 'contradictions', params: { cap: o.cap }, ...on });
-  // the judge embeds the facts itself; without it they are embedded for the reviews to come
-  else if (o.facts) await api.startRun(projectId).fetch({ job: 'prepare', params: {}, ...on });
-  if (o.realization) await api.startRun(projectId).fetch({ job: 'realization', params: {}, ...on });
+  const on = model && key ? { key } : {};
+  const run = (job: Job, params: Record<string, unknown>) => api.startRun(projectId).fetch({ job, params, ...on });
+  await run('index', { facts: model });
+  if (!model) return;
+  await run('contradictions', { cap: EVERY_PAIR });
+  await run('realization', {});
 }
 
 const message = (e: unknown) => refusalText(e) ?? (e instanceof Error ? e.message : String(e));
@@ -76,11 +63,11 @@ export const GraphStatus: React.FC<{
   onChanged: () => void;
   /** The key the runs with a model ask on; the person's first when absent. */
   modelKey?: string;
-  /** The choice of that key, shown once a check with a model is ticked. */
+  /** The choice of that key, shown once the model is ticked. */
   keyPicker?: React.ReactNode;
   /** Folded to a line until opened: beside a view that is not a list of findings. */
   compact?: boolean;
-  /** Contradictions somebody dismissed: confirmed by the judge, and not in the list. */
+  /** A model's findings somebody dismissed: confirmed by the judge, and not in the list. */
   dismissed?: number;
   /** The rules' findings in force now, once read: the index counted those a judge has settled since. */
   byRules?: number;
@@ -88,7 +75,7 @@ export const GraphStatus: React.FC<{
 }> = ({ projectId, nodes, onChanged, modelKey, keyPicker, compact = false, dismissed = 0, byRules, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [runs, setRuns] = useState<Record<Job, Run[]>>({ index: [], prepare: [], contradictions: [], realization: [] });
-  const [build, setBuild] = useState<BuildOptions>({ facts: false, contradictions: false, cap: DEFAULT_CAP });
+  const [model, setModel] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   // asked for and not yet answered: the button says so at once
@@ -153,26 +140,24 @@ export const GraphStatus: React.FC<{
     return () => window.clearTimeout(id);
   }, [going, read, tick]);
 
-  const cancel = async (r: Run) => {
+  // all that is left of what was asked for, the last first: none starts as the one before it stops
+  const cancel = async () => {
     setError(null);
     try {
-      await api.cancelRun(projectId, r.id).fetch({});
-      await read();
+      const left = [...runs.realization, ...runs.contradictions, ...runs.prepare, ...runs.index];
+      for (const r of left) if (!ended(r)) await api.cancelRun(projectId, r.id).fetch({});
     } catch (e) {
       setError(message(e));
+    } finally {
+      await read();
     }
   };
-  const stop = (r: Run) => (
-    <Button size="sm" variant="link" onClick={() => void cancel(r)}>
-      {t('run_cancel')}
-    </Button>
-  );
 
   const start = async () => {
     setError(null);
     setStarting(true);
     try {
-      await startBuild(api, projectId, build, modelKey);
+      await startBuild(api, projectId, model, modelKey);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -182,74 +167,87 @@ export const GraphStatus: React.FC<{
     }
   };
 
-  const at = (r: Run) => (r.revision ? t('check_at', { revision: r.revision.slice(0, 12) }) : '');
-  /** A check's cell: the run going on, else how the last one ended. */
-  const cell = (list: Run[], done: (r: Run) => React.ReactNode, last = lastSucceeded(list)) => {
-    const now = list.find((r) => !ended(r));
-    if (now)
-      return (
-        <span>
-          <span className={styles.going}>{runLine(now, t)}</span> {stop(now)}
-        </span>
-      );
-    return (
-      <>
-        {last ? <span>{done(last)}</span> : <span className={styles.muted}>{t('check_never')}</span>}
-        {list[0]?.state === 'failed' && (
-          <span className={styles.error}>{t('check_failed', { error: list[0].error ?? '' })}</span>
-        )}
-      </>
-    );
-  };
-  // one index run reads the rules, then the facts: its row is the one it is at
-  const atFacts = (r: Run) => !ended(r) && progressOf(r)?.stage === 'facts';
   const built = lastSucceeded(runs.index);
+  /** The commit a result is of, where it is not the graph's own (said above). */
+  const at = (r: Run) =>
+    r.revision && r.revision !== built?.revision ? (
+      <span className={styles.muted}> {t('check_at', { revision: r.revision.slice(0, 12) })}</span>
+    ) : null;
+  const failed = (list: Run[], name?: string) =>
+    list[0]?.state === 'failed' && (
+      <span className={styles.error}>
+        {name && `${name}: `}
+        {t('check_failed', { error: list[0].error ?? '' })}
+      </span>
+    );
+  // one index run reads the rules, then the facts: it is in the row it is at
+  const atFacts = (r: Run) => progressOf(r)?.stage === 'facts';
+  const indexing = runs.index.find((r) => !ended(r));
+  const asking = (
+    [
+      ['build_facts', [...runs.index.filter(atFacts), ...runs.prepare]],
+      ['build_contradictions', runs.contradictions],
+      ['build_realization', runs.realization],
+    ] as const
+  ).flatMap(([name, list]) => list.filter((r) => !ended(r)).map((r) => ({ name, r })));
+  const asked = asking.find(({ r }) => r.state === 'running') ?? asking[0];
+  const facts = factsRead(runs);
+  const compared = lastSucceeded(runs.contradictions);
   const realized = lastSucceeded(runs.realization);
+  const pairs = compared?.result?.pairs ?? 0;
+  const judged = compared?.result?.judged ?? 0;
+  const count = byRules ?? built?.result?.findings;
   const results: CheckResults = {
-    rules: cell(
-      runs.index.filter((r) => !atFacts(r)),
-      (r) => (
+    rules:
+      indexing && !atFacts(indexing) ? (
+        <span className={styles.going}>{runLine(indexing, t)}</span>
+      ) : (
         <>
-          {typeof (byRules ?? r.result?.findings) === 'number' &&
-            `${t('check_findings', { count: byRules ?? r.result?.findings ?? 0 })} `}
-          <span className={styles.muted}>{at(r)}</span>
+          {!built && <span className={styles.muted}>{t('check_never')}</span>}
+          {built && typeof count === 'number' && <span>{t('check_findings', { count })}</span>}
+          {failed(runs.index)}
         </>
       ),
-    ),
-    facts: cell(
-      [...runs.index.filter(atFacts), ...runs.prepare],
-      (r) => (
-        <>
-          {typeof r.result?.facts === 'number' ? t('check_facts', { count: r.result.facts }) : t('check_facts_read')}{' '}
-          <span className={styles.muted}>{at(r)}</span>
-        </>
-      ),
-      // an index with facts, or a contradictions run, read every document's facts as a preparation does
-      factsRead(runs),
-    ),
-    contradictions: cell(runs.contradictions, (r) => (
+    model: asked ? (
+      <span className={styles.going}>
+        {t(asked.name)}: {runLine(asked.r, t)}
+      </span>
+    ) : (
       <>
-        {t('check_confirmed', { count: r.result?.confirmed ?? 0 })}
-        {dismissed > 0 && `, ${t(dismissed === 1 ? 'dismissed_one' : 'dismissed_many', { count: dismissed })}`}{' '}
-        <span className={styles.muted}>
-          {at(r)}
-          {r.result?.embeddings === false && ` ${t('status_by_names')}`}
-        </span>
-      </>
-    )),
-    realization: cell(runs.realization, (r) => (
-      <>
-        {t('check_confirmed', { count: r.result?.confirmed ?? 0 })} <span className={styles.muted}>{at(r)}</span>
-        {(r.result?.answers?.length ?? 0) > 0 && (
-          <Button size="sm" variant="link" aria-expanded={told} onClick={() => setTold((v) => !v)}>
-            {t(told ? 'realized_hide' : 'realized_show')}
-          </Button>
+        {!facts && !compared && !realized && <span className={styles.muted}>{t('check_never')}</span>}
+        {compared && (
+          <span>
+            {t('check_findings', { count: compared.result?.confirmed ?? 0 })}
+            {dismissed > 0 && `, ${t(dismissed === 1 ? 'dismissed_one' : 'dismissed_many', { count: dismissed })}`}
+            {at(compared)}
+            {pairs > judged && <span className={styles.muted}> {t('check_judged', { judged, pairs })}</span>}
+            {compared.result?.embeddings === false && <span className={styles.muted}> {t('status_by_names')}</span>}
+          </span>
         )}
+        {realized && (
+          <span>
+            {t('check_realized', { count: realized.result?.confirmed ?? 0 })}
+            {at(realized)}
+            {(realized.result?.answers?.length ?? 0) > 0 && (
+              <Button size="sm" variant="link" aria-expanded={told} onClick={() => setTold((v) => !v)}>
+                {t(told ? 'realized_hide' : 'realized_show')}
+              </Button>
+            )}
+          </span>
+        )}
+        {facts && typeof facts.result?.facts === 'number' && (
+          <span>
+            {t('check_facts', { count: facts.result.facts })}
+            {at(facts)}
+          </span>
+        )}
+        {failed(runs.prepare, t('build_facts'))}
+        {failed(runs.contradictions, t('build_contradictions'))}
+        {failed(runs.realization, t('build_realization'))}
       </>
-    )),
+    ),
   };
   const open = opened ?? (!compact || nodes === 0);
-  const model = asksModel(build);
   return (
     <section className={styles.status} aria-label={t('status_label')}>
       <div className={styles.statusHead}>
@@ -270,11 +268,16 @@ export const GraphStatus: React.FC<{
       </div>
       {open && (
         <>
-          <BuildChoice value={build} onChange={setBuild} results={results} disabled={starting || !!going} t={t} />
+          <BuildChoice model={model} onModel={setModel} results={results} disabled={starting || !!going} t={t} />
           <div className={styles.statusRun}>
             <Button size="sm" disabled={starting || !!going} onClick={() => void start()}>
               {t(starting || going ? 'checks_running' : nodes === 0 ? 'status_build' : 'checks_run')}
             </Button>
+            {going && (
+              <Button size="sm" variant="link" onClick={() => void cancel()}>
+                {t('run_cancel')}
+              </Button>
+            )}
             {model && keyPicker}
             <span className={styles.muted}>{t(model ? 'checks_cost' : 'checks_free')}</span>
           </div>
@@ -308,84 +311,42 @@ const Realized: React.FC<{ answers: RealizationAnswer[]; t: Text }> = ({ answers
 );
 
 /** How each check's last run ended, or how far the one going on is. */
-type CheckResults = Record<'rules' | 'facts' | 'contradictions' | 'realization', React.ReactNode>;
+type CheckResults = Record<'rules' | 'model', React.ReactNode>;
 
-export const asksModel = (o: BuildOptions) => o.facts || o.contradictions || !!o.realization;
-
-/** What to check, a row each: the rules always, the model's checks when ticked. */
+/** What to check: the rules always, and with one tick all that a model looks for. */
 export const BuildChoice: React.FC<{
-  value: BuildOptions;
-  onChange: (v: BuildOptions) => void;
+  model: boolean;
+  onModel: (on: boolean) => void;
   /** Absent before the first build: there is nothing to tell yet. */
   results?: CheckResults;
   disabled?: boolean;
   t: Text;
-}> = ({ value, onChange, results, disabled = false, t }) => {
+}> = ({ model, onModel, results, disabled = false, t }) => {
   const id = useId();
-  const row = (
-    check: keyof CheckResults,
-    on: boolean,
-    change: ((on: boolean) => void) | null,
-    more?: React.ReactNode,
-  ) => (
-    <li key={check} className={styles.check} data-results={results ? '' : undefined}>
-      <input
-        id={`${id}-${check}`}
-        type="checkbox"
-        checked={on}
-        // the rules always run, and contradictions need the facts
-        disabled={disabled || !change}
-        aria-describedby={`${id}-${check}-hint`}
-        onChange={(e) => change?.(e.target.checked)}
-      />
-      <div>
-        <label htmlFor={`${id}-${check}`} className={styles.checkName}>
-          {t(`build_${check}`)}
-        </label>{' '}
-        <Badge variant={check === 'rules' ? 'outline' : 'secondary'}>
-          {t(check === 'rules' ? 'check_free' : 'check_model')}
-        </Badge>
-        <p id={`${id}-${check}-hint`} className={styles.muted}>
-          {t(`build_${check}_hint`)}
-        </p>
-        {more}
-      </div>
-      {results && <div className={styles.checkResult}>{results[check]}</div>}
-    </li>
-  );
   return (
     <ul className={styles.checks} aria-label={t('checks_title')}>
-      {row('rules', true, null)}
-      {row(
-        'facts',
-        value.facts || value.contradictions,
-        value.contradictions ? null : (facts) => onChange({ ...value, facts }),
-      )}
-      {row(
-        'contradictions',
-        value.contradictions,
-        (contradictions) => onChange({ ...value, contradictions }),
-        value.contradictions && (
-          <label className={styles.radio}>
-            {t('build_cap')}
-            <input
-              className={styles.input}
-              type="number"
-              min={5}
-              max={500}
-              step={5}
-              style={{ width: 80 }}
-              value={value.cap}
-              disabled={disabled}
-              onChange={(e) =>
-                onChange({ ...value, cap: Math.max(5, Math.min(500, Number(e.target.value) || DEFAULT_CAP)) })
-              }
-            />
-            <span className={styles.muted}>{t('build_pairs')}</span>
-          </label>
-        ),
-      )}
-      {row('realization', !!value.realization, (realization) => onChange({ ...value, realization }))}
+      {(['rules', 'model'] as const).map((check) => (
+        <li key={check} className={styles.check} data-results={results ? '' : undefined}>
+          <input
+            id={`${id}-${check}`}
+            type="checkbox"
+            checked={check === 'rules' || model}
+            // the rules always run
+            disabled={disabled || check === 'rules'}
+            aria-describedby={`${id}-${check}-hint`}
+            onChange={(e) => onModel(e.target.checked)}
+          />
+          <div>
+            <label htmlFor={`${id}-${check}`} className={styles.checkName}>
+              {t(`build_${check}`)}
+            </label>
+            <p id={`${id}-${check}-hint`} className={styles.muted}>
+              {t(`build_${check}_hint`)}
+            </p>
+          </div>
+          {results && <div className={styles.checkResult}>{results[check]}</div>}
+        </li>
+      ))}
     </ul>
   );
 };
