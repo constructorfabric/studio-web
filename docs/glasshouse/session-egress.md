@@ -251,7 +251,9 @@ The Studio edition keeps mode `open` (DNS, the backend, and `egressCidrs` on
 
 The edition lets the agent run `pnpm install --frozen-lockfile…` and
 `pnpm install --offline…` (`shellAllow` in `editions/glasshouse.yaml`; never a
-bare `pnpm install`, `pnpm add`, `dlx` or `exec`). With egress closed, the
+bare `pnpm install`, `pnpm add`, `dlx` or `exec`), and a workspace package's
+tests with `pnpm --filter <package> test…` or `pnpm --filter <package> run
+test…`. With egress closed, the
 packages come only from a mirror the operator lists in `closed.allow`:
 
 ```yaml

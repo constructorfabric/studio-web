@@ -86,7 +86,9 @@ export type BoundaryPolicyReading =
 export const BOUNDARY_SHELL_ALLOWLIST = [
     'git status*', 'git diff*', 'git log*', 'git blame*', 'git show*',
     // Scripts the project defines. The agent cannot change the `scripts` section, so these stay the developer's.
-    'cd *', 'npm test*', 'npm run *', 'npm --prefix * run *', 'pnpm run *', 'pnpm test*', 'yarn run *', 'yarn test*',
+    'cd *', 'npm test*', 'npm run *', 'npm --prefix * run *', 'pnpm run *', 'pnpm test*',
+    // A workspace package's tests.
+    'pnpm --filter * test*', 'pnpm --filter * run test*', 'yarn run *', 'yarn test*',
     // Installs from the lockfile or the store only: no `pnpm add`, `dlx`, `exec` or bare `pnpm install`.
     'pnpm install --frozen-lockfile*', 'pnpm install --offline*',
     'npx tsc*', 'npx jest*', 'npx eslint*', 'npx prettier*',

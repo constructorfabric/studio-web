@@ -154,11 +154,13 @@ describe('the shell commands the Glasshouse edition allows', () => {
     it('install from the lockfile or the store, and add, fetch or run nothing else', () => {
         const helm = helmList();
         for (const command of ['pnpm install --frozen-lockfile', 'pnpm install --frozen-lockfile --offline', 'pnpm install --offline',
-            'pnpm install --offline --frozen-lockfile', 'pnpm test', 'pnpm run test:unit']) {
+            'pnpm install --offline --frozen-lockfile', 'pnpm test', 'pnpm run test:unit',
+            'pnpm --filter @app/web test', 'pnpm --filter @app/web test -- --run', 'pnpm --filter ./packages/ui run test:unit']) {
             expect([command, allows(helm, command)]).toEqual([command, true]);
         }
         for (const command of ['pnpm install', 'pnpm i', 'pnpm install left-pad', 'pnpm add left-pad', 'pnpm dlx cowsay', 'pnpm exec node x.js',
-            'npm install', 'npx left-pad']) {
+            'npm install', 'npx left-pad', 'pnpm --filter @app/web install left-pad', 'pnpm --filter @app/web add left-pad',
+            'pnpm --filter @app/web build']) {
             expect([command, allows(helm, command)]).toEqual([command, false]);
         }
     });

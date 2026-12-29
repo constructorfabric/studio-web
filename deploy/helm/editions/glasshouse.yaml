@@ -106,6 +106,9 @@ backend:
         - npm --prefix * run *
         - pnpm run *
         - pnpm test*
+        # A workspace package's tests (`pnpm --filter <package> test`).
+        - pnpm --filter * test*
+        - pnpm --filter * run test*
         - yarn run *
         - yarn test*
         # Installs from the lockfile only, or from the store alone: no
