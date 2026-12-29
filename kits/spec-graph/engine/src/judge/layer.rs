@@ -57,27 +57,55 @@ pub async fn index_facts<M: Model, S: Storage>(
 ) -> Result<Extraction, JobError> {
     let texts = Texts::of(repository);
     let mut out = Extraction::default();
-    let mut kept = HashSet::new();
+    let mut parts = BTreeMap::new();
     for place in scope.places() {
         let found = facts::extract(m, &texts, &place).await?;
         out.add(&found);
         let layer = layer(&found.facts, &place.name, graph, repository, &found.model);
-        let scope = format!("facts:{}", place.name);
-        step(m, "graph", 0, 0).await?;
-        replace(storage, scope.clone(), layer, generation).await?;
-        kept.insert(scope);
+        parts.extend(by_scope(layer, &place.name));
     }
-    // a project may have been read with other documents before
+    // a project may have been read with other documents before; they go first, as
+    // an edge is one scope's
     for kind in ["fact", "concept"] {
         let rows = storage.nodes(ontology().node(kind)).await?;
         let scopes: HashSet<&str> = rows.iter().map(|r| text(&r.payload, "scope")).collect();
-        for scope in scopes.into_iter().filter(|s| s.starts_with("facts:")) {
-            if !kept.contains(scope) {
+        for scope in scopes.into_iter().filter(|s| !s.is_empty()) {
+            if !parts.contains_key(scope) {
                 replace(storage, scope.to_owned(), GraphView::default(), generation).await?;
             }
         }
     }
+    let of = parts.len();
+    // `concepts:` sorts before `facts:`: a fact ends at a concept already there
+    for (i, (scope, part)) in parts.into_iter().enumerate() {
+        step(m, "graph", i, of).await?;
+        replace(storage, scope, part, generation).await?;
+    }
     Ok(out)
+}
+
+/// A layer in the parts it is written in: its concepts, and the facts of each
+/// document. The storage takes so many nodes at once, and the facts of a large
+/// project are more.
+fn by_scope(layer: GraphView, place: &str) -> BTreeMap<String, GraphView> {
+    let concepts = format!("concepts:{place}");
+    let mut scopes = HashMap::new();
+    let mut out: BTreeMap<String, GraphView> = BTreeMap::new();
+    for (key, mut node) in layer.nodes {
+        let scope = if node.node_type == "fact" {
+            format!("facts:{place}:{}", text(&node.payload, "path"))
+        } else {
+            concepts.clone()
+        };
+        node.payload.insert("scope".to_owned(), json!(scope));
+        scopes.insert(key.clone(), scope.clone());
+        out.entry(scope).or_default().nodes.insert(key, node);
+    }
+    for edge in layer.edges {
+        let scope = scopes.get(&edge.src).unwrap_or(&concepts).clone();
+        out.entry(scope).or_default().edges.push(edge);
+    }
+    out
 }
 
 /// Extracts and embeds the facts of a scope's documents, so that a review

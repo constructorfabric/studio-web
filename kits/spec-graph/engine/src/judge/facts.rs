@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ATTEMPTS, Model, NoReply, Question, Stop, Texts, each, numbered, plain, read};
+use super::{ATTEMPTS, Model, NoReply, Question, Reply, Stop, Texts, each, numbered, plain, read};
 use crate::project::{Place, ProjectError};
 use crate::text::lines;
 
@@ -257,17 +257,22 @@ struct OfPiece {
     model: String,
 }
 
+/// What is kept of a piece no answer came for, but came for its halves: read as
+/// an answer cut off, it sends the next run to the halves at once.
+const IN_HALVES: &str = "{";
+
 /// Asks about a piece. An answer that does not fit is asked for in halves; it
 /// is kept too, so that the next run goes to the halves at once.
 async fn of_piece<M: Model>(m: &M, piece: Piece) -> Result<OfPiece, Stop> {
     let mut out = OfPiece::default();
     let mut left = vec![piece];
+    let mut halved = Vec::new();
     while let Some(piece) = left.pop() {
         if plain(&piece.lines.join("\n")).is_empty() {
             continue;
         }
         let question = piece.question();
-        let mut answered = false;
+        let (mut answered, mut kept) = (false, false);
         for attempt in 0..ATTEMPTS {
             let reply = match m.ask(&question, attempt).await {
                 Ok(reply) => reply,
@@ -286,13 +291,24 @@ async fn of_piece<M: Model>(m: &M, piece: Piece) -> Result<OfPiece, Stop> {
             let cut_off = reply.text.contains('{') && !reply.text.trim_end().ends_with(['}', '`']);
             if cut_off && piece.lines.len() > SMALLEST {
                 m.keep(&question, &reply).await;
+                kept = true;
                 break;
             }
         }
         if !answered && piece.lines.len() > SMALLEST {
             left.extend(piece.halves().into_iter().rev());
+            if !kept {
+                halved.push(question);
+            }
         } else if !answered {
             out.unread = true;
+        }
+    }
+    // not where the model was away: the whole may be answered the next time
+    if !out.unread {
+        for question in halved {
+            let (text, model) = (IN_HALVES.to_owned(), out.model.clone());
+            m.keep(&question, &Reply { text, model }).await;
         }
     }
     Ok(out)

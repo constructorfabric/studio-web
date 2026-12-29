@@ -284,6 +284,32 @@ fn an_answer_cut_off_is_asked_for_in_halves() {
 }
 
 #[test]
+fn a_piece_no_answer_comes_for_goes_to_its_halves_at_once_the_next_time() {
+    let text: String = (1..=40)
+        .map(|n| format!("A page holds at most {n} items.\n"))
+        .collect();
+    let docs = files(&[("docs/PRD.md", &text)]);
+    let storage = Memory::default();
+    indexed(&docs, &storage);
+    let graph = checked(&docs).graph;
+    let run = |least: usize| {
+        let m = Scripted::new(|q| {
+            let whole = page_size(q);
+            let facts = whole["facts"].as_array().unwrap().len();
+            (least..=20).contains(&facts).then_some(whole)
+        });
+        let read = now(index_facts(&m, &storage, &docs, &documents(), &graph, 2)).unwrap();
+        let asked = m.asked.borrow().len();
+        (read.facts, read.unread, asked, m.kept.get())
+    };
+    // the whole twice, its halves once; that it was halved is kept with them
+    assert_eq!(run(0), (40, 0, 4, 3));
+    // a model that is away leaves nothing to be kept
+    let (facts, unread, _, kept) = run(21);
+    assert_eq!((facts, unread, kept), (0, 1, 0));
+}
+
+#[test]
 fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
     let storage = Memory::default();
     let keys = |storage: &Memory, kind: &str| -> Vec<String> {
@@ -324,6 +350,22 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
     ] {
         assert!(links.iter().any(|l| l == wanted), "{wanted} in {links:?}");
     }
+    // each document's facts are written apart: the storage takes so many at once
+    let scopes: Vec<String> = storage
+        .tables()
+        .rows
+        .values()
+        .filter(|r| r.type_id.contains(".fact.v") || r.type_id.contains(".concept.v"))
+        .map(|r| r.payload["scope"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        scopes,
+        [
+            "concepts:demo",
+            "facts:demo:docs/DESIGN.md",
+            "facts:demo:docs/PRD.md"
+        ]
+    );
     run(&files(&TWO_SIZES[1..]), 3);
     assert_eq!(keys(&storage, "fact").len(), 1);
 }
