@@ -9,9 +9,10 @@ network.
 **The dev and test stands do not use this.** They run sessions in Kubernetes
 (the Pod driver) and keep doing so:
 
-- the delivery workflow builds no guest image in a normal build or deploy:
-  the job is off unless a `Build and publish` dispatch asks for it
-  (`session_vm_images`);
+- the delivery workflow builds the Glasshouse guest image on every push to
+  `main` and of a `v*` tag, and the studio edition's only when a
+  `Build and publish` dispatch asks for it (`session_vm_images`); no dev or
+  test deploy uses either;
 - the dev and test values and the default session driver do not change;
 - publishing into Glance is a step for this installation's operator, run by
   hand (or from an explicit dispatch of the operator's own); it is not part
@@ -50,6 +51,12 @@ The same credential serves the publish script below and the backend.
 The guest image is the edition's session image baked into an Ubuntu LTS cloud
 disk (§9 of the design), shipped as a `containerDisk` OCI image.
 
+For the Glasshouse edition there is usually nothing to do: every push to
+`main` and every `v*` tag publishes
+`ghcr.io/constructorfabric/studio-web/cf-studio-session-vm-glasshouse:sha-<commit>`.
+Build it by hand for a commit that lacks one (a run cancelled by a newer
+push) and for the studio edition:
+
 1. Run the **Studio Delivery** workflow with `operation: Build and publish`,
    the `source_ref` to release, and `session_vm_images` set to the edition the
    installation runs (`studio`, `glasshouse` or both). Asking for
@@ -72,10 +79,25 @@ release into the project's Glance, verifies Glance's SHA-512 against the
 build's, pins it for launches and prunes releases older than the previous
 two that no server boots from (`docs/design/vm-sessions.md` §9.3). It needs:
 
-- the containerDisk of this release in the registry: the delivery
-  workflow's `session_vm_images` for the edition, tagged like the session
-  image. Another reference goes into the chart value
-  `backend.vmSessions.guestImage`;
+- the containerDisk of this release in a registry it can find. **Set the
+  chart value `backend.vmSessions.guestImageRepository`** to the repository
+  the guest images are published under, and the backend adds
+  `/cf-studio-session-vm[-<edition>]:sha-<its own commit>`, so each upgrade
+  moves the guest image with it and nobody pins an address:
+
+  ```yaml
+  backend:
+    vmSessions:
+      # ghcr.io directly (public, anonymous pulls) ...
+      guestImageRepository: ghcr.io/constructorfabric/studio-web
+      # ... or the installation's pull-through proxy of ghcr.io, e.g.
+      # guestImageRepository: <registry>/<proxy-project>/constructorfabric/studio-web
+  ```
+
+  This is the setting to use when the session image comes from a mirror
+  that does not hold the guest images. Unset, the backend looks beside the
+  session image (its registry, path and tag); `backend.vmSessions.guestImage`
+  pins one exact reference instead, which an upgrade does not move;
 - the registry reachable from the backend, anonymously or with a pull
   credential in the appSecrets key `vm_guest_registry_auth`
   (`<user>:<token>`);

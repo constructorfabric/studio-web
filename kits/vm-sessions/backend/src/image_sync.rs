@@ -5,11 +5,15 @@
 //! stay as fallbacks.
 //!
 //! One sync:
-//!   1. names the containerDisk of this release: the chart's
-//!      `backend.vmSessions.guestImage` ([`GUEST_IMAGE_ENV`]) or, unset, the
-//!      session image's registry, path and tag with the edition's name
-//!      (`cf-studio-session-vm[-<edition>]`), which the delivery workflow
-//!      tags like the session image;
+//!   1. names the containerDisk of this release ([`release_reference`]): the
+//!      chart's `backend.vmSessions.guestImage` ([`GUEST_IMAGE_ENV`]), whole;
+//!      else `backend.vmSessions.guestImageRepository`
+//!      ([`GUEST_REPOSITORY_ENV`]) with the edition's name
+//!      (`cf-studio-session-vm[-<edition>]`) and this backend's own release
+//!      tag (`sha-<commit>` of the commit it was built from), so each
+//!      promotion moves the guest image with it; else the session image's
+//!      registry, path and tag with the edition's name, which the delivery
+//!      workflow tags like the session image;
 //!   2. reads it from the registry over its HTTP API (anonymous, or with the
 //!      pull credential [`REGISTRY_AUTH_ENV`]; no Docker daemon), checking the
 //!      manifest and config digests, and takes the build's SHA-512, session
@@ -65,6 +69,17 @@ use crate::settings::{Provider, Settings};
 /// The containerDisk to publish, whole (`<registry>/<path>/cf-studio-session-vm…:<tag>`
 /// or `…@sha256:<digest>`): the chart's `backend.vmSessions.guestImage`.
 pub const GUEST_IMAGE_ENV: &str = "STUDIO_VM_GUEST_IMAGE";
+/// The repository the guest images live under (`<registry>/<path>`, e.g.
+/// `ghcr.io/constructorfabric/studio-web` or a pull-through proxy of it):
+/// the chart's `backend.vmSessions.guestImageRepository`. The backend adds
+/// `/cf-studio-session-vm[-<edition>]:<its own release tag>`.
+pub const GUEST_REPOSITORY_ENV: &str = "STUDIO_VM_GUEST_REPOSITORY";
+/// The backend image's tag (the chart's `backend.image.tag`): the release tag
+/// when the binary carries no commit (a build without `STUDIO_BUILD_COMMIT`).
+const BACKEND_IMAGE_TAG_ENV: &str = "STUDIO_BACKEND_IMAGE_TAG";
+/// The commit CI built this binary from (the same `STUDIO_BUILD_COMMIT` the
+/// core's `studio-assembly` reports); unset in a local build.
+const BUILD_COMMIT: Option<&str> = option_env!("STUDIO_BUILD_COMMIT");
 /// The registry pull credential, `<user>:<token>` (or a bare bearer token):
 /// the chart's appSecrets key `vm_guest_registry_auth`. Unset, anonymous.
 pub const REGISTRY_AUTH_ENV: &str = "STUDIO_VM_GUEST_REGISTRY_AUTH";
@@ -170,35 +185,26 @@ fn lower_hex(b: u8) -> bool {
     b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
 }
 
-/// The containerDisk of this backend's release: `guest` when the chart names
-/// one, else the session image's registry and path with the edition's name
-/// and the session image's tag (the delivery workflow tags the containerDisk
-/// like the session image it carries).
-pub fn release_reference(
-    guest: Option<&str>,
-    session: Option<&str>,
-    edition: Option<&str>,
-) -> Result<String> {
-    if let Some(guest) = guest.map(str::trim).filter(|g| !g.is_empty()) {
-        Reference::parse(guest)?;
-        return Ok(guest.to_owned());
-    }
-    let session = session
+/// This backend's own release tag, the one the delivery workflow tags its
+/// images with: `sha-<commit>` of the commit the binary was built from, else
+/// the backend image's tag. `None` when it knows neither.
+pub fn own_release_tag(commit: Option<&str>, image_tag: Option<&str>) -> Option<String> {
+    let commit = commit
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            anyhow!("this backend knows no session image to name its guest image after")
-        })?;
-    let parsed = Reference::parse(session)?;
-    let tag = parsed.tag.ok_or_else(|| {
-        anyhow!("the session image is pinned by digest only, so its guest image has no tag to find")
-    })?;
-    let prefix = parsed
-        .repository
-        .rsplit_once('/')
-        .map(|(p, _)| format!("{p}/"))
-        .unwrap_or_default();
-    let name = match edition.map(str::trim).filter(|e| !e.is_empty()) {
+        .filter(|c| (7..=64).contains(&c.len()) && c.bytes().all(lower_hex));
+    if let Some(commit) = commit {
+        return Some(format!("sha-{commit}"));
+    }
+    image_tag
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
+
+/// `cf-studio-session-vm` for the studio edition (or none),
+/// `cf-studio-session-vm-<edition>` for another.
+fn guest_name(edition: Option<&str>) -> Result<String> {
+    Ok(match edition.map(str::trim).filter(|e| !e.is_empty()) {
         None | Some("studio") => NAME.to_owned(),
         Some(e) => {
             ensure!(
@@ -208,7 +214,71 @@ pub fn release_reference(
             );
             format!("{NAME}-{e}")
         }
+    })
+}
+
+/// Where the containerDisk of this backend's release is named from, in the
+/// order [`release_reference`] takes them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReleaseSources<'a> {
+    /// `backend.vmSessions.guestImage`: the reference, whole.
+    pub guest: Option<&'a str>,
+    /// `backend.vmSessions.guestImageRepository`: `<registry>/<path>`.
+    pub repository: Option<&'a str>,
+    /// This backend's own release tag ([`own_release_tag`]).
+    pub release_tag: Option<&'a str>,
+    /// The session image the backend hands its sessions.
+    pub session: Option<&'a str>,
+    /// `STUDIO_EDITION`.
+    pub edition: Option<&'a str>,
+}
+
+/// The containerDisk of this backend's release: `guest` when the chart names
+/// one; else `repository` with the edition's name and this backend's own
+/// release tag; else the session image's registry and path with the
+/// edition's name and the session image's tag (the delivery workflow tags
+/// the containerDisk like the session image it carries).
+pub fn release_reference(src: ReleaseSources<'_>) -> Result<String> {
+    let set = |v: Option<&str>| {
+        v.map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
     };
+    if let Some(guest) = set(src.guest) {
+        Reference::parse(&guest)?;
+        return Ok(guest);
+    }
+    let name = guest_name(src.edition)?;
+    if let Some(repository) = set(src.repository) {
+        let repository = repository.trim_end_matches('/');
+        ensure!(
+            !repository.contains('@') && !repository.rsplit('/').next().unwrap_or("").contains(':'),
+            "backend.vmSessions.guestImageRepository is a repository (<registry>/<path>), \
+             without a tag or digest: {repository}"
+        );
+        let tag = set(src.release_tag).ok_or_else(|| {
+            anyhow!(
+                "this backend knows no release tag of its own (it was built without \
+                 STUDIO_BUILD_COMMIT and no backend image tag is set) to find its guest image \
+                 under {repository}"
+            )
+        })?;
+        let reference = format!("{repository}/{name}:{tag}");
+        Reference::parse(&reference)?;
+        return Ok(reference);
+    }
+    let session = set(src.session).ok_or_else(|| {
+        anyhow!("this backend knows no session image to name its guest image after")
+    })?;
+    let parsed = Reference::parse(&session)?;
+    let tag = parsed.tag.ok_or_else(|| {
+        anyhow!("the session image is pinned by digest only, so its guest image has no tag to find")
+    })?;
+    let prefix = parsed
+        .repository
+        .rsplit_once('/')
+        .map(|(p, _)| format!("{p}/"))
+        .unwrap_or_default();
     Ok(format!("{}/{prefix}{name}:{tag}", parsed.registry))
 }
 
@@ -226,11 +296,16 @@ pub struct Env {
 fn env_from_process() -> Result<Env> {
     let var = |name| std::env::var(name).ok();
     Ok(Env {
-        reference: release_reference(
-            var(GUEST_IMAGE_ENV).as_deref(),
-            var(SESSION_IMAGE_ENV).as_deref(),
-            var(EDITION_ENV).as_deref(),
-        )?,
+        reference: {
+            let release_tag = own_release_tag(BUILD_COMMIT, var(BACKEND_IMAGE_TAG_ENV).as_deref());
+            release_reference(ReleaseSources {
+                guest: var(GUEST_IMAGE_ENV).as_deref(),
+                repository: var(GUEST_REPOSITORY_ENV).as_deref(),
+                release_tag: release_tag.as_deref(),
+                session: var(SESSION_IMAGE_ENV).as_deref(),
+                edition: var(EDITION_ENV).as_deref(),
+            })?
+        },
         registry_auth: var(REGISTRY_AUTH_ENV).filter(|a| !a.trim().is_empty()),
         #[cfg(test)]
         cloud: None,
@@ -1860,8 +1935,10 @@ impl ImageSync {
             Err(e) => {
                 return fail(
                     format!("this backend cannot name its guest image: {e:#}"),
-                    "Set the chart value backend.vmSessions.guestImage to this release's \
-                     containerDisk",
+                    "Set the chart value backend.vmSessions.guestImageRepository to the \
+                     repository the guest images are published under (ghcr.io/constructorfabric/\
+                     studio-web, or a pull-through proxy of it), or backend.vmSessions.guestImage \
+                     to this release's containerDisk",
                 );
             }
         };
@@ -1873,9 +1950,12 @@ impl ImageSync {
                         "this release's guest image {} cannot be read: {e:#}",
                         env.reference
                     ),
-                    "Let the backend reach the image registry, give it a pull credential \
-                     (appSecrets key vm_guest_registry_auth), or publish the guest image with \
-                     the delivery workflow's session_vm_images",
+                    "Point the chart value backend.vmSessions.guestImageRepository at a \
+                     repository that has this release's guest image (ghcr.io/constructorfabric/\
+                     studio-web, or a pull-through proxy of it), let the backend reach that \
+                     registry or give it a pull credential (appSecrets key \
+                     vm_guest_registry_auth), or publish the guest image with the delivery \
+                     workflow's session_vm_images",
                 );
             }
         };
