@@ -229,6 +229,11 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
     that had none (`src/AGENTS.md`) can still be created. After each command
     the guard moves such entries to `glasshouse-quarantine/` beside the audit
     file and tells the agent; nothing is deleted;
+  - for the same reason, another name (a hard link) for a protected file in a
+    folder the lock grants would let a command change the file through it. A
+    command cannot make one under the lock; while one made before is there,
+    commands are refused and the agent is told to ask the developer to remove
+    it (`restore` puts back a change made that way, as any other);
   - commands cannot create, remove or rename entries in a folder that holds
     a protected file: the top of a repository with `AGENTS.md`, a package
     with its own `jest.config.js`. Builds write there (`dist/`, `.next/`,
