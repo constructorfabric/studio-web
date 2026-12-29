@@ -638,20 +638,34 @@ KubeVirt.
      the whole volume back for its SHA-512, and answers the backend's poll
      on 3003 with its phase and progress, as the network probe does;
   3. deletes the helper (the volume detaches) and asks Cinder to upload
-     the volume as a `raw`, `bare` image: raw so that nothing converts it
-     again and the hash stays the one the helper read, and raw boots as
-     any image does;
+     the volume as a `qcow2`, `bare` image. Cinder converts it with
+     `qemu-img`, which leaves the zeroed space out, so the image is about
+     the size of the data instead of the volume's (a raw 16 GiB image is
+     copied whole onto every boot volume, the probe's and each session's).
+     Where the cloud refuses qcow2 (the action fails, or the image ends
+     `killed`), the import deletes the failed image and retries once as
+     `raw`, and its progress says so;
   4. sets the properties the direct sync sets at creation, plus
      `cf_studio_disk_sha512` (the build's qcow2 SHA-512),
-     `cf_studio_import=volume`, `visibility=private` and `min_disk`;
-  5. compares Glance's `os_hash_value` with the helper's SHA-512 of the
-     volume, and the size with the volume's. **The pin and
-     `provider.sha512` hold that raw SHA-512**, the hash of what Glance
-     stores, because launches check Glance's hash against it; the build's
-     SHA-512 is what the helper checked before writing a byte, and stays on
-     the image as `cf_studio_disk_sha512`. A rerun reuses an active image
-     whose `cf_studio_disk_sha512` is the build's. A cloud whose image
-     store is Cinder itself records no hash, and the import refuses;
+     `cf_studio_raw_sha512` (the helper's SHA-512 of the volume it wrote),
+     `cf_studio_import=volume`, `visibility=private` and `min_disk` (the
+     image's virtual size in GiB, rounded up; the volume's where Glance
+     gives none);
+  5. pins Glance's `os_hash_value`. **The pin and `provider.sha512` hold
+     the hash of what Glance stores**, because launches check Glance's hash
+     against it. The integrity chain: the helper checks the build's
+     SHA-512 before writing a byte (it stays on the image as
+     `cf_studio_disk_sha512`) and reads the volume back. A raw image is
+     byte for byte that volume, so Glance's hash must be the helper's and
+     its size the volume's. Cinder's qcow2 output is not byte-predictable
+     (the converter decides its layout), so no hash computed outside can
+     be compared; Cinder made it from the verified volume within the same
+     project, with no untrusted hop between, so Glance's hash of it is
+     trusted as the pin, and its virtual size must be the volume's. A
+     rerun reuses an active image whose `cf_studio_import` is `volume` and
+     whose `cf_studio_disk_sha512` is the build's, qcow2 or the raw one an
+     older release made. A cloud whose image store is Cinder itself
+     records no hash, and the import refuses;
   6. always deletes the helper server, its port, the temporary group and
      the volume, on error and timeout too (90 minutes for the helper, 90
      for Cinder's upload); a cancelled sync deletes them from a spawned
@@ -978,11 +992,14 @@ paths (500). The paths' check boots one short-lived probe server:
 
 - the smallest enabled flavor with at least 1 GiB of memory (else 512 MiB),
   booted from a volume of the settings' volume type, deleted with the server;
-- the guest image the settings pin when Glance has it active, else the
-  smallest active image of a cloud-init distribution the project sees
+- the smallest active image of a cloud-init distribution the project sees
   (Ubuntu, Debian, Fedora, CentOS, Rocky, AlmaLinux, openSUSE, RHEL; never
-  Windows or CirrOS): cloud-init depends on Python 3, so the probe script
-  runs on any of them;
+  Windows or CirrOS, nor Studio's own images): the script needs only
+  cloud-init and Python 3 (cloud-init depends on it), and a small image
+  boots well within the five minutes. Only when the project has none does
+  the probe boot from the guest image the settings pin (when Glance has it
+  active); Cinder copies that image onto the boot volume, which for a large
+  one may outlast the check, and the failure then says so;
 - the config drive only, no metadata service: a `#cloud-config` that writes
   the script and its config and starts it as a transient unit;
 - its own group, `studio-vm-probe-<installation>` (tagged like the session
@@ -1008,8 +1025,10 @@ too; a check first deletes what an interrupted earlier one left.
 
 With them comes the report's `request`, a plain-English request for the
 infrastructure team: the project and network ids, the subnet, the backend's
-address as seen, the gateway and each entry, and what failed. It holds no
-secret; **Copy request** on the screen leads with it and adds the other
+address as seen, the gateway and each entry, an optional line asking for
+Cinder's image-volume cache (`image_volume_cache_enabled`: every boot
+volume after the first of one image is a fast clone, not a copy from
+Glance), and what failed. It holds no secret; **Copy request** on the screen leads with it and adds the other
 failing checks.
 
 ### 13.3 `kubevirt`

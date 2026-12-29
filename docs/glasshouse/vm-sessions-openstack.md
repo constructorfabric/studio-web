@@ -113,7 +113,8 @@ gigabytes sees as a connection reset mid-upload. Cinder's upload of a volume
 to an image (`openstack image create --volume`) still works there, so the
 backend takes that way instead: it writes the disk onto a temporary volume
 from a one-shot helper VM in the session network, has Cinder upload the
-volume to Glance as a raw image, and deletes the helper, its port, its
+volume to Glance as a qcow2 image (raw where the cloud refuses qcow2), and
+deletes the helper, its port, its
 temporary security group and the volume afterwards
 (`docs/design/vm-sessions.md` §9.3). By default (`auto`) the backend tests
 an upload with one byte and switches by itself; the chart value
@@ -134,10 +135,25 @@ needs:
 - an image store that hashes (`os_hash_value`): a Glance backed by Cinder
   itself records none, and the import refuses.
 
-The image Glance then holds is the raw volume, so its SHA-512 (what
-`provider.sha512` records and launches check) is not the build's qcow2
-SHA-512; the helper checked that one before writing, and the image keeps it
-as `cf_studio_disk_sha512`.
+The image Glance then holds is Cinder's qcow2 of the volume: the zeroed
+space is left out, so it is a few GiB rather than the volume's full size,
+and each boot volume copies only that. Its SHA-512 (what `provider.sha512`
+records and launches check) is the one Glance computed, not the build's
+qcow2 SHA-512: the helper checked the build's before writing, and the image
+keeps it as `cf_studio_disk_sha512`, beside `cf_studio_raw_sha512`, the
+helper's hash of the volume it wrote. Where the cloud refuses a qcow2
+upload, the import retries once as raw (the image is then the volume's full
+size, and its hash must be the helper's).
+
+An installation whose image an older release imported as raw keeps it until
+the next release replaces it. To replace it now, delete that image in Glance
+and press **Check**: the sync imports it again, as qcow2.
+
+Booting from a large image is slow wherever Cinder copies it from Glance
+for each volume. Optionally, ask the infrastructure team to enable Cinder's
+image-volume cache (`image_volume_cache_enabled` on the volume backend):
+every later boot volume of the same image is then a fast clone. **Copy
+request** includes this as an optional line.
 
 The readiness check (**Check** on the Virtual machines screen, `vm_check`)
 starts it when this release's image is missing and records the image and
@@ -210,7 +226,10 @@ machines**, or through MCP:
    as Nova's error), this release's guest image in Glance (synced when missing), the
    Studio-managed security group, and the network paths a short-lived probe
    VM tests (backend → VM on 3003, VM → Studio's gateway, each egress
-   entry), then whether every value a launch needs is set. The probe takes
+   entry), then whether every value a launch needs is set. The probe boots
+   from the smallest Ubuntu, Debian or other cloud-init image the project
+   has, and from the Studio guest image only when there is none (then the
+   check may not finish within its five minutes, and says so). It takes
    a few minutes; the screen follows it (`vm_check` waits 90 seconds, then
    call it again with `result_only`). Each check comes back with a fix when
    it fails. **Copy request** puts the network check's request and the
