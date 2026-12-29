@@ -854,6 +854,22 @@ test("under restore, a .git file is kept as it is, and the config and hooks of t
     assert.match(redirect, /web\/src\/\.git \(created, moved out\)/);
 });
 
+test("under restore, a commondir that sends git to another folder's config is moved out or put back", async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/.git/config': '[core]\n', 'web/.git/HEAD': 'ref: refs/heads/main\n',
+        'web/.git/worktrees/alt/commondir': '../..\n', 'web/src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const planted = '[core]\n\tfsmonitor = touch /tmp/x\n';
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        mkdirSync(guarded.at('evil'));
+        writeFileSync(guarded.at('evil/config'), planted);
+        writeFileSync(guarded.at('web/.git/commondir'), `${guarded.at('evil')}\n`);
+        writeFileSync(guarded.at('web/.git/worktrees/alt/commondir'), `${guarded.at('evil')}\n`);
+    });
+    assert.equal(existsSync(guarded.at('web/.git/commondir')), false, 'the new commondir is moved out');
+    assert.equal(guarded.read('web/.git/worktrees/alt/commondir'), '../..\n', "a linked worktree's commondir is put back");
+    assert.match(output, /web\/\.git\/commondir \(created, moved out\)/);
+    assert.match(output, /web\/\.git\/worktrees\/alt\/commondir \(changed, put back\)/);
+});
+
 test('under the lock, permission changes inside protected folders and to git config are put back, and a new .git file is moved out',
     { skip: !LANDLOCK && 'no Landlock here' }, async () => {
         const guarded = await load({ 'AGENTS.md': 'rules\n', '.vscode/settings.json': '{}\n', '.git/config': '[core]\n', 'src/main.ts': 'main\n' });

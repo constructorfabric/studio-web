@@ -75,9 +75,10 @@ const OUTPUT_FOLDERS = ["node_modules", "dist", "build", "out", "coverage", "tar
 // Folders the session's own settings put at the top of the workspace (CARGO_TARGET_DIR=/workspace/.target): made too.
 const OUTPUT_FOLDER_SETTINGS = ["CARGO_TARGET_DIR", "CARGO_HOME"];
 // In a repository's .git folder, what decides which programs git runs: config (core.fsmonitor, core.hooksPath,
-// filters) and hooks. Without the file lock a command can write them, and git runs them later, outside any lock,
-// when the IDE or the developer uses the repository: so they are put back with the protected paths.
-const GIT_RUNS = ["config", "config.worktree", "hooks"];
+// filters), hooks, and commondir, which sends git to another folder's config and hooks. Without the file lock a
+// command can write them, and git runs them later, outside any lock, when the IDE or the developer uses the
+// repository: so they are put back with the protected paths.
+const GIT_RUNS = ["config", "config.worktree", "hooks", "commondir"];
 // What guards the protected paths around a command; see the top of this file.
 // What protectedArgument says when it cannot tell what bash would pass.
 const UNCLEAR = Symbol("unclear");
@@ -516,8 +517,9 @@ export default {
       }
 
       /**
-       * A repository's GIT_RUNS entries: its config files, every entry of its hooks folder, and the config.worktree
-       * of each of its linked worktrees (.git/worktrees/NAME/config.worktree), which git reads for that worktree.
+       * A repository's GIT_RUNS entries: its config files, every entry of its hooks folder, its commondir, and the
+       * config.worktree and commondir of each of its linked worktrees (.git/worktrees/NAME/), which git reads for
+       * that worktree.
        */
       function gitEntries(git, gitName) {
         if (gitSeen.has(gitName)) return;
@@ -538,10 +540,12 @@ export default {
         try { trees = readdirSync(join(git, "worktrees"), { withFileTypes: true }); } catch { /* none */ }
         for (const tree of trees) {
           if (!tree.isDirectory()) continue;
-          const path = join(git, "worktrees", tree.name, "config.worktree");
-          let info;
-          try { info = lstatSync(path); } catch { continue; }
-          record(`${gitName}/worktrees/${tree.name}/config.worktree`, path, info);
+          for (const item of ["config.worktree", "commondir"]) {
+            const path = join(git, "worktrees", tree.name, item);
+            let info;
+            try { info = lstatSync(path); } catch { continue; }
+            record(`${gitName}/worktrees/${tree.name}/${item}`, path, info);
+          }
         }
       }
     };
