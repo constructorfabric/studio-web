@@ -16,8 +16,13 @@ shared-test-pg = { max-threads = 1 }
 filter = 'package(cf-studio-backend) & test(/^studio_events::store_tests::/)'
 test-group = 'shared-test-pg'
 
+# project-specs' documents suites reach the shared database through
+# `documents::repo_tests::repo()` from several files (confirm_types_tests,
+# data_tests, process_store's tests, ...), so the whole module takes turns --
+# a new file that calls it is covered without editing this list. Its other
+# tests are milliseconds each.
 [[profile.default.overrides]]
-filter = 'package(project-specs-kit) & test(/^documents::repo_tests::/)'
+filter = 'package(project-specs-kit) & test(/^documents::/)'
 test-group = 'shared-test-pg'
 
 [profile.ci]
